@@ -39,7 +39,9 @@ import io.github.lyxnx.compose.ui.tablericons.outline.Trash
 import io.github.lyxnx.compose.ui.tablericons.outline.UserCircle
 import io.github.lyxnx.compose.ui.tablericons.outline.Wifi
 import com.console.mobile.AppContainer
+import com.console.mobile.ui.components.common.new.ProvideHazeState
 import com.console.mobile.ui.theme.NewTheme
+import dev.chrisbanes.haze.hazeSource
 import com.console.mobile.ui.components.common.new.NavRow
 import com.console.mobile.ui.components.common.new.Section
 import com.console.mobile.ui.components.common.new.PageHeader
@@ -99,10 +101,12 @@ fun SettingsScreen(
 
 @Composable
 private fun SettingsLanding(onBack: () -> Unit, onOpen: (SettingsSection) -> Unit) {
+    ProvideHazeState { hazeState ->
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .hazeSource(state = hazeState)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
                 .padding(top = PageHeaderHeight, bottom = 96.dp),
@@ -128,5 +132,6 @@ private fun SettingsLanding(onBack: () -> Unit, onOpen: (SettingsSection) -> Uni
             onBack = { onBack() },
             modifier = Modifier.align(Alignment.TopCenter),
         )
+    }
     }
 }

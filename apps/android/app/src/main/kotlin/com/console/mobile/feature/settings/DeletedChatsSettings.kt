@@ -44,7 +44,9 @@ import com.console.mobile.core.util.formatRelativeTime
 import console.v1.SessionHeader
 import com.console.mobile.ui.components.ConfirmButton
 import com.console.mobile.ui.components.confirmAlert
+import com.console.mobile.ui.components.common.new.ProvideHazeState
 import com.console.mobile.ui.theme.NewTheme
+import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -79,7 +81,9 @@ fun DeletedChatsSettings(onBack: () -> Unit) {
         }
     }
 
+    ProvideHazeState { hazeState ->
     Box(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
+        Box(modifier = Modifier.fillMaxSize().hazeSource(state = hazeState)) {
         if (projectState.deletedLoading && deleted.isEmpty()) {
             LoadingState("Loading deleted chats…", Modifier.fillMaxSize().padding(top = PageHeaderHeight))
         } else if (projectState.error != null && deleted.isEmpty()) {
@@ -126,6 +130,7 @@ fun DeletedChatsSettings(onBack: () -> Unit) {
                 }
             }
         }
+        }
         PageHeader(
             title = "Deleted Chats",
             blurred = true,
@@ -168,6 +173,7 @@ fun DeletedChatsSettings(onBack: () -> Unit) {
             } else null,
             modifier = Modifier.align(Alignment.TopCenter),
         )
+    }
     }
 }
 

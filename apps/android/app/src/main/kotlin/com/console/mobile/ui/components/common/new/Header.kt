@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.console.mobile.ui.theme.NewTheme
+import dev.chrisbanes.haze.HazeState
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.ArrowLeft
 import io.github.lyxnx.compose.ui.tablericons.outline.Settings
@@ -48,13 +49,14 @@ fun PageHeader(
     blurred: Boolean = false,
     backgroundColor: Color = NewTheme.Background,
     blurRadius: Dp = 20.dp,
+    hazeState: HazeState? = LocalHazeState.current,
     actions: (@Composable RowScope.() -> Unit)? = null,
 ) {
     Box(
         modifier = modifier.fillMaxWidth().height(PageHeaderHeight),
     ) {
         if (blurred) {
-            BlurredHeaderScrim(backgroundColor = backgroundColor, blurRadius = blurRadius)
+            BlurredHeaderScrim(backgroundColor = backgroundColor, blurRadius = blurRadius, hazeState = hazeState)
         }
         Row(
             modifier = Modifier.fillMaxWidth().height(PageHeaderHeight).padding(horizontal = 16.dp),

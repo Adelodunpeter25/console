@@ -45,7 +45,10 @@ import com.console.mobile.core.util.limitTone
 import com.console.mobile.core.util.usageResetLabel
 import com.console.mobile.core.util.usedPercent
 import com.console.mobile.ui.components.ProviderIcon
+import com.console.mobile.ui.components.common.new.PageHeaderHeight
+import com.console.mobile.ui.components.common.new.ProvideHazeState
 import com.console.mobile.ui.theme.NewTheme
+import dev.chrisbanes.haze.hazeSource
 import com.console.mobile.ui.theme.color
 import console.v1.UsageLimit
 import console.v1.UsageReport
@@ -85,21 +88,13 @@ fun UsageSettings(onBack: (() -> Unit)? = null) {
     )
     val isLoading = usageState.loading && usageState.reports.isEmpty()
 
-    Column(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
-        PageHeader(
-            title = "Usage",
-            onBack = onBack,
-            actions = {
-                IconButton(onClick = { AppContainer.usageRepository.loadAllUsage(force = true) }, modifier = Modifier.size(36.dp)) {
-                    Icon(TablerIcons.Outline.Refresh, contentDescription = "Refresh", tint = NewTheme.TextPrimary, modifier = Modifier.size(16.dp))
-                }
-            },
-        )
+    ProvideHazeState { hazeState ->
+    Box(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
         SkeletonLoader(
             loading = isLoading,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().hazeSource(state = hazeState),
             skeleton = {
-                Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+                Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(top = PageHeaderHeight)) {
                     SectionSkeleton(rows = 2)
                     SectionSkeleton(rows = 2)
                     SectionSkeleton(rows = 2)
@@ -115,7 +110,7 @@ fun UsageSettings(onBack: (() -> Unit)? = null) {
                 },
                 modifier = Modifier.fillMaxSize(),
             ) {
-                Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 96.dp)) {
+                Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = PageHeaderHeight, bottom = 96.dp)) {
                     Text("Remaining quota for your signed-in providers. Pull to refresh.", color = NewTheme.TextSecondary, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 12.dp).padding(top = 8.dp))
                     cards.forEach { card ->
                         UsageProviderCard(
@@ -130,6 +125,18 @@ fun UsageSettings(onBack: (() -> Unit)? = null) {
                 }
             }
         }
+        PageHeader(
+            title = "Usage",
+            blurred = true,
+            onBack = onBack,
+            actions = {
+                IconButton(onClick = { AppContainer.usageRepository.loadAllUsage(force = true) }, modifier = Modifier.size(36.dp)) {
+                    Icon(TablerIcons.Outline.Refresh, contentDescription = "Refresh", tint = NewTheme.TextPrimary, modifier = Modifier.size(16.dp))
+                }
+            },
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
+    }
     }
 }
 

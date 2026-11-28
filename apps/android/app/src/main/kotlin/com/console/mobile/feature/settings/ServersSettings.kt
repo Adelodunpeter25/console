@@ -55,7 +55,10 @@ import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import com.console.mobile.ui.components.ConfirmButton
 import com.console.mobile.ui.components.confirmAlert
+import com.console.mobile.ui.components.common.new.PageHeaderHeight
+import com.console.mobile.ui.components.common.new.ProvideHazeState
 import com.console.mobile.ui.theme.NewTheme
+import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -200,18 +203,9 @@ fun ServersSettings(onBack: () -> Unit) {
                 )
             }
         } else {
-            PageHeader(
-                title = "Connection",
-                onBack = onBack,
-                actions = {
-                    HeaderIconButton(
-                        icon = TablerIcons.Outline.Plus,
-                        contentDescription = "Add environment",
-                        onClick = { editing = "__create__" },
-                    )
-                },
-            )
-            Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
+            ProvideHazeState { hazeState ->
+            Box(modifier = Modifier.fillMaxSize()) {
+            Column(modifier = Modifier.fillMaxSize().hazeSource(state = hazeState).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = PageHeaderHeight, bottom = 40.dp)) {
                 // No section heading: the page is already called
                 // "Connection", and a second "Environments" under it says
                 // the same thing twice.
@@ -245,6 +239,21 @@ fun ServersSettings(onBack: () -> Unit) {
                         }
                     }
                 }
+            }
+            PageHeader(
+                title = "Connection",
+                blurred = true,
+                onBack = onBack,
+                actions = {
+                    HeaderIconButton(
+                        icon = TablerIcons.Outline.Plus,
+                        contentDescription = "Add environment",
+                        onClick = { editing = "__create__" },
+                    )
+                },
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
+            }
             }
         }
     }

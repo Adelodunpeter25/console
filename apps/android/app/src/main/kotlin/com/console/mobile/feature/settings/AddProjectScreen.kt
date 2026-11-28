@@ -47,7 +47,9 @@ import io.github.lyxnx.compose.ui.tablericons.outline.EyeOff
 import io.github.lyxnx.compose.ui.tablericons.outline.FolderOpen
 import com.console.mobile.AppContainer
 import com.console.mobile.ui.components.confirmAlert
+import com.console.mobile.ui.components.common.new.ProvideHazeState
 import com.console.mobile.ui.theme.NewTheme
+import dev.chrisbanes.haze.hazeSource
 import com.console.mobile.ui.theme.ConsoleMonoFamily
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -98,11 +100,12 @@ fun AddProjectScreen(onBack: () -> Unit, onAdded: () -> Unit) {
 
     LaunchedEffect(Unit) { browse(null) }
 
+    ProvideHazeState { hazeState ->
     Box(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
         // Content scrolls under the blurred header; the footer and header are
         // overlaid on top, so this fills the whole screen and pads its top by
         // the header height instead of the header sitting in a column above.
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = Modifier.fillMaxSize().hazeSource(state = hazeState)) {
             when {
                 loading -> LoadingState("Browsing…", Modifier.fillMaxSize().padding(top = PageHeaderHeight))
                 error != null -> Box(
@@ -200,6 +203,7 @@ fun AddProjectScreen(onBack: () -> Unit, onAdded: () -> Unit) {
             },
             modifier = Modifier.align(Alignment.TopCenter),
         )
+    }
     }
 }
 

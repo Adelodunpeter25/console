@@ -104,7 +104,9 @@ import com.console.mobile.ui.components.common.new.LoadingState
 import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.components.common.new.PageHeaderHeight
 import com.console.mobile.ui.components.common.new.SearchInput
+import com.console.mobile.ui.components.common.new.ProvideHazeState
 import com.console.mobile.ui.theme.NewTheme
+import dev.chrisbanes.haze.hazeSource
 import io.github.lyxnx.compose.ui.tablericons.outline.AlertTriangle
 import io.github.lyxnx.compose.ui.tablericons.outline.ExternalLink
 import io.github.lyxnx.compose.ui.tablericons.outline.FileTypePdf
@@ -329,10 +331,12 @@ fun FilesScreen(onBack: () -> Unit) {
             if (sel.startsWith("$normalizedRoot/")) sel.removePrefix("$normalizedRoot/") else sel
         } ?: sel
         val subtitle = listOfNotNull(project?.name?.takeIf { it.isNotBlank() }, relativePath).joinToString(" · ")
+        ProvideHazeState { hazeState ->
         Box(modifier = Modifier.fillMaxSize().background(NewTheme.Black)) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .hazeSource(state = hazeState)
                     .padding(horizontal = 16.dp)
                     .padding(bottom = 16.dp),
             ) {
@@ -511,6 +515,7 @@ fun FilesScreen(onBack: () -> Unit) {
             zoomImage?.let { bytes ->
                 ImagePreviewDialog(image = bytes, onDismiss = { zoomImage = null })
             }
+        }
         }
         return
     }

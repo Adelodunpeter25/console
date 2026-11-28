@@ -42,7 +42,10 @@ import com.console.mobile.data.model.ROLE_SMOL
 import com.console.mobile.data.model.ROLE_VISION
 import com.console.mobile.ui.components.picker.ModelPickerSheet
 import com.console.mobile.ui.components.ProviderIcon
+import com.console.mobile.ui.components.common.new.PageHeaderHeight
+import com.console.mobile.ui.components.common.new.ProvideHazeState
 import com.console.mobile.ui.theme.NewTheme
+import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.launch
 import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.ActionButtonKind
@@ -86,10 +89,9 @@ fun ModelsSettings(onBack: () -> Unit) {
         pending = next
     }
 
-    Column(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
-        PageHeader(title = "Models", onBack = onBack)
-
-        Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
+    ProvideHazeState { hazeState ->
+    Box(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
+        Column(modifier = Modifier.fillMaxSize().hazeSource(state = hazeState).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = PageHeaderHeight, bottom = 32.dp)) {
             Text(
                 "Choose the model used for each harness role. Roles left not set use the chat model.",
                 color = NewTheme.TextSecondary, fontSize = 14.sp,
@@ -133,6 +135,8 @@ fun ModelsSettings(onBack: () -> Unit) {
                 Text(error, color = NewTheme.Danger, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp))
             }
         }
+        PageHeader(title = "Models", blurred = true, onBack = onBack, modifier = Modifier.align(Alignment.TopCenter))
+    }
     }
 
     val activeSpec = ROLE_SPECS.firstOrNull { it.role == sheetRole }

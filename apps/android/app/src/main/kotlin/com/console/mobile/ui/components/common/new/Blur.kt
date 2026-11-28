@@ -1,60 +1,83 @@
 package com.console.mobile.ui.components.common.new
 
-import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.console.mobile.ui.theme.NewTheme
+import dev.chrisbanes.haze.HazeProgressive
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.rememberHazeState
+
+val LocalHazeState = compositionLocalOf<HazeState?> { null }
+
+@Composable
+fun ProvideHazeState(content: @Composable (HazeState) -> Unit) {
+    val hazeState = rememberHazeState()
+    CompositionLocalProvider(LocalHazeState provides hazeState) {
+        content(hazeState)
+    }
+}
 
 /**
- * The scrim a blurred header is drawn on: a vertical gradient that is nearly
- * solid at the top and thins out towards the bottom, so content scrolling
- * underneath fades away rather than being cut off at a hard edge.
- *
- * Sized to its parent [Box], so call it from the box that also holds the sharp
- * header content. Note that `Modifier.blur` softens this gradient — Compose
- * cannot blur siblings — so the visible effect is the fade, not true backdrop
- * frosting.
+ * The scrim a blurred header is drawn on: uses Haze backdrop blur when a
+ * [HazeState] is provided (with a top-to-bottom progressive fade), falling back
+ * to a vertical gradient scrim otherwise.
  */
 @Composable
 fun BoxScope.BlurredHeaderScrim(
     backgroundColor: Color = NewTheme.Background,
     blurRadius: Dp = 20.dp,
+    hazeState: HazeState? = LocalHazeState.current,
 ) {
-    Box(
-        modifier = Modifier
-            .matchParentSize()
-            .then(
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    Modifier.blur(blurRadius)
-                } else {
-                    Modifier
-                }
-            )
-            .background(
-                Brush.verticalGradient(
-                    0.0f to backgroundColor.copy(alpha = 0.95f),
-                    0.75f to backgroundColor.copy(alpha = 0.85f),
-                    1.0f to backgroundColor.copy(alpha = 0.65f),
-                )
-            ),
-    )
+    if (hazeState != null) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .hazeEffect(
+                    state = hazeState,
+                    style = HazeStyle(
+                        backgroundColor = backgroundColor,
+                        tint = HazeTint(backgroundColor.copy(alpha = 0.65f)),
+                        blurRadius = blurRadius,
+                    ),
+                ) {
+                    progressive = HazeProgressive.verticalGradient(
+                        startIntensity = 1f,
+                        endIntensity = 0f,
+                    )
+                },
+        )
+    } else {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to backgroundColor.copy(alpha = 0.95f),
+                        0.75f to backgroundColor.copy(alpha = 0.85f),
+                        1.0f to backgroundColor.copy(alpha = 0.65f),
+                    )
+                ),
+        )
+    }
 }
 
 /**
  * A shared progressive/frosted blur header container for screens whose content scrolls
  * underneath the header bar.
- *
- * Places a background blur layer and gradient scrim behind the sharp [content].
  */
 @Composable
 fun BlurredHeaderContainer(
@@ -62,47 +85,59 @@ fun BlurredHeaderContainer(
     backgroundColor: Color = NewTheme.Background,
     blurRadius: Dp = 20.dp,
     height: Dp = PageHeaderHeight,
+    hazeState: HazeState? = LocalHazeState.current,
     content: @Composable () -> Unit,
 ) {
     Box(modifier = modifier.fillMaxWidth().height(height)) {
-        BlurredHeaderScrim(backgroundColor, blurRadius)
+        BlurredHeaderScrim(backgroundColor, blurRadius, hazeState)
         content()
     }
 }
 
 /**
  * A shared frosted/progressive blur container for bottom strips (such as the chat composer).
- *
- * Renders a bottom-anchored blur scrim with a top-to-bottom progressive fade:
- * completely transparent at the very top (so messages smoothly dissolve as they enter)
- * and rich dark background over the bottom interactive controls.
+ * Renders a bottom-anchored Haze backdrop blur with a top-to-bottom progressive fade.
  */
 @Composable
 fun BlurredBottomBar(
     modifier: Modifier = Modifier,
     backgroundColor: Color = NewTheme.Background,
     blurRadius: Dp = 20.dp,
+    hazeState: HazeState? = LocalHazeState.current,
     content: @Composable BoxScope.() -> Unit,
 ) {
     Box(modifier = modifier.fillMaxWidth()) {
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .then(
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        Modifier.blur(blurRadius)
-                    } else {
-                        Modifier
-                    }
-                )
-                .background(
-                    Brush.verticalGradient(
-                        0.0f to backgroundColor.copy(alpha = 0.70f),
-                        0.35f to backgroundColor.copy(alpha = 0.92f),
-                        1.0f to backgroundColor,
-                    )
-                ),
-        )
+        if (hazeState != null) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .hazeEffect(
+                        state = hazeState,
+                        style = HazeStyle(
+                            backgroundColor = backgroundColor,
+                            tint = HazeTint(backgroundColor.copy(alpha = 0.72f)),
+                            blurRadius = blurRadius,
+                        ),
+                    ) {
+                        progressive = HazeProgressive.verticalGradient(
+                            startIntensity = 0f,
+                            endIntensity = 1f,
+                        )
+                    },
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to backgroundColor.copy(alpha = 0.70f),
+                            0.35f to backgroundColor.copy(alpha = 0.92f),
+                            1.0f to backgroundColor,
+                        )
+                    ),
+            )
+        }
         content()
     }
 }

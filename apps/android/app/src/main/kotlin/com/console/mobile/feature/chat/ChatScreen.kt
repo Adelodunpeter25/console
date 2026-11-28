@@ -37,6 +37,8 @@ import com.console.mobile.ui.components.common.new.ChatLoadingSkeleton
 import com.console.mobile.ui.components.common.new.EmptyView
 import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.components.common.new.PageHeaderHeight
+import com.console.mobile.ui.components.common.new.ProvideHazeState
+import dev.chrisbanes.haze.hazeSource
 import com.console.mobile.ui.components.common.new.ScrollThumb
 import com.console.mobile.ui.theme.NewTheme
 import console.v1.SessionFileChange
@@ -309,7 +311,9 @@ fun ChatScreen(
         }
     }
 
+    ProvideHazeState { hazeState ->
     Box(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
+        Box(modifier = Modifier.fillMaxSize().hazeSource(state = hazeState)) {
         when {
             loadingMessages && !hasMessages -> ChatLoadingSkeleton(modifier = Modifier.padding(top = PageHeaderHeight))
             !hasMessages && !isStreaming -> EmptyView(title = "Start the conversation", description = "Ask anything about your project.", icon = TablerIcons.Outline.Message, modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight, bottom = 80.dp))
@@ -349,6 +353,8 @@ fun ChatScreen(
                     modifier = Modifier.align(Alignment.CenterEnd).padding(end = 2.dp, top = PageHeaderHeight, bottom = 80.dp),
                 )
             }
+        }
+
         }
 
         ChatHeader(
@@ -523,6 +529,8 @@ fun ChatScreen(
             onOpenUrl = onOpenUrl,
             onDismiss = { scriptsSheet = false },
         )
+    }
+
     }
 
     @Suppress("UNUSED_EXPRESSION")

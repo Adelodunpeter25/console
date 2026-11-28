@@ -56,7 +56,9 @@ import com.console.mobile.ui.components.common.new.Note
 import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.components.common.new.PageHeaderHeight
 import com.console.mobile.ui.components.common.new.SectionSkeleton
+import com.console.mobile.ui.components.common.new.ProvideHazeState
 import com.console.mobile.ui.theme.NewTheme
+import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -110,7 +112,9 @@ fun ChangesScreen(onBack: () -> Unit) {
     val totals = changeSummary(files)
     val rows = buildRows(files, repoPath)
 
+    ProvideHazeState { hazeState ->
     Box(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
+        Box(modifier = Modifier.fillMaxSize().hazeSource(state = hazeState)) {
         when {
             sessionId == null -> EmptyView(title = "No active session", description = "Open a chat to see its file changes.", icon = TablerIcons.Outline.GitBranch, modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight))
             loading -> Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(top = PageHeaderHeight)) { SectionSkeleton(rows = 4) }
@@ -142,6 +146,7 @@ fun ChangesScreen(onBack: () -> Unit) {
                 }
             }
         }
+        }
         PageHeader(
             title = "Changes",
             blurred = true,
@@ -149,6 +154,7 @@ fun ChangesScreen(onBack: () -> Unit) {
             actions = { HeaderIconButton(TablerIcons.Outline.Refresh, "Refresh", onClick = ::refresh) },
             modifier = Modifier.align(Alignment.TopCenter),
         )
+    }
     }
 }
 

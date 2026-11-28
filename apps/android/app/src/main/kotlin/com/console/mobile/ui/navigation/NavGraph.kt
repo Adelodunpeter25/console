@@ -59,6 +59,8 @@ import com.console.mobile.ui.components.common.new.ConfirmPromptHost
 import com.console.mobile.ui.components.common.new.FloatingNavBar
 import com.console.mobile.ui.components.common.new.FloatingNavTab
 import com.console.mobile.ui.theme.NewTheme
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.X
 
@@ -189,10 +191,11 @@ fun AppNavGraph() {
         containerColor = NewTheme.Background,
     ) { padding ->
         Box(modifier = Modifier.fillMaxSize().padding(padding)) {
+        val navHazeState = rememberHazeState()
         NavHost(
             navController = navController,
             startDestination = startDestination,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().hazeSource(state = navHazeState),
             // Forward pushes the new screen in from the right while the old
             // one drifts left; back is the same motion reversed.
             enterTransition = {
@@ -419,6 +422,7 @@ fun AppNavGraph() {
         ) {
             FloatingNavBar(
                 activeTab = activeNavTab ?: lastNavTab,
+                hazeState = navHazeState,
                 onSelectTab = { tab ->
                     if (tab == activeNavTab) return@FloatingNavBar
                     when (tab) {

@@ -60,6 +60,8 @@ import com.console.mobile.feature.home.EnvironmentSwitcher
 import com.console.mobile.data.model.SessionStatus
 import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.components.common.new.BlurredHeaderScrim
+import com.console.mobile.ui.components.common.new.ProvideHazeState
+import dev.chrisbanes.haze.hazeSource
 import com.console.mobile.ui.components.common.new.EmptyView
 import com.console.mobile.ui.components.common.new.HeaderIconButton
 import com.console.mobile.ui.components.common.new.PageHeader
@@ -180,12 +182,13 @@ fun HomeScreen(
         onOpenChat(id)
     }
 
+    ProvideHazeState { hazeState ->
     Column(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             PullToRefreshBox(
                 isRefreshing = refreshing,
                 onRefresh = ::onRefresh,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().hazeSource(state = hazeState),
             ) {
                 if (isLoading) {
                     Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(top = PageHeaderHeight)) {
@@ -342,6 +345,8 @@ fun HomeScreen(
                 }
             }
         }
+    }
+
     }
 
     val sheetSession = activeSession

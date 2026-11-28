@@ -42,7 +42,9 @@ import com.console.mobile.AppContainer
 import com.console.mobile.feature.settings.mcp.McpEditorForm
 import com.console.mobile.feature.settings.mcp.McpOAuthLauncher
 import com.console.mobile.feature.settings.mcp.McpServerCard
+import com.console.mobile.ui.components.common.new.ProvideHazeState
 import com.console.mobile.ui.theme.NewTheme
+import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.launch
 import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.ActionButtonKind
@@ -91,10 +93,12 @@ fun McpSettings(onBack: () -> Unit) {
             PageHeader(title = if (serverId != null) "Edit MCP server" else "Add MCP server", onBack = { editing = null })
             McpEditorForm(server = server, onDone = { editing = null }, modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp))
         } else {
+            ProvideHazeState { hazeState ->
             Box(modifier = Modifier.fillMaxSize()) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
+                        .hazeSource(state = hazeState)
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 16.dp)
                         .padding(top = PageHeaderHeight, bottom = 40.dp),
@@ -136,6 +140,7 @@ fun McpSettings(onBack: () -> Unit) {
                     actions = { AddButton("Add MCP server") { editing = "__create__" } },
                     modifier = Modifier.align(Alignment.TopCenter),
                 )
+            }
             }
         }
     }

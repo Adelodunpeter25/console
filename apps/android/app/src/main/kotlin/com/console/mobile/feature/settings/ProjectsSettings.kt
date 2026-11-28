@@ -43,7 +43,9 @@ import com.console.mobile.AppContainer
 import console.v1.ProjectInfo
 import com.console.mobile.ui.components.ConfirmButton
 import com.console.mobile.ui.components.confirmAlert
+import com.console.mobile.ui.components.common.new.ProvideHazeState
 import com.console.mobile.ui.theme.NewTheme
+import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -68,7 +70,9 @@ fun ProjectsSettings(onBack: () -> Unit, onAddProject: () -> Unit) {
 
     LaunchedEffect(Unit) { AppContainer.projectRepository.loadProjects() }
 
+    ProvideHazeState { hazeState ->
     Box(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
+        Box(modifier = Modifier.fillMaxSize().hazeSource(state = hazeState)) {
         if (projectState.loading && projectState.projects.isEmpty()) {
             LoadingState("Loading projects…", Modifier.fillMaxSize().padding(top = PageHeaderHeight))
         } else if (projectState.error != null && projectState.projects.isEmpty()) {
@@ -114,6 +118,7 @@ fun ProjectsSettings(onBack: () -> Unit, onAddProject: () -> Unit) {
                 }
             }
         }
+        }
         PageHeader(
             title = "Projects",
             blurred = true,
@@ -121,6 +126,7 @@ fun ProjectsSettings(onBack: () -> Unit, onAddProject: () -> Unit) {
             actions = { AddButton("Add folder", onAddProject) },
             modifier = Modifier.align(Alignment.TopCenter),
         )
+    }
     }
 }
 

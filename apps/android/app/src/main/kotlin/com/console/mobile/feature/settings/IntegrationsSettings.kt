@@ -1,6 +1,7 @@
 package com.console.mobile.feature.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,7 +31,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.Refresh
 import com.console.mobile.AppContainer
+import com.console.mobile.ui.components.common.new.PageHeaderHeight
+import com.console.mobile.ui.components.common.new.ProvideHazeState
 import com.console.mobile.ui.theme.NewTheme
+import dev.chrisbanes.haze.hazeSource
 import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.ActionButtonKind
 import com.console.mobile.ui.components.common.new.Banner
@@ -57,21 +61,13 @@ fun IntegrationsSettings(onBack: () -> Unit) {
 
     val isLoading = integrationsState.loading && integrationsState.integrations.isEmpty()
 
-    Column(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
-        PageHeader(
-            title = "Integrations",
-            onBack = onBack,
-            actions = {
-                IconButton(onClick = { AppContainer.integrationsRepository.loadIntegrations() }, modifier = Modifier.size(36.dp)) {
-                    Icon(TablerIcons.Outline.Refresh, contentDescription = "Refresh", tint = NewTheme.TextPrimary, modifier = Modifier.size(16.dp))
-                }
-            },
-        )
+    ProvideHazeState { hazeState ->
+    Box(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
         SkeletonLoader(
             loading = isLoading,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().hazeSource(state = hazeState),
             skeleton = {
-                Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+                Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(top = PageHeaderHeight)) {
                     SectionSkeleton(rows = 2)
                 }
             },
@@ -85,7 +81,7 @@ fun IntegrationsSettings(onBack: () -> Unit) {
                 },
                 modifier = Modifier.fillMaxSize(),
             ) {
-                Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
+                Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = PageHeaderHeight, bottom = 32.dp)) {
                     Text("Helper tools the server uses on your behalf. Status is checked live on the server — install anything missing and the row updates when it finishes.", color = NewTheme.TextSecondary, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 12.dp).padding(top = 8.dp))
                     integrationsState.error?.let { Banner(it, modifier = Modifier.padding(horizontal = 16.dp).padding(top = 12.dp)) }
                     if (integrationsState.integrations.isEmpty() && !isLoading) {
@@ -95,6 +91,18 @@ fun IntegrationsSettings(onBack: () -> Unit) {
                 }
             }
         }
+        PageHeader(
+            title = "Integrations",
+            blurred = true,
+            onBack = onBack,
+            actions = {
+                IconButton(onClick = { AppContainer.integrationsRepository.loadIntegrations() }, modifier = Modifier.size(36.dp)) {
+                    Icon(TablerIcons.Outline.Refresh, contentDescription = "Refresh", tint = NewTheme.TextPrimary, modifier = Modifier.size(16.dp))
+                }
+            },
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
+    }
     }
 }
 

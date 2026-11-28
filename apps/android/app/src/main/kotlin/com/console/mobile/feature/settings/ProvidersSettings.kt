@@ -49,7 +49,10 @@ import io.github.lyxnx.compose.ui.tablericons.outline.Edit
 import io.github.lyxnx.compose.ui.tablericons.outline.Plus
 import com.console.mobile.AppContainer
 import com.console.mobile.ui.components.confirmAlert
+import com.console.mobile.ui.components.common.new.PageHeaderHeight
+import com.console.mobile.ui.components.common.new.ProvideHazeState
 import com.console.mobile.ui.theme.NewTheme
+import dev.chrisbanes.haze.hazeSource
 import com.console.mobile.ui.components.ProviderIcon
 import kotlinx.coroutines.launch
 import com.console.mobile.ui.components.common.new.BaseSheet
@@ -119,8 +122,8 @@ fun ProvidersSettings(onBack: () -> Unit) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    Column(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
-        PageHeader(title = "Account", onBack = onBack)
+    ProvideHazeState { hazeState ->
+    Box(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
         PullToRefreshBox(
             isRefreshing = refreshing,
             onRefresh = {
@@ -133,9 +136,9 @@ fun ProvidersSettings(onBack: () -> Unit) {
                     refreshing = false
                 }
             },
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().hazeSource(state = hazeState),
         ) {
-        Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
+        Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = PageHeaderHeight, bottom = 40.dp)) {
             Text("Sign in to AI providers to use their models in chat.", color = NewTheme.TextSecondary, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 12.dp).padding(top = 8.dp))
             if (providerState.loadingProviders && providerState.providers.isEmpty()) {
                 SectionSkeleton(rows = 4)
@@ -203,6 +206,8 @@ fun ProvidersSettings(onBack: () -> Unit) {
             }
         }
         }
+        PageHeader(title = "Account", blurred = true, onBack = onBack, modifier = Modifier.align(Alignment.TopCenter))
+    }
     }
     // Account sheet for the tapped provider: every stored login as a row
     // (named by its label / email name, never the raw email), plus one

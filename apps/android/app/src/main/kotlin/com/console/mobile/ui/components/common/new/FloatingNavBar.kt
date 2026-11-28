@@ -31,6 +31,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.console.mobile.ui.theme.NewTheme
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.GitPullRequest
 import io.github.lyxnx.compose.ui.tablericons.outline.Message
@@ -52,6 +56,7 @@ fun FloatingNavBar(
     onSelectTab: (FloatingNavTab) -> Unit,
     onNewChat: () -> Unit,
     modifier: Modifier = Modifier,
+    hazeState: HazeState? = null,
 ) {
     Row(
         modifier = modifier
@@ -66,7 +71,20 @@ fun FloatingNavBar(
                 .height(54.dp)
                 .shadow(12.dp, CircleShape, ambientColor = Color.Black, spotColor = Color.Black)
                 .clip(CircleShape)
-                .background(NewTheme.Card)
+                .then(
+                    if (hazeState != null) {
+                        Modifier.hazeEffect(
+                            state = hazeState,
+                            style = HazeStyle(
+                                backgroundColor = NewTheme.Card,
+                                tint = HazeTint(NewTheme.Card.copy(alpha = 0.72f)),
+                                blurRadius = 20.dp,
+                            ),
+                        )
+                    } else {
+                        Modifier.background(NewTheme.Card)
+                    }
+                )
                 .border(1.dp, NewTheme.CardBorder, CircleShape)
                 .padding(4.dp),
             verticalAlignment = Alignment.CenterVertically,
