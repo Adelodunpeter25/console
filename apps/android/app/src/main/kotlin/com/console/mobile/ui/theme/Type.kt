@@ -18,6 +18,9 @@ import com.console.mobile.ui.code.JetBrainsMono
  */
 val ConsoleMonoFamily: FontFamily = JetBrainsMono
 
+/** Inter at 400 reads thinner than Roboto on dark; body text sits a touch heavier. */
+private const val NormalAxisWeight = 450
+
 /** Inter, one variable file so every weight the UI asks for renders as designed. */
 @OptIn(ExperimentalTextApi::class)
 val ConsoleSansFamily: FontFamily = FontFamily(
@@ -31,7 +34,7 @@ val ConsoleSansFamily: FontFamily = FontFamily(
         Font(
             R.font.inter_variable,
             weight = w,
-            variationSettings = FontVariation.Settings(FontVariation.weight(w.weight)),
+            variationSettings = FontVariation.Settings(FontVariation.weight(if (w == FontWeight.Normal) NormalAxisWeight else w.weight)),
         )
     },
 )
