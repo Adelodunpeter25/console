@@ -67,6 +67,7 @@ import com.console.mobile.ui.components.common.new.BlurredHeaderScrim
 import com.console.mobile.ui.components.common.new.ProvideHazeState
 import dev.chrisbanes.haze.hazeSource
 import com.console.mobile.ui.components.common.new.EmptyView
+import com.console.mobile.ui.components.common.new.ExpandingSearchHeader
 import com.console.mobile.ui.components.common.new.HeaderIconButton
 import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.components.common.new.PageHeaderHeight
@@ -114,10 +115,6 @@ fun HomeScreen(
     }
     var searchOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
-    BackHandler(enabled = searchOpen) {
-        searchOpen = false
-        searchQuery = ""
-    }
     var refreshing by remember { mutableStateOf(false) }
     var activeSession by remember { mutableStateOf<SessionHeader?>(null) }
     var branches by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
@@ -324,37 +321,31 @@ fun HomeScreen(
                     }
                 }
             }
-            AnimatedContent(
-                targetState = searchOpen,
-                transitionSpec = { fadeIn() togetherWith fadeOut() },
+            ExpandingSearchHeader(
+                open = searchOpen,
+                query = searchQuery,
+                onQueryChange = { searchQuery = it },
+                onClose = {
+                    searchOpen = false
+                    searchQuery = ""
+                },
+                placeholder = "Search threads…",
                 modifier = Modifier.align(Alignment.TopCenter),
-                label = "homeHeaderSearch",
-            ) { searching ->
-                if (searching) {
-                    HomeSearchHeader(
-                        query = searchQuery,
-                        onQueryChange = { searchQuery = it },
-                        onClose = {
-                            searchOpen = false
-                            searchQuery = ""
-                        },
-                    )
-                } else {
-                    PageHeader(
-                        title = "Console",
-                        blurred = true,
-                        showSettings = false,
-                        actions = {
-                            HeaderIconButton(
-                                icon = TablerIcons.Outline.Search,
-                                contentDescription = "Search threads",
-                                onClick = { searchOpen = true },
-                                modifier = Modifier.padding(end = 4.dp),
-                            )
-                            EnvironmentSwitcher()
-                        },
-                    )
-                }
+            ) {
+                PageHeader(
+                    title = "Console",
+                    blurred = true,
+                    showSettings = false,
+                    actions = {
+                        HeaderIconButton(
+                            icon = TablerIcons.Outline.Search,
+                            contentDescription = "Search threads",
+                            onClick = { searchOpen = true },
+                            modifier = Modifier.padding(end = 4.dp),
+                        )
+                        EnvironmentSwitcher()
+                    },
+                )
             }
         }
     }
@@ -364,56 +355,6 @@ fun HomeScreen(
     val sheetSession = activeSession
     if (sheetSession != null) {
         SessionActionsSheet(session = sheetSession, onDismiss = { activeSession = null })
-    }
-}
-
-@Composable
-private fun HomeSearchHeader(
-    query: String,
-    onQueryChange: (String) -> Unit,
-    onClose: () -> Unit,
-) {
-    val focusRequester = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        try { focusRequester.requestFocus() } catch (_: Exception) {}
-    }
-    Box(modifier = Modifier.fillMaxWidth().height(PageHeaderHeight)) {
-        BlurredHeaderScrim(backgroundColor = NewTheme.Background, blurRadius = 20.dp)
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = PageHeaderHeight - PageHeaderRowHeight).height(PageHeaderRowHeight).padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            HeaderIconButton(
-                icon = TablerIcons.Outline.ArrowLeft,
-                contentDescription = "Close search",
-                onClick = onClose,
-                modifier = Modifier.padding(end = 8.dp),
-            )
-            BasicTextField(
-                value = query,
-                onValueChange = onQueryChange,
-                singleLine = true,
-                textStyle = TextStyle(color = NewTheme.TextPrimary, fontSize = 16.sp),
-                cursorBrush = SolidColor(NewTheme.Accent),
-                modifier = Modifier.weight(1f).focusRequester(focusRequester),
-                decorationBox = { innerTextField ->
-                    Box(contentAlignment = Alignment.CenterStart) {
-                        if (query.isEmpty()) {
-                            Text("Search threads…", color = NewTheme.TextMuted, fontSize = 16.sp, maxLines = 1)
-                        }
-                        innerTextField()
-                    }
-                },
-            )
-            if (query.isNotEmpty()) {
-                Box(
-                    modifier = Modifier.size(28.dp).clip(CircleShape).clickable(onClickLabel = "Clear") { onQueryChange("") },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(TablerIcons.Outline.X, contentDescription = "Clear", tint = NewTheme.TextSecondary, modifier = Modifier.size(16.dp))
-                }
-            }
-        }
     }
 }
 

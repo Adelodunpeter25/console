@@ -24,6 +24,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -103,7 +104,7 @@ import com.console.mobile.ui.components.common.new.EmptyView
 import com.console.mobile.ui.components.common.new.LoadingState
 import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.components.common.new.PageHeaderHeight
-import com.console.mobile.ui.components.common.new.SearchInput
+import com.console.mobile.ui.components.common.new.ExpandingSearchHeader
 import com.console.mobile.ui.components.common.new.ProvideHazeState
 import com.console.mobile.ui.theme.NewTheme
 import dev.chrisbanes.haze.hazeSource
@@ -142,6 +143,7 @@ fun FilesScreen(onBack: () -> Unit) {
     val projectRoot = project?.path
 
     var searchQuery by remember { mutableStateOf("") }
+    var searchOpen by remember { mutableStateOf(false) }
     var debounced by remember { mutableStateOf("") }
     var searchResults by remember { mutableStateOf<List<FsTreeEntry>?>(null) }
     val resultsListState = rememberLazyListState()
@@ -289,6 +291,22 @@ fun FilesScreen(onBack: () -> Unit) {
             } finally {
                 if (selectedPath == path) fileLoading = false
             }
+        }
+    }
+
+    fun refreshTree() {
+        scope.launch {
+            entriesLoading = true
+            try {
+                val res = withContext(Dispatchers.IO) { AppContainer.fsRepository.browseDirectory(projectRoot) }
+                entries = res.entries
+                entriesError = null
+            } catch (e: Exception) {
+                entriesError = e.message
+            } finally {
+                entriesLoading = false
+            }
+            gitBadges = loadGitBadges(projectRoot)
         }
     }
 
@@ -471,10 +489,8 @@ fun FilesScreen(onBack: () -> Unit) {
             PageHeader(
                 title = fileName,
                 subtitle = subtitle,
-                blurred = true,
-                backgroundColor = NewTheme.Black,
                 onBack = { openedFromLink = false; selectedPath = null },
-                modifier = Modifier.align(Alignment.TopCenter),
+                modifier = Modifier.align(Alignment.TopCenter).background(NewTheme.Black),
                 actions = if (kind == FilePreviewKind.HTML) {
                     {
                         Box {
@@ -543,38 +559,33 @@ fun FilesScreen(onBack: () -> Unit) {
     }
 
     Column(modifier = Modifier.fillMaxSize().background(NewTheme.Black)) {
-        PageHeader(
-            title = "Files",
-            subtitle = project?.name,
-            blurred = true,
-            backgroundColor = NewTheme.Black,
-            onBack = onBack,
-            actions = {
-                HeaderIconButton(TablerIcons.Outline.Refresh, "Refresh", onClick = {
-                    scope.launch {
-                        entriesLoading = true
-                        try {
-                            val res = withContext(Dispatchers.IO) { AppContainer.fsRepository.browseDirectory(projectRoot) }
-                            entries = res.entries
-                            entriesError = null
-                        } catch (e: Exception) {
-                            entriesError = e.message
-                        } finally {
-                            entriesLoading = false
-                        }
-                        gitBadges = loadGitBadges(projectRoot)
-                    }
-                })
+        ExpandingSearchHeader(
+            open = searchOpen,
+            query = searchQuery,
+            onQueryChange = { searchQuery = it },
+            onClose = {
+                searchOpen = false
+                searchQuery = ""
             },
-        )
-        // Search bar.
-        SearchInput(
-            value = searchQuery,
-            onValueChange = { searchQuery = it },
             placeholder = "Search files",
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp),
-        )
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            backgroundColor = NewTheme.Black,
+        ) {
+            PageHeader(
+                title = "Files",
+                subtitle = project?.name,
+                blurred = true,
+                backgroundColor = NewTheme.Black,
+                onBack = onBack,
+                actions = {
+                    HeaderIconButton(TablerIcons.Outline.Search, "Search files", onClick = { searchOpen = true })
+                },
+            )
+        }
+        PullToRefreshBox(
+            isRefreshing = entriesLoading && entries.isNotEmpty(),
+            onRefresh = { refreshTree() },
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) {
             // Scrolling the results means the user has seen enough to act on
             // one of them, so get the keyboard out of the way.
             val keyboard = LocalSoftwareKeyboardController.current
