@@ -43,8 +43,8 @@ val PageHeaderRowHeight = 52.dp
 val PageHeaderHeight: Dp
     @Composable get() = PageHeaderRowHeight + WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
-/** Space the floating nav bar takes at the bottom: its 54dp pill plus 12dp above and below. */
-val FloatingBarClearance = 78.dp
+/** Space the floating nav bar takes at the bottom: its pill plus 12dp above and below. */
+val FloatingBarClearance = NavBarHeight + 24.dp
 
 /** Set by the nav host: the bar's clearance while it is showing, zero when hidden. */
 val LocalBottomBarClearance = compositionLocalOf { 0.dp }

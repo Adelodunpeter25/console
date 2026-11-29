@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -48,9 +48,11 @@ enum class FloatingNavTab { Chats, PullRequests, Usage, Settings }
  * Shown on top-level destinations (Home, Usage, Settings) and hidden inside
  * active workspaces (Chat, Files, Terminal) so they keep full vertical space.
  */
-/** Outer corner radius shared by the bar and the new-chat button; the selected tab nests 4dp inside it. */
-private val BarShape = RoundedCornerShape(22.dp)
-private val TabShape = RoundedCornerShape(18.dp)
+/** The bar, its selected tab and the new-chat button are all full pills/circles. */
+/** The bar's height; [FloatingBarClearance] in Header.kt is derived from it. */
+internal val NavBarHeight = 62.dp
+private val BarShape = CircleShape
+private val TabShape = CircleShape
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -71,7 +73,7 @@ fun FloatingNavBar(
         Row(
             modifier = Modifier
                 .weight(1f)
-                .height(54.dp)
+                .height(NavBarHeight)
                 .shadow(12.dp, BarShape, ambientColor = Color.Black, spotColor = Color.Black)
                 .clip(BarShape)
                 .then(
@@ -132,7 +134,7 @@ fun FloatingNavBar(
         val fabShape = BarShape
         Box(
             modifier = Modifier
-                .size(54.dp)
+                .size(NavBarHeight)
                 .graphicsLayer {
                     scaleX = fabScale
                     scaleY = fabScale
@@ -186,7 +188,7 @@ private fun NavPillItem(
     )
     Box(
         modifier = modifier
-            .height(46.dp)
+            .height(NavBarHeight - 8.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
