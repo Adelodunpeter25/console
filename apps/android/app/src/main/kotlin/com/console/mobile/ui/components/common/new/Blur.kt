@@ -21,6 +21,9 @@ import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.rememberHazeState
 
+/** Blur radius shared by every header scrim; change it here to tune them all. */
+val HeaderBlurRadius: Dp = 18.dp
+
 val LocalHazeState = compositionLocalOf<HazeState?> { null }
 
 @Composable
@@ -39,7 +42,7 @@ fun ProvideHazeState(content: @Composable (HazeState) -> Unit) {
 @Composable
 fun BoxScope.BlurredHeaderScrim(
     backgroundColor: Color = NewTheme.Background,
-    blurRadius: Dp = 20.dp,
+    blurRadius: Dp = HeaderBlurRadius,
     hazeState: HazeState? = LocalHazeState.current,
 ) {
     if (hazeState != null) {
@@ -83,7 +86,7 @@ fun BoxScope.BlurredHeaderScrim(
 fun BlurredHeaderContainer(
     modifier: Modifier = Modifier,
     backgroundColor: Color = NewTheme.Background,
-    blurRadius: Dp = 20.dp,
+    blurRadius: Dp = HeaderBlurRadius,
     height: Dp = PageHeaderHeight,
     hazeState: HazeState? = LocalHazeState.current,
     content: @Composable () -> Unit,

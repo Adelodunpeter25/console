@@ -72,7 +72,7 @@ fun PageHeader(
     onSettingsPress: (() -> Unit)? = null,
     blurred: Boolean = false,
     backgroundColor: Color = NewTheme.Background,
-    blurRadius: Dp = 20.dp,
+    blurRadius: Dp = HeaderBlurRadius,
     hazeState: HazeState? = LocalHazeState.current,
     actions: (@Composable RowScope.() -> Unit)? = null,
 ) {

@@ -82,7 +82,7 @@ private fun SearchHeader(
     }
     Box(modifier = Modifier.fillMaxWidth().height(PageHeaderHeight)) {
         if (blurred) {
-            BlurredHeaderScrim(backgroundColor = backgroundColor, blurRadius = 20.dp)
+            BlurredHeaderScrim(backgroundColor = backgroundColor, blurRadius = HeaderBlurRadius)
         } else {
             Box(modifier = Modifier.matchParentSize().background(backgroundColor))
         }
