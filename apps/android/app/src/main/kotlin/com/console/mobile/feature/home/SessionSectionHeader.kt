@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -55,7 +56,7 @@ internal fun SessionSectionHeader(
             .clip(RoundedCornerShape(8.dp))
             .clickable(enabled = !isSearch, onClick = onToggle)
             .padding(horizontal = 4.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.Bottom,
     ) {
         Text(
             section.projectName,
@@ -64,13 +65,14 @@ internal fun SessionSectionHeader(
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
+            modifier = Modifier.alignByBaseline().weight(1f, fill = false),
         )
         Text(
-            "  ${section.data.size}",
+            section.data.size.toString(),
             color = NewTheme.TextMuted,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Medium,
+            fontSize = 12.sp,
+            modifier = Modifier.alignByBaseline().padding(start = 8.dp),
         )
+        Spacer(Modifier.weight(1f))
     }
 }

@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,7 +39,7 @@ private fun SkeletonSessionRow() {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            modifier = Modifier.padding(end = 14.dp).size(44.dp).clip(RoundedCornerShape(14.dp)).background(NewTheme.Card),
+            modifier = Modifier.padding(end = 14.dp).size(20.dp).clip(CircleShape).background(NewTheme.Skeleton),
         )
         Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
             SkeletonBlock(modifier = Modifier.fillMaxWidth(0.62f), height = 15.dp, radius = 5.dp)

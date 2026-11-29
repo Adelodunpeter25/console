@@ -69,11 +69,7 @@ internal fun SessionRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            modifier = Modifier
-                .padding(end = 14.dp)
-                .size(44.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(NewTheme.Card),
+            modifier = Modifier.padding(end = 14.dp).size(20.dp),
             contentAlignment = Alignment.Center,
         ) {
             when {
@@ -90,7 +86,7 @@ internal fun SessionRow(
                     modifier = Modifier.size(20.dp),
                 )
                 showsUnreadDot(session, status) -> Box(
-                    modifier = Modifier.size(10.dp).clip(CircleShape).background(NewTheme.Accent),
+                    modifier = Modifier.size(14.dp).clip(CircleShape).background(NewTheme.Accent),
                 )
                 status == SessionStatus.Done -> Icon(
                     TablerIcons.Outline.Check,
@@ -99,7 +95,7 @@ internal fun SessionRow(
                     modifier = Modifier.size(20.dp),
                 )
                 else -> Box(
-                    modifier = Modifier.size(8.dp).clip(CircleShape).background(NewTheme.TextGhost),
+                    modifier = Modifier.size(11.dp).clip(CircleShape).background(NewTheme.TextGhost),
                 )
             }
         }
@@ -128,7 +124,7 @@ internal fun SessionRow(
                         session.title,
                         color = NewTheme.TextPrimary,
                         fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = if (showsUnreadDot(session, status)) FontWeight.Bold else FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
