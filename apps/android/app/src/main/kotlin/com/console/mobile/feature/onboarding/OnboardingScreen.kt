@@ -3,6 +3,7 @@ package com.console.mobile.feature.onboarding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -56,7 +57,7 @@ fun OnboardingScreen(onConnected: () -> Unit) {
     var testState by remember { mutableStateOf("idle") } // idle|testing|success|error
 
     Column(
-        modifier = Modifier.fillMaxSize().background(NewTheme.Background).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 48.dp),
+        modifier = Modifier.fillMaxSize().background(NewTheme.Background).statusBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 48.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

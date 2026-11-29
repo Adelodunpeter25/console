@@ -45,6 +45,7 @@ import console.v1.SessionHeader
 import com.console.mobile.ui.components.ConfirmButton
 import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.components.common.new.ProvideHazeState
+import com.console.mobile.ui.theme.ConsoleMonoFamily
 import com.console.mobile.ui.theme.NewTheme
 import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.Dispatchers
@@ -179,13 +180,34 @@ fun DeletedChatsSettings(onBack: () -> Unit) {
 
 @Composable
 private fun DeletedRow(item: SessionHeader, busy: Boolean, onRestore: () -> Unit, onDelete: () -> Unit) {
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp)) {
-        Text(item.title, color = NewTheme.TextPrimary, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        val ts = item.deleted_at ?: item.updated_at
-        Text("${folderName(item.cwd)} · Deleted ${formatRelativeTime(ts).ifBlank { "recently" }}", color = NewTheme.TextMuted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 1.dp))
-        Row(modifier = Modifier.padding(top = 12.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
-            ActionButton("Restore", onRestore, enabled = !busy, loading = busy, icon = TablerIcons.Outline.Refresh, compact = true)
-            ActionButton("Delete", onDelete, kind = ActionButtonKind.Danger, enabled = !busy, icon = TablerIcons.Outline.Trash, compact = true)
+    val ts = item.deleted_at ?: item.updated_at
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+            Text(item.title, color = NewTheme.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                "${folderName(item.cwd)} · ${formatRelativeTime(ts).ifBlank { "recently" }}",
+                color = NewTheme.TextMuted,
+                fontSize = 12.sp,
+                fontFamily = ConsoleMonoFamily,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 3.dp),
+            )
+        }
+        if (busy) {
+            Box(modifier = Modifier.size(80.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = NewTheme.TextSecondary, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+            }
+        } else {
+            IconButton(onClick = onRestore, modifier = Modifier.size(40.dp)) {
+                Icon(TablerIcons.Outline.Restore, contentDescription = "Restore", tint = NewTheme.TextPrimary, modifier = Modifier.size(20.dp))
+            }
+            IconButton(onClick = onDelete, modifier = Modifier.size(40.dp)) {
+                Icon(TablerIcons.Outline.Trash, contentDescription = "Delete permanently", tint = NewTheme.Danger, modifier = Modifier.size(20.dp))
+            }
         }
     }
 }

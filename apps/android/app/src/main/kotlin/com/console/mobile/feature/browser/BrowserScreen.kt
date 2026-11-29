@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -41,7 +42,7 @@ fun BrowserScreen(
     // System back walks the history before it leaves the surface.
     BackHandler(enabled = state.canGoBack) { state.goBack() }
 
-    Column(modifier.fillMaxSize().background(NewTheme.Background)) {
+    Column(modifier.fillMaxSize().background(NewTheme.Background).statusBarsPadding()) {
         BrowserToolbar(state, trailing = toolbarTrailing)
         Box(Modifier.weight(1f).fillMaxWidth()) {
             BrowserWebView(state, Modifier.fillMaxSize(), onExternalUrl)

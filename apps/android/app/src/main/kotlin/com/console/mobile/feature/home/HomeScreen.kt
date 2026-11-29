@@ -66,6 +66,7 @@ import com.console.mobile.ui.components.common.new.EmptyView
 import com.console.mobile.ui.components.common.new.HeaderIconButton
 import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.components.common.new.PageHeaderHeight
+import com.console.mobile.ui.components.common.new.PageHeaderRowHeight
 import androidx.compose.foundation.lazy.items
 import com.console.mobile.ui.components.common.new.hideKeyboardOnScroll
 import com.console.mobile.ui.theme.NewTheme
@@ -352,7 +353,7 @@ private fun HomeSearchHeader(
     Box(modifier = Modifier.fillMaxWidth().height(PageHeaderHeight)) {
         BlurredHeaderScrim(backgroundColor = NewTheme.Background, blurRadius = 20.dp)
         Row(
-            modifier = Modifier.fillMaxWidth().height(PageHeaderHeight).padding(horizontal = 16.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = PageHeaderHeight - PageHeaderRowHeight).height(PageHeaderRowHeight).padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             HeaderIconButton(

@@ -138,7 +138,7 @@ fun ProvidersSettings(onBack: () -> Unit) {
             },
             modifier = Modifier.fillMaxSize().hazeSource(state = hazeState),
         ) {
-        Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = PageHeaderHeight, bottom = 40.dp)) {
+        Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = PageHeaderHeight, bottom = 96.dp)) {
             Text("Sign in to AI providers to use their models in chat.", color = NewTheme.TextSecondary, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 12.dp).padding(top = 8.dp))
             if (providerState.loadingProviders && providerState.providers.isEmpty()) {
                 SectionSkeleton(rows = 4)

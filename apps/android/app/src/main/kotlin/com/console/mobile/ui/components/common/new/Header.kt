@@ -4,6 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,8 +32,15 @@ import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.ArrowLeft
 import io.github.lyxnx.compose.ui.tablericons.outline.Settings
 
-/** Standard header row height: a 40dp control plus 10dp above and below. */
-val PageHeaderHeight = 52.dp
+/** Header row height: a 40dp control plus 10dp above and below. */
+val PageHeaderRowHeight = 52.dp
+
+/**
+ * Full header height: the row plus the status bar it extends under, so the
+ * blurred scrim covers the status bar and content scrolls beneath both.
+ */
+val PageHeaderHeight: Dp
+    @Composable get() = PageHeaderRowHeight + WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
 /**
  * Screen header: optional back button, a left-aligned title with an optional
@@ -59,7 +69,7 @@ fun PageHeader(
             BlurredHeaderScrim(backgroundColor = backgroundColor, blurRadius = blurRadius, hazeState = hazeState)
         }
         Row(
-            modifier = Modifier.fillMaxWidth().height(PageHeaderHeight).padding(horizontal = 16.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = PageHeaderHeight - PageHeaderRowHeight).height(PageHeaderRowHeight).padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (onBack != null) {

@@ -190,7 +190,7 @@ fun AppNavGraph() {
     Scaffold(
         containerColor = NewTheme.Background,
     ) { padding ->
-        Box(modifier = Modifier.fillMaxSize().padding(padding)) {
+        Box(modifier = Modifier.fillMaxSize().padding(bottom = padding.calculateBottomPadding())) {
         val navHazeState = rememberHazeState()
         NavHost(
             navController = navController,
