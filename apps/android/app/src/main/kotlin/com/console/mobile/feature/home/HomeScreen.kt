@@ -250,17 +250,7 @@ fun HomeScreen(
                         contentPadding = PaddingValues(top = PageHeaderHeight, bottom = 96.dp),
                         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp).hideKeyboardOnScroll(),
                     ) {
-                        val isSearching = searchQuery.trim().isNotEmpty()
-                        val workspacesCollapsed = !isSearching && "workspaces" in collapsedSections
-                        if (!isSearching && sections.isNotEmpty()) {
-                            item(key = "workspaces-label") {
-                                WorkspacesLabel(
-                                    collapsed = workspacesCollapsed,
-                                    onToggle = { toggleSection("workspaces") },
-                                )
-                            }
-                        }
-                        if (!workspacesCollapsed) {
+                        run {
                             sections.forEachIndexed { sIdx, section ->
                                 val isSearchSection = section.projectId == "search"
                                 val sectionKey = sectionCollapseKey(section)
@@ -271,11 +261,6 @@ fun HomeScreen(
                                         isFirst = sIdx == 0,
                                         collapsed = collapsed,
                                         onToggle = { if (!isSearchSection) toggleSection(sectionKey) },
-                                        onNewChat = if (!isSearchSection && section.projectId != null && section.projectId != "pinned" && section.projectId != "settled") {
-                                            { startChat(section.projectId) }
-                                        } else {
-                                            null
-                                        },
                                     )
                                 }
                                 if (!collapsed) {
@@ -297,7 +282,6 @@ fun HomeScreen(
                                             draftPreview = preview,
                                             hasAutomation = session.id in automationSessionIds,
                                             hasWebhook = session.id in webhookSessionIds,
-                                            indented = !isSearchSection,
                                             onClick = {
                                                 scope.launch { AppContainer.sessionRepository.loadDetail(session.id) }
                                                 AppContainer.appStateHolder.openChatSession(session.id)

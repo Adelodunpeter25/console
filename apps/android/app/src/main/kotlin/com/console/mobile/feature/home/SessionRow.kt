@@ -4,6 +4,11 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.RoundedCornerShape
+import io.github.lyxnx.compose.ui.tablericons.outline.AlertTriangle
+import com.console.mobile.ui.theme.ConsoleMonoFamily
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
@@ -51,7 +56,6 @@ internal fun SessionRow(
     draftPreview: String?,
     hasAutomation: Boolean = false,
     hasWebhook: Boolean = false,
-    indented: Boolean = true,
     onClick: () -> Unit,
     onLongPress: () -> Unit,
 ) {
@@ -59,42 +63,48 @@ internal fun SessionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(NewTheme.FieldRadius))
             .combinedClickable(onClick = onClick, onLongClick = onLongPress)
-            .padding(horizontal = 12.dp, vertical = 11.dp),
+            .padding(horizontal = 4.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Leading status mark, matching desktop's sidebar row.
         Box(
-            modifier = Modifier.padding(end = 10.dp).size(18.dp),
+            modifier = Modifier
+                .padding(end = 14.dp)
+                .size(44.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(NewTheme.Card),
             contentAlignment = Alignment.Center,
         ) {
             when {
                 status == SessionStatus.Working -> CircularProgressIndicator(
-                    color = NewTheme.Accent,
+                    color = NewTheme.Success,
                     strokeWidth = 2.dp,
                     strokeCap = StrokeCap.Round,
-                    modifier = Modifier.size(15.dp),
+                    modifier = Modifier.size(18.dp),
                 )
-                status == SessionStatus.NeedsAttention -> Box(
-                    modifier = Modifier.size(9.dp).clip(CircleShape).background(NewTheme.Danger),
+                status == SessionStatus.NeedsAttention -> Icon(
+                    TablerIcons.Outline.AlertTriangle,
+                    contentDescription = "Needs attention",
+                    tint = NewTheme.Warning,
+                    modifier = Modifier.size(20.dp),
                 )
                 showsUnreadDot(session, status) -> Box(
-                    modifier = Modifier.size(9.dp).clip(CircleShape).background(NewTheme.Accent),
+                    modifier = Modifier.size(10.dp).clip(CircleShape).background(NewTheme.Accent),
                 )
                 status == SessionStatus.Done -> Icon(
                     TablerIcons.Outline.Check,
                     contentDescription = "Ready",
-                    tint = NewTheme.Success,
-                    modifier = Modifier.size(15.dp),
+                    tint = NewTheme.TextMuted,
+                    modifier = Modifier.size(20.dp),
                 )
                 else -> Box(
-                    modifier = Modifier.size(7.dp).clip(CircleShape).background(NewTheme.TextGhost),
+                    modifier = Modifier.size(8.dp).clip(CircleShape).background(NewTheme.TextGhost),
                 )
             }
         }
 
-        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+        Column(modifier = Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (titlePending) {
                     var dots by remember(session.id) { mutableStateOf(0) }
@@ -118,6 +128,7 @@ internal fun SessionRow(
                         session.title,
                         color = NewTheme.TextPrimary,
                         fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
@@ -149,37 +160,18 @@ internal fun SessionRow(
                 }
             }
             when (session.launch_state) {
-                "provisioning" -> Text(
-                    "Creating worktree…",
-                    color = NewTheme.Accent,
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
-                "failed" -> Text(
-                    "Worktree failed",
-                    color = NewTheme.Danger,
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
+                "provisioning" -> SubLine("Creating worktree…", NewTheme.Accent)
+                "failed" -> SubLine("Worktree failed", NewTheme.Danger)
                 else -> if (isDraft && draftPreview != null) {
-                    Text(
-                        draftPreview,
-                        color = NewTheme.Warning,
-                        fontSize = 13.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
+                    SubLine(draftPreview, NewTheme.Warning)
+                } else {
+                    SubLine(listOfNotNull(projectName.ifBlank { null }, branch).joinToString(" · "), NewTheme.TextMuted)
                 }
             }
         }
 
         val ts = if (session.updated_at > 0) session.updated_at else session.created_at
-        Text(shortRelative(ts), color = NewTheme.TextMuted, fontSize = 13.sp)
+        Text(shortRelative(ts), color = NewTheme.TextMuted, fontSize = 12.sp)
     }
 }
 
@@ -193,4 +185,16 @@ internal fun showsUnreadDot(session: SessionHeader, status: SessionStatus?): Boo
 private fun shortRelative(ts: Long): String {
     if (ts <= 0) return ""
     return formatRelativeTime(ts).replace(" ago", "").replace("just now", "now")
+}
+
+@Composable
+private fun SubLine(text: String, color: androidx.compose.ui.graphics.Color) {
+    Text(
+        text,
+        color = color,
+        fontSize = 12.sp,
+        fontFamily = ConsoleMonoFamily,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
 }

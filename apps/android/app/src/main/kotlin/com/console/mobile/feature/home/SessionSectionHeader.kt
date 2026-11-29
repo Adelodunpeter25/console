@@ -39,112 +39,40 @@ internal fun sectionCollapseKey(section: GroupedProjectSection): String = when {
     else -> "general"
 }
 
-/** "My workspaces" label above Pinned and the project groups, matching desktop. */
-@Composable
-internal fun WorkspacesLabel(
-    collapsed: Boolean,
-    onToggle: () -> Unit,
-) {
-    val rotation by animateFloatAsState(
-        targetValue = if (collapsed) -90f else 0f,
-        label = "workspacesChevron",
-    )
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 6.dp, bottom = 2.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onToggle)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            "My workspaces",
-            color = NewTheme.TextMuted,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-        )
-        Icon(
-            TablerIcons.Outline.ChevronDown,
-            contentDescription = if (collapsed) "Expand workspaces" else "Collapse workspaces",
-            tint = NewTheme.TextMuted,
-            modifier = Modifier
-                .size(14.dp)
-                .graphicsLayer { rotationZ = rotation },
-        )
-    }
-}
-
-/**
- * Desktop-style collapsible section header: leading chevron, group name, and
- * a trailing "+" button for real projects.
- */
+/** Flat label above a group of sessions; tapping it collapses the group. */
 @Composable
 internal fun SessionSectionHeader(
     section: GroupedProjectSection,
     isFirst: Boolean,
     collapsed: Boolean,
     onToggle: () -> Unit,
-    onNewChat: (() -> Unit)?,
 ) {
     val isSearch = section.projectId == "search"
-    val rotation by animateFloatAsState(
-        targetValue = if (collapsed) -90f else 0f,
-        label = "sectionChevron",
-    )
-    val shape = RoundedCornerShape(12.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = if (isFirst) 4.dp else 10.dp, bottom = 4.dp)
-            .height(40.dp)
-            .clip(shape)
-            .then(
-                if (!isSearch) {
-                    Modifier.background(Color(0xFF131315))
-                } else {
-                    Modifier
-                }
-            )
+            .padding(top = if (isFirst) 4.dp else 14.dp)
+            .clip(RoundedCornerShape(8.dp))
             .clickable(enabled = !isSearch, onClick = onToggle)
-            .padding(start = 12.dp, end = 6.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+            .padding(horizontal = 4.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.weight(1f),
-        ) {
-            if (!isSearch) {
-                Icon(
-                    TablerIcons.Outline.ChevronDown,
-                    contentDescription = null,
-                    tint = NewTheme.TextGhost,
-                    modifier = Modifier
-                        .size(14.dp)
-                        .graphicsLayer { rotationZ = rotation },
-                )
-            }
+        Text(
+            if (isSearch) section.projectName else section.projectName.uppercase(),
+            color = if (isSearch) NewTheme.TextPrimary else NewTheme.Accent,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = if (isSearch) 0.sp else 1.4.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (collapsed) {
             Text(
-                section.projectName,
-                color = if (isSearch) NewTheme.TextPrimary else NewTheme.TextSecondary,
-                fontSize = 16.sp,
+                "  ${section.data.size}",
+                color = NewTheme.TextMuted,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = if (isSearch) 0.dp else 10.dp),
             )
-        }
-        if (onNewChat != null) {
-            IconButton(onClick = onNewChat, modifier = Modifier.size(32.dp)) {
-                Icon(
-                    TablerIcons.Outline.Plus,
-                    contentDescription = "New chat in ${section.projectName}",
-                    tint = NewTheme.TextSecondary,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
         }
     }
 }
