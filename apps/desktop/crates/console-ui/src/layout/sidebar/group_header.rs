@@ -37,7 +37,7 @@ fn header_label(theme: Theme, label: impl Into<SharedString>, count: usize) -> g
     div()
         .min_w_0()
         .flex()
-        .items_baseline()
+        .items_center()
         .gap(px(8.0))
         .text_size(px(14.5))
         .child(
