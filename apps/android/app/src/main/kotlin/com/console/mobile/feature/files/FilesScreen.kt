@@ -24,6 +24,10 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import com.console.mobile.ui.components.common.new.PageBottomPadding
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -560,33 +564,21 @@ fun FilesScreen(onBack: () -> Unit) {
         return
     }
 
-    Column(modifier = Modifier.fillMaxSize().background(NewTheme.Black)) {
-        ExpandingSearchHeader(
-            open = searchOpen,
-            query = searchQuery,
-            onQueryChange = { searchQuery = it },
-            onClose = {
-                searchOpen = false
-                searchQuery = ""
-            },
-            placeholder = "Search files",
-            backgroundColor = NewTheme.Black,
-        ) {
-            PageHeader(
-                title = "Files",
-                subtitle = project?.name,
-                blurred = true,
-                backgroundColor = NewTheme.Black,
-                onBack = onBack,
-                actions = {
-                    HeaderIconButton(TablerIcons.Outline.Search, "Search files", onClick = { searchOpen = true })
-                },
-            )
-        }
+    ProvideHazeState { hazeState ->
+    val pullState = rememberPullToRefreshState()
+    Box(modifier = Modifier.fillMaxSize().background(NewTheme.Black)) {
         PullToRefreshBox(
             isRefreshing = entriesLoading && entries.isNotEmpty(),
             onRefresh = { refreshTree() },
-            modifier = Modifier.weight(1f).fillMaxWidth(),
+            state = pullState,
+            indicator = {
+                PullToRefreshDefaults.Indicator(
+                    state = pullState,
+                    isRefreshing = entriesLoading && entries.isNotEmpty(),
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = PageHeaderHeight),
+                )
+            },
+            modifier = Modifier.fillMaxSize().hazeSource(state = hazeState),
         ) {
             // Scrolling the results means the user has seen enough to act on
             // one of them, so get the keyboard out of the way.
@@ -596,17 +588,17 @@ fun FilesScreen(onBack: () -> Unit) {
                     .collect { scrolling -> if (scrolling) keyboard?.hide() }
             }
             when {
-                projectRoot == null -> EmptyView(title = "No project selected", description = "Add a project folder in Settings → Projects.", icon = TablerIcons.Outline.FolderOpen, modifier = Modifier.fillMaxSize())
-                entriesLoading && entries.isEmpty() -> LoadingState(modifier = Modifier.fillMaxSize())
-                entriesError != null && entries.isEmpty() -> EmptyView(title = "Couldn't load directory", description = entriesError, icon = TablerIcons.Outline.AlertTriangle, iconTint = NewTheme.Danger, modifier = Modifier.fillMaxSize())
+                projectRoot == null -> EmptyView(title = "No project selected", description = "Add a project folder in Settings → Projects.", icon = TablerIcons.Outline.FolderOpen, modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight))
+                entriesLoading && entries.isEmpty() -> LoadingState(modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight))
+                entriesError != null && entries.isEmpty() -> EmptyView(title = "Couldn't load directory", description = entriesError, icon = TablerIcons.Outline.AlertTriangle, iconTint = NewTheme.Danger, modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight))
                 searchResults != null -> {
                     val results = searchResults ?: emptyList()
                     if (searching && results.isEmpty()) {
-                        LoadingState(modifier = Modifier.fillMaxSize())
+                        LoadingState(modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight))
                     } else if (results.isEmpty()) {
-                        EmptyView(title = "No results", description = "No files match \"$searchQuery\".", icon = TablerIcons.Outline.Search, modifier = Modifier.fillMaxSize())
+                        EmptyView(title = "No results", description = "No files match \"$searchQuery\".", icon = TablerIcons.Outline.Search, modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight))
                     } else {
-                        LazyColumn(state = resultsListState, modifier = Modifier.fillMaxSize()) {
+                        LazyColumn(state = resultsListState, contentPadding = PaddingValues(top = PageHeaderHeight, bottom = PageBottomPadding), modifier = Modifier.fillMaxSize()) {
                             items(results, key = { it.path }) { r ->
                                 TreeRowEntry(
                                     entry = r,
@@ -622,7 +614,7 @@ fun FilesScreen(onBack: () -> Unit) {
                         }
                     }
                 }
-                else -> LazyColumn(modifier = Modifier.fillMaxSize()) {
+                else -> LazyColumn(contentPadding = PaddingValues(top = PageHeaderHeight, bottom = PageBottomPadding), modifier = Modifier.fillMaxSize()) {
                     items(flattenTree(entries, expanded, childrenByPath, loadingDirs), key = { it.key }) { row ->
                         when (row.kind) {
                             TreeKind.Loading -> Row(modifier = Modifier.fillMaxWidth().padding(start = (16 + row.depth * 18).dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -648,8 +640,32 @@ fun FilesScreen(onBack: () -> Unit) {
                 }
             }
         }
+        ExpandingSearchHeader(
+            open = searchOpen,
+            query = searchQuery,
+            onQueryChange = { searchQuery = it },
+            onClose = {
+                searchOpen = false
+                searchQuery = ""
+            },
+            placeholder = "Search files",
+            backgroundColor = NewTheme.Black,
+            modifier = Modifier.align(Alignment.TopCenter),
+        ) {
+            PageHeader(
+                title = "Files",
+                subtitle = project?.name,
+                blurred = true,
+                backgroundColor = NewTheme.Black,
+                onBack = onBack,
+                actions = {
+                    HeaderIconButton(TablerIcons.Outline.Search, "Search files", onClick = { searchOpen = true })
+                },
+            )
+        }
         @Suppress("UNUSED_EXPRESSION")
         fsState
+    }
     }
 }
 
