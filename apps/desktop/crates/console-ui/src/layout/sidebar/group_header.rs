@@ -50,8 +50,9 @@ fn header_label(theme: Theme, label: impl Into<SharedString>, count: usize) -> g
         .child(
             div()
                 .flex_none()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(theme.text_tertiary)
+                .text_size(px(12.0))
+                .font_weight(FontWeight::NORMAL)
+                .text_color(theme.text_ghost)
                 .child(count.to_string()),
         )
 }
