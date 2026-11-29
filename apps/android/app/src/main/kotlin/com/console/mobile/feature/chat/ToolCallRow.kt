@@ -94,11 +94,17 @@ fun ToolCallRow(
                 ToolIcon(call, sizeDp = 16)
                 Spacer(Modifier.width(8.dp))
             }
-            Text(call.displayLabel, color = NewTheme.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            Text(
+                call.displayLabel,
+                color = NewTheme.TextPrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = if (summary.isNullOrEmpty()) Modifier.weight(1f) else Modifier,
+            )
             if (!summary.isNullOrEmpty()) {
                 Text(summary, color = NewTheme.TextMuted, fontSize = 12.sp, fontFamily = ConsoleMonoFamily, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 8.dp))
-            } else {
-                Spacer(modifier = Modifier.weight(1f))
             }
             if (diffs.isNotEmpty()) {
                 DiffSummaryBadge(addedCount = added, removedCount = removed)
