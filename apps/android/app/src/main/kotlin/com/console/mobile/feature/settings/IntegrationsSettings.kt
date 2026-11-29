@@ -32,6 +32,7 @@ import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.Refresh
 import com.console.mobile.AppContainer
 import com.console.mobile.ui.components.common.new.PageHeaderHeight
+import com.console.mobile.ui.components.common.new.PageBottomPadding
 import com.console.mobile.ui.components.common.new.ProvideHazeState
 import com.console.mobile.ui.theme.NewTheme
 import dev.chrisbanes.haze.hazeSource
@@ -81,7 +82,7 @@ fun IntegrationsSettings(onBack: () -> Unit) {
                 },
                 modifier = Modifier.fillMaxSize(),
             ) {
-                Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = PageHeaderHeight, bottom = 32.dp)) {
+                Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = PageHeaderHeight, bottom = PageBottomPadding)) {
                     Text("Helper tools the server uses on your behalf. Status is checked live on the server — install anything missing and the row updates when it finishes.", color = NewTheme.TextSecondary, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 12.dp).padding(top = 8.dp))
                     integrationsState.error?.let { Banner(it, modifier = Modifier.padding(horizontal = 16.dp).padding(top = 12.dp)) }
                     if (integrationsState.integrations.isEmpty() && !isLoading) {

@@ -56,6 +56,7 @@ import com.journeyapps.barcodescanner.ScanOptions
 import com.console.mobile.ui.components.ConfirmButton
 import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.components.common.new.PageHeaderHeight
+import com.console.mobile.ui.components.common.new.PageBottomPadding
 import com.console.mobile.ui.components.common.new.ProvideHazeState
 import com.console.mobile.ui.theme.NewTheme
 import dev.chrisbanes.haze.hazeSource
@@ -169,7 +170,7 @@ fun ServersSettings(onBack: () -> Unit) {
                     onCodeChange = { pairingCode = it },
                     error = scanError,
                     onDone = { editing = null },
-                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp),
+                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = PageBottomPadding),
                 )
             } else {
                 PageHeader(
@@ -199,13 +200,13 @@ fun ServersSettings(onBack: () -> Unit) {
                     onHostChange = { pairingHost = it },
                     onCodeChange = { pairingCode = it },
                     onDone = { editing = null },
-                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp),
+                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = PageBottomPadding),
                 )
             }
         } else {
             ProvideHazeState { hazeState ->
             Box(modifier = Modifier.fillMaxSize()) {
-            Column(modifier = Modifier.fillMaxSize().hazeSource(state = hazeState).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = PageHeaderHeight, bottom = 40.dp)) {
+            Column(modifier = Modifier.fillMaxSize().hazeSource(state = hazeState).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = PageHeaderHeight, bottom = PageBottomPadding)) {
                 // No section heading: the page is already called
                 // "Connection", and a second "Environments" under it says
                 // the same thing twice.

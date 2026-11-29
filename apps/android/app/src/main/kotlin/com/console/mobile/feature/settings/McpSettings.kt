@@ -56,6 +56,7 @@ import com.console.mobile.ui.components.common.new.SectionDivider
 import com.console.mobile.ui.components.common.new.EmptyView
 import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.components.common.new.PageHeaderHeight
+import com.console.mobile.ui.components.common.new.PageBottomPadding
 
 /**
  * MCP servers settings, mirroring the desktop `mcp_page.rs`: server cards
@@ -91,7 +92,7 @@ fun McpSettings(onBack: () -> Unit) {
             val serverId = editing!!.takeIf { it != "__create__" }
             val server = mcpState.servers.firstOrNull { it.id == serverId }
             PageHeader(title = if (serverId != null) "Edit MCP server" else "Add MCP server", onBack = { editing = null })
-            McpEditorForm(server = server, onDone = { editing = null }, modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp))
+            McpEditorForm(server = server, onDone = { editing = null }, modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = PageBottomPadding))
         } else {
             ProvideHazeState { hazeState ->
             Box(modifier = Modifier.fillMaxSize()) {
@@ -101,7 +102,7 @@ fun McpSettings(onBack: () -> Unit) {
                         .hazeSource(state = hazeState)
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 16.dp)
-                        .padding(top = PageHeaderHeight, bottom = 40.dp),
+                        .padding(top = PageHeaderHeight, bottom = PageBottomPadding),
                 ) {
                     Text(
                         "Connect external tools and services via local stdio or remote HTTP servers.",

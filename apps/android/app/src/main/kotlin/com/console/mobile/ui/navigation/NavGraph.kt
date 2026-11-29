@@ -57,6 +57,8 @@ import com.console.mobile.feature.settings.UsageSettings
 import com.console.mobile.feature.terminal.TerminalScreen
 import com.console.mobile.ui.components.common.new.ConfirmPromptHost
 import com.console.mobile.ui.components.common.new.FloatingNavBar
+import com.console.mobile.ui.components.common.new.FloatingBarClearance
+import com.console.mobile.ui.components.common.new.LocalBottomBarClearance
 import com.console.mobile.ui.components.common.new.FloatingNavTab
 import com.console.mobile.ui.theme.NewTheme
 import dev.chrisbanes.haze.hazeSource
@@ -190,6 +192,7 @@ fun AppNavGraph() {
     Scaffold(
         containerColor = NewTheme.Background,
     ) { padding ->
+        CompositionLocalProvider(LocalBottomBarClearance provides (if (activeNavTab != null) FloatingBarClearance else 0.dp)) {
         Box(modifier = Modifier.fillMaxSize().padding(bottom = padding.calculateBottomPadding())) {
         val navHazeState = rememberHazeState()
         NavHost(
@@ -451,6 +454,7 @@ fun AppNavGraph() {
                     navController.navigate(RouteChat) { launchSingleTop = true }
                 },
             )
+        }
         }
         }
         ConfirmPromptHost()

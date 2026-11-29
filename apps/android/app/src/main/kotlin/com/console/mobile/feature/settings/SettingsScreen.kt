@@ -46,6 +46,7 @@ import com.console.mobile.ui.components.common.new.NavRow
 import com.console.mobile.ui.components.common.new.Section
 import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.components.common.new.PageHeaderHeight
+import com.console.mobile.ui.components.common.new.PageBottomPadding
 
 enum class SettingsSection { Servers, Providers, Models, Integrations, Projects, DeletedChats, Mcp }
 
@@ -109,7 +110,7 @@ private fun SettingsLanding(onBack: () -> Unit, onOpen: (SettingsSection) -> Uni
                 .hazeSource(state = hazeState)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
-                .padding(top = PageHeaderHeight, bottom = 96.dp),
+                .padding(top = PageHeaderHeight, bottom = PageBottomPadding),
         ) {
             Section("Connections") {
                 NavRow(icon = TablerIcons.Outline.Wifi, title = "Servers") { onOpen(SettingsSection.Servers) }

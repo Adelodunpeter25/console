@@ -17,6 +17,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -41,6 +42,19 @@ val PageHeaderRowHeight = 52.dp
  */
 val PageHeaderHeight: Dp
     @Composable get() = PageHeaderRowHeight + WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+
+/** Space the floating nav bar takes at the bottom: its 54dp pill plus 12dp above and below. */
+val FloatingBarClearance = 78.dp
+
+/** Set by the nav host: the bar's clearance while it is showing, zero when hidden. */
+val LocalBottomBarClearance = compositionLocalOf { 0.dp }
+
+/**
+ * Bottom padding for a screen's scrolling content, so its last item can scroll
+ * clear of the floating nav bar. Use this instead of a hard-coded dp.
+ */
+val PageBottomPadding: Dp
+    @Composable get() = LocalBottomBarClearance.current + 24.dp
 
 /**
  * Screen header: optional back button, a left-aligned title with an optional

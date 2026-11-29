@@ -56,6 +56,7 @@ import com.console.mobile.ui.components.common.new.SectionDivider
 import com.console.mobile.ui.components.common.new.EmptyView
 import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.components.common.new.PageHeaderHeight
+import com.console.mobile.ui.components.common.new.PageBottomPadding
 import androidx.compose.foundation.layout.Box
 
 /**
@@ -96,7 +97,7 @@ fun ProjectsSettings(onBack: () -> Unit, onAddProject: () -> Unit) {
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp)
-                    .padding(top = PageHeaderHeight, bottom = 32.dp),
+                    .padding(top = PageHeaderHeight, bottom = PageBottomPadding),
             ) {
                 val n = projectState.projects.size
                 Section("$n project folder${if (n == 1) "" else "s"}") {

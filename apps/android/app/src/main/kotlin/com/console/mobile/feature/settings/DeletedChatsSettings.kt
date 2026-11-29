@@ -59,6 +59,7 @@ import com.console.mobile.ui.components.common.new.SectionDivider
 import com.console.mobile.ui.components.common.new.EmptyView
 import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.components.common.new.PageHeaderHeight
+import com.console.mobile.ui.components.common.new.PageBottomPadding
 import androidx.compose.foundation.layout.Box
 
 /** Port of screens/settings/deleted-chats-settings.tsx. */
@@ -109,7 +110,7 @@ fun DeletedChatsSettings(onBack: () -> Unit) {
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp)
-                    .padding(top = PageHeaderHeight, bottom = 32.dp),
+                    .padding(top = PageHeaderHeight, bottom = PageBottomPadding),
             ) {
                 Section("${deleted.size} deleted chat${if (deleted.size == 1) "" else "s"}") {
                     deleted.forEachIndexed { index, item ->

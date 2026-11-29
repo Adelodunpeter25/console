@@ -66,6 +66,7 @@ import com.console.mobile.ui.components.common.new.EmptyView
 import com.console.mobile.ui.components.common.new.HeaderIconButton
 import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.components.common.new.PageHeaderHeight
+import com.console.mobile.ui.components.common.new.PageBottomPadding
 import com.console.mobile.ui.components.common.new.PageHeaderRowHeight
 import androidx.compose.foundation.lazy.items
 import com.console.mobile.ui.components.common.new.hideKeyboardOnScroll
@@ -197,7 +198,7 @@ fun HomeScreen(
                     }
                 } else if (sections.isEmpty() && projectState.error != null) {
                     LazyColumn(
-                        contentPadding = PaddingValues(top = PageHeaderHeight + 8.dp, bottom = 96.dp),
+                        contentPadding = PaddingValues(top = PageHeaderHeight + 8.dp, bottom = PageBottomPadding),
                         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
                     ) {
                         item {
@@ -211,7 +212,7 @@ fun HomeScreen(
                     }
                 } else if (sections.isEmpty()) {
                     LazyColumn(
-                        contentPadding = PaddingValues(top = PageHeaderHeight + 8.dp, bottom = 96.dp),
+                        contentPadding = PaddingValues(top = PageHeaderHeight + 8.dp, bottom = PageBottomPadding),
                         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
                     ) {
                         item {
@@ -248,7 +249,7 @@ fun HomeScreen(
                     }
                     LazyColumn(
                         state = listState,
-                        contentPadding = PaddingValues(top = PageHeaderHeight, bottom = 96.dp),
+                        contentPadding = PaddingValues(top = PageHeaderHeight, bottom = PageBottomPadding),
                         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp).hideKeyboardOnScroll(),
                     ) {
                         run {

@@ -43,6 +43,7 @@ import com.console.mobile.data.model.ROLE_VISION
 import com.console.mobile.ui.components.picker.ModelPickerSheet
 import com.console.mobile.ui.components.ProviderIcon
 import com.console.mobile.ui.components.common.new.PageHeaderHeight
+import com.console.mobile.ui.components.common.new.PageBottomPadding
 import com.console.mobile.ui.components.common.new.ProvideHazeState
 import com.console.mobile.ui.theme.NewTheme
 import dev.chrisbanes.haze.hazeSource
@@ -91,7 +92,7 @@ fun ModelsSettings(onBack: () -> Unit) {
 
     ProvideHazeState { hazeState ->
     Box(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
-        Column(modifier = Modifier.fillMaxSize().hazeSource(state = hazeState).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = PageHeaderHeight, bottom = 32.dp)) {
+        Column(modifier = Modifier.fillMaxSize().hazeSource(state = hazeState).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = PageHeaderHeight, bottom = PageBottomPadding)) {
             Text(
                 "Choose the model used for each harness role. Roles left not set use the chat model.",
                 color = NewTheme.TextSecondary, fontSize = 14.sp,
