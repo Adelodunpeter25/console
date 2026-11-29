@@ -312,8 +312,8 @@ class SessionRepository(
     private fun updateNewChat(id: String, dto: UpdateSessionDto): SessionHeader {
         val view = sessions.getView(id)
         val next = when {
-            dto.clearProject -> view.copy(sessionCwd = null, projectId = null)
-            dto.cwd != null -> view.copy(sessionCwd = dto.cwd, projectId = null)
+            dto.clearProject -> view.copy(sessionCwd = null, projectId = null, projectCleared = true)
+            dto.cwd != null -> view.copy(sessionCwd = dto.cwd, projectId = null, projectCleared = false)
             else -> view
         }.let {
             it.copy(

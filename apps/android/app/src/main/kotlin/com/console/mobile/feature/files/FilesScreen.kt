@@ -81,6 +81,7 @@ import com.console.mobile.core.util.closestMatch
 import com.console.mobile.core.util.isBareFileName
 import com.console.mobile.core.util.parseLineSuffix
 import com.console.mobile.core.util.resolveFilePath
+import com.console.mobile.core.chat.projectForSession
 import com.console.mobile.core.util.stripLineSuffix
 import com.console.mobile.data.model.isHtmlFileName
 import com.console.mobile.data.model.isMarkdownPath
@@ -143,7 +144,13 @@ fun FilesScreen(onBack: () -> Unit) {
     val projectState by AppContainer.projectStateHolder.state.collectAsStateWithLifecycle()
     val fsState by AppContainer.fsStateHolder.state.collectAsStateWithLifecycle()
 
-    val project = projectState.projects.firstOrNull { it.id == appState.selectedProjectId } ?: projectState.projects.firstOrNull()
+    val sessionViews by AppContainer.sessionStateHolder.views.collectAsStateWithLifecycle()
+    // The chat being viewed decides the project: selectedProjectId only changes when a
+    // project tab is opened from a chat, so it goes stale once the chat moves projects.
+    val sessionView = appState.selectedSessionId?.let { sessionViews[it] }
+    val project = projectForSession(projectState.projects, sessionView?.projectId, sessionView?.sessionCwd)
+        ?: projectState.projects.firstOrNull { it.id == appState.selectedProjectId }
+        ?: projectState.projects.firstOrNull()
     val projectRoot = project?.path
 
     var searchQuery by remember { mutableStateOf("") }

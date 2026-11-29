@@ -22,6 +22,9 @@ data class SessionViewState(
     val worktreePending: Boolean = false,
     // Branch the pending worktree is cut from; null lets the server use the repo default.
     val worktreeBase: String? = null,
+    // A new chat where "No project" was picked on purpose, so it reads as that
+    // instead of as a chat that has no folder yet.
+    val projectCleared: Boolean = false,
 )
 
 val EMPTY_SESSION_VIEW = SessionViewState()

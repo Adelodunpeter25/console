@@ -79,7 +79,7 @@ fun ComposerTopStrip(sessionId: String, running: Boolean, projectLocked: Boolean
         item {
             PickerChip(
                 icon = if (projectLocked) TablerIcons.Outline.Lock else TablerIcons.Outline.Folder,
-                label = selectedProject?.name ?: if (cwd.isNullOrEmpty()) "Select Folder" else "No project",
+                label = selectedProject?.name ?: if (cwd.isNullOrEmpty() && view?.projectCleared != true) "Select Folder" else "No project",
                 modifier = Modifier.padding(end = 8.dp),
             ) {
                 if (!projectLocked) {
