@@ -103,17 +103,13 @@ internal fun McpEditorForm(server: McpServerEntry?, onDone: () -> Unit, modifier
         saving = true
         formError = null
         scope.launch {
-            var ok = false
-            try {
-                if (server != null) {
-                    AppContainer.mcpRepository.saveServer(payload, server.id) { ok = it }
-                } else {
-                    AppContainer.mcpRepository.saveServer(payload.copy(id = id)) { ok = it }
-                }
-            } finally {
-                saving = false
-                if (ok) onDone()
+            val ok = if (server != null) {
+                AppContainer.mcpRepository.saveServer(payload, server.id)
+            } else {
+                AppContainer.mcpRepository.saveServer(payload.copy(id = id))
             }
+            saving = false
+            if (ok) onDone()
         }
     }
 

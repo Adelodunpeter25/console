@@ -42,22 +42,20 @@ class McpRepository(
         }
     }
 
-    fun saveServer(payload: McpSavePayload, id: String? = null, onDone: (Boolean) -> Unit = {}) {
-        scope.launch {
-            mcpState.patch { it.copy(error = null) }
-            setBusy(id, true)
-            try {
-                withContext(Dispatchers.IO) {
-                    if (id != null) api.updateMcpServer(id, payload) else api.saveMcpServer(payload)
-                }
-                refresh()
-                onDone(true)
-            } catch (e: Exception) {
-                mcpState.patch { it.copy(error = e.message ?: "Failed to save MCP server") }
-                onDone(false)
-            } finally {
-                setBusy(id, false)
+    suspend fun saveServer(payload: McpSavePayload, id: String? = null): Boolean {
+        mcpState.patch { it.copy(error = null) }
+        setBusy(id, true)
+        try {
+            withContext(Dispatchers.IO) {
+                if (id != null) api.updateMcpServer(id, payload) else api.saveMcpServer(payload)
             }
+            refresh()
+            return true
+        } catch (e: Exception) {
+            mcpState.patch { it.copy(error = e.message ?: "Failed to save MCP server") }
+            return false
+        } finally {
+            setBusy(id, false)
         }
     }
 
