@@ -211,7 +211,7 @@ fun FilesScreen(onBack: () -> Unit) {
         val job = scope.launch {
             delay(350)
             try {
-                val res = withContext(Dispatchers.IO) { AppContainer.fsRepository.searchFiles(projectRoot, q, 20, true) }
+                val res = withContext(Dispatchers.IO) { AppContainer.fsRepository.searchFiles(projectRoot, q, 20, false) }
                 searchResults = res.map { FsTreeEntry(name = it.absolute_path.split("/").lastOrNull() ?: it.relative_path, path = it.absolute_path, is_dir = it.is_dir) }
             } catch (_: Exception) {
                 searchResults = emptyList()
