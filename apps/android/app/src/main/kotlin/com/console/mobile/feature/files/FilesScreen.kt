@@ -489,8 +489,10 @@ fun FilesScreen(onBack: () -> Unit) {
             PageHeader(
                 title = fileName,
                 subtitle = subtitle,
+                blurred = true,
+                backgroundColor = NewTheme.Black,
                 onBack = { openedFromLink = false; selectedPath = null },
-                modifier = Modifier.align(Alignment.TopCenter).background(NewTheme.Black),
+                modifier = Modifier.align(Alignment.TopCenter),
                 actions = if (kind == FilePreviewKind.HTML) {
                     {
                         Box {
