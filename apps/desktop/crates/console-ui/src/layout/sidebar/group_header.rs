@@ -33,13 +33,27 @@ fn header_chevron(theme: Theme, collapsed: bool) -> impl IntoElement {
     })
 }
 
-fn header_label(theme: Theme, label: impl Into<SharedString>) -> gpui::Div {
+fn header_label(theme: Theme, label: impl Into<SharedString>, count: usize) -> gpui::Div {
     div()
-        .truncate()
+        .min_w_0()
+        .flex()
+        .items_baseline()
+        .gap(px(8.0))
         .text_size(px(14.5))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(theme.text_secondary)
-        .child(label.into())
+        .child(
+            div()
+                .truncate()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme.text_secondary)
+                .child(label.into()),
+        )
+        .child(
+            div()
+                .flex_none()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(theme.text_tertiary)
+                .child(count.to_string()),
+        )
 }
 
 /// Pinned, Drafts and Settled share this layout: a clickable,
@@ -49,6 +63,7 @@ fn section_header(
     group_name: impl Into<SharedString>,
     toggle_id: ElementId,
     label: impl Into<SharedString>,
+    count: usize,
     collapsed: bool,
     on_toggle: ToggleFn,
 ) -> impl IntoElement {
@@ -67,7 +82,7 @@ fn section_header(
             .gap(px(10.0))
             .cursor_default()
             .child(header_chevron(theme, collapsed))
-            .child(header_label(theme, label))
+            .child(header_label(theme, label, count))
             .on_click(move |_, window, cx| (toggle_on_click)(window, cx))
             .on_key_down(move |event: &KeyDownEvent, window, cx| {
                 if matches!(event.keystroke.key.as_str(), "enter" | "space") {
@@ -125,6 +140,7 @@ pub fn project_header(
     theme: Theme,
     name: String,
     key: String,
+    count: usize,
     collapsed: bool,
     on_new_chat: Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
     on_toggle: Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
@@ -149,7 +165,7 @@ pub fn project_header(
                 .cursor_default()
                 .on_click(move |_, window, cx| (on_toggle)(toggle_key.clone(), window, cx))
                 .child(header_chevron(theme, collapsed))
-                .child(header_label(theme, name)),
+                .child(header_label(theme, name, count)),
         )
         .child(
             div()
@@ -170,12 +186,18 @@ pub fn project_header(
 }
 
 /// Collapsible header card for the Pinned sessions group.
-pub fn pinned_group_header(theme: Theme, collapsed: bool, on_toggle: ToggleFn) -> impl IntoElement {
+pub fn pinned_group_header(
+    theme: Theme,
+    count: usize,
+    collapsed: bool,
+    on_toggle: ToggleFn,
+) -> impl IntoElement {
     section_header(
         theme,
         "sidebar-group-header-pinned",
         ElementId::Name("sidebar-group-toggle-pinned".into()),
         "Pinned",
+        count,
         collapsed,
         on_toggle,
     )
@@ -185,6 +207,7 @@ pub fn pinned_group_header(theme: Theme, collapsed: bool, on_toggle: ToggleFn) -
 /// the bottom of the list.
 pub fn settled_group_header(
     theme: Theme,
+    count: usize,
     collapsed: bool,
     on_toggle: ToggleFn,
 ) -> impl IntoElement {
@@ -193,6 +216,7 @@ pub fn settled_group_header(
         "sidebar-group-header-settled",
         ElementId::Name("sidebar-group-toggle-settled".into()),
         "Settled",
+        count,
         collapsed,
         on_toggle,
     )

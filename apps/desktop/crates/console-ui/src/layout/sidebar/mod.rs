@@ -125,10 +125,10 @@ enum SidebarRow {
     /// actually rendered by the virtualized list clone their header.
     Session(usize),
     /// Settled section header — always the last section of the list.
-    SettledHeader,
+    SettledHeader(usize),
     EmptySearch,
     /// Pinned section header, shown above the pinned rows.
-    PinnedHeader,
+    PinnedHeader(usize),
     /// "My workspaces" label that heads Pinned and the project cards.
     WorkspacesLabel,
     /// Project section header: display name plus the collapse key (project id
@@ -136,6 +136,7 @@ enum SidebarRow {
     ProjectHeader {
         name: String,
         key: String,
+        count: usize,
         collapsed: bool,
     },
 }
@@ -155,9 +156,9 @@ impl SidebarRow {
         match self {
             SidebarRow::Session(idx) => SidebarRowKey::Session(sessions[*idx].id.clone()),
             SidebarRow::ProjectHeader { key, .. } => SidebarRowKey::ProjectHeader(key.clone()),
-            SidebarRow::SettledHeader => SidebarRowKey::SettledHeader,
+            SidebarRow::SettledHeader(_) => SidebarRowKey::SettledHeader,
             SidebarRow::EmptySearch => SidebarRowKey::EmptySearch,
-            SidebarRow::PinnedHeader => SidebarRowKey::PinnedHeader,
+            SidebarRow::PinnedHeader(_) => SidebarRowKey::PinnedHeader,
             SidebarRow::WorkspacesLabel => SidebarRowKey::WorkspacesLabel,
         }
     }
@@ -550,7 +551,7 @@ impl RenderOnce for SidebarView {
             }
             if !workspaces_collapsed {
                 if has_pinned {
-                    list_rows.push(SidebarRow::PinnedHeader);
+                    list_rows.push(SidebarRow::PinnedHeader(pinned_positions.len()));
                     if !pinned_collapsed {
                         list_rows.extend(pinned_positions.iter().copied().map(SidebarRow::Session));
                     }
@@ -561,6 +562,7 @@ impl RenderOnce for SidebarView {
                     list_rows.push(SidebarRow::ProjectHeader {
                         name,
                         key,
+                        count: positions.len(),
                         collapsed,
                     });
                     if !collapsed {
@@ -570,7 +572,7 @@ impl RenderOnce for SidebarView {
                 // Settled chats always come last, in their own collapsed-by-default
                 // section, most recently settled first.
                 if has_settled {
-                    list_rows.push(SidebarRow::SettledHeader);
+                    list_rows.push(SidebarRow::SettledHeader(settled_positions.len()));
                     if !self.settled_collapsed {
                         list_rows
                             .extend(settled_positions.iter().copied().map(SidebarRow::Session));
@@ -682,8 +684,9 @@ impl RenderOnce for SidebarView {
                         list_rename_input.clone(),
                     )
                 }
-                SidebarRow::SettledHeader => settled_group_header(
+                SidebarRow::SettledHeader(count) => settled_group_header(
                     theme,
+                    count,
                     list_settled_collapsed,
                     list_on_toggle_settled.clone(),
                 )
@@ -694,18 +697,23 @@ impl RenderOnce for SidebarView {
                     list_on_toggle_workspaces.clone(),
                 )
                 .into_any_element(),
-                SidebarRow::PinnedHeader => {
-                    pinned_group_header(theme, list_pinned_collapsed, list_on_toggle_pinned.clone())
-                        .into_any_element()
-                }
+                SidebarRow::PinnedHeader(count) => pinned_group_header(
+                    theme,
+                    count,
+                    list_pinned_collapsed,
+                    list_on_toggle_pinned.clone(),
+                )
+                .into_any_element(),
                 SidebarRow::ProjectHeader {
                     name,
                     key,
+                    count,
                     collapsed,
                 } => project_header(
                     theme,
                     name,
                     key,
+                    count,
                     collapsed,
                     on_new_chat_in_project.clone(),
                     list_on_toggle_project.clone(),
