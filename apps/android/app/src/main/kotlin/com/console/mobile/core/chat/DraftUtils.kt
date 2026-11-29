@@ -66,15 +66,9 @@ data class GroupedProjectSection(
     val latestAt: Long,
 )
 
-fun formatProjectTitle(name: String): String {
-    if (name.isBlank()) return ""
-    return name
-        .replace("[-_]+".toRegex(), " ")
-        .split(" ")
-        .filter { it.isNotEmpty() }
-        .joinToString(" ") { it.replaceFirstChar { c -> c.uppercaseChar() } }
-        .trim()
-}
+/** Capitalises the first letter only, like the desktop sidebar; the rest keeps what the user typed. */
+fun formatProjectTitle(name: String): String =
+    name.trim().replaceFirstChar { it.uppercaseChar() }
 
 fun buildGroupedProjectSections(
     sessions: List<SessionHeader>,
@@ -137,7 +131,7 @@ fun buildGroupedProjectSections(
         .sortedByDescending { it.settled_at }
     val activeSessions = allSessions.filter { (it.settled_at ?: 0L) <= 0 }
 
-    data class ProjectGroup(val projectId: String?, val projectName: String, val list: MutableList<SessionHeader>)
+    data class ProjectGroup(val projectId: String?, val projectName: String, val createdAt: Long, val list: MutableList<SessionHeader>)
 
     val pinnedSessions = activeSessions.filter { (it.pinned_at ?: 0L) > 0 }
         .sortedByDescending { it.pinned_at }
@@ -147,7 +141,7 @@ fun buildGroupedProjectSections(
         if ((session.pinned_at ?: 0L) > 0) continue
         if (session.project_id == null) {
             val group = byProject.getOrPut("general") {
-                ProjectGroup(null, "General", mutableListOf())
+                ProjectGroup(null, "General", Long.MIN_VALUE, mutableListOf())
             }
             group.list.add(session)
             continue
@@ -164,25 +158,28 @@ fun buildGroupedProjectSections(
         val groupName = formatProjectTitle(rawName)
 
         val group = byProject.getOrPut(groupKey) {
-            ProjectGroup(resolvedId, groupName, mutableListOf())
+            ProjectGroup(resolvedId, groupName, project?.created_at ?: Long.MIN_VALUE, mutableListOf())
         }
         group.list.add(session)
     }
 
     val sections = mutableListOf<GroupedProjectSection>()
     for ((_, group) in byProject) {
-        val sorted = group.list.sortedByDescending { it.updated_at }
+        val sorted = group.list.sortedByDescending { maxOf(it.updated_at, it.created_at) }
         sections.add(
             GroupedProjectSection(
                 projectId = group.projectId,
                 projectName = group.projectName,
                 data = sorted,
-                latestAt = sorted.firstOrNull()?.updated_at ?: 0L,
+                latestAt = group.createdAt,
             ),
         )
     }
 
-    val sortedSections = sections.sortedByDescending { it.latestAt }
+    // Like the desktop sidebar: newest project first, sessions without a project last.
+    val sortedSections = sections.sortedWith(
+        compareBy<GroupedProjectSection> { it.projectId == null }.thenByDescending { it.latestAt },
+    )
     // Pinned sits at the absolute top.
     val ordered = buildList {
         if (pinnedSessions.isNotEmpty()) {

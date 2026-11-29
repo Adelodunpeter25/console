@@ -27,6 +27,14 @@ class NotificationCoordinator(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     fun start() {
+        // The stream only carries some changes (reads, deletes, finished runs);
+        // polling picks up the rest, like the desktop sidebar does.
+        scope.launch {
+            while (isActive) {
+                delay(SESSION_POLL_MS)
+                if (AppForegroundTracker.isForeground.value) sessionRepository.loadSessions()
+            }
+        }
         // notifications() is a one-shot callbackFlow: the server closing the SSE
         // connection (idle timeout, restart, brief network drop) completes the flow
         // and collect() simply returns. Reconnect with backoff so the stream stays live.
@@ -100,5 +108,9 @@ class NotificationCoordinator(
                 backoffMs = (backoffMs * 2).coerceAtMost(30_000L)
             }
         }
+    }
+
+    private companion object {
+        const val SESSION_POLL_MS = 30_000L
     }
 }
