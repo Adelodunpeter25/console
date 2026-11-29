@@ -9,7 +9,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
@@ -144,10 +148,18 @@ fun HomeScreen(
         }
     }
 
-    val sections: List<GroupedProjectSection> = remember(projectState.sessions, projectState.projects, chatSessions, searchQuery) {
+    var filter by remember { mutableStateOf(HomeFilter.All) }
+    val allSections: List<GroupedProjectSection> = remember(projectState.sessions, projectState.projects, chatSessions, searchQuery) {
         buildGroupedProjectSections(projectState.sessions, projectState.projects, chatSessions, searchQuery)
     }
-    val isLoading = projectState.sessionsLoading && sections.isEmpty()
+    val sections: List<GroupedProjectSection> = remember(allSections, filter, sessionStatuses) {
+        if (filter == HomeFilter.All) allSections
+        else allSections.mapNotNull { section ->
+            val kept = section.data.filter { filter.matches(sessionStatuses[it.id] ?: SessionStatus.fromValue(it.status)) }
+            if (kept.isEmpty()) null else section.copy(data = kept)
+        }
+    }
+    val isLoading = projectState.sessionsLoading && allSections.isEmpty()
 
     fun projectNameFor(s: SessionHeader): String {
         val proj = projectState.projects.firstOrNull { p ->
@@ -196,7 +208,7 @@ fun HomeScreen(
                     Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(top = PageHeaderHeight)) {
                         HomeSkeleton()
                     }
-                } else if (sections.isEmpty() && projectState.error != null) {
+                } else if (allSections.isEmpty() && projectState.error != null) {
                     LazyColumn(
                         contentPadding = PaddingValues(top = PageHeaderHeight + 8.dp, bottom = PageBottomPadding),
                         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
@@ -210,7 +222,7 @@ fun HomeScreen(
                             )
                         }
                     }
-                } else if (sections.isEmpty()) {
+                } else if (allSections.isEmpty()) {
                     LazyColumn(
                         contentPadding = PaddingValues(top = PageHeaderHeight + 8.dp, bottom = PageBottomPadding),
                         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
@@ -252,6 +264,20 @@ fun HomeScreen(
                         contentPadding = PaddingValues(top = PageHeaderHeight, bottom = PageBottomPadding),
                         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp).hideKeyboardOnScroll(),
                     ) {
+                        if (searchQuery.isBlank()) {
+                            item(key = "filters") {
+                                HomeFilterRow(selected = filter, onSelect = { filter = it })
+                            }
+                        }
+                        if (sections.isEmpty()) {
+                            item(key = "filter-empty") {
+                                EmptyView(
+                                    title = "No ${filter.label.lowercase()} sessions",
+                                    description = "Nothing here right now.",
+                                    icon = TablerIcons.Outline.Message,
+                                )
+                            }
+                        }
                         run {
                             sections.forEachIndexed { sIdx, section ->
                                 val isSearchSection = section.projectId == "search"
@@ -393,3 +419,44 @@ private fun HomeSearchHeader(
 
 /** One scroll position for the session list; it is the only scrolling list on Home. */
 private const val HomeSessionsScrollKey = "home:sessions"
+
+private enum class HomeFilter(val label: String) {
+    All("All"),
+    Running("Running"),
+    NeedsYou("Needs you"),
+    Done("Done");
+
+    fun matches(status: SessionStatus?): Boolean = when (this) {
+        All -> true
+        Running -> status == SessionStatus.Working
+        NeedsYou -> status == SessionStatus.NeedsAttention
+        Done -> status == SessionStatus.Done
+    }
+}
+
+@Composable
+private fun HomeFilterRow(selected: HomeFilter, onSelect: (HomeFilter) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 4.dp, bottom = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        HomeFilter.entries.forEach { f ->
+            val active = f == selected
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(if (active) NewTheme.Primary else NewTheme.Card)
+                    .clickable { onSelect(f) }
+                    .padding(horizontal = 16.dp, vertical = 9.dp),
+            ) {
+                Text(
+                    f.label,
+                    color = if (active) NewTheme.OnPrimary else NewTheme.TextSecondary,
+                    fontSize = 14.sp,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}

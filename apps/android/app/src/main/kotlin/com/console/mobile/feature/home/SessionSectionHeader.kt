@@ -58,21 +58,19 @@ internal fun SessionSectionHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            if (isSearch) section.projectName else section.projectName.uppercase(),
+            section.projectName,
             color = if (isSearch) NewTheme.TextPrimary else NewTheme.Accent,
-            fontSize = 12.sp,
+            fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
-            letterSpacing = if (isSearch) 0.sp else 1.4.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
         )
-        if (collapsed) {
-            Text(
-                "  ${section.data.size}",
-                color = NewTheme.TextMuted,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
+        Text(
+            "  ${section.data.size}",
+            color = NewTheme.TextMuted,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+        )
     }
 }
