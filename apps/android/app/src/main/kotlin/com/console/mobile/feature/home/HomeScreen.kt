@@ -261,11 +261,6 @@ fun HomeScreen(
                         contentPadding = PaddingValues(top = PageHeaderHeight, bottom = PageBottomPadding),
                         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp).hideKeyboardOnScroll(),
                     ) {
-                        if (searchQuery.isBlank()) {
-                            item(key = "filters") {
-                                HomeFilterRow(selected = filter, onSelect = { filter = it })
-                            }
-                        }
                         if (sections.isEmpty()) {
                             item(key = "filter-empty") {
                                 EmptyView(
@@ -375,6 +370,8 @@ private enum class HomeFilter(val label: String) {
     }
 }
 
+// Not rendered for now; kept for when the filters come back.
+@Suppress("unused")
 @Composable
 private fun HomeFilterRow(selected: HomeFilter, onSelect: (HomeFilter) -> Unit) {
     Row(
