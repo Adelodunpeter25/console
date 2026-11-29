@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -49,6 +48,10 @@ enum class FloatingNavTab { Chats, PullRequests, Usage, Settings }
  * Shown on top-level destinations (Home, Usage, Settings) and hidden inside
  * active workspaces (Chat, Files, Terminal) so they keep full vertical space.
  */
+/** Outer corner radius shared by the bar and the new-chat button; the selected tab nests 4dp inside it. */
+private val BarShape = RoundedCornerShape(22.dp)
+private val TabShape = RoundedCornerShape(18.dp)
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun FloatingNavBar(
@@ -69,8 +72,8 @@ fun FloatingNavBar(
             modifier = Modifier
                 .weight(1f)
                 .height(54.dp)
-                .shadow(12.dp, CircleShape, ambientColor = Color.Black, spotColor = Color.Black)
-                .clip(CircleShape)
+                .shadow(12.dp, BarShape, ambientColor = Color.Black, spotColor = Color.Black)
+                .clip(BarShape)
                 .then(
                     if (hazeState != null) {
                         Modifier.hazeEffect(
@@ -85,7 +88,7 @@ fun FloatingNavBar(
                         Modifier.background(NewTheme.Card)
                     }
                 )
-                .border(1.dp, NewTheme.CardBorder, CircleShape)
+                .border(1.dp, NewTheme.CardBorder, BarShape)
                 .padding(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -126,7 +129,7 @@ fun FloatingNavBar(
             animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
             label = "newChatFabScale",
         )
-        val fabShape = RoundedCornerShape(18.dp)
+        val fabShape = BarShape
         Box(
             modifier = Modifier
                 .size(54.dp)
@@ -188,7 +191,7 @@ private fun NavPillItem(
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(CircleShape)
+            .clip(TabShape)
             .background(bg)
             .clickable(
                 interactionSource = interactionSource,
