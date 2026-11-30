@@ -181,7 +181,7 @@ func (s *Service) compactionHooks(sessionID string, model types.Model, systemPro
 	emergencyChars := compaction.EmergencyChars
 	return &loop.CompactionHooks{
 		PreTurn: func(ctx context.Context, history []any) []any {
-			checkpoint := s.compactions.checkpoint(sessionID)
+			checkpoint := s.checkpoint(sessionID)
 			working, reused := checkpoint.Apply(history)
 			if !reused {
 				working = history
@@ -209,6 +209,7 @@ func (s *Service) compactionHooks(sessionID string, model types.Model, systemPro
 			// recompacting from scratch (which would move the cut every turn).
 			s.prompts.forget(sessionID)
 			checkpoint.Set(history, result.CompactedMessages)
+			s.persistCheckpoint(sessionID, checkpoint)
 			slog.Info("compaction applied", "session", sessionID, "reused", reused,
 				"tokensBefore", result.TokensBefore, "tokensAfter", result.TokensAfter,
 				"messagesBefore", len(working), "messagesAfter", len(result.CompactedMessages),

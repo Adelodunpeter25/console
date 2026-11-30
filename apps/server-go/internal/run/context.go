@@ -13,10 +13,6 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 )
 
-// contextThresholdRatio mirrors the compaction default: the ring turns red
-// at the same occupancy that triggers autocompact.
-const contextThresholdRatio = 0.85
-
 type contextCacheEntry struct {
 	messageCount int
 	snapshot     loop.ContextSnapshot
@@ -63,7 +59,7 @@ func (s *Service) ContextUsage(ctx context.Context, sessionID string) (loop.Cont
 	snap := loop.ContextSnapshot{
 		UsedTokens:     est.Tokens,
 		ContextWindow:  model.ContextWindow,
-		ThresholdRatio: contextThresholdRatio,
+		ThresholdRatio: compaction.ThresholdRatioFor(model.ContextWindow),
 		ModelID:        model.ID,
 		Provider:       model.Provider,
 		Source:         est.Source,

@@ -51,6 +51,24 @@ func (c *Checkpoint) WasDropped() bool {
 	return was
 }
 
+// Snapshot returns what a persisted checkpoint needs, or false when none is set.
+func (c *Checkpoint) Snapshot() (covered int, signature string, prefix []any, ok bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.prefix == nil {
+		return 0, "", nil, false
+	}
+	return c.covered, c.signature, append([]any{}, c.prefix...), true
+}
+
+// Restore loads a persisted checkpoint. Apply still verifies it against the
+// session's history before using it.
+func (c *Checkpoint) Restore(covered int, signature string, prefix []any) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.covered, c.signature, c.prefix = covered, signature, append([]any{}, prefix...)
+}
+
 // Set records that compacted replaces all of history.
 func (c *Checkpoint) Set(history, compacted []any) {
 	c.mu.Lock()

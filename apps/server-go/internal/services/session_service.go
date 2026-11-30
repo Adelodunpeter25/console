@@ -226,6 +226,19 @@ func (s *SessionService) LoadIncludingDeleted(sessionID string, limit int64, bef
 	return s.inner.LoadIncludingDeleted(sessionID, limit, before)
 }
 
+// Compaction checkpoint persistence (see services/session/compaction.go).
+func (s *SessionService) SaveCompaction(sessionID string, c session.StoredCompaction) error {
+	return s.inner.SaveCompaction(sessionID, c)
+}
+
+func (s *SessionService) LoadCompaction(sessionID string) (*session.StoredCompaction, error) {
+	return s.inner.LoadCompaction(sessionID)
+}
+
+func (s *SessionService) ClearCompaction(sessionID string) error {
+	return s.inner.ClearCompaction(sessionID)
+}
+
 func (s *SessionService) LoadSplit(sessionID string) ([]session.StoredSplit, error) {
 	return s.inner.LoadSplit(sessionID)
 }

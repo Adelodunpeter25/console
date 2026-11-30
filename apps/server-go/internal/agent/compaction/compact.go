@@ -14,8 +14,13 @@ import (
 // Options mirrors CompactionOptions. Summarize, when set with
 // SummaryStrategy "llm", produces the narrative summary.
 type Options struct {
-	Enabled            *bool
-	MaxThresholdRatio  float64
+	Enabled           *bool
+	MaxThresholdRatio float64
+	// MaxPromptTokens caps the trigger in absolute tokens. On very large
+	// windows a percentage fires too late (the model degrades well before the
+	// window fills, and every turn re-reads the whole prompt); the trigger is
+	// whichever of the ratio and this cap is lower.
+	MaxPromptTokens    int
 	KeepRecentTokens   int
 	TokenThreshold     int
 	MinimumRecentTurns int
@@ -66,22 +71,52 @@ func (o Options) emergencyChars() int {
 	return EmergencyChars
 }
 
+// Compaction triggers at 75% of the window, but never above 600k tokens. The
+// ratio leaves headroom for the reply (up to 64k output tokens) on small
+// windows, and the cap keeps 1M-window models from running at 850k, where they
+// behave worse and each turn re-reads the whole prompt.
+const (
+	DefaultThresholdRatio  = 0.75
+	DefaultMaxPromptTokens = 600_000
+)
+
+// ThresholdTokens is the estimated prompt size at which a session is compacted.
+func (o Options) ThresholdTokens(contextWindow int) int {
+	if o.TokenThreshold > 0 {
+		return o.TokenThreshold
+	}
+	ratio := o.MaxThresholdRatio
+	if ratio <= 0 {
+		ratio = DefaultThresholdRatio
+	}
+	limit := int(math.Floor(float64(contextWindow) * ratio))
+	maxTokens := o.MaxPromptTokens
+	if maxTokens <= 0 {
+		maxTokens = DefaultMaxPromptTokens
+	}
+	if maxTokens < limit {
+		limit = maxTokens
+	}
+	return limit
+}
+
+// ThresholdRatioFor is the trigger as a share of the window, for the context
+// ring in the UI.
+func ThresholdRatioFor(contextWindow int) float64 {
+	if contextWindow <= 0 {
+		return DefaultThresholdRatio
+	}
+	return float64(Options{}.ThresholdTokens(contextWindow)) / float64(contextWindow)
+}
+
 // ShouldCompact reports whether history exceeds the context threshold
 // (payload-aware: system prompt + tools + history).
 func ShouldCompact(history []any, contextWindow int, options Options, systemPrompt string, defs []tools.Definition) bool {
 	if !options.enabled() || contextWindow <= 0 {
 		return false
 	}
-	ratio := options.MaxThresholdRatio
-	if ratio <= 0 {
-		ratio = 0.85
-	}
 	tokens := EstimatePayloadTokens(history, systemPrompt, defs).Tokens
-	limit := options.TokenThreshold
-	if limit <= 0 {
-		limit = int(math.Floor(float64(contextWindow) * ratio))
-	}
-	return tokens >= limit
+	return tokens >= options.ThresholdTokens(contextWindow)
 }
 
 // partition shakes bloated tool output and finds where the kept tail starts.

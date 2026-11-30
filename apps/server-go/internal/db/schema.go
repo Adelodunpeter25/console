@@ -280,6 +280,14 @@ func InitSessionDB(db *sql.DB, path string) error {
 			created_at INTEGER NOT NULL
 		);
 
+		CREATE TABLE IF NOT EXISTS session_compaction (
+			id INTEGER PRIMARY KEY CHECK (id = 1),
+			covered INTEGER NOT NULL,
+			signature TEXT NOT NULL,
+			prefix TEXT NOT NULL,
+			created_at INTEGER NOT NULL
+		);
+
 		CREATE TABLE IF NOT EXISTS session_subagents (
 			id TEXT PRIMARY KEY,
 			parent_tool_call_id TEXT NOT NULL,
