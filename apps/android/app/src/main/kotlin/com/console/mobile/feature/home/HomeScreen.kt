@@ -117,7 +117,7 @@ fun HomeScreen(
     var searchQuery by remember { mutableStateOf("") }
     var refreshing by remember { mutableStateOf(false) }
     var activeSession by remember { mutableStateOf<SessionHeader?>(null) }
-    var branches by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    val branches by AppContainer.gitRepository.projectBranches.collectAsStateWithLifecycle()
     // Section keys whose sessions are hidden (Pinned/Settled/project ids),
     // persisted across app restarts.
     var collapsedSections by remember { mutableStateOf(AppContainer.preferencesStore.loadCollapsedSections()) }
@@ -138,11 +138,7 @@ fun HomeScreen(
     }
     LaunchedEffect(projectState.projects) {
         val projs = projectState.projects
-        if (projs.isNotEmpty()) {
-            branches = withContext(Dispatchers.IO) {
-                try { AppContainer.gitRepository.fetchBranchesForProjects(projs) } catch (_: Exception) { emptyMap() }
-            }
-        }
+        if (projs.isNotEmpty()) AppContainer.gitRepository.watchProjectBranches(projs)
     }
 
     var filter by remember { mutableStateOf(HomeFilter.All) }
