@@ -259,7 +259,7 @@ func FetchPRDetail(ctx context.Context, token, owner, repo string, number uint32
 						contexts(first: 50) { nodes {
 							__typename
 							... on CheckRun { name status conclusion detailsUrl }
-							... on StatusContext { name state targetUrl }
+							... on StatusContext { name: context state targetUrl }
 						} }
 					}
 				} } }
