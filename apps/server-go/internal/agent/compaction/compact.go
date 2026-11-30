@@ -84,18 +84,38 @@ func ShouldCompact(history []any, contextWindow int, options Options, systemProm
 	return tokens >= limit
 }
 
-// CompactHistory summarizes older turns into a checkpoint, keeping the
-// recent tail intact.
-func CompactHistory(history []any, options Options) Result {
-	tokensBefore := EstimateMessageTokens(history)
+// partition shakes bloated tool output and finds where the kept tail starts.
+func partition(history []any, options Options) (shaken []any, cut CutPointResult) {
 	keepRecent, minRecent, maxToolChars := options.keepRecent(), options.minRecentTurns(), options.maxToolChars()
-	var shaken []any
 	if len(history) <= 4 {
 		shaken = ShakeConversation(history, maxToolChars, len(history), true)
 	} else {
 		shaken = ShakeConversation(history, maxToolChars, ProtectedRecentStart(history, minRecent), false)
 	}
-	cut := FindCutPoint(shaken, keepRecent, minRecent)
+	return shaken, FindCutPoint(shaken, keepRecent, minRecent)
+}
+
+// OlderThanCut returns the messages a compaction would replace with a
+// summary, so a summarizer is given only what is actually discarded and not
+// the recent tail that stays verbatim. Nil when nothing can be discarded.
+func OlderThanCut(history []any, options Options) []any {
+	shaken, cut := partition(history, options)
+	if cut.FirstKeptIndex == 0 || len(history) <= 4 {
+		return nil
+	}
+	return shaken[:cut.FirstKeptIndex]
+}
+
+// SummaryHeader opens a compaction summary message. A later compaction
+// recognises it and carries the earlier summary forward in full instead of
+// cutting it to one transcript line.
+const SummaryHeader = "[Summary of the earlier conversation, from a previous compaction]\n"
+
+// CompactHistory summarizes older turns into a checkpoint, keeping the
+// recent tail intact.
+func CompactHistory(history []any, options Options) Result {
+	tokensBefore := EstimateMessageTokens(history)
+	shaken, cut := partition(history, options)
 	if cut.FirstKeptIndex == 0 || len(history) <= 4 {
 		tokensAfter := EstimateMessageTokens(shaken)
 		if tokensAfter >= tokensBefore {
@@ -183,7 +203,7 @@ func CompactHistoryWithSummary(history []any, options Options, summary string) R
 		return structural
 	}
 	rest := structural.CompactedMessages[firstUserIndex+1:]
-	compacted := append([]any{loop.UserMessage{Role: loop.RoleUser, Content: summary}}, rest...)
+	compacted := append([]any{loop.UserMessage{Role: loop.RoleUser, Content: SummaryHeader + summary}}, rest...)
 	return Result{
 		CompactedMessages: compacted,
 		Summary:           summary,

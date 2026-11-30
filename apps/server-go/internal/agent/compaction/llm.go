@@ -16,11 +16,11 @@ import (
 )
 
 // SummaryInputMaxChars caps transcript characters sent to the summarizer.
-const SummaryInputMaxChars = 60000
+// Sized for summarizers with a 200k-token window or more (about 60k tokens of
+// transcript per call), so a long session needs a handful of calls, not dozens.
+const SummaryInputMaxChars = 240000
 
 const summaryLineMaxChars = 2000
-
-const defaultSummarySystemPrompt = "Summarize the prior coding conversation for future continuation. Preserve decisions, files, changes, unresolved work, and important constraints. Return only the summary."
 
 func argSnippet(args json.RawMessage) string {
 	if len(args) == 0 {
@@ -55,6 +55,16 @@ func sliceLine(text string) string {
 	return flat
 }
 
+// userLine renders a user message. A summary left by an earlier compaction is
+// kept whole, never cut to a one-line slice, so repeated compaction does not
+// erase what the first one preserved.
+func userLine(content string) string {
+	if isSummaryMessage(content) {
+		return "[earlier summary] " + carryForward(content)
+	}
+	return "[user] " + sliceLine(content)
+}
+
 // BuildSummaryTranscript flattens discarded turns to transcript lines,
 // oldest first.
 func BuildSummaryTranscript(history []any) []string {
@@ -63,7 +73,7 @@ func BuildSummaryTranscript(history []any) []string {
 		switch msg := m.(type) {
 		case loop.UserMessage:
 			if strings.TrimSpace(msg.Content) != "" {
-				lines = append(lines, "[user] "+sliceLine(msg.Content))
+				lines = append(lines, userLine(msg.Content))
 			}
 			for _, a := range msg.Attachments {
 				lines = append(lines, "[user] (image attached: "+a.MimeType+")")
@@ -71,7 +81,7 @@ func BuildSummaryTranscript(history []any) []string {
 		case *loop.UserMessage:
 			if msg != nil {
 				if strings.TrimSpace(msg.Content) != "" {
-					lines = append(lines, "[user] "+sliceLine(msg.Content))
+					lines = append(lines, userLine(msg.Content))
 				}
 				for _, a := range msg.Attachments {
 					lines = append(lines, "[user] (image attached: "+a.MimeType+")")
@@ -144,7 +154,8 @@ func transcriptResults(results []tools.ToolResult) []string {
 }
 
 // PackSummaryInput packs transcript lines into a single user message within
-// budget, keeping the oldest lines.
+// budget, keeping the oldest lines. Kept for callers that want one bounded
+// message; compaction uses SummarizeWithProvider, which covers every line.
 func PackSummaryInput(history []any, maxChars int) []any {
 	if maxChars <= 0 {
 		maxChars = SummaryInputMaxChars
@@ -165,17 +176,69 @@ func PackSummaryInput(history []any, maxChars int) []any {
 	return []any{loop.UserMessage{Role: loop.RoleUser, Content: strings.Join(kept, "\n")}}
 }
 
-// SummarizeWithProvider streams a narrative summary from a provider.
-// Empty output is an error (caller falls back to structural). accountID,
-// when set, pins the summarizer to one account (decision 7).
+// SplitSummaryChunks groups transcript lines, in order, into chunks of at most
+// maxChars so that every line of the discarded history is summarized. A single
+// line longer than the budget is cut to fit.
+func SplitSummaryChunks(lines []string, maxChars int) [][]string {
+	if maxChars <= 0 {
+		maxChars = SummaryInputMaxChars
+	}
+	var chunks [][]string
+	var cur []string
+	size := 0
+	for _, line := range lines {
+		if len(line) > maxChars {
+			line = string([]rune(line)[:maxChars/2]) + "…"
+		}
+		if size+len(line)+1 > maxChars && len(cur) > 0 {
+			chunks = append(chunks, cur)
+			cur, size = nil, 0
+		}
+		cur = append(cur, line)
+		size += len(line) + 1
+	}
+	if len(cur) > 0 {
+		chunks = append(chunks, cur)
+	}
+	return chunks
+}
+
+const chunkInstruction = "You are updating a running summary of a long coding conversation. Below is the summary so far (if any), then the next part of the transcript. Return one updated summary that keeps everything still relevant from the summary so far and adds what this part contributes. Keep: what the user wants and every instruction or correction they gave, decisions and why, exact file paths and identifiers, what was changed, errors and how they were fixed, the current state of the work, and unresolved tasks. Drop: repeated attempts, raw tool output, and details that no longer matter. Be specific; never write vague lines like 'various files were edited'. Return only the summary."
+
+// SummarizeWithProvider summarizes the whole history by walking it in
+// order-preserving chunks, carrying the running summary into each call, so a
+// long conversation is covered end to end instead of only its first part.
+// Empty output is an error (caller falls back to structural). accountID, when
+// set, pins the summarizer to one account.
 func SummarizeWithProvider(ctx context.Context, provider loop.Provider, modelID string, history []any, systemPrompt, accountID string) (string, error) {
 	if systemPrompt == "" {
-		systemPrompt = defaultSummarySystemPrompt
+		systemPrompt = chunkInstruction
 	}
+	lines := BuildSummaryTranscript(history)
+	if len(lines) == 0 {
+		lines = []string{"(no prior content)"}
+	}
+	running := ""
+	for _, chunk := range SplitSummaryChunks(lines, SummaryInputMaxChars) {
+		var in strings.Builder
+		if running != "" {
+			in.WriteString("<summary_so_far>\n" + running + "\n</summary_so_far>\n\n")
+		}
+		in.WriteString("<transcript_part>\n" + strings.Join(chunk, "\n") + "\n</transcript_part>")
+		next, err := summarizeOnce(ctx, provider, modelID, systemPrompt, in.String(), accountID)
+		if err != nil {
+			return "", err
+		}
+		running = next
+	}
+	return running, nil
+}
+
+func summarizeOnce(ctx context.Context, provider loop.Provider, modelID, systemPrompt, input, accountID string) (string, error) {
 	events := stream.New[loop.Event]()
 	req := loop.TurnRequest{
 		Model: modelID, SystemPrompt: systemPrompt,
-		Messages:  PackSummaryInput(history, SummaryInputMaxChars),
+		Messages:  []any{loop.UserMessage{Role: loop.RoleUser, Content: input}},
 		AccountID: accountID,
 	}
 	if err := provider.RunTurn(ctx, req, events); err != nil {
@@ -185,6 +248,9 @@ func SummarizeWithProvider(ctx context.Context, provider loop.Provider, modelID 
 	for {
 		event, err, ok := events.Next()
 		if !ok || err != nil {
+			if err != nil {
+				return "", err
+			}
 			break
 		}
 		if event.Kind == loop.EventText {

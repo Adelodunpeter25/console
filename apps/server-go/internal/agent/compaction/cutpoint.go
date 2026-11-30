@@ -73,10 +73,17 @@ func FindCutPoint(history []any, keepRecentTokens, minimumRecentTurns int) CutPo
 	if protectedStart > 0 && targetIndex > protectedStart {
 		targetIndex = protectedStart
 	}
-	// Preference 1: newest user turn at/after target inside protection.
+	// Preference 1: the newest safe user turn at or before the target, so at
+	// least keepRecentTokens are kept (never cutting into the protected recent
+	// turns). When the whole history is smaller than the budget there is no
+	// target, and the protected turns are the limit.
+	limit := protectedStart
+	if targetIndex > 0 {
+		limit = targetIndex
+	}
 	for u := len(userIndices) - 1; u >= 0; u-- {
 		idx := userIndices[u]
-		if idx > 0 && idx >= targetIndex && idx <= protectedStart && IsToolCallSafe(history, idx) {
+		if idx > 0 && idx <= limit && IsToolCallSafe(history, idx) {
 			return CutPointResult{FirstKeptIndex: idx, IsUserBoundary: true}
 		}
 	}

@@ -14,10 +14,35 @@ const (
 	maxPromptChars      = 300
 	maxFirstPromptChars = 600
 	maxArgChars         = 100
-	maxHighlightsChars  = 3000
+	maxHighlightsChars  = 16000
 	maxFileFacts        = 5
 	maxFileFactChars    = 400
 )
+
+// maxCarryChars bounds how much of an earlier summary is carried into a new
+// one, keeping the newest part, so repeated compaction cannot grow forever.
+const maxCarryChars = 24000
+
+// isSummaryMessage reports a user message that is a compaction summary.
+func isSummaryMessage(content string) bool {
+	return strings.HasPrefix(content, SummaryHeader) || strings.HasPrefix(content, structuralSummaryPrefix)
+}
+
+const structuralSummaryPrefix = "Prior model work/tool state available."
+
+// carryForward returns an earlier summary trimmed to maxCarryChars, keeping
+// the end (the most recent work).
+func carryForward(content string) string {
+	content = strings.TrimPrefix(content, SummaryHeader)
+	if len(content) <= maxCarryChars {
+		return content
+	}
+	tail := strings.ToValidUTF8(content[len(content)-maxCarryChars:], "")
+	if i := strings.Index(tail, "\n"); i >= 0 {
+		tail = tail[i+1:]
+	}
+	return "[…earlier part of the previous summary omitted…]\n" + tail
+}
 
 func formatToolArgs(args json.RawMessage) string {
 	var obj map[string]any
@@ -158,8 +183,13 @@ func BuildStructuralSummary(history []any) string {
 	userTurnsCount, toolCallsCount := 0, 0
 
 	frequency := map[string]int{}
+	var earlier []string
 	for _, m := range history {
 		if user, ok := asUser(m); ok {
+			if isSummaryMessage(user.Content) {
+				earlier = append(earlier, carryForward(user.Content))
+				continue
+			}
 			if text := flatLines(user.Content); text != "" {
 				frequency[text]++
 			}
@@ -171,6 +201,9 @@ func BuildStructuralSummary(history []any) string {
 	for _, m := range history {
 		switch msg := asMessage(m); {
 		case msg.isUser:
+			if isSummaryMessage(msg.text) {
+				continue
+			}
 			userTurnsCount++
 			text := flatLines(msg.text)
 			if text != "" {
@@ -257,7 +290,14 @@ func BuildStructuralSummary(history []any) string {
 	}
 	highlightsText := strings.Join(deduped, "\n")
 	if len(highlightsText) > maxHighlightsChars {
-		highlightsText = highlightsText[:maxHighlightsChars] + "\n[…prior highlights truncated…]"
+		// Keep the newest highlights: the latest work matters most.
+		tail := highlightsText[len(highlightsText)-maxHighlightsChars:]
+		if i := strings.Index(tail, "\n"); i >= 0 {
+			tail = tail[i+1:]
+		} else {
+			tail = strings.ToValidUTF8(tail, "")
+		}
+		highlightsText = "[…earlier highlights omitted…]\n" + tail
 	}
 	if highlightsText == "" {
 		highlightsText = "- Completed preliminary exploratory operations."
@@ -277,6 +317,9 @@ func BuildStructuralSummary(history []any) string {
 		`Key Actions & Context:`,
 		highlightsText,
 		`</summary>`,
+	}
+	if len(earlier) > 0 {
+		parts = append(parts, "", "<earlier-summary>", strings.Join(earlier, "\n\n"), "</earlier-summary>")
 	}
 	if fileTree != "" {
 		parts = append(parts, "", fileTree)

@@ -192,9 +192,14 @@ func (s *Service) compactionHooks(sessionID string, model types.Model, systemPro
 			if !compaction.ShouldCompact(working, model.ContextWindow, options, systemPrompt, defs) {
 				return working
 			}
+			started := time.Now()
 			result := compaction.CompactHistory(working, options)
-			if summary, ok := s.summarizeCompaction(ctx, model, working, pins); ok {
-				result = compaction.CompactHistoryWithSummary(working, options, summary)
+			summaryKind := "structural"
+			if older := compaction.OlderThanCut(working, options); len(older) > 0 {
+				if summary, ok := s.summarizeCompaction(ctx, model, older, pins); ok {
+					result = compaction.CompactHistoryWithSummary(working, options, summary)
+					summaryKind = "llm"
+				}
 			}
 			if result.TokensAfter >= result.TokensBefore {
 				return working
@@ -206,7 +211,8 @@ func (s *Service) compactionHooks(sessionID string, model types.Model, systemPro
 			checkpoint.Set(history, result.CompactedMessages)
 			slog.Info("compaction applied", "session", sessionID, "reused", reused,
 				"tokensBefore", result.TokensBefore, "tokensAfter", result.TokensAfter,
-				"messagesBefore", len(working), "messagesAfter", len(result.CompactedMessages))
+				"messagesBefore", len(working), "messagesAfter", len(result.CompactedMessages),
+				"summary", summaryKind, "tookMs", time.Since(started).Milliseconds())
 			return result.CompactedMessages
 		},
 		IsOverflow: compaction.IsContextOverflowError,
