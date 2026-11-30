@@ -14,10 +14,14 @@ import (
 // Options mirrors CompactionOptions. Summarize, when set with
 // SummaryStrategy "llm", produces the narrative summary.
 type Options struct {
-	Enabled            *bool
-	MaxThresholdRatio  float64
-	KeepRecentTokens   int
-	TokenThreshold     int
+	Enabled           *bool
+	MaxThresholdRatio float64
+	KeepRecentTokens  int
+	TokenThreshold    int
+	// MaxPromptTokens caps the compaction trigger in absolute tokens. The
+	// ratio rule alone fires too late on very large windows (85% of 1M is
+	// 850k); the trigger is whichever of the two is lower.
+	MaxPromptTokens    int
 	MinimumRecentTurns int
 	MaxToolResultChars int
 	EmergencyChars     int
@@ -80,6 +84,9 @@ func ShouldCompact(history []any, contextWindow int, options Options, systemProm
 	limit := options.TokenThreshold
 	if limit <= 0 {
 		limit = int(math.Floor(float64(contextWindow) * ratio))
+	}
+	if options.MaxPromptTokens > 0 && options.MaxPromptTokens < limit {
+		limit = options.MaxPromptTokens
 	}
 	return tokens >= limit
 }

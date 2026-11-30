@@ -173,11 +173,17 @@ func (s *Service) roleRef(role string) string {
 	return settings.NewService().Load().ModelRoles[role]
 }
 
+// maxPromptTokens is the absolute prompt size at which a session is
+// compacted, even when the model's window would allow more. Models on 1M
+// windows behave worse well before the window fills, and every turn re-reads
+// the whole prompt, so the line is drawn at 600k.
+const maxPromptTokens = 600_000
+
 // compactionHooks builds the per-turn context management hooks: payload
 // threshold checks with structural summaries, smol-model narratives when
 // configured, and emergency recovery on context overflow.
 func (s *Service) compactionHooks(sessionID string, model types.Model, systemPrompt string, defs []tools.Definition, pins *accountPins) *loop.CompactionHooks {
-	options := compaction.Options{}
+	options := compaction.Options{MaxPromptTokens: maxPromptTokens}
 	emergencyChars := compaction.EmergencyChars
 	return &loop.CompactionHooks{
 		PreTurn: func(ctx context.Context, history []any) []any {
