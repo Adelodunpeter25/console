@@ -206,6 +206,14 @@ fun FilesScreen(onBack: () -> Unit) {
         gitBadges = loadGitBadges(projectRoot)
     }
 
+    LaunchedEffect(projectRoot) {
+        if (projectRoot == null) return@LaunchedEffect
+        AppContainer.gitRepository.watchStatus(projectRoot).collect { status ->
+            val files = status.files
+            gitBadges = gitBadges(files.map { it.path }, files.map { it.status })
+        }
+    }
+
     LaunchedEffect(searchQuery, projectRoot) {
         searchJob?.cancel()
         val q = searchQuery.trim()

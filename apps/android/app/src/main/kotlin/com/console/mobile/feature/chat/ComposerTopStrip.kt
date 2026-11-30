@@ -1,6 +1,7 @@
 package com.console.mobile.feature.chat
 
 import androidx.compose.foundation.layout.fillMaxWidth
+import kotlinx.coroutines.flow.drop
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.runtime.Composable
@@ -68,6 +69,12 @@ fun ComposerTopStrip(sessionId: String, running: Boolean, projectLocked: Boolean
         } finally {
             loadingBranches = false
         }
+    }
+
+    // The server sends a snapshot on subscribe, which the load above already covers.
+    LaunchedEffect(cwd) {
+        if (cwd.isNullOrEmpty()) return@LaunchedEffect
+        AppContainer.gitRepository.watchStatus(cwd).drop(1).collect { reloadTick++ }
     }
 
     val worktreeBranch = view?.worktreeBranch
