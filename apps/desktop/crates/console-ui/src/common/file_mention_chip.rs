@@ -42,6 +42,7 @@ pub fn file_mention_colors(theme: Theme) -> (Hsla, Hsla, Hsla) {
 pub fn file_mention_chip(path: &str, label: impl Into<String>, theme: Theme) -> impl IntoElement {
     let (bg, border, text) = file_mention_colors(theme);
     div()
+        .min_w_0()
         .flex()
         .items_center()
         .gap(px(4.0))
@@ -57,6 +58,8 @@ pub fn file_mention_chip(path: &str, label: impl Into<String>, theme: Theme) -> 
         ))
         .child(
             div()
+                .min_w_0()
+                .truncate()
                 .text_size(px(12.5))
                 .text_color(text)
                 .child(label.into()),

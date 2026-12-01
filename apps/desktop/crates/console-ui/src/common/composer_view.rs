@@ -482,6 +482,7 @@ impl ComposerView {
     fn render_comments(comments: Rc<[ComposerComment]>, theme: Theme) -> impl IntoElement {
         div()
             .w_full()
+            .min_w_0()
             .flex()
             .flex_row()
             .flex_wrap()
@@ -494,19 +495,24 @@ impl ComposerView {
                 let remove = comment.on_remove.clone();
                 let chip_path = comment.path.clone();
                 let chip_label = comment.label.clone();
+                let tooltip = chip_label.clone();
                 div()
                     .id(ElementId::Name(
                         format!("composer-comment-{}", comment.id).into(),
                     ))
-                    .flex_none()
+                    .max_w_full()
+                    .min_w_0()
                     .flex()
                     .items_center()
                     .gap(px(1.0))
+                    .tooltip(Tooltip::text(tooltip))
                     .child(
                         div()
                             .id(ElementId::Name(
                                 format!("edit-comment-{}", comment.id).into(),
                             ))
+                            .flex_1()
+                            .min_w_0()
                             .cursor_default()
                             .on_click(move |_, window, cx| (edit)(window, cx))
                             .child(file_mention_chip(&chip_path, chip_label, theme)),
@@ -516,6 +522,7 @@ impl ComposerView {
                             .id(ElementId::Name(
                                 format!("remove-comment-{}", comment.id).into(),
                             ))
+                            .flex_none()
                             .size(px(16.0))
                             .rounded_full()
                             .flex()
