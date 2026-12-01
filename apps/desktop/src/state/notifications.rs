@@ -174,7 +174,7 @@ impl ConsoleDesktopApp {
                                 let body = event.body.clone();
                                 let _ = cx.update(|cx| {
                                     if let Some(app) = entity.upgrade() {
-                                        app.update(cx, |this, _cx| {
+                                        app.update(cx, |this, cx| {
                                             // Suppress the banner when the user is already
                                             // viewing this session and the window is active —
                                             // silent in-app update, matching mobile. If the window
