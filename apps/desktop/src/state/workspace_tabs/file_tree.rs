@@ -22,6 +22,7 @@ impl ConsoleDesktopApp {
 
         workspace_ops::open_tab(&mut self.workspace_root, &pane_id, tab);
         self.active_pane_id = Some(pane_id);
+        self.sync_workspace_webviews(cx);
         let tree = self.file_tree_nodes.clone();
         self.file_tree_data.entry(tab_id).or_insert(tree);
         self.persist_workspaces();

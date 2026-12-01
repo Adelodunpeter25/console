@@ -737,6 +737,7 @@ impl ConsoleDesktopApp {
         }
         self.active_pane_id = Some(pane_id.to_string());
         self.selected_session_id = self.active_session_for_pane(pane_id);
+        self.sync_workspace_webviews(cx);
         let key = self
             .selected_session_id
             .as_deref()
@@ -964,6 +965,7 @@ impl ConsoleDesktopApp {
                 });
             self.load_session_messages_for_pane(target_pane_id, session_id, cx);
         }
+        self.sync_workspace_webviews(cx);
         self.persist_workspaces();
         cx.notify();
     }
@@ -1036,6 +1038,7 @@ impl ConsoleDesktopApp {
                 });
             self.load_session_messages_for_pane(new_pane_id, session_id, cx);
         }
+        self.sync_workspace_webviews(cx);
         self.persist_workspaces();
         cx.notify();
     }
