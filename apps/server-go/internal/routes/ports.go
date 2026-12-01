@@ -11,7 +11,6 @@ package routes
 import (
 	"fmt"
 	"github.com/MoeForge/moego/json"
-	"net"
 	"strconv"
 	"strings"
 	"sync"
@@ -187,7 +186,7 @@ func RegisterPortRoutes(app *fiber.App, registry *terminalsvc.PortRegistry) {
 			// Upgrade; the slot must be held exactly as long as the socket.
 			defer tunnels.release(port)
 			defer conn.Close()
-			target, derr := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), 5*time.Second)
+			target, derr := terminalsvc.DialLoopback(port, 5*time.Second)
 			if derr != nil {
 				_ = conn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(4400, "Upstream connect failed"))
 				return
@@ -208,6 +207,7 @@ func RegisterPortRoutes(app *fiber.App, registry *terminalsvc.PortRegistry) {
 						break
 					}
 				}
+				_ = conn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""))
 				done <- struct{}{}
 			}()
 			// WS -> TCP.

@@ -73,6 +73,11 @@ impl LocalForwardManager {
     /// forwarder binds this machine's dev ports and shadows the servers it
     /// is meant to expose.
     pub async fn is_local_backend(&self) -> bool {
+        // An iroh tunnel exposes a remote server on 127.0.0.1 locally, so its
+        // resolved loopback URL must not be mistaken for a local backend.
+        if self.transport.is_tunneled().await {
+            return false;
+        }
         let base = self.transport.base_url().await.to_lowercase();
         if base.contains("://localhost")
             || base.contains("://127.0.0.1")
@@ -273,14 +278,13 @@ async fn pipe_connection(
             use tokio::io::AsyncReadExt;
             let n = tcp_read.read(&mut buf).await?;
             if n == 0 {
-                let _ = ws_sink.send(Message::Close(None)).await;
                 break;
             }
             ws_sink
                 .send(Message::Binary(buf[..n].to_vec().into()))
                 .await?;
         }
-        anyhow::Ok(())
+        anyhow::Ok(ws_sink)
     };
     let ws_to_tcp = async move {
         use tokio::io::AsyncWriteExt;
@@ -293,11 +297,20 @@ async fn pipe_connection(
                 _ => {}
             }
         }
+        let _ = tcp_write.shutdown().await;
         anyhow::Ok(())
     };
+    tokio::pin!(tcp_to_ws);
+    tokio::pin!(ws_to_tcp);
     tokio::select! {
-        result = tcp_to_ws => result?,
-        result = ws_to_tcp => result?,
+        result = &mut tcp_to_ws => {
+            let mut ws_sink = result?;
+            // Give an in-flight response (e.g. a half-closed HTTP client) a
+            // brief window to drain before closing the tunnel.
+            let _ = tokio::time::timeout(std::time::Duration::from_millis(500), &mut ws_to_tcp).await;
+            let _ = ws_sink.send(Message::Close(None)).await;
+        }
+        result = &mut ws_to_tcp => result?,
     }
     Ok(())
 }

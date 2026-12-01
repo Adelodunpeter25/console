@@ -26,10 +26,16 @@ impl ConsoleDesktopApp {
                             let locals = client.local_forwards.ensure(&remotes).await;
                             let mapped: Vec<console_core::ForwardedPort> = locals
                                 .into_iter()
-                                .map(|forward| console_core::ForwardedPort {
-                                    port: forward.remote_port as i32,
-                                    url: forward.local_url,
-                                    project_id: None,
+                                .map(|forward| {
+                                    let project_id = ports
+                                        .iter()
+                                        .find(|p| p.port == forward.remote_port as i32)
+                                        .and_then(|p| p.project_id.clone());
+                                    console_core::ForwardedPort {
+                                        port: forward.remote_port as i32,
+                                        url: forward.local_url,
+                                        project_id,
+                                    }
                                 })
                                 .collect();
                             let _ = cx.update(|cx| {
@@ -66,48 +72,39 @@ impl ConsoleDesktopApp {
             .unwrap_or_else(|| Rc::from([]))
     }
 
-    pub fn active_project_id_or_global(&self) -> String {
-        self.active_pane_id
-            .as_deref()
-            .and_then(|pane_id| self.pane_workspace_key(pane_id))
-            .or_else(|| self.selected_project_id.clone())
-            .map(|key| console_core::project_id_of_workspace_key(&key).to_owned())
-            .unwrap_or_else(|| "global".to_string())
-    }
-
-    /// Fetch latest forwarded ports from the server for the active workspace.
+    /// Fetch latest forwarded ports from the server.
     pub fn fetch_forwarded_ports(&mut self, cx: &mut Context<Self>) {
-        let project_id = self.active_project_id_or_global();
         let client = self.client.clone();
         let entity = cx.entity().downgrade();
-        let pid_clone = project_id;
         cx.spawn(async move |_, cx| {
-            let pid_opt = if pid_clone == "global" {
-                None
-            } else {
-                Some(pid_clone.as_str())
-            };
-            if let Ok(ports) = client.ports.list(pid_opt).await {
+            if let Ok(ports) = client.ports.list(None).await {
                 let remotes: Vec<u16> = ports.iter().map(|port| port.port as u16).collect();
                 let locals = client.local_forwards.ensure(&remotes).await;
                 let mapped: Vec<console_core::ForwardedPort> = locals
                     .into_iter()
-                    .map(|forward| console_core::ForwardedPort {
-                        port: forward.remote_port as i32,
-                        url: forward.local_url,
-                        project_id: None,
+                    .map(|forward| {
+                        let project_id = ports
+                            .iter()
+                            .find(|p| p.port == forward.remote_port as i32)
+                            .and_then(|p| p.project_id.clone());
+                        console_core::ForwardedPort {
+                            port: forward.remote_port as i32,
+                            url: forward.local_url,
+                            project_id,
+                        }
                     })
                     .collect();
                 let _ = cx.update(|cx| {
                     if let Some(app) = entity.upgrade() {
                         app.update(cx, |this, cx| {
+                            let key = "global".to_string();
                             let changed = this
                                 .forwarded_ports_by_project
-                                .get(&pid_clone)
+                                .get(&key)
                                 .is_none_or(|current| current.as_ref() != mapped.as_slice());
                             if changed {
                                 this.forwarded_ports_by_project
-                                    .insert(pid_clone, Rc::from(mapped));
+                                    .insert(key, Rc::from(mapped));
                                 cx.notify();
                             }
                         });
@@ -120,25 +117,17 @@ impl ConsoleDesktopApp {
 
     /// Unforward a port on the server.
     pub fn unforward_port(&mut self, port: u16, cx: &mut Context<Self>) {
-        let project_id = self.active_project_id_or_global();
         let client = self.client.clone();
         let entity = cx.entity().downgrade();
-        let pid_clone = project_id;
         cx.spawn(async move |_, cx| {
-            let pid_opt = if pid_clone == "global" {
-                None
-            } else {
-                Some(pid_clone.as_str())
-            };
-            if let Ok(()) = client.ports.unforward(port, pid_opt).await {
+            if let Ok(()) = client.ports.unforward(port, None).await {
                 // Drop the local listener immediately; the next stream/list
                 // reconciles anything left.
                 client.local_forwards.remove(port).await;
                 let _ = cx.update(|cx| {
                     if let Some(app) = entity.upgrade() {
                         app.update(cx, |this, cx| {
-                            if let Some(list) = this.forwarded_ports_by_project.get_mut(&pid_clone)
-                            {
+                            if let Some(list) = this.forwarded_ports_by_project.get_mut("global") {
                                 let items = list
                                     .iter()
                                     .filter(|p| p.port != port as i32)

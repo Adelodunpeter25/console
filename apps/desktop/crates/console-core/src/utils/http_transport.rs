@@ -36,6 +36,7 @@ pub async fn get_or_create_tunnel(node_id: &str) -> Result<Arc<console_iroh::Tun
 #[derive(Clone)]
 pub struct HttpTransport {
     base_url: Arc<RwLock<String>>,
+    is_tunneled: Arc<RwLock<bool>>,
     auth_token: Arc<RwLock<Option<String>>>,
     http: reqwest::Client,
 }
@@ -52,6 +53,7 @@ impl HttpTransport {
 
         Self {
             base_url: Arc::new(RwLock::new(resolved_url)),
+            is_tunneled: Arc::new(RwLock::new(false)),
             auth_token: Arc::new(RwLock::new(auth_token)),
             http: reqwest::Client::builder().build().unwrap_or_default(),
         }
@@ -67,20 +69,26 @@ impl HttpTransport {
     /// stale server.
     pub async fn set_base_url(&self, url: impl Into<String>) {
         let url = url.into();
-        let resolved = match console_shared::pairing::iroh_node_id(&url) {
+        let (resolved, tunneled) = match console_shared::pairing::iroh_node_id(&url) {
             Some(node_id) => match self.tunnel_for(node_id).await {
                 Ok(tunnel) => {
                     tunnel.warm_up();
-                    tunnel.base_url()
+                    (tunnel.base_url(), true)
                 }
                 Err(err) => {
                     log::warn!("iroh tunnel to {node_id} failed: {err:#}");
-                    url
+                    (url, true)
                 }
             },
-            None => url,
+            None => (url, false),
         };
+        *self.is_tunneled.write().await = tunneled;
         *self.base_url.write().await = resolved;
+    }
+
+    /// True when `base_url` points at a local tunnel (e.g. iroh) to a remote server.
+    pub async fn is_tunneled(&self) -> bool {
+        *self.is_tunneled.read().await
     }
 
     async fn tunnel_for(&self, node_id: &str) -> Result<Arc<console_iroh::Tunnel>> {

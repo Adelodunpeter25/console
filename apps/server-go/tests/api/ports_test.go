@@ -254,3 +254,66 @@ func TestTunnelLoopGuard(t *testing.T) {
 	}
 	admitted.Close()
 }
+
+func TestPortForwardAndTunnelSupportIPv6Loopback(t *testing.T) {
+	ln, err := net.Listen("tcp", "[::1]:0")
+	if err != nil {
+		t.Skipf("IPv6 loopback unavailable: %v", err)
+	}
+	defer ln.Close()
+	port := ln.Addr().(*net.TCPAddr).Port
+
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				buf := make([]byte, 1024)
+				n, _ := c.Read(buf)
+				if n > 0 {
+					_, _ = c.Write([]byte("HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nipv6"))
+				}
+			}(conn)
+		}
+	}()
+
+	registry := terminalsvc.NewPortRegistry()
+	t.Cleanup(registry.CloseAll)
+	app := fiber.New()
+	routes.RegisterPortRoutes(app, registry)
+
+	req := httptest.NewRequest("POST", "/api/ports/forward", strings.NewReader(fmt.Sprintf(`{"port":%d}`, port)))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := app.Test(req, 10000)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("forward IPv6 port failed: %v %v", resp, err)
+	}
+
+	srvLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = app.Listener(srvLn) }()
+	t.Cleanup(func() { _ = app.Shutdown() })
+
+	wsURL := fmt.Sprintf("ws://%s/api/ports/%d/tunnel", srvLn.Addr(), port)
+	conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	if err != nil {
+		t.Fatalf("tunnel dial to IPv6 upstream failed: %v", err)
+	}
+	defer conn.Close()
+
+	if err := conn.WriteMessage(websocket.BinaryMessage, []byte("GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")); err != nil {
+		t.Fatal(err)
+	}
+	_, msg, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatalf("tunnel read failed: %v", err)
+	}
+	if !strings.Contains(string(msg), "ipv6") {
+		t.Fatalf("expected ipv6 response, got %q", string(msg))
+	}
+}

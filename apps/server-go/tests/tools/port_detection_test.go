@@ -69,6 +69,32 @@ func TestPortRegistryRemovesOwnerOnExit(t *testing.T) {
 	}
 }
 
+func TestPortRegistryDetectsDelayedListener(t *testing.T) {
+	// Reserve an ephemeral port, release it, log it, then bind shortly after.
+	probe, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := probe.Addr().(*net.TCPAddr).Port
+	probe.Close()
+
+	registry := terminalsvc.NewPortRegistry()
+	t.Cleanup(registry.CloseAll)
+	owner := terminalsvc.PortOwner{Kind: "terminal", ID: "term_delayed"}
+	registry.ObserveOutput(owner, fmt.Sprintf("Starting server at http://localhost:%d\n", port), "")
+
+	time.Sleep(150 * time.Millisecond)
+	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	if err != nil {
+		t.Skipf("ephemeral port %d was reclaimed before rebind: %v", port, err)
+	}
+	defer ln.Close()
+
+	if !waitForPort(registry, port, 2*time.Second) {
+		t.Fatalf("port %d was not detected after delayed bind", port)
+	}
+}
+
 func waitForPort(registry *terminalsvc.PortRegistry, port int, timeout time.Duration) bool {
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {

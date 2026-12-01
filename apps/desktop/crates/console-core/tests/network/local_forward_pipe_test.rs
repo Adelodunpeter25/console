@@ -217,5 +217,24 @@ async fn browser_http_survives_real_manager_forward() {
         "expected React root, got: {root}"
     );
 
+    // Half-closed client (like curl): shutdown write half before reading response.
+    let mut half_closed = TcpStream::connect(format!("127.0.0.1:{local_port}"))
+        .await
+        .expect("browser connects for half-close test");
+    half_closed
+        .write_all(b"GET /half HTTP/1.1
+Host: localhost
+Connection: close
+
+")
+        .await
+        .expect("send half-close request");
+    half_closed.shutdown().await.expect("shutdown write half");
+    let half_resp = read_http_response(&mut half_closed).await;
+    assert!(
+        half_resp.contains("target:/half"),
+        "expected response after write half-close, got: {half_resp}"
+    );
+
     manager.clear().await;
 }
