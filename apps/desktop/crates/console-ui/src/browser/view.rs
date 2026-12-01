@@ -403,7 +403,7 @@ impl BrowserView {
     #[cfg(target_os = "macos")]
     fn notify_user_focus(&self, cx: &mut Context<Self>) {
         if let Some(handler) = self.on_user_focus.clone() {
-            handler(cx);
+            cx.defer(move |cx| handler(cx));
         }
     }
 
