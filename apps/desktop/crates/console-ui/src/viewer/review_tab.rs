@@ -24,8 +24,16 @@ const REVIEW_LINE_HEIGHT: f32 = 18.0;
 const REVIEW_ROW_HEIGHT: f32 = 34.0;
 
 pub type ReviewCommentTargetHandler = Rc<dyn Fn(String, DiffCommentTarget) + 'static>;
-pub type ReviewSyncCommentsHandler =
-    Rc<dyn Fn(String, &Entity<editor_ui::DiffView>, &mut Window, &mut App) -> u32 + 'static>;
+pub type ReviewSyncCommentsHandler = Rc<
+    dyn Fn(
+            String,
+            &Entity<editor_ui::DiffView>,
+            &std::collections::HashSet<(bool, u32)>,
+            &mut Window,
+            &mut App,
+        ) -> u32
+        + 'static,
+>;
 
 #[derive(IntoElement)]
 pub struct ReviewTab {
@@ -374,7 +382,13 @@ fn render_review_entry(
                 ),
         )
         .when_some(editor_diff, |el, diff| {
-            let overlay_rows = sync_comments(entry.path.clone(), &diff.view, window, cx);
+            let overlay_rows = sync_comments(
+                entry.path.clone(),
+                &diff.view,
+                &diff.commentable_lines,
+                window,
+                cx,
+            );
             let height =
                 (diff.line_count + overlay_rows as usize) as f32 * REVIEW_LINE_HEIGHT + 8.0;
             el.child(

@@ -66,14 +66,14 @@ pub fn scroll_watch(on_scroll: impl Fn(&mut Window, &mut App) + 'static) -> impl
     .size_full()
 }
 
-/// The vertical room reserved when a commented range sits near the bottom of
-/// the viewport. Cards are clamped above this line so they stay reachable.
-const FILE_COMMENT_CARD_ESTIMATE: f32 = 150.0;
+/// Estimated height of a comment card for stacking nearby overlays and
+/// keeping cards alive while they scroll past the top edge.
+const FILE_COMMENT_CARD_ESTIMATE: f32 = 140.0;
 
 /// How far above the viewport a card's anchor may sit before the card is
 /// dropped. The viewer clips overflow, so a card straddling the top edge keeps
 /// scrolling out smoothly until it is fully gone.
-const FILE_COMMENT_CARD_HIDE_ABOVE: f32 = FILE_COMMENT_CARD_ESTIMATE;
+const FILE_COMMENT_CARD_HIDE_ABOVE: f32 = 260.0;
 
 /// One host-rendered comment card plus the 1-based range it belongs under.
 pub struct FileCommentOverlay {
@@ -144,7 +144,7 @@ impl RenderOnce for FileViewer {
                 .collect::<Vec<_>>()
         };
 
-        let overlays = comments
+        let mut positioned: Vec<_> = comments
             .into_iter()
             .zip(anchors)
             .filter_map(|(comment, anchor)| {
@@ -152,34 +152,39 @@ impl RenderOnce for FileViewer {
                 let raw_top = anchor.top_padding
                     + anchor.line_height * anchor.row_after as f32
                     + anchor.scroll_y;
-                // Cards ride scrolling: once the range they hang under has
-                // scrolled out of view (above, or below the fold) the card is
-                // dropped instead of being pinned to the viewport edge.
-                if anchor.viewport_height > px(0.0) {
-                    if raw_top < px(-FILE_COMMENT_CARD_HIDE_ABOVE)
-                        || raw_top >= anchor.viewport_height
-                    {
-                        return None;
-                    }
-                } else if raw_top < px(-FILE_COMMENT_CARD_HIDE_ABOVE) {
+                Some((comment, anchor, raw_top))
+            })
+            .collect();
+        positioned.sort_by(|a, b| a.0.end_line.cmp(&b.0.end_line));
+
+        let mut prev_bottom: Option<gpui::Pixels> = None;
+        let overlays = positioned.into_iter().filter_map(|(comment, anchor, raw_top)| {
+            let top = match prev_bottom {
+                Some(bottom) => raw_top.max(bottom + px(6.0)),
+                None => raw_top,
+            };
+            prev_bottom = Some(top + px(FILE_COMMENT_CARD_ESTIMATE));
+
+            // Cards ride scrolling: once the range they hang under has
+            // scrolled out of view (above, or below the fold) the card is
+            // dropped instead of being pinned to the viewport edge.
+            if anchor.viewport_height > px(0.0) {
+                if top < px(-FILE_COMMENT_CARD_HIDE_ABOVE) || top >= anchor.viewport_height {
                     return None;
                 }
-                let top = if anchor.viewport_height > px(0.0) {
-                    let max_top =
-                        (anchor.viewport_height - px(FILE_COMMENT_CARD_ESTIMATE)).max(px(0.0));
-                    raw_top.min(max_top)
-                } else {
-                    raw_top
-                };
-                Some(
-                    div()
-                        .absolute()
-                        .top(top)
-                        .left(anchor.content_x)
-                        .right(px(24.0))
-                        .child(comment.element),
-                )
-            });
+            } else if top < px(-FILE_COMMENT_CARD_HIDE_ABOVE) {
+                return None;
+            }
+            Some(
+                div()
+                    .absolute()
+                    .top(top)
+                    .left(anchor.content_x)
+                    .right(px(24.0))
+                    .max_w(px(640.0))
+                    .child(comment.element),
+            )
+        });
 
         let body = div()
             .relative()

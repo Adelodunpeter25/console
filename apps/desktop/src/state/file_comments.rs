@@ -166,14 +166,19 @@ impl ConsoleDesktopApp {
             .iter()
             .position(|comment| comment.state == FileCommentState::Draft)
             .map(|index| (index, pane.file_comments[index].path.clone()));
-        let staged_exists = pane.file_comments.iter().any(|comment| {
-            comment.state != FileCommentState::Draft
-                && comment.path == request.path
-                && comment.old_side == request.old_side
-                && comment.start_line == request.start_line
-                && comment.end_line == request.end_line
-        });
-        if staged_exists {
+        if let Some(existing_id) = pane
+            .file_comments
+            .iter()
+            .find(|comment| {
+                comment.state != FileCommentState::Draft
+                    && comment.path == request.path
+                    && comment.old_side == request.old_side
+                    && comment.start_line == request.start_line
+                    && comment.end_line == request.end_line
+            })
+            .map(|comment| comment.id)
+        {
+            self.edit_file_comment(&pane_id, existing_id, cx);
             return;
         }
 
@@ -637,20 +642,22 @@ impl ConsoleDesktopApp {
         cx.notify();
     }
 
-    fn comment_ranges(&self, pane_id: &str, path: &str) -> Vec<editor_ui::CommentTarget> {
-        self.workspace_pane_states
-            .get(pane_id)
-            .map(|pane| {
-                pane.file_comments
-                    .iter()
-                    .filter(|comment| comment.path == path && !comment.old_side)
-                    .map(|comment| editor_ui::CommentTarget {
+    fn comment_ranges(&self, _pane_id: &str, path: &str) -> Vec<editor_ui::CommentTarget> {
+        let mut ranges = Vec::new();
+        for pane in self.workspace_pane_states.values() {
+            for comment in &pane.file_comments {
+                if comment.path == path && !comment.old_side {
+                    let target = editor_ui::CommentTarget {
                         start_line: comment.start_line,
                         end_line: comment.end_line,
-                    })
-                    .collect()
-            })
-            .unwrap_or_default()
+                    };
+                    if !ranges.contains(&target) {
+                        ranges.push(target);
+                    }
+                }
+            }
+        }
+        ranges
     }
 
     /// Mirror the pane's comment ranges into the editor's persistent
@@ -1045,6 +1052,7 @@ impl ConsoleDesktopApp {
         pane_id: &str,
         path: &str,
         view: &gpui::Entity<editor_ui::DiffView>,
+        commentable_lines: Option<&std::collections::HashSet<(bool, u32)>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> u32 {
@@ -1080,17 +1088,28 @@ impl ConsoleDesktopApp {
             });
 
             let editing = comment.state != FileCommentState::Added;
-            let text_rows =
-                comment.text.lines().count().max(1) as u32 + (comment.text.len() / 50) as u32;
-            let rows = if editing { 9 } else { 5 + text_rows };
-            total_rows += rows;
+            let input = comment.input.clone();
+            let input_content = input.read(cx).content().to_string();
+            let can_commit = !input_content.trim().is_empty();
+            let rows = if editing {
+                let input_lines =
+                    input_content.lines().count().max(1) as u32 + (input_content.len() / 40) as u32;
+                (6 + input_lines).clamp(8, 13)
+            } else {
+                let text_rows =
+                    comment.text.lines().count().max(1) as u32 + (comment.text.len() / 40) as u32;
+                (4 + text_rows).max(6)
+            };
+            if commentable_lines
+                .is_none_or(|lines| lines.contains(&(comment.old_side, comment.end_line)))
+            {
+                total_rows += rows;
+            }
 
             let id = comment.id;
             let state = comment.state;
             let staged = comment.is_staged_for(&target_session);
             let text = comment.text.clone();
-            let input = comment.input.clone();
-            let can_commit = !input.read(cx).content().trim().is_empty();
             let card_path = comment.path.clone();
             let (start_line, end_line) = (comment.start_line, comment.end_line);
 
@@ -1102,6 +1121,9 @@ impl ConsoleDesktopApp {
             end_line.hash(&mut hasher);
             comment.old_side.hash(&mut hasher);
             can_commit.hash(&mut hasher);
+            if editing {
+                rows.hash(&mut hasher);
+            }
 
             let pane_id = pane_id.to_string();
             let entity = entity.clone();

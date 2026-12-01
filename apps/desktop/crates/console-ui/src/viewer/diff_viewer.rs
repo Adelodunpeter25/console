@@ -58,6 +58,7 @@ impl RenderOnce for DiffViewer {
 pub struct EditorDiff {
     pub view: Entity<editor_ui::DiffView>,
     pub line_count: usize,
+    pub commentable_lines: std::rc::Rc<std::collections::HashSet<(bool, u32)>>,
 }
 
 /// Convert a raw unified diff into the editor's diff model.
@@ -201,6 +202,15 @@ fn build_from_result_sized(
         line_height: px(line_height),
     };
     let line_count = result.lines.len();
+    let mut commentable_lines = std::collections::HashSet::with_capacity(line_count * 2);
+    for line in &result.lines {
+        if let Some(n) = line.old_line {
+            commentable_lines.insert((true, n));
+        }
+        if let Some(n) = line.new_line {
+            commentable_lines.insert((false, n));
+        }
+    }
     let state = cx.new(|_| {
         let mut state = DiffState::from_result(result, language);
         state.set_theme(preset);
@@ -209,7 +219,11 @@ fn build_from_result_sized(
         state
     });
     let view = cx.new(|_| editor_ui::DiffView::new(&state));
-    EditorDiff { view, line_count }
+    EditorDiff {
+        view,
+        line_count,
+        commentable_lines: std::rc::Rc::new(commentable_lines),
+    }
 }
 
 /// One file's diff as a titled block: file icon, name and `+N -M` above the

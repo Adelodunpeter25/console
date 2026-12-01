@@ -764,7 +764,7 @@ impl ConsoleDesktopApp {
             .unwrap_or_else(|| (console_core::DiffResult::default(), String::new()));
         let theme = Theme::current(cx);
         let diff_view = self.get_or_build_diff_view(&path, &diff_result, &raw_diff, &theme, cx);
-        self.sync_diff_comments(pane_id, &path, &diff_view, window, cx);
+        self.sync_diff_comments(pane_id, &path, &diff_view, None, window, cx);
         // No composer here either — same as the file tab: the chat pane
         // beside this split is where prompts are sent from.
         div()
@@ -906,13 +906,21 @@ impl ConsoleDesktopApp {
             Rc::new(
                 move |path: String,
                       view: &gpui::Entity<editor_ui::DiffView>,
+                      commentable_lines: &std::collections::HashSet<(bool, u32)>,
                       window: &mut Window,
                       cx: &mut gpui::App| {
                     let Some(app) = entity.upgrade() else {
                         return 0;
                     };
                     app.update(cx, |this, cx| {
-                        this.sync_diff_comments(&pane_id, &path, view, window, cx)
+                        this.sync_diff_comments(
+                            &pane_id,
+                            &path,
+                            view,
+                            Some(commentable_lines),
+                            window,
+                            cx,
+                        )
                     })
                 },
             )
