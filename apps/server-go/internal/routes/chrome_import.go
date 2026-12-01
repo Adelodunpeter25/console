@@ -3,17 +3,19 @@ package routes
 
 import (
 	"errors"
+	"log/slog"
 	"strings"
 
 	"github.com/gofiber/fiber/v2"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/browser"
 	chromeimport "github.com/Adelodunpeter25/console/apps/server-go/internal/services/chrome_import"
 )
 
 // registerChromeImportRoutes wires the two import endpoints. Both are
 // registered after the device-token middleware, like the session routes:
 // no public surface here.
-func registerChromeImportRoutes(app *fiber.App) {
+func registerChromeImportRoutes(app *fiber.App, browserMgr *browser.Manager) {
 	// GET /api/chrome/profiles — the profiles with data on this machine.
 	app.Get("/api/chrome/profiles", func(c *fiber.Ctx) error {
 		profiles := chromeimport.DetectProfiles()
@@ -48,6 +50,23 @@ func registerChromeImportRoutes(app *fiber.App) {
 				return chromeImportStatusCode(c, err)
 			}
 			resp["cookies"] = cookies
+			if browserMgr != nil && len(cookies) > 0 {
+				converted := make([]browser.Cookie, 0, len(cookies))
+				for _, ck := range cookies {
+					converted = append(converted, browser.Cookie{
+						Domain:      ck.Domain,
+						Path:        ck.Path,
+						Name:        ck.Name,
+						Value:       ck.Value,
+						ExpiresAtMs: ck.ExpiresAtMs,
+						Secure:      ck.Secure,
+						HTTPOnly:    ck.HTTPOnly,
+					})
+				}
+				if err := browserMgr.SetCookies(c.Context(), converted); err != nil {
+					slog.Warn("failed to inject imported Chrome cookies into server browser", "error", err)
+				}
+			}
 		}
 		return c.JSON(fiber.Map{"success": true, "data": resp})
 	})

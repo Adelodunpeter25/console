@@ -74,7 +74,7 @@ func TestServerBrowserActionsAndBrowserUse(t *testing.T) {
 	srv := newTestSite()
 	defer srv.Close()
 
-	mgr := browser.NewManager()
+	mgr := browser.NewManagerWithDir(t.TempDir())
 	defer mgr.Close()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -246,6 +246,53 @@ func findRefInSnapshot(snap, needle string) string {
 		return rest[:end]
 	}
 	return ""
+}
+
+func TestSetCookiesAndPersistentProfile(t *testing.T) {
+	srv := newTestSite()
+	defer srv.Close()
+
+	profileDir := t.TempDir()
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+
+	mgr1 := browser.NewManagerWithDir(profileDir)
+	if err := mgr1.SetCookies(ctx, []browser.Cookie{
+		{
+			Domain:      "127.0.0.1",
+			Path:        "/",
+			Name:        "console_session",
+			Value:       "secret-123",
+			ExpiresAtMs: time.Now().Add(24 * time.Hour).UnixMilli(),
+		},
+	}); err != nil {
+		mgr1.Close()
+		t.Fatalf("SetCookies failed: %v", err)
+	}
+
+	h1 := mgr1.HandlerFor("sess-cookie-1")
+	if res, err := h1(ctx, tools.BrowserActionRequest{Action: "navigate", URL: srv.URL, NewTab: true}); err != nil || res.Error != "" {
+		mgr1.Close()
+		t.Fatalf("navigate 1 failed: err=%v resErr=%s", err, res.Error)
+	}
+	js1, err := h1(ctx, tools.BrowserActionRequest{Action: "run_js", Script: "document.cookie"})
+	if err != nil || js1.Error != "" || !strings.Contains(js1.Result, "console_session=secret-123") {
+		mgr1.Close()
+		t.Fatalf("cookie missing in first manager: err=%v resErr=%s result=%s", err, js1.Error, js1.Result)
+	}
+	mgr1.Close()
+
+	// Reopen with the same profileDir and verify the cookie persisted on disk.
+	mgr2 := browser.NewManagerWithDir(profileDir)
+	defer mgr2.Close()
+	h2 := mgr2.HandlerFor("sess-cookie-2")
+	if res, err := h2(ctx, tools.BrowserActionRequest{Action: "navigate", URL: srv.URL, NewTab: true}); err != nil || res.Error != "" {
+		t.Fatalf("navigate 2 failed: err=%v resErr=%s", err, res.Error)
+	}
+	js2, err := h2(ctx, tools.BrowserActionRequest{Action: "run_js", Script: "document.cookie"})
+	if err != nil || js2.Error != "" || !strings.Contains(js2.Result, "console_session=secret-123") {
+		t.Fatalf("cookie did not persist across restart: err=%v resErr=%s result=%s", err, js2.Error, js2.Result)
+	}
 }
 
 func jsonQuote(s string) string {

@@ -318,6 +318,13 @@ func (s *Service) notifier() *notification.Service {
 	return s.notify
 }
 
+// BrowserManager returns the server-side headless browser manager.
+func (s *Service) BrowserManager() *browser.Manager {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.browserManager
+}
+
 // CodemodeManager returns the codemode session runtime manager.
 func (s *Service) CodemodeManager() *codemode.Manager {
 	s.mu.Lock()

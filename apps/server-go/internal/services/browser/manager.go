@@ -6,16 +6,21 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/chromedp/chromedp"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
 
 // Manager owns a shared headless Chromium instance and per-session tab state.
 type Manager struct {
 	mu          sync.Mutex
+	userDataDir string
 	allocCtx    context.Context
 	allocCancel context.CancelFunc
 	browserCtx  context.Context
@@ -25,10 +30,18 @@ type Manager struct {
 	closed      bool
 }
 
-// NewManager creates a browser manager. Chromium is started lazily on first use.
+// NewManager creates a browser manager with a persistent profile directory.
+// Chromium is started lazily on first use.
 func NewManager() *Manager {
+	return NewManagerWithDir(filepath.Join(utils.ConsoleStorageDir(), "browser-profile"))
+}
+
+// NewManagerWithDir creates a browser manager using userDataDir for Chromium's
+// persistent profile (empty uses a temporary profile).
+func NewManagerWithDir(userDataDir string) *Manager {
 	return &Manager{
-		sessions: map[string]*sessionTabs{},
+		userDataDir: userDataDir,
+		sessions:    map[string]*sessionTabs{},
 	}
 }
 
@@ -63,6 +76,7 @@ func (m *Manager) Close() {
 	m.closed = true
 	sessions := m.sessions
 	m.sessions = map[string]*sessionTabs{}
+	browserCtx := m.browserCtx
 	browserStop := m.browserStop
 	allocCancel := m.allocCancel
 	m.browserStop = nil
@@ -75,6 +89,11 @@ func (m *Manager) Close() {
 		for _, tab := range st.tabs {
 			tab.cancel()
 		}
+	}
+	if browserCtx != nil {
+		closeCtx, cancel := context.WithTimeout(browserCtx, 3*time.Second)
+		_ = chromedp.Cancel(closeCtx)
+		cancel()
 	}
 	if browserStop != nil {
 		browserStop()
@@ -107,6 +126,12 @@ func (m *Manager) ensureBrowser() (context.Context, error) {
 		chromedp.Flag("disable-gpu", true),
 		chromedp.WindowSize(1280, 800),
 	)
+	if m.userDataDir != "" {
+		if err := os.MkdirAll(m.userDataDir, 0o700); err != nil {
+			return nil, fmt.Errorf("failed to create browser profile dir: %w", err)
+		}
+		opts = append(opts, chromedp.UserDataDir(m.userDataDir))
+	}
 	allocCtx, allocCancel := chromedp.NewExecAllocator(context.Background(), opts...)
 	browserCtx, browserStop := chromedp.NewContext(allocCtx)
 	if err := chromedp.Do(browserCtx); err != nil {
