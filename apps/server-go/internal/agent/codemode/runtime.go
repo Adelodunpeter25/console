@@ -223,7 +223,7 @@ func (r *Runtime) dispatchCall(ctx context.Context, args map[string]any) (*jsker
 		input = map[string]any{}
 	}
 
-	summary := formatSummary(toolName, input)
+	summary := tools.InnerCallSummary(toolName, input)
 
 	r.mu.Lock()
 	caller := r.caller
@@ -434,54 +434,6 @@ func formatContentString(content any) string {
 		return string(raw)
 	}
 	return fmt.Sprint(content)
-}
-
-func formatSummary(tool string, input map[string]any) string {
-	switch tools.CanonicalName(tool) {
-	case "readFile":
-		return fmt.Sprintf("file(%v)", input["path"])
-	case "writeFile":
-		return fmt.Sprintf("write(%v)", input["path"])
-	case "editFile":
-		return fmt.Sprintf("edit(%v)", input["path"])
-	case "bash":
-		cmd := fmt.Sprint(input["command"])
-		if len(cmd) > 50 {
-			cmd = cmd[:47] + "..."
-		}
-		if cwd, ok := input["cwd"].(string); ok && cwd != "" {
-			return fmt.Sprintf("$ [%s] %s", cwd, cmd)
-		}
-		return fmt.Sprintf("$ %s", cmd)
-	case "glob":
-		return fmt.Sprintf("glob(%v)", input["pattern"])
-	case "grep":
-		return fmt.Sprintf("grep(%v)", input["pattern"])
-	case "listDir":
-		return fmt.Sprintf("list(%v)", input["path"])
-	case "webFetch":
-		return fmt.Sprintf("fetch(%v)", input["url"])
-	case "webSearch":
-		return fmt.Sprintf("webSearch(%v)", input["query"])
-	case "todo":
-		return fmt.Sprintf("todo(%v)", input["op"])
-	case "render":
-		return "render(...)"
-	case "preview":
-		return "renderPreview(...)"
-	case "writePlan":
-		return fmt.Sprintf("writePlan(%v)", input["name"])
-	case "requestFullAccess":
-		return fmt.Sprintf("requestFullAccess(%v)", input["reason"])
-	case "readChat":
-		return fmt.Sprintf("readChat(%v)", input["ref"])
-	case "ask":
-		return fmt.Sprintf("ask(%v)", input["question"])
-	case "askMany":
-		return "askMany(...)"
-	default:
-		return tool
-	}
 }
 
 func formatTraces(traces []CallTrace) string {

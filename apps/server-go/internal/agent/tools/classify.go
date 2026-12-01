@@ -18,6 +18,8 @@ import (
 	"fmt"
 	"github.com/MoeForge/moego/json"
 	"github.com/MoeForge/moego/regexp"
+	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -492,4 +494,59 @@ func ToolKindFlags(name string) uint32 {
 		flags |= KindFlagSubagent
 	}
 	return flags
+}
+
+// innerCallNames maps a registered tool to the short name its row shows when
+// it was called from inside a code script.
+var innerCallNames = map[string]string{
+	"bash": "shell", "readFile": "read", "writeFile": "write", "editFile": "edit",
+	"listDir": "list", "webFetch": "fetch",
+}
+
+// innerCallKeyOrder lists the argument keys that lead a row, so the target
+// shows before bulky fields such as file contents.
+var innerCallKeyOrder = []string{"command", "path", "pattern", "url", "query", "directory", "question"}
+
+// InnerCallSummary renders one tool call made by a code script as
+// `name [key=value, ...]`. Only string, number and boolean arguments appear;
+// objects and arrays are dropped, and each value is truncated.
+func InnerCallSummary(name string, input map[string]any) string {
+	name = CanonicalName(name)
+	if short, ok := innerCallNames[name]; ok {
+		name = short
+	}
+	var parts []string
+	add := func(k string) {
+		var v string
+		switch x := input[k].(type) {
+		case string:
+			v = x
+		case bool:
+			v = strconv.FormatBool(x)
+		case float64:
+			v = strconv.FormatFloat(x, 'f', -1, 64)
+		default:
+			return
+		}
+		parts = append(parts, k+"="+codeTruncate(v, 60))
+	}
+	lead := map[string]bool{}
+	for _, k := range innerCallKeyOrder {
+		lead[k] = true
+		add(k)
+	}
+	var rest []string
+	for k := range input {
+		if !lead[k] {
+			rest = append(rest, k)
+		}
+	}
+	sort.Strings(rest)
+	for _, k := range rest {
+		add(k)
+	}
+	if len(parts) == 0 {
+		return name
+	}
+	return name + " [" + strings.Join(parts, ", ") + "]"
 }
