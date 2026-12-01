@@ -17,7 +17,6 @@ package tools
 import (
 	"fmt"
 	"github.com/MoeForge/moego/json"
-	"github.com/MoeForge/moego/regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -127,21 +126,12 @@ func ToolLabel(name string) string {
 	return name
 }
 
-var shellCmdRegex = regexp.MustCompile("(?s)\\$\\s*(?:`([^`]+)`|['\"]([^'\"]+)['\"]|\\(\\s*[\"'`]([^\"'`]+)[\"'`]\\s*\\))")
-
-var codeHelperNames = []string{
-	"fileRaw", "readRaw", "file", "write", "edit", "glob", "grep", "list",
-	"fetch", "webFetch", "webSearch", "todo", "readChat", "readSkill",
-	"render", "preview", "ask", "askMany", "mcp", "tools", "store",
-	"spawnContext", "help",
-}
-
 func isCodeIdent(b byte) bool {
 	return (b >= 97 && b <= 122) || (b >= 65 && b <= 90) || (b >= 48 && b <= 57) || b == 95 || b == 36
 }
 
 func codeRootName(name string) bool {
-	return name == "console" || name == "browser" || name == "computer"
+	return name == "console" || name == "computer"
 }
 
 func codeTruncate(value string, max int) string {
@@ -151,30 +141,6 @@ func codeTruncate(value string, max int) string {
 		return string(r[:max-1]) + "…"
 	}
 	return value
-}
-
-func codeHelperLabel(name, rest string) string {
-	rest = strings.TrimSpace(rest)
-	if rest == "" {
-		return name + "()"
-	}
-	if rest[0] == 34 || rest[0] == 39 || rest[0] == 96 {
-		q := rest[0]
-		if end := strings.IndexByte(rest[1:], q); end >= 0 {
-			return name + "(" + codeTruncate(rest[1:1+end], 40) + ")"
-		}
-	}
-	if end := strings.IndexAny(rest, ",)"); end >= 0 {
-		rest = strings.TrimSpace(rest[:end])
-	}
-	if rest != "" && isCodeIdent(rest[0]) {
-		i := 0
-		for i < len(rest) && isCodeIdent(rest[i]) {
-			i++
-		}
-		return name + "(" + codeTruncate(rest[:i], 40) + ")"
-	}
-	return name + "()"
 }
 
 func codeSkip(code string, i int) int {
@@ -213,30 +179,10 @@ func codeSkip(code string, i int) int {
 	return 0
 }
 
-func codeIsHelper(name string) bool {
-	for _, h := range codeHelperNames {
-		if h == name {
-			return true
-		}
-	}
-	return false
-}
-
-// codeScriptLabel names the script's real helper or subkernel calls.
-// Strings and comments are skipped so a mention inside them is not a call.
-func codeScriptLabel(code string) string {
-	trimmed := strings.TrimSpace(code)
-	if trimmed == "" {
-		return ""
-	}
-	if m := shellCmdRegex.FindStringSubmatch(trimmed); len(m) > 1 {
-		for _, part := range m[1:] {
-			if cmd := strings.TrimSpace(part); cmd != "" {
-				return codeTruncate("$ "+cmd, 50)
-			}
-		}
-	}
-	helper := ""
+// scriptRootCalls lists the distinct `console.x.y(` style calls a console or
+// computer script makes. Strings and comments are skipped so a mention inside
+// them is not a call.
+func scriptRootCalls(code string) string {
 	var roots []string
 	seen := map[string]bool{}
 	for i := 0; i < len(code); {
@@ -272,37 +218,12 @@ func codeScriptLabel(code string) string {
 				continue
 			}
 		}
-		k := j
-		for k < len(code) && (code[k] == 32 || code[k] == 9 || code[k] == 10 || code[k] == 13) {
-			k++
-		}
-		if k < len(code) && code[k] == 40 && helper == "" && codeIsHelper(name) {
-			helper = codeHelperLabel(name, code[k+1:])
-		}
 		i = j
 	}
-	if helper != "" {
-		return helper
-	}
-	if len(roots) > 0 {
-		return codeTruncate(strings.Join(roots, ", "), 50)
-	}
-	for _, line := range strings.Split(trimmed, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "//") || strings.HasPrefix(line, "/*") || strings.HasPrefix(line, "*") {
-			continue
-		}
-		for _, prefix := range []string{"const ", "let ", "var ", "return ", "await "} {
-			line = strings.TrimSpace(strings.TrimPrefix(line, prefix))
-		}
-		if line != "" {
-			return codeTruncate(line, 50)
-		}
-	}
-	return ""
+	return codeTruncate(strings.Join(roots, ", "), 50)
 }
 
-// codeScriptSummary extracts a concise one-line action label from a code tool's arguments.
+// codeScriptSummary extracts the calls a console or computer script makes.
 func codeScriptSummary(rawArgs json.RawMessage) string {
 	if len(rawArgs) == 0 {
 		return ""
@@ -313,18 +234,11 @@ func codeScriptSummary(rawArgs json.RawMessage) string {
 	if err := json.Unmarshal(rawArgs, &in); err != nil || in.Code == "" {
 		return ""
 	}
-	return codeScriptLabel(in.Code)
+	return scriptRootCalls(in.Code)
 }
 
-// ToolCallLabel renders the display label for a tool call, using its arguments
-// (such as code scripts) when they carry descriptive details.
+// ToolCallLabel renders the display label for a tool call.
 func ToolCallLabel(name string, arguments json.RawMessage) string {
-	if name == "code" {
-		if summary := codeScriptSummary(arguments); summary != "" {
-			return summary
-		}
-		return "Code"
-	}
 	return ToolLabel(name)
 }
 
@@ -462,9 +376,9 @@ func ToolCallSummary(name string, arguments json.RawMessage) string {
 	if name == "loadTools" {
 		return codeTruncate(str("group"), 72)
 	}
-	if name == "code" || name == "console" || name == "computer" {
+	if name == "console" || name == "computer" {
 		if code := str("code"); code != "" {
-			return codeScriptLabel(code)
+			return scriptRootCalls(code)
 		}
 	}
 	for _, k := range []string{"command", "pattern", "query", "url", "directory", "question"} {
