@@ -1039,13 +1039,6 @@ impl ConsoleDesktopApp {
                     self.clear_question_inputs_for_session(run_session_id, cx);
                 }
             }
-            AgentSessionEvent::BrowserAction { request } => {
-                self.handle_browser_action(
-                    run_session_id,
-                    console_core::BrowserActionRequest::from_proto(&request),
-                    cx,
-                );
-            }
             AgentSessionEvent::ToolExecutionStart { calls } => {
                 if pane_shows_run {
                     self.transcript_for_pane(run_pane_id).update(cx, |t, cx| {

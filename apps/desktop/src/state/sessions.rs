@@ -461,8 +461,6 @@ impl ConsoleDesktopApp {
         // Deleting a chat removes its own desk with it (worktree desks too,
         // once their last chat goes).
         self.sweep_dead_workspaces(cx);
-        // The chat's agent browser tabs go with it.
-        self.close_session_browser_tabs(&id, cx);
         // Drop all run-derived state for the deleted session, now keyed by session id.
         self.running_sessions.remove(&id);
         self.pending_questions.remove(&id);

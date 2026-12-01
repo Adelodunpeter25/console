@@ -1,4 +1,4 @@
-// Interactive decisions: ask-question answers and browser actions.
+// Interactive decisions: ask-question answers.
 // Handlers broadcast the request on the run hub and block until the
 // answer route resolves them, the run aborts, or they time out.
 package run
@@ -27,22 +27,11 @@ type pendingQuestion struct {
 	ch        chan questionResult
 }
 
-type browserActionResult struct {
-	result tools.BrowserActionResult
-	err    error
-}
-
-type pendingBrowserAction struct {
-	sessionID string
-	ch        chan browserActionResult
-}
-
-// Decisions tracks in-flight question/browser requests per session.
+// Decisions tracks in-flight question requests per session.
 // All methods are safe for concurrent use.
 type Decisions struct {
-	mu             sync.Mutex
-	questions      map[string]pendingQuestion
-	browserActions map[string]pendingBrowserAction
+	mu        sync.Mutex
+	questions map[string]pendingQuestion
 	// Timeout bounds one decision wait (overridable in tests).
 	Timeout time.Duration
 	// Notify fires after a request broadcasts on the hub (attention
@@ -57,9 +46,8 @@ func newDecisions() *Decisions {
 // NewDecisions creates a decision tracker (exported for tests).
 func NewDecisions() *Decisions {
 	return &Decisions{
-		questions:      map[string]pendingQuestion{},
-		browserActions: map[string]pendingBrowserAction{},
-		Timeout:        decisionTimeout,
+		questions: map[string]pendingQuestion{},
+		Timeout:   decisionTimeout,
 	}
 }
 
@@ -102,36 +90,6 @@ func (d *Decisions) AskHandlerFor(sessionID string, hub *Hub) tools.AskHandler {
 	}
 }
 
-// BrowserHandlerFor returns a tools.BrowserHandler that broadcasts browserAction on
-// the hub and waits for the desktop client to respond via POST /api/sessions/:id/browser-action.
-func (d *Decisions) BrowserHandlerFor(sessionID string, hub *Hub) tools.BrowserHandler {
-	return func(ctx context.Context, req tools.BrowserActionRequest) (tools.BrowserActionResult, error) {
-		ch := make(chan browserActionResult, 1)
-		d.mu.Lock()
-		d.browserActions[req.RequestID] = pendingBrowserAction{sessionID: sessionID, ch: ch}
-		notify := d.Notify
-		d.mu.Unlock()
-		event := loop.Event{Kind: loop.EventBrowserAction, Browser: &req}
-		hub.Broadcast(event)
-		if notify != nil {
-			notify(ctx, sessionID, event)
-		}
-
-		timer := time.NewTimer(d.timeout())
-		defer timer.Stop()
-		select {
-		case res := <-ch:
-			return res.result, res.err
-		case <-ctx.Done():
-			d.removeBrowserAction(req.RequestID)
-			return tools.BrowserActionResult{}, ctx.Err()
-		case <-timer.C:
-			d.removeBrowserAction(req.RequestID)
-			return tools.BrowserActionResult{}, fmt.Errorf("Browser action timed out waiting for desktop client.")
-		}
-	}
-}
-
 // PendingQuestionsForSession returns all currently unanswered questions for a session.
 func (d *Decisions) PendingQuestionsForSession(sessionID string) []tools.AskQuestionRequest {
 	d.mu.Lock()
@@ -160,21 +118,6 @@ func (d *Decisions) AnswerQuestion(sessionID, requestID string, answer tools.Ask
 	return true
 }
 
-// ResolveBrowserAction resolves a pending browser action. Returns false when
-// no such request exists for the session.
-func (d *Decisions) ResolveBrowserAction(sessionID, requestID string, result tools.BrowserActionResult) bool {
-	d.mu.Lock()
-	pending, ok := d.browserActions[requestID]
-	if !ok || pending.sessionID != sessionID {
-		d.mu.Unlock()
-		return false
-	}
-	delete(d.browserActions, requestID)
-	d.mu.Unlock()
-	pending.ch <- browserActionResult{result: result}
-	return true
-}
-
 // RejectAllForSession fails every pending decision for a session (abort,
 // run end). Other sessions are unaffected.
 func (d *Decisions) RejectAllForSession(sessionID string, reason string) {
@@ -187,13 +130,6 @@ func (d *Decisions) RejectAllForSession(sessionID string, reason string) {
 		delete(d.questions, id)
 		pending.ch <- questionResult{err: fmt.Errorf("%s", reason)}
 	}
-	for id, pending := range d.browserActions {
-		if pending.sessionID != sessionID {
-			continue
-		}
-		delete(d.browserActions, id)
-		pending.ch <- browserActionResult{err: fmt.Errorf("%s", reason)}
-	}
 }
 
 func (d *Decisions) removeQuestion(requestID string) {
@@ -202,8 +138,3 @@ func (d *Decisions) removeQuestion(requestID string) {
 	d.mu.Unlock()
 }
 
-func (d *Decisions) removeBrowserAction(requestID string) {
-	d.mu.Lock()
-	delete(d.browserActions, requestID)
-	d.mu.Unlock()
-}

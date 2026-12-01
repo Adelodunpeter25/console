@@ -142,10 +142,6 @@ impl ConsoleDesktopApp {
                                                         );
                                                     }
                                                     this.wake_records.remove(&session_id);
-                                                    this.close_session_browser_tabs(
-                                                        &session_id,
-                                                        cx,
-                                                    );
                                                 });
                                             }
                                         });

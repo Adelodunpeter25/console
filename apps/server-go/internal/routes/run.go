@@ -238,24 +238,6 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 		return c.JSON(fiber.Map{"success": true, "data": fiber.Map{"answered": true}})
 	})
 
-	// POST /api/sessions/:id/browser-action — resolve a pending browser action from the desktop client.
-	app.Post("/api/sessions/:id/browser-action", func(c *fiber.Ctx) error {
-		sessionID := c.Params("id")
-		var body struct {
-			RequestID   string `json:"requestId"`
-			Result      string `json:"result"`
-			Error       string `json:"error"`
-			ImageBase64 string `json:"imageBase64"`
-		}
-		if err := c.BodyParser(&body); err != nil {
-			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": "Invalid request body."})
-		}
-		if !runs.ResolveBrowserAction(sessionID, body.RequestID, tools.BrowserActionResult{Result: body.Result, Error: body.Error, ImageBase64: body.ImageBase64}) {
-			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": "No pending browser action for requestId '" + body.RequestID + "'."})
-		}
-		return c.JSON(fiber.Map{"success": true, "data": fiber.Map{"resolved": true}})
-	})
-
 	// POST /api/sessions/:id/queue — add a prompt to the queue; queued
 	// prompts run oldest first as each turn settles.
 	app.Post("/api/sessions/:id/queue", func(c *fiber.Ctx) error {

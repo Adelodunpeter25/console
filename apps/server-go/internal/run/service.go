@@ -517,12 +517,3 @@ func (s *Service) AnswerQuestion(sessionID, requestID string, answer tools.AskAn
 	s.Broadcast(sessionID, loop.Event{Kind: loop.EventQuestionResolved, Text: requestID})
 	return true
 }
-
-// ResolveBrowserAction resolves a pending browser action for a session.
-func (s *Service) ResolveBrowserAction(sessionID, requestID string, result tools.BrowserActionResult) bool {
-	if !s.decisions.ResolveBrowserAction(sessionID, requestID, result) {
-		return false
-	}
-	s.resolveDecision(sessionID)
-	return true
-}
