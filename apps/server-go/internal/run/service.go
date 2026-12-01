@@ -20,6 +20,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/automations"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/background"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/browser"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/browseruse"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/console"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/cua"
@@ -104,6 +105,8 @@ type Service struct {
 	cuaManager *cua.Manager
 	// consoleManager owns the console kernel runtime.
 	consoleManager *console.Manager
+	// browserManager owns the server-side headless Chromium instance and tabs.
+	browserManager *browser.Manager
 	// browseruseManager owns the /browser-use kernels and their owned tabs.
 	browseruseManager *browseruse.Manager
 	// codemodeManager owns the codemode REPL runtimes.
@@ -132,7 +135,7 @@ type Service struct {
 }
 
 func NewService(sessions *services.SessionService) *Service {
-	s := &Service{active: map[string]*activeRun{}, pending: map[string]Prompt{}, sessions: sessions, decisions: newDecisions(), Lookup: providers.Lookup, snapshots: newWriteSnapshots(), cuaManager: cua.NewManager(), consoleManager: console.NewManager(), browseruseManager: browseruse.NewManager(), codemodeManager: codemode.NewManager(nil, nil), background: background.NewManager()}
+	s := &Service{active: map[string]*activeRun{}, pending: map[string]Prompt{}, sessions: sessions, decisions: newDecisions(), Lookup: providers.Lookup, snapshots: newWriteSnapshots(), cuaManager: cua.NewManager(), consoleManager: console.NewManager(), browserManager: browser.NewManager(), browseruseManager: browseruse.NewManager(), codemodeManager: codemode.NewManager(nil, nil), background: background.NewManager()}
 	s.background.SetListener(s.backgroundWorkListener)
 	s.decisions.Notify = func(ctx context.Context, sessionID string, event loop.Event) {
 		s.notifyEvent(ctx, sessionID, event)
@@ -473,8 +476,11 @@ func (s *Service) AbortAll() {
 		select {
 		case <-done:
 		case <-timeout:
-			return
+			break
 		}
+	}
+	if s.browserManager != nil {
+		s.browserManager.Close()
 	}
 }
 

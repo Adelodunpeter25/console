@@ -132,6 +132,9 @@ func SessionDeletedNotification(sessionID string) *consolev1.NotificationEvent {
 // never, depending on whether it was connected.
 func (s *Service) NotifySessionDeleted(sessionID string) {
 	s.browseruseManager.DropSession(sessionID)
+	if s.browserManager != nil {
+		s.browserManager.DropSession(sessionID)
+	}
 	if bus := s.notifier(); bus != nil {
 		bus.Push(SessionDeletedNotification(sessionID))
 	}
