@@ -66,6 +66,13 @@ impl TranscriptView {
         cx.notify();
     }
 
+    pub fn set_loading(&mut self, loading: bool, cx: &mut Context<Self>) {
+        if self.loading != loading {
+            self.loading = loading;
+            cx.notify();
+        }
+    }
+
     pub fn set_loading_older(&mut self, loading: bool) {
         self.loading_older = loading;
     }
@@ -123,6 +130,7 @@ impl TranscriptView {
     }
 
     pub fn set_turns(&mut self, turns: Vec<Turn>, cx: &mut Context<Self>) {
+        self.loading = false;
         self.just_sent = None;
         self.prompts = Rc::from([]);
         self.prompts_stale = true;

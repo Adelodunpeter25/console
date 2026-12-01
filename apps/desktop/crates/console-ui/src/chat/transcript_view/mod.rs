@@ -173,6 +173,8 @@ pub struct TranscriptView {
     /// Pagination for incremental loading: whether older messages exist and cursor.
     has_more: bool,
     next_cursor: Option<i64>,
+    /// Whether the initial session messages fetch is in flight.
+    loading: bool,
     /// Whether a pagination fetch is in flight.
     loading_older: bool,
     on_load_older: Option<Rc<dyn Fn(&mut Window, &mut App) + 'static>>,
@@ -254,6 +256,7 @@ impl TranscriptView {
             session_cwd: None,
             has_more: false,
             next_cursor: None,
+            loading: false,
             loading_older: false,
             on_load_older: None,
             on_preview_image: None,
@@ -403,7 +406,11 @@ impl Render for TranscriptView {
                 cite_origin.clone(),
             ))
             .child(if self.turns.is_empty() && !is_streaming {
-                crate::chat::row::empty_state(theme).into_any_element()
+                if self.loading {
+                    crate::common::chat_loading_skeleton(theme).into_any_element()
+                } else {
+                    crate::chat::row::empty_state(theme).into_any_element()
+                }
             } else {
                 div()
                     .size_full()

@@ -1,6 +1,7 @@
 pub mod attachment;
 pub(crate) mod image_hover;
 pub mod autocomplete;
+pub mod chat_loading_skeleton;
 pub mod composer_pills;
 pub mod composer_view;
 pub mod copy_button;
@@ -33,6 +34,7 @@ pub use autocomplete::{
     AutocompletePrevious, AutocompleteTrigger, AutocompleteView, detect_trigger, filter_items,
     init as init_autocomplete_keybindings, slugify_chat_title,
 };
+pub use chat_loading_skeleton::chat_loading_skeleton;
 pub use composer_pills::{
     AutomationsPill, ShellEntry, ShellsPill, SubagentsPill, SuggestionsPill, TasksPill,
     composer_pills,

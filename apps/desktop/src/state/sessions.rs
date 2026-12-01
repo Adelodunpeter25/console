@@ -1695,6 +1695,9 @@ impl ConsoleDesktopApp {
         cx: &mut Context<Self>,
     ) {
         self.report_session_read(&session_id, cx);
+        self.transcript_for_pane(&pane_id).update(cx, |t, cx| {
+            t.set_loading(true, cx);
+        });
         let client = self.client.clone();
         let saved_position = self.transcript_scroll_positions.get(&session_id).cloned();
         cx.spawn(async move |entity, cx| {
@@ -1836,6 +1839,13 @@ impl ConsoleDesktopApp {
                     cx.update(|cx| {
                         if let Some(app) = entity.upgrade() {
                             app.update(cx, |this, cx| {
+                                if this.active_session_for_pane(&pane_id).as_deref()
+                                    == Some(session_id.as_str())
+                                {
+                                    this.transcript_for_pane(&pane_id).update(cx, |t, cx| {
+                                        t.set_loading(false, cx);
+                                    });
+                                }
                                 this.set_error_for_session(&session_id, message, cx)
                             });
                         }
