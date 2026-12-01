@@ -363,10 +363,7 @@ impl BrowserView {
 
         let content = HostContent {
             user_agent: Some(USER_AGENT.to_owned()),
-            initialization_script: Some(format!(
-                "{INSPECTOR_SCRIPT}\n{}",
-                super::driver::init_script()
-            )),
+            initialization_script: Some(INSPECTOR_SCRIPT.to_owned()),
             html: None,
             allow_navigation: Some(Box::new(|_| true)),
             on_ipc: Some(Box::new(move |body| {
@@ -702,17 +699,6 @@ impl BrowserView {
     /// Collect it with `take_script_result`.
     pub fn run_agent_script(&self, request_id: &str, script: &str) {
         self.evaluate_script(&wrap_script(request_id, script));
-    }
-
-    /// Run one page-driver request (snapshot/click/type/run_js/content/query/
-    /// wait/extract/scroll). The driver is installed at document start, so
-    /// this is a plain call rather than an `eval`; strict
-    /// Content-Security-Policy pages keep working for everything except
-    /// `run_js`, which is the agent's own code.
-    /// The result arrives under `request_id` like any other script result.
-    pub fn run_driver_script(&self, request_id: &str, request: &super::driver::Request<'_>) {
-        let script = super::driver::request_script(request_id, request);
-        self.evaluate_script(&script);
     }
 
     /// Start a native PNG snapshot of the visible page. The returned slot
