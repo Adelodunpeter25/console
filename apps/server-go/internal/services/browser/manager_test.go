@@ -22,26 +22,47 @@ func newTestSite() *httptest.Server {
 		_, _ = w.Write([]byte(`<!doctype html>
 <html>
 <head><title>Test Home</title></head>
-<body style="height: 2000px;">
+<body style="height: 2400px;">
   <h1>Welcome</h1>
-  <input id="name-input" type="text" placeholder="Your name" />
-  <button id="greet-btn" onclick="document.getElementById('greeting').textContent = 'Hello, ' + document.getElementById('name-input').value">Greet</button>
+  <form onsubmit="event.preventDefault(); document.getElementById('form-out').textContent = 'Submitted: ' + document.getElementById('name-input').value;">
+    <input id="name-input" type="text" placeholder="Your name" aria-label="Your name" />
+    <button id="greet-btn" type="button" onclick="document.getElementById('greeting').textContent = 'Hello, ' + document.getElementById('name-input').value">Greet</button>
+  </form>
   <div id="greeting"></div>
-  <a id="next-link" href="/items">View Items</a>
-  <button id="async-btn" onclick="setTimeout(() => { const d = document.createElement('div'); d.id = 'async-done'; d.textContent = 'Loaded!'; document.body.appendChild(d); }, 150)">Load Async</button>
+  <div id="form-out"></div>
+  <a id="next-link" href="/items?page=1">View Items</a>
+  <button id="async-btn" onclick="setTimeout(() => { const d = document.createElement('div'); d.id = 'async-done'; d.textContent = 'Loaded!'; document.body.appendChild(d); }, 120)">Load Async</button>
 </body>
 </html>`))
 	})
 	mux.HandleFunc("/items", func(w http.ResponseWriter, r *http.Request) {
+		page := r.URL.Query().Get("page")
+		if page == "" {
+			page = "1"
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write([]byte(`<!doctype html>
+		if page == "1" {
+			_, _ = w.Write([]byte(`<!doctype html>
 <html>
-<head><title>Items Page</title></head>
+<head><title>Items Page 1</title></head>
 <body>
   <h1>Items</h1>
   <ul id="list">
-    <li class="item"><span class="name">Alpha</span><span class="price">$10</span></li>
-    <li class="item"><span class="name">Beta</span><span class="price">$20</span></li>
+    <li class="item"><a class="name" href="/item/1">Alpha</a><span class="price">$10</span></li>
+    <li class="item"><a class="name" href="/item/2">Beta</a><span class="price">$20</span></li>
+  </ul>
+  <a id="next-page" href="/items?page=2">Next Page</a>
+</body>
+</html>`))
+			return
+		}
+		_, _ = w.Write([]byte(`<!doctype html>
+<html>
+<head><title>Items Page 2</title></head>
+<body>
+  <h1>Items</h1>
+  <ul id="list">
+    <li class="item"><a class="name" href="/item/3">Gamma</a><span class="price">$30</span></li>
   </ul>
 </body>
 </html>`))
@@ -56,7 +77,7 @@ func TestServerBrowserActionsAndBrowserUse(t *testing.T) {
 	mgr := browser.NewManager()
 	defer mgr.Close()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
 	handler := mgr.HandlerFor("sess-1")
@@ -67,37 +88,55 @@ func TestServerBrowserActionsAndBrowserUse(t *testing.T) {
 		URL:    srv.URL,
 		NewTab: true,
 	})
-	if err != nil {
-		t.Fatalf("navigate err: %v", err)
-	}
-	if navRes.Error != "" {
-		t.Fatalf("navigate error: %s", navRes.Error)
+	if err != nil || navRes.Error != "" {
+		t.Fatalf("navigate failed: err=%v resErr=%s", err, navRes.Error)
 	}
 	if !strings.Contains(navRes.Result, "Title: Test Home") {
 		t.Fatalf("unexpected navigate result: %s", navRes.Result)
 	}
 
-	// 2. Type + Click + WaitFor + Screenshot
-	if res, err := handler(ctx, tools.BrowserActionRequest{
-		Action:   "type",
-		Selector: "#name-input",
-		Text:     "Alice",
-	}); err != nil || res.Error != "" {
-		t.Fatalf("type failed: err=%v resErr=%s", err, res.Error)
+	// 2. Snapshot + ref-based type (with submit) + ref-based click
+	snapRes, err := handler(ctx, tools.BrowserActionRequest{Action: "snapshot"})
+	if err != nil || snapRes.Error != "" {
+		t.Fatalf("snapshot failed: err=%v resErr=%s", err, snapRes.Error)
 	}
-	if res, err := handler(ctx, tools.BrowserActionRequest{
-		Action:   "click",
-		Selector: "#greet-btn",
-	}); err != nil || res.Error != "" {
-		t.Fatalf("click failed: err=%v resErr=%s", err, res.Error)
-	}
-	if res, err := handler(ctx, tools.BrowserActionRequest{
-		Action:   "query",
-		Selector: "#greeting",
-	}); err != nil || res.Error != "" || !strings.Contains(res.Result, "Hello, Alice") {
-		t.Fatalf("query failed: err=%v resErr=%s result=%s", err, res.Error, res.Result)
+	inputRef := findRefInSnapshot(snapRes.Result, "textbox")
+	greetRef := findRefInSnapshot(snapRes.Result, `button "Greet"`)
+	if inputRef == "" || greetRef == "" {
+		t.Fatalf("could not find refs in snapshot:\n%s", snapRes.Result)
 	}
 
+	if res, err := handler(ctx, tools.BrowserActionRequest{
+		Action: "type",
+		Ref:    inputRef,
+		Text:   "Alice",
+		Submit: true,
+	}); err != nil || res.Error != "" {
+		t.Fatalf("ref type failed: err=%v resErr=%s", err, res.Error)
+	}
+	clickRes, err := handler(ctx, tools.BrowserActionRequest{
+		Action: "click",
+		Ref:    greetRef,
+	})
+	if err != nil || clickRes.Error != "" {
+		t.Fatalf("ref click failed: err=%v resErr=%s", err, clickRes.Error)
+	}
+
+
+	// 3. get_content + query + run_js
+	contentRes, err := handler(ctx, tools.BrowserActionRequest{Action: "get_content"})
+	if err != nil || contentRes.Error != "" || !strings.Contains(contentRes.Result, "Hello, Alice") {
+		t.Fatalf("get_content failed: err=%v resErr=%s result=%s", err, contentRes.Error, contentRes.Result)
+	}
+	jsRes, err := handler(ctx, tools.BrowserActionRequest{
+		Action: "run_js",
+		Script: "document.getElementById('form-out').textContent",
+	})
+	if err != nil || jsRes.Error != "" || !strings.Contains(jsRes.Result, "Submitted: Alice") {
+		t.Fatalf("run_js failed: err=%v resErr=%s result=%s", err, jsRes.Error, jsRes.Result)
+	}
+
+	// 4. wait_for + screenshot
 	if res, err := handler(ctx, tools.BrowserActionRequest{
 		Action:   "click",
 		Selector: "#async-btn",
@@ -112,13 +151,12 @@ func TestServerBrowserActionsAndBrowserUse(t *testing.T) {
 	}); err != nil || res.Error != "" {
 		t.Fatalf("wait_for failed: err=%v resErr=%s", err, res.Error)
 	}
-
 	shotRes, err := handler(ctx, tools.BrowserActionRequest{Action: "screenshot"})
 	if err != nil || shotRes.Error != "" || shotRes.ImageBase64 == "" {
 		t.Fatalf("screenshot failed: err=%v resErr=%s b64len=%d", err, shotRes.Error, len(shotRes.ImageBase64))
 	}
 
-	// 3. browseruse kernel end-to-end
+	// 5. browseruse kernel end-to-end: open, tabs, goto, find+handle, role/text locators, scroll, paginate, closeAll
 	buMgr := browseruse.NewManager()
 	defer buMgr.DropSession("sess-bu")
 
@@ -132,15 +170,32 @@ func TestServerBrowserActionsAndBrowserUse(t *testing.T) {
 	}
 
 	script := `
-		const opened = await browser.open({ url: ` + jsonQuote(srv.URL+"/items") + ` });
-		const snap = await browser.snapshot();
-		const extracted = await browser.extract({
+		const home = await browser.open({ url: ` + jsonQuote(srv.URL) + ` });
+		const tabs = await browser.tabs();
+		const h = await browser.find({ role: "button", name: "Greet" });
+		await browser.type({ selector: "#name-input", text: "Bob" });
+		await browser.click({ handle: h.handle });
+		const content = await browser.content({ selector: "#greeting" });
+		const scrolled = await browser.scroll({ direction: "down", amount: 500 });
+		await browser.goto({ url: ` + jsonQuote(srv.URL+"/items?page=1") + ` });
+		const page1 = await browser.extract({
 			scope: "#list",
 			items: ".item",
 			fields: { name: ".name", price: ".price" }
 		});
+		const paged = await browser.paginate({
+			scope: "#list",
+			itemSelector: ".item",
+			next: { text: "Next Page" },
+			maxPages: 3,
+			extract: {
+				name: ".name",
+				href: { selector: ".name", attribute: "href" },
+				price: ".price"
+			}
+		});
 		const closed = await browser.closeAll();
-		return { opened, hasSnap: snap.includes("Items"), extracted, closed };
+		return { home, tabCount: tabs.length, content, scrollY: scrolled.scrollY, page1, paged, closed };
 	`
 	rawArgs, _ := json.Marshal(map[string]any{"code": script})
 	out, err := browserTool.Execute(ctx, rawArgs)
@@ -149,11 +204,13 @@ func TestServerBrowserActionsAndBrowserUse(t *testing.T) {
 	}
 	outJSON, _ := json.Marshal(out)
 	outStr := string(outJSON)
-	if !strings.Contains(outStr, "Alpha") || !strings.Contains(outStr, "$20") {
-		t.Fatalf("unexpected browseruse output: %s", outStr)
+	for _, want := range []string{"Hello, Bob", "Alpha", "Beta", "Gamma", "$30"} {
+		if !strings.Contains(outStr, want) {
+			t.Fatalf("browseruse output missing %q:\n%s", want, outStr)
+		}
 	}
 
-	// 4. htmlrender preview tool end-to-end
+	// 6. htmlrender preview tool end-to-end
 	previewTool := htmlrender.NewPreviewTool(htmlrender.Options{}, mgr.HandlerFor("sess-preview"))
 	previewArgs, _ := json.Marshal(map[string]any{
 		"html": "<!doctype html><html><head><title>Preview Test</title></head><body><h1>Hi</h1></body></html>",
@@ -170,6 +227,25 @@ func TestServerBrowserActionsAndBrowserUse(t *testing.T) {
 	mgr.DropSession("sess-1")
 	mgr.DropSession("sess-bu")
 	mgr.DropSession("sess-preview")
+}
+
+func findRefInSnapshot(snap, needle string) string {
+	for _, line := range strings.Split(snap, "\n") {
+		if !strings.Contains(line, needle) {
+			continue
+		}
+		idx := strings.Index(line, "[ref=")
+		if idx == -1 {
+			continue
+		}
+		rest := line[idx+len("[ref="):]
+		end := strings.Index(rest, "]")
+		if end == -1 {
+			continue
+		}
+		return rest[:end]
+	}
+	return ""
 }
 
 func jsonQuote(s string) string {
