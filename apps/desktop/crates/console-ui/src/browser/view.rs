@@ -328,7 +328,7 @@ impl BrowserView {
                     this.inspecting = false;
                     // Re-evaluate visibility from the owner's last sync: a load
                     // finishing on an inactive tab must not show the native view.
-                    this.apply_native_visibility();
+                    this.apply_native_visibility(cx);
                     if let Some(host) = &this.host {
                         // In-page navigations (link clicks, back/forward)
                         // bypass `navigate_to_url`, so read back the
@@ -460,7 +460,7 @@ impl BrowserView {
                         );
                         self.start_element_screenshot(bounds, cx);
                     }
-                    self.apply_native_visibility();
+                    self.apply_native_visibility(cx);
                     cx.notify();
                 }
                 InspectorIpcMessage::UrlChanged => {
@@ -904,7 +904,7 @@ impl BrowserView {
         // Only the active tab's surface may be shown or take keyboard focus;
         // an agent navigating a background tab must not paint over, or steal
         // focus from, whatever tab is in front.
-        self.apply_native_visibility();
+        self.apply_native_visibility(cx);
         self.echo_page_url(cx);
         if self.surface_visible {
             self.focus_page(cx);
@@ -991,12 +991,17 @@ impl BrowserView {
 
     /// Whether the native view should be on screen right now. See
     /// [`should_show_native`].
-    fn should_show(&self) -> bool {
+    fn has_overlay_open(&self, cx: &App) -> bool {
+        self.active_inspection.is_some()
+            || (self.address_focused && self.address_dirty && !self.suggestions(cx).is_empty())
+    }
+
+    fn should_show(&self, cx: &App) -> bool {
         should_show_native(
             self.surface_visible,
             self.navigation_requested,
             self.navigation_error.is_some() || self.host_error.is_some(),
-        )
+        ) && !self.has_overlay_open(cx)
     }
 
     /// Push the current show/hide decision to the native view, if it exists.
@@ -1005,9 +1010,9 @@ impl BrowserView {
     /// which syncs this frame's bounds first. Showing from an event would put
     /// a stale frame on screen — the host is created 800x600 at the window
     /// origin, so a tab re-shown before its first paint flashes there.
-    fn apply_native_visibility(&self) {
+    fn apply_native_visibility(&self, cx: &App) {
         if let Some(host) = &self.host
-            && !self.should_show()
+            && !self.should_show(cx)
         {
             host.set_visible(false);
         }
@@ -1025,7 +1030,7 @@ impl BrowserView {
             return;
         };
 
-        let show = self.should_show();
+        let show = self.should_show(cx);
         if !show {
             if host.native_focus_within() {
                 self.reclaim_native_keyboard(cx);
@@ -1532,7 +1537,7 @@ impl BrowserView {
     }
     fn render_page_area(&self, theme: Theme, cx: &mut Context<Self>) -> Div {
         let host = self.host.clone();
-        let show_native = self.should_show();
+        let show_native = self.should_show(cx);
         let surface_size = self.surface_size.clone();
         let mut area = div().flex_1().min_h_0().relative().bg(theme.surface).child(
             canvas(

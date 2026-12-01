@@ -179,7 +179,9 @@ impl RenderOnce for WorkspaceTabBar {
         let dirty_paths = self.dirty_paths;
 
         div()
-            .id("workspace-tab-bar")
+            .id(ElementId::Name(
+                format!("workspace-tab-bar-{}", pane_id).into(),
+            ))
             .h(TABBAR_HEIGHT)
             .w_full()
             .bg(theme.canvas)
@@ -192,7 +194,9 @@ impl RenderOnce for WorkspaceTabBar {
             // Tabs Scroll List
             .child(
                 div()
-                    .id("workspace-tabs-scroll")
+                    .id(ElementId::Name(
+                        format!("workspace-tabs-scroll-{}", pane_id).into(),
+                    ))
                     .flex_1()
                     .h_full()
                     .flex()
@@ -222,7 +226,9 @@ impl RenderOnce for WorkspaceTabBar {
                         let tab_follow = follow.clone();
 
                         div()
-                            .id(ElementId::Name(tab_id.clone().into()))
+                            .id(ElementId::Name(
+                                format!("workspace-tab-{}-{}", pane_id, tab_id).into(),
+                            ))
                             .relative()
                             .flex_shrink(0.0)
                             .on_drag(drag, |drag, _, _, cx| {
@@ -270,6 +276,7 @@ impl RenderOnce for WorkspaceTabBar {
                                 let on_s = s_on_sel;
                                 let pane_id = pane_id.clone();
                                 move |_, window, cx| {
+                                    cx.stop_propagation();
                                     (on_s)(pane_id.clone(), id.clone(), window, cx);
                                 }
                             })
