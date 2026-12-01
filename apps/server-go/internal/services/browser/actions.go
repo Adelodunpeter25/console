@@ -1,0 +1,334 @@
+package browser
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/chromedp/chromedp"
+
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
+)
+
+const (
+	defaultWaitTimeoutMs = 10000
+	maxWaitTimeoutMs     = 60000
+	waitPollInterval     = 150 * time.Millisecond
+)
+
+func (m *Manager) handle(ctx context.Context, sessionID string, req tools.BrowserActionRequest) (tools.BrowserActionResult, error) {
+	switch req.Action {
+	case "tabs_json":
+		rows := m.listTabs(sessionID)
+		if rows == nil {
+			rows = []tabRow{}
+		}
+		raw, err := json.Marshal(rows)
+		if err != nil {
+			return tools.BrowserActionResult{Error: err.Error()}, nil
+		}
+		return tools.BrowserActionResult{Result: string(raw)}, nil
+
+	case "tabs":
+		rows := m.listTabs(sessionID)
+		if len(rows) == 0 {
+			return tools.BrowserActionResult{Result: "No browser tabs are open in this session. Use navigate to open one."}, nil
+		}
+		var lines []string
+		for _, r := range rows {
+			mark := ""
+			if r.Active {
+				mark = " (agent target)"
+			}
+			lines = append(lines, fmt.Sprintf("- %s%s: %q %s", r.ID, mark, r.Title, r.URL))
+		}
+		return tools.BrowserActionResult{Result: strings.Join(lines, "\n")}, nil
+
+	case "navigate":
+		return m.handleNavigate(ctx, sessionID, req)
+
+	case "close_tab":
+		entry, nextID, err := m.closeTab(sessionID, req.TabID)
+		if err != nil {
+			return tools.BrowserActionResult{Error: err.Error()}, nil
+		}
+		nextMsg := "No browser tabs are open in this session."
+		if nextID != "" {
+			nextMsg = fmt.Sprintf("Agent target is now tab '%s'.", nextID)
+		}
+		return tools.BrowserActionResult{
+			Result: fmt.Sprintf("Tab: %s\nClosed: %s\n%s", entry.id, entry.url, nextMsg),
+		}, nil
+
+	case "switch_tab":
+		if strings.TrimSpace(req.TabID) == "" {
+			return tools.BrowserActionResult{Error: "'switch_tab' needs a tabId"}, nil
+		}
+		entry, err := m.pickTab(sessionID, req.TabID)
+		if err != nil {
+			return tools.BrowserActionResult{Error: err.Error()}, nil
+		}
+		u, t := m.refreshTabMeta(entry)
+		return tools.BrowserActionResult{
+			Result: formatTabHeader(entry.id, t, u) + "\nSwitched agent target to this tab.",
+		}, nil
+
+	case "snapshot", "click", "type":
+		return m.handleInteraction(ctx, sessionID, req)
+
+	case "get_content":
+		entry, err := m.pickTab(sessionID, req.TabID)
+		if err != nil {
+			return tools.BrowserActionResult{Error: err.Error()}, nil
+		}
+		out, err := m.callDriver(ctx, entry, map[string]any{
+			"op":       "content",
+			"selector": strings.TrimSpace(req.Selector),
+		})
+		if err != nil {
+			return tools.BrowserActionResult{Error: fmt.Sprintf("[tab %s] %v", entry.id, err)}, nil
+		}
+		if !out.OK {
+			return tools.BrowserActionResult{Error: fmt.Sprintf("[tab %s] %s", entry.id, out.Error)}, nil
+		}
+		return tools.BrowserActionResult{
+			Result: fmt.Sprintf("%s\n\n%s", formatTabHeader(entry.id, out.Title, out.URL), out.Value),
+		}, nil
+
+	case "query":
+		if strings.TrimSpace(req.Selector) == "" {
+			return tools.BrowserActionResult{Error: "Missing selector for query action"}, nil
+		}
+		entry, err := m.pickTab(sessionID, req.TabID)
+		if err != nil {
+			return tools.BrowserActionResult{Error: err.Error()}, nil
+		}
+		out, err := m.callDriver(ctx, entry, map[string]any{
+			"op":       "query",
+			"selector": strings.TrimSpace(req.Selector),
+		})
+		if err != nil {
+			return tools.BrowserActionResult{Error: fmt.Sprintf("[tab %s] %v", entry.id, err)}, nil
+		}
+		if !out.OK {
+			return tools.BrowserActionResult{Error: fmt.Sprintf("[tab %s] %s", entry.id, out.Error)}, nil
+		}
+		return tools.BrowserActionResult{Result: out.Value}, nil
+
+	case "extract", "scroll":
+		if strings.TrimSpace(req.Script) == "" {
+			return tools.BrowserActionResult{Error: fmt.Sprintf("Missing spec for %s action", req.Action)}, nil
+		}
+		entry, err := m.pickTab(sessionID, req.TabID)
+		if err != nil {
+			return tools.BrowserActionResult{Error: err.Error()}, nil
+		}
+		out, err := m.callDriver(ctx, entry, map[string]any{
+			"op":   req.Action,
+			"spec": req.Script,
+		})
+		if err != nil {
+			return tools.BrowserActionResult{Error: fmt.Sprintf("[tab %s] %v", entry.id, err)}, nil
+		}
+		if !out.OK {
+			return tools.BrowserActionResult{Error: fmt.Sprintf("[tab %s] %s", entry.id, out.Error)}, nil
+		}
+		return tools.BrowserActionResult{Result: out.Value}, nil
+
+	case "run_js":
+		if strings.TrimSpace(req.Script) == "" {
+			return tools.BrowserActionResult{Error: "Missing script for run_js action"}, nil
+		}
+		entry, err := m.pickTab(sessionID, req.TabID)
+		if err != nil {
+			return tools.BrowserActionResult{Error: err.Error()}, nil
+		}
+		out, err := m.callDriver(ctx, entry, map[string]any{
+			"op":     "eval",
+			"script": req.Script,
+		})
+		if err != nil {
+			return tools.BrowserActionResult{Error: fmt.Sprintf("[tab %s] %v", entry.id, err)}, nil
+		}
+		if !out.OK {
+			return tools.BrowserActionResult{Error: fmt.Sprintf("[tab %s] %s", entry.id, out.Error)}, nil
+		}
+		return tools.BrowserActionResult{Result: out.Value}, nil
+
+	case "wait_for":
+		return m.handleWaitFor(ctx, sessionID, req)
+
+	case "screenshot":
+		entry, err := m.pickTab(sessionID, req.TabID)
+		if err != nil {
+			return tools.BrowserActionResult{Error: err.Error()}, nil
+		}
+		var buf []byte
+		err = runWithTimeout(ctx, func() error {
+			var err error
+			buf, err = chromedp.Run(entry.ctx, chromedp.CaptureScreenshot())
+			return err
+		})
+		if err != nil {
+			return tools.BrowserActionResult{Error: fmt.Sprintf("[tab %s] screenshot failed: %v", entry.id, err)}, nil
+		}
+		u, t := m.refreshTabMeta(entry)
+		return tools.BrowserActionResult{
+			Result:      formatTabHeader(entry.id, t, u) + "\nScreenshot attached.",
+			ImageBase64: base64.StdEncoding.EncodeToString(buf),
+		}, nil
+
+	default:
+		return tools.BrowserActionResult{Error: fmt.Sprintf("Unknown browser action: %s", req.Action)}, nil
+	}
+}
+
+func (m *Manager) handleNavigate(ctx context.Context, sessionID string, req tools.BrowserActionRequest) (tools.BrowserActionResult, error) {
+	targetURL := strings.TrimSpace(req.URL)
+	if targetURL == "" {
+		return tools.BrowserActionResult{Error: "Missing URL for navigate action"}, nil
+	}
+	var entry *tabEntry
+	var err error
+	if req.NewTab {
+		entry, err = m.newTab(sessionID)
+	} else if strings.TrimSpace(req.TabID) != "" {
+		entry, err = m.pickTab(sessionID, req.TabID)
+	} else if matched := m.findMatchingTab(sessionID, targetURL); matched != nil {
+		entry = matched
+		m.mu.Lock()
+		if st := m.sessions[sessionID]; st != nil {
+			st.activeID = entry.id
+		}
+		m.mu.Unlock()
+	} else {
+		entry, err = m.newTab(sessionID)
+	}
+	if err != nil {
+		return tools.BrowserActionResult{Error: err.Error()}, nil
+	}
+
+	var liveURL, title string
+	err = runWithTimeout(ctx, func() error {
+		if err := chromedp.Do(entry.ctx,
+			chromedp.Navigate(targetURL),
+			chromedp.WaitReady(chromedp.CSS("body")),
+		); err != nil {
+			return err
+		}
+		var err error
+		liveURL, err = chromedp.Run(entry.ctx, chromedp.Location())
+		if err != nil {
+			return err
+		}
+		title, err = chromedp.Run(entry.ctx, chromedp.Title())
+		return err
+	})
+	if err != nil {
+		return tools.BrowserActionResult{Error: fmt.Sprintf("Failed to load %s: %v", targetURL, err)}, nil
+	}
+	if liveURL == "" {
+		liveURL = targetURL
+	}
+	m.mu.Lock()
+	entry.url = liveURL
+	entry.title = title
+	m.mu.Unlock()
+	return tools.BrowserActionResult{
+		Result: formatTabHeader(entry.id, title, liveURL),
+	}, nil
+}
+
+func (m *Manager) handleInteraction(ctx context.Context, sessionID string, req tools.BrowserActionRequest) (tools.BrowserActionResult, error) {
+	if req.Action != "snapshot" && strings.TrimSpace(req.Ref) == "" && strings.TrimSpace(req.Selector) == "" {
+		return tools.BrowserActionResult{Error: fmt.Sprintf("'%s' needs a ref from a snapshot or a selector", req.Action)}, nil
+	}
+	entry, err := m.pickTab(sessionID, req.TabID)
+	if err != nil {
+		return tools.BrowserActionResult{Error: err.Error()}, nil
+	}
+	out, err := m.callDriver(ctx, entry, map[string]any{
+		"op":       req.Action,
+		"ref":      strings.TrimSpace(req.Ref),
+		"text":     req.Text,
+		"submit":   req.Submit,
+		"selector": strings.TrimSpace(req.Selector),
+	})
+	if err != nil {
+		return tools.BrowserActionResult{Error: fmt.Sprintf("[tab %s] %v", entry.id, err)}, nil
+	}
+	if !out.OK {
+		return tools.BrowserActionResult{Error: fmt.Sprintf("[tab %s] %s", entry.id, out.Error)}, nil
+	}
+	header := formatTabHeader(entry.id, out.Title, out.URL)
+	hint := ""
+	if req.Action != "snapshot" {
+		hint = "\n(Take a new snapshot if the page changed.)"
+	}
+	return tools.BrowserActionResult{
+		Result: fmt.Sprintf("%s\n\n%s%s", header, out.Value, hint),
+	}, nil
+}
+
+func (m *Manager) handleWaitFor(ctx context.Context, sessionID string, req tools.BrowserActionRequest) (tools.BrowserActionResult, error) {
+	if strings.TrimSpace(req.Selector) == "" && req.URLContains == "" && req.Text == "" {
+		return tools.BrowserActionResult{Error: "wait_for needs at least one of selector, urlContains, or text"}, nil
+	}
+	entry, err := m.pickTab(sessionID, req.TabID)
+	if err != nil {
+		return tools.BrowserActionResult{Error: err.Error()}, nil
+	}
+	timeoutMs := req.TimeoutMs
+	if timeoutMs <= 0 {
+		timeoutMs = defaultWaitTimeoutMs
+	}
+	if timeoutMs > maxWaitTimeoutMs {
+		timeoutMs = maxWaitTimeoutMs
+	}
+	deadline := time.Now().Add(time.Duration(timeoutMs) * time.Millisecond)
+	started := time.Now()
+	hidden := false
+	for {
+		out, err := m.callDriver(ctx, entry, map[string]any{
+			"op":          "wait",
+			"selector":    strings.TrimSpace(req.Selector),
+			"urlContains": req.URLContains,
+			"text":        req.Text,
+		})
+		if err == nil && out.OK {
+			switch {
+			case strings.Contains(out.Value, "WF_OK"):
+				return tools.BrowserActionResult{
+					Result: fmt.Sprintf("Condition met after %dms\n%s", time.Since(started).Milliseconds(), formatTabHeader(entry.id, out.Title, out.URL)),
+				}, nil
+			case strings.Contains(out.Value, "WF_ERR"):
+				return tools.BrowserActionResult{
+					Error: fmt.Sprintf("%s\n%s", out.Value, formatTabHeader(entry.id, out.Title, out.URL)),
+				}, nil
+			case strings.Contains(out.Value, "WF_HIDDEN"):
+				hidden = true
+			case strings.Contains(out.Value, "WF_NO"):
+				hidden = false
+			}
+		}
+		if time.Now().After(deadline) {
+			u, t := m.refreshTabMeta(entry)
+			if hidden {
+				return tools.BrowserActionResult{
+					Error: fmt.Sprintf("Timed out after %dms: the selector matched an element that is not visible\n%s", timeoutMs, formatTabHeader(entry.id, t, u)),
+				}, nil
+			}
+			return tools.BrowserActionResult{
+				Error: fmt.Sprintf("Timed out after %dms waiting for the condition\n%s", timeoutMs, formatTabHeader(entry.id, t, u)),
+			}, nil
+		}
+		select {
+		case <-ctx.Done():
+			return tools.BrowserActionResult{}, ctx.Err()
+		case <-time.After(waitPollInterval):
+		}
+	}
+}
