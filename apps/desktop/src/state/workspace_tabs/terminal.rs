@@ -1,7 +1,7 @@
-use console_core::WorkspaceTabConfig;
+use console_core::{TerminalStatus, WorkspaceTabConfig};
 use console_ui::terminal::TerminalView;
 use console_ui::workspace::ops as workspace_ops;
-use gpui::{AppContext, Context, Entity, Focusable as _, Window};
+use gpui::{App, AppContext, Context, Entity, Focusable as _, PromptLevel, Window};
 
 use crate::state::app::ConsoleDesktopApp;
 
@@ -133,5 +133,89 @@ impl ConsoleDesktopApp {
 
         self.terminals.insert(terminal_id.to_string(), view.clone());
         view
+    }
+
+    /// True when this tab owns a terminal whose shell has not exited.
+    pub(crate) fn is_terminal_running(&self, tab_id: &str, cx: &App) -> bool {
+        let terminal_id = console_ui::workspace::ops::find_tab(&self.workspace_root, tab_id)
+            .and_then(|tab| match tab {
+                WorkspaceTabConfig::Terminal { terminal_id, .. } => Some(terminal_id),
+                _ => None,
+            });
+        let Some(terminal_id) = terminal_id else {
+            return false;
+        };
+        self.terminals
+            .get(&terminal_id)
+            .is_some_and(|view| view.read(cx).status() != TerminalStatus::Exited)
+    }
+
+    /// Number of live shells in a pane, for the warning before a pane close.
+    pub(crate) fn running_terminal_count(&self, pane_id: &str, cx: &App) -> usize {
+        self.workspace_root
+            .leaves()
+            .iter()
+            .find(|leaf| leaf.id == pane_id)
+            .map(|leaf| {
+                leaf.tabs
+                    .iter()
+                    .filter(|tab| match tab {
+                        WorkspaceTabConfig::Terminal { terminal_id, .. } => self
+                            .terminals
+                            .get(terminal_id)
+                            .is_some_and(|view| view.read(cx).status() != TerminalStatus::Exited),
+                        _ => false,
+                    })
+                    .count()
+            })
+            .unwrap_or(0)
+    }
+
+    /// Ask before discarding a live shell. The prompt runs a modal loop, so it
+    /// is presented off the click stack; on confirm we replay the close.
+    pub(crate) fn confirm_close_running_terminals(
+        &mut self,
+        pane_id: &str,
+        tab_id: &str,
+        detail: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(handle) = cx.active_window() else {
+            log::warn!("No active window to confirm killing a running terminal; leaving it open.");
+            return;
+        };
+        let entity = cx.entity().downgrade();
+        let detail = detail.to_string();
+        let (pane, tab) = (pane_id.to_string(), tab_id.to_string());
+        cx.defer(move |cx| {
+            let _ = handle.update(cx, |_, window, cx| {
+                let reply = window.prompt(
+                    PromptLevel::Warning,
+                    "A running terminal will be stopped. Close it anyway?",
+                    Some(&detail),
+                    &["Close", "Cancel"],
+                    cx,
+                );
+                cx.spawn(async move |cx| {
+                    let Ok(answer) = reply.await else {
+                        return;
+                    };
+                    if answer != 0 {
+                        return;
+                    }
+                    let Some(app) = entity.upgrade() else {
+                        return;
+                    };
+                    app.update(cx, |this, cx| {
+                        if tab.is_empty() {
+                            this.close_workspace_pane(&pane, cx);
+                        } else {
+                            this.request_close_tab(&pane, &tab, cx);
+                        }
+                    });
+                })
+                .detach();
+            });
+        });
     }
 }

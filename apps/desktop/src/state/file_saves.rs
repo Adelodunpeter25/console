@@ -146,6 +146,15 @@ impl ConsoleDesktopApp {
         tab_id: &str,
         cx: &mut Context<Self>,
     ) {
+        if self.is_terminal_running(tab_id, cx) {
+            self.confirm_close_running_terminals(
+                pane_id,
+                tab_id,
+                "Closing this tab will stop the shell and any process it is running.",
+                cx,
+            );
+            return;
+        }
         let path =
             console_ui::workspace::ops::find_tab(&self.workspace_root, tab_id).and_then(|tab| {
                 match tab {

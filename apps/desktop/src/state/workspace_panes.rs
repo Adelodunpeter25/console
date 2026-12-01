@@ -757,6 +757,18 @@ impl ConsoleDesktopApp {
         // The pane's chat loses its transcript with the pane, so its position
         // is recorded before the pane goes away.
         self.save_pane_scroll_position(pane_id, cx);
+        let running = self.running_terminal_count(pane_id, cx);
+        if running > 0 {
+            let detail = if running == 1 {
+                "This split has a running terminal. Closing it will stop the shell and any process it is running.".to_string()
+            } else {
+                format!(
+                    "This split has {running} running terminals. Closing it will stop each shell and any process it is running."
+                )
+            };
+            self.confirm_close_running_terminals(pane_id, "", &detail, cx);
+            return;
+        }
         // A pane close takes its tabs with it, so it needs the same guard as
         // closing one dirty file tab.
         let dirty_paths: Vec<String> = self
