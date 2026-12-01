@@ -138,6 +138,7 @@ impl ConsoleDesktopApp {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
                         this.init_port_stream(cx);
+                        this.sync_browser_cookies_to_server(cx);
                     });
                 }
             });
@@ -283,6 +284,7 @@ impl ConsoleDesktopApp {
                                 this.github_repos_loaded = false;
                                 this.fetch_usage(cx);
                                 this.init_port_stream(cx);
+                                this.sync_browser_cookies_to_server(cx);
                                 cx.notify();
                             });
                         }
@@ -454,6 +456,7 @@ impl ConsoleDesktopApp {
                         this.automations.clear();
                         this.webhooks.clear();
                         this.init_port_stream(cx);
+                        this.sync_browser_cookies_to_server(cx);
                         this.init_automation_stream(cx);
                         this.init_webhook_stream(cx);
                         // Favourites are stored per server; refetch from the

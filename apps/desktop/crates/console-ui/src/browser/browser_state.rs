@@ -224,6 +224,47 @@ pub mod cookies {
         }
     }
 
+    /// Read every cookie from the shared WKWebView cookie jar and pass them to
+    /// `on_done` on the main thread.
+    pub fn read_all_cookies(on_done: impl FnOnce(Vec<ChromeCookie>) + 'static) {
+        use block2::RcBlock;
+        use objc2_foundation::NSArray;
+        use std::cell::RefCell;
+        use std::ptr::NonNull;
+
+        let Some(mtm) = MainThreadMarker::new() else {
+            on_done(Vec::new());
+            return;
+        };
+        let cb = RefCell::new(Some(on_done));
+        unsafe {
+            let store = WKWebsiteDataStore::defaultDataStore(mtm).httpCookieStore();
+            let read = RcBlock::new(move |cookies: NonNull<NSArray<NSHTTPCookie>>| {
+                let cookies = cookies.as_ref();
+                let mut out = Vec::with_capacity(cookies.count());
+                for cookie in cookies.iter() {
+                    let expires_at_ms = cookie
+                        .expiresDate()
+                        .map(|d| (d.timeIntervalSince1970() * 1_000.0) as i64)
+                        .unwrap_or(0);
+                    out.push(ChromeCookie {
+                        domain: cookie.domain().to_string(),
+                        path: cookie.path().to_string(),
+                        name: cookie.name().to_string(),
+                        value: cookie.value().to_string(),
+                        expires_at_ms,
+                        secure: cookie.isSecure(),
+                        http_only: cookie.isHTTPOnly(),
+                    });
+                }
+                if let Some(done) = cb.borrow_mut().take() {
+                    done(out);
+                }
+            });
+            store.getAllCookies(&read);
+        }
+    }
+
     /// Foundation has no documented property key for HttpOnly; the private
     ///-by-convention "NSHTTPCookieIsHttpOnly" key is what WebKit and
     /// Chromium both honor, so the flag survives for every consumer.

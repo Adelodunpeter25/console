@@ -70,6 +70,24 @@ func registerChromeImportRoutes(app *fiber.App, browserMgr *browser.Manager) {
 		}
 		return c.JSON(fiber.Map{"success": true, "data": resp})
 	})
+
+	// POST /api/browser/cookies — inject cookies from a connected client into
+	// the server's persistent headless Chromium profile.
+	app.Post("/api/browser/cookies", func(c *fiber.Ctx) error {
+		if browserMgr == nil {
+			return chromeImportError(c, fiber.StatusServiceUnavailable, "server browser is unavailable")
+		}
+		var body struct {
+			Cookies []browser.Cookie `json:"cookies"`
+		}
+		if err := c.BodyParser(&body); err != nil {
+			return chromeImportError(c, fiber.StatusBadRequest, "invalid request body")
+		}
+		if err := browserMgr.SetCookies(c.Context(), body.Cookies); err != nil {
+			return chromeImportError(c, fiber.StatusInternalServerError, err.Error())
+		}
+		return c.JSON(fiber.Map{"success": true, "data": fiber.Map{"synced": len(body.Cookies)}})
+	})
 }
 
 // chromeImportStatusCode maps keychain failures to their real status: the

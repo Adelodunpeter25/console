@@ -10,13 +10,13 @@ import (
 
 // Cookie is a browser cookie to inject into the server's Chromium profile.
 type Cookie struct {
-	Domain      string
-	Path        string
-	Name        string
-	Value       string
-	ExpiresAtMs int64
-	Secure      bool
-	HTTPOnly    bool
+	Domain      string `json:"domain"`
+	Path        string `json:"path"`
+	Name        string `json:"name"`
+	Value       string `json:"value"`
+	ExpiresAtMs int64  `json:"expires_at_ms,omitempty"`
+	Secure      bool   `json:"secure"`
+	HTTPOnly    bool   `json:"http_only"`
 }
 
 // SetCookies injects cookies into the server's Chromium instance so they

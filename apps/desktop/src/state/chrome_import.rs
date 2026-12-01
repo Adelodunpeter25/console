@@ -126,11 +126,42 @@ impl ConsoleDesktopApp {
                 .timer(std::time::Duration::from_secs(2))
                 .await;
             #[cfg(target_os = "macos")]
-            let _ = cx.update(|_cx| {
+            let _ = cx.update(|cx| {
                 console_ui::browser::browser_state::cookies::log_cookie_jar();
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        this.sync_browser_cookies_to_server(cx);
+                    });
+                }
             });
         })
         .detach();
+    }
+
+    /// Push all cookies from the local desktop browser jar to the currently
+    /// connected server so the server's headless Chromium shares the user's
+    /// logged-in sessions.
+    pub(crate) fn sync_browser_cookies_to_server(&self, cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
+        {
+            let client = self.client.clone();
+            let executor = cx.background_executor().clone();
+            console_ui::browser::browser_state::cookies::read_all_cookies(move |cookies| {
+                if cookies.is_empty() {
+                    return;
+                }
+                executor
+                    .spawn(async move {
+                        match client.chrome.sync_browser_cookies(&cookies).await {
+                            Ok(n) => log::info!("browser cookies: synced {n} cookies to server"),
+                            Err(err) => log::warn!("browser cookies: sync to server failed: {err}"),
+                        }
+                    })
+                    .detach();
+            });
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = cx;
     }
 }
 

@@ -137,4 +137,43 @@ impl ChromeService {
             ))
         }
     }
+
+    /// Push cookies from the desktop browser jar to the connected server's
+    /// persistent headless Chromium profile.
+    pub async fn sync_browser_cookies(&self, cookies: &[ChromeCookie]) -> Result<usize> {
+        if cookies.is_empty() {
+            return Ok(0);
+        }
+        #[derive(serde::Serialize)]
+        struct Body<'a> {
+            cookies: &'a [ChromeCookie],
+        }
+        #[derive(serde::Deserialize)]
+        struct Resp {
+            synced: usize,
+        }
+        let url = self.transport.url("/api/browser/cookies").await;
+        let resp = self
+            .transport
+            .client()
+            .post(&url)
+            .headers(self.transport.build_headers().await)
+            .timeout(std::time::Duration::from_secs(30))
+            .json(&Body { cookies })
+            .send()
+            .await
+            .context("Failed to sync browser cookies")?;
+        let body: ApiResponse<Resp> = self
+            .transport
+            .decode_json(resp)
+            .await
+            .context("Failed to parse cookie sync response")?;
+        if body.success {
+            Ok(body.data.map(|d| d.synced).unwrap_or(cookies.len()))
+        } else {
+            Err(anyhow!(
+                body.error.unwrap_or_else(|| "Cookie sync failed".into())
+            ))
+        }
+    }
 }
