@@ -64,7 +64,12 @@ fun ToolCallRow(
     onExpandToolCall: (messageId: String, callId: String) -> Unit = { _, _ -> },
 ) {
     var open by remember(call.id) { mutableStateOf(false) }
-    val summary = call.summary?.takeIf { it.isNotEmpty() }
+    val innerCalls = result?.calls.orEmpty()
+    val summary = when (innerCalls.size) {
+        0 -> call.summary?.takeIf { it.isNotEmpty() }
+        1 -> innerCalls[0].summary
+        else -> "${innerCalls[0].summary} +${innerCalls.size - 1} more"
+    }
     val detail = result?.let { resultText(it).take(2000) }
     // Recomputed per call, not per frame: diffing a large write on every
     // recomposition would stall the transcript while a run streams. The diff
@@ -130,8 +135,17 @@ fun ToolCallRow(
                     diffs.forEach { fileDiff ->
                         DiffView(diff = fileDiff.diff, filePath = fileDiff.path)
                     }
-                } else {
+                } else if (innerCalls.isEmpty()) {
                     ToolArguments(call.arguments)
+                }
+                if (innerCalls.isNotEmpty()) {
+                    Text("Calls", color = NewTheme.TextMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                    Box(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
+                        Text(
+                            innerCalls.joinToString("\n") { (if (it.isError) "✗ " else "› ") + it.summary },
+                            color = NewTheme.TextSecondary, fontSize = 12.sp, fontFamily = ConsoleMonoFamily, lineHeight = 17.sp,
+                        )
+                    }
                 }
                 if (!detail.isNullOrEmpty()) {
                     if (call.isRead) {

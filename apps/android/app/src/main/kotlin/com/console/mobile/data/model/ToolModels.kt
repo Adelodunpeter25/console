@@ -66,7 +66,12 @@ data class ToolResult(
     val omittedSize: Int = 0,
     /** Message holding the full body, used to fetch it on expand. */
     val resultMessageId: String? = null,
+    /** Tool calls a code script made, as display rows in start order. */
+    val calls: List<InnerCall> = emptyList(),
 )
+
+@Serializable
+data class InnerCall(val tool: String, val summary: String, val isError: Boolean = false)
 
 /** A versioned visual spec riding on a tool result; the spec stays raw JSON until rendered. */
 @Serializable
