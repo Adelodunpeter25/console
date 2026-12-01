@@ -133,6 +133,9 @@ func toolResultToProto(r tools.ToolResult) *consolev1.ToolResult {
 			Spec:    append([]byte(nil), r.Visual.Spec...),
 		}
 	}
+	for _, c := range r.Calls {
+		out.Calls = append(out.Calls, &consolev1.InnerCall{Tool: c.Tool, Summary: c.Summary, IsError: c.IsError})
+	}
 	if r.Html != nil {
 		out.Html = &consolev1.HtmlPart{
 			Path:     r.Html.Path,

@@ -50,6 +50,7 @@ fn decodes_html_part_from_proto() {
             height: 640,
             snapshot: Some(vec![0x89, 0x50, 0x4e, 0x47]),
         }),
+        calls: vec![],
     };
     let decoded = ToolResult::from_proto(&proto);
     let html: HtmlArtifact = decoded.html.expect("html artifact");

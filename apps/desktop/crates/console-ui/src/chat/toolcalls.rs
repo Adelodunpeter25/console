@@ -196,6 +196,25 @@ impl ToolCalls {
         call.summary.clone().filter(|value| !value.is_empty())
     }
 
+    /// One-line header for a code script: its first call, plus a count.
+    fn inner_calls_summary(entry: &ToolCallEntry) -> Option<String> {
+        let calls = &entry.result.as_ref()?.calls;
+        let first = calls.first()?;
+        Some(match calls.len() {
+            1 => first.summary.clone(),
+            n => format!("{} +{} more", first.summary, n - 1),
+        })
+    }
+
+    fn inner_calls_text(result: &ToolResult) -> String {
+        result
+            .calls
+            .iter()
+            .map(|call| format!("{} {}", if call.is_error { "✗" } else { "›" }, call.summary))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
     fn formatted_result(result: &ToolResult) -> String {
         let mut content = result.content.clone();
         while let Some(inner) = content
@@ -304,7 +323,9 @@ impl ToolCalls {
         let call_id = entry.call.id.clone();
         let open = self.state.borrow().expanded_calls.contains(&call_id);
         let label = Self::call_label(&entry.call);
-        let summary = Self::argument_summary(&entry.call).filter(|s| s != &label);
+        let summary = Self::inner_calls_summary(&entry)
+            .or_else(|| Self::argument_summary(&entry.call))
+            .filter(|s| s != &label);
         let (status_icon, status_color) = Self::status_icon(&entry, &theme);
         let call_id_for_action = call_id.clone();
         let is_edit = entry.call.is_edit();
@@ -335,6 +356,7 @@ impl ToolCalls {
             Vec::new()
         };
         let has_diff = !diffs.is_empty();
+        let inner_calls_present = entry.result.as_ref().is_some_and(|r| !r.calls.is_empty());
         let total_added: usize = diffs.iter().map(|d| d.diff.added).sum();
         let total_removed: usize = diffs.iter().map(|d| d.diff.removed).sum();
         let header_action = on_action.clone();
@@ -508,7 +530,7 @@ impl ToolCalls {
                             &theme,
                         )
                     }))
-                    .when(!has_diff, |element| {
+                    .when(!has_diff && !inner_calls_present, |element| {
                         let arguments = serde_json::to_string_pretty(&entry.call.arguments)
                             .unwrap_or_else(|_| entry.call.arguments.to_string());
                         element.child(self.section(&call_id, "Arguments", arguments, theme))
@@ -523,7 +545,16 @@ impl ToolCalls {
                             return element.child(self.section(&call_id, "Result", placeholder, theme));
                         }
                         let raw = Self::formatted_result(&result);
-                        if entry.call.is_read() {
+                        if !result.calls.is_empty() {
+                            element
+                                .child(self.section(
+                                    &format!("{call_id}:calls"),
+                                    "Calls",
+                                    Self::inner_calls_text(&result),
+                                    theme.clone(),
+                                ))
+                                .child(self.section(&call_id, "Output", raw, theme))
+                        } else if entry.call.is_read() {
                             element.child(self.read_file_section(
                                 &call_id,
                                 raw,

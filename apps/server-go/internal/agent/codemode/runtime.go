@@ -173,7 +173,7 @@ func (r *Runtime) Eval(ctx context.Context, code string, timeout time.Duration) 
 		if traceText != "" {
 			msg += "\n\n" + traceText
 		}
-		return tools.Envelope{Content: msg, IsError: true}, nil
+		return tools.Envelope{Content: msg, IsError: true, Calls: innerCalls(traces)}, nil
 	}
 
 	outputText := renderOutputText(res)
@@ -187,7 +187,7 @@ func (r *Runtime) Eval(ctx context.Context, code string, timeout time.Duration) 
 		}
 	}
 
-	return tools.Envelope{Content: outputText, IsError: false, Visual: capturedVisual, Html: capturedHtml}, nil
+	return tools.Envelope{Content: outputText, IsError: false, Visual: capturedVisual, Html: capturedHtml, Calls: innerCalls(traces)}, nil
 }
 
 func (r *Runtime) recordTrace(trace CallTrace) {
@@ -434,6 +434,14 @@ func formatContentString(content any) string {
 		return string(raw)
 	}
 	return fmt.Sprint(content)
+}
+
+func innerCalls(traces []CallTrace) []tools.InnerCall {
+	out := make([]tools.InnerCall, 0, len(traces))
+	for _, tr := range traces {
+		out = append(out, tools.InnerCall{Tool: tr.Tool, Summary: tr.Summary, IsError: tr.IsError})
+	}
+	return out
 }
 
 func formatTraces(traces []CallTrace) string {

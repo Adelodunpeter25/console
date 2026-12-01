@@ -350,5 +350,6 @@ func summarizeResult(res *consolev1.ToolResult) (*consolev1.ToolResult, uint32) 
 		IsError:    res.IsError,
 		Visual:     res.Visual,
 		Html:       res.Html,
+		Calls:      res.Calls,
 	}, size
 }

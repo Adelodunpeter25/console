@@ -242,9 +242,26 @@ func toolResultsToProto(results []tools.ToolResult) ([]*consolev1.ToolResult, er
 				Snapshot: append([]byte(nil), r.Html.Snapshot...),
 			}
 		}
+		item.Calls = innerCallsToProto(r.Calls)
 		out = append(out, item)
 	}
 	return out, nil
+}
+
+func innerCallsToProto(calls []tools.InnerCall) []*consolev1.InnerCall {
+	var out []*consolev1.InnerCall
+	for _, c := range calls {
+		out = append(out, &consolev1.InnerCall{Tool: c.Tool, Summary: c.Summary, IsError: c.IsError})
+	}
+	return out
+}
+
+func protoToInnerCalls(calls []*consolev1.InnerCall) []tools.InnerCall {
+	var out []tools.InnerCall
+	for _, c := range calls {
+		out = append(out, tools.InnerCall{Tool: c.GetTool(), Summary: c.GetSummary(), IsError: c.GetIsError()})
+	}
+	return out
 }
 
 func protoToUser(m *consolev1.AgentUserMessage) UserMessage {
@@ -374,6 +391,7 @@ func protoToToolResults(items []*consolev1.ToolResult) ([]tools.ToolResult, erro
 		out = append(out, tools.ToolResult{
 			ToolCallID: r.GetToolCallId(), ToolName: r.GetToolName(),
 			Content: content, IsError: r.GetIsError(), Visual: visual, Html: html,
+			Calls: protoToInnerCalls(r.GetCalls()),
 		})
 	}
 	return out, nil

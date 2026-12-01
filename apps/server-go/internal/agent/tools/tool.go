@@ -57,6 +57,14 @@ type ToolResult struct {
 	Args       json.RawMessage `json:"args,omitempty"`
 	Visual     *VisualArtifact `json:"visual,omitempty"`
 	Html       *HtmlArtifact   `json:"html,omitempty"`
+	Calls      []InnerCall     `json:"calls,omitempty"`
+}
+
+// InnerCall is one tool call a code script made, ready to display.
+type InnerCall struct {
+	Tool    string `json:"tool"`
+	Summary string `json:"summary"`
+	IsError bool   `json:"isError,omitempty"`
 }
 
 // ToolError signals a tool failure back to the harness (result carries it
@@ -84,6 +92,8 @@ type Envelope struct {
 	Visual *VisualArtifact
 	// Html is a client-rendered HTML page artifact; same provider boundary.
 	Html *HtmlArtifact
+	// Calls lists the tool calls a code script made.
+	Calls []InnerCall
 }
 
 // Tool is the agent-callable unit. Schema() is derived from the input

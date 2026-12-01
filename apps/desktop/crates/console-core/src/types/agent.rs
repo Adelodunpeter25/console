@@ -421,7 +421,12 @@ pub struct ToolResult {
     /// Message holding the full body, used to fetch it on expand.
     #[serde(default)]
     pub result_message_id: Option<String>,
+    /// Tool calls a code script made, in start order.
+    #[serde(default)]
+    pub calls: Vec<InnerCall>,
 }
+
+pub use console_proto::InnerCall;
 
 /// A versioned visual spec riding on a tool result; the spec stays raw JSON
 /// until the renderer parses it (docs/plan/visualize.md).
@@ -480,6 +485,7 @@ impl ToolResult {
             html: html_from_proto(msg),
             omitted_size: 0,
             result_message_id: None,
+            calls: msg.calls.clone(),
         }
     }
 }

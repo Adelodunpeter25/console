@@ -58,6 +58,7 @@ fn tool_event(call_id: &str, with_result: bool) -> ActivityEvent {
             html: None,
             omitted_size: 0,
             result_message_id: None,
+            calls: Vec::new(),
         }),
     }))
 }
