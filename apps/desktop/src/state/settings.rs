@@ -308,39 +308,43 @@ impl ConsoleDesktopApp {
                             if let Some(dialog) = dialog.upgrade() {
                                 dialog.update(cx, |this, cx| this.set_parent_dir(path, cx));
                             }
-                            // Close this window directly instead of routing
-                            // through the stored handle: removing a window via
-                            // `update_window` from inside its own event
-                            // dispatch never lands — the settings window
-                            // closes itself this way for the same reason.
-                            window.remove_window();
-                            if let Some(app) = app.upgrade() {
-                                app.update(cx, |this, cx| {
+                            let dialog_handle = app.upgrade().and_then(|app| {
+                                app.update(cx, |this, _cx| {
                                     this.file_browser_window_handle = None;
-                                    // Put the dialog back in front so the folder
-                                    // it now shows is what the user is left
-                                    // looking at. A different window, so
-                                    // reaching it through its handle is fine.
-                                    if let Some(handle) = this.new_project_dialog_handle {
-                                        let _ = cx.update_window(handle, |_r, window, _c| {
-                                            window.activate_window()
-                                        });
-                                    }
-                                });
-                            }
+                                    this.new_project_dialog_handle
+                                })
+                            });
+                            // Hand focus back to the dialog before removing this
+                            // window, and defer teardown out of event dispatch so
+                            // AppKit never invalidates TouchBar KVO on a dead key window.
+                            window.defer(cx, move |window, cx| {
+                                if let Some(handle) = dialog_handle {
+                                    let _ = cx.update_window(handle, |_r, dialog_win, _c| {
+                                        dialog_win.activate_window()
+                                    });
+                                }
+                                window.remove_window();
+                            });
                         })
                     };
 
                     let on_cancel: Rc<dyn Fn(&mut Window, &mut App)> = {
                         let app = app_entity.clone();
                         Rc::new(move |window, cx| {
-                            window.remove_window();
-                            // Leave the New Project dialog exactly as it was.
-                            if let Some(app) = app.upgrade() {
+                            let dialog_handle = app.upgrade().and_then(|app| {
                                 app.update(cx, |this, _cx| {
                                     this.file_browser_window_handle = None;
-                                });
-                            }
+                                    this.new_project_dialog_handle
+                                })
+                            });
+                            window.defer(cx, move |window, cx| {
+                                if let Some(handle) = dialog_handle {
+                                    let _ = cx.update_window(handle, |_r, dialog_win, _c| {
+                                        dialog_win.activate_window()
+                                    });
+                                }
+                                window.remove_window();
+                            });
                         })
                     };
 
@@ -365,8 +369,10 @@ impl ConsoleDesktopApp {
     /// Close the folder chooser, leaving the New Project dialog untouched.
     pub fn close_file_browser(&mut self, cx: &mut Context<Self>) {
         if let Some(handle) = self.file_browser_window_handle.take() {
-            let _ = cx.update_window(handle, |_root, window, _cx| {
-                window.remove_window();
+            cx.defer(move |cx| {
+                let _ = cx.update_window(handle, |_root, window, _cx| {
+                    window.remove_window();
+                });
             });
         }
     }
