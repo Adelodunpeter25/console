@@ -7,6 +7,7 @@ use console_core::ModelFavorite;
 use console_ui::settings::{EnvironmentRow, ProbeState};
 use gpui::Context;
 use serde::{Deserialize, Serialize};
+use futures::future::Either;
 use std::time::Duration;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -533,12 +534,32 @@ impl ConsoleDesktopApp {
             let url = env.url.clone();
             let token = crate::persistence::server_auth_token(&url);
             cx.spawn(async move |entity, cx| {
-                let client = console_core::ConsoleClient::new_with_auth(Some(url), token);
-                let (sessions_res, projects_res, is_local) = futures::join!(
-                    client.sessions.list(None, None),
-                    client.projects.list(),
-                    client.local_forwards.is_local_backend(),
+                let client = console_core::ConsoleClient::new_with_auth(Some(url.clone()), token);
+                // Resolves `console-iroh://` addresses to their tunnel; without
+                // it a tunnelled server is never reachable from this client.
+                client.set_base_url(&url).await;
+                let fetch = Box::pin(async {
+                    futures::join!(
+                        client.sessions.list(None, None),
+                        client.projects.list(),
+                        client.local_forwards.is_local_backend(),
+                    )
+                });
+                // The HTTP client has no timeout, so an unreachable server
+                // would otherwise leave this request pending forever.
+                let timeout = Box::pin(
+                    cx.background_executor()
+                        .timer(Duration::from_secs(10)),
                 );
+                let Either::Left((fetched, _)) = futures::future::select(fetch, timeout).await
+                else {
+                    log::warn!("Timed out loading sessions from environment {env_id}");
+                    return;
+                };
+                let (sessions_res, projects_res, is_local) = fetched;
+                if let Err(err) = &sessions_res {
+                    log::warn!("Failed to load sessions from environment {env_id}: {err:#}");
+                }
                 let _ = cx.update(|cx| {
                     if let Some(app) = entity.upgrade() {
                         app.update(cx, |this, cx| {
