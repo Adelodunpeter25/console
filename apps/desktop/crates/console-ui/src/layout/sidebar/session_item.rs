@@ -83,14 +83,22 @@ pub fn settle_tooltip_label(settled: bool) -> String {
 }
 
 /// One icon-and-text entry of the row's second line.
-fn meta_item(icon: IconName, text: &str, theme: Theme) -> gpui::Div {
-    div()
-        .min_w_0()
-        .flex()
-        .items_center()
-        .gap_x(px(4.0))
-        .child(app_icon(icon, 11.0, theme.text_ghost))
-        .child(div().min_w_0().truncate().child(text.to_string()))
+/// `keep_full` entries are never squeezed: the server name is the one thing
+/// that must stay readable, so the branch beside it gives way first.
+fn meta_item(icon: IconName, text: &str, keep_full: bool, theme: Theme) -> gpui::Div {
+    let item = div().flex().items_center().gap_x(px(4.0));
+    let item = if keep_full {
+        item.flex_none()
+    } else {
+        item.min_w_0()
+    };
+    let label = if keep_full {
+        div().flex_none()
+    } else {
+        div().min_w_0().truncate()
+    };
+    item.child(div().flex_none().child(app_icon(icon, 11.0, theme.text_ghost)))
+        .child(label.child(text.to_string()))
 }
 
 #[derive(IntoElement)]
@@ -380,13 +388,13 @@ impl RenderOnce for SidebarSessionItem {
                                 .text_size(px(11.5))
                                 .text_color(theme.text_ghost)
                                 .when_some(host_label, |line, label| {
-                                    line.child(meta_item(IconName::Server, label, theme))
+                                    line.child(meta_item(IconName::Server, label, true, theme))
                                 })
                                 .when(host_label.is_some() && row_branch.is_some(), |line| {
                                     line.child(div().flex_none().child("·"))
                                 })
                                 .when_some(row_branch, |line, branch| {
-                                    line.child(meta_item(IconName::GitBranch, branch, theme))
+                                    line.child(meta_item(IconName::GitBranch, branch, false, theme))
                                 }),
                         )
                     }),
