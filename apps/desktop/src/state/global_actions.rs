@@ -30,7 +30,7 @@ fn kbd(mac: &'static str, other: &'static str) -> &'static str {
 fn command_palette_entries(
     entity: WeakEntity<ConsoleDesktopApp>,
     environments: &[super::environments::Environment],
-    sessions: &[SessionHeader],
+    sessions: &[(Option<String>, SessionHeader)],
 ) -> Vec<PaletteEntry> {
     let mut entries = vec![
         PaletteEntry::new("new-chat", "New Chat", {
@@ -264,25 +264,33 @@ fn command_palette_entries(
         );
     }
 
-    // Every chat across every project, most recently modified first.
-    let mut recent: Vec<&SessionHeader> = sessions.iter().collect();
-    recent.sort_by_key(|session| std::cmp::Reverse(session.updated_at));
-    for session in recent {
+    // Every chat across every project and every server, most recently modified
+    // first. A chat on a server other than the active one shows that server's
+    // name, and opening it goes through the same switch as the sidebar.
+    let mut recent: Vec<&(Option<String>, SessionHeader)> = sessions.iter().collect();
+    recent.sort_by_key(|(_, session)| std::cmp::Reverse(session.updated_at));
+    for (server, session) in recent {
         let session_id = session.id.clone();
         let entity = entity.clone();
+        let time_ago = console_ui::utils::format_time_ago(session.updated_at);
+        let detail = match server {
+            Some(name) => format!("{name} · {time_ago}"),
+            None => time_ago,
+        };
         let mut entry = PaletteEntry::new(
             format!("chat-{session_id}"),
             session.display_title().to_string(),
             move |_window, cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
-                        this.select_and_open_session(session_id.clone(), cx)
+                        this.open_session_across_environments(session_id.clone(), cx)
                     });
                 }
             },
         )
         .section("Chats")
-        .detail(console_ui::utils::format_time_ago(session.updated_at));
+        .keywords(server.clone())
+        .detail(detail);
         entry = if session.provider.is_empty() {
             entry.icon(IconName::ChatRoundLine)
         } else {
@@ -349,13 +357,52 @@ impl ConsoleDesktopApp {
         self.request_close_tab(&pane_id, &tab_id, cx);
     }
 
+    /// Every chat the app knows about, tagged with its server's name when the
+    /// app has more than one server. The active server's live list wins over
+    /// its cached copy, and a chat reported by two servers is listed once.
+    fn palette_chats(&self) -> Vec<(Option<String>, SessionHeader)> {
+        let multi = self.environments.len() > 1;
+        let name_of = |env_id: &str| {
+            multi
+                .then(|| {
+                    self.environments
+                        .iter()
+                        .find(|e| e.id == env_id)
+                        .map(|e| e.name.clone())
+                })
+                .flatten()
+        };
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        if let Some(active) = self.active_env_id.as_deref() {
+            for session in self.sessions.iter() {
+                if seen.insert(session.id.clone()) {
+                    out.push((name_of(active), session.clone()));
+                }
+            }
+        }
+        for env in &self.environments {
+            if self.active_env_id.as_deref() == Some(env.id.as_str()) {
+                continue;
+            }
+            if let Some(list) = self.sessions_by_env.get(&env.id) {
+                for session in list.iter() {
+                    if seen.insert(session.id.clone()) {
+                        out.push((name_of(&env.id), session.clone()));
+                    }
+                }
+            }
+        }
+        out
+    }
+
     /// ⌘K — toggle the command palette. Static command entries are rebuilt here
     /// (with the current entity/client) so the palette always opens with fresh
     /// closures; async modes replace them via their own wrappers.
     pub fn toggle_command_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let entity = cx.entity().downgrade();
         let environments = self.environments.clone();
-        let sessions = self.sessions.clone();
+        let sessions = self.palette_chats();
         self.palette_search_task = None;
         self.command_palette.update(cx, |palette, cx| {
             palette.set_placeholder("Search commands, settings, servers and chats…", cx);
@@ -413,7 +460,7 @@ impl ConsoleDesktopApp {
                         this.merge_sidebar_search_results(results, cx);
                         let entity = cx.entity().downgrade();
                         let environments = this.environments.clone();
-                        let sessions = this.sessions.clone();
+                        let sessions = this.palette_chats();
                         this.command_palette.update(cx, |palette, cx| {
                             palette.set_entries(
                                 command_palette_entries(entity, &environments, &sessions),
