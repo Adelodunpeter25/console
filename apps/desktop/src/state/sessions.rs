@@ -1354,6 +1354,7 @@ impl ConsoleDesktopApp {
             t.clear_session_changes(cx);
         });
         self.restore_session_layout(&id, cx);
+        self.refresh_active_session_branches(true, cx);
         self.load_session_messages(id, cx);
         cx.notify();
     }

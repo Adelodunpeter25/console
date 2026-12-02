@@ -538,6 +538,7 @@ impl ConsoleDesktopApp {
                                     state.branch_is_git_repository = branches.is_git_repository;
                                 }
                                 this.refresh_file_tree(cx);
+                                this.refresh_active_session_branches(true, cx);
                             }
                             Err(error) => {
                                 this.set_error(format!("Unable to switch branch: {error}"), cx)

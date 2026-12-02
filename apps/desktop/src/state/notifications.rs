@@ -227,7 +227,9 @@ impl ConsoleDesktopApp {
         // not listed yet, and a chat that just finished should show up there.
         self.session_env_hint
             .insert(session_id.clone(), env_id.to_string());
-        if !is_active {
+        if is_active {
+            self.refresh_active_session_branches(true, cx);
+        } else {
             self.load_environment_sessions(env_id.to_string(), cx);
         }
         // Suppress the banner when the user is already viewing this session and
