@@ -135,6 +135,89 @@ pub struct InMemoryDraft {
     pub floating: Option<console_proto::FloatingDraftChoices>,
 }
 
+/// Per-server workspace and session state parked when switching to another
+/// server, so returning restores tabs, splits, terminals, and caches intact.
+pub struct ServerDesk {
+    pub sessions: Rc<[SessionHeader]>,
+    pub selected_session_id: Option<String>,
+    pub projects: Rc<[ProjectInfo]>,
+    pub selected_project_id: Option<String>,
+    pub github_repos: Option<Rc<[console_core::types::GithubRepo]>>,
+    pub github_repos_loaded: bool,
+    pub branches: Rc<[GitBranchInfo]>,
+    pub branch_loaded: bool,
+    pub transcript_scroll_positions: std::collections::HashMap<String, crate::state::transcript_scroll::TranscriptScrollPosition>,
+    pub workspace_root: WorkspaceNode,
+    pub project_workspace_roots: std::collections::HashMap<Option<String>, WorkspaceNode>,
+    pub active_pane_id: Option<String>,
+    pub workspace_pane_states: std::collections::HashMap<String, WorkspacePaneState>,
+    pub terminals: std::collections::HashMap<String, Entity<TerminalView>>,
+    pub attachments: std::collections::HashMap<String, Rc<[ImageAttachment]>>,
+    pub browser_annotations:
+        std::collections::HashMap<String, Rc<[console_core::BrowserElementAnnotation]>>,
+    pub history_draft_attachments: std::collections::HashMap<String, Rc<[ImageAttachment]>>,
+    pub history_draft_annotations:
+        std::collections::HashMap<String, Rc<[console_core::BrowserElementAnnotation]>>,
+    pub todo_items: std::collections::HashMap<String, Vec<TodoItem>>,
+    pub queued_prompts: std::collections::HashMap<String, Vec<QueuedPrompt>>,
+    pub running_sessions: std::collections::HashMap<String, i64>,
+    pub wake_records: std::collections::HashMap<String, Vec<console_core::WakeRecord>>,
+    pub wake_boundary_pushed_at: std::collections::HashMap<String, i64>,
+    pub stream_render_pending: std::collections::HashMap<String, bool>,
+    pub usage_reports:
+        Option<Rc<std::collections::HashMap<String, Option<console_core::types::UsageReport>>>>,
+    pub usage_loading: bool,
+    pub usage_last_fetched: Option<std::time::SystemTime>,
+    pub favorites: Rc<std::collections::HashSet<String>>,
+    pub models_by_provider: Rc<std::collections::HashMap<String, Vec<Model>>>,
+    pub loading_models: std::collections::HashSet<String>,
+    pub provider_credentials:
+        std::collections::HashMap<String, console_core::types::ProviderCredentialStatus>,
+    pub provider_credential_error: Option<String>,
+    pub github_status: Option<console_core::types::GitHubAuthStatus>,
+    pub github_error: Option<String>,
+    pub integrations: Vec<console_core::types::IntegrationStatus>,
+    pub integrations_error: Option<String>,
+    pub forwarded_ports_by_project:
+        std::collections::HashMap<String, Rc<[console_core::ForwardedPort]>>,
+    pub project_scripts_by_project:
+        std::collections::HashMap<String, super::project_scripts::ProjectScriptsPanelState>,
+    pub active_project_shortcuts: std::collections::HashMap<String, String>,
+    pub project_script_streams:
+        std::collections::HashMap<(String, String), (u64, gpui::Task<()>)>,
+    pub right_sidebar_terminals_by_cwd:
+        std::collections::HashMap<String, WorkspaceTerminalState>,
+    pub pending_questions: std::collections::HashMap<String, AskQuestionRequest>,
+    pub question_selected: std::collections::HashMap<String, std::collections::HashSet<String>>,
+    pub agent_notices: std::collections::HashMap<String, String>,
+    pub session_errors: std::collections::HashMap<String, super::errors::BannerError>,
+    pub session_run_tokens: std::collections::HashMap<String, u64>,
+    pub pagination_in_flight: std::collections::HashSet<String>,
+    pub session_subagents: std::collections::HashMap<String, Rc<[console_core::types::SubagentInfo]>>,
+    pub session_background_work: std::collections::HashMap<String, Rc<[console_core::BackgroundWork]>>,
+    pub open_file_contents: std::collections::HashMap<String, String>,
+    pub open_file_errors: std::collections::HashMap<String, String>,
+    pub open_image_contents: std::collections::HashMap<String, ImageFileState>,
+    pub open_media_contents: std::collections::HashMap<String, FileMediaDetails>,
+    pub file_media_views: std::collections::HashMap<String, gpui::Entity<console_ui::FileMediaView>>,
+    pub open_diff_contents: std::collections::HashMap<String, (console_core::DiffResult, String)>,
+    pub changes_review_data:
+        std::collections::HashMap<String, Rc<[console_core::types::SessionFileChange]>>,
+    pub changes_review_expanded:
+        std::collections::HashMap<String, std::collections::HashSet<String>>,
+    pub file_tree_scrolls: std::collections::HashMap<String, gpui::ScrollHandle>,
+    pub file_tree_nodes: Rc<[console_ui::FileTreeNode]>,
+    pub working_changes: Rc<[console_core::types::GitFileEntry]>,
+    pub git_badges: Rc<std::collections::HashMap<String, console_ui::GitBadge>>,
+    pub file_tree_selected_path: Option<String>,
+    pub automations: Vec<console_core::Automation>,
+    pub webhooks: Vec<console_core::WebhookSubscription>,
+    pub stt_status: Option<console_core::types::SttStatus>,
+    pub port_stream: Option<gpui::Task<()>>,
+    pub automation_stream: Option<gpui::Task<()>>,
+    pub webhook_stream: Option<gpui::Task<()>>,
+}
+
 pub struct ConsoleDesktopApp {
     pub client: ConsoleClient,
     /// Streaming plumbing shared by every surface (start/attach run, watch
@@ -643,6 +726,7 @@ pub struct ConsoleDesktopApp {
     pub session_layouts_cache:
         std::collections::HashMap<(String, String), crate::persistence::PersistedWorkspace>,
     pub pending_open_session_id: Option<String>,
+    pub parked_desks: std::collections::HashMap<String, ServerDesk>,
     pub deleted_sessions: Vec<SessionHeader>,
     /// The settings view. One per window, reused across openings, so a
     /// half-filled form keeps what was typed into it.
