@@ -353,6 +353,7 @@ impl ConsoleDesktopApp {
         self.sessions_by_env.remove(&env_id);
         self.projects_by_env.remove(&env_id);
         self.parked_desks.remove(&env_id);
+        self.parked_since.remove(&env_id);
         self.session_env_hint.retain(|_, hinted| hinted != &env_id);
         self.session_layouts_cache.retain(|(env, _), _| env != &env_id);
         self.sync_notification_streams(cx);
@@ -472,6 +473,8 @@ impl ConsoleDesktopApp {
             webhook_stream: self.webhook_stream.take(),
         };
         self.parked_desks.insert(env_id.to_string(), desk);
+        self.parked_since
+            .insert(env_id.to_string(), std::time::Instant::now());
         self.clear_transcript_pagination();
         self.transcript_view
             .update(cx, |t, cx| t.set_turns(Vec::new(), cx));
@@ -599,6 +602,7 @@ impl ConsoleDesktopApp {
         crate::window::broadcast_settings_refresh(cx);
 
         let restored = self.parked_desks.remove(&env_id);
+        self.parked_since.remove(&env_id);
         let had_parked = restored.is_some();
         if let Some(desk) = restored {
             self.restore_parked_desk(desk, cx);

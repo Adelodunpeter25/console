@@ -54,7 +54,7 @@ fn menu_item(
         WorkspaceTabMenuAction::ToggleZoom => ("Zoom", IconName::Maximize),
         WorkspaceTabMenuAction::SplitRight => ("Split Right", IconName::PanelRight),
         WorkspaceTabMenuAction::SplitLeft => ("Split Left", IconName::PanelLeft),
-        WorkspaceTabMenuAction::MoveToCenter => ("Move to Center", IconName::Maximize),
+        WorkspaceTabMenuAction::MoveToCenter => ("Move to Center", IconName::Frame),
         WorkspaceTabMenuAction::SplitUp => ("Split Up", IconName::ArrowUp),
         WorkspaceTabMenuAction::SplitDown => ("Split Down", IconName::ArrowDown),
     };

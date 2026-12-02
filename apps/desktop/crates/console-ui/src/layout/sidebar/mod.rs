@@ -168,6 +168,37 @@ impl SidebarRow {
 #[derive(Default)]
 struct SidebarScrollTracker {
     row_keys: Vec<SidebarRowKey>,
+    /// The chat the list was last scrolled to, so a selection is revealed once
+    /// and the list is then left to the user's own scrolling.
+    revealed: Option<String>,
+}
+
+/// Where the selected chat sits in the list, if it is shown. A chat in a
+/// collapsed section has no row.
+pub fn selected_row_index(keys: &[SidebarRowKey], selected: &str) -> Option<usize> {
+    keys.iter()
+        .position(|key| matches!(key, SidebarRowKey::Session(id) if id == selected))
+}
+
+/// The row to scroll into view for this render, or `None` to leave the list
+/// alone. A new selection is revealed once. A selection with no row yet (the
+/// list is still loading, or its section is collapsed) is not marked as
+/// revealed, so it is revealed as soon as its row appears.
+pub fn reveal_selected(
+    revealed: &mut Option<String>,
+    selected: Option<&str>,
+    row: Option<usize>,
+) -> Option<usize> {
+    let Some(selected) = selected else {
+        *revealed = None;
+        return None;
+    };
+    let row = row?;
+    if revealed.as_deref() == Some(selected) {
+        return None;
+    }
+    *revealed = Some(selected.to_string());
+    Some(row)
 }
 
 /// Determine the target scroll offset after the sidebar row structure has changed
@@ -613,6 +644,20 @@ impl RenderOnce for SidebarView {
             );
             sidebar_list_state.reset_with_uniform_height(list_rows.len(), px(55.0));
             sidebar_list_state.scroll_to(new_offset);
+        }
+
+        let reveal_row = SIDEBAR_SCROLL_TRACKER.with(|cell| {
+            let selected_row = selected_id
+                .as_deref()
+                .and_then(|id| selected_row_index(&current_row_keys, id));
+            reveal_selected(
+                &mut cell.borrow_mut().revealed,
+                selected_id.as_deref(),
+                selected_row,
+            )
+        });
+        if let Some(row) = reveal_row {
+            sidebar_list_state.scroll_to_reveal_item(row);
         }
 
         let list_fresh = fading_rows(

@@ -6,6 +6,9 @@ use gpui::{Context, Focusable as _, Window};
 
 use crate::state::app::ConsoleDesktopApp;
 
+/// How long a server stays parked before its browser pages are unloaded.
+pub(crate) const PARKED_BROWSER_TTL: std::time::Duration = std::time::Duration::from_secs(2 * 60 * 60);
+
 impl ConsoleDesktopApp {
     /// Close a tab and synchronize the pane's selected session, composer, and
     /// transcript. All close entry points use this so the tab-bar button and
@@ -243,6 +246,69 @@ impl ConsoleDesktopApp {
         self.persist_workspaces();
     }
 
+    /// Unload the browser pages of servers parked longer than
+    /// `PARKED_BROWSER_TTL`. Each tab keeps its URL, so coming back to the
+    /// server reopens the page there, as after a restart; only the page's
+    /// live state (scroll position, form input, logins held in the page) goes.
+    pub(crate) fn unload_expired_parked_browsers(&mut self, cx: &mut Context<Self>) {
+        let expired = workspace_ops::expired_parked(
+            &self.parked_since,
+            std::time::Instant::now(),
+            PARKED_BROWSER_TTL,
+        );
+        for env_id in expired {
+            self.parked_since.remove(&env_id);
+            let Some(desk) = self.parked_desks.get_mut(&env_id) else {
+                continue;
+            };
+            let mut ids = workspace_ops::browser_ids(&desk.workspace_root);
+            for root in desk.project_workspace_roots.values() {
+                ids.extend(workspace_ops::browser_ids(root));
+            }
+            // The tab's URL and title were last written while the page was on
+            // screen; a hidden page may have moved on since.
+            let mut latest: std::collections::HashMap<String, (String, String)> =
+                std::collections::HashMap::new();
+            for id in &ids {
+                if let Some(view) = self.browser_views.get(id) {
+                    let view = view.read(cx);
+                    if let Some(url) = view.current_url().filter(|url| !url.is_empty()) {
+                        latest.insert(
+                            id.clone(),
+                            (url.to_string(), view.tab_label().unwrap_or_default()),
+                        );
+                    }
+                }
+            }
+            let roots = std::iter::once(&mut desk.workspace_root)
+                .chain(desk.project_workspace_roots.values_mut());
+            for root in roots {
+                for leaf in root.leaves_mut() {
+                    for tab in &mut leaf.tabs {
+                        if let WorkspaceTabConfig::Browser {
+                            browser_id,
+                            url,
+                            title,
+                            ..
+                        } = tab
+                            && let Some((new_url, new_title)) = latest.get(browser_id)
+                        {
+                            *url = new_url.clone();
+                            if !new_title.is_empty() {
+                                *title = new_title.clone();
+                            }
+                        }
+                    }
+                }
+            }
+            for id in ids {
+                if let Some(view) = self.browser_views.remove(&id) {
+                    view.update(cx, |browser, cx| browser.close(cx));
+                }
+            }
+        }
+    }
+
     /// Close and forget every browser view that no workspace references — not
     /// the open one, nor any stashed project workspace. A tab can leave the
     /// tree without going through `dispose_closed_tab` (e.g. a removed
@@ -256,6 +322,12 @@ impl ConsoleDesktopApp {
                 .collect();
         for root in self.project_workspace_roots.values() {
             referenced.extend(workspace_ops::browser_ids(root));
+        }
+        for desk in self.parked_desks.values() {
+            referenced.extend(workspace_ops::browser_ids(&desk.workspace_root));
+            for root in desk.project_workspace_roots.values() {
+                referenced.extend(workspace_ops::browser_ids(root));
+            }
         }
         let orphans: Vec<String> = self
             .browser_views

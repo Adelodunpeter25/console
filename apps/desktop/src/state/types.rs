@@ -728,6 +728,9 @@ pub struct ConsoleDesktopApp {
         std::collections::HashMap<(String, String), crate::persistence::PersistedWorkspace>,
     pub pending_open_session_id: Option<String>,
     pub parked_desks: std::collections::HashMap<String, ServerDesk>,
+    /// When each parked server was switched away from, so its browser pages
+    /// can be unloaded once it has been parked for `PARKED_BROWSER_TTL`.
+    pub parked_since: std::collections::HashMap<String, std::time::Instant>,
     pub deleted_sessions: Vec<SessionHeader>,
     /// The settings view. One per window, reused across openings, so a
     /// half-filled form keeps what was typed into it.

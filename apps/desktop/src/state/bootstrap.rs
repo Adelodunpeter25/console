@@ -404,6 +404,11 @@ impl ConsoleDesktopApp {
                 cx.background_executor()
                     .timer(std::time::Duration::from_secs(30))
                     .await;
+                let _ = cx.update(|cx| {
+                    if let Some(app) = entity.upgrade() {
+                        app.update(cx, |this, cx| this.unload_expired_parked_browsers(cx));
+                    }
+                });
                 // Resolved every round, so a server switch is followed.
                 let active = cx.update(|cx| {
                     entity
