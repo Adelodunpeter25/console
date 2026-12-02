@@ -47,6 +47,10 @@ name = "json_decode_test"
 path = "tests/network/json_decode_test.rs"
 
 [[test]]
+name = "server_connections_test"
+path = "tests/network/server_connections_test.rs"
+
+[[test]]
 name = "ports_test"
 path = "tests/network/ports_test.rs"
 

@@ -85,7 +85,7 @@ impl ConsoleDesktopApp {
         let transport = self.transport;
         cx.spawn(async move |entity, cx| {
             loop {
-                let client = super::environments::connect_env_client(&url).await;
+                let client = super::environments::client_for_env(&env_id, &url).await;
                 match transport.watch_notifications(&client).await {
                     Ok(mut stream) => {
                         // Pushes sent while the stream was down are gone; the

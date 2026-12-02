@@ -55,7 +55,7 @@ use crate::input::ComposerInput;
 use crate::primitives::menu::{ContextMenuHandle, MenuAlign, MenuItem, dropdown_menu};
 use crate::primitives::tooltip::Tooltip;
 use crate::primitives::{IconName, app_icon};
-use crate::settings::EnvironmentRow;
+use crate::settings::{EnvironmentRow, ProbeState};
 use crate::theme::Theme;
 use crate::utils::{ProjectSectionKey, group_indices_by_project, partition_settled};
 
@@ -986,8 +986,13 @@ impl RenderOnce for SidebarView {
                                     let env_id = env.id.clone();
                                     let on_one = on_select_filter.clone();
                                     let selected = current_filter.as_deref() == Some(&env.id);
+                                    let label = if env.probe_state == ProbeState::Failed {
+                                        format!("{} (unreachable)", env.name)
+                                    } else {
+                                        env.name.clone()
+                                    };
                                     items.push(
-                                        MenuItem::new(env.name.clone(), move |window, cx| {
+                                        MenuItem::new(label, move |window, cx| {
                                             (on_one)(Some(env_id.clone()), window, cx);
                                         })
                                         .icon(IconName::Server.path())

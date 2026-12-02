@@ -513,14 +513,16 @@ impl ConsoleDesktopApp {
             script_tabs: None,
         };
         self.session_layouts_cache
-            .insert((env_id, session_id.clone()), persisted.clone());
+            .insert((env_id.clone(), session_id.clone()), persisted.clone());
         let Ok(layout_json) = serde_json::to_string(&persisted) else {
             return;
         };
+        let save_env = env_id.clone();
         cx.spawn(async move |_, _| {
-            let client = super::environments::connect_env_client(&url).await;
+            let client = super::environments::client_for_env(&save_env, &url).await;
             if let Err(err) = client.sessions.put_layout(&session_id, 1, &layout_json).await {
                 log::warn!("Failed to save session layout for {session_id}: {err}");
+                console_core::connections::shared().note_failure(&save_env, &err);
             }
         })
         .detach();
@@ -613,8 +615,9 @@ impl ConsoleDesktopApp {
             self.apply_persisted_session_layout(session_id, cached, false, cx);
         }
         let sid = session_id.to_string();
+        let env_id_for_fetch = env_id.clone();
         cx.spawn(async move |entity, cx| {
-            let client = super::environments::connect_env_client(&url).await;
+            let client = super::environments::client_for_env(&env_id_for_fetch, &url).await;
             if let Ok(Some(layout)) = client.sessions.get_layout(&sid).await
                 && let Ok(persisted) =
                     serde_json::from_str::<persistence::PersistedWorkspace>(&layout.layout_json)

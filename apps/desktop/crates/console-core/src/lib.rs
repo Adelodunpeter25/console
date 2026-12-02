@@ -1,10 +1,12 @@
 pub mod browser_history;
 pub mod client;
+pub mod connections;
 pub mod services;
 pub mod types;
 pub mod utils;
 
 pub use client::ConsoleClient;
+pub use connections::{FailureKind, ServerConnections, ServerStatus};
 pub use services::{
     AssistService, AuthService, AutomationService, AutomationStreamEvent, DeviceService, FsService,
     GitService, GithubNotConnected, LocalForward, LocalForwardManager, PortService, ProjectService,

@@ -27,15 +27,26 @@ pub(crate) enum RemoteSessionAction {
     Rename(String),
 }
 
-/// A client bound to one server, independent of which server is active.
-pub(crate) async fn connect_env_client(url: &str) -> console_core::ConsoleClient {
-    let client = console_core::ConsoleClient::new_with_auth(
-        Some(url.to_string()),
-        crate::persistence::server_auth_token(url),
-    );
-    // Resolves `console-iroh://` addresses to their tunnel.
-    client.set_base_url(url).await;
-    client
+/// The client bound to one server, independent of which server is active.
+/// Built once per server by the shared manager, so a request for one server can
+/// never land on another. Registers the server on first use.
+pub(crate) async fn client_for_env(env_id: &str, url: &str) -> console_core::ConsoleClient {
+    console_core::connections::shared()
+        .upsert(env_id, url, crate::persistence::server_auth_token(url))
+        .await
+}
+
+/// What the settings pages show for a server's status. A server that answers
+/// 401 is reachable: it just has not paired this device.
+fn probe_state_for(status: console_core::ServerStatus) -> ProbeState {
+    match status {
+        console_core::ServerStatus::Unknown => ProbeState::Unknown,
+        console_core::ServerStatus::Probing => ProbeState::Probing,
+        console_core::ServerStatus::Online | console_core::ServerStatus::Unauthorized => {
+            ProbeState::Ok
+        }
+        console_core::ServerStatus::Offline => ProbeState::Failed,
+    }
 }
 
 fn worktree_branch(session: &console_core::SessionHeader) -> Option<&str> {
@@ -245,24 +256,30 @@ impl ConsoleDesktopApp {
         cx.notify();
 
         cx.spawn(async move |entity, cx| {
-            let ok = console_core::utils::probe_backend(&url, Duration::from_secs(6)).await;
+            client_for_env(&env_id, &url).await;
+            let status = console_core::connections::shared()
+                .probe(&env_id, Duration::from_secs(6))
+                .await;
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
-                        this.env_probes.insert(
-                            env_id,
-                            if ok.is_ok() {
-                                ProbeState::Ok
-                            } else {
-                                ProbeState::Failed
-                            },
-                        );
+                        this.env_probes.insert(env_id, probe_state_for(status));
                         cx.notify();
                     });
                 }
             });
         })
         .detach();
+    }
+
+    /// Bring the settings-facing probe state in line with what the manager
+    /// learned from real requests, not only from probes.
+    pub(crate) fn sync_probe_state(&mut self, env_id: &str) {
+        let status = console_core::connections::shared().status(env_id);
+        if status != console_core::ServerStatus::Unknown {
+            self.env_probes
+                .insert(env_id.to_string(), probe_state_for(status));
+        }
     }
 
     pub fn add_environment(&mut self, name: String, url: String, cx: &mut Context<Self>) {
@@ -342,6 +359,7 @@ impl ConsoleDesktopApp {
         }
         self.environments.retain(|e| e.id != env_id);
         self.env_probes.remove(&env_id);
+        console_core::connections::shared().remove(&env_id);
         self.sessions_by_env.remove(&env_id);
         self.projects_by_env.remove(&env_id);
         self.session_env_hint.retain(|_, hinted| hinted != &env_id);
@@ -573,9 +591,9 @@ impl ConsoleDesktopApp {
 
     /// Branch lookups for chats the active server just listed.
     pub(crate) fn refresh_active_session_branches(&mut self, all: bool, cx: &mut Context<Self>) {
-        if let Some(url) = self.active_env_id.as_deref().and_then(|id| self.env_url(id)) {
+        if let Some(env_id) = self.active_env_id.clone() {
             let sessions = self.sessions.to_vec();
-            self.refresh_session_branches(url, sessions, all, cx);
+            self.refresh_session_branches(env_id, sessions, all, cx);
         }
     }
 
@@ -588,7 +606,7 @@ impl ConsoleDesktopApp {
                 self.sessions_by_env.get(&env.id).cloned()
             };
             if let Some(sessions) = sessions {
-                self.refresh_session_branches(env.url, sessions.to_vec(), true, cx);
+                self.refresh_session_branches(env.id, sessions.to_vec(), true, cx);
             }
         }
     }
@@ -599,7 +617,7 @@ impl ConsoleDesktopApp {
     /// looked up.
     pub(crate) fn refresh_session_branches(
         &mut self,
-        url: String,
+        env_id: String,
         sessions: Vec<console_core::SessionHeader>,
         all: bool,
         cx: &mut Context<Self>,
@@ -615,8 +633,11 @@ impl ConsoleDesktopApp {
         if cwds.is_empty() {
             return;
         }
+        let Some(url) = self.env_url(&env_id) else {
+            return;
+        };
         cx.spawn(async move |entity, cx| {
-            let client = connect_env_client(&url).await;
+            let client = client_for_env(&env_id, &url).await;
             let lookups = futures::future::join_all(cwds.iter().map(|cwd| {
                 let client = &client;
                 async move { client.git.get_status(Some(cwd)).await.ok().map(|s| s.branch) }
@@ -718,7 +739,7 @@ impl ConsoleDesktopApp {
         cx.notify();
 
         cx.spawn(async move |entity, cx| {
-            let client = connect_env_client(&url).await;
+            let client = client_for_env(&env_id, &url).await;
             let dto = |title: Option<String>, pinned: Option<bool>| console_core::UpdateSessionDto {
                 title,
                 pinned,
@@ -743,6 +764,9 @@ impl ConsoleDesktopApp {
                     .await
                     .map(|_| ()),
             };
+            if let Err(err) = &result {
+                console_core::connections::shared().note_failure(&env_id, err);
+            }
             let failure = result
                 .err()
                 .map(|err| format!("Unable to update the chat: {err:#}"));
@@ -788,20 +812,26 @@ impl ConsoleDesktopApp {
             return;
         };
         cx.spawn(async move |entity, cx| {
-            let client = connect_env_client(&url).await;
+            let client = client_for_env(&env_id, &url).await;
+            let connections = console_core::connections::shared();
+            // The pool only bounds connecting; a server that accepts and then
+            // stalls would otherwise leave this request pending forever.
             let fetch = Box::pin(async {
                 futures::join!(client.sessions.list(None, None), client.projects.list())
             });
-            // The HTTP client has no timeout, so an unreachable server would
-            // otherwise leave this request pending forever.
             let timeout = Box::pin(cx.background_executor().timer(Duration::from_secs(10)));
             let Either::Left((fetched, _)) = futures::future::select(fetch, timeout).await else {
                 log::warn!("Timed out loading sessions from environment {env_id}");
+                connections.set_status(&env_id, console_core::ServerStatus::Offline);
                 return;
             };
             let (sessions_res, projects_res) = fetched;
-            if let Err(err) = &sessions_res {
-                log::warn!("Failed to load sessions from environment {env_id}: {err:#}");
+            match &sessions_res {
+                Ok(_) => connections.set_status(&env_id, console_core::ServerStatus::Online),
+                Err(err) => {
+                    log::warn!("Failed to load sessions from environment {env_id}: {err:#}");
+                    connections.note_failure(&env_id, err);
+                }
             }
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
@@ -810,10 +840,11 @@ impl ConsoleDesktopApp {
                         if this.env_url(&env_id).as_deref() != Some(url.as_str()) {
                             return;
                         }
+                        this.sync_probe_state(&env_id);
                         if let Ok(sessions) = sessions_res {
                             if !this.is_env_active(&env_id) {
                                 this.refresh_session_branches(
-                                    url.clone(),
+                                    env_id.clone(),
                                     sessions.clone(),
                                     false,
                                     cx,
