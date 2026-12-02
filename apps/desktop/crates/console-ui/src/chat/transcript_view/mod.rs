@@ -282,7 +282,17 @@ impl TranscriptView {
     /// Pairs user turns from the tail, since the canonical page always ends at
     /// the same latest turn. Per-turn file changes are keyed by that id.
     pub fn adopt_user_message_ids(&mut self, canonical: &[Turn], cx: &mut Context<Self>) {
-        if crate::chat::turn_changes::adopt_user_ids(&mut self.turns, canonical) {
+        let mut changed = crate::chat::turn_changes::adopt_user_ids(&mut self.turns, canonical);
+        for (local, server) in self.turns.iter_mut().rev().zip(canonical.iter().rev()) {
+            if let (Some(local_run), Some(server_run)) = (local.run.as_mut(), server.run.as_ref())
+                && server_run.elapsed_ms > 0
+                && local_run.elapsed_ms != server_run.elapsed_ms
+            {
+                local_run.elapsed_ms = server_run.elapsed_ms;
+                changed = true;
+            }
+        }
+        if changed {
             cx.notify();
         }
     }

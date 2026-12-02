@@ -18,6 +18,7 @@ impl TranscriptView {
     }
 
     pub fn finish_streaming(&mut self, cx: &mut Context<Self>) {
+        let fallback_started_at = self.streaming_started_at;
         self.is_streaming = false;
         self.streaming_started_at = None;
         self.live.clear();
@@ -25,6 +26,12 @@ impl TranscriptView {
             && let Some(run) = last.run.as_mut()
         {
             run.working = false;
+            if run.elapsed_ms <= 0
+                && let Some(started_at) = run.started_at.or(fallback_started_at).or(last.created_at)
+            {
+                let elapsed_secs = (chrono::Utc::now().timestamp() - started_at).max(0);
+                run.elapsed_ms = elapsed_secs * 1000;
+            }
         }
         self.refresh_list();
         self.remeasure_active_run_owner();
