@@ -25,6 +25,34 @@ pub enum WorkspaceDropAction {
     SplitBottom,
 }
 
+/// What the tab right-click menu can do with a tab. These mirror the drop
+/// zones, so each is an alternative to a precise drag.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WorkspaceTabMenuAction {
+    SplitRight,
+    SplitLeft,
+    /// Move the tab into the pane that holds the chat, as another tab there.
+    MoveToCenter,
+    /// Stack the terminal above its pane. Terminals only.
+    SplitUp,
+    /// Stack the terminal below its pane. Terminals only.
+    SplitDown,
+}
+
+impl WorkspaceTabMenuAction {
+    /// The drop action a menu choice performs; `MoveToCenter` adds the tab to
+    /// the chat's pane, so the caller resolves which pane that is.
+    pub fn drop_action(self) -> WorkspaceDropAction {
+        match self {
+            Self::SplitRight => WorkspaceDropAction::SplitRight,
+            Self::SplitLeft => WorkspaceDropAction::SplitLeft,
+            Self::MoveToCenter => WorkspaceDropAction::AddTab,
+            Self::SplitUp => WorkspaceDropAction::SplitTop,
+            Self::SplitDown => WorkspaceDropAction::SplitBottom,
+        }
+    }
+}
+
 /// A tab being dragged toward another workspace pane.
 #[derive(Clone, Debug)]
 pub struct WorkspaceDrag {

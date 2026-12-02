@@ -13,7 +13,7 @@ use gpui::{
 
 use crate::theme::Theme;
 
-use super::tab_bar::NewTabMenuProvider;
+use super::tab_bar::{NewTabMenuProvider, TabMenuHandler};
 use super::{TabStripFollow, WorkspaceDrag, WorkspaceDropAction, WorkspaceTabBar};
 use crate::primitives::{ContextMenuHandle, MenuItem};
 
@@ -28,6 +28,14 @@ pub type ContentRenderer = Rc<
         &mut App,
     ) -> gpui::AnyElement,
 >;
+
+/// What every tab's right-click menu needs beyond its own tab: the handler,
+/// and the pane holding the chat.
+#[derive(Clone)]
+struct TabMenuContext {
+    handler: TabMenuHandler,
+    chat_pane_id: Option<String>,
+}
 
 /// Provider for each leaf pane's retained tab scroll follow state.
 pub type TabFollowProvider = Rc<dyn Fn(&str) -> Option<TabStripFollow> + 'static>;
@@ -45,6 +53,7 @@ pub struct WorkspacePane {
     on_close_pane: Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
     on_focus_pane: Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
     new_tab_menu: Option<NewTabMenuProvider>,
+    on_tab_menu: Option<TabMenuHandler>,
     tab_follow: Option<TabFollowProvider>,
     dirty_paths: std::collections::HashSet<String>,
     /// The pane just created by opening a tab in a new split; only the split
@@ -86,6 +95,7 @@ impl WorkspacePane {
             on_close_pane,
             on_focus_pane,
             new_tab_menu: None,
+            on_tab_menu: None,
             tab_follow: None,
             dirty_paths: std::collections::HashSet::new(),
             new_pane: None,
@@ -105,6 +115,16 @@ impl WorkspacePane {
         + 'static,
     ) -> Self {
         self.new_tab_menu = Some(Rc::new(provider));
+        self
+    }
+
+    /// The right-click menu on every tab (split right / left, move to center).
+    pub fn with_tab_menu(
+        mut self,
+        handler: impl Fn(String, String, super::WorkspaceTabMenuAction, &mut Window, &mut App)
+        + 'static,
+    ) -> Self {
+        self.on_tab_menu = Some(Rc::new(handler));
         self
     }
 
@@ -216,6 +236,7 @@ fn render_leaf(
     new_tab_menu: &Option<NewTabMenuProvider>,
     tab_follow: &Option<TabFollowProvider>,
     dirty_paths: &std::collections::HashSet<String>,
+    tab_menu: &Option<TabMenuContext>,
     can_close_pane: bool,
     window: &mut Window,
     cx: &mut App,
@@ -242,6 +263,12 @@ fn render_leaf(
     .with_scroll_follow(follow);
     bar = bar.with_dirty_paths(dirty_paths.clone());
     bar = bar.with_new_tab_menu(new_tab_menu.clone());
+    if let Some(menu) = tab_menu {
+        bar = bar.with_tab_menu(
+            Some(menu.handler.clone()),
+            menu.chat_pane_id.clone(),
+        );
+    }
 
     div()
         .id(ElementId::Name(
@@ -341,6 +368,7 @@ fn render_node(
     new_tab_menu: &Option<NewTabMenuProvider>,
     tab_follow: &Option<TabFollowProvider>,
     dirty_paths: &std::collections::HashSet<String>,
+    tab_menu: &Option<TabMenuContext>,
     on_resize_split: &Option<
         Rc<
             dyn Fn(
@@ -370,6 +398,7 @@ fn render_node(
             new_tab_menu,
             tab_follow,
             dirty_paths,
+            tab_menu,
             can_close_pane,
             window,
             cx,
@@ -416,6 +445,7 @@ fn render_node(
                             new_tab_menu,
                             tab_follow,
                             dirty_paths,
+                            tab_menu,
                             on_resize_split,
                             can_close_pane,
                             new_pane,
@@ -498,6 +528,7 @@ fn render_node(
                             new_tab_menu,
                             tab_follow,
                             dirty_paths,
+                            tab_menu,
                             on_resize_split,
                             can_close_pane,
                             new_pane,
@@ -513,6 +544,10 @@ fn render_node(
 impl RenderOnce for WorkspacePane {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let can_close_pane = self.root.leaves().len() > 1;
+        let tab_menu = self.on_tab_menu.clone().map(|handler| TabMenuContext {
+            handler,
+            chat_pane_id: super::ops::chat_pane_id(&self.root),
+        });
         render_node(
             &self.root,
             self.active_pane_id.as_deref(),
@@ -525,6 +560,7 @@ impl RenderOnce for WorkspacePane {
             &self.new_tab_menu,
             &self.tab_follow,
             &self.dirty_paths,
+            &tab_menu,
             &self.on_resize_split,
             can_close_pane,
             self.new_pane.as_deref(),

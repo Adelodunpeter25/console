@@ -5,7 +5,8 @@ use std::rc::Rc;
 
 use console_core::ProjectInfoExt;
 use console_ui::workspace::{
-    ContentRenderer, WorkspaceDrag, WorkspaceDropAction, WorkspacePane, cancel_workspace_drags,
+    ContentRenderer, WorkspaceDrag, WorkspaceDropAction, WorkspacePane, WorkspaceTabMenuAction,
+    cancel_workspace_drags,
 };
 use console_ui::{ImageViewerModal, SidebarView, Theme, TitleBar};
 use gpui::{
@@ -175,6 +176,40 @@ impl Render for ConsoleDesktopApp {
                     });
                 }
             })
+        };
+        // The tab menu performs the same move a drop would, so it goes through
+        // the same handler: split right/left target the tab's own pane, and
+        // "center" targets the pane holding the chat.
+        let on_tab_menu = {
+            let entity = entity.clone();
+            let on_drop_tab = on_drop_tab.clone();
+            move |pane_id: String,
+                  tab_id: String,
+                  action: WorkspaceTabMenuAction,
+                  window: &mut Window,
+                  cx: &mut App| {
+                let Some(app) = entity.upgrade() else {
+                    return;
+                };
+                let (tab, target) = {
+                    let root = &app.read(cx).workspace_root;
+                    let Some(tab) = console_ui::workspace::ops::find_tab(root, &tab_id) else {
+                        return;
+                    };
+                    let target = match action {
+                        WorkspaceTabMenuAction::MoveToCenter => {
+                            console_ui::workspace::ops::chat_pane_id(root)
+                        }
+                        _ => Some(pane_id.clone()),
+                    };
+                    (tab, target)
+                };
+                let Some(target) = target else {
+                    return;
+                };
+                let drag = WorkspaceDrag::new(tab, Some(pane_id));
+                (on_drop_tab)(target, drag, action.drop_action(), window, cx);
+            }
         };
         let on_close_pane: Rc<dyn Fn(String, &mut Window, &mut App) + 'static> = {
             let entity = entity.clone();
@@ -784,6 +819,7 @@ impl Render for ConsoleDesktopApp {
                                 )
                                 .with_tab_follow(move |pane_id| tab_follows.get(pane_id).cloned())
                                 .with_dirty_paths(dirty_file_paths)
+                                .with_tab_menu(on_tab_menu)
                                 .with_new_pane(new_split_pane)
                                 .with_new_tab_menu({
                                     let entity = entity.clone();

@@ -94,6 +94,10 @@ name = "api_key_section_test"
 path = "tests/settings/api_key_section_test.rs"
 
 [[test]]
+name = "tab_menu_test"
+path = "tests/workspace/tab_menu_test.rs"
+
+[[test]]
 name = "move_tab_test"
 path = "tests/workspace/move_tab_test.rs"
 
