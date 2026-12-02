@@ -636,25 +636,37 @@ impl ConsoleDesktopApp {
         let mut seen_projects = std::collections::HashSet::new();
         let mut host_badges = std::collections::HashMap::new();
 
-        // The active environment goes first so it wins when two hosts report
-        // the same session id.
-        let mut ordered: Vec<&Environment> = self.environments.iter().collect();
-        ordered.sort_by_key(|e| self.active_env_id.as_deref() != Some(e.id.as_str()));
+        // The live lists are emptied while a server switch loads, so fall back
+        // to the cached copy to keep the sidebar from blinking out.
+        let sessions_of = |env_id: &str| {
+            if self.active_env_id.as_deref() == Some(env_id) && !self.sessions.is_empty() {
+                Some(&self.sessions)
+            } else {
+                self.sessions_by_env.get(env_id)
+            }
+        };
+        // Order follows the server list and never changes with the active
+        // server; the active server only wins when two report the same chat.
+        let active_ids: std::collections::HashSet<&str> = self
+            .active_env_id
+            .as_deref()
+            .and_then(|id| sessions_of(id))
+            .map(|s| s.iter().map(|s| s.id.as_str()).collect())
+            .unwrap_or_default();
 
-        for env in ordered {
+        for env in &self.environments {
             if let Some(filter) = self.sidebar_env_filter.as_deref()
                 && env.id != filter
             {
                 continue;
             }
             let is_local = self.local_env_ids.contains(&env.id);
-            let sessions = if self.active_env_id.as_deref() == Some(env.id.as_str()) {
-                Some(&self.sessions)
-            } else {
-                self.sessions_by_env.get(&env.id)
-            };
-            if let Some(sessions) = sessions {
+            let is_active = self.active_env_id.as_deref() == Some(env.id.as_str());
+            if let Some(sessions) = sessions_of(&env.id) {
                 for s in sessions.iter() {
+                    if !is_active && active_ids.contains(s.id.as_str()) {
+                        continue;
+                    }
                     if seen_sessions.insert(s.id.clone()) {
                         merged_sessions.push(s.clone());
                         host_badges.insert(
@@ -668,7 +680,7 @@ impl ConsoleDesktopApp {
                     }
                 }
             }
-            let projects = if self.active_env_id.as_deref() == Some(env.id.as_str()) {
+            let projects = if is_active && !self.projects.is_empty() {
                 Some(&self.projects)
             } else {
                 self.projects_by_env.get(&env.id)
