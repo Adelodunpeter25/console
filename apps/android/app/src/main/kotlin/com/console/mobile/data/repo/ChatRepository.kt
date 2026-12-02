@@ -86,6 +86,11 @@ class ChatRepository(
         scheduleDraftPush(sessionId)
     }
 
+    /** Clear a one-shot focus request once the composer has acted on it. */
+    fun consumeFocusRequest(sessionId: String) {
+        chats.update(sessionId) { if (it.focusRequest > 0) it.copy(focusRequest = 0) else it }
+    }
+
     /** Append a quoted reply to the draft. Reads the current input here, so callers need not capture it. */
     fun appendQuote(sessionId: String, quote: String) {
         val current = chats.get(sessionId).input

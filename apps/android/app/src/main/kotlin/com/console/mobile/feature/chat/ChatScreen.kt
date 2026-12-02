@@ -4,7 +4,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -270,6 +272,15 @@ fun ChatScreen(
         onOpenTab(tab)
     }
 
+    // Opening the composer shrinks the transcript viewport without changing
+    // the item count, so the usual new-item scroll never runs and the newest
+    // reply ends up clipped. Follow it down when the keyboard/inset grows.
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val imeBottomPx = WindowInsets.ime.getBottom(density)
+    var previousImeBottomPx by remember(sessionId) { mutableStateOf(0) }
+    val composerExpanded = imeBottomPx > previousImeBottomPx
+    LaunchedEffect(imeBottomPx) { previousImeBottomPx = imeBottomPx }
+
     val displaySize = turns.size
     val transcriptScroll = rememberChatTranscriptScroll(
         sessionId = sessionId,
@@ -281,6 +292,7 @@ fun ChatScreen(
         loadOlder = { AppContainer.sessionRepository.loadOlder(sessionId) },
         running = chat.running,
         isStreaming = isStreaming,
+        composerExpanded = composerExpanded,
         onDragStarted = {
             keyboardController?.hide()
             focusManager.clearFocus()

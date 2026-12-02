@@ -320,6 +320,8 @@ fun Composer(
     }
     LaunchedEffect(focusRequest) {
         if (focusRequest > 0) {
+            // Consume the one-shot request so reopening a draft never refocuses.
+            AppContainer.chatRepository.consumeFocusRequest(sessionId)
             fieldValue = fieldValue.copy(selection = TextRange(fieldValue.text.length))
             wantsOpen = true
             // The chip row is removed in the same state update that bumps this

@@ -53,7 +53,6 @@ internal fun SessionRow(
     branch: String?,
     status: SessionStatus?,
     isDraft: Boolean,
-    draftPreview: String?,
     hasAutomation: Boolean = false,
     hasWebhook: Boolean = false,
     onClick: () -> Unit,
@@ -158,11 +157,7 @@ internal fun SessionRow(
             when (session.launch_state) {
                 "provisioning" -> SubLine("Creating worktree…", NewTheme.Accent)
                 "failed" -> SubLine("Worktree failed", NewTheme.Danger)
-                else -> if (isDraft && draftPreview != null) {
-                    SubLine(draftPreview, NewTheme.Warning)
-                } else {
-                    SubLine(listOfNotNull(projectName.ifBlank { null }, branch).joinToString(" · "), NewTheme.TextMuted)
-                }
+                else -> SubLine(listOfNotNull(projectName.ifBlank { null }, branch).joinToString(" · "), NewTheme.TextMuted)
             }
         }
 

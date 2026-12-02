@@ -106,6 +106,7 @@ internal fun rememberChatTranscriptScroll(
     loadOlder: () -> Boolean,
     running: Boolean,
     isStreaming: Boolean,
+    composerExpanded: Boolean,
     onDragStarted: () -> Unit,
 ): ChatTranscriptScroll {
     val restored = remember(sessionId) {
@@ -188,6 +189,13 @@ internal fun rememberChatTranscriptScroll(
             if (scroll.following && !scroll.listState.isScrollInProgress && (hasNewItems || isActiveRun)) {
                 try { scroll.listState.scrollToBottom() } catch (_: Exception) {}
             }
+        }
+    }
+    // A growing IME shrinks the viewport without changing the item count, so
+    // the snapshot above never fires. Follow the newest row down on expand.
+    LaunchedEffect(composerExpanded) {
+        if (composerExpanded && scroll.following) {
+            try { scroll.listState.scrollToBottom() } catch (_: Exception) {}
         }
     }
 
