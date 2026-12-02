@@ -478,6 +478,14 @@ impl ConsoleDesktopApp {
         let Some(session_id) = self.selected_session_id.clone() else {
             return;
         };
+        // Resolved now: by the time the request runs the active server may have
+        // changed, and the layout belongs to the server the chat lives on.
+        let Some(env_id) = self.active_env_id.clone() else {
+            return;
+        };
+        let Some(url) = self.env_url(&env_id) else {
+            return;
+        };
         let clean_root =
             clean_root_for_workspace(&self.workspace_root, &self.selected_project_id);
         let pane_id = self
@@ -505,12 +513,12 @@ impl ConsoleDesktopApp {
             script_tabs: None,
         };
         self.session_layouts_cache
-            .insert(session_id.clone(), persisted.clone());
+            .insert((env_id, session_id.clone()), persisted.clone());
         let Ok(layout_json) = serde_json::to_string(&persisted) else {
             return;
         };
-        let client = self.client.clone();
         cx.spawn(async move |_, _| {
+            let client = super::environments::connect_env_client(&url).await;
             if let Err(err) = client.sessions.put_layout(&session_id, 1, &layout_json).await {
                 log::warn!("Failed to save session layout for {session_id}: {err}");
             }
@@ -518,10 +526,17 @@ impl ConsoleDesktopApp {
         .detach();
     }
 
+    /// Put a saved layout on screen for `session_id`.
+    ///
+    /// The chat has to stay visible: a saved tree can lack its tab or hold it
+    /// in a different pane, and transcripts are per pane, so after the swap the
+    /// chat is made present and its messages are loaded into the pane that now
+    /// shows it.
     pub(crate) fn apply_persisted_session_layout(
         &mut self,
         session_id: &str,
         persisted: persistence::PersistedWorkspace,
+        reload: bool,
         cx: &mut Context<Self>,
     ) {
         if self.selected_session_id.as_deref() != Some(session_id) {
@@ -530,27 +545,76 @@ impl ConsoleDesktopApp {
         if console_ui::workspace::ops::is_workspace_empty(&persisted.root) {
             return;
         }
+        // A layout from another folder must never replace this one.
+        if persisted.project_id != self.selected_project_id {
+            return;
+        }
+        if persisted.root == self.workspace_root {
+            return;
+        }
+        let pane_before = self.active_pane_id.clone();
         self.workspace_root = persisted.root;
-        if let Some(pane_id) = persisted.active_pane_id
-            && self
-                .workspace_root
+        console_ui::workspace::ops::retain_project_tabs(
+            &mut self.workspace_root,
+            &self.selected_project_id,
+        );
+
+        let tab_id = format!("chat:{session_id}");
+        let chat_pane = self
+            .workspace_root
+            .leaves()
+            .iter()
+            .find(|leaf| leaf.tabs.iter().any(|t| t.id() == tab_id))
+            .map(|leaf| leaf.id.clone());
+        let saved_pane = persisted.active_pane_id.filter(|pane_id| {
+            self.workspace_root
                 .leaves()
                 .iter()
-                .any(|l| l.id == pane_id)
-        {
-            self.active_pane_id = Some(pane_id);
+                .any(|l| &l.id == pane_id)
+        });
+        match chat_pane {
+            Some(pane_id) => {
+                console_ui::workspace::ops::select_tab(&mut self.workspace_root, &pane_id, &tab_id);
+                // The saved focus is kept only when it already shows this chat.
+                self.active_pane_id = Some(saved_pane.filter(|p| p == &pane_id).unwrap_or(pane_id));
+            }
+            None => {
+                self.active_pane_id =
+                    saved_pane.or_else(|| self.workspace_root.first_leaf().map(|l| l.id.clone()));
+                let title = self
+                    .sessions
+                    .iter()
+                    .find(|s| s.id == session_id)
+                    .map(|s| console_core::SessionHeaderExt::display_title(s).to_string())
+                    .unwrap_or_else(|| "Chat".to_string());
+                self.open_chat_tab(session_id.to_string(), title, cx);
+            }
         }
         self.sync_workspace_webviews(cx);
+        self.persist_workspaces();
+        // A caller that loads the chat itself right after passes `reload: false`.
+        // Otherwise the load that already ran went to the pane that existed
+        // before the swap, which is not the one showing the chat any more.
+        if reload && self.active_pane_id != pane_before {
+            self.load_session_messages(session_id.to_string(), cx);
+        }
         cx.notify();
     }
 
     pub(crate) fn restore_session_layout(&mut self, session_id: &str, cx: &mut Context<Self>) {
-        if let Some(cached) = self.session_layouts_cache.get(session_id).cloned() {
-            self.apply_persisted_session_layout(session_id, cached, cx);
+        let Some(env_id) = self.active_env_id.clone() else {
+            return;
+        };
+        let Some(url) = self.env_url(&env_id) else {
+            return;
+        };
+        let key = (env_id.clone(), session_id.to_string());
+        if let Some(cached) = self.session_layouts_cache.get(&key).cloned() {
+            self.apply_persisted_session_layout(session_id, cached, false, cx);
         }
-        let client = self.client.clone();
         let sid = session_id.to_string();
         cx.spawn(async move |entity, cx| {
+            let client = super::environments::connect_env_client(&url).await;
             if let Ok(Some(layout)) = client.sessions.get_layout(&sid).await
                 && let Ok(persisted) =
                     serde_json::from_str::<persistence::PersistedWorkspace>(&layout.layout_json)
@@ -559,8 +623,11 @@ impl ConsoleDesktopApp {
                     if let Some(app) = entity.upgrade() {
                         app.update(cx, |this, cx| {
                             this.session_layouts_cache
-                                .insert(sid.clone(), persisted.clone());
-                            this.apply_persisted_session_layout(&sid, persisted, cx);
+                                .insert((env_id.clone(), sid.clone()), persisted.clone());
+                            // Another server may have become active meanwhile.
+                            if this.is_env_active(&env_id) {
+                                this.apply_persisted_session_layout(&sid, persisted, true, cx);
+                            }
                         });
                     }
                 });

@@ -631,8 +631,17 @@ pub struct ConsoleDesktopApp {
     /// Checked-out branch per chat, from the chat's own server. Worktree
     /// chats carry theirs in the header; the rest are looked up once.
     pub branch_by_session: std::collections::HashMap<String, String>,
+    /// One notification stream per server, keyed by server id with the URL it
+    /// was opened against. Dropping an entry closes its stream.
+    pub notification_streams: std::collections::HashMap<String, (String, gpui::Task<()>)>,
+    /// Which server a chat from a notification banner belongs to, for chats the
+    /// sidebar has not listed yet.
+    pub session_env_hint: std::collections::HashMap<String, String>,
     pub env_filter_menu: console_ui::primitives::ContextMenuHandle,
-    pub session_layouts_cache: std::collections::HashMap<String, crate::persistence::PersistedWorkspace>,
+    /// Saved layouts keyed by (server id, chat id): two servers can hold a chat
+    /// with the same id.
+    pub session_layouts_cache:
+        std::collections::HashMap<(String, String), crate::persistence::PersistedWorkspace>,
     pub pending_open_session_id: Option<String>,
     pub deleted_sessions: Vec<SessionHeader>,
     /// The settings view. One per window, reused across openings, so a

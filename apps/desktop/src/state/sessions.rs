@@ -13,6 +13,7 @@ use console_ui::utils::group_indices_by_project;
 use gpui::{Context, Window};
 
 use super::ConsoleDesktopApp;
+use super::environments::RemoteSessionAction;
 use super::user_prompt_history;
 
 impl ConsoleDesktopApp {
@@ -51,9 +52,17 @@ impl ConsoleDesktopApp {
     /// local edit that changes a chat's unread or settled state, so the badge
     /// follows an optimistic change at once instead of at the next refresh.
     pub(crate) fn refresh_dock_badge(&self) {
-        super::macos_notifications::set_dock_badge(console_core::types::notification::badge_count(
-            &self.sessions,
-        ));
+        // Every server counts, not just the active one: a chat that needs you on
+        // another server is still a chat that needs you.
+        let others: usize = self
+            .sessions_by_env
+            .iter()
+            .filter(|(env_id, _)| !self.is_env_active(env_id))
+            .map(|(_, sessions)| console_core::types::notification::badge_count(sessions))
+            .sum();
+        super::macos_notifications::set_dock_badge(
+            console_core::types::notification::badge_count(&self.sessions) + others,
+        );
     }
 
     pub fn load_sessions(&mut self, cx: &mut Context<Self>) {
@@ -73,10 +82,8 @@ impl ConsoleDesktopApp {
                                     .iter()
                                     .any(|s| !known_at_request.contains(&s.id));
                                 this.set_session_list(sessions, cx);
-                                this.refresh_session_branches(cx);
-                                if this.environments.len() > 1 {
-                                    this.load_all_environment_sessions(cx);
-                                }
+                                this.refresh_active_session_branches(false, cx);
+                                this.load_inactive_environment_sessions(cx);
                                 // Chats that no longer exist cannot be
                                 // restored to, so their remembered positions
                                 // are dropped.
@@ -117,6 +124,7 @@ impl ConsoleDesktopApp {
         let Some(title) = self
             .sessions
             .iter()
+            .chain(self.sessions_by_env.values().flat_map(|list| list.iter()))
             .find(|session| session.id == session_id)
             .map(|session| session.display_title().to_string())
         else {
@@ -156,6 +164,18 @@ impl ConsoleDesktopApp {
             return;
         }
 
+        if let Some(env_id) = self.inactive_env_for_session(&session_id) {
+            let unchanged = self
+                .sessions_by_env
+                .get(&env_id)
+                .and_then(|list| list.iter().find(|s| s.id == session_id))
+                .is_some_and(|s| s.title == title);
+            if !unchanged {
+                self.remote_session_action(env_id, session_id, RemoteSessionAction::Rename(title), cx);
+            }
+            cx.notify();
+            return;
+        }
         let Some(current_title) = self
             .sessions
             .iter()
@@ -326,6 +346,10 @@ impl ConsoleDesktopApp {
     }
 
     pub(crate) fn toggle_pin_session(&mut self, session_id: String, cx: &mut Context<Self>) {
+        if let Some(env_id) = self.inactive_env_for_session(&session_id) {
+            self.remote_session_action(env_id, session_id, RemoteSessionAction::TogglePin, cx);
+            return;
+        }
         let Some(current) = self
             .sessions
             .iter()
@@ -457,6 +481,13 @@ impl ConsoleDesktopApp {
     /// Delete a session: tear down its open tabs, cleanup in-memory state,
     /// select the next appropriate session, and notify the backend to soft-delete.
     pub(crate) fn delete_session(&mut self, id: String, cx: &mut Context<Self>) {
+        if let Some(env_id) = self.inactive_env_for_session(&id) {
+            self.remote_session_action(env_id, id, RemoteSessionAction::Delete, cx);
+            return;
+        }
+        if let Some(env_id) = self.active_env_id.clone() {
+            self.forget_session_caches(&env_id, &id);
+        }
         let del_id = id.clone();
         super::types::rc_slice_edit(&mut self.sessions, |v| v.retain(|s| s.id != id));
         self.refresh_dock_badge();
@@ -550,6 +581,10 @@ impl ConsoleDesktopApp {
     }
 
     fn set_settled(&mut self, session_id: String, settled: bool, cx: &mut Context<Self>) {
+        if let Some(env_id) = self.inactive_env_for_session(&session_id) {
+            self.remote_session_action(env_id, session_id, RemoteSessionAction::Settle(settled), cx);
+            return;
+        }
         let Some(previous) = self
             .sessions
             .iter()
@@ -1638,6 +1673,10 @@ impl ConsoleDesktopApp {
     /// The row menu's read-state entry: clears an unread chat, or brings the
     /// dot back on a read one.
     pub(crate) fn toggle_session_read(&mut self, session_id: String, cx: &mut Context<Self>) {
+        if let Some(env_id) = self.inactive_env_for_session(&session_id) {
+            self.remote_session_action(env_id, session_id, RemoteSessionAction::ToggleRead, cx);
+            return;
+        }
         let unread = self
             .sessions
             .iter()

@@ -17,6 +17,27 @@ pub struct Environment {
     pub url: String,
 }
 
+/// What a sidebar row can do to a chat that lives on a server other than the
+/// active one.
+pub(crate) enum RemoteSessionAction {
+    TogglePin,
+    Settle(bool),
+    ToggleRead,
+    Delete,
+    Rename(String),
+}
+
+/// A client bound to one server, independent of which server is active.
+pub(crate) async fn connect_env_client(url: &str) -> console_core::ConsoleClient {
+    let client = console_core::ConsoleClient::new_with_auth(
+        Some(url.to_string()),
+        crate::persistence::server_auth_token(url),
+    );
+    // Resolves `console-iroh://` addresses to their tunnel.
+    client.set_base_url(url).await;
+    client
+}
+
 fn worktree_branch(session: &console_core::SessionHeader) -> Option<&str> {
     session
         .worktree
@@ -258,6 +279,7 @@ impl ConsoleDesktopApp {
         self.save_persisted_environments();
         self.probe_environment(env_id, cx);
         self.load_all_environment_sessions(cx);
+        self.sync_notification_streams(cx);
         crate::window::broadcast_settings_refresh(cx);
         cx.notify();
     }
@@ -308,6 +330,7 @@ impl ConsoleDesktopApp {
 
             self.probe_environment(env_id, cx);
             self.load_all_environment_sessions(cx);
+            self.sync_notification_streams(cx);
             crate::window::broadcast_settings_refresh(cx);
             cx.notify();
         }
@@ -321,6 +344,9 @@ impl ConsoleDesktopApp {
         self.env_probes.remove(&env_id);
         self.sessions_by_env.remove(&env_id);
         self.projects_by_env.remove(&env_id);
+        self.session_env_hint.retain(|_, hinted| hinted != &env_id);
+        self.session_layouts_cache.retain(|(env, _), _| env != &env_id);
+        self.sync_notification_streams(cx);
         if self.sidebar_env_filter.as_deref() == Some(&env_id) {
             self.sidebar_env_filter = None;
         }
@@ -534,27 +560,54 @@ impl ConsoleDesktopApp {
         .detach();
     }
 
-    /// Look up the branch of every active-server chat that has none cached.
-    pub(crate) fn refresh_session_branches(&mut self, cx: &mut Context<Self>) {
-        let missing: Vec<console_core::SessionHeader> = self
-            .sessions
+    pub(crate) fn env_url(&self, env_id: &str) -> Option<String> {
+        self.environments
             .iter()
-            .filter(|s| !self.branch_by_session.contains_key(&s.id))
-            .cloned()
-            .collect();
-        self.spawn_branch_lookup(self.client.clone(), missing, cx);
+            .find(|e| e.id == env_id)
+            .map(|e| e.url.clone())
     }
 
-    /// One git call per distinct folder; worktree chats already carry theirs.
-    fn spawn_branch_lookup(
+    pub(crate) fn is_env_active(&self, env_id: &str) -> bool {
+        self.active_env_id.as_deref() == Some(env_id)
+    }
+
+    /// Branch lookups for chats the active server just listed.
+    pub(crate) fn refresh_active_session_branches(&mut self, all: bool, cx: &mut Context<Self>) {
+        if let Some(url) = self.active_env_id.as_deref().and_then(|id| self.env_url(id)) {
+            let sessions = self.sessions.to_vec();
+            self.refresh_session_branches(url, sessions, all, cx);
+        }
+    }
+
+    /// Re-read the checked-out branch of every chat's folder, on every server.
+    pub(crate) fn refresh_all_session_branches(&mut self, cx: &mut Context<Self>) {
+        for env in self.environments.clone() {
+            let sessions = if self.is_env_active(&env.id) {
+                Some(self.sessions.clone())
+            } else {
+                self.sessions_by_env.get(&env.id).cloned()
+            };
+            if let Some(sessions) = sessions {
+                self.refresh_session_branches(env.url, sessions.to_vec(), true, cx);
+            }
+        }
+    }
+
+    /// Branch lookups for one server's chats. Worktree chats carry their own
+    /// branch in the header; the rest cost one git call per distinct folder.
+    /// `all` re-reads folders already known, otherwise only new chats are
+    /// looked up.
+    pub(crate) fn refresh_session_branches(
         &mut self,
-        client: console_core::ConsoleClient,
+        url: String,
         sessions: Vec<console_core::SessionHeader>,
+        all: bool,
         cx: &mut Context<Self>,
     ) {
         let mut cwds: Vec<String> = sessions
             .iter()
             .filter(|s| !s.cwd.is_empty() && worktree_branch(s).is_none())
+            .filter(|s| all || !self.branch_by_session.contains_key(&s.id))
             .map(|s| s.cwd.clone())
             .collect();
         cwds.sort();
@@ -563,6 +616,7 @@ impl ConsoleDesktopApp {
             return;
         }
         cx.spawn(async move |entity, cx| {
+            let client = connect_env_client(&url).await;
             let lookups = futures::future::join_all(cwds.iter().map(|cwd| {
                 let client = &client;
                 async move { client.git.get_status(Some(cwd)).await.ok().map(|s| s.branch) }
@@ -594,62 +648,191 @@ impl ConsoleDesktopApp {
         .detach();
     }
 
-    pub fn load_all_environment_sessions(&mut self, cx: &mut Context<Self>) {
-        let envs = self.environments.clone();
-        for env in envs {
-            let env_id = env.id.clone();
-            let url = env.url.clone();
-            let token = crate::persistence::server_auth_token(&url);
-            cx.spawn(async move |entity, cx| {
-                let client = console_core::ConsoleClient::new_with_auth(Some(url.clone()), token);
-                // Resolves `console-iroh://` addresses to their tunnel; without
-                // it a tunnelled server is never reachable from this client.
-                client.set_base_url(&url).await;
-                let fetch = Box::pin(async {
-                    futures::join!(client.sessions.list(None, None), client.projects.list())
-                });
-                // The HTTP client has no timeout, so an unreachable server
-                // would otherwise leave this request pending forever.
-                let timeout = Box::pin(
-                    cx.background_executor()
-                        .timer(Duration::from_secs(10)),
-                );
-                let Either::Left((fetched, _)) = futures::future::select(fetch, timeout).await
-                else {
-                    log::warn!("Timed out loading sessions from environment {env_id}");
+    /// The inactive server a chat lives on, or None when it is on the active one.
+    pub(crate) fn inactive_env_for_session(&self, session_id: &str) -> Option<String> {
+        if self.sessions.iter().any(|s| s.id == session_id) {
+            return None;
+        }
+        self.sessions_by_env
+            .iter()
+            .find(|(env_id, list)| {
+                !self.is_env_active(env_id) && list.iter().any(|s| s.id == session_id)
+            })
+            .map(|(env_id, _)| env_id.clone())
+    }
+
+    /// Pin, settle, read, rename or delete a chat on a server that is not the
+    /// active one. The row changes at once; the request goes to that chat's own
+    /// server, and its list is reloaded afterwards so the answer is the server's.
+    pub(crate) fn remote_session_action(
+        &mut self,
+        env_id: String,
+        session_id: String,
+        action: RemoteSessionAction,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(url) = self.env_url(&env_id) else {
+            return;
+        };
+        let Some(list) = self.sessions_by_env.get_mut(&env_id) else {
+            return;
+        };
+        let now = chrono::Utc::now().timestamp_millis();
+        let mut pin_to = false;
+        let mut unread_to = false;
+        match &action {
+            RemoteSessionAction::Delete => {
+                super::types::rc_slice_edit(list, |v| v.retain(|s| s.id != session_id));
+            }
+            _ => super::types::rc_slice_update(list, |sessions| {
+                let Some(s) = sessions.iter_mut().find(|s| s.id == session_id) else {
                     return;
                 };
-                let (sessions_res, projects_res) = fetched;
-                let branch_client = client.clone();
-                if let Err(err) = &sessions_res {
-                    log::warn!("Failed to load sessions from environment {env_id}: {err:#}");
-                }
-                let _ = cx.update(|cx| {
-                    if let Some(app) = entity.upgrade() {
-                        app.update(cx, |this, cx| {
-                            if let Ok(sessions) = sessions_res {
-                                if this.active_env_id.as_deref() != Some(env_id.as_str()) {
-                                    let missing: Vec<_> = sessions
-                                        .iter()
-                                        .filter(|s| !this.branch_by_session.contains_key(&s.id))
-                                        .cloned()
-                                        .collect();
-                                    this.spawn_branch_lookup(branch_client, missing, cx);
-                                }
-                                this.sessions_by_env
-                                    .insert(env_id.clone(), std::rc::Rc::from(sessions));
-                            }
-                            if let Ok(projects) = projects_res {
-                                this.projects_by_env
-                                    .insert(env_id.clone(), std::rc::Rc::from(projects));
-                            }
-                            cx.notify();
-                        });
+                match &action {
+                    RemoteSessionAction::TogglePin => {
+                        pin_to = s.pinned_at.is_none();
+                        s.pinned_at = pin_to.then_some(now);
+                        if pin_to {
+                            s.settled_at = None;
+                        }
                     }
-                });
-            })
-            .detach();
+                    RemoteSessionAction::Settle(settled) => {
+                        s.settled_at = settled.then_some(now);
+                        if *settled {
+                            s.pinned_at = None;
+                        }
+                    }
+                    RemoteSessionAction::ToggleRead => {
+                        unread_to = !s.unread;
+                        s.unread = unread_to;
+                    }
+                    RemoteSessionAction::Rename(title) => s.title = title.clone(),
+                    RemoteSessionAction::Delete => {}
+                }
+            }),
         }
+        if matches!(action, RemoteSessionAction::Delete) {
+            self.forget_session_caches(&env_id, &session_id);
+        }
+        self.refresh_dock_badge();
+        cx.notify();
+
+        cx.spawn(async move |entity, cx| {
+            let client = connect_env_client(&url).await;
+            let dto = |title: Option<String>, pinned: Option<bool>| console_core::UpdateSessionDto {
+                title,
+                pinned,
+                ..Default::default()
+            };
+            let result = match action {
+                RemoteSessionAction::TogglePin => client
+                    .sessions
+                    .update(&session_id, dto(None, Some(pin_to)))
+                    .await
+                    .map(|_| ()),
+                RemoteSessionAction::Settle(true) => client.sessions.settle(&session_id).await,
+                RemoteSessionAction::Settle(false) => client.sessions.unsettle(&session_id).await,
+                RemoteSessionAction::ToggleRead if unread_to => {
+                    client.sessions.mark_unread(&session_id).await
+                }
+                RemoteSessionAction::ToggleRead => client.sessions.mark_read(&session_id).await,
+                RemoteSessionAction::Delete => client.sessions.delete(&session_id).await,
+                RemoteSessionAction::Rename(title) => client
+                    .sessions
+                    .update(&session_id, dto(Some(title), None))
+                    .await
+                    .map(|_| ()),
+            };
+            let failure = result
+                .err()
+                .map(|err| format!("Unable to update the chat: {err:#}"));
+            let _ = cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        if let Some(message) = failure {
+                            this.set_error(message, cx);
+                        }
+                        this.load_environment_sessions(env_id, cx);
+                    });
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Drop everything remembered about a chat that no longer exists.
+    pub(crate) fn forget_session_caches(&mut self, env_id: &str, session_id: &str) {
+        self.session_layouts_cache
+            .remove(&(env_id.to_string(), session_id.to_string()));
+        self.branch_by_session.remove(session_id);
+        self.session_env_hint.remove(session_id);
+    }
+
+    pub fn load_all_environment_sessions(&mut self, cx: &mut Context<Self>) {
+        for env in self.environments.clone() {
+            self.load_environment_sessions(env.id, cx);
+        }
+    }
+
+    /// Every server except the active one, whose list is already live.
+    pub fn load_inactive_environment_sessions(&mut self, cx: &mut Context<Self>) {
+        for env in self.environments.clone() {
+            if !self.is_env_active(&env.id) {
+                self.load_environment_sessions(env.id, cx);
+            }
+        }
+    }
+
+    pub fn load_environment_sessions(&mut self, env_id: String, cx: &mut Context<Self>) {
+        let Some(url) = self.env_url(&env_id) else {
+            return;
+        };
+        cx.spawn(async move |entity, cx| {
+            let client = connect_env_client(&url).await;
+            let fetch = Box::pin(async {
+                futures::join!(client.sessions.list(None, None), client.projects.list())
+            });
+            // The HTTP client has no timeout, so an unreachable server would
+            // otherwise leave this request pending forever.
+            let timeout = Box::pin(cx.background_executor().timer(Duration::from_secs(10)));
+            let Either::Left((fetched, _)) = futures::future::select(fetch, timeout).await else {
+                log::warn!("Timed out loading sessions from environment {env_id}");
+                return;
+            };
+            let (sessions_res, projects_res) = fetched;
+            if let Err(err) = &sessions_res {
+                log::warn!("Failed to load sessions from environment {env_id}: {err:#}");
+            }
+            let _ = cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        // Removed or re-pointed while the request was in flight.
+                        if this.env_url(&env_id).as_deref() != Some(url.as_str()) {
+                            return;
+                        }
+                        if let Ok(sessions) = sessions_res {
+                            if !this.is_env_active(&env_id) {
+                                this.refresh_session_branches(
+                                    url.clone(),
+                                    sessions.clone(),
+                                    false,
+                                    cx,
+                                );
+                            }
+                            this.sessions_by_env
+                                .insert(env_id.clone(), std::rc::Rc::from(sessions));
+                            this.refresh_dock_badge();
+                        }
+                        if let Ok(projects) = projects_res {
+                            this.projects_by_env
+                                .insert(env_id.clone(), std::rc::Rc::from(projects));
+                        }
+                        cx.notify();
+                    });
+                }
+            });
+        })
+        .detach();
     }
 
     pub fn env_id_for_session(&self, session_id: &str) -> Option<String> {
@@ -663,7 +846,10 @@ impl ConsoleDesktopApp {
                 return Some(env_id.clone());
             }
         }
-        None
+        self.session_env_hint
+            .get(session_id)
+            .filter(|env_id| self.environments.iter().any(|e| &&e.id == env_id))
+            .cloned()
     }
 
     pub fn open_session_across_environments(

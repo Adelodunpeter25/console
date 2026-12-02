@@ -144,6 +144,8 @@ impl ConsoleDesktopApp {
                         if let Some(app) = entity.upgrade() {
                             app.update(cx, |this, cx| {
                                 this.set_session_list(sessions, cx);
+                                this.load_inactive_environment_sessions(cx);
+                                this.refresh_all_session_branches(cx);
                                 this.refresh_draft_session_ids(cx);
                                 if matches!(
                                     target_for_bootstrap,
