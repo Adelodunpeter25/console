@@ -43,6 +43,7 @@ import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.Bolt
 import io.github.lyxnx.compose.ui.tablericons.outline.Calendar
 import io.github.lyxnx.compose.ui.tablericons.outline.Pencil
+import io.github.lyxnx.compose.ui.tablericons.outline.Server
 import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -56,6 +57,7 @@ internal fun SessionRow(
     draftPreview: String?,
     hasAutomation: Boolean = false,
     hasWebhook: Boolean = false,
+    hostLabel: String? = null,
     onClick: () -> Unit,
     onLongPress: () -> Unit,
 ) {
@@ -161,7 +163,35 @@ internal fun SessionRow(
                 else -> if (isDraft && draftPreview != null) {
                     SubLine(draftPreview, NewTheme.Warning)
                 } else {
-                    SubLine(listOfNotNull(projectName.ifBlank { null }, branch).joinToString(" · "), NewTheme.TextMuted)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (!hostLabel.isNullOrBlank()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Icon(
+                                    TablerIcons.Outline.Server,
+                                    contentDescription = hostLabel,
+                                    tint = NewTheme.Accent,
+                                    modifier = Modifier.size(12.dp),
+                                )
+                                Text(
+                                    hostLabel,
+                                    color = NewTheme.TextSecondary,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        val meta = listOfNotNull(projectName.ifBlank { null }, branch).joinToString(" · ")
+                        if (meta.isNotBlank()) {
+                            SubLine(meta, NewTheme.TextMuted)
+                        }
+                    }
                 }
             }
         }

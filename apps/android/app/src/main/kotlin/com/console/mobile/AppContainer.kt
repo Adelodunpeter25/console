@@ -318,6 +318,9 @@ object AppContainer {
             appState = appStateHolder,
             chats = chatStateHolder,
             chatRepo = chatRepository,
+            environmentsState = environmentsStateHolder,
+            httpCallClient = httpCallClient,
+            tokenStore = tokenStore,
             onSessionGone = { chatRepository.discard(it) },
         )
         authRepository = AuthRepository(

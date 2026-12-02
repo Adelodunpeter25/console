@@ -137,6 +137,7 @@ class EnvironmentsRepository(
             resetServerState()
         }
 
+        projectState.removeEnv(id)
         environmentsState.set(
             current.copy(
                 environments = nextEnvs,
@@ -173,6 +174,7 @@ class EnvironmentsRepository(
 
     fun deactivate() {
         resetServerState()
+        projectState.clear()
         preferencesStore.saveEnvironments(emptyList(), null)
         preferencesStore.backendUrl = null
         environmentsState.set(EnvironmentsState(environments = emptyList(), activeId = null))
@@ -182,7 +184,7 @@ class EnvironmentsRepository(
     fun resetServerState() {
         chatState.clearAll()
         sessionState.clearAll()
-        projectState.clear()
+        projectState.clearActiveServer()
         providerState.clear()
         authState.patch { it.copy(status = null, projectIds = emptyMap(), error = null, sttStatus = null) }
         fsState.patch { it.copy(treesByPath = emptyMap(), fileContentsByPath = emptyMap(), busyPaths = emptySet(), error = null) }

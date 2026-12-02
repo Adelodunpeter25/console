@@ -14,6 +14,10 @@ data class ProjectState(
     val sessionsLoading: Boolean = false,
     val deletedSessions: List<SessionHeader> = emptyList(),
     val deletedLoading: Boolean = false,
+    val sessionsByEnv: Map<String, List<SessionHeader>> = emptyMap(),
+    val projectsByEnv: Map<String, List<ProjectInfo>> = emptyMap(),
+    val envFilter: String? = null,
+    val projectFilter: String? = null,
     // Set when a load fails, so screens can tell "backend unreachable" apart from
     // "genuinely empty". Without this both rendered as the same empty state.
     val error: String? = null,
@@ -71,5 +75,35 @@ class ProjectStateHolder(initial: ProjectState = ProjectState()) {
         _state.update { it.copy(deletedSessions = v, deletedLoading = false, error = null) }
     }
     fun removeDeleted(id: String) { _state.update { it.copy(deletedSessions = it.deletedSessions.filter { s -> s.id != id }) } }
+    fun setEnvSessions(envId: String, sessions: List<SessionHeader>) {
+        _state.update { it.copy(sessionsByEnv = it.sessionsByEnv + (envId to sessions)) }
+    }
+    fun setEnvProjects(envId: String, projects: List<ProjectInfo>) {
+        _state.update { it.copy(projectsByEnv = it.projectsByEnv + (envId to projects)) }
+    }
+    fun removeEnv(envId: String) {
+        _state.update {
+            it.copy(
+                sessionsByEnv = it.sessionsByEnv - envId,
+                projectsByEnv = it.projectsByEnv - envId,
+                envFilter = if (it.envFilter == envId) null else it.envFilter,
+            )
+        }
+    }
+    fun setEnvFilter(envId: String?) { _state.update { it.copy(envFilter = envId) } }
+    fun setProjectFilter(projectId: String?) { _state.update { it.copy(projectFilter = projectId) } }
+    fun clearActiveServer() {
+        _state.update {
+            it.copy(
+                projects = emptyList(),
+                loading = false,
+                sessions = emptyList(),
+                sessionsLoading = false,
+                deletedSessions = emptyList(),
+                deletedLoading = false,
+                error = null,
+            )
+        }
+    }
     fun clear() { _state.update { ProjectState() } }
 }

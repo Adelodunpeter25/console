@@ -81,7 +81,17 @@ import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.AlertTriangle
 import io.github.lyxnx.compose.ui.tablericons.outline.ArrowLeft
 import io.github.lyxnx.compose.ui.tablericons.outline.Message
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.console.mobile.data.store.Environment
+import com.console.mobile.ui.components.common.new.BaseSheet
+import com.console.mobile.ui.components.common.new.SectionCard
+import com.console.mobile.ui.components.common.new.SectionDivider
+import console.v1.ProjectInfo
+import io.github.lyxnx.compose.ui.tablericons.outline.Check
+import io.github.lyxnx.compose.ui.tablericons.outline.ChevronDown
+import io.github.lyxnx.compose.ui.tablericons.outline.Folder
 import io.github.lyxnx.compose.ui.tablericons.outline.Search
+import io.github.lyxnx.compose.ui.tablericons.outline.Server
 import io.github.lyxnx.compose.ui.tablericons.outline.X
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.drop
@@ -103,6 +113,7 @@ fun HomeScreen(
 ) {
     val scope = rememberCoroutineScope()
     val projectState by AppContainer.projectStateHolder.state.collectAsStateWithLifecycle()
+    val environmentsState by AppContainer.environmentsStateHolder.state.collectAsStateWithLifecycle()
     val chatSessions by AppContainer.chatStateHolder.sessions.collectAsStateWithLifecycle()
     val sessionStatuses by AppContainer.sessionStateHolder.statuses.collectAsStateWithLifecycle()
     val allAutomations by AppContainer.automationsRepository.automations.collectAsStateWithLifecycle()
@@ -117,6 +128,8 @@ fun HomeScreen(
     var searchQuery by remember { mutableStateOf("") }
     var refreshing by remember { mutableStateOf(false) }
     var activeSession by remember { mutableStateOf<SessionHeader?>(null) }
+    var envPickerOpen by remember { mutableStateOf(false) }
+    var projectPickerOpen by remember { mutableStateOf(false) }
     val branches by AppContainer.gitRepository.projectBranches.collectAsStateWithLifecycle()
     // Section keys whose sessions are hidden (Pinned/Settled/project ids),
     // persisted across app restarts.
@@ -126,9 +139,10 @@ fun HomeScreen(
         AppContainer.preferencesStore.saveCollapsedSections(collapsedSections)
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(environmentsState.environments) {
         AppContainer.projectRepository.loadProjects()
         AppContainer.sessionRepository.loadSessions()
+        AppContainer.sessionRepository.loadAllEnvironmentSessions()
     }
     LaunchedEffect(searchQuery) {
         val trimmed = searchQuery.trim()
@@ -141,9 +155,81 @@ fun HomeScreen(
         if (projs.isNotEmpty()) AppContainer.gitRepository.watchProjectBranches(projs)
     }
 
+    val multiEnv = environmentsState.environments.size > 1
+    val (mergedSessions, mergedProjects, sessionEnvMap) = remember(
+        environmentsState.environments,
+        environmentsState.activeId,
+        projectState.sessions,
+        projectState.projects,
+        projectState.sessionsByEnv,
+        projectState.projectsByEnv,
+        projectState.envFilter,
+        projectState.projectFilter,
+    ) {
+        if (!multiEnv) {
+            val filtered = projectState.projectFilter?.let { pf ->
+                projectState.sessions.filter { it.project_id == pf }
+            } ?: projectState.sessions
+            Triple(filtered, projectState.projects, emptyMap<String, Environment>())
+        } else {
+            val sessionsOut = mutableListOf<SessionHeader>()
+            val projectsOut = mutableListOf<ProjectInfo>()
+            val seenSessions = HashSet<String>()
+            val seenProjects = HashSet<String>()
+            val envMap = HashMap<String, Environment>()
+            for (env in environmentsState.environments) {
+                if (projectState.envFilter != null && env.id != projectState.envFilter) continue
+                val envSessions = if (env.id == environmentsState.activeId) {
+                    projectState.sessions
+                } else {
+                    projectState.sessionsByEnv[env.id].orEmpty()
+                }
+                for (s in envSessions) {
+                    if (projectState.projectFilter != null && s.project_id != projectState.projectFilter) continue
+                    if (seenSessions.add(s.id)) {
+                        sessionsOut.add(s)
+                        envMap[s.id] = env
+                    }
+                }
+                val envProjects = if (env.id == environmentsState.activeId) {
+                    projectState.projects
+                } else {
+                    projectState.projectsByEnv[env.id].orEmpty()
+                }
+                for (p in envProjects) {
+                    if (seenProjects.add(p.id)) {
+                        projectsOut.add(p)
+                    }
+                }
+            }
+            Triple(sessionsOut, projectsOut, envMap)
+        }
+    }
+    val allAvailableProjects = remember(
+        environmentsState.environments,
+        environmentsState.activeId,
+        projectState.projects,
+        projectState.projectsByEnv,
+        projectState.envFilter,
+    ) {
+        if (!multiEnv) projectState.projects
+        else {
+            val out = mutableListOf<ProjectInfo>()
+            val seen = HashSet<String>()
+            for (env in environmentsState.environments) {
+                if (projectState.envFilter != null && env.id != projectState.envFilter) continue
+                val list = if (env.id == environmentsState.activeId) projectState.projects else projectState.projectsByEnv[env.id].orEmpty()
+                for (p in list) {
+                    if (seen.add(p.id)) out.add(p)
+                }
+            }
+            out
+        }
+    }
+
     var filter by remember { mutableStateOf(HomeFilter.All) }
-    val allSections: List<GroupedProjectSection> = remember(projectState.sessions, projectState.projects, chatSessions, searchQuery) {
-        buildGroupedProjectSections(projectState.sessions, projectState.projects, chatSessions, searchQuery)
+    val allSections: List<GroupedProjectSection> = remember(mergedSessions, mergedProjects, chatSessions, searchQuery) {
+        buildGroupedProjectSections(mergedSessions, mergedProjects, chatSessions, searchQuery)
     }
     val sections: List<GroupedProjectSection> = remember(allSections, filter, sessionStatuses) {
         if (filter == HomeFilter.All) allSections
@@ -155,13 +241,13 @@ fun HomeScreen(
     val isLoading = projectState.sessionsLoading && allSections.isEmpty()
 
     fun projectNameFor(s: SessionHeader): String {
-        val proj = projectState.projects.firstOrNull { p ->
+        val proj = mergedProjects.firstOrNull { p ->
             (p.path.isNotEmpty() && s.cwd.isNotEmpty() && (p.path == s.cwd || s.cwd.startsWith(p.path + "/"))) || p.id == s.project_id
         }
         return proj?.name ?: folderName(s.cwd).ifBlank { "General" }.let { formatProjectTitle(it) }
     }
     fun branchFor(s: SessionHeader): String? {
-        val proj = projectState.projects.firstOrNull { p ->
+        val proj = mergedProjects.firstOrNull { p ->
             (p.path.isNotEmpty() && s.cwd.isNotEmpty() && (p.path == s.cwd || s.cwd.startsWith(p.path + "/"))) || p.id == s.project_id
         }
         return sessionBranch(s.worktree?.branch, proj?.id ?: s.project_id, branches)
@@ -175,6 +261,7 @@ fun HomeScreen(
                     AppContainer.projectRepository.loadProjects()
                     AppContainer.sessionRepository.loadSessions()
                 }
+                AppContainer.sessionRepository.loadAllEnvironmentSessions()
             } finally {
                 refreshing = false
             }
@@ -257,6 +344,40 @@ fun HomeScreen(
                         contentPadding = PaddingValues(top = PageHeaderHeight, bottom = PageBottomPadding),
                         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp).hideKeyboardOnScroll(),
                     ) {
+                        if (multiEnv || allAvailableProjects.isNotEmpty()) {
+                            item(key = "multihost-filters") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState())
+                                        .padding(top = 6.dp, bottom = 8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    if (multiEnv) {
+                                        val envLabel = projectState.envFilter?.let { id ->
+                                            environmentsState.environments.firstOrNull { it.id == id }?.name
+                                        } ?: "All environments"
+                                        FilterDropdownChip(
+                                            icon = TablerIcons.Outline.Server,
+                                            label = envLabel,
+                                            active = projectState.envFilter != null,
+                                            onClick = { envPickerOpen = true },
+                                        )
+                                    }
+                                    if (allAvailableProjects.isNotEmpty()) {
+                                        val projLabel = projectState.projectFilter?.let { id ->
+                                            allAvailableProjects.firstOrNull { it.id == id }?.name
+                                        } ?: "All projects"
+                                        FilterDropdownChip(
+                                            icon = TablerIcons.Outline.Folder,
+                                            label = projLabel,
+                                            active = projectState.projectFilter != null,
+                                            onClick = { projectPickerOpen = true },
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         if (sections.isEmpty()) {
                             item(key = "filter-empty") {
                                 EmptyView(
@@ -289,6 +410,7 @@ fun HomeScreen(
                                         val preview = if (isDraft) draftPreview(draft) else null
                                         val status: SessionStatus? = sessionStatuses[session.id]
                                             ?: SessionStatus.fromValue(session.status)
+                                        val hostEnv = sessionEnvMap[session.id]
                                         SessionRow(
                                             session = session,
                                             projectName = projectNameFor(session),
@@ -298,10 +420,23 @@ fun HomeScreen(
                                             draftPreview = preview,
                                             hasAutomation = session.id in automationSessionIds,
                                             hasWebhook = session.id in webhookSessionIds,
+                                            hostLabel = if (multiEnv) hostEnv?.name else null,
                                             onClick = {
-                                                scope.launch { AppContainer.sessionRepository.loadDetail(session.id) }
-                                                AppContainer.appStateHolder.openChatSession(session.id)
-                                                onOpenChat(session.id)
+                                                val targetEnvId = hostEnv?.id
+                                                if (targetEnvId != null && targetEnvId != environmentsState.activeId) {
+                                                    scope.launch {
+                                                        withContext(Dispatchers.IO) {
+                                                            AppContainer.environmentsRepository.activateEnvironment(targetEnvId)
+                                                        }
+                                                        AppContainer.sessionRepository.loadDetail(session.id)
+                                                        AppContainer.appStateHolder.openChatSession(session.id)
+                                                        onOpenChat(session.id)
+                                                    }
+                                                } else {
+                                                    scope.launch { AppContainer.sessionRepository.loadDetail(session.id) }
+                                                    AppContainer.appStateHolder.openChatSession(session.id)
+                                                    onOpenChat(session.id)
+                                                }
                                             },
                                             onLongPress = { activeSession = session },
                                         )
@@ -346,6 +481,121 @@ fun HomeScreen(
     val sheetSession = activeSession
     if (sheetSession != null) {
         SessionActionsSheet(session = sheetSession, onDismiss = { activeSession = null })
+    }
+
+    if (envPickerOpen) {
+        BaseSheet(onDismiss = { envPickerOpen = false }, title = "Environments") {
+            SectionCard {
+                FilterPickerRow(
+                    label = "All environments",
+                    selected = projectState.envFilter == null,
+                    onClick = {
+                        AppContainer.projectStateHolder.setEnvFilter(null)
+                        envPickerOpen = false
+                    },
+                )
+                environmentsState.environments.forEach { env ->
+                    SectionDivider()
+                    FilterPickerRow(
+                        label = env.name,
+                        selected = projectState.envFilter == env.id,
+                        onClick = {
+                            AppContainer.projectStateHolder.setEnvFilter(env.id)
+                            envPickerOpen = false
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    if (projectPickerOpen) {
+        BaseSheet(onDismiss = { projectPickerOpen = false }, title = "Projects") {
+            SectionCard {
+                FilterPickerRow(
+                    label = "All projects",
+                    selected = projectState.projectFilter == null,
+                    onClick = {
+                        AppContainer.projectStateHolder.setProjectFilter(null)
+                        projectPickerOpen = false
+                    },
+                )
+                allAvailableProjects.forEach { proj ->
+                    SectionDivider()
+                    FilterPickerRow(
+                        label = proj.name,
+                        selected = projectState.projectFilter == proj.id,
+                        onClick = {
+                            AppContainer.projectStateHolder.setProjectFilter(proj.id)
+                            projectPickerOpen = false
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FilterDropdownChip(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(NewTheme.ChipRadius))
+            .background(if (active) NewTheme.Primary.copy(alpha = 0.16f) else NewTheme.Card)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = if (active) NewTheme.Primary else NewTheme.TextSecondary,
+            modifier = Modifier.size(14.dp),
+        )
+        Text(
+            label,
+            color = if (active) NewTheme.Primary else NewTheme.TextPrimary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+        )
+        Icon(
+            TablerIcons.Outline.ChevronDown,
+            contentDescription = null,
+            tint = NewTheme.TextMuted,
+            modifier = Modifier.size(14.dp),
+        )
+    }
+}
+
+@Composable
+private fun FilterPickerRow(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 15.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            label,
+            color = NewTheme.TextPrimary,
+            fontSize = 16.sp,
+            modifier = Modifier.weight(1f),
+        )
+        if (selected) {
+            Icon(TablerIcons.Outline.Check, contentDescription = "Selected", tint = NewTheme.Success)
+        }
     }
 }
 

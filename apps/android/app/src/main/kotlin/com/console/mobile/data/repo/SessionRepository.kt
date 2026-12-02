@@ -1,6 +1,11 @@
 package com.console.mobile.data.repo
 
 import com.console.mobile.data.api.ConsoleApi
+import com.console.mobile.data.api.HttpTransport
+import com.console.mobile.data.api.OkHttpConsoleApi
+import com.console.mobile.data.local.TokenStore
+import com.console.mobile.data.store.EnvironmentsStateHolder
+import okhttp3.OkHttpClient
 import com.console.mobile.data.model.ApprovalMode
 import com.console.mobile.data.store.ProjectStateHolder
 import com.console.mobile.data.store.AppStateHolder
@@ -37,6 +42,9 @@ class SessionRepository(
     private val appState: AppStateHolder,
     private val chats: ChatStateHolder,
     private val chatRepo: ChatRepository,
+    private val environmentsState: EnvironmentsStateHolder? = null,
+    private val httpCallClient: OkHttpClient? = null,
+    private val tokenStore: TokenStore? = null,
     /** Called once a session is gone for good, so chat state (and its draft) can be dropped. */
     private val onSessionGone: (String) -> Unit = {},
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
@@ -54,12 +62,54 @@ class SessionRepository(
         const val OLDER_PAGE = 50
     }
 
+    fun loadAllEnvironmentSessions() {
+        val envs = environmentsState?.state?.value?.environments.orEmpty()
+        val client = httpCallClient ?: return
+        val tokens = tokenStore ?: return
+        for (env in envs) {
+            scope.launch {
+                try {
+                    val envApi = OkHttpConsoleApi(
+                        HttpTransport(
+                            callClient = client,
+                            baseUrl = { env.url },
+                            authToken = { tokens.tokenFor(env.url) },
+                        ),
+                    )
+                    val (envSessions, envProjects) = withContext(Dispatchers.IO) {
+                        envApi.getSessions() to envApi.getProjects()
+                    }
+                    projectState.setEnvSessions(env.id, envSessions)
+                    projectState.setEnvProjects(env.id, envProjects)
+                    envSessions.forEach { h ->
+                        sessions.setStatus(h.id, com.console.mobile.data.model.SessionStatus.fromValue(h.status))
+                    }
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    fun envIdForSession(sessionId: String): String? {
+        val state = projectState.state.value
+        val activeId = environmentsState?.state?.value?.activeId
+        if (activeId != null && state.sessions.any { it.id == sessionId }) {
+            return activeId
+        }
+        return state.sessionsByEnv.entries.firstOrNull { (_, list) ->
+            list.any { it.id == sessionId }
+        }?.key
+    }
+
     fun loadSessions() {
         scope.launch {
             projectState.patchSessionsLoading(true)
             try {
                 val list = withContext(Dispatchers.IO) { api.getSessions() }
                 projectState.setSessions(list)
+                environmentsState?.state?.value?.activeId?.let { activeId ->
+                    projectState.setEnvSessions(activeId, list)
+                }
                 sessions.setStatusesSeed(list.map { h ->
                     h.id to com.console.mobile.data.model.SessionStatus.fromValue(h.status)
                 }.toMap())
