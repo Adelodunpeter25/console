@@ -9,7 +9,7 @@ use gpui::{
 };
 
 use super::item_row::{
-    HostBadgeInfo, draft_badge, host_badge, row_container, scheduled_badge, status_slot,
+    HostBadgeInfo, ROW_GAP, STATUS_SLOT, draft_badge, row_container, scheduled_badge, status_slot,
     title_label,
 };
 use super::session_card::{
@@ -80,6 +80,17 @@ pub fn settle_tooltip_label(settled: bool) -> String {
         "Settle chat"
     };
     format!("{action} ({SETTLE_SHORTCUT_LABEL})")
+}
+
+/// One icon-and-text entry of the row's second line.
+fn meta_item(icon: IconName, text: &str, theme: Theme) -> gpui::Div {
+    div()
+        .min_w_0()
+        .flex()
+        .items_center()
+        .gap_x(px(4.0))
+        .child(app_icon(icon, 11.0, theme.text_ghost))
+        .child(div().min_w_0().truncate().child(text.to_string()))
 }
 
 #[derive(IntoElement)]
@@ -291,6 +302,17 @@ impl RenderOnce for SidebarSessionItem {
             .read(cx)
             .clone();
 
+        let host_label = self
+            .host_badge
+            .as_ref()
+            .filter(|b| b.in_row)
+            .map(|b| b.label.as_str());
+        let row_branch = session
+            .worktree
+            .as_ref()
+            .map(|wt| wt.branch.as_str())
+            .filter(|b| !b.is_empty());
+
         let mut row = row_container(ElementId::Name(session.id.clone().into()), is_active, theme)
             .relative()
             .child(
@@ -330,30 +352,50 @@ impl RenderOnce for SidebarSessionItem {
                     .flex_1()
                     .min_w_0()
                     .flex()
-                    .items_center()
-                    .gap_x(px(6.0))
-                    .child(status_indicator)
-                    .child(title)
-                    .when(self.has_automation || self.has_webhook, |el| {
-                        el.child(scheduled_badge(
-                            ElementId::Name(format!("scheduled-{}", session.id).into()),
-                            self.has_automation,
-                            self.has_webhook,
-                            theme,
-                        ))
-                    })
-                    .when(self.has_draft, |el| {
-                        el.child(draft_badge(
-                            ElementId::Name(format!("draft-{}", session.id).into()),
-                            theme,
-                        ))
-                    })
-                    .when_some(self.host_badge.as_ref().filter(|b| b.in_row), |el, badge| {
-                        el.child(host_badge(
-                            ElementId::Name(format!("host-{}", session.id).into()),
-                            badge,
-                            theme,
-                        ))
+                    .flex_col()
+                    .gap_y(px(2.0))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_x(px(ROW_GAP))
+                            .child(status_indicator)
+                            .child(title)
+                            .when(self.has_automation || self.has_webhook, |el| {
+                                el.child(scheduled_badge(
+                                    ElementId::Name(format!("scheduled-{}", session.id).into()),
+                                    self.has_automation,
+                                    self.has_webhook,
+                                    theme,
+                                ))
+                            })
+                            .when(self.has_draft, |el| {
+                                el.child(draft_badge(
+                                    ElementId::Name(format!("draft-{}", session.id).into()),
+                                    theme,
+                                ))
+                            }),
+                    )
+                    .when(host_label.is_some() || row_branch.is_some(), |col| {
+                        col.child(
+                            div()
+                                .ml(px(STATUS_SLOT + ROW_GAP))
+                                .min_w_0()
+                                .flex()
+                                .items_center()
+                                .gap_x(px(6.0))
+                                .text_size(px(11.5))
+                                .text_color(theme.text_ghost)
+                                .when_some(host_label, |line, label| {
+                                    line.child(meta_item(IconName::Server, label, theme))
+                                })
+                                .when(host_label.is_some() && row_branch.is_some(), |line| {
+                                    line.child("·")
+                                })
+                                .when_some(row_branch, |line, branch| {
+                                    line.child(meta_item(IconName::GitBranch, branch, theme))
+                                }),
+                        )
                     }),
             );
 

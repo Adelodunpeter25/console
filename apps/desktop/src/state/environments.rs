@@ -673,7 +673,6 @@ impl ConsoleDesktopApp {
                             s.id.clone(),
                             console_ui::layout::sidebar::HostBadgeInfo {
                                 label: env.name.clone(),
-                                show_label: true,
                                 in_row: !is_local,
                             },
                         );

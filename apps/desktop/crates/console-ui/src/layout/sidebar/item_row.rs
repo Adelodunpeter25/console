@@ -1,4 +1,4 @@
-//! Shared anatomy of a single-line sidebar row, used by session and draft
+//! Shared anatomy of a sidebar row, used by session and draft
 //! items so their height, padding, status slot and title style cannot drift.
 
 use gpui::{
@@ -13,8 +13,8 @@ use crate::theme::Theme;
 const ROW_HEIGHT: f32 = 36.0;
 const ROW_PADDING_X: f32 = 6.0;
 const ROW_RADIUS: f32 = 6.0;
-const ROW_GAP: f32 = 6.0;
-const STATUS_SLOT: f32 = 16.0;
+pub const ROW_GAP: f32 = 6.0;
+pub const STATUS_SLOT: f32 = 16.0;
 const TITLE_SIZE: f32 = 13.5;
 
 /// The row shell: fixed height, highlight when active or hovered, children laid
@@ -24,7 +24,8 @@ pub fn row_container(id: ElementId, is_active: bool, theme: Theme) -> Stateful<D
         .id(id)
         .w_full()
         .min_w_0()
-        .h(px(ROW_HEIGHT))
+        .min_h(px(ROW_HEIGHT))
+        .py(px(6.0))
         .px(px(ROW_PADDING_X))
         .rounded(px(ROW_RADIUS))
         .cursor_default()
@@ -78,42 +79,15 @@ pub fn draft_badge(id: ElementId, theme: Theme) -> Stateful<Div> {
         .child(app_icon(IconName::Pencil, 12.0, theme.text_tertiary))
 }
 
-/// Marker shown next to a title when the chat has an active automation or webhook.
+/// The server a chat lives on, shown in the row's second line.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HostBadgeInfo {
     pub label: String,
-    pub show_label: bool,
-    /// Local-host chats carry their name for the hover card only.
+    /// The local server's name shows on the hover card only, not in the row.
     pub in_row: bool,
 }
 
-pub fn host_badge(id: ElementId, badge: &HostBadgeInfo, theme: Theme) -> Stateful<Div> {
-    let label = badge.label.clone();
-    div()
-        .id(id)
-        .flex_none()
-        .max_w(px(88.0))
-        .px(px(4.0))
-        .py(px(1.0))
-        .rounded(px(4.0))
-        .bg(theme.overlay)
-        .flex()
-        .items_center()
-        .gap_x(px(3.0))
-        .tooltip(Tooltip::text(label.clone()))
-        .child(app_icon(IconName::Server, 10.0, theme.accent))
-        .when(badge.show_label, |el| {
-            el.child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(px(10.5))
-                    .text_color(theme.text_secondary)
-                    .child(label),
-            )
-        })
-}
-
+/// Marker shown next to a title when the chat has an active automation or webhook.
 pub fn scheduled_badge(
     id: ElementId,
     has_automation: bool,
