@@ -8,6 +8,7 @@ import (
 	"github.com/MoeForge/moego/json"
 	"log/slog"
 	"sync"
+	"time"
 
 	"github.com/fasthttp/websocket"
 	"github.com/gofiber/fiber/v2"
@@ -37,6 +38,7 @@ type computerInMsg struct {
 	Down   bool   `json:"down,omitempty"`
 	Width  uint32 `json:"width,omitempty"`
 	Height uint32 `json:"height,omitempty"`
+	Text   string `json:"text,omitempty"`
 }
 
 // RegisterComputerRoutes registers the desktop streaming endpoints.
@@ -62,16 +64,32 @@ func RegisterComputerRoutes(app *fiber.App, svc *computer.Service) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 
-			unsub, err := svc.Subscribe(ctx, func(kind uint32, data []byte) {
+			write := func(msgType int, data []byte) {
 				writeMu.Lock()
 				defer writeMu.Unlock()
-				_ = conn.WriteMessage(websocket.BinaryMessage, data)
-			})
+				_ = conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
+				_ = conn.WriteMessage(msgType, data)
+			}
+
+			writeText := func(text string) {
+				msg, err := json.Marshal(map[string]string{"type": "clipboard", "text": text})
+				if err != nil {
+					return
+				}
+				write(websocket.TextMessage, msg)
+			}
+
+			unsub, err := svc.Subscribe(ctx, func(kind uint32, data []byte) {
+				write(websocket.BinaryMessage, data)
+			}, writeText)
 			if err != nil {
 				slog.Error("computer: subscribe failed", "err", err)
 				return
 			}
 			defer unsub()
+			if text, ok := svc.LastClipboard(); ok {
+				writeText(text)
+			}
 
 			for {
 				msgType, msgBytes, err := conn.ReadMessage()
@@ -93,6 +111,14 @@ func RegisterComputerRoutes(app *fiber.App, svc *computer.Service) {
 					case "resize":
 						if in.Width > 0 && in.Height > 0 {
 							_ = svc.Resize(in.Width, in.Height)
+						}
+					case "clipboard":
+						if svc.ClipboardSupported() {
+							_ = svc.SetClipboard(in.Text)
+						} else {
+							// The old three-argument libvoxl has no clipboard;
+							// clear the browser's optimistic copy immediately.
+							writeText("")
 						}
 					}
 				}

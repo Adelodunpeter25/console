@@ -26,6 +26,9 @@
   let ws = null, decoder = null, retry = null;
   let streamW = 1920, streamH = 1080;
   let needKey = true, currentUrl = null;
+  let lastSharedClipboard = null;
+  let ignoreClipboardEvents = false;
+  let clipboardSync = false;
 
   // Modifier keysyms the server may still think are down when focus is lost
   // (for example Command+Tab on macOS). XFCE binds Super+P to display
@@ -73,6 +76,35 @@
   function releaseInput() {
     releaseModifiers();
     releaseButtons(false);
+  }
+
+  function postClipboard(text) {
+    if (window.ipc && window.ipc.postMessage) {
+      try { window.ipc.postMessage(JSON.stringify({ type: 'clipboard', text })); } catch(e) {}
+    }
+    if (window.AndroidBridge && window.AndroidBridge.postMessage) {
+      try { window.AndroidBridge.postMessage(JSON.stringify({ type: 'clipboard', text })); } catch(e) {}
+    }
+  }
+
+  function acceptClipboard(text, localCopy) {
+    lastSharedClipboard = text;
+    clipboardSync = true;
+    if (!localCopy) postClipboard(text);
+    if (!navigator.clipboard || !navigator.clipboard.writeText) return;
+    ignoreClipboardEvents = true;
+    navigator.clipboard.writeText(text).then(() => {
+      setTimeout(() => { ignoreClipboardEvents = false; }, 0);
+    }).catch(() => { ignoreClipboardEvents = false; });
+  }
+
+  function shareLocalClipboard() {
+    if (ignoreClipboardEvents || !clipboardSync || !navigator.clipboard || !navigator.clipboard.readText) return;
+    navigator.clipboard.readText().then((text) => {
+      if (text === lastSharedClipboard) return;
+      lastSharedClipboard = text;
+      sendInput({ type: 'clipboard', text });
+    }).catch(() => {});
   }
 
   function postStatus(s) {
@@ -204,6 +236,9 @@
             streamH = m.height;
             resizeCanvas();
           }
+          if (m.type === 'clipboard' && typeof m.text === 'string') {
+            acceptClipboard(m.text);
+          }
         } catch(e) {}
         return;
       }
@@ -308,7 +343,11 @@
     }
   }, { passive: false });
 
+  canvas.addEventListener('copy', shareLocalClipboard);
+  canvas.addEventListener('cut', shareLocalClipboard);
+  canvas.addEventListener('paste', shareLocalClipboard);
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  window.addEventListener('focus', shareLocalClipboard);
 
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
@@ -362,6 +401,23 @@
     start,
     stop,
     sendKey: (keysym, down) => sendInput({ type: 'key', keysym, down }),
+    setClipboard: (text) => {
+      const value = String(text);
+      if (value !== lastSharedClipboard) {
+        lastSharedClipboard = value;
+        sendInput({ type: 'clipboard', text: value });
+      }
+    },
+    shareClipboard: () => {
+      if (navigator.clipboard && navigator.clipboard.readText) {
+        navigator.clipboard.readText().then((text) => {
+          if (text !== lastSharedClipboard) {
+            lastSharedClipboard = text;
+            sendInput({ type: 'clipboard', text });
+          }
+        }).catch(() => {});
+      }
+    },
   };
 
   // Auto-connect if loaded directly from server with ?token= or same-origin

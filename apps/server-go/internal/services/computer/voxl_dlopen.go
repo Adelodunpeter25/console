@@ -31,9 +31,11 @@ typedef struct VoxlConfig {
 } VoxlConfig;
 
 typedef void (*VoxlFrameCallback)(const uint8_t *data, size_t len, uint32_t kind, void *user_data);
+typedef void (*VoxlClipboardCallback)(const uint8_t *data, size_t len, void *user_data);
 
 typedef VoxlSession *(*voxl_session_create_t)(const VoxlConfig *config);
-typedef int32_t (*voxl_session_start_t)(VoxlSession *s, VoxlFrameCallback cb, void *user_data);
+typedef int32_t (*voxl_session_start_t)(VoxlSession *s, VoxlFrameCallback cb, VoxlClipboardCallback clip_cb, void *user_data);
+typedef int32_t (*voxl_session_set_clipboard_t)(VoxlSession *s, const uint8_t *data, size_t len);
 typedef int32_t (*voxl_session_stop_t)(VoxlSession *s);
 typedef int32_t (*voxl_session_send_mouse_t)(VoxlSession *s, int32_t x, int32_t y, uint32_t button_mask, int32_t wheel);
 typedef int32_t (*voxl_session_send_key_t)(VoxlSession *s, uint32_t keysym, int32_t down);
@@ -42,6 +44,7 @@ typedef void (*voxl_session_destroy_t)(VoxlSession *s);
 
 static voxl_session_create_t p_voxl_create;
 static voxl_session_start_t p_voxl_start;
+static voxl_session_set_clipboard_t p_voxl_set_clipboard;
 static voxl_session_stop_t p_voxl_stop;
 static voxl_session_send_mouse_t p_voxl_send_mouse;
 static voxl_session_send_key_t p_voxl_send_key;
@@ -51,11 +54,14 @@ static voxl_session_destroy_t p_voxl_destroy;
 static void *voxl_open_library(const char *path) { return dlopen(path, RTLD_NOW|RTLD_LOCAL); }
 static void *voxl_symbol(void *dl, const char *name) { return dlsym(dl, name); }
 
+static bool voxl_has_clipboard(void) { return p_voxl_set_clipboard != NULL; }
+
 static bool voxl_bind_all(void *dl) {
 	p_voxl_create = (voxl_session_create_t)voxl_symbol(dl, "voxl_session_create");
 	if (!p_voxl_create) return false;
 	p_voxl_start = (voxl_session_start_t)voxl_symbol(dl, "voxl_session_start");
 	if (!p_voxl_start) return false;
+	p_voxl_set_clipboard = (voxl_session_set_clipboard_t)voxl_symbol(dl, "voxl_session_set_clipboard");
 	p_voxl_stop = (voxl_session_stop_t)voxl_symbol(dl, "voxl_session_stop");
 	if (!p_voxl_stop) return false;
 	p_voxl_send_mouse = (voxl_session_send_mouse_t)voxl_symbol(dl, "voxl_session_send_mouse");
@@ -69,13 +75,25 @@ static bool voxl_bind_all(void *dl) {
 }
 
 extern void goVoxlFrame(uint8_t *data, size_t len, uint32_t kind, void *user);
+extern void goVoxlClipboard(uint8_t *data, size_t len, void *user);
 static void voxl_frame_trampoline(const uint8_t *d, size_t n, uint32_t k, void *u) {
 	goVoxlFrame((uint8_t *)d, n, k, u);
 }
+static void voxl_clipboard_trampoline(const uint8_t *d, size_t n, void *u) {
+	goVoxlClipboard((uint8_t *)d, n, u);
+}
 
 static VoxlSession *go_voxl_create(const VoxlConfig *c) { return p_voxl_create(c); }
+typedef int32_t (*voxl_session_start_legacy_t)(VoxlSession *s, VoxlFrameCallback cb, void *user_data);
 static int32_t go_voxl_start(VoxlSession *s, uintptr_t h) {
-	return p_voxl_start(s, voxl_frame_trampoline, (void *)h);
+	if (p_voxl_set_clipboard) {
+		return p_voxl_start(s, voxl_frame_trampoline, voxl_clipboard_trampoline, (void *)h);
+	}
+	// aarch64-apple-darwin on voxl-go main still exports the old three-arg start.
+	return ((voxl_session_start_legacy_t)p_voxl_start)(s, voxl_frame_trampoline, (void *)h);
+}
+static int32_t go_voxl_set_clipboard(VoxlSession *s, const uint8_t *d, size_t n) {
+	return p_voxl_set_clipboard(s, d, n);
 }
 static int32_t go_voxl_stop(VoxlSession *s) { return p_voxl_stop(s); }
 static int32_t go_voxl_send_mouse(VoxlSession *s, int32_t x, int32_t y, uint32_t mask, int32_t wheel) {
@@ -105,6 +123,9 @@ import (
 var (
 	voxlLoadOnce sync.Once
 	voxlLoadErr  error
+	// aarch64-apple-darwin/libvoxl.dylib on voxl-go main still has the old
+	// three-argument start and no setter: it cannot sync clipboard text.
+	voxlClipboardSupported bool
 )
 
 func loadVoxl() error {
@@ -156,6 +177,7 @@ func loadVoxl() error {
 			voxlLoadErr = fmt.Errorf("libvoxl is missing required symbols")
 			return
 		}
+		voxlClipboardSupported = bool(C.voxl_has_clipboard())
 	})
 	return voxlLoadErr
 }
@@ -220,20 +242,36 @@ func newVoxlSession(cfg voxlConfig) (*voxlSession, error) {
 	return &voxlSession{p: p}, nil
 }
 
+type voxlHandlers struct {
+	frame     FrameHandler
+	clipboard ClipboardHandler
+}
+
 //export goVoxlFrame
 func goVoxlFrame(data *C.uint8_t, n C.size_t, kind C.uint32_t, user unsafe.Pointer) {
 	h := cgo.Handle(uintptr(user))
-	fn := h.Value().(FrameHandler)
-	fn(uint32(kind), unsafe.Slice((*byte)(unsafe.Pointer(data)), int(n)))
+	fn := h.Value().(voxlHandlers)
+	if fn.frame != nil {
+		fn.frame(uint32(kind), unsafe.Slice((*byte)(unsafe.Pointer(data)), int(n)))
+	}
 }
 
-func (s *voxlSession) Start(fn FrameHandler) error {
+//export goVoxlClipboard
+func goVoxlClipboard(data *C.uint8_t, n C.size_t, user unsafe.Pointer) {
+	h := cgo.Handle(uintptr(user))
+	fn := h.Value().(voxlHandlers)
+	if fn.clipboard != nil {
+		fn.clipboard(string(unsafe.Slice((*byte)(unsafe.Pointer(data)), int(n))))
+	}
+}
+
+func (s *voxlSession) Start(fn FrameHandler, clip ClipboardHandler) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.p == nil {
 		return errors.New("voxl: session destroyed")
 	}
-	s.handle = cgo.NewHandle(fn)
+	s.handle = cgo.NewHandle(voxlHandlers{frame: fn, clipboard: clip})
 	if err := voxlRC(C.go_voxl_start(s.p, C.uintptr_t(s.handle))); err != nil {
 		s.handle.Delete()
 		s.handle = 0
@@ -265,6 +303,18 @@ func (s *voxlSession) SendKey(keysym uint32, down bool) error {
 
 func (s *voxlSession) Resize(w, h uint32) error {
 	return voxlRC(C.go_voxl_resize(s.p, C.uint32_t(w), C.uint32_t(h)))
+}
+
+func (s *voxlSession) SetClipboard(text string) error {
+	if !voxlClipboardSupported {
+		return errors.New("voxl: clipboard is not supported by this library")
+	}
+	b := []byte(text)
+	var p *C.uint8_t
+	if len(b) != 0 {
+		p = (*C.uint8_t)(unsafe.Pointer(&b[0]))
+	}
+	return voxlRC(C.go_voxl_set_clipboard(s.p, p, C.size_t(len(b))))
 }
 
 func (s *voxlSession) Close() {

@@ -12,14 +12,20 @@ import (
 // FrameHandler receives raw wire frames (16-byte header + H.264) to stream to viewers.
 type FrameHandler func(kind uint32, data []byte)
 
+// ClipboardHandler receives UTF-8 text copied on the desktop.
+type ClipboardHandler func(text string)
+
 // Service manages the active desktop capture session and input forwarding.
 type Service struct {
-	mu          sync.Mutex
-	displayMgr  *displayManager
-	session     *voxlSession
-	subscribers map[uint64]FrameHandler
-	nextSubID   uint64
-	running     bool
+	mu            sync.Mutex
+	displayMgr    *displayManager
+	session       *voxlSession
+	subscribers   map[uint64]FrameHandler
+	clipboards    map[uint64]ClipboardHandler
+	nextSubID     uint64
+	running       bool
+	clipAvailable bool
+	lastClipboard *string
 }
 
 var (
@@ -40,12 +46,13 @@ func New() *Service {
 	return &Service{
 		displayMgr:  newDisplayManager(),
 		subscribers: make(map[uint64]FrameHandler),
+		clipboards:  make(map[uint64]ClipboardHandler),
 	}
 }
 
-// Subscribe attaches a viewer to receive desktop video frames.
+// Subscribe attaches a viewer to receive desktop video frames and clipboard text.
 // If the capture session is not active, it initializes the display and starts voxl.
-func (s *Service) Subscribe(ctx context.Context, handler FrameHandler) (func(), error) {
+func (s *Service) Subscribe(ctx context.Context, handler FrameHandler, clip ClipboardHandler) (func(), error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -78,6 +85,18 @@ func (s *Service) Subscribe(ctx context.Context, handler FrameHandler) (func(), 
 			for _, sub := range subs {
 				sub(kind, data)
 			}
+		}, func(text string) {
+			s.mu.Lock()
+			s.lastClipboard = &text
+			clips := make([]ClipboardHandler, 0, len(s.clipboards))
+			for _, h := range s.clipboards {
+				clips = append(clips, h)
+			}
+			s.mu.Unlock()
+
+			for _, clip := range clips {
+				clip(text)
+			}
 		})
 		if err != nil {
 			sess.Close()
@@ -86,16 +105,19 @@ func (s *Service) Subscribe(ctx context.Context, handler FrameHandler) (func(), 
 
 		s.session = sess
 		s.running = true
+		s.clipAvailable = voxlClipboardSupported
 	}
 
 	id := s.nextSubID
 	s.nextSubID++
 	s.subscribers[id] = handler
+	s.clipboards[id] = clip
 
 	unsubscribe := func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		delete(s.subscribers, id)
+		delete(s.clipboards, id)
 		if len(s.subscribers) == 0 && s.running {
 			_ = s.session.Stop()
 			s.session.Close()
@@ -143,6 +165,38 @@ func (s *Service) Resize(width, height uint32) error {
 	return sess.Resize(width, height)
 }
 
+// ClipboardSupported reports whether the loaded libvoxl has the clipboard ABI.
+// The arm64 macOS library on voxl-go main still uses the old three-argument start.
+func (s *Service) ClipboardSupported() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.clipAvailable
+}
+
+// HasClipboardLibrary reports whether the loaded libvoxl supports clipboard sync.
+func HasClipboardLibrary() bool { return voxlClipboardSupported }
+
+// LastClipboard returns the most recent text copied on the desktop, if any.
+func (s *Service) LastClipboard() (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.lastClipboard == nil {
+		return "", false
+	}
+	return *s.lastClipboard, true
+}
+
+// SetClipboard copies UTF-8 text from a viewer to the desktop clipboard.
+func (s *Service) SetClipboard(text string) error {
+	s.mu.Lock()
+	sess := s.session
+	s.mu.Unlock()
+	if sess == nil {
+		return errors.New("computer: no active session")
+	}
+	return sess.SetClipboard(text)
+}
+
 // Close gracefully stops the streaming service and display manager.
 func (s *Service) Close() {
 	s.mu.Lock()
@@ -154,5 +208,6 @@ func (s *Service) Close() {
 	}
 	s.running = false
 	s.subscribers = make(map[uint64]FrameHandler)
+	s.clipboards = make(map[uint64]ClipboardHandler)
 	s.displayMgr.Close()
 }

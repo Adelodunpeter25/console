@@ -41,6 +41,7 @@ pub struct ComputerViewer {
     auth_token: Option<String>,
     loaded_player_base: Option<String>,
     stream_status: Option<String>,
+    last_shared_clipboard: Option<String>,
     was_natively_focused: bool,
     last_window_focus: Option<FocusHandle>,
     _subscriptions: Vec<gpui::Subscription>,
@@ -57,6 +58,7 @@ impl ComputerViewer {
             auth_token: None,
             loaded_player_base: None,
             stream_status: None,
+            last_shared_clipboard: None,
             was_natively_focused: false,
             last_window_focus: None,
             _subscriptions: Vec::new(),
@@ -183,14 +185,37 @@ impl ComputerViewer {
     }
 
     fn player_event(&mut self, body: String, cx: &mut Context<Self>) {
-        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&body)
-            && value.get("type").and_then(|t| t.as_str()) == Some("status")
-        {
-            self.stream_status = value
-                .get("status")
-                .and_then(|s| s.as_str())
-                .map(|s| s.to_string());
-            cx.notify();
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(&body) else {
+            return;
+        };
+        match value.get("type").and_then(|t| t.as_str()) {
+            Some("status") => {
+                self.stream_status = value
+                    .get("status")
+                    .and_then(|s| s.as_str())
+                    .map(|s| s.to_string());
+                cx.notify();
+            }
+            Some("clipboard") => {
+                if let Some(text) = value.get("text").and_then(|s| s.as_str()) {
+                    if self.last_shared_clipboard.as_deref() == Some(text) {
+                        return;
+                    }
+                    self.last_shared_clipboard = Some(text.to_string());
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.to_string()));
+                    if let Some(host) = &self.host {
+                        let escaped = text.replace('\\', "\\\\")
+                            .replace('\'', "\\'")
+                            .replace('\n', "\\n")
+                            .replace('\r', "\\r");
+                        host.evaluate_script(&format!(
+                            "window.__consoleComputer && window.__consoleComputer.setClipboard('{}')",
+                            escaped
+                        ));
+                    }
+                }
+            }
+            _ => {}
         }
     }
 
@@ -202,6 +227,7 @@ impl ComputerViewer {
             cx.defer(move |_cx| drop(host));
         }
         self.stream_status = None;
+        self.last_shared_clipboard = None;
         cx.notify();
     }
 

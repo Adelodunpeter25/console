@@ -14,7 +14,7 @@ func TestComputerServiceMissingLibvoxl(t *testing.T) {
 	svc := computer.New()
 	defer svc.Close()
 
-	_, err := svc.Subscribe(context.Background(), func(uint32, []byte) {})
+	_, err := svc.Subscribe(context.Background(), func(uint32, []byte) {}, func(string) {})
 	if err == nil {
 		t.Fatal("expected error when libvoxl is missing, got nil")
 	}
