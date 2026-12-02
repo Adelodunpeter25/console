@@ -275,10 +275,7 @@ pub struct SidebarView {
     rename_input: Option<Entity<ComposerInput>>,
     on_resize_start: Rc<dyn Fn(f32, &mut Window, &mut App) + 'static>,
     on_open_settings: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
-    on_open_server_settings: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
     pub environments: Vec<EnvironmentRow>,
-    pub server_menu: ContextMenuHandle,
-    on_switch_environment: Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
     pub search_active: bool,
     pub search_query: String,
     pub search_input: Option<Entity<ComposerInput>>,
@@ -304,7 +301,6 @@ impl SidebarView {
         settled_collapsed: bool,
         sidebar_list_state: ListState,
         environments: Vec<EnvironmentRow>,
-        server_menu: ContextMenuHandle,
         on_select_session: impl Fn(String, &mut Window, &mut App) + 'static,
         on_open_in_new_window: impl Fn(String, &mut Window, &mut App) + 'static,
         on_new_chat: impl Fn(&mut Window, &mut App) + 'static,
@@ -326,8 +322,6 @@ impl SidebarView {
         rename_input: Option<Entity<ComposerInput>>,
         on_resize_start: impl Fn(f32, &mut Window, &mut App) + 'static,
         on_open_settings: impl Fn(&mut Window, &mut App) + 'static,
-        on_open_server_settings: impl Fn(&mut Window, &mut App) + 'static,
-        on_switch_environment: impl Fn(String, &mut Window, &mut App) + 'static,
     ) -> Self {
         Self {
             visible,
@@ -370,10 +364,7 @@ impl SidebarView {
             rename_input,
             on_resize_start: Rc::new(on_resize_start),
             on_open_settings: Rc::new(on_open_settings),
-            on_open_server_settings: Rc::new(on_open_server_settings),
             environments,
-            server_menu,
-            on_switch_environment: Rc::new(on_switch_environment),
             search_active: false,
             search_query: String::new(),
             search_input: None,
@@ -455,13 +446,10 @@ impl RenderOnce for SidebarView {
         let rename_input = self.rename_input;
         let on_resize_start = self.on_resize_start;
         let on_open_settings = self.on_open_settings;
-        let on_open_server_settings = self.on_open_server_settings;
         let environments = self.environments;
-        let server_menu = self.server_menu;
         let env_filter = self.env_filter;
         let env_filter_menu = self.env_filter_menu;
         let on_select_env_filter = self.on_select_env_filter;
-        let on_switch_env = self.on_switch_environment;
         let width = self.width;
 
         let sessions = self.sessions;
@@ -1075,58 +1063,6 @@ impl RenderOnce for SidebarView {
                             })
                             .tooltip(Tooltip::text("Settings"))
                             .child(app_icon(IconName::Settings, 15.0, theme.text_tertiary))
-                    })
-                    .child({
-                        let server_chip = div()
-                            .id("open-server-picker")
-                            .tab_index(0)
-                            .w(px(26.0))
-                            .h(px(26.0))
-                            .rounded(px(6.0))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .cursor_pointer()
-                            .hover(|s| s.bg(theme.overlay))
-                            .active(|s| s.bg(theme.overlay_strong))
-                            .tooltip(Tooltip::text("Servers"))
-                            .child(app_icon(IconName::Server, 15.0, theme.text_tertiary));
-
-                        let on_open_server_settings = on_open_server_settings.clone();
-                        dropdown_menu(
-                            server_chip,
-                            "sidebar-server-menu",
-                            &server_menu,
-                            MenuAlign::AboveRight,
-                            move |_| {
-                                let mut items = environments
-                                    .iter()
-                                    .map(|env| {
-                                        let env_id = env.id.clone();
-                                        let on_switch = on_switch_env.clone();
-                                        let is_active = env.is_active;
-                                        let label = env.name.clone();
-                                        MenuItem::new(label, move |window, cx| {
-                                            (on_switch)(env_id.clone(), window, cx);
-                                        })
-                                        .icon(IconName::Server.path())
-                                        .selected(is_active)
-                                    })
-                                    .collect::<Vec<_>>();
-
-                                if !items.is_empty() {
-                                    items.push(MenuItem::Separator);
-                                }
-                                let on_open_server_settings = on_open_server_settings.clone();
-                                items.push(
-                                    MenuItem::new("Server Settings…", move |window, cx| {
-                                        (on_open_server_settings)(window, cx);
-                                    })
-                                    .icon(IconName::Settings.path()),
-                                );
-                                items
-                            },
-                        )
                     }),
             )
             // The divider is also the resize target. Keep the hit area a few

@@ -743,7 +743,6 @@ impl ConsoleDesktopApp {
             environments: Vec::new(),
             active_env_id: None,
             env_probes: std::collections::HashMap::new(),
-            server_menu: console_ui::primitives::ContextMenuHandle::new(cx),
             sessions_by_env: std::collections::HashMap::new(),
             projects_by_env: std::collections::HashMap::new(),
             sidebar_env_filter: None,

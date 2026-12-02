@@ -83,6 +83,8 @@ pub fn draft_badge(id: ElementId, theme: Theme) -> Stateful<Div> {
 pub struct HostBadgeInfo {
     pub label: String,
     pub show_label: bool,
+    /// Local-host chats carry their name for the hover card only.
+    pub in_row: bool,
 }
 
 pub fn host_badge(id: ElementId, badge: &HostBadgeInfo, theme: Theme) -> Stateful<Div> {

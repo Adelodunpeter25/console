@@ -348,7 +348,7 @@ impl RenderOnce for SidebarSessionItem {
                             theme,
                         ))
                     })
-                    .when_some(self.host_badge.as_ref(), |el, badge| {
+                    .when_some(self.host_badge.as_ref().filter(|b| b.in_row), |el, badge| {
                         el.child(host_badge(
                             ElementId::Name(format!("host-{}", session.id).into()),
                             badge,
@@ -425,6 +425,7 @@ impl RenderOnce for SidebarSessionItem {
                     session.updated_at,
                     model_name.as_deref(),
                     &self.project_name,
+                    self.host_badge.as_ref().map(|b| b.label.as_str()),
                     branch,
                     is_worktree,
                     status_label,

@@ -657,15 +657,14 @@ impl ConsoleDesktopApp {
                 for s in sessions.iter() {
                     if seen_sessions.insert(s.id.clone()) {
                         merged_sessions.push(s.clone());
-                        if !is_local {
-                            host_badges.insert(
-                                s.id.clone(),
-                                console_ui::layout::sidebar::HostBadgeInfo {
-                                    label: env.name.clone(),
-                                    show_label: true,
-                                },
-                            );
-                        }
+                        host_badges.insert(
+                            s.id.clone(),
+                            console_ui::layout::sidebar::HostBadgeInfo {
+                                label: env.name.clone(),
+                                show_label: true,
+                                in_row: !is_local,
+                            },
+                        );
                     }
                 }
             }

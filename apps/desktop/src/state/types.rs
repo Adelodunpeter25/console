@@ -629,7 +629,6 @@ pub struct ConsoleDesktopApp {
     pub environments: Vec<super::environments::Environment>,
     pub active_env_id: Option<String>,
     pub env_probes: std::collections::HashMap<String, console_ui::settings::ProbeState>,
-    pub server_menu: console_ui::primitives::ContextMenuHandle,
     pub sessions_by_env: std::collections::HashMap<String, Rc<[SessionHeader]>>,
     pub projects_by_env: std::collections::HashMap<String, Rc<[ProjectInfo]>>,
     pub sidebar_env_filter: Option<String>,
