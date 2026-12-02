@@ -25,6 +25,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.style.TextOverflow
 import com.console.mobile.core.util.urlHostPort
+import com.console.mobile.data.store.Environment
 import com.console.mobile.ui.components.common.new.BaseSheet
 import com.console.mobile.ui.components.common.new.SectionCard
 import com.console.mobile.ui.components.common.new.SectionDivider
@@ -117,6 +118,12 @@ fun SettingsScreen(
 private fun SettingsLanding(onBack: () -> Unit, onOpen: (SettingsSection) -> Unit) {
     val envState by AppContainer.environmentsStateHolder.state.collectAsStateWithLifecycle()
     val activeEnv = envState.environments.firstOrNull { it.id == envState.activeId }
+    // Names can collide (one machine reachable on two ports); the picker row
+    // then needs the address to say which server it means.
+    fun envLabel(env: Environment): String {
+        val shared = envState.environments.count { it.name == env.name } > 1
+        return if (shared) "${env.name} · ${urlHostPort(env.url)}" else env.name
+    }
     var serverPickerOpen by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -147,7 +154,7 @@ private fun SettingsLanding(onBack: () -> Unit, onOpen: (SettingsSection) -> Uni
                         )
                         Column(modifier = Modifier.weight(1f).padding(start = 14.dp, end = 8.dp)) {
                             Text(
-                                activeEnv?.name ?: "Select server",
+                                activeEnv?.let { envLabel(it) } ?: "Select server",
                                 color = NewTheme.TextPrimary,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Medium,
@@ -220,7 +227,7 @@ private fun SettingsLanding(onBack: () -> Unit, onOpen: (SettingsSection) -> Uni
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                env.name,
+                                envLabel(env),
                                 color = NewTheme.TextPrimary,
                                 fontSize = 16.sp,
                                 maxLines = 1,
