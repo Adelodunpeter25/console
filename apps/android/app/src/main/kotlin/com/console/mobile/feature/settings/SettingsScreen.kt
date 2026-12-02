@@ -19,8 +19,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.style.TextOverflow
+import com.console.mobile.core.util.urlHostPort
+import com.console.mobile.ui.components.common.new.BaseSheet
+import com.console.mobile.ui.components.common.new.SectionCard
+import com.console.mobile.ui.components.common.new.SectionDivider
+import io.github.lyxnx.compose.ui.tablericons.outline.Check
+import io.github.lyxnx.compose.ui.tablericons.outline.ChevronDown
+import io.github.lyxnx.compose.ui.tablericons.outline.Server
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -102,6 +115,11 @@ fun SettingsScreen(
 
 @Composable
 private fun SettingsLanding(onBack: () -> Unit, onOpen: (SettingsSection) -> Unit) {
+    val envState by AppContainer.environmentsStateHolder.state.collectAsStateWithLifecycle()
+    val activeEnv = envState.environments.firstOrNull { it.id == envState.activeId }
+    var serverPickerOpen by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
     ProvideHazeState { hazeState ->
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
@@ -112,6 +130,49 @@ private fun SettingsLanding(onBack: () -> Unit, onOpen: (SettingsSection) -> Uni
                 .padding(horizontal = 16.dp)
                 .padding(top = PageHeaderHeight, bottom = PageBottomPadding),
         ) {
+            if (envState.environments.isNotEmpty()) {
+                Section("Active server") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { serverPickerOpen = true }
+                            .padding(horizontal = 18.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            TablerIcons.Outline.Server,
+                            contentDescription = null,
+                            tint = NewTheme.Accent,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f).padding(start = 14.dp, end = 8.dp)) {
+                            Text(
+                                activeEnv?.name ?: "Select server",
+                                color = NewTheme.TextPrimary,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (activeEnv != null) {
+                                Text(
+                                    urlHostPort(activeEnv.url),
+                                    color = NewTheme.TextMuted,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Icon(
+                            TablerIcons.Outline.ChevronDown,
+                            contentDescription = "Switch server",
+                            tint = NewTheme.TextMuted,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
             Section("Connections") {
                 NavRow(icon = TablerIcons.Outline.Wifi, title = "Servers") { onOpen(SettingsSection.Servers) }
                 NavRow(icon = TablerIcons.Outline.UserCircle, title = "Providers") { onOpen(SettingsSection.Providers) }
@@ -134,5 +195,52 @@ private fun SettingsLanding(onBack: () -> Unit, onOpen: (SettingsSection) -> Uni
             modifier = Modifier.align(Alignment.TopCenter),
         )
     }
+    }
+
+    if (serverPickerOpen) {
+        BaseSheet(onDismiss = { serverPickerOpen = false }, title = "Active server") {
+            SectionCard {
+                envState.environments.forEachIndexed { index, env ->
+                    val isActive = env.id == envState.activeId
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                if (!isActive) {
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) {
+                                            AppContainer.environmentsRepository.activateEnvironment(env.id)
+                                        }
+                                    }
+                                }
+                                serverPickerOpen = false
+                            }
+                            .padding(horizontal = 18.dp, vertical = 15.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                env.name,
+                                color = NewTheme.TextPrimary,
+                                fontSize = 16.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                urlHostPort(env.url),
+                                color = NewTheme.TextMuted,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (isActive) {
+                            Icon(TablerIcons.Outline.Check, contentDescription = "Active", tint = NewTheme.Success)
+                        }
+                    }
+                    if (index < envState.environments.lastIndex) SectionDivider()
+                }
+            }
+        }
     }
 }
