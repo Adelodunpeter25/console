@@ -556,6 +556,29 @@ impl ConsoleDesktopApp {
         self.automation_stream = desk.automation_stream;
         self.webhook_stream = desk.webhook_stream;
         self.sync_workspace_webviews(cx);
+        self.reload_visible_chats(cx);
+    }
+
+    /// Parking empties the shared transcript and composer, and a chat that was
+    /// running while its desk was parked never had its events applied. Bring
+    /// every pane that shows a chat back in step with its server.
+    fn reload_visible_chats(&mut self, cx: &mut Context<Self>) {
+        let panes: Vec<(String, String)> = self
+            .workspace_root
+            .leaves()
+            .iter()
+            .filter_map(|leaf| {
+                self.active_session_for_pane(&leaf.id)
+                    .map(|session_id| (leaf.id.clone(), session_id))
+            })
+            .collect();
+        let shared_composer = self.composer_input.entity_id();
+        for (pane_id, session_id) in panes {
+            if self.composer_for_pane(&pane_id).entity_id() == shared_composer {
+                self.restore_draft_for_pane(&pane_id, Some(&session_id), cx);
+            }
+            self.load_session_messages_for_pane(pane_id, session_id, cx);
+        }
     }
 
     pub fn activate_environment(&mut self, env_id: String, cx: &mut Context<Self>) {
