@@ -59,6 +59,10 @@ apps/desktop/release
 # Reference clone (t3code) - mobile folder only
 t3code/
 
+# Third-party checkouts cloned under reference/ to read other projects' work.
+# Never committed: they are large, and none of it is our code.
+reference/
+
 # macOS
 .DS_Store
 
