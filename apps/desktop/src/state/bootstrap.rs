@@ -133,10 +133,20 @@ impl ConsoleDesktopApp {
         target: crate::window::WindowLaunchTarget,
         cx: &mut Context<Self>,
     ) {
-        let client_clone = self.client.clone();
+        let fallback_client = self.client.clone();
+        let active = self.active_env();
         let target_for_bootstrap = target;
 
         cx.spawn(async move |entity, cx| {
+            // The active server's own client, not the placeholder the app was
+            // built with: that one points at the default address until the
+            // server list is applied.
+            let client_clone = match active {
+                Some((env_id, url)) => {
+                    super::environments::client_for_env(&env_id, &url).await
+                }
+                None => fallback_client,
+            };
             // 1. Fetch the session list for the sidebar.
             match client_clone.sessions.list(None, None).await {
                 Ok(sessions) => {
@@ -389,12 +399,24 @@ impl ConsoleDesktopApp {
         .detach();
 
         // 5. Periodic polling for session list / working status sync across surfaces.
-        let poll_client = self.client.clone();
+        let poll_fallback = self.client.clone();
         cx.spawn(async move |entity, cx| {
             loop {
                 cx.background_executor()
                     .timer(std::time::Duration::from_secs(30))
                     .await;
+                // Resolved every round, so a server switch is followed.
+                let active = cx.update(|cx| {
+                    entity
+                        .upgrade()
+                        .and_then(|app| app.read(cx).active_env())
+                });
+                let poll_client = match active {
+                    Some((env_id, url)) => {
+                        super::environments::client_for_env(&env_id, &url).await
+                    }
+                    None => poll_fallback.clone(),
+                };
                 if let Ok(sessions) = poll_client.sessions.list(None, None).await {
                     let _ = cx.update(|cx| {
                         if let Some(app) = entity.upgrade() {

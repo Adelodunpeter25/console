@@ -174,7 +174,7 @@ impl ConsoleDesktopApp {
                         app.update(cx, |this, cx| {
                             if this.is_env_active(&active_id) {
                                 this.set_active_client(client, cx);
-                                this.init_port_stream(cx);
+                                this.restart_active_server_work(cx);
                                 this.sync_browser_cookies_to_server(cx);
                             }
                         });
@@ -570,6 +570,12 @@ impl ConsoleDesktopApp {
             self.park_current_desk(&prev_env_id, cx);
         }
         self.active_env_id = Some(env_id.clone());
+        // Swap the active client now, not in the async step below: until it
+        // happens every call made through `self.client` still reaches the
+        // server we just left. Every server is registered by the list load.
+        if let Some(client) = console_core::connections::shared().get(&env_id) {
+            self.set_active_client(client, cx);
+        }
         // Switching servers is the other half of the trigger. Each server keeps
         // its own dismissal bit, so a server already set up stays silent while
         // a newly added one opens the panel.
@@ -673,6 +679,24 @@ impl ConsoleDesktopApp {
             });
         })
         .detach();
+    }
+
+    /// The active server's id and address, read when asked rather than held.
+    pub(crate) fn active_env(&self) -> Option<(String, String)> {
+        let id = self.active_env_id.clone()?;
+        let url = self.env_url(&id)?;
+        Some((id, url))
+    }
+
+    /// Streams and loads that must talk to whichever server is active now.
+    /// Run after the active client changes, and once at startup when it is set.
+    pub(crate) fn restart_active_server_work(&mut self, cx: &mut Context<Self>) {
+        self.init_port_stream(cx);
+        self.init_automation_stream(cx);
+        self.init_webhook_stream(cx);
+        self.refresh_draft_session_ids(cx);
+        self.refresh_auth_status(cx);
+        self.refresh_stt_status(cx);
     }
 
     pub(crate) fn env_url(&self, env_id: &str) -> Option<String> {
