@@ -208,9 +208,9 @@ impl ConsoleDesktopApp {
                     };
                     app.update(cx, |this, cx| {
                         if tab.is_empty() {
-                            this.close_workspace_pane(&pane, cx);
+                            this.close_workspace_pane_confirmed(&pane, cx);
                         } else {
-                            this.request_close_tab(&pane, &tab, cx);
+                            this.close_tab_and_sync_pane(&pane, &tab, cx);
                         }
                     });
                 })

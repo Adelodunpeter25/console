@@ -754,9 +754,6 @@ impl ConsoleDesktopApp {
 
     /// Close a split pane and collapse its parent into the remaining sibling.
     pub fn close_workspace_pane(&mut self, pane_id: &str, cx: &mut Context<Self>) {
-        // The pane's chat loses its transcript with the pane, so its position
-        // is recorded before the pane goes away.
-        self.save_pane_scroll_position(pane_id, cx);
         let running = self.running_terminal_count(pane_id, cx);
         if running > 0 {
             let detail = if running == 1 {
@@ -769,6 +766,15 @@ impl ConsoleDesktopApp {
             self.confirm_close_running_terminals(pane_id, "", &detail, cx);
             return;
         }
+        self.close_workspace_pane_confirmed(pane_id, cx);
+    }
+
+    /// Pane close after the terminal guard has been answered. Must not
+    /// re-check running terminals or it would prompt again on the confirm.
+    pub(crate) fn close_workspace_pane_confirmed(&mut self, pane_id: &str, cx: &mut Context<Self>) {
+        // The pane's chat loses its transcript with the pane, so its position
+        // is recorded before the pane goes away.
+        self.save_pane_scroll_position(pane_id, cx);
         // A pane close takes its tabs with it, so it needs the same guard as
         // closing one dirty file tab.
         let dirty_paths: Vec<String> = self
