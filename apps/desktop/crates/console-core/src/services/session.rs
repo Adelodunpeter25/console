@@ -2,7 +2,22 @@ use crate::types::*;
 use crate::utils::HttpTransport;
 use anyhow::{Context, Result, anyhow};
 use prost::Message;
+use serde::{Deserialize, Serialize};
 use std::time::Duration;
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionLayout {
+    pub session_id: String,
+    pub version: u32,
+    pub layout_json: String,
+    pub updated_at: i64,
+}
+
+#[derive(Deserialize)]
+struct SessionLayoutData {
+    layout: Option<SessionLayout>,
+}
 
 const PROTO_CONTENT_TYPE: &str = "application/x-protobuf";
 
@@ -923,6 +938,70 @@ impl SessionService {
             Err(anyhow!(body.error.unwrap_or_else(|| {
                 "Failed to permanently delete session".into()
             })))
+        }
+    }
+
+    pub async fn get_layout(&self, id: &str) -> Result<Option<SessionLayout>> {
+        let url = self
+            .transport
+            .url(&format!("/api/sessions/{}/layout", urlencoding::encode(id)))
+            .await;
+        let resp = self
+            .transport
+            .client()
+            .get(&url)
+            .headers(self.transport.build_headers().await)
+            .send()
+            .await
+            .context("Failed to get session layout")?;
+
+        let body: ApiResponse<SessionLayoutData> = self
+            .transport
+            .decode_json(resp)
+            .await
+            .context("Failed to parse session layout response")?;
+        if body.success {
+            Ok(body.data.and_then(|d| d.layout))
+        } else {
+            Err(anyhow!(body.error.unwrap_or_else(|| {
+                "Failed to load session layout".into()
+            })))
+        }
+    }
+
+    pub async fn put_layout(
+        &self,
+        id: &str,
+        version: u32,
+        layout_json: &str,
+    ) -> Result<SessionLayout> {
+        let url = self
+            .transport
+            .url(&format!("/api/sessions/{}/layout", urlencoding::encode(id)))
+            .await;
+        let resp = self
+            .transport
+            .client()
+            .put(&url)
+            .headers(self.transport.build_headers().await)
+            .json(&serde_json::json!({
+                "version": version,
+                "layoutJson": layout_json,
+            }))
+            .send()
+            .await
+            .context("Failed to save session layout")?;
+
+        let body: ApiResponse<SessionLayoutData> = self
+            .transport
+            .decode_json(resp)
+            .await
+            .context("Failed to parse save session layout response")?;
+        match (body.success, body.data.and_then(|d| d.layout)) {
+            (true, Some(layout)) => Ok(layout),
+            _ => Err(anyhow!(body.error.unwrap_or_else(|| {
+                "Failed to save session layout".into()
+            }))),
         }
     }
 }

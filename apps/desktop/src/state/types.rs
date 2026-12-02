@@ -630,6 +630,12 @@ pub struct ConsoleDesktopApp {
     pub active_env_id: Option<String>,
     pub env_probes: std::collections::HashMap<String, console_ui::settings::ProbeState>,
     pub server_menu: console_ui::primitives::ContextMenuHandle,
+    pub sessions_by_env: std::collections::HashMap<String, Rc<[SessionHeader]>>,
+    pub projects_by_env: std::collections::HashMap<String, Rc<[ProjectInfo]>>,
+    pub sidebar_env_filter: Option<String>,
+    pub env_filter_menu: console_ui::primitives::ContextMenuHandle,
+    pub session_layouts_cache: std::collections::HashMap<String, crate::persistence::PersistedWorkspace>,
+    pub pending_open_session_id: Option<String>,
     pub deleted_sessions: Vec<SessionHeader>,
     /// The settings view. One per window, reused across openings, so a
     /// half-filled form keeps what was typed into it.

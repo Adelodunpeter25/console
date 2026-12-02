@@ -474,6 +474,101 @@ impl ConsoleDesktopApp {
         }
     }
 
+    pub(crate) fn save_current_session_layout(&mut self, cx: &mut Context<Self>) {
+        let Some(session_id) = self.selected_session_id.clone() else {
+            return;
+        };
+        let clean_root =
+            clean_root_for_workspace(&self.workspace_root, &self.selected_project_id);
+        let pane_id = self
+            .active_pane_id
+            .clone()
+            .filter(|pid| clean_root.leaves().iter().any(|l| &l.id == pid))
+            .or_else(|| clean_root.first_leaf().map(|leaf| leaf.id.clone()));
+        let active_tab_id = pane_id.as_deref().and_then(|pid| {
+            clean_root
+                .leaves()
+                .into_iter()
+                .find(|l| l.id == pid)
+                .and_then(|l| l.active_tab_id.clone())
+        });
+        let persisted = persistence::PersistedWorkspace {
+            id: session_id.clone(),
+            project_id: self.selected_project_id.clone(),
+            cwd: None,
+            name: None,
+            root: clean_root,
+            active_tab_id,
+            active_pane_id: pane_id,
+            bottom_terminal_tab_count: None,
+            bottom_terminal_active_idx: None,
+            script_tabs: None,
+        };
+        self.session_layouts_cache
+            .insert(session_id.clone(), persisted.clone());
+        let Ok(layout_json) = serde_json::to_string(&persisted) else {
+            return;
+        };
+        let client = self.client.clone();
+        cx.spawn(async move |_, _| {
+            if let Err(err) = client.sessions.put_layout(&session_id, 1, &layout_json).await {
+                log::warn!("Failed to save session layout for {session_id}: {err}");
+            }
+        })
+        .detach();
+    }
+
+    pub(crate) fn apply_persisted_session_layout(
+        &mut self,
+        session_id: &str,
+        persisted: persistence::PersistedWorkspace,
+        cx: &mut Context<Self>,
+    ) {
+        if self.selected_session_id.as_deref() != Some(session_id) {
+            return;
+        }
+        if console_ui::workspace::ops::is_workspace_empty(&persisted.root) {
+            return;
+        }
+        self.workspace_root = persisted.root;
+        if let Some(pane_id) = persisted.active_pane_id
+            && self
+                .workspace_root
+                .leaves()
+                .iter()
+                .any(|l| l.id == pane_id)
+        {
+            self.active_pane_id = Some(pane_id);
+        }
+        self.sync_workspace_webviews(cx);
+        cx.notify();
+    }
+
+    pub(crate) fn restore_session_layout(&mut self, session_id: &str, cx: &mut Context<Self>) {
+        if let Some(cached) = self.session_layouts_cache.get(session_id).cloned() {
+            self.apply_persisted_session_layout(session_id, cached, cx);
+        }
+        let client = self.client.clone();
+        let sid = session_id.to_string();
+        cx.spawn(async move |entity, cx| {
+            if let Ok(Some(layout)) = client.sessions.get_layout(&sid).await
+                && let Ok(persisted) =
+                    serde_json::from_str::<persistence::PersistedWorkspace>(&layout.layout_json)
+            {
+                let _ = cx.update(|cx| {
+                    if let Some(app) = entity.upgrade() {
+                        app.update(cx, |this, cx| {
+                            this.session_layouts_cache
+                                .insert(sid.clone(), persisted.clone());
+                            this.apply_persisted_session_layout(&sid, persisted, cx);
+                        });
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+
     fn flush_pending_window_state(&mut self) {
         if let Some(state) = self.pending_window_state.take() {
             persistence::window::save(state);

@@ -8,7 +8,10 @@ use gpui::{
     canvas, deferred, div, prelude::FluentBuilder, px,
 };
 
-use super::item_row::{draft_badge, row_container, scheduled_badge, status_slot, title_label};
+use super::item_row::{
+    HostBadgeInfo, draft_badge, host_badge, row_container, scheduled_badge, status_slot,
+    title_label,
+};
 use super::session_card::{
     CardStatusMark, SidebarHoverManager, dismiss_card, on_card_hover, on_row_hover,
     render_session_card_content,
@@ -87,6 +90,7 @@ pub struct SidebarSessionItem {
     has_draft: bool,
     has_automation: bool,
     has_webhook: bool,
+    host_badge: Option<HostBadgeInfo>,
     is_renaming: bool,
     rename_input: Option<Entity<ComposerInput>>,
     project_name: String,
@@ -130,6 +134,7 @@ impl SidebarSessionItem {
             has_draft,
             has_automation: false,
             has_webhook: false,
+            host_badge: None,
             is_renaming,
             rename_input,
             project_name,
@@ -149,6 +154,11 @@ impl SidebarSessionItem {
     pub fn scheduled(mut self, has_automation: bool, has_webhook: bool) -> Self {
         self.has_automation = has_automation;
         self.has_webhook = has_webhook;
+        self
+    }
+
+    pub fn host_badge(mut self, badge: Option<HostBadgeInfo>) -> Self {
+        self.host_badge = badge;
         self
     }
 }
@@ -337,6 +347,13 @@ impl RenderOnce for SidebarSessionItem {
                             ElementId::Name(format!("draft-{}", session.id).into()),
                             theme,
                         ))
+                    })
+                    .when_some(self.host_badge.as_ref(), |el, badge| {
+                        el.child(host_badge(
+                            ElementId::Name(format!("host-{}", session.id).into()),
+                            badge,
+                            theme,
+                        ))
                     }),
             );
 
@@ -473,6 +490,7 @@ pub fn render_sidebar_session_item(
     has_draft: bool,
     has_automation: bool,
     has_webhook: bool,
+    host_badge: Option<HostBadgeInfo>,
     on_select: &Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
     on_open_in_new_window: &Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
     on_rename: &Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
@@ -567,5 +585,6 @@ pub fn render_sidebar_session_item(
         },
     )
     .scheduled(has_automation, has_webhook)
+    .host_badge(host_badge)
     .into_any_element()
 }

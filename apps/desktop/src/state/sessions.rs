@@ -37,6 +37,9 @@ impl ConsoleDesktopApp {
             self.is_window_active,
         );
         self.sessions = Rc::from(sessions);
+        if let Some(env_id) = self.active_env_id.clone() {
+            self.sessions_by_env.insert(env_id, self.sessions.clone());
+        }
         self.refresh_dock_badge();
         if read_active && let Some(active) = active {
             // The refresh this triggers returns the chat read, so it ends there.
@@ -79,6 +82,9 @@ impl ConsoleDesktopApp {
                                 // a chat just created (it would look dead).
                                 if !created_meanwhile {
                                     this.sweep_dead_workspaces(cx);
+                                }
+                                if let Some(pending_id) = this.pending_open_session_id.take() {
+                                    this.select_and_open_session(pending_id, cx);
                                 }
                                 cx.notify();
                             });
@@ -1262,6 +1268,9 @@ impl ConsoleDesktopApp {
         // replaces its transcript.
         if let Some(prev_sid) = prev_sid.as_deref() {
             self.save_transcript_scroll_position_for_pane(&active_pane_id, prev_sid, cx);
+            if prev_sid != id {
+                self.save_current_session_layout(cx);
+            }
         }
 
         let target_session = self.sessions.iter().find(|s| s.id == id).cloned();
@@ -1305,6 +1314,7 @@ impl ConsoleDesktopApp {
             t.set_turns(Vec::new(), cx);
             t.clear_session_changes(cx);
         });
+        self.restore_session_layout(&id, cx);
         self.load_session_messages(id, cx);
         cx.notify();
     }

@@ -49,7 +49,7 @@ impl Render for ConsoleDesktopApp {
 
         let workspace_root = self.workspace_root.clone();
         let active_pane = self.active_pane_id.clone();
-        let sessions = self.sessions.clone();
+        let (sessions, sidebar_projects, host_badges) = self.merged_sidebar_data();
         let (automation_sessions, webhook_sessions) = self.scheduled_session_sets();
         // Shared "New Chat" action for the empty state's New Chat button. Opens
         // the floating composer, like ⌘N and the sidebar's New Task row, so the
@@ -482,7 +482,7 @@ impl Render for ConsoleDesktopApp {
                             self.sidebar_visible,
                             self.sidebar_width,
                             sessions,
-                            self.projects.clone(),
+                            sidebar_projects,
                             self.selected_session_id
                                 .clone()
                                 // A workspace with just one chat keeps it
@@ -504,7 +504,7 @@ impl Render for ConsoleDesktopApp {
                                 move |id: String, _w, cx| {
                                     if let Some(app) = entity.upgrade() {
                                         app.update(cx, |this, cx| {
-                                            this.select_and_open_session(id, cx);
+                                            this.open_session_across_environments(id, cx);
                                         });
                                     }
                                 }
@@ -717,6 +717,22 @@ impl Render for ConsoleDesktopApp {
                             },
                         )
                         .scheduled_sessions(automation_sessions, webhook_sessions)
+                        .multihost(
+                            host_badges,
+                            self.sidebar_env_filter.clone(),
+                            self.env_filter_menu.clone(),
+                            {
+                                let entity = entity.clone();
+                                move |filter: Option<String>, _w, cx| {
+                                    if let Some(app) = entity.upgrade() {
+                                        app.update(cx, |this, cx| {
+                                            this.sidebar_env_filter = filter;
+                                            cx.notify();
+                                        });
+                                    }
+                                }
+                            },
+                        )
                         .search(
                             self.sidebar_search_active,
                             self.sidebar_search_query.clone(),

@@ -4,6 +4,7 @@ package routes
 import (
 	device "github.com/Adelodunpeter25/console/apps/server-go/internal/services/device"
 	draft "github.com/Adelodunpeter25/console/apps/server-go/internal/services/draft"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/layout"
 	favorite "github.com/Adelodunpeter25/console/apps/server-go/internal/services/favorite"
 	filecomment "github.com/Adelodunpeter25/console/apps/server-go/internal/services/file_comment"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/git"
@@ -111,6 +112,7 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	RegisterFavoriteRoutes(app, favorite.NewService(cfg.DB))
 	draftService := draft.NewService(cfg.DB)
 	RegisterDraftRoutes(app, draftService)
+	RegisterLayoutRoutes(app, layout.NewService(cfg.DB))
 	RegisterFileCommentRoutes(app, filecomment.NewService(cfg.DB))
 	RegisterPortRoutes(app, cfg.Ports)
 	RegisterSettingsRoutes(app, settings.NewService())

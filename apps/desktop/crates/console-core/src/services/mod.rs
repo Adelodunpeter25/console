@@ -54,7 +54,7 @@ pub use server_auth::{
     DeviceInfo, PairingData, PairingGrantData, PairingGrantRequest, PairingRequest,
     ServerAuthService, ServerDevice, ServerDevicesResponse,
 };
-pub use session::SessionService;
+pub use session::{SessionLayout, SessionService};
 pub use settings::{PatchRoleMapping, PatchSettingsBody, SettingsService};
 pub use stt::SttService;
 pub use terminal::TerminalService;

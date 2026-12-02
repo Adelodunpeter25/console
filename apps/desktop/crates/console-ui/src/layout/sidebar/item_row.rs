@@ -79,6 +79,39 @@ pub fn draft_badge(id: ElementId, theme: Theme) -> Stateful<Div> {
 }
 
 /// Marker shown next to a title when the chat has an active automation or webhook.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HostBadgeInfo {
+    pub label: String,
+    pub show_label: bool,
+}
+
+pub fn host_badge(id: ElementId, badge: &HostBadgeInfo, theme: Theme) -> Stateful<Div> {
+    let label = badge.label.clone();
+    div()
+        .id(id)
+        .flex_none()
+        .max_w(px(88.0))
+        .px(px(4.0))
+        .py(px(1.0))
+        .rounded(px(4.0))
+        .bg(theme.overlay)
+        .flex()
+        .items_center()
+        .gap_x(px(3.0))
+        .tooltip(Tooltip::text(label.clone()))
+        .child(app_icon(IconName::Server, 10.0, theme.accent))
+        .when(badge.show_label, |el| {
+            el.child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(10.5))
+                    .text_color(theme.text_secondary)
+                    .child(label),
+            )
+        })
+}
+
 pub fn scheduled_badge(
     id: ElementId,
     has_automation: bool,

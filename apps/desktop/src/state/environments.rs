@@ -145,11 +145,12 @@ impl ConsoleDesktopApp {
         })
         .detach();
 
-        // Auto probe configured environments
+        // Auto probe configured environments and load their session lists
         let env_ids: Vec<String> = self.environments.iter().map(|e| e.id.clone()).collect();
         for id in env_ids {
             self.probe_environment(id, cx);
         }
+        self.load_all_environment_sessions(cx);
     }
 
     pub fn active_environment_url(&self) -> String {
@@ -243,8 +244,11 @@ impl ConsoleDesktopApp {
                 .as_millis()
         );
         let env = Environment { id, name, url };
+        let env_id = env.id.clone();
         self.environments.push(env);
         self.save_persisted_environments();
+        self.probe_environment(env_id, cx);
+        self.load_all_environment_sessions(cx);
         crate::window::broadcast_settings_refresh(cx);
         cx.notify();
     }
@@ -294,6 +298,7 @@ impl ConsoleDesktopApp {
             }
 
             self.probe_environment(env_id, cx);
+            self.load_all_environment_sessions(cx);
             crate::window::broadcast_settings_refresh(cx);
             cx.notify();
         }
@@ -305,6 +310,11 @@ impl ConsoleDesktopApp {
         }
         self.environments.retain(|e| e.id != env_id);
         self.env_probes.remove(&env_id);
+        self.sessions_by_env.remove(&env_id);
+        self.projects_by_env.remove(&env_id);
+        if self.sidebar_env_filter.as_deref() == Some(&env_id) {
+            self.sidebar_env_filter = None;
+        }
         self.save_persisted_environments();
         crate::window::broadcast_settings_refresh(cx);
         cx.notify();
@@ -317,6 +327,7 @@ impl ConsoleDesktopApp {
         let Some(env) = self.environments.iter().find(|e| e.id == env_id).cloned() else {
             return;
         };
+        self.save_current_session_layout(cx);
         self.active_env_id = Some(env_id);
         // Switching servers is the other half of the trigger. Each server keeps
         // its own dismissal bit, so a server already set up stays silent while
@@ -512,5 +523,143 @@ impl ConsoleDesktopApp {
             });
         })
         .detach();
+    }
+
+    pub fn load_all_environment_sessions(&mut self, cx: &mut Context<Self>) {
+        let envs = self.environments.clone();
+        for env in envs {
+            let env_id = env.id.clone();
+            let url = env.url.clone();
+            let token = crate::persistence::server_auth_token(&url);
+            cx.spawn(async move |entity, cx| {
+                let client = console_core::ConsoleClient::new_with_auth(Some(url), token);
+                let (sessions_res, projects_res) = futures::join!(
+                    client.sessions.list(None, None),
+                    client.projects.list(),
+                );
+                let _ = cx.update(|cx| {
+                    if let Some(app) = entity.upgrade() {
+                        app.update(cx, |this, cx| {
+                            if let Ok(sessions) = sessions_res {
+                                this.sessions_by_env
+                                    .insert(env_id.clone(), std::rc::Rc::from(sessions));
+                            }
+                            if let Ok(projects) = projects_res {
+                                this.projects_by_env
+                                    .insert(env_id.clone(), std::rc::Rc::from(projects));
+                            }
+                            cx.notify();
+                        });
+                    }
+                });
+            })
+            .detach();
+        }
+    }
+
+    pub fn env_id_for_session(&self, session_id: &str) -> Option<String> {
+        if self.sessions.iter().any(|s| s.id == session_id)
+            && let Some(active) = &self.active_env_id
+        {
+            return Some(active.clone());
+        }
+        for (env_id, sessions) in &self.sessions_by_env {
+            if sessions.iter().any(|s| s.id == session_id) {
+                return Some(env_id.clone());
+            }
+        }
+        None
+    }
+
+    pub fn open_session_across_environments(
+        &mut self,
+        session_id: String,
+        cx: &mut Context<Self>,
+    ) {
+        let target_env = self.env_id_for_session(&session_id);
+        if let Some(env_id) = target_env
+            && self.active_env_id.as_deref() != Some(env_id.as_str())
+        {
+            self.pending_open_session_id = Some(session_id);
+            self.activate_environment(env_id, cx);
+            return;
+        }
+        self.select_and_open_session(session_id, cx);
+    }
+
+    pub fn merged_sidebar_data(
+        &self,
+    ) -> (
+        std::rc::Rc<[console_core::SessionHeader]>,
+        std::rc::Rc<[console_core::ProjectInfo]>,
+        std::collections::HashMap<String, console_ui::layout::sidebar::HostBadgeInfo>,
+    ) {
+        if self.environments.len() <= 1 {
+            return (
+                self.sessions.clone(),
+                self.projects.clone(),
+                std::collections::HashMap::new(),
+            );
+        }
+
+        let mut merged_sessions = Vec::new();
+        let mut merged_projects = Vec::new();
+        let mut seen_sessions = std::collections::HashSet::new();
+        let mut seen_projects = std::collections::HashSet::new();
+        let mut host_badges = std::collections::HashMap::new();
+
+        let local_env_id = self
+            .environments
+            .iter()
+            .find(|e| e.id == "default-local" || e.url.contains("localhost") || e.url.contains("127.0.0.1"))
+            .map(|e| e.id.as_str());
+
+        for env in &self.environments {
+            if let Some(filter) = self.sidebar_env_filter.as_deref()
+                && env.id != filter
+            {
+                continue;
+            }
+            let is_local = local_env_id == Some(env.id.as_str());
+            let sessions = if self.active_env_id.as_deref() == Some(env.id.as_str()) {
+                Some(&self.sessions)
+            } else {
+                self.sessions_by_env.get(&env.id)
+            };
+            if let Some(sessions) = sessions {
+                for s in sessions.iter() {
+                    if seen_sessions.insert(s.id.clone()) {
+                        merged_sessions.push(s.clone());
+                        if !is_local {
+                            host_badges.insert(
+                                s.id.clone(),
+                                console_ui::layout::sidebar::HostBadgeInfo {
+                                    label: env.name.clone(),
+                                    show_label: true,
+                                },
+                            );
+                        }
+                    }
+                }
+            }
+            let projects = if self.active_env_id.as_deref() == Some(env.id.as_str()) {
+                Some(&self.projects)
+            } else {
+                self.projects_by_env.get(&env.id)
+            };
+            if let Some(projects) = projects {
+                for p in projects.iter() {
+                    if seen_projects.insert(p.id.clone()) {
+                        merged_projects.push(p.clone());
+                    }
+                }
+            }
+        }
+
+        (
+            std::rc::Rc::from(merged_sessions),
+            std::rc::Rc::from(merged_projects),
+            host_badges,
+        )
     }
 }
