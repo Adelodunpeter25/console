@@ -49,14 +49,6 @@ fn probe_state_for(status: console_core::ServerStatus) -> ProbeState {
     }
 }
 
-fn worktree_branch(session: &console_core::SessionHeader) -> Option<&str> {
-    session
-        .worktree
-        .as_ref()
-        .map(|wt| wt.branch.as_str())
-        .filter(|b| !b.is_empty())
-}
-
 impl Environment {
     /// The server seeded on first launch.
     ///
@@ -733,78 +725,64 @@ impl ConsoleDesktopApp {
         self.active_env_id.as_deref() == Some(env_id)
     }
 
-    /// Branch lookups for chats the active server just listed.
-    pub(crate) fn refresh_active_session_branches(&mut self, all: bool, cx: &mut Context<Self>) {
-        if let Some(env_id) = self.active_env_id.clone() {
-            let sessions = self.sessions.to_vec();
-            self.refresh_session_branches(env_id, sessions, all, cx);
+    pub fn load_all_environment_sessions(&mut self, cx: &mut Context<Self>) {
+        for env in self.environments.clone() {
+            self.load_environment_sessions(env.id, cx);
         }
     }
 
-    /// Re-read the checked-out branch of every chat's folder, on every server.
-    pub(crate) fn refresh_all_session_branches(&mut self, cx: &mut Context<Self>) {
+    /// Every server except the active one, whose list is already live.
+    pub fn load_inactive_environment_sessions(&mut self, cx: &mut Context<Self>) {
         for env in self.environments.clone() {
-            let sessions = if self.is_env_active(&env.id) {
-                Some(self.sessions.clone())
-            } else {
-                self.sessions_by_env.get(&env.id).cloned()
-            };
-            if let Some(sessions) = sessions {
-                self.refresh_session_branches(env.id, sessions.to_vec(), true, cx);
+            if !self.is_env_active(&env.id) {
+                self.load_environment_sessions(env.id, cx);
             }
         }
     }
 
-    /// Branch lookups for one server's chats. Worktree chats carry their own
-    /// branch in the header; the rest cost one git call per distinct folder.
-    /// `all` re-reads folders already known, otherwise only new chats are
-    /// looked up.
-    pub(crate) fn refresh_session_branches(
-        &mut self,
-        env_id: String,
-        sessions: Vec<console_core::SessionHeader>,
-        all: bool,
-        cx: &mut Context<Self>,
-    ) {
-        let mut cwds: Vec<String> = sessions
-            .iter()
-            .filter(|s| !s.cwd.is_empty() && worktree_branch(s).is_none())
-            .filter(|s| all || !self.branch_by_session.contains_key(&s.id))
-            .map(|s| s.cwd.clone())
-            .collect();
-        cwds.sort();
-        cwds.dedup();
-        if cwds.is_empty() {
-            return;
-        }
+    pub fn load_environment_sessions(&mut self, env_id: String, cx: &mut Context<Self>) {
         let Some(url) = self.env_url(&env_id) else {
             return;
         };
         cx.spawn(async move |entity, cx| {
             let client = client_for_env(&env_id, &url).await;
-            let lookups = futures::future::join_all(cwds.iter().map(|cwd| {
-                let client = &client;
-                async move { client.git.get_status(Some(cwd)).await.ok().map(|s| s.branch) }
-            }));
+            let connections = console_core::connections::shared();
+            // The pool only bounds connecting; a server that accepts and then
+            // stalls would otherwise leave this request pending forever.
+            let fetch = Box::pin(async {
+                futures::join!(client.sessions.list(None, None), client.projects.list())
+            });
             let timeout = Box::pin(cx.background_executor().timer(Duration::from_secs(10)));
-            let Either::Left((found, _)) =
-                futures::future::select(Box::pin(lookups), timeout).await
-            else {
+            let Either::Left((fetched, _)) = futures::future::select(fetch, timeout).await else {
+                log::warn!("Timed out loading sessions from environment {env_id}");
+                connections.set_status(&env_id, console_core::ServerStatus::Offline);
                 return;
             };
-            let by_cwd: std::collections::HashMap<&String, String> = cwds
-                .iter()
-                .zip(found)
-                .filter_map(|(cwd, branch)| Some((cwd, branch.filter(|b| !b.is_empty())?)))
-                .collect();
-            let found: Vec<(String, String)> = sessions
-                .iter()
-                .filter_map(|s| Some((s.id.clone(), by_cwd.get(&s.cwd)?.clone())))
-                .collect();
+            let (sessions_res, projects_res) = fetched;
+            match &sessions_res {
+                Ok(_) => connections.set_status(&env_id, console_core::ServerStatus::Online),
+                Err(err) => {
+                    log::warn!("Failed to load sessions from environment {env_id}: {err:#}");
+                    connections.note_failure(&env_id, err);
+                }
+            }
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
-                        this.branch_by_session.extend(found);
+                        // Removed or re-pointed while the request was in flight.
+                        if this.env_url(&env_id).as_deref() != Some(url.as_str()) {
+                            return;
+                        }
+                        this.sync_probe_state(&env_id);
+                        if let Ok(sessions) = sessions_res {
+                            this.sessions_by_env
+                                .insert(env_id.clone(), std::rc::Rc::from(sessions));
+                            this.refresh_dock_badge();
+                        }
+                        if let Ok(projects) = projects_res {
+                            this.projects_by_env
+                                .insert(env_id.clone(), std::rc::Rc::from(projects));
+                        }
                         cx.notify();
                     });
                 }
@@ -932,82 +910,7 @@ impl ConsoleDesktopApp {
     pub(crate) fn forget_session_caches(&mut self, env_id: &str, session_id: &str) {
         self.session_layouts_cache
             .remove(&(env_id.to_string(), session_id.to_string()));
-        self.branch_by_session.remove(session_id);
         self.session_env_hint.remove(session_id);
-    }
-
-    pub fn load_all_environment_sessions(&mut self, cx: &mut Context<Self>) {
-        for env in self.environments.clone() {
-            self.load_environment_sessions(env.id, cx);
-        }
-    }
-
-    /// Every server except the active one, whose list is already live.
-    pub fn load_inactive_environment_sessions(&mut self, cx: &mut Context<Self>) {
-        for env in self.environments.clone() {
-            if !self.is_env_active(&env.id) {
-                self.load_environment_sessions(env.id, cx);
-            }
-        }
-    }
-
-    pub fn load_environment_sessions(&mut self, env_id: String, cx: &mut Context<Self>) {
-        let Some(url) = self.env_url(&env_id) else {
-            return;
-        };
-        cx.spawn(async move |entity, cx| {
-            let client = client_for_env(&env_id, &url).await;
-            let connections = console_core::connections::shared();
-            // The pool only bounds connecting; a server that accepts and then
-            // stalls would otherwise leave this request pending forever.
-            let fetch = Box::pin(async {
-                futures::join!(client.sessions.list(None, None), client.projects.list())
-            });
-            let timeout = Box::pin(cx.background_executor().timer(Duration::from_secs(10)));
-            let Either::Left((fetched, _)) = futures::future::select(fetch, timeout).await else {
-                log::warn!("Timed out loading sessions from environment {env_id}");
-                connections.set_status(&env_id, console_core::ServerStatus::Offline);
-                return;
-            };
-            let (sessions_res, projects_res) = fetched;
-            match &sessions_res {
-                Ok(_) => connections.set_status(&env_id, console_core::ServerStatus::Online),
-                Err(err) => {
-                    log::warn!("Failed to load sessions from environment {env_id}: {err:#}");
-                    connections.note_failure(&env_id, err);
-                }
-            }
-            let _ = cx.update(|cx| {
-                if let Some(app) = entity.upgrade() {
-                    app.update(cx, |this, cx| {
-                        // Removed or re-pointed while the request was in flight.
-                        if this.env_url(&env_id).as_deref() != Some(url.as_str()) {
-                            return;
-                        }
-                        this.sync_probe_state(&env_id);
-                        if let Ok(sessions) = sessions_res {
-                            if !this.is_env_active(&env_id) {
-                                this.refresh_session_branches(
-                                    env_id.clone(),
-                                    sessions.clone(),
-                                    false,
-                                    cx,
-                                );
-                            }
-                            this.sessions_by_env
-                                .insert(env_id.clone(), std::rc::Rc::from(sessions));
-                            this.refresh_dock_badge();
-                        }
-                        if let Ok(projects) = projects_res {
-                            this.projects_by_env
-                                .insert(env_id.clone(), std::rc::Rc::from(projects));
-                        }
-                        cx.notify();
-                    });
-                }
-            });
-        })
-        .detach();
     }
 
     pub fn env_id_for_session(&self, session_id: &str) -> Option<String> {
@@ -1051,12 +954,9 @@ impl ConsoleDesktopApp {
         std::collections::HashMap<String, console_ui::layout::sidebar::SessionRowMeta>,
     ) {
         let multi = self.environments.len() > 1;
-        let meta_for = |s: &console_core::SessionHeader, host: Option<&str>| {
+        let meta_for = |_: &console_core::SessionHeader, host: Option<&str>| {
             console_ui::layout::sidebar::SessionRowMeta {
                 host: host.map(str::to_string),
-                branch: worktree_branch(s)
-                    .map(str::to_string)
-                    .or_else(|| self.branch_by_session.get(&s.id).cloned()),
             }
         };
 

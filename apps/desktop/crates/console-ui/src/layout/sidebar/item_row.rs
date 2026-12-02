@@ -79,11 +79,10 @@ pub fn draft_badge(id: ElementId, theme: Theme) -> Stateful<Div> {
         .child(app_icon(IconName::Pencil, 12.0, theme.text_tertiary))
 }
 
-/// What a chat's second line shows. Either part may be absent.
+/// What a chat's second line shows: the server it lives on, when there is one.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SessionRowMeta {
     pub host: Option<String>,
-    pub branch: Option<String>,
 }
 
 /// Marker shown next to a title when the chat has an active automation or webhook.

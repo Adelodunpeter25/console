@@ -711,9 +711,6 @@ pub struct ConsoleDesktopApp {
     pub sessions_by_env: std::collections::HashMap<String, Rc<[SessionHeader]>>,
     pub projects_by_env: std::collections::HashMap<String, Rc<[ProjectInfo]>>,
     pub sidebar_env_filter: Option<String>,
-    /// Checked-out branch per chat, from the chat's own server. Worktree
-    /// chats carry theirs in the header; the rest are looked up once.
-    pub branch_by_session: std::collections::HashMap<String, String>,
     /// One notification stream per server, keyed by server id with the URL it
     /// was opened against. Dropping an entry closes its stream.
     pub notification_streams: std::collections::HashMap<String, (String, gpui::Task<()>)>,

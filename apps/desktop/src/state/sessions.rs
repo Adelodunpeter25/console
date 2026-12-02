@@ -82,7 +82,6 @@ impl ConsoleDesktopApp {
                                     .iter()
                                     .any(|s| !known_at_request.contains(&s.id));
                                 this.set_session_list(sessions, cx);
-                                this.refresh_active_session_branches(false, cx);
                                 this.load_inactive_environment_sessions(cx);
                                 // Chats that no longer exist cannot be
                                 // restored to, so their remembered positions

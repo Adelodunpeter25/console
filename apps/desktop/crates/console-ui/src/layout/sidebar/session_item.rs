@@ -82,23 +82,17 @@ pub fn settle_tooltip_label(settled: bool) -> String {
     format!("{action} ({SETTLE_SHORTCUT_LABEL})")
 }
 
-/// One icon-and-text entry of the row's second line.
-/// `keep_full` entries are never squeezed: the server name is the one thing
-/// that must stay readable, so the branch beside it gives way first.
-fn meta_item(icon: IconName, text: &str, keep_full: bool, theme: Theme) -> gpui::Div {
-    let item = div().flex().items_center().gap_x(px(4.0));
-    let item = if keep_full {
-        item.flex_none()
-    } else {
-        item.min_w_0()
-    };
-    let label = if keep_full {
-        div().flex_none()
-    } else {
-        div().min_w_0().truncate()
-    };
-    item.child(div().flex_none().child(app_icon(icon, 11.0, theme.text_ghost)))
-        .child(label.child(text.to_string()))
+/// The row's second line: the server the chat lives on, always shown in full.
+fn server_line(text: &str, theme: Theme) -> gpui::Div {
+    div()
+        .ml(px(STATUS_SLOT + ROW_GAP))
+        .flex()
+        .items_center()
+        .gap_x(px(4.0))
+        .text_size(px(11.5))
+        .text_color(theme.text_ghost)
+        .child(div().flex_none().child(app_icon(IconName::Server, 11.0, theme.text_ghost)))
+        .child(div().flex_none().child(text.to_string()))
 }
 
 #[derive(IntoElement)]
@@ -311,7 +305,6 @@ impl RenderOnce for SidebarSessionItem {
             .clone();
 
         let host_label = self.host_badge.as_ref().and_then(|m| m.host.as_deref());
-        let row_branch = self.host_badge.as_ref().and_then(|m| m.branch.as_deref());
 
         let mut row = row_container(ElementId::Name(session.id.clone().into()), is_active, theme)
             .relative()
@@ -376,28 +369,7 @@ impl RenderOnce for SidebarSessionItem {
                                 ))
                             }),
                     )
-                    .when(host_label.is_some() || row_branch.is_some(), |col| {
-                        col.child(
-                            div()
-                                .ml(px(STATUS_SLOT + ROW_GAP))
-                                .min_w_0()
-                                .overflow_hidden()
-                                .flex()
-                                .items_center()
-                                .gap_x(px(6.0))
-                                .text_size(px(11.5))
-                                .text_color(theme.text_ghost)
-                                .when_some(host_label, |line, label| {
-                                    line.child(meta_item(IconName::Server, label, true, theme))
-                                })
-                                .when(host_label.is_some() && row_branch.is_some(), |line| {
-                                    line.child(div().flex_none().child("·"))
-                                })
-                                .when_some(row_branch, |line, branch| {
-                                    line.child(meta_item(IconName::GitBranch, branch, false, theme))
-                                }),
-                        )
-                    }),
+                    .when_some(host_label, |col, label| col.child(server_line(label, theme))),
             );
 
         if is_card_active
