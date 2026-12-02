@@ -17,22 +17,29 @@ impl TranscriptView {
         cx.notify();
     }
 
+    pub(super) fn close_working_runs(&mut self, fallback_started_at: Option<i64>) {
+        let now = chrono::Utc::now().timestamp();
+        for turn in &mut self.turns {
+            if let Some(run) = turn.run.as_mut()
+                && run.working
+            {
+                run.working = false;
+                if run.elapsed_ms <= 0
+                    && let Some(started_at) =
+                        run.started_at.or(fallback_started_at).or(turn.created_at)
+                {
+                    run.elapsed_ms = (now - started_at).max(0) * 1000;
+                }
+            }
+        }
+    }
+
     pub fn finish_streaming(&mut self, cx: &mut Context<Self>) {
         let fallback_started_at = self.streaming_started_at;
         self.is_streaming = false;
         self.streaming_started_at = None;
         self.live.clear();
-        if let Some(last) = self.turns.last_mut()
-            && let Some(run) = last.run.as_mut()
-        {
-            run.working = false;
-            if run.elapsed_ms <= 0
-                && let Some(started_at) = run.started_at.or(fallback_started_at).or(last.created_at)
-            {
-                let elapsed_secs = (chrono::Utc::now().timestamp() - started_at).max(0);
-                run.elapsed_ms = elapsed_secs * 1000;
-            }
-        }
+        self.close_working_runs(fallback_started_at);
         self.refresh_list();
         self.remeasure_active_run_owner();
         cx.notify();
