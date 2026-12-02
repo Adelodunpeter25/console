@@ -85,7 +85,9 @@ fun RunActivity(
     cwd: String? = null,
     onExpandToolCall: (messageId: String, callId: String) -> Unit = { _, _ -> },
 ) {
-    var expanded by remember(activity.runId, running) { mutableStateOf(running) }
+    // Keyed only on runId: a running->idle flip (e.g. a new prompt opening the
+    // next turn) must not reset a block the user already expanded or collapsed.
+    var expanded by remember(activity.runId) { mutableStateOf(running) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(running) {
         if (!running) return@LaunchedEffect
