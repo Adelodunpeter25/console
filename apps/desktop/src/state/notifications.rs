@@ -171,6 +171,9 @@ impl ConsoleDesktopApp {
                                 let _ = cx.update(|cx| {
                                     if let Some(app) = entity.upgrade() {
                                         app.update(cx, |this, cx| {
+                                            // Only the non-macOS branches below use `cx`.
+                                            #[cfg(target_os = "macos")]
+                                            let _ = &cx;
                                             // Suppress the banner when the user is already
                                             // viewing this session and the window is active —
                                             // silent in-app update, matching mobile. If the window
