@@ -913,6 +913,25 @@ impl ConsoleDesktopApp {
     }
 
     /// Move a dragged tab into the existing target pane as a new tab.
+    /// A pane a tab was just moved out of, left with no tabs, is closed so its
+    /// sibling takes the space instead of an empty pane staying behind.
+    /// Returns whether the pane was removed. The last pane is never removed.
+    fn collapse_emptied_source_pane(&mut self, source_pane_id: &str, cx: &mut Context<Self>) -> bool {
+        let emptied = self
+            .workspace_root
+            .leaves()
+            .into_iter()
+            .find(|leaf| leaf.id == source_pane_id)
+            .is_some_and(|leaf| leaf.tabs.is_empty());
+        if !emptied || !workspace_ops::close_pane(&mut self.workspace_root, source_pane_id) {
+            return false;
+        }
+        self.carry_staged_comments(source_pane_id, cx);
+        self.workspace_pane_states.remove(source_pane_id);
+        self.todo_items.remove(source_pane_id);
+        true
+    }
+
     pub fn move_workspace_tab_to_pane(
         &mut self,
         target_pane_id: String,
@@ -946,6 +965,7 @@ impl ConsoleDesktopApp {
 
         if source_pane_id.as_deref() != Some(target_pane_id.as_str())
             && let Some(source_pane_id) = source_pane_id
+            && !self.collapse_emptied_source_pane(&source_pane_id, cx)
         {
             if let Some(source_session_id) = self.active_session_for_pane(&source_pane_id) {
                 let source_transcript = self.transcript_for_pane(&source_pane_id);
@@ -1018,7 +1038,9 @@ impl ConsoleDesktopApp {
             return;
         };
 
-        if let Some(source_pane_id) = source_pane_id {
+        if let Some(source_pane_id) = source_pane_id
+            && !self.collapse_emptied_source_pane(&source_pane_id, cx)
+        {
             if let Some(source_session_id) = self.active_session_for_pane(&source_pane_id) {
                 let source_transcript = self.transcript_for_pane(&source_pane_id);
                 source_transcript.update(cx, |transcript, cx| {
