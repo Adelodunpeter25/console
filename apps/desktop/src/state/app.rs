@@ -747,6 +747,7 @@ impl ConsoleDesktopApp {
             sessions_by_env: std::collections::HashMap::new(),
             projects_by_env: std::collections::HashMap::new(),
             sidebar_env_filter: None,
+            local_env_ids: std::collections::HashSet::new(),
             env_filter_menu: console_ui::primitives::ContextMenuHandle::new(cx),
             session_layouts_cache: std::collections::HashMap::new(),
             pending_open_session_id: None,

@@ -312,6 +312,7 @@ impl ConsoleDesktopApp {
         self.env_probes.remove(&env_id);
         self.sessions_by_env.remove(&env_id);
         self.projects_by_env.remove(&env_id);
+        self.local_env_ids.remove(&env_id);
         if self.sidebar_env_filter.as_deref() == Some(&env_id) {
             self.sidebar_env_filter = None;
         }
@@ -533,13 +534,19 @@ impl ConsoleDesktopApp {
             let token = crate::persistence::server_auth_token(&url);
             cx.spawn(async move |entity, cx| {
                 let client = console_core::ConsoleClient::new_with_auth(Some(url), token);
-                let (sessions_res, projects_res) = futures::join!(
+                let (sessions_res, projects_res, is_local) = futures::join!(
                     client.sessions.list(None, None),
                     client.projects.list(),
+                    client.local_forwards.is_local_backend(),
                 );
                 let _ = cx.update(|cx| {
                     if let Some(app) = entity.upgrade() {
                         app.update(cx, |this, cx| {
+                            if is_local {
+                                this.local_env_ids.insert(env_id.clone());
+                            } else {
+                                this.local_env_ids.remove(&env_id);
+                            }
                             if let Ok(sessions) = sessions_res {
                                 this.sessions_by_env
                                     .insert(env_id.clone(), std::rc::Rc::from(sessions));
@@ -608,19 +615,18 @@ impl ConsoleDesktopApp {
         let mut seen_projects = std::collections::HashSet::new();
         let mut host_badges = std::collections::HashMap::new();
 
-        let local_env_id = self
-            .environments
-            .iter()
-            .find(|e| e.id == "default-local" || e.url.contains("localhost") || e.url.contains("127.0.0.1"))
-            .map(|e| e.id.as_str());
+        // The active environment goes first so it wins when two hosts report
+        // the same session id.
+        let mut ordered: Vec<&Environment> = self.environments.iter().collect();
+        ordered.sort_by_key(|e| self.active_env_id.as_deref() != Some(e.id.as_str()));
 
-        for env in &self.environments {
+        for env in ordered {
             if let Some(filter) = self.sidebar_env_filter.as_deref()
                 && env.id != filter
             {
                 continue;
             }
-            let is_local = local_env_id == Some(env.id.as_str());
+            let is_local = self.local_env_ids.contains(&env.id);
             let sessions = if self.active_env_id.as_deref() == Some(env.id.as_str()) {
                 Some(&self.sessions)
             } else {
