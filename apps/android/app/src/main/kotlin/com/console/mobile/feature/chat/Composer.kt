@@ -246,7 +246,11 @@ fun Composer(
     var chatRefSessions by remember(sessionId) { mutableStateOf<List<SessionHeader>>(emptyList()) }
     LaunchedEffect(sessionId, trigger is ComposerTrigger.Chat) {
         if (chatRefSessions.isEmpty() || trigger is ComposerTrigger.Chat) {
-            chatRefSessions = AppContainer.assistRepository.listChatRefs(sessionId)
+            chatRefSessions = AppContainer.assistRepository.listChatRefs(
+                sessionId,
+                projectId = sessionViews[sessionId]?.projectId,
+                cwd = sessionCwd,
+            )
         }
     }
     var mentionResults by remember { mutableStateOf<List<FileSearchResult>>(emptyList()) }
