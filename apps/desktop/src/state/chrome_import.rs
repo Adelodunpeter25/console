@@ -145,22 +145,24 @@ impl ConsoleDesktopApp {
         #[cfg(target_os = "macos")]
         {
             let client = self.client.clone();
-            let executor = cx.background_executor().clone();
             console_ui::browser::browser_state::cookies::read_all_cookies(move |cookies| {
                 if cookies.is_empty() {
                     return;
                 }
-                executor
-                    .spawn(async move {
-                        match client.chrome.sync_browser_cookies(&cookies).await {
-                            Ok(n) => log::info!("browser cookies: synced {n} cookies to server"),
-                            Err(err) => log::warn!("browser cookies: sync to server failed: {err}"),
-                        }
-                    })
-                    .detach();
+                // GPUI's background executor is not a Tokio runtime. The
+                // request's `.timeout()` make reqwest call
+                // `tokio::time::sleep`, which panics when polled there; this
+                // callback runs on the main thread, where the runtime is
+                // entered.
+                tokio::spawn(async move {
+                    match client.chrome.sync_browser_cookies(&cookies).await {
+                        Ok(n) => log::info!("browser cookies: synced {n} cookies to server"),
+                        Err(err) => log::warn!("browser cookies: sync to server failed: {err}"),
+                    }
+                });
             });
         }
-        #[cfg(not(target_os = "macos"))]
+        // The webview cookie jar only exists on macOS; elsewhere this is a no-op.
         let _ = cx;
     }
 }
