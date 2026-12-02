@@ -1,5 +1,6 @@
 package com.console.mobile.feature.chat.visual
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -7,6 +8,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -19,6 +23,7 @@ import coil3.request.ImageRequest
 import coil3.svg.SvgDecoder
 import com.console.mobile.AppContainer
 import com.console.mobile.core.util.chatImagePath
+import com.console.mobile.ui.components.ImagePreviewDialog
 import com.console.mobile.ui.theme.NewTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -39,6 +44,7 @@ fun WorkspaceImage(path: String, alt: String?, modifier: Modifier = Modifier) {
     }
     val caption = alt?.takeIf { it.isNotBlank() }
         ?: absPath.substringAfterLast('/')
+    var preview by remember { mutableStateOf<ByteArray?>(null) }
 
     Column(modifier = modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         val data = bytes
@@ -50,7 +56,7 @@ fun WorkspaceImage(path: String, alt: String?, modifier: Modifier = Modifier) {
                     .build(),
                 contentDescription = caption,
                 contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).clickable { preview = data },
             )
         } else {
             // Still loading or failed: keep the reference visible.
@@ -60,4 +66,5 @@ fun WorkspaceImage(path: String, alt: String?, modifier: Modifier = Modifier) {
             Text(caption, color = NewTheme.TextMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
         }
     }
+    preview?.let { ImagePreviewDialog(image = it, onDismiss = { preview = null }) }
 }
