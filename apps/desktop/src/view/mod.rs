@@ -191,6 +191,10 @@ impl Render for ConsoleDesktopApp {
                 let Some(app) = entity.upgrade() else {
                     return;
                 };
+                if action == WorkspaceTabMenuAction::ToggleZoom {
+                    app.update(cx, |this, cx| this.toggle_pane_zoom(&pane_id, cx));
+                    return;
+                }
                 let (tab, target) = {
                     let root = &app.read(cx).workspace_root;
                     let Some(tab) = console_ui::workspace::ops::find_tab(root, &tab_id) else {
@@ -208,7 +212,9 @@ impl Render for ConsoleDesktopApp {
                     return;
                 };
                 let drag = WorkspaceDrag::new(tab, Some(pane_id));
-                (on_drop_tab)(target, drag, action.drop_action(), window, cx);
+                if let Some(drop) = action.drop_action() {
+                    (on_drop_tab)(target, drag, drop, window, cx);
+                }
             }
         };
         let on_close_pane: Rc<dyn Fn(String, &mut Window, &mut App) + 'static> = {
@@ -794,6 +800,7 @@ impl Render for ConsoleDesktopApp {
                                 // Handed over once: a later render of the same
                                 // split must not animate it again.
                                 let new_split_pane = self.new_split_pane.take();
+                                let zoomed_pane = self.zoomed_pane_id();
                                 let new_tab_menus = self.new_tab_menus.clone();
                                 let tab_follows: std::collections::HashMap<
                                     String,
@@ -820,6 +827,7 @@ impl Render for ConsoleDesktopApp {
                                 .with_tab_follow(move |pane_id| tab_follows.get(pane_id).cloned())
                                 .with_dirty_paths(dirty_file_paths)
                                 .with_tab_menu(on_tab_menu)
+                                .with_zoomed_pane(zoomed_pane)
                                 .with_new_pane(new_split_pane)
                                 .with_new_tab_menu({
                                     let entity = entity.clone();

@@ -20,5 +20,5 @@ pub use ops::{
 };
 pub use pane::{ContentRenderer, WorkspacePane};
 pub use tab_bar::{
-    NewTabMenuProvider, TabMenuHandler, TabStripFollow, WorkspaceTabBar, tab_menu_actions,
+    NewTabMenuProvider, TabMenuHandler, TabStripFollow, WorkspaceTabBar,
 };

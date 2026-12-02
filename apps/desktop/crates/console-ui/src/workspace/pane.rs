@@ -35,6 +35,9 @@ pub type ContentRenderer = Rc<
 struct TabMenuContext {
     handler: TabMenuHandler,
     chat_pane_id: Option<String>,
+    /// More than one pane exists, even if only one is drawn.
+    can_zoom: bool,
+    zoomed_pane: Option<String>,
 }
 
 /// Provider for each leaf pane's retained tab scroll follow state.
@@ -54,6 +57,8 @@ pub struct WorkspacePane {
     on_focus_pane: Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
     new_tab_menu: Option<NewTabMenuProvider>,
     on_tab_menu: Option<TabMenuHandler>,
+    /// The pane filling the workspace; every other pane is not drawn.
+    zoomed_pane: Option<String>,
     tab_follow: Option<TabFollowProvider>,
     dirty_paths: std::collections::HashSet<String>,
     /// The pane just created by opening a tab in a new split; only the split
@@ -96,6 +101,7 @@ impl WorkspacePane {
             on_focus_pane,
             new_tab_menu: None,
             on_tab_menu: None,
+            zoomed_pane: None,
             tab_follow: None,
             dirty_paths: std::collections::HashSet::new(),
             new_pane: None,
@@ -118,7 +124,15 @@ impl WorkspacePane {
         self
     }
 
-    /// The right-click menu on every tab (split right / left, move to center).
+    /// Draw only `pane_id`, filling the workspace. The other panes stay in the
+    /// tree, so leaving zoom restores them as they were.
+    pub fn with_zoomed_pane(mut self, pane_id: Option<String>) -> Self {
+        self.zoomed_pane = pane_id;
+        self
+    }
+
+    /// The right-click menu on every tab (zoom, split right / left, move to
+    /// center), and double-click to zoom.
     pub fn with_tab_menu(
         mut self,
         handler: impl Fn(String, String, super::WorkspaceTabMenuAction, &mut Window, &mut App)
@@ -267,6 +281,8 @@ fn render_leaf(
         bar = bar.with_tab_menu(
             Some(menu.handler.clone()),
             menu.chat_pane_id.clone(),
+            menu.can_zoom,
+            menu.zoomed_pane.as_deref() == Some(leaf.id.as_str()),
         );
     }
 
@@ -547,9 +563,17 @@ impl RenderOnce for WorkspacePane {
         let tab_menu = self.on_tab_menu.clone().map(|handler| TabMenuContext {
             handler,
             chat_pane_id: super::ops::chat_pane_id(&self.root),
+            can_zoom: self.root.leaves().len() > 1,
+            zoomed_pane: self.zoomed_pane.clone(),
         });
+        let drawn = self
+            .zoomed_pane
+            .as_deref()
+            .and_then(|id| self.root.leaves().into_iter().find(|leaf| leaf.id == id))
+            .filter(|_| self.root.leaves().len() > 1)
+            .map(|leaf| WorkspaceNode::Leaf(leaf.clone()));
         render_node(
-            &self.root,
+            drawn.as_ref().unwrap_or(&self.root),
             self.active_pane_id.as_deref(),
             &self.render_content,
             &self.on_select_tab,

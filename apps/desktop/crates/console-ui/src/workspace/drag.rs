@@ -29,6 +29,8 @@ pub enum WorkspaceDropAction {
 /// zones, so each is an alternative to a precise drag.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WorkspaceTabMenuAction {
+    /// Make the pane fill the workspace, or bring the other panes back.
+    ToggleZoom,
     SplitRight,
     SplitLeft,
     /// Move the tab into the pane that holds the chat, as another tab there.
@@ -40,16 +42,18 @@ pub enum WorkspaceTabMenuAction {
 }
 
 impl WorkspaceTabMenuAction {
-    /// The drop action a menu choice performs; `MoveToCenter` adds the tab to
-    /// the chat's pane, so the caller resolves which pane that is.
-    pub fn drop_action(self) -> WorkspaceDropAction {
-        match self {
+    /// The drop action a menu choice performs, or `None` for choices that are
+    /// not a move. `MoveToCenter` adds the tab to the chat's pane, so the
+    /// caller resolves which pane that is.
+    pub fn drop_action(self) -> Option<WorkspaceDropAction> {
+        Some(match self {
+            Self::ToggleZoom => return None,
             Self::SplitRight => WorkspaceDropAction::SplitRight,
             Self::SplitLeft => WorkspaceDropAction::SplitLeft,
             Self::MoveToCenter => WorkspaceDropAction::AddTab,
             Self::SplitUp => WorkspaceDropAction::SplitTop,
             Self::SplitDown => WorkspaceDropAction::SplitBottom,
-        }
+        })
     }
 }
 

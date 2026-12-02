@@ -408,6 +408,10 @@ pub struct ConsoleDesktopApp {
     /// The pane created by opening a tab in a new split, until its grow-in
     /// animation has been handed to the next render.
     pub(crate) new_split_pane: Option<String>,
+    /// Panes zoomed to fill their workspace. Pane ids carry their workspace's
+    /// namespace, so each workspace zooms on its own. Never persisted: a
+    /// restart always shows the full layout.
+    pub(crate) zoomed_panes: std::collections::HashSet<String>,
     /// The `+` dropdown's open state, one per workspace pane.
     pub(crate) new_tab_menus: std::collections::HashMap<String, console_ui::ContextMenuHandle>,
     pub file_tree_nodes: Rc<[console_ui::FileTreeNode]>,

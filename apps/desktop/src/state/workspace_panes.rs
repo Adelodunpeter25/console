@@ -913,6 +913,55 @@ impl ConsoleDesktopApp {
     }
 
     /// Move a dragged tab into the existing target pane as a new tab.
+    /// The pane filling the workspace, when one is zoomed.
+    pub(crate) fn zoomed_pane_id(&self) -> Option<String> {
+        workspace_ops::zoomed_leaf(&self.workspace_root, &self.zoomed_panes)
+            .map(|leaf| leaf.id.clone())
+    }
+
+    /// The panes on screen: just the zoomed one, or all of them. Native
+    /// surfaces (browser, device, computer, media) key their visibility off
+    /// this, since they paint above GPUI and would show through a zoomed pane.
+    pub(crate) fn visible_leaves(&self) -> Vec<&console_core::LeafPaneNode> {
+        match self.zoomed_pane_id() {
+            Some(id) => self
+                .workspace_root
+                .leaves()
+                .into_iter()
+                .filter(|leaf| leaf.id == id)
+                .collect(),
+            None => self.workspace_root.leaves(),
+        }
+    }
+
+    /// Bring the other panes back. Anything that opens or moves a tab into a
+    /// pane calls this first, so the new tab never lands in a hidden pane.
+    pub(crate) fn unzoom_workspace(&mut self) {
+        if self.zoomed_panes.is_empty() {
+            return;
+        }
+        let ids: Vec<String> = self
+            .workspace_root
+            .leaves()
+            .iter()
+            .map(|leaf| leaf.id.clone())
+            .collect();
+        self.zoomed_panes.retain(|id| !ids.contains(id));
+    }
+
+    /// Zoom `pane_id` to fill the workspace, or restore the layout if it is
+    /// already zoomed.
+    pub fn toggle_pane_zoom(&mut self, pane_id: &str, cx: &mut Context<Self>) {
+        let was_zoomed = self.zoomed_pane_id().as_deref() == Some(pane_id);
+        self.unzoom_workspace();
+        if !was_zoomed && self.workspace_root.leaves().len() > 1 {
+            self.zoomed_panes.insert(pane_id.to_string());
+        }
+        self.focus_workspace_pane(pane_id, cx);
+        self.sync_workspace_webviews(cx);
+        cx.notify();
+    }
+
     /// A pane a tab was just moved out of, left with no tabs, is closed so its
     /// sibling takes the space instead of an empty pane staying behind.
     /// Returns whether the pane was removed. The last pane is never removed.
@@ -945,6 +994,7 @@ impl ConsoleDesktopApp {
         if self.focus_existing_chat_tab_from_drag(&drag, cx) {
             return;
         }
+        self.unzoom_workspace();
         let source_pane_id = drag.source_pane_id.clone();
         let tab = drag.tab.clone();
         // The chat leaving the source pane and the chat the target pane is
@@ -1020,6 +1070,7 @@ impl ConsoleDesktopApp {
         if self.focus_existing_chat_tab_from_drag(&drag, cx) {
             return;
         }
+        self.unzoom_workspace();
         let source_pane_id = drag.source_pane_id.clone();
         let tab = drag.tab.clone();
         // The chat leaving the source pane loses its transcript in this move,
@@ -1137,6 +1188,7 @@ impl ConsoleDesktopApp {
     /// Target pane for secondary subtabs (Files, Diffs, Terminals, Browsers).
     /// If a chat is open, opens or targets the right-hand split so the chat stays pinned left.
     pub fn target_subtab_pane_id(&mut self) -> String {
+        self.unzoom_workspace();
         let chat_pane_id = self.workspace_chat().map(|(pane, _)| pane.to_owned());
         if let Some(chat_pane_id) = chat_pane_id {
             let other_pane = self

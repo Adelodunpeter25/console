@@ -883,6 +883,9 @@ impl ConsoleDesktopApp {
                 None
             }
         }) {
+            if self.zoomed_pane_id().is_some_and(|zoomed| zoomed != existing_pane_id) {
+                self.unzoom_workspace();
+            }
             workspace_ops::select_tab(&mut self.workspace_root, &existing_pane_id, &tab_id);
             self.active_pane_id = Some(existing_pane_id);
             self.sync_workspace_webviews(cx);

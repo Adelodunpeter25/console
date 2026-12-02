@@ -125,8 +125,7 @@ impl ConsoleDesktopApp {
     /// Only browser tabs active in currently visible panes stay visible; inactive ones are hidden.
     pub fn sync_workspace_webviews(&self, cx: &mut Context<Self>) {
         let mut active_browser_ids: std::collections::HashSet<String> = self
-            .workspace_root
-            .leaves()
+            .visible_leaves()
             .into_iter()
             .filter_map(|leaf| {
                 let active_id = leaf.active_tab_id.as_deref()?;
@@ -154,8 +153,7 @@ impl ConsoleDesktopApp {
         // Media file tabs: the surface is visible only while its file tab is
         // the active tab of a visible pane.
         let active_media_paths: std::collections::HashSet<String> = self
-            .workspace_root
-            .leaves()
+            .visible_leaves()
             .into_iter()
             .filter_map(|leaf| {
                 let active_id = leaf.active_tab_id.as_deref()?;
@@ -188,8 +186,7 @@ impl ConsoleDesktopApp {
     fn focus_pane_of_browser(&mut self, browser_id: &str, cx: &mut Context<Self>) {
         let tab_id = format!("browser:{browser_id}");
         let pane_id = self
-            .workspace_root
-            .leaves()
+            .visible_leaves()
             .into_iter()
             .find(|leaf| leaf.active_tab_id.as_deref() == Some(tab_id.as_str()))
             .map(|leaf| leaf.id.clone());

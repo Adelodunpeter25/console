@@ -620,6 +620,7 @@ impl ConsoleDesktopApp {
             menubar_file_menu: console_ui::ContextMenuHandle::new(cx),
             menubar_edit_menu: console_ui::ContextMenuHandle::new(cx),
             new_split_pane: None,
+            zoomed_panes: std::collections::HashSet::new(),
             new_tab_menus: std::collections::HashMap::new(),
             file_tree_nodes: Rc::from([]),
             working_changes: Rc::from([]),

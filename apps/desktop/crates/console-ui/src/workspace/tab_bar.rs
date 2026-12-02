@@ -11,7 +11,7 @@ use gpui::{
 use crate::primitives::file_icon;
 use crate::primitives::file_icons::file_icon_for_name;
 use crate::primitives::tooltip::Tooltip;
-use crate::primitives::menu::context_menu;
+use crate::primitives::{tab_context_menu, tab_menu_actions};
 use crate::primitives::{ContextMenuHandle, MenuAlign, MenuItem, dropdown_menu};
 use crate::primitives::{IconName, app_icon, provider_app_icon};
 use crate::theme::{TABBAR_HEIGHT, Theme};
@@ -21,48 +21,6 @@ use super::{WorkspaceDrag, WorkspaceDragPreview, WorkspaceTabMenuAction};
 /// Runs a tab-menu choice: (pane id, tab id, action).
 pub type TabMenuHandler =
     Rc<dyn Fn(String, String, WorkspaceTabMenuAction, &mut Window, &mut App) + 'static>;
-
-/// The actions a tab's right-click menu offers, in order.
-///
-/// - Splits need a sibling tab: splitting a pane's only tab would empty the
-///   pane, which then closes, leaving the layout as it was.
-/// - Move to center needs a chat pane that is not this one.
-/// - Split up / down are terminal-only, like their drop zones.
-pub fn tab_menu_actions(
-    tab: &console_core::WorkspaceTabConfig,
-    pane_id: &str,
-    pane_tab_count: usize,
-    chat_pane_id: Option<&str>,
-) -> Vec<WorkspaceTabMenuAction> {
-    let mut actions = Vec::new();
-    let can_split = pane_tab_count > 1;
-    if can_split {
-        actions.push(WorkspaceTabMenuAction::SplitRight);
-        actions.push(WorkspaceTabMenuAction::SplitLeft);
-    }
-    if chat_pane_id.is_some_and(|chat| chat != pane_id) {
-        actions.push(WorkspaceTabMenuAction::MoveToCenter);
-    }
-    if can_split && matches!(tab, console_core::WorkspaceTabConfig::Terminal { .. }) {
-        actions.push(WorkspaceTabMenuAction::SplitUp);
-        actions.push(WorkspaceTabMenuAction::SplitDown);
-    }
-    actions
-}
-
-fn tab_menu_item(
-    action: WorkspaceTabMenuAction,
-    on_pick: impl Fn(&mut Window, &mut App) + 'static,
-) -> MenuItem {
-    let (label, icon) = match action {
-        WorkspaceTabMenuAction::SplitRight => ("Split Right", IconName::PanelRight),
-        WorkspaceTabMenuAction::SplitLeft => ("Split Left", IconName::PanelLeft),
-        WorkspaceTabMenuAction::MoveToCenter => ("Move to Center", IconName::Maximize),
-        WorkspaceTabMenuAction::SplitUp => ("Split Up", IconName::ArrowUp),
-        WorkspaceTabMenuAction::SplitDown => ("Split Down", IconName::ArrowDown),
-    };
-    MenuItem::new(label, on_pick).icon(icon.path())
-}
 
 /// Supplies a pane's `+` dropdown: the handle that holds its open state and
 /// the rows to show, both keyed by pane id so panes never share a menu.
@@ -167,6 +125,10 @@ pub struct WorkspaceTabBar {
     /// The pane holding the chat. A tab already there has nothing to "move to
     /// center".
     chat_pane_id: Option<String>,
+    /// There are other panes to hide, so the tab menu offers zoom.
+    can_zoom: bool,
+    /// This pane is the one filling the workspace.
+    zoomed: bool,
     follow: Option<TabStripFollow>,
     /// Files whose buffer has unsaved edits, so their tab shows a dot in place
     /// of the close button. The desktop app owns the editors, so it computes
@@ -193,20 +155,27 @@ impl WorkspaceTabBar {
             new_tab_menu: None,
             on_tab_menu: None,
             chat_pane_id: None,
+            can_zoom: false,
+            zoomed: false,
             follow: None,
             dirty_paths: std::collections::HashSet::new(),
         }
     }
 
-    /// The right-click menu on each tab: split right or left, or move the tab
-    /// to the center pane (the one holding the chat).
+    /// The right-click menu on each tab, and double-click to zoom: zoom,
+    /// split right or left, or move the tab to the center pane (the one
+    /// holding the chat).
     pub fn with_tab_menu(
         mut self,
         handler: Option<TabMenuHandler>,
         chat_pane_id: Option<String>,
+        can_zoom: bool,
+        zoomed: bool,
     ) -> Self {
         self.on_tab_menu = handler;
         self.chat_pane_id = chat_pane_id;
+        self.can_zoom = can_zoom;
+        self.zoomed = zoomed;
         self
     }
 
@@ -242,6 +211,8 @@ impl RenderOnce for WorkspaceTabBar {
         let new_tab_menu = self.new_tab_menu.and_then(|provider| (provider)(&pane_id));
         let on_tab_menu = self.on_tab_menu;
         let chat_pane_id = self.chat_pane_id;
+        let can_zoom = self.can_zoom;
+        let pane_zoomed = self.zoomed;
         let pane_tab_count = self.pane.tabs.len();
         let follow = self.follow;
         let dirty_paths = self.dirty_paths;
@@ -283,6 +254,7 @@ impl RenderOnce for WorkspaceTabBar {
                                     &pane_id,
                                     pane_tab_count,
                                     chat_pane_id.as_deref(),
+                                    can_zoom,
                                 )
                             })
                             .unwrap_or_default();
@@ -356,9 +328,21 @@ impl RenderOnce for WorkspaceTabBar {
                                 let id = id_for_select;
                                 let on_s = s_on_sel;
                                 let pane_id = pane_id.clone();
-                                move |_, window, cx| {
+                                let on_zoom = can_zoom.then(|| on_tab_menu.clone()).flatten();
+                                move |event: &gpui::MouseDownEvent, window, cx| {
                                     cx.stop_propagation();
                                     (on_s)(pane_id.clone(), id.clone(), window, cx);
+                                    if event.click_count == 2
+                                        && let Some(on_zoom) = on_zoom.as_ref()
+                                    {
+                                        on_zoom(
+                                            pane_id.clone(),
+                                            id.clone(),
+                                            WorkspaceTabMenuAction::ToggleZoom,
+                                            window,
+                                            cx,
+                                        );
+                                    }
                                 }
                             })
                             // Tab Icon
@@ -529,38 +513,28 @@ impl RenderOnce for WorkspaceTabBar {
                             });
 
                         match on_tab_menu {
-                            Some(on_tab_menu) if !menu_actions.is_empty() => {
-                                let menu_id: ElementId =
-                                    format!("workspace-tab-menu-{}-{}", pane_id, menu_tab_id)
-                                        .into();
-                                let handle = window
-                                    .use_keyed_state(menu_id.clone(), cx, |_, cx| {
-                                        ContextMenuHandle::new(cx)
-                                    })
-                                    .read(cx)
-                                    .clone();
+                            Some(on_tab_menu) => {
                                 let pane_id = pane_id.clone();
-                                context_menu(tab_element, menu_id, &handle, move |_| {
-                                    menu_actions
-                                        .iter()
-                                        .map(|&action| {
-                                            let on_tab_menu = on_tab_menu.clone();
-                                            let pane_id = pane_id.clone();
-                                            let tab_id = menu_tab_id.clone();
-                                            tab_menu_item(action, move |window, cx| {
-                                                on_tab_menu(
-                                                    pane_id.clone(),
-                                                    tab_id.clone(),
-                                                    action,
-                                                    window,
-                                                    cx,
-                                                )
-                                            })
-                                        })
-                                        .collect()
-                                })
+                                let tab_id = menu_tab_id.clone();
+                                tab_context_menu(
+                                    tab_element,
+                                    format!("workspace-tab-menu-{}-{}", pane_id, menu_tab_id),
+                                    window,
+                                    cx,
+                                    menu_actions,
+                                    pane_zoomed,
+                                    Rc::new(move |action, window, cx| {
+                                        on_tab_menu(
+                                            pane_id.clone(),
+                                            tab_id.clone(),
+                                            action,
+                                            window,
+                                            cx,
+                                        )
+                                    }),
+                                )
                             }
-                            _ => tab_element.into_any_element(),
+                            None => tab_element.into_any_element(),
                         }
                     }))
                     .when_some(new_tab_menu, |scroll, (handle, items)| {
