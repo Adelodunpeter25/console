@@ -73,6 +73,7 @@ impl ConsoleDesktopApp {
                                     .iter()
                                     .any(|s| !known_at_request.contains(&s.id));
                                 this.set_session_list(sessions, cx);
+                                this.refresh_session_branches(cx);
                                 if this.environments.len() > 1 {
                                     this.load_all_environment_sessions(cx);
                                 }

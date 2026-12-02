@@ -79,12 +79,11 @@ pub fn draft_badge(id: ElementId, theme: Theme) -> Stateful<Div> {
         .child(app_icon(IconName::Pencil, 12.0, theme.text_tertiary))
 }
 
-/// The server a chat lives on, shown in the row's second line.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct HostBadgeInfo {
-    pub label: String,
-    /// The local server's name shows on the hover card only, not in the row.
-    pub in_row: bool,
+/// What a chat's second line shows. Either part may be absent.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SessionRowMeta {
+    pub host: Option<String>,
+    pub branch: Option<String>,
 }
 
 /// Marker shown next to a title when the chat has an active automation or webhook.

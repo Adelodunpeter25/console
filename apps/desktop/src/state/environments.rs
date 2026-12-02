@@ -17,6 +17,14 @@ pub struct Environment {
     pub url: String,
 }
 
+fn worktree_branch(session: &console_core::SessionHeader) -> Option<&str> {
+    session
+        .worktree
+        .as_ref()
+        .map(|wt| wt.branch.as_str())
+        .filter(|b| !b.is_empty())
+}
+
 impl Environment {
     /// The server seeded on first launch.
     ///
@@ -313,7 +321,6 @@ impl ConsoleDesktopApp {
         self.env_probes.remove(&env_id);
         self.sessions_by_env.remove(&env_id);
         self.projects_by_env.remove(&env_id);
-        self.local_env_ids.remove(&env_id);
         if self.sidebar_env_filter.as_deref() == Some(&env_id) {
             self.sidebar_env_filter = None;
         }
@@ -527,6 +534,66 @@ impl ConsoleDesktopApp {
         .detach();
     }
 
+    /// Look up the branch of every active-server chat that has none cached.
+    pub(crate) fn refresh_session_branches(&mut self, cx: &mut Context<Self>) {
+        let missing: Vec<console_core::SessionHeader> = self
+            .sessions
+            .iter()
+            .filter(|s| !self.branch_by_session.contains_key(&s.id))
+            .cloned()
+            .collect();
+        self.spawn_branch_lookup(self.client.clone(), missing, cx);
+    }
+
+    /// One git call per distinct folder; worktree chats already carry theirs.
+    fn spawn_branch_lookup(
+        &mut self,
+        client: console_core::ConsoleClient,
+        sessions: Vec<console_core::SessionHeader>,
+        cx: &mut Context<Self>,
+    ) {
+        let mut cwds: Vec<String> = sessions
+            .iter()
+            .filter(|s| !s.cwd.is_empty() && worktree_branch(s).is_none())
+            .map(|s| s.cwd.clone())
+            .collect();
+        cwds.sort();
+        cwds.dedup();
+        if cwds.is_empty() {
+            return;
+        }
+        cx.spawn(async move |entity, cx| {
+            let lookups = futures::future::join_all(cwds.iter().map(|cwd| {
+                let client = &client;
+                async move { client.git.get_status(Some(cwd)).await.ok().map(|s| s.branch) }
+            }));
+            let timeout = Box::pin(cx.background_executor().timer(Duration::from_secs(10)));
+            let Either::Left((found, _)) =
+                futures::future::select(Box::pin(lookups), timeout).await
+            else {
+                return;
+            };
+            let by_cwd: std::collections::HashMap<&String, String> = cwds
+                .iter()
+                .zip(found)
+                .filter_map(|(cwd, branch)| Some((cwd, branch.filter(|b| !b.is_empty())?)))
+                .collect();
+            let found: Vec<(String, String)> = sessions
+                .iter()
+                .filter_map(|s| Some((s.id.clone(), by_cwd.get(&s.cwd)?.clone())))
+                .collect();
+            let _ = cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        this.branch_by_session.extend(found);
+                        cx.notify();
+                    });
+                }
+            });
+        })
+        .detach();
+    }
+
     pub fn load_all_environment_sessions(&mut self, cx: &mut Context<Self>) {
         let envs = self.environments.clone();
         for env in envs {
@@ -539,11 +606,7 @@ impl ConsoleDesktopApp {
                 // it a tunnelled server is never reachable from this client.
                 client.set_base_url(&url).await;
                 let fetch = Box::pin(async {
-                    futures::join!(
-                        client.sessions.list(None, None),
-                        client.projects.list(),
-                        client.local_forwards.is_local_backend(),
-                    )
+                    futures::join!(client.sessions.list(None, None), client.projects.list())
                 });
                 // The HTTP client has no timeout, so an unreachable server
                 // would otherwise leave this request pending forever.
@@ -556,19 +619,23 @@ impl ConsoleDesktopApp {
                     log::warn!("Timed out loading sessions from environment {env_id}");
                     return;
                 };
-                let (sessions_res, projects_res, is_local) = fetched;
+                let (sessions_res, projects_res) = fetched;
+                let branch_client = client.clone();
                 if let Err(err) = &sessions_res {
                     log::warn!("Failed to load sessions from environment {env_id}: {err:#}");
                 }
                 let _ = cx.update(|cx| {
                     if let Some(app) = entity.upgrade() {
                         app.update(cx, |this, cx| {
-                            if is_local {
-                                this.local_env_ids.insert(env_id.clone());
-                            } else {
-                                this.local_env_ids.remove(&env_id);
-                            }
                             if let Ok(sessions) = sessions_res {
+                                if this.active_env_id.as_deref() != Some(env_id.as_str()) {
+                                    let missing: Vec<_> = sessions
+                                        .iter()
+                                        .filter(|s| !this.branch_by_session.contains_key(&s.id))
+                                        .cloned()
+                                        .collect();
+                                    this.spawn_branch_lookup(branch_client, missing, cx);
+                                }
                                 this.sessions_by_env
                                     .insert(env_id.clone(), std::rc::Rc::from(sessions));
                             }
@@ -620,21 +687,32 @@ impl ConsoleDesktopApp {
     ) -> (
         std::rc::Rc<[console_core::SessionHeader]>,
         std::rc::Rc<[console_core::ProjectInfo]>,
-        std::collections::HashMap<String, console_ui::layout::sidebar::HostBadgeInfo>,
+        std::collections::HashMap<String, console_ui::layout::sidebar::SessionRowMeta>,
     ) {
-        if self.environments.len() <= 1 {
-            return (
-                self.sessions.clone(),
-                self.projects.clone(),
-                std::collections::HashMap::new(),
-            );
+        let multi = self.environments.len() > 1;
+        let meta_for = |s: &console_core::SessionHeader, host: Option<&str>| {
+            console_ui::layout::sidebar::SessionRowMeta {
+                host: host.map(str::to_string),
+                branch: worktree_branch(s)
+                    .map(str::to_string)
+                    .or_else(|| self.branch_by_session.get(&s.id).cloned()),
+            }
+        };
+
+        if !multi {
+            let meta = self
+                .sessions
+                .iter()
+                .map(|s| (s.id.clone(), meta_for(s, None)))
+                .collect();
+            return (self.sessions.clone(), self.projects.clone(), meta);
         }
 
         let mut merged_sessions = Vec::new();
         let mut merged_projects = Vec::new();
         let mut seen_sessions = std::collections::HashSet::new();
         let mut seen_projects = std::collections::HashSet::new();
-        let mut host_badges = std::collections::HashMap::new();
+        let mut row_meta = std::collections::HashMap::new();
 
         // The live lists are emptied while a server switch loads, so fall back
         // to the cached copy to keep the sidebar from blinking out.
@@ -660,7 +738,6 @@ impl ConsoleDesktopApp {
             {
                 continue;
             }
-            let is_local = self.local_env_ids.contains(&env.id);
             let is_active = self.active_env_id.as_deref() == Some(env.id.as_str());
             if let Some(sessions) = sessions_of(&env.id) {
                 for s in sessions.iter() {
@@ -669,13 +746,7 @@ impl ConsoleDesktopApp {
                     }
                     if seen_sessions.insert(s.id.clone()) {
                         merged_sessions.push(s.clone());
-                        host_badges.insert(
-                            s.id.clone(),
-                            console_ui::layout::sidebar::HostBadgeInfo {
-                                label: env.name.clone(),
-                                in_row: !is_local,
-                            },
-                        );
+                        row_meta.insert(s.id.clone(), meta_for(s, Some(&env.name)));
                     }
                 }
             }
@@ -696,7 +767,7 @@ impl ConsoleDesktopApp {
         (
             std::rc::Rc::from(merged_sessions),
             std::rc::Rc::from(merged_projects),
-            host_badges,
+            row_meta,
         )
     }
 }

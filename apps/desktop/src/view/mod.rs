@@ -49,7 +49,7 @@ impl Render for ConsoleDesktopApp {
 
         let workspace_root = self.workspace_root.clone();
         let active_pane = self.active_pane_id.clone();
-        let (sessions, sidebar_projects, host_badges) = self.merged_sidebar_data();
+        let (sessions, sidebar_projects, row_meta) = self.merged_sidebar_data();
         let (automation_sessions, webhook_sessions) = self.scheduled_session_sets();
         // Shared "New Chat" action for the empty state's New Chat button. Opens
         // the floating composer, like ⌘N and the sidebar's New Task row, so the
@@ -693,7 +693,7 @@ impl Render for ConsoleDesktopApp {
                         )
                         .scheduled_sessions(automation_sessions, webhook_sessions)
                         .multihost(
-                            host_badges,
+                            row_meta,
                             self.sidebar_env_filter.clone(),
                             self.env_filter_menu.clone(),
                             {

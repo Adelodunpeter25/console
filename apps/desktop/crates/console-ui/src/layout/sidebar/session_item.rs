@@ -9,7 +9,7 @@ use gpui::{
 };
 
 use super::item_row::{
-    HostBadgeInfo, ROW_GAP, STATUS_SLOT, draft_badge, row_container, scheduled_badge, status_slot,
+    SessionRowMeta, ROW_GAP, STATUS_SLOT, draft_badge, row_container, scheduled_badge, status_slot,
     title_label,
 };
 use super::session_card::{
@@ -101,7 +101,7 @@ pub struct SidebarSessionItem {
     has_draft: bool,
     has_automation: bool,
     has_webhook: bool,
-    host_badge: Option<HostBadgeInfo>,
+    host_badge: Option<SessionRowMeta>,
     is_renaming: bool,
     rename_input: Option<Entity<ComposerInput>>,
     project_name: String,
@@ -168,7 +168,7 @@ impl SidebarSessionItem {
         self
     }
 
-    pub fn host_badge(mut self, badge: Option<HostBadgeInfo>) -> Self {
+    pub fn host_badge(mut self, badge: Option<SessionRowMeta>) -> Self {
         self.host_badge = badge;
         self
     }
@@ -302,16 +302,8 @@ impl RenderOnce for SidebarSessionItem {
             .read(cx)
             .clone();
 
-        let host_label = self
-            .host_badge
-            .as_ref()
-            .filter(|b| b.in_row)
-            .map(|b| b.label.as_str());
-        let row_branch = session
-            .worktree
-            .as_ref()
-            .map(|wt| wt.branch.as_str())
-            .filter(|b| !b.is_empty());
+        let host_label = self.host_badge.as_ref().and_then(|m| m.host.as_deref());
+        let row_branch = self.host_badge.as_ref().and_then(|m| m.branch.as_deref());
 
         let mut row = row_container(ElementId::Name(session.id.clone().into()), is_active, theme)
             .relative()
@@ -381,6 +373,7 @@ impl RenderOnce for SidebarSessionItem {
                             div()
                                 .ml(px(STATUS_SLOT + ROW_GAP))
                                 .min_w_0()
+                                .overflow_hidden()
                                 .flex()
                                 .items_center()
                                 .gap_x(px(6.0))
@@ -390,7 +383,7 @@ impl RenderOnce for SidebarSessionItem {
                                     line.child(meta_item(IconName::Server, label, theme))
                                 })
                                 .when(host_label.is_some() && row_branch.is_some(), |line| {
-                                    line.child("·")
+                                    line.child(div().flex_none().child("·"))
                                 })
                                 .when_some(row_branch, |line, branch| {
                                     line.child(meta_item(IconName::GitBranch, branch, theme))
@@ -467,7 +460,7 @@ impl RenderOnce for SidebarSessionItem {
                     session.updated_at,
                     model_name.as_deref(),
                     &self.project_name,
-                    self.host_badge.as_ref().map(|b| b.label.as_str()),
+                    self.host_badge.as_ref().and_then(|m| m.host.as_deref()),
                     branch,
                     is_worktree,
                     status_label,
@@ -533,7 +526,7 @@ pub fn render_sidebar_session_item(
     has_draft: bool,
     has_automation: bool,
     has_webhook: bool,
-    host_badge: Option<HostBadgeInfo>,
+    host_badge: Option<SessionRowMeta>,
     on_select: &Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
     on_open_in_new_window: &Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
     on_rename: &Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,

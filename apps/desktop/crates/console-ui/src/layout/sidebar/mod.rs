@@ -10,7 +10,7 @@ pub use group_header::{
 pub use session_card::{
     SidebarHoverManager, dismiss_card, on_card_hover, on_row_hover, render_session_card_content,
 };
-pub use item_row::HostBadgeInfo;
+pub use item_row::SessionRowMeta;
 pub use session_item::{
     CancelSessionRename, CommitSessionRename, SidebarSessionItem, init_session_rename_keybindings,
     render_sidebar_session_item,
@@ -239,7 +239,7 @@ pub struct SidebarView {
     /// Sessions with an active webhook subscription.
     pub webhook_sessions: HashSet<String>,
     /// Host badge per session id (omitted for local host by default).
-    pub host_badges: HashMap<String, HostBadgeInfo>,
+    pub host_badges: HashMap<String, SessionRowMeta>,
     /// Active environment filter (`None` = all environments).
     pub env_filter: Option<String>,
     pub env_filter_menu: Option<ContextMenuHandle>,
@@ -404,7 +404,7 @@ impl SidebarView {
 
     pub fn multihost(
         mut self,
-        host_badges: HashMap<String, HostBadgeInfo>,
+        host_badges: HashMap<String, SessionRowMeta>,
         env_filter: Option<String>,
         env_filter_menu: ContextMenuHandle,
         on_select_env_filter: impl Fn(Option<String>, &mut Window, &mut App) + 'static,

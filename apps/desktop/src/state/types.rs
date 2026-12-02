@@ -628,7 +628,9 @@ pub struct ConsoleDesktopApp {
     pub sessions_by_env: std::collections::HashMap<String, Rc<[SessionHeader]>>,
     pub projects_by_env: std::collections::HashMap<String, Rc<[ProjectInfo]>>,
     pub sidebar_env_filter: Option<String>,
-    pub local_env_ids: std::collections::HashSet<String>,
+    /// Checked-out branch per chat, from the chat's own server. Worktree
+    /// chats carry theirs in the header; the rest are looked up once.
+    pub branch_by_session: std::collections::HashMap<String, String>,
     pub env_filter_menu: console_ui::primitives::ContextMenuHandle,
     pub session_layouts_cache: std::collections::HashMap<String, crate::persistence::PersistedWorkspace>,
     pub pending_open_session_id: Option<String>,
