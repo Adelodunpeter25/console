@@ -29,9 +29,8 @@ import com.console.mobile.data.store.Environment
 import com.console.mobile.ui.components.common.new.BaseSheet
 import com.console.mobile.ui.components.common.new.SectionCard
 import com.console.mobile.ui.components.common.new.SectionDivider
+import io.github.lyxnx.compose.ui.tablericons.outline.Adjustments
 import io.github.lyxnx.compose.ui.tablericons.outline.Check
-import io.github.lyxnx.compose.ui.tablericons.outline.ChevronDown
-import io.github.lyxnx.compose.ui.tablericons.outline.Server
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -58,6 +57,7 @@ import com.console.mobile.ui.theme.NewTheme
 import dev.chrisbanes.haze.hazeSource
 import com.console.mobile.ui.components.common.new.NavRow
 import com.console.mobile.ui.components.common.new.Section
+import com.console.mobile.ui.components.common.new.HeaderIconButton
 import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.components.common.new.PageHeaderHeight
 import com.console.mobile.ui.components.common.new.PageBottomPadding
@@ -137,49 +137,6 @@ private fun SettingsLanding(onBack: () -> Unit, onOpen: (SettingsSection) -> Uni
                 .padding(horizontal = 16.dp)
                 .padding(top = PageHeaderHeight, bottom = PageBottomPadding),
         ) {
-            if (envState.environments.isNotEmpty()) {
-                Section("Active server") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { serverPickerOpen = true }
-                            .padding(horizontal = 18.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            TablerIcons.Outline.Server,
-                            contentDescription = null,
-                            tint = NewTheme.Accent,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Column(modifier = Modifier.weight(1f).padding(start = 14.dp, end = 8.dp)) {
-                            Text(
-                                activeEnv?.let { envLabel(it) } ?: "Select server",
-                                color = NewTheme.TextPrimary,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (activeEnv != null) {
-                                Text(
-                                    urlHostPort(activeEnv.url),
-                                    color = NewTheme.TextMuted,
-                                    fontSize = 12.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                        Icon(
-                            TablerIcons.Outline.ChevronDown,
-                            contentDescription = "Switch server",
-                            tint = NewTheme.TextMuted,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-            }
             Section("Connections") {
                 NavRow(icon = TablerIcons.Outline.Wifi, title = "Servers") { onOpen(SettingsSection.Servers) }
                 NavRow(icon = TablerIcons.Outline.UserCircle, title = "Providers") { onOpen(SettingsSection.Providers) }
@@ -197,8 +154,19 @@ private fun SettingsLanding(onBack: () -> Unit, onOpen: (SettingsSection) -> Uni
         }
         PageHeader(
             title = "Settings",
+            subtitle = activeEnv?.let { envLabel(it) },
             blurred = true,
             onBack = { onBack() },
+            actions = {
+                if (envState.environments.size > 1) {
+                    HeaderIconButton(
+                        icon = TablerIcons.Outline.Adjustments,
+                        contentDescription = "Switch server",
+                        onClick = { serverPickerOpen = true },
+                        tint = NewTheme.Accent,
+                    )
+                }
+            },
             modifier = Modifier.align(Alignment.TopCenter),
         )
     }

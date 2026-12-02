@@ -61,7 +61,6 @@ import com.console.mobile.core.chat.sessionBranch
 import com.console.mobile.core.util.ScrollMemory
 import com.console.mobile.core.util.folderName
 import com.console.mobile.core.util.urlHostPort
-import com.console.mobile.feature.home.EnvironmentSwitcher
 import com.console.mobile.data.model.SessionStatus
 import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.components.common.new.BlurredHeaderScrim
@@ -483,7 +482,6 @@ fun HomeScreen(
                             onClick = { searchOpen = true },
                             modifier = Modifier.padding(end = 4.dp),
                         )
-                        EnvironmentSwitcher()
                     },
                 )
             }
