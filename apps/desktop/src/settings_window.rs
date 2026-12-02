@@ -26,6 +26,7 @@ pub struct SettingsWindow {
     /// True while the "pair a phone" modal is open.
     pair_modal_open: bool,
     new_env_probe: ProbeState,
+    server_menu: console_ui::ContextMenuHandle,
     model_vision_input: Entity<ComposerInput>,
     model_smol_input: Entity<ComposerInput>,
     model_menus: [console_ui::ContextMenuHandle; 2],
@@ -280,6 +281,7 @@ impl SettingsWindow {
             new_env_url_input,
             new_env_code_input,
             new_env_probe: ProbeState::Unknown,
+            server_menu: console_ui::ContextMenuHandle::new(cx),
             pair_modal_open: false,
             model_vision_input,
             model_smol_input,
@@ -1547,7 +1549,29 @@ impl Render for SettingsWindow {
                     // closes the settings and gives the workspace back.
                 }
             }))
-            .child(SettingsShell::new(active_tab, on_select_tab, content))
+            .child({
+                let environments = app_entity.read(cx).environment_rows();
+                let server_menu = self.server_menu.clone();
+                let app_handle = self.app.clone();
+                let entity = cx.entity();
+                SettingsShell::new(active_tab, on_select_tab, content).server_selector(
+                    environments,
+                    server_menu,
+                    move |env_id: String, _w: &mut Window, cx: &mut App| {
+                        if let Some(app) = app_handle.upgrade() {
+                            app.update(cx, |app_state, cx| {
+                                app_state.activate_environment(env_id, cx);
+                            });
+                        }
+                        entity.update(cx, |this, cx| {
+                            if this.active_tab == SettingsTab::Mcp {
+                                this.fetch_mcp_servers(cx);
+                            }
+                            cx.notify();
+                        });
+                    },
+                )
+            })
             // The modals sit above the whole window, not inside the
             // scrolling content, so they read as dialogs.
             .when(show_server_modal, |el| el.child(server_modal))

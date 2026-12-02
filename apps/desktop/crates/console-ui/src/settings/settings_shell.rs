@@ -1,5 +1,6 @@
-use super::SettingsTab;
+use super::{EnvironmentRow, ProbeState, SettingsTab};
 use crate::primitives::icons::{IconName, app_icon};
+use crate::primitives::menu::{ContextMenuHandle, MenuAlign, MenuItem, dropdown_menu};
 use crate::theme::Theme;
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -61,6 +62,9 @@ pub struct SettingsShell {
     pub active_tab: SettingsTab,
     pub on_select_tab: Rc<dyn Fn(SettingsTab, &mut Window, &mut App) + 'static>,
     pub content: AnyElement,
+    pub environments: Vec<EnvironmentRow>,
+    pub server_menu: Option<ContextMenuHandle>,
+    pub on_select_env: Option<Rc<dyn Fn(String, &mut Window, &mut App) + 'static>>,
 }
 
 impl SettingsShell {
@@ -73,7 +77,22 @@ impl SettingsShell {
             active_tab,
             on_select_tab,
             content: content.into_any_element(),
+            environments: Vec::new(),
+            server_menu: None,
+            on_select_env: None,
         }
+    }
+
+    pub fn server_selector(
+        mut self,
+        environments: Vec<EnvironmentRow>,
+        server_menu: ContextMenuHandle,
+        on_select_env: impl Fn(String, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.environments = environments;
+        self.server_menu = Some(server_menu);
+        self.on_select_env = Some(Rc::new(on_select_env));
+        self
     }
 }
 
@@ -81,6 +100,9 @@ impl RenderOnce for SettingsShell {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::current(cx);
         let on_select = self.on_select_tab.clone();
+        let environments = self.environments;
+        let server_menu = self.server_menu;
+        let on_select_env = self.on_select_env;
 
         div()
             .flex()
@@ -124,6 +146,71 @@ impl RenderOnce for SettingsShell {
                                             .child("Settings"),
                                     ),
                             )
+                            .when(environments.len() > 1, |el| {
+                                if let (Some(menu), Some(on_pick)) =
+                                    (server_menu.clone(), on_select_env.clone())
+                                {
+                                    let active_label = environments
+                                        .iter()
+                                        .find(|e| e.is_active)
+                                        .map(|e| e.name.clone())
+                                        .unwrap_or_else(|| "Select server".to_string());
+                                    let envs_for_menu = environments.clone();
+                                    let trigger = div()
+                                        .id("settings-server-selector")
+                                        .h(px(28.0))
+                                        .px(px(8.0))
+                                        .rounded(px(6.0))
+                                        .bg(theme.overlay)
+                                        .hover(|s| s.bg(theme.overlay_strong))
+                                        .cursor_pointer()
+                                        .flex()
+                                        .items_center()
+                                        .gap_x(px(6.0))
+                                        .child(app_icon(IconName::Server, 12.0, theme.text_secondary))
+                                        .child(
+                                            div()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .truncate()
+                                                .text_size(px(12.0))
+                                                .text_color(theme.text_secondary)
+                                                .child(active_label),
+                                        )
+                                        .child(app_icon(
+                                            IconName::ChevronDown,
+                                            12.0,
+                                            theme.text_tertiary,
+                                        ));
+                                    el.child(div().px(px(4.0)).child(dropdown_menu(
+                                        trigger,
+                                        "settings-server-selector-menu",
+                                        &menu,
+                                        MenuAlign::BelowLeft,
+                                        move |_| {
+                                            envs_for_menu
+                                                .iter()
+                                                .map(|env| {
+                                                    let env_id = env.id.clone();
+                                                    let on_pick = on_pick.clone();
+                                                    let label = if env.probe_state == ProbeState::Failed {
+                                                        format!("{} (unreachable)", env.name)
+                                                    } else {
+                                                        env.name.clone()
+                                                    };
+                                                    MenuItem::new(label, move |window, cx| {
+                                                        (on_pick)(env_id.clone(), window, cx);
+                                                    })
+                                                    .icon(IconName::Server.path())
+                                                    .selected(env.is_active)
+                                                })
+                                                .collect()
+                                        },
+                                    )))
+                                } else {
+                                    el
+                                }
+                            })
                             // Navigation Groups
                             .child(div().flex().flex_col().gap(px(12.0)).children(
                                 SETTINGS_GROUPS.iter().map(|group| {
