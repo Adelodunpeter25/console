@@ -34,10 +34,6 @@ pub struct ProjectBrowsePalette {
 }
 
 impl ProjectBrowsePalette {
-    pub fn set_client(&mut self, client: ConsoleClient) {
-        self.client = client;
-    }
-
     pub fn new(client: ConsoleClient, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let modal = cx.new(|cx| CommandPaletteModal::new(window, cx));
         Self {

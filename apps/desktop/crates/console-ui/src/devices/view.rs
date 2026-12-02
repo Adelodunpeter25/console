@@ -282,10 +282,6 @@ impl DeviceViewer {
 
     /// Update the backend origin (e.g. after a Server Environment switch)
     /// and restart the selected stream against it.
-    pub fn set_client(&mut self, client: ConsoleClient) {
-        self.client = client;
-    }
-
     pub fn set_base_url(
         &mut self,
         url: String,

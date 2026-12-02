@@ -2,7 +2,6 @@ package layout
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -50,13 +49,6 @@ func (s *Service) Put(sessionID string, version int, layoutJSON string) (*Sessio
 	}
 	if layoutJSON == "" {
 		return nil, fmt.Errorf("layoutJson is required")
-	}
-	const maxLayoutBytes = 256 * 1024
-	if len(layoutJSON) > maxLayoutBytes {
-		return nil, fmt.Errorf("layoutJson exceeds %d bytes", maxLayoutBytes)
-	}
-	if !json.Valid([]byte(layoutJSON)) {
-		return nil, fmt.Errorf("layoutJson must be valid JSON")
 	}
 	if version <= 0 {
 		version = 1

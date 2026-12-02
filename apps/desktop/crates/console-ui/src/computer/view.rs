@@ -140,10 +140,6 @@ impl ComputerViewer {
             Some("Embedded Computer viewer is currently supported on macOS.".to_string());
     }
 
-    pub fn set_client(&mut self, client: ConsoleClient) {
-        self.client = client;
-    }
-
     pub fn connect(&mut self, cx: &mut Context<Self>) {
         let client = self.client.clone();
         let view = cx.entity().downgrade();

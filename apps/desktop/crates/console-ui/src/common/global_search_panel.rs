@@ -110,10 +110,6 @@ pub struct GlobalSearchPanel {
 }
 
 impl GlobalSearchPanel {
-    pub fn set_client(&mut self, client: ConsoleClient) {
-        self.client = client;
-    }
-
     pub fn new(client: ConsoleClient, window: &mut Window, cx: &mut Context<Self>) -> Self {
         init(cx);
         let query_input = cx.new(|cx| {

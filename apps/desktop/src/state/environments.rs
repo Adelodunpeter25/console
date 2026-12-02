@@ -166,23 +166,25 @@ impl ConsoleDesktopApp {
             });
         }
 
-        if let Some(active_id) = self.active_env_id.clone() {
-            cx.spawn(async move |entity, cx| {
-                let client = client_for_env(&active_id, &active_url).await;
-                let _ = cx.update(|cx| {
-                    if let Some(app) = entity.upgrade() {
-                        app.update(cx, |this, cx| {
-                            if this.is_env_active(&active_id) {
-                                this.set_active_client(client, cx);
-                                this.init_port_stream(cx);
-                                this.sync_browser_cookies_to_server(cx);
-                            }
-                        });
-                    }
-                });
-            })
-            .detach();
-        }
+        let client = self.client.clone();
+        cx.spawn(async move |entity, cx| {
+            client.set_base_url(&active_url).await;
+            // Restore this server's paired device token, if there is one. The
+            // token is per-server, so a fresh environment starts unpaired
+            // rather than inheriting the previous server's credential.
+            client
+                .set_auth_token(crate::persistence::server_auth_token(&active_url))
+                .await;
+            let _ = cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        this.init_port_stream(cx);
+                        this.sync_browser_cookies_to_server(cx);
+                    });
+                }
+            });
+        })
+        .detach();
 
         // Auto probe configured environments and load their session lists
         let env_ids: Vec<String> = self.environments.iter().map(|e| e.id.clone()).collect();
@@ -360,7 +362,6 @@ impl ConsoleDesktopApp {
         console_core::connections::shared().remove(&env_id);
         self.sessions_by_env.remove(&env_id);
         self.projects_by_env.remove(&env_id);
-        self.parked_desks.remove(&env_id);
         self.session_env_hint.retain(|_, hinted| hinted != &env_id);
         self.session_layouts_cache.retain(|(env, _), _| env != &env_id);
         self.sync_notification_streams(cx);
@@ -372,192 +373,6 @@ impl ConsoleDesktopApp {
         cx.notify();
     }
 
-    pub(crate) fn set_active_client(
-        &mut self,
-        client: console_core::ConsoleClient,
-        cx: &mut Context<Self>,
-    ) {
-        self.client = client.clone();
-        console_ui::chat::set_workspace_image_client(&client);
-        console_ui::chat::set_html_render_client(&client);
-        self.quick_open_palette
-            .update(cx, |p, _| p.set_client(client.clone()));
-        self.global_search_panel
-            .update(cx, |p, _| p.set_client(client.clone()));
-        self.project_browse_palette
-            .update(cx, |p, _| p.set_client(client.clone()));
-        if let Some(ref computer) = self.computer_view {
-            computer.update(cx, |view, _| view.set_client(client.clone()));
-        }
-        if let Some(ref device) = self.device_view {
-            device.update(cx, |view, _| view.set_client(client));
-        }
-    }
-
-    fn park_current_desk(&mut self, env_id: &str, cx: &mut Context<Self>) {
-        let desk = super::types::ServerDesk {
-            sessions: std::mem::replace(&mut self.sessions, std::rc::Rc::from([])),
-            selected_session_id: self.selected_session_id.take(),
-            projects: std::mem::replace(&mut self.projects, std::rc::Rc::from([])),
-            selected_project_id: self.selected_project_id.take(),
-            github_repos: self.github_repos.take(),
-            github_repos_loaded: std::mem::replace(&mut self.github_repos_loaded, false),
-            branches: std::mem::replace(&mut self.branches, std::rc::Rc::from([])),
-            branch_loaded: std::mem::replace(&mut self.branch_loaded, false),
-            transcript_scroll_positions: std::mem::take(&mut self.transcript_scroll_positions),
-            workspace_root: std::mem::replace(
-                &mut self.workspace_root,
-                console_core::WorkspaceNode::leaf("pane-main"),
-            ),
-            project_workspace_roots: std::mem::take(&mut self.project_workspace_roots),
-            active_pane_id: self.active_pane_id.take(),
-            workspace_pane_states: std::mem::take(&mut self.workspace_pane_states),
-            terminals: std::mem::take(&mut self.terminals),
-            attachments: std::mem::take(&mut self.attachments),
-            browser_annotations: std::mem::take(&mut self.browser_annotations),
-            history_draft_attachments: std::mem::take(&mut self.history_draft_attachments),
-            history_draft_annotations: std::mem::take(&mut self.history_draft_annotations),
-            todo_items: std::mem::take(&mut self.todo_items),
-            queued_prompts: std::mem::take(&mut self.queued_prompts),
-            running_sessions: std::mem::take(&mut self.running_sessions),
-            wake_records: std::mem::take(&mut self.wake_records),
-            wake_boundary_pushed_at: std::mem::take(&mut self.wake_boundary_pushed_at),
-            stream_render_pending: std::mem::take(&mut self.stream_render_pending),
-            usage_reports: self.usage_reports.take(),
-            usage_loading: std::mem::replace(&mut self.usage_loading, false),
-            usage_last_fetched: self.usage_last_fetched.take(),
-            favorites: std::mem::replace(
-                &mut self.favorites,
-                std::rc::Rc::new(std::collections::HashSet::new()),
-            ),
-            models_by_provider: std::mem::replace(
-                &mut self.models_by_provider,
-                std::rc::Rc::new(std::collections::HashMap::new()),
-            ),
-            loading_models: std::mem::take(&mut self.loading_models),
-            provider_credentials: std::mem::take(&mut self.provider_credentials),
-            provider_credential_error: self.provider_credential_error.take(),
-            github_status: self.github_status.take(),
-            github_error: self.github_error.take(),
-            integrations: std::mem::take(&mut self.integrations),
-            integrations_error: self.integrations_error.take(),
-            forwarded_ports_by_project: std::mem::take(&mut self.forwarded_ports_by_project),
-            project_scripts_by_project: std::mem::take(&mut self.project_scripts_by_project),
-            active_project_shortcuts: std::mem::take(&mut self.active_project_shortcuts),
-            project_script_streams: std::mem::take(&mut self.project_script_streams),
-            right_sidebar_terminals_by_cwd: std::mem::take(
-                &mut self.right_sidebar_terminals_by_cwd,
-            ),
-            pending_questions: std::mem::take(&mut self.pending_questions),
-            question_selected: std::mem::take(&mut self.question_selected),
-            agent_notices: std::mem::take(&mut self.agent_notices),
-            session_errors: std::mem::take(&mut self.session_errors),
-            session_run_tokens: std::mem::take(&mut self.session_run_tokens),
-            pagination_in_flight: std::mem::take(&mut self.pagination_in_flight),
-            session_subagents: std::mem::take(&mut self.session_subagents),
-            session_background_work: std::mem::take(&mut self.session_background_work),
-            open_file_contents: std::mem::take(&mut self.open_file_contents),
-            open_file_errors: std::mem::take(&mut self.open_file_errors),
-            open_image_contents: std::mem::take(&mut self.open_image_contents),
-            open_media_contents: std::mem::take(&mut self.open_media_contents),
-            file_media_views: std::mem::take(&mut self.file_media_views),
-            open_diff_contents: std::mem::take(&mut self.open_diff_contents),
-            changes_review_data: std::mem::take(&mut self.changes_review_data),
-            changes_review_expanded: std::mem::take(&mut self.changes_review_expanded),
-            file_tree_scrolls: std::mem::take(&mut self.file_tree_scrolls),
-            file_tree_nodes: std::mem::replace(&mut self.file_tree_nodes, std::rc::Rc::from([])),
-            working_changes: std::mem::replace(&mut self.working_changes, std::rc::Rc::from([])),
-            git_badges: std::mem::replace(
-                &mut self.git_badges,
-                std::rc::Rc::new(std::collections::HashMap::new()),
-            ),
-            file_tree_selected_path: self.file_tree_selected_path.take(),
-            automations: std::mem::take(&mut self.automations),
-            webhooks: std::mem::take(&mut self.webhooks),
-            stt_status: self.stt_status.take(),
-            port_stream: self.port_stream.take(),
-            automation_stream: self.automation_stream.take(),
-            webhook_stream: self.webhook_stream.take(),
-        };
-        self.parked_desks.insert(env_id.to_string(), desk);
-        self.clear_transcript_pagination();
-        self.transcript_view
-            .update(cx, |t, cx| t.set_turns(Vec::new(), cx));
-        self.composer_input.update(cx, |input, cx| input.clear(cx));
-    }
-
-    fn restore_parked_desk(&mut self, desk: super::types::ServerDesk, cx: &mut Context<Self>) {
-        self.sessions = desk.sessions;
-        self.selected_session_id = desk.selected_session_id;
-        self.projects = desk.projects;
-        self.selected_project_id = desk.selected_project_id;
-        self.github_repos = desk.github_repos;
-        self.github_repos_loaded = desk.github_repos_loaded;
-        self.branches = desk.branches;
-        self.branch_loaded = desk.branch_loaded;
-        self.transcript_scroll_positions = desk.transcript_scroll_positions;
-        self.workspace_root = desk.workspace_root;
-        self.project_workspace_roots = desk.project_workspace_roots;
-        self.active_pane_id = desk.active_pane_id;
-        self.workspace_pane_states = desk.workspace_pane_states;
-        self.terminals = desk.terminals;
-        self.attachments = desk.attachments;
-        self.browser_annotations = desk.browser_annotations;
-        self.history_draft_attachments = desk.history_draft_attachments;
-        self.history_draft_annotations = desk.history_draft_annotations;
-        self.todo_items = desk.todo_items;
-        self.queued_prompts = desk.queued_prompts;
-        self.running_sessions = desk.running_sessions;
-        self.wake_records = desk.wake_records;
-        self.wake_boundary_pushed_at = desk.wake_boundary_pushed_at;
-        self.stream_render_pending = desk.stream_render_pending;
-        self.usage_reports = desk.usage_reports;
-        self.usage_loading = desk.usage_loading;
-        self.usage_last_fetched = desk.usage_last_fetched;
-        self.favorites = desk.favorites;
-        self.models_by_provider = desk.models_by_provider;
-        self.loading_models = desk.loading_models;
-        self.provider_credentials = desk.provider_credentials;
-        self.provider_credential_error = desk.provider_credential_error;
-        self.github_status = desk.github_status;
-        self.github_error = desk.github_error;
-        self.integrations = desk.integrations;
-        self.integrations_error = desk.integrations_error;
-        self.forwarded_ports_by_project = desk.forwarded_ports_by_project;
-        self.project_scripts_by_project = desk.project_scripts_by_project;
-        self.active_project_shortcuts = desk.active_project_shortcuts;
-        self.project_script_streams = desk.project_script_streams;
-        self.right_sidebar_terminals_by_cwd = desk.right_sidebar_terminals_by_cwd;
-        self.pending_questions = desk.pending_questions;
-        self.question_selected = desk.question_selected;
-        self.agent_notices = desk.agent_notices;
-        self.session_errors = desk.session_errors;
-        self.session_run_tokens = desk.session_run_tokens;
-        self.pagination_in_flight = desk.pagination_in_flight;
-        self.session_subagents = desk.session_subagents;
-        self.session_background_work = desk.session_background_work;
-        self.open_file_contents = desk.open_file_contents;
-        self.open_file_errors = desk.open_file_errors;
-        self.open_image_contents = desk.open_image_contents;
-        self.open_media_contents = desk.open_media_contents;
-        self.file_media_views = desk.file_media_views;
-        self.open_diff_contents = desk.open_diff_contents;
-        self.changes_review_data = desk.changes_review_data;
-        self.changes_review_expanded = desk.changes_review_expanded;
-        self.file_tree_scrolls = desk.file_tree_scrolls;
-        self.file_tree_nodes = desk.file_tree_nodes;
-        self.working_changes = desk.working_changes;
-        self.git_badges = desk.git_badges;
-        self.file_tree_selected_path = desk.file_tree_selected_path;
-        self.automations = desk.automations;
-        self.webhooks = desk.webhooks;
-        self.stt_status = desk.stt_status;
-        self.port_stream = desk.port_stream;
-        self.automation_stream = desk.automation_stream;
-        self.webhook_stream = desk.webhook_stream;
-        self.sync_workspace_webviews(cx);
-    }
-
     pub fn activate_environment(&mut self, env_id: String, cx: &mut Context<Self>) {
         if self.active_env_id.as_deref() == Some(&env_id) {
             return;
@@ -566,97 +381,185 @@ impl ConsoleDesktopApp {
             return;
         };
         self.save_current_session_layout(cx);
-        if let Some(prev_env_id) = self.active_env_id.clone() {
-            self.park_current_desk(&prev_env_id, cx);
-        }
-        self.active_env_id = Some(env_id.clone());
+        self.active_env_id = Some(env_id);
         // Switching servers is the other half of the trigger. Each server keeps
         // its own dismissal bit, so a server already set up stays silent while
         // a newly added one opens the panel.
         self.maybe_show_onboarding(self.active_env_id.clone().as_deref(), cx);
+        // Drop the old backend's stream and localhost listeners before
+        // switching its shared transport.
+        self.port_stream = None;
+        let old_client = self.client.clone();
+        cx.spawn(async move |_, _| {
+            old_client.local_forwards.clear().await;
+        })
+        .detach();
+        // Persist immediately (main window writes `active_id`; secondaries
+        // preserve it) so a restart boots this server instead of the stale
+        // one from the previous `state.json`.
         self.save_persisted_environments();
         crate::window::broadcast_settings_refresh(cx);
-
-        let restored = self.parked_desks.remove(&env_id);
-        let had_parked = restored.is_some();
-        if let Some(desk) = restored {
-            self.restore_parked_desk(desk, cx);
-        } else {
-            self.active_pane_id = Some("pane-main".to_string());
-            if let Some(cached_sessions) = self.sessions_by_env.get(&env_id).cloned() {
-                self.sessions = cached_sessions;
-            }
-            if let Some(cached_projects) = self.projects_by_env.get(&env_id).cloned() {
-                self.projects = cached_projects;
-            }
-        }
         cx.notify();
 
+        let client = self.client.clone();
         let url = env.url;
+
         cx.spawn(async move |entity, cx| {
-            let client = client_for_env(&env_id, &url).await;
+            client.set_base_url(&url).await;
+            client
+                .set_auth_token(crate::persistence::server_auth_token(&url))
+                .await;
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
-                        if !this.is_env_active(&env_id) {
-                            return;
-                        }
-                        this.set_active_client(client.clone(), cx);
+                        // Reset in-memory session and workspace caches, closing all open tabs
+                        this.sessions = std::rc::Rc::from([]);
+                        this.selected_session_id = None;
+                        this.projects = std::rc::Rc::from([]);
+                        this.selected_project_id = None;
+                        // The GitHub repo list belongs to the old server; the
+                        // next menu open refetches it from the new one.
+                        this.github_repos = None;
+                        this.github_repos_loaded = false;
+                        this.branches = std::rc::Rc::from([]);
+                        this.branch_loaded = false;
+                        this.transcript_scroll_positions.clear();
+                        this.clear_transcript_pagination();
 
-                        if had_parked {
-                            if let Some(pending_id) = this.pending_open_session_id.take() {
-                                this.select_and_open_session(pending_id, cx);
-                            }
-                            this.load_sessions(cx);
-                        } else {
-                            this.load_sessions(cx);
-                            this.load_providers(cx);
-                            this.load_projects(cx);
-                            this.refresh_auth_status(cx);
-                            this.refresh_stt_status(cx);
-                            this.fetch_usage(cx);
-                            this.init_port_stream(cx);
-                            this.sync_browser_cookies_to_server(cx);
-                            this.init_automation_stream(cx);
-                            this.init_webhook_stream(cx);
-                            let favorites_client = client.clone();
-                            let favorites_entity = entity.clone();
-                            cx.spawn(async move |_, cx| {
-                                match favorites_client.model_favorites.list().await {
-                                    Ok(model_favorites) => {
-                                        let _ = cx.update(|cx| {
-                                            if let Some(app) = favorites_entity.upgrade() {
-                                                app.update(cx, |this, cx| {
-                                                    if !this.is_env_active(&env_id) {
-                                                        return;
-                                                    }
-                                                    this.favorites = std::rc::Rc::new(
-                                                        model_favorites
-                                                            .into_iter()
-                                                            .map(|favorite: ModelFavorite| {
-                                                                format!(
-                                                                    "{}:{}",
-                                                                    favorite.provider,
-                                                                    favorite.model_id
-                                                                )
-                                                            })
-                                                            .collect(),
-                                                    );
-                                                    cx.notify();
-                                                });
-                                            }
-                                        });
-                                    }
-                                    Err(error) => {
-                                        log::warn!(
-                                            "model favorites after environment switch: {error:#}"
-                                        );
-                                    }
+                        // Close all tabs and collapse splits back to clean main pane
+                        this.workspace_root = console_core::WorkspaceNode::leaf("pane-main");
+                        this.project_workspace_roots.clear();
+                        this.active_pane_id = Some("pane-main".to_string());
+                        this.workspace_pane_states.clear();
+                        this.terminals.clear();
+                        this.attachments.clear();
+                        this.browser_annotations.clear();
+                        this.history_draft_attachments.clear();
+                        this.history_draft_annotations.clear();
+                        this.todo_items.clear();
+                        this.queued_prompts.clear();
+                        this.running_sessions.clear();
+                        this.wake_records.clear();
+                        this.wake_boundary_pushed_at.clear();
+                        this.stream_render_pending.clear();
+                        this.transcript_view
+                            .update(cx, |t, cx| t.set_turns(Vec::new(), cx));
+                        this.composer_input.update(cx, |input, cx| input.clear(cx));
+
+                        this.usage_reports = None;
+                        this.usage_loading = false;
+                        this.usage_last_fetched = None;
+
+                        // Server-scoped caches the old backend owned. Favourites
+                        // are per server, so they clear here and refetch below;
+                        // the rest are refetched lazily on their next surface
+                        // open, but must not survive the switch.
+                        this.favorites = std::rc::Rc::new(std::collections::HashSet::new());
+                        this.models_by_provider =
+                            std::rc::Rc::new(std::collections::HashMap::new());
+                        this.loading_models.clear();
+                        this.provider_credentials.clear();
+                        this.provider_credential_error = None;
+                        this.github_status = None;
+                        this.github_error = None;
+                        this.integrations = Vec::new();
+                        this.integrations_error = None;
+                        this.forwarded_ports_by_project.clear();
+                        this.project_scripts_by_project.clear();
+                        this.active_project_shortcuts.clear();
+                        // Dropping the map drops the stream tasks, which stop
+                        // their SSE loops when the entities go away.
+                        this.project_script_streams.clear();
+                        this.right_sidebar_terminals_by_cwd.clear();
+
+                        // Session-keyed run state from the old server: the
+                        // sessions are gone, so keeping these only risks a
+                        // stale id colliding with a new one.
+                        this.pending_questions.clear();
+                        this.question_selected.clear();
+                        this.agent_notices.clear();
+                        this.session_errors.clear();
+                        this.session_run_tokens.clear();
+                        this.pagination_in_flight.clear();
+                        this.session_subagents.clear();
+                        this.session_background_work.clear();
+
+                        // Old server's file and review payloads must never be
+                        // shown as the new server's.
+                        this.open_file_contents.clear();
+                        this.open_file_errors.clear();
+                        this.open_image_contents.clear();
+                        this.open_media_contents.clear();
+                        // Media views embed the old server's token in their
+                        // media URL; drop the surfaces so reopened tabs get a
+                        // fresh URL.
+                        let media_views: Vec<_> = this.file_media_views.drain().collect();
+                        for (_, view) in media_views {
+                            view.update(cx, |v, cx| v.close(cx));
+                        }
+                        this.open_diff_contents.clear();
+                        this.changes_review_data.clear();
+                        this.changes_review_expanded.clear();
+                        this.file_tree_scrolls.clear();
+                        this.file_tree_nodes = std::rc::Rc::from([]);
+                        this.working_changes = std::rc::Rc::from([]);
+                        this.git_badges = std::rc::Rc::new(std::collections::HashMap::new());
+                        this.file_tree_selected_path = None;
+
+                        // Reload data from new server
+                        this.load_sessions(cx);
+                        this.load_providers(cx);
+                        this.load_projects(cx);
+                        this.refresh_auth_status(cx);
+                        // STT status belongs to the old server; reset it so the
+                        // mic button doesn't claim the new server is configured
+                        // before the refresh lands.
+                        this.stt_status = None;
+                        this.refresh_stt_status(cx);
+                        this.fetch_usage(cx);
+                        this.automations.clear();
+                        this.webhooks.clear();
+                        this.init_port_stream(cx);
+                        this.sync_browser_cookies_to_server(cx);
+                        this.init_automation_stream(cx);
+                        this.init_webhook_stream(cx);
+                        // Favourites are stored per server; refetch from the
+                        // one just activated (same shape as bootstrap step 3).
+                        let favorites_client = client.clone();
+                        let favorites_entity = entity.clone();
+                        cx.spawn(async move |_, cx| {
+                            match favorites_client.model_favorites.list().await {
+                                Ok(model_favorites) => {
+                                    let _ = cx.update(|cx| {
+                                        if let Some(app) = favorites_entity.upgrade() {
+                                            app.update(cx, |this, cx| {
+                                                this.favorites = std::rc::Rc::new(
+                                                    model_favorites
+                                                        .into_iter()
+                                                        .map(|favorite: ModelFavorite| {
+                                                            format!(
+                                                                "{}:{}",
+                                                                favorite.provider,
+                                                                favorite.model_id
+                                                            )
+                                                        })
+                                                        .collect(),
+                                                );
+                                                cx.notify();
+                                            });
+                                        }
+                                    });
                                 }
-                            })
-                            .detach();
-                        }
-
+                                Err(error) => {
+                                    log::warn!(
+                                        "model favorites after environment switch: {error:#}"
+                                    );
+                                }
+                            }
+                        })
+                        .detach();
+                        // Point the device viewer at the new backend origin so
+                        // stream/screenshot URLs follow the active server.
                         if let Some(ref computer) = this.computer_view {
                             computer.update(cx, |view, cx| view.connect(cx));
                         }

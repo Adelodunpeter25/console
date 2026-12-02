@@ -84,26 +84,4 @@ func TestSessionLayoutGetPut(t *testing.T) {
 	if getEnv.Data.Layout.LayoutJSON != `{"id":"s1","root":{"type":"leaf"}}` {
 		t.Fatalf("unexpected layoutJson: %s", getEnv.Data.Layout.LayoutJSON)
 	}
-
-	badReq := httptest.NewRequest("PUT", "/api/sessions/s1/layout", strings.NewReader(`{"version":1,"layoutJson":"not-json"}`))
-	badReq.Header.Set("Content-Type", "application/json")
-	badResp, err := app.Test(badReq, 10000)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if badResp.StatusCode == 200 {
-		t.Fatalf("expected non-200 for invalid JSON, got %d", badResp.StatusCode)
-	}
-
-	oversized := strings.Repeat("a", 256*1024+1)
-	bigBody := `{"version":1,"layoutJson":"` + oversized + `"}`
-	bigReq := httptest.NewRequest("PUT", "/api/sessions/s1/layout", strings.NewReader(bigBody))
-	bigReq.Header.Set("Content-Type", "application/json")
-	bigResp, err := app.Test(bigReq, 10000)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if bigResp.StatusCode == 200 {
-		t.Fatalf("expected non-200 for oversized layout, got %d", bigResp.StatusCode)
-	}
 }

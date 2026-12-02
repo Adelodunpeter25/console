@@ -517,14 +517,6 @@ impl ConsoleDesktopApp {
         let Ok(layout_json) = serde_json::to_string(&persisted) else {
             return;
         };
-        const MAX_LAYOUT_BYTES: usize = 256 * 1024;
-        if layout_json.len() > MAX_LAYOUT_BYTES {
-            log::warn!(
-                "Skipping session layout save for {session_id}: {} bytes exceeds {MAX_LAYOUT_BYTES}",
-                layout_json.len()
-            );
-            return;
-        }
         let save_env = env_id.clone();
         cx.spawn(async move |_, _| {
             let client = super::environments::client_for_env(&save_env, &url).await;
@@ -622,7 +614,6 @@ impl ConsoleDesktopApp {
         if let Some(cached) = self.session_layouts_cache.get(&key).cloned() {
             self.apply_persisted_session_layout(session_id, cached, false, cx);
         }
-        let tree_at_start = self.workspace_root.clone();
         let sid = session_id.to_string();
         let env_id_for_fetch = env_id.clone();
         cx.spawn(async move |entity, cx| {
@@ -636,10 +627,8 @@ impl ConsoleDesktopApp {
                         app.update(cx, |this, cx| {
                             this.session_layouts_cache
                                 .insert((env_id.clone(), sid.clone()), persisted.clone());
-                            // Another server may have become active meanwhile, or
-                            // the user may have edited the layout while it loaded.
-                            if this.is_env_active(&env_id) && this.workspace_root == tree_at_start
-                            {
+                            // Another server may have become active meanwhile.
+                            if this.is_env_active(&env_id) {
                                 this.apply_persisted_session_layout(&sid, persisted, true, cx);
                             }
                         });
