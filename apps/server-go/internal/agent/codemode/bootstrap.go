@@ -226,7 +226,7 @@ const bootstrapScript = `
                 }
                 const argStr = args.length > 0 ? JSON.stringify(args[0]) : "{}";
                 const expr = "return await " + rootName + (path.length > 0 ? "." + path.join(".") : "") + "(" + argStr + ");";
-                return bridge.call({ tool: rootName, input: { code: expr } });
+                return bridge.call({ tool: rootName, input: { code: expr }, method: path.join("."), args: args.length > 0 ? args[0] : null });
             };
             return new Proxy(callable, {
                 get(target, prop) {

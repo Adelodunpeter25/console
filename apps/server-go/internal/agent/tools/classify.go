@@ -414,12 +414,15 @@ func ToolKindFlags(name string) uint32 {
 // it was called from inside a code script.
 var innerCallNames = map[string]string{
 	"bash": "shell", "readFile": "read", "writeFile": "write", "editFile": "edit",
-	"listDir": "list", "webFetch": "fetch",
+	"listDir": "list", "webFetch": "fetch", "render": "visualise", "preview": "visualise preview",
 }
+
+// innerCallHiddenKeys never appear in a row: they hold whole documents.
+var innerCallHiddenKeys = map[string]bool{"html": true, "snapshot": true}
 
 // innerCallKeyOrder lists the argument keys that lead a row, so the target
 // shows before bulky fields such as file contents.
-var innerCallKeyOrder = []string{"command", "path", "pattern", "url", "query", "directory", "question"}
+var innerCallKeyOrder = []string{"command", "title", "path", "pattern", "url", "query", "directory", "question"}
 
 // InnerCallSummary renders one tool call made by a code script as
 // `name [key=value, ...]`. Only string, number and boolean arguments appear;
@@ -451,7 +454,7 @@ func InnerCallSummary(name string, input map[string]any) string {
 	}
 	var rest []string
 	for k := range input {
-		if !lead[k] {
+		if !lead[k] && !innerCallHiddenKeys[k] {
 			rest = append(rest, k)
 		}
 	}

@@ -224,6 +224,10 @@ func (r *Runtime) dispatchCall(ctx context.Context, args map[string]any) (*jsker
 	}
 
 	summary := tools.InnerCallSummary(toolName, input)
+	if method, _ := args["method"].(string); method != "" {
+		shown, _ := args["args"].(map[string]any)
+		summary = tools.InnerCallSummary(toolName+"."+method, shown)
+	}
 
 	r.mu.Lock()
 	caller := r.caller
