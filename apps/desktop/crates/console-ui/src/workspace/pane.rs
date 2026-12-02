@@ -7,7 +7,8 @@ use std::rc::Rc;
 use console_core::{LeafPaneNode, WorkspaceNode};
 use gpui::{
     AnimationExt, App, ElementId, InteractiveElement, IntoElement, MouseButton, ParentElement,
-    RenderOnce, SpringAnimation, SpringConfig, Styled, Window, div, prelude::FluentBuilder, px,
+    RenderOnce, SpringAnimation, SpringConfig, Styled, Window, deferred, div,
+    prelude::FluentBuilder, px,
 };
 
 use crate::theme::Theme;
@@ -273,8 +274,10 @@ fn render_leaf(
                 .child((render_content)(leaf.id.as_str(), active_tab, window, cx)),
         )
         // Five drop zones: top/bottom stack rows (terminals only) and the
-        // middle row splits left, adds a tab, or splits right.
-        .child(
+        // middle row splits left, adds a tab, or splits right. Deferred so the
+        // highlight paints on the overlay surface: a webview in the pane sits
+        // on its own native surface above the base one and would hide it.
+        .child(deferred(
             div()
                 .id(ElementId::Name(
                     format!("workspace-drop-overlay-{}", leaf.id).into(),
@@ -320,7 +323,7 @@ fn render_leaf(
                     &on_drop,
                     Theme::current(cx),
                 )),
-        )
+        ))
         .into_any_element()
 }
 
