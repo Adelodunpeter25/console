@@ -140,6 +140,7 @@ func (s *ProjectService) Delete(projectID string) (bool, error) {
 
 	os.RemoveAll(utils.ProjectStorageDir(s.manager.StorageDir(), projectID))
 
+	_, _ = s.manager.Global().Exec(`DELETE FROM session_layouts WHERE session_id IN (SELECT id FROM sessions WHERE project_id = ?)`, projectID)
 	if _, err := s.manager.Global().Exec(`DELETE FROM sessions WHERE project_id = ?`, projectID); err != nil {
 		return false, err
 	}

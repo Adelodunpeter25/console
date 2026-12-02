@@ -125,6 +125,8 @@ func InitGlobalDB(db *sql.DB, path string) error {
 			layout_json TEXT NOT NULL,
 			updated_at INTEGER NOT NULL
 		);
+		-- Layouts saved before they were removed with their chat.
+		DELETE FROM session_layouts WHERE session_id NOT IN (SELECT id FROM sessions);
 
 		CREATE TABLE IF NOT EXISTS file_comments (
 			id TEXT PRIMARY KEY,
