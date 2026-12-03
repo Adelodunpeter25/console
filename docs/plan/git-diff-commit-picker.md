@@ -85,6 +85,7 @@ Regenerate Go protobuf with `make proto` (buf when present, `protoc` + local `pr
 Query-parameter conventions differ per route today, so be explicit:
 
 - `GET /api/git/log?path=<repo>&limit=<n>` → `GitCommitsResponse`.
+- `GET /api/git/log/watch?path=<repo>&limit=<n>` → SSE `gitCommits` frames: one snapshot on subscribe, then one per debounced git-metadata change. Same shape and throttle as `/status/watch`, so the picker never needs a manual refresh.
 - `GET /api/git/commit-files?path=<repo>&commit=<sha>` → `GitCommitFilesResponse`.
 - `GET /api/git/diff` — the repo comes from `repoPath` (legacy) or `cwd`; the file comes from `path`. **Do not** introduce a second meaning for `path`. Add `commit=<sha>`: when present, call `GetCommitDiff(repoPath, sha, path)` and set `GitDiffResponse.commit_sha`; when absent, keep the (now fixed) working-tree behavior. Reject a `commit` that fails the hex check with 400, and require a repo path for commit mode.
 - All routes stay behind the existing device-token middleware (registered in `routes.New` after `RequireDeviceToken`).
@@ -100,6 +101,7 @@ Add `types.GitCommit` and `types.GitCommits` next to `GitStatusSummary` / `GitFi
 - **Source + commit are tab state**: extend `WorkspaceTabConfig::ChangesReview` with `source: DiffSource` and `commit: Option<String>` (serde-defaulted so persisted tabs keep loading). `id()` must include both, otherwise switching commit reuses the same tab and nothing re-renders.
 - **Persistence**: `diffSource` is client-local, not a server setting — `ConsoleSettings` only carries `modelRoles`. Store it in `src/persistence/store.rs` alongside the other UI sections, defaulting to `git`.
 - **Dropdown**: `"Working tree"` first, then `<shortSha>  <subject>  <date>` per commit from `GET /api/git/log`. Selecting a commit reloads the file list via `commit-files`; each file loads via `GET /api/git/diff?cwd=<repo>&path=<file>&commit=<sha>`.
+- **Subscribe, do not poll.** The log comes from `/api/git/log/watch` (a snapshot on subscribe, then a frame per commit), mirroring `watch_status` in `console-core/src/services/git.rs` — a new commit shows up with no refresh. The pushed snapshot also replaces the initial one-shot `log()` fetch, so a correct wire implementation never needs the plain `/log` route.
 - **Cache — do not re-key `open_diff_contents`.** It is `HashMap<String /*path*/, (DiffResult, String)>` and `state/file_comments.rs` looks diffs up by bare path; folding `(source, sha)` into that key breaks comment anchoring. Add a separate map keyed `format!("{sha}|{path}")` for commit-mode diffs, leaving the existing map for the working-tree/session path.
 - Wire path: `console-core/src/services/git.rs` gets `log()`, `commit_files()`, and an optional `commit` parameter on `get_diff()`; state lives in `src/state/workspace_tabs/changes_review.rs`.
 

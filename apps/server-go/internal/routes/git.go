@@ -153,6 +153,71 @@ func RegisterGitRoutes(app *fiber.App, git *gitsvc.GitService, watch *fs.FsWatch
 		return okProto(c, services.GitCommitsToProto(git.ListCommits(repoPath, limit)))
 	})
 
+	// GET /api/git/log/watch — SSE commit log: a snapshot on subscribe, then
+	// one more whenever git metadata changes (commit, checkout, reset, fetch).
+	//
+	// Commit history is what makes a manual refresh feel necessary: a new commit
+	// appears nowhere until something asks again. The fs watcher already fires
+	// on .git/HEAD, .git/refs/heads and packed-refs — the same signals the status
+	// stream rides — so the picker can be live for the cost of one subscription.
+	h.Get("/log/watch", func(c *fiber.Ctx) error {
+		repoPath := c.Query("path")
+		if repoPath == "" {
+			return fail(c, fmt.Errorf("Query parameter 'path' is required."))
+		}
+		limit := 0
+		if raw := c.Query("limit"); raw != "" {
+			parsed, err := strconv.Atoi(raw)
+			if err != nil {
+				return fail(c, fmt.Errorf("Query parameter 'limit' must be a number."))
+			}
+			limit = parsed
+		}
+		watch.Watch(repoPath)
+		return streamSSE(c, func(sse *sseStream) {
+			events := watch.Subscribe(repoPath)
+			defer watch.Unsubscribe(events)
+
+			sendLog := func() error {
+				raw, err := protoMarshal.Marshal(services.GitCommitsToProto(git.ListCommits(repoPath, limit)))
+				if err != nil {
+					return nil
+				}
+				return sse.Send("gitCommits", string(raw))
+			}
+			if err := sendLog(); err != nil {
+				return
+			}
+
+			// Same leading-edge throttle as the status stream, for the same
+			// reason: a rebase or a batch of commits emits a burst of metadata
+			// events, and one trailing reset would never fire during it.
+			debounce := time.NewTimer(gitStatusDebounce)
+			debounce.Stop()
+			pending := false
+			ticker := time.NewTicker(15 * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-events:
+					if !pending {
+						pending = true
+						debounce.Reset(gitStatusDebounce)
+					}
+				case <-debounce.C:
+					pending = false
+					if err := sendLog(); err != nil {
+						return
+					}
+				case <-ticker.C:
+					if err := sse.Ping(); err != nil {
+						return
+					}
+				}
+			}
+		})
+	})
+
 	// GET /api/git/commit-files — the files one commit touched.
 	h.Get("/commit-files", func(c *fiber.Ctx) error {
 		repoPath := c.Query("path")
