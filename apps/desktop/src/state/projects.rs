@@ -441,16 +441,24 @@ impl ConsoleDesktopApp {
             .active_pane_id
             .clone()
             .unwrap_or_else(|| "pane-main".to_string());
-        let client = self.client.clone();
+        // The server the project is added to: the one the browser was opened
+        // for, never whichever server happens to be in front.
+        let server_id = self.add_project_server_id();
+        let client = server_id
+            .as_deref()
+            .map(|id| self.client_for_server(id))
+            .unwrap_or_else(|| self.client_for_selected_server());
         let entity = cx.entity().downgrade();
         cx.spawn(async move |_, cx| match client.projects.add(&path).await {
             Ok(project) => cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
                         if !this.projects_iter().any(|p| p.id == project.id) {
-                            this.edit_active_projects( |v| {
-                                v.push(project.clone())
-                            });
+                            if let Some(id) = server_id.clone() {
+                                this.add_project_to_server(&id, project.clone());
+                            } else {
+                                this.edit_active_projects(|v| v.push(project.clone()));
+                            }
                         }
                         this.select_project_for_pane(pane_id.clone(), project.id, cx);
                         crate::window::broadcast_settings_refresh(cx);
@@ -482,7 +490,10 @@ impl ConsoleDesktopApp {
             .clone()
             .unwrap_or_else(|| "pane-main".to_string());
         if !self.projects_iter().any(|p| p.id == project.id) {
-            self.edit_active_projects( |v| v.push(project.clone()));
+            match self.add_project_server_id() {
+                Some(id) => self.add_project_to_server(&id, project.clone()),
+                None => self.edit_active_projects(|v| v.push(project.clone())),
+            }
         }
         self.select_project_for_pane(pane_id, project.id, cx);
         crate::window::broadcast_settings_refresh(cx);

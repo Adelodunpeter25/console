@@ -665,6 +665,10 @@ impl ConsoleDesktopApp {
         };
         cx.notify();
 
+        // A new chat is created on its project's server.
+        let create_server = session_project_id
+            .as_deref()
+            .and_then(|id| self.server_id_for_project(id));
         // Spawn async streaming run
         cx.spawn(async move |entity, cx| {
             let mut run_pane_id = run_pane_id;
@@ -698,7 +702,7 @@ impl ConsoleDesktopApp {
                                         // transcript, so the chat it was
                                         // showing keeps its position.
                                         this.save_pane_scroll_position(&run_pane_id, cx);
-                                        this.edit_active_sessions( |v| v.insert(0, new_session.clone()));
+                                        this.add_session_to_server(create_server.as_deref(), new_session.clone());
                                         this.switch_workspace_for_session(&sid, &run_pane_id, cx);
                                         let target_pane = this
                                             .active_pane_id

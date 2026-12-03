@@ -30,6 +30,33 @@ impl ConsoleDesktopApp {
             .unwrap_or_else(|| self.client.clone())
     }
 
+    /// The server that lists a project.
+    pub(crate) fn server_id_for_project(&self, project_id: &str) -> Option<String> {
+        self.projects_by_env
+            .iter()
+            .find(|(_, list)| list.iter().any(|p| p.id == project_id))
+            .map(|(id, _)| id.clone())
+    }
+
+    /// List a chat under the server that created it, so its client, desk key and
+    /// sidebar row name that server from the first frame.
+    pub(crate) fn add_session_to_server(&mut self, server_id: Option<&str>, session: SessionHeader) {
+        match server_id {
+            Some(id) => {
+                self.session_env_hint
+                    .insert(session.id.clone(), id.to_string());
+                self.last_chat_server_id = Some(id.to_string());
+                rc_slice_edit(
+                    self.sessions_by_env
+                        .entry(id.to_string())
+                        .or_insert_with(|| Rc::from([])),
+                    |v| v.insert(0, session),
+                );
+            }
+            None => self.edit_active_sessions(|v| v.insert(0, session)),
+        }
+    }
+
     /// The client of the server that owns a project.
     pub(crate) fn client_for_project(&self, project_id: &str) -> console_core::ConsoleClient {
         self.projects_by_env
@@ -82,6 +109,27 @@ impl ConsoleDesktopApp {
         .map(str::to_owned)
     }
 
+    /// The server a new project is added to: the floating composer's server
+    /// while the card is open (it asked for the browser), else the Settings pick.
+    pub(crate) fn add_project_server_id(&self) -> Option<String> {
+        if self.floating_composer.open
+            && let Some(id) = self.floating_composer.server_id.clone()
+        {
+            return Some(id);
+        }
+        self.starting_server_id()
+    }
+
+    /// Record a project under one server.
+    pub(crate) fn add_project_to_server(&mut self, server_id: &str, project: ProjectInfo) {
+        rc_slice_edit(
+            self.projects_by_env
+                .entry(server_id.to_string())
+                .or_insert_with(|| Rc::from([])),
+            |v| v.push(project),
+        );
+    }
+
     /// The client of the server a settings page shows.
     pub(crate) fn client_for_selected_server(&self) -> console_core::ConsoleClient {
         match self.starting_server_id() {
@@ -113,6 +161,21 @@ impl ConsoleDesktopApp {
             .and_then(|id| self.sessions_by_env.get(id))
             .cloned()
             .unwrap_or_else(|| Rc::from([]))
+    }
+
+    /// Every server's projects, for a picker that spans servers: choosing a
+    /// project there also chooses the server the chat is created on.
+    pub(crate) fn all_projects(&self) -> Rc<[ProjectInfo]> {
+        let mut seen = std::collections::HashSet::new();
+        let merged: Vec<ProjectInfo> = self
+            .environments
+            .iter()
+            .filter_map(|env| self.projects_by_env.get(&env.id))
+            .flat_map(|list| list.iter())
+            .filter(|p| seen.insert(p.id.clone()))
+            .cloned()
+            .collect();
+        Rc::from(merged)
     }
 
     pub(crate) fn active_projects(&self) -> Rc<[ProjectInfo]> {

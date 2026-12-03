@@ -26,7 +26,6 @@ use console_ui::common::{
 };
 use gpui::{App, Context, ExternalPaths, Window};
 
-use super::types::rc_slice_edit;
 use super::ConsoleDesktopApp;
 use super::autocomplete::FLOATING_AUTOCOMPLETE_KEY;
 
@@ -1057,21 +1056,7 @@ impl ConsoleDesktopApp {
         if self.active_pane_id.as_deref() == Some(pane_id) {
             self.selected_session_id = Some(new_session.id.clone());
         }
-        // Listed under the server that created it, so its desk key, client and
-        // sidebar row all name that server from the first frame.
-        if let Some(server) = server_id {
-            self.session_env_hint
-                .insert(new_session.id.clone(), server.to_string());
-            rc_slice_edit(
-                self.sessions_by_env
-                    .entry(server.to_string())
-                    .or_insert_with(|| Rc::from([])),
-                |v| v.insert(0, new_session.clone()),
-            );
-            self.last_chat_server_id = Some(server.to_string());
-        } else {
-            self.edit_active_sessions(|v| v.insert(0, new_session.clone()));
-        }
+        self.add_session_to_server(server_id, new_session.clone());
         self.switch_workspace_for_session(&new_session.id, pane_id, cx);
         let target_pane = self
             .active_pane_id
