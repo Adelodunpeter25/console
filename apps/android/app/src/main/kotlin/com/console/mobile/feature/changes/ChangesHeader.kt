@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,16 +30,11 @@ import com.console.mobile.ui.theme.NewTheme
 import console.v1.GitCommit
 
 /**
- * The header controls of the Changes screen: which source is being read, and
- * the chip naming what that source is showing.
+ * The header control of the Changes screen: the chip naming what is being
+ * compared, which opens the commit picker.
  *
- * Split out from the screen because they are pure presentation — they hold no
- * state and own no fetching, so the screen keeps only the wiring.
- */
-
-/**
- * The chip above the list: what is being compared, and the live dot that says
- * the list updates itself.
+ * Split out from the screen because it is pure presentation — it holds no state
+ * and owns no fetching, so the screen keeps only the wiring.
  */
 @Composable
 internal fun SourceBar(selectedSha: String?, commit: GitCommit?, onOpenPicker: () -> Unit) {
@@ -78,10 +72,6 @@ internal fun SourceBar(selectedSha: String?, commit: GitCommit?, onOpenPicker: (
             }
             Spacer(modifier = Modifier.width(2.dp))
             Icon(TablerIcons.Outline.ChevronDown, contentDescription = "Choose commit", tint = NewTheme.TextMuted, modifier = Modifier.size(16.dp))
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            Box(modifier = Modifier.size(6.dp).clip(RoundedCornerShape(3.dp)).background(NewTheme.Success))
-            Text("LIVE", color = NewTheme.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }
