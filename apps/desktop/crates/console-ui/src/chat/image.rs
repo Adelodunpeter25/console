@@ -14,7 +14,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use console_core::{ConsoleClient, FsService};
 use gpui::{
     AnyElement, App, InteractiveElement, IntoElement, ParentElement, RenderOnce,
-    StatefulInteractiveElement, Styled, StyledImage, div, img, px,
+    StatefulInteractiveElement, Styled, StyledImage, div, img, prelude::FluentBuilder as _, px,
 };
 
 use crate::theme::Theme;
@@ -28,8 +28,11 @@ pub type ImagePreviewHandler =
 /// Where a workspace image stands.
 #[derive(Clone)]
 pub enum WorkspaceImageState {
-    /// Decoded and ready to paint.
-    Ready(Arc<gpui::Image>),
+    /// Decoded and ready to paint, with sniffed pixel dimensions when known.
+    Ready {
+        image: Arc<gpui::Image>,
+        dims: Option<(u32, u32)>,
+    },
     /// A fetch is running; the card shows a placeholder until repaint.
     Loading,
     /// The fetch failed or the path is not a fetchable image.
@@ -167,7 +170,10 @@ pub fn workspace_image_state(path: &str, cx: &mut App) -> Option<WorkspaceImageS
     tokio::spawn(async move {
         let state = match fetch_fs.read_file_bytes(&fetch_path).await {
             Ok((bytes, content_type)) => decode_image(&bytes, &content_type)
-                .map(WorkspaceImageState::Ready)
+                .map(|image| WorkspaceImageState::Ready {
+                    dims: crate::image_dimensions(&bytes),
+                    image,
+                })
                 .unwrap_or(WorkspaceImageState::Failed),
             Err(_) => WorkspaceImageState::Failed,
         };
@@ -241,7 +247,7 @@ impl ChatImage {
 }
 
 impl RenderOnce for ChatImage {
-    fn render(self, _window: &mut gpui::Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut gpui::Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::current(cx);
         let abs = resolve_workspace_path(&self.path, self.cwd.as_deref());
         let state = workspace_image_state(&abs, cx);
@@ -251,16 +257,32 @@ impl RenderOnce for ChatImage {
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_else(|| abs.clone())
         });
-        let ready_image = match &state {
-            Some(WorkspaceImageState::Ready(image)) => Some(image.clone()),
+        let ready = match &state {
+            Some(WorkspaceImageState::Ready { image, dims }) => Some((image.clone(), *dims)),
             _ => None,
         };
         let preview = self.preview.clone().or_else(workspace_image_preview);
 
-        let mut col = div().w_full().min_w_0().flex().flex_col().gap(px(4.0));
+        let mut col = div()
+            .w_full()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .items_start()
+            .gap(px(4.0));
         match state {
-            Some(WorkspaceImageState::Ready(_)) => {
-                let image = ready_image.expect("ready state carries an image");
+            Some(WorkspaceImageState::Ready { .. }) => {
+                let (image, dims) = ready.expect("ready state carries an image");
+                let scale_factor = window.scale_factor();
+                let sized = dims.and_then(|(w, h)| {
+                    if w == 0 || h == 0 {
+                        return None;
+                    }
+                    let lw = w as f32 / scale_factor;
+                    let lh = h as f32 / scale_factor;
+                    let s = (560.0 / lw).min(320.0 / lh).min(1.0);
+                    Some((lw * s, lh * s))
+                });
                 let tile = div()
                     .id(gpui::ElementId::Name(format!("chat-image-{abs}").into()))
                     .max_w(gpui::relative(1.0))
@@ -268,13 +290,18 @@ impl RenderOnce for ChatImage {
                     .rounded(px(6.0))
                     .overflow_hidden()
                     .cursor_pointer()
-                    .child(
-                        img(image.clone())
+                    .when_some(sized, |el, (w, h)| el.w(px(w)).h(px(h)))
+                    .child(match sized {
+                        Some(_) => img(image.clone())
+                            .size_full()
+                            .object_fit(gpui::ObjectFit::Contain)
+                            .rounded(px(6.0)),
+                        None => img(image.clone())
                             .max_w(gpui::relative(1.0))
                             .max_h(px(320.0))
                             .object_fit(gpui::ObjectFit::ScaleDown)
                             .rounded(px(6.0)),
-                    );
+                    });
                 let tile = match preview {
                     Some(handler) => tile.on_click(move |_, window, cx| {
                         (handler)(image.clone(), window, cx);

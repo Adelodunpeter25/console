@@ -257,31 +257,41 @@ impl RenderOnce for ImageViewerModal {
         let paint_state = state.clone();
         let surface = canvas(
             move |bounds: Bounds<Pixels>, _window, _cx| {
-                let fit = fit_scale(bounds.size, logical);
+                let padded = size(
+                    (bounds.size.width - px(96.0)).max(px(1.0)),
+                    (bounds.size.height - px(96.0)).max(px(1.0)),
+                );
+                let fit = fit_scale(padded, logical);
                 let zoom = paint_state.effective_zoom(fit);
                 let rect = image_bounds(bounds, logical, fit, zoom, paint_state.pan);
                 *placed_for_paint.borrow_mut() = Some(rect);
                 rect
             },
-            move |rect: Bounds<Pixels>, _prepaint, window: &mut Window, cx: &mut App| {
+            move |bounds: Bounds<Pixels>,
+                  rect: Bounds<Pixels>,
+                  window: &mut Window,
+                  cx: &mut App| {
                 // Transparent artwork needs something behind it, so the
-                // checkerboard covers exactly the image rect while the rest of
-                // the screen stays dark.
-                window.paint_quad(gpui::quad(
-                    rect,
-                    px(4.0),
-                    gpui::rgb(0xcccccc),
-                    px(0.0),
-                    gpui::transparent_black(),
-                    gpui::BorderStyle::default(),
-                ));
-                paint_grid(rect, window);
+                // checkerboard covers the visible portion of the image rect
+                // while the rest of the screen stays dark.
+                let visible = rect.intersect(&bounds);
+                if visible.size.width > px(0.0) && visible.size.height > px(0.0) {
+                    window.paint_quad(gpui::quad(
+                        visible,
+                        px(4.0),
+                        gpui::rgb(0xcccccc),
+                        px(0.0),
+                        gpui::transparent_black(),
+                        gpui::BorderStyle::default(),
+                    ));
+                    paint_grid(visible, window);
+                }
                 let Some(data) = image.get_render_image(window, cx) else {
                     return;
                 };
                 let radii = px(4.0);
                 let _ = window.paint_image(
-                    rect,
+                    bounds,
                     rect,
                     Corners {
                         top_left: radii,
@@ -298,11 +308,15 @@ impl RenderOnce for ImageViewerModal {
         .absolute()
         .inset_0();
 
-        // The canvas is inset-0 in this surface, so the window viewport is the
-        // same frame the paint pass measures. Only used for the readout and for
-        // resolving a zoom multiplier against the current image scale.
-        let fit = fit_scale(window.viewport_size(), logical);
-        let percent = state.effective_zoom(fit) * 100.0;
+        // The canvas is inset-0 in this surface, so the window viewport minus
+        // the 48px gutter is the same frame the paint pass measures.
+        let vp = window.viewport_size();
+        let padded = size(
+            (vp.width - px(96.0)).max(px(1.0)),
+            (vp.height - px(96.0)).max(px(1.0)),
+        );
+        let fit = fit_scale(padded, logical);
+        let percent = fit * state.effective_zoom(fit) * 100.0;
 
         div()
             .id("image-viewer-modal")

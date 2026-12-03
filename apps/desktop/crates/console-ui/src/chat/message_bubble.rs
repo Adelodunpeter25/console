@@ -1015,23 +1015,30 @@ impl RenderOnce for AssistantMessageBubble {
                         AssistantContentPart::Image { data, mime_type } => {
                             // Decode the payload; skip the part when the format is not
                             // supported by gpui rather than rendering a blank tile.
-                            let image =
+                            let decoded =
                                 gpui::ImageFormat::from_mime_type(mime_type).and_then(|format| {
                                     base64::engine::general_purpose::STANDARD
                                         .decode(data)
                                         .ok()
                                         .map(|bytes| {
-                                            Arc::new(gpui::Image::from_bytes(format, bytes))
+                                            let dims = crate::image_dimensions(&bytes);
+                                            (Arc::new(gpui::Image::from_bytes(format, bytes)), dims)
                                         })
                                 });
-                            let Some(image) = image else {
+                            let Some((image, dims)) = decoded else {
                                 return div().into_any_element();
                             };
+                            let scale_factor = window.scale_factor();
+                            let sized = dims.and_then(|(w, h)| {
+                                if w == 0 || h == 0 {
+                                    return None;
+                                }
+                                let lw = w as f32 / scale_factor;
+                                let lh = h as f32 / scale_factor;
+                                let s = (420.0 / lw).min(480.0 / lh).min(1.0);
+                                Some((lw * s, lh * s))
+                            });
                             let on_preview = preview_handler.clone();
-                            // The tile is sized by the image's own aspect ratio.
-                            // Filling both axes of an auto-height box gave a tall
-                            // screenshot a short bounds, so the fit centered it
-                            // into a sliver and only its top edge showed.
                             div()
                                 .id(ElementId::Name(format!("assistant-image-{index}").into()))
                                 .max_w(px(420.0))
@@ -1040,6 +1047,7 @@ impl RenderOnce for AssistantMessageBubble {
                                 .border_1()
                                 .border_color(theme.border)
                                 .cursor_pointer()
+                                .when_some(sized, |tile, (w, h)| tile.w(px(w)).h(px(h)))
                                 .when_some(on_preview, |tile, on_preview| {
                                     let image = image.clone();
                                     tile.on_click(move |_, window, cx| {
@@ -1047,12 +1055,15 @@ impl RenderOnce for AssistantMessageBubble {
                                         cx.stop_propagation();
                                     })
                                 })
-                                .child(
-                                    img(image)
+                                .child(match sized {
+                                    Some(_) => {
+                                        img(image).size_full().object_fit(gpui::ObjectFit::Contain)
+                                    }
+                                    None => img(image)
                                         .max_w(gpui::relative(1.0))
                                         .max_h(px(480.0))
                                         .object_fit(gpui::ObjectFit::ScaleDown),
-                                )
+                                })
                                 .into_any_element()
                         }
                     }),
