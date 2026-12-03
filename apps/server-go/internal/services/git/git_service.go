@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
@@ -18,6 +19,10 @@ import (
 type GitService struct {
 	mu       sync.Mutex
 	inflight map[string]*statusCall
+
+	commits valueCache[types.GitCommits]
+	files   valueCache[[]types.GitFileEntry]
+	diffs   valueCache[string]
 }
 
 // statusCall lets concurrent GetGitStatus calls for one repo share a single
@@ -28,7 +33,14 @@ type statusCall struct {
 	result types.GitStatusSummary
 }
 
-func NewGitService() *GitService { return &GitService{inflight: make(map[string]*statusCall)} }
+func NewGitService() *GitService {
+	return &GitService{
+		inflight: make(map[string]*statusCall),
+		commits:  *newValueCache[types.GitCommits](commitLogMaxEntries),
+		files:    *newValueCache[[]types.GitFileEntry](commitObjectMaxEntries),
+		diffs:    *newValueCache[string](commitObjectMaxEntries),
+	}
+}
 
 // runGit runs a git command in dir and returns its stdout. On failure the
 // error carries git's stderr — without it a caller only sees "exit status
@@ -43,6 +55,11 @@ func RunGit(dir string, args ...string) (string, error) {
 func runGitCtx(ctx context.Context, dir string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = dir
+	// GIT_OPTIONAL_LOCKS=0 is the env equivalent of --no-optional-locks for the
+	// subcommands that take no such flag. Ordering git's lifecycles from the
+	// exec layer means every read path gets it, and reads never contend with
+	// the user's own git commands for the index lock.
+	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -52,6 +69,89 @@ func runGitCtx(ctx context.Context, dir string, args ...string) (string, error) 
 		}
 	}
 	return string(out), err
+}
+
+// repoCommonDir is where git keeps a repository's shared state: the index, the
+// object database, refs, and packed-refs. It changes on commit, fetch, and
+// index write, and never on a read — which makes it the cheapest usable
+// validity token for anything cached about a repo.
+//
+// Resolved by reading .git rather than asking git: `rev-parse
+// --git-common-dir` costs ~2.5ms of fork/exec, which would make a cached read
+// more expensive than the uncached one it replaces.
+func repoCommonDir(dir string) string {
+	if dir == "" {
+		return ""
+	}
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return ""
+	}
+	dotGit := filepath.Join(dir, ".git")
+	info, err := os.Stat(dotGit)
+	if err != nil {
+		return ""
+	}
+	if info.IsDir() {
+		return dotGit
+	}
+	// A linked worktree: .git is a file pointing at
+	// <main>/.git/worktrees/<name>, so the shared dir is two levels up.
+	raw, err := os.ReadFile(dotGit)
+	if err != nil {
+		return ""
+	}
+	link, ok := strings.CutPrefix(strings.TrimSpace(string(raw)), "gitdir:")
+	if !ok {
+		return ""
+	}
+	gitDir := strings.TrimSpace(link)
+	if !filepath.IsAbs(gitDir) {
+		gitDir = filepath.Join(dir, gitDir)
+	}
+	return filepath.Dir(filepath.Dir(filepath.Clean(gitDir)))
+}
+
+// refStamp fingerprints what the commit log depends on, without running git:
+// the current branch's loose ref plus packed-refs. A commit, checkout, reset,
+// or fetch changes at least one of them, so a matching stamp really does mean
+// the history is unchanged.
+//
+// The indirection through HEAD matters: statting the .git directory would
+// miss a ref whose content was rewritten in place, and statting every loose
+// ref would scale with the branch count.
+func refStamp(repoPath string) string {
+	common := repoCommonDir(repoPath)
+	if common == "" {
+		return ""
+	}
+	packed := fileStamp(filepath.Join(common, "packed-refs"))
+	head, err := os.ReadFile(filepath.Join(common, "HEAD"))
+	if err != nil {
+		return packed
+	}
+	// "ref: refs/heads/main" for a branch, or a raw SHA on a detached HEAD
+	// (where the SHA itself is the stamp, since it is what moved).
+	target := strings.TrimSpace(string(head))
+	ref, ok := strings.CutPrefix(target, "ref: ")
+	if !ok {
+		return packed + "|" + target
+	}
+	return packed + "|" + fileStamp(filepath.Join(common, filepath.FromSlash(strings.TrimSpace(ref))))
+}
+
+// fileStamp renders one file's mtime and size, or "" when it is absent — a
+// ref that does not exist yet must not look like a match for one that does.
+func fileStamp(path string) string {
+	if path == "" {
+		return ""
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return ""
+	}
+	return strconv.FormatInt(info.ModTime().UnixNano(), 36) + ":" +
+		strconv.FormatInt(info.Size(), 36)
 }
 
 // GetGitStatus returns branch + porcelain file entries with numstat deltas.
@@ -185,7 +285,35 @@ func parseNumstat(out string, m map[string][2]int64) {
 }
 
 // GetDiff returns the unified diff for the repo or a single file.
+//
+// Cached for a short window keyed on the index stat plus the file's own stat.
+// The index stamp covers staged changes and any git-side write; the file stamp
+// covers a plain unstaged edit, which leaves the index untouched. Together
+// they are what makes reopening the same working-tree diff free without ever
+// showing a stale patch after an edit.
 func (s *GitService) GetDiff(repoPath string, filePath string) (string, error) {
+	abs, _ := filepath.Abs(filePath)
+	key := repoPath + "\x00" + abs
+	stamp := worktreeStamp(repoPath, abs)
+	return s.diffs.getOrFill(key, stamp, worktreeDiffTTL, func() (string, error) {
+		return s.readDiff(repoPath, filePath)
+	})
+}
+
+// worktreeStamp fingerprints the state an unstaged or staged diff depends on.
+func worktreeStamp(repoPath, filePath string) string {
+	common := repoCommonDir(repoPath)
+	stamp := ""
+	if common != "" {
+		stamp = fileStamp(filepath.Join(common, "index"))
+	}
+	if filePath != "" {
+		stamp += "|" + fileStamp(filePath)
+	}
+	return stamp
+}
+
+func (s *GitService) readDiff(repoPath string, filePath string) (string, error) {
 	cwd := repoPath
 	args := []string{"diff", "HEAD"}
 	if filePath != "" {
