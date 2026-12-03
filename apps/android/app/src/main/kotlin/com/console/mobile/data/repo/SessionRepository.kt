@@ -1,11 +1,8 @@
 package com.console.mobile.data.repo
 
 import com.console.mobile.data.api.ConsoleApi
-import com.console.mobile.data.api.HttpTransport
-import com.console.mobile.data.api.OkHttpConsoleApi
-import com.console.mobile.data.local.TokenStore
+import com.console.mobile.data.api.ServerConnections
 import com.console.mobile.data.store.EnvironmentsStateHolder
-import okhttp3.OkHttpClient
 import com.console.mobile.data.model.ApprovalMode
 import com.console.mobile.data.store.ProjectStateHolder
 import com.console.mobile.data.store.AppStateHolder
@@ -43,8 +40,7 @@ class SessionRepository(
     private val chats: ChatStateHolder,
     private val chatRepo: ChatRepository,
     private val environmentsState: EnvironmentsStateHolder? = null,
-    private val httpCallClient: OkHttpClient? = null,
-    private val tokenStore: TokenStore? = null,
+    private val connections: ServerConnections? = null,
     /** Called once a session is gone for good, so chat state (and its draft) can be dropped. */
     private val onSessionGone: (String) -> Unit = {},
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
@@ -64,21 +60,16 @@ class SessionRepository(
 
     fun loadAllEnvironmentSessions() {
         val envs = environmentsState?.state?.value?.environments.orEmpty()
-        val client = httpCallClient ?: return
-        val tokens = tokenStore ?: return
+        val registry = connections ?: return
+        registry.sync(envs)
         for (env in envs) {
+            val connection = registry.get(env.id) ?: continue
             scope.launch {
                 try {
-                    val envApi = OkHttpConsoleApi(
-                        HttpTransport(
-                            callClient = client,
-                            baseUrl = { env.url },
-                            authToken = { tokens.tokenFor(env.url) },
-                        ),
-                    )
                     val (envSessions, envProjects) = withContext(Dispatchers.IO) {
-                        envApi.getSessions() to envApi.getProjects()
+                        connection.api.getSessions() to connection.api.getProjects()
                     }
+                    registry.report(env.id, null)
                     projectState.setEnvSessions(env.id, envSessions)
                     projectState.setEnvProjects(env.id, envProjects)
                     projectState.setEnvError(env.id, false)
@@ -87,6 +78,7 @@ class SessionRepository(
                     }
                 } catch (e: Exception) {
                     if (e is kotlinx.coroutines.CancellationException) throw e
+                    registry.report(env.id, e)
                     projectState.setEnvError(env.id, true)
                 }
             }

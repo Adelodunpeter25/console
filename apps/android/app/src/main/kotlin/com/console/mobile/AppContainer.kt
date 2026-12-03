@@ -8,6 +8,7 @@ import com.console.mobile.data.api.ConsoleApi
 import com.console.mobile.data.api.ConsoleApiClient
 import com.console.mobile.data.api.HttpTransport
 import com.console.mobile.data.api.OkHttpConsoleApi
+import com.console.mobile.data.api.ServerConnections
 import com.console.mobile.data.local.PreferencesStore
 import com.console.mobile.data.local.TokenStore
 import com.console.mobile.data.repo.AuthRepository
@@ -85,6 +86,10 @@ object AppContainer {
         private set
 
     lateinit var tokenStore: TokenStore
+        private set
+
+    /** One client per saved server, so a chat's server is reached by id, not through the active one. */
+    lateinit var serverConnections: ServerConnections
         private set
 
     lateinit var consoleApiClient: ConsoleApiClient
@@ -311,6 +316,10 @@ object AppContainer {
             projectState = projectStateHolder,
             providerRepo = providerRepository,
         )
+        serverConnections = ServerConnections(
+            callClient = httpCallClient,
+            tokenFor = { url -> tokenStore.tokenFor(url) },
+        )
         sessionRepository = SessionRepository(
             api = consoleApi,
             projectState = projectStateHolder,
@@ -319,8 +328,7 @@ object AppContainer {
             chats = chatStateHolder,
             chatRepo = chatRepository,
             environmentsState = environmentsStateHolder,
-            httpCallClient = httpCallClient,
-            tokenStore = tokenStore,
+            connections = serverConnections,
             onSessionGone = { chatRepository.discard(it) },
         )
         authRepository = AuthRepository(
