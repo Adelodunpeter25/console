@@ -171,7 +171,7 @@ internal fun SessionRow(
                             Icon(
                                 TablerIcons.Outline.Server,
                                 contentDescription = hostLabel,
-                                tint = NewTheme.Accent,
+                                tint = NewTheme.TextSecondary,
                                 modifier = Modifier.size(12.dp),
                             )
                             Text(

@@ -59,7 +59,6 @@ import com.console.mobile.core.chat.isDraftSession
 import com.console.mobile.core.chat.sessionBranch
 import com.console.mobile.core.util.ScrollMemory
 import com.console.mobile.core.util.folderName
-import com.console.mobile.core.util.urlHostPort
 import com.console.mobile.data.model.SessionStatus
 import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.components.common.new.BlurredHeaderScrim
@@ -155,19 +154,6 @@ fun HomeScreen(
     }
 
     val multiEnv = environmentsState.environments.size > 1
-    // Two servers can share a display name (the same box on two ports). A badge
-    // that reads the same twice cannot be acted on, so colliding names carry
-    // the address that tells them apart.
-    val envLabels: Map<String, String> = remember(environmentsState.environments) {
-        val nameCounts = environmentsState.environments.groupingBy { it.name }.eachCount()
-        environmentsState.environments.associate { env ->
-            env.id to if ((nameCounts[env.name] ?: 0) > 1) {
-                "${env.name} · ${urlHostPort(env.url)}"
-            } else {
-                env.name
-            }
-        }
-    }
     val (mergedSessions, mergedProjects, sessionEnvMap) = remember(
         environmentsState.environments,
         environmentsState.activeId,
@@ -367,7 +353,7 @@ fun HomeScreen(
                                 ) {
                                     if (multiEnv) {
                                         val envLabel = projectState.envFilter?.let { id ->
-                                            envLabels[id]
+                                            environmentsState.environments.firstOrNull { it.id == id }?.name
                                         } ?: "All environments"
                                         FilterDropdownChip(
                                             icon = TablerIcons.Outline.Server,
@@ -430,7 +416,7 @@ fun HomeScreen(
                                             isDraft = isDraft,
                                             hasAutomation = session.id in automationSessionIds,
                                             hasWebhook = session.id in webhookSessionIds,
-                                            hostLabel = if (multiEnv) hostEnv?.let { envLabels[it.id] ?: it.name } else null,
+                                            hostLabel = if (multiEnv) hostEnv?.name else null,
                                             onClick = {
                                                 val targetEnvId = hostEnv?.id
                                                 if (targetEnvId != null && targetEnvId != environmentsState.activeId) {
@@ -506,7 +492,7 @@ fun HomeScreen(
                 environmentsState.environments.forEach { env ->
                     SectionDivider()
                     FilterPickerRow(
-                        label = envLabels[env.id] ?: env.name,
+                        label = env.name,
                         selected = projectState.envFilter == env.id,
                         onClick = {
                             AppContainer.projectStateHolder.setEnvFilter(env.id)
