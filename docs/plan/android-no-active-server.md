@@ -13,7 +13,7 @@ After this work:
 5. Nothing is wiped, parked or reloaded when you move between servers, because there is no switch.
 
 Out of scope:
-- **Desktop.** It is built around one `self.client` (143 uses) and a parked desk per server. Removing "active" there is a workspace redesign and a separate decision.
+- **Desktop.** Planned separately in `desktop-parking-removal.md`.
 - **Merging same-named projects** across servers (the duplicate "Console" groups). Later.
 - **A WebSocket per server.**
 
@@ -130,4 +130,4 @@ Terminals, port forwards and script runs are bound to the server they were opene
 - Run everything above on a device with two servers.
 - `android-server-router.md` is not updated and still describes the active server as the default for new chats and for Settings. This plan supersedes those parts.
 - "Last chat opened" for the new-chat dropdown is not persisted across launches.
-- Desktop is untouched and out of scope.
+- Desktop is untouched. See `desktop-parking-removal.md`.
