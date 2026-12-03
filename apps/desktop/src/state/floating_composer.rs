@@ -132,7 +132,16 @@ impl ConsoleDesktopApp {
         if key == console_ui::layout::NO_PROJECT_KEY {
             self.floating_no_project_chosen(cx);
         } else if self.projects_iter().any(|p| p.id == key) {
-            self.floating_project_changed(key.to_owned(), cx);
+            // A group can hold the same repository from several servers and the
+            // header only names the first one's project. The chat goes to the
+            // server of the group's most recent chat, and that server's own
+            // copy of the project is the one selected.
+            if let Some((server, project_id)) = self.group_target(key) {
+                self.floating_server_changed(server, cx);
+                self.floating_project_changed(project_id, cx);
+            } else {
+                self.floating_project_changed(key.to_owned(), cx);
+            }
         }
     }
 

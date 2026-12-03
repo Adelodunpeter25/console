@@ -4,7 +4,7 @@
 
 use std::rc::Rc;
 
-use console_core::{ProjectInfo, SessionHeader};
+use console_core::{ProjectInfo, ProjectInfoExt, SessionHeader, SessionHeaderExt};
 
 use super::ConsoleDesktopApp;
 use super::types::{rc_slice_edit, rc_slice_update};
@@ -28,6 +28,51 @@ impl ConsoleDesktopApp {
         self.env_id_for_session(session_id)
             .and_then(|id| console_core::connections::shared().get(&id))
             .unwrap_or_else(|| self.client.clone())
+    }
+
+    /// Where a new chat started from a project group should go. A group that
+    /// joins one repository across servers is named by the first server's project
+    /// id; the target is the server of the group's most recent chat and that
+    /// server's own project for the same repository.
+    pub(crate) fn group_target(&self, group_project_id: &str) -> Option<(String, String)> {
+        let group = self
+            .projects_by_env
+            .values()
+            .flat_map(|list| list.iter())
+            .find(|p| p.id == group_project_id)?;
+        if group.project_key.is_empty() {
+            return None;
+        }
+        // The group's projects: every server's project sharing the key.
+        let members: Vec<(&String, &ProjectInfo)> = self
+            .projects_by_env
+            .iter()
+            .flat_map(|(server, list)| list.iter().map(move |p| (server, p)))
+            .filter(|(_, p)| p.project_key == group.project_key)
+            .collect();
+        if members.len() < 2 {
+            return None;
+        }
+        let newest = members
+            .iter()
+            .filter_map(|(server, project)| {
+                self.sessions_by_env
+                    .get(*server)
+                    .into_iter()
+                    .flat_map(|list| list.iter())
+                    .filter(|s| project.matches_session(s))
+                    .map(|s| s.sort_timestamp())
+                    .max()
+                    .map(|at| (at, (*server).clone(), project.id.clone()))
+            })
+            .max_by_key(|(at, _, _)| *at);
+        match newest {
+            Some((_, server, project)) => Some((server, project)),
+            // No chat yet anywhere: the first server that holds the project.
+            None => members
+                .first()
+                .map(|(server, project)| ((*server).clone(), project.id.clone())),
+        }
     }
 
     /// The server that lists a project.
