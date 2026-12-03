@@ -51,7 +51,6 @@ class EnvironmentsRepository(
 
         if (previousUrl != null && previousUrl != url) {
             resetServerState()
-            projectState.clearActiveServer()
         }
 
         val env = Environment(
@@ -126,7 +125,6 @@ class EnvironmentsRepository(
             // and their calls go to their own server, so only what belongs to
             // the active server is swapped.
             resetServerState()
-            projectState.switchActiveServer(id)
         }
 
         environmentsState.set(current.copy(activeId = id))
@@ -146,10 +144,9 @@ class EnvironmentsRepository(
             ?.let { appState.clearSelections() }
         if (wasActive) {
             resetServerState()
-            if (nextActiveId != null) projectState.switchActiveServer(nextActiveId) else projectState.clearActiveServer()
         }
 
-        projectState.removeEnv(id)
+        projectState.removeServer(id)
         environmentsState.set(
             current.copy(
                 environments = nextEnvs,
@@ -174,8 +171,7 @@ class EnvironmentsRepository(
             // A new address may be a different machine, so what was held for the old one goes.
             forgetChatsOf(id)
             resetServerState()
-            projectState.removeEnv(id)
-            projectState.clearActiveServer()
+            projectState.removeServer(id)
         }
 
         val updated = current.environments.map {
@@ -211,13 +207,8 @@ class EnvironmentsRepository(
         terminalState.clear()
     }
 
-    private fun goneChatIds(envId: String): Set<String> {
-        val state = projectState.state.value
-        return buildSet {
-            addAll(state.sessionsByEnv[envId].orEmpty().map { it.id })
-            if (environmentsState.state.value.activeId == envId) addAll(state.sessions.map { it.id })
-        }
-    }
+    private fun goneChatIds(envId: String): Set<String> =
+        projectState.state.value.sessionsOf(envId).map { it.id }.toSet()
 
     /** Forget the chats a server owns: stop their runs and drop their local state. */
     private fun forgetChatsOf(envId: String) {

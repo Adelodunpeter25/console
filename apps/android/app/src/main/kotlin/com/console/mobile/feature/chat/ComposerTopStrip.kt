@@ -39,7 +39,7 @@ fun ComposerTopStrip(sessionId: String, running: Boolean, projectLocked: Boolean
     val scope = rememberCoroutineScope()
     val view = sessionViews[sessionId]
     val cwd = view?.sessionCwd
-    val projects = projectState.projects
+    val projects = projectState.projectsForChat(sessionId, com.console.mobile.data.repo.newChatServerId(AppContainer.environmentsStateHolder.state.value))
     var projectSheet by remember { mutableStateOf(false) }
     var branchSheet by remember { mutableStateOf(false) }
     var baseSheet by remember { mutableStateOf(false) }

@@ -148,9 +148,10 @@ fun FilesScreen(onBack: () -> Unit) {
     // The chat being viewed decides the project: selectedProjectId only changes when a
     // project tab is opened from a chat, so it goes stale once the chat moves projects.
     val sessionView = appState.selectedSessionId?.let { sessionViews[it] }
-    val project = projectForSession(projectState.projects, sessionView?.projectId, sessionView?.sessionCwd)
-        ?: projectState.projects.firstOrNull { it.id == appState.selectedProjectId }
-        ?: projectState.projects.firstOrNull()
+    val serverProjects = projectState.projectsForChat(appState.selectedSessionId, com.console.mobile.data.repo.newChatServerId(AppContainer.environmentsStateHolder.state.value))
+    val project = projectForSession(serverProjects, sessionView?.projectId, sessionView?.sessionCwd)
+        ?: serverProjects.firstOrNull { it.id == appState.selectedProjectId }
+        ?: serverProjects.firstOrNull()
     // A worktree chat runs in its own checkout: browse that, not the main project folder.
     val projectRoot = sessionView?.sessionCwd?.takeIf { it.isNotBlank() } ?: project?.path
 

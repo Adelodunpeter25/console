@@ -12,45 +12,53 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** What stays and what goes when the default server changes. */
+/** Every server's lists sit side by side; nothing is swapped in or out. */
 class ServerSwitchStateTest {
     private fun chat(id: String) = SessionHeader(id = id)
 
     @Test
-    fun switchingShowsTheNewServersCachedListsAtOnce() {
-        val holder = ProjectStateHolder(
-            ProjectState(
-                sessions = listOf(chat("a1")),
-                sessionsByEnv = mapOf("a" to listOf(chat("a1")), "b" to listOf(chat("b1"), chat("b2"))),
-                projectsByEnv = mapOf("b" to listOf(ProjectInfo(id = "pb", name = "B"))),
-            ),
-        )
-        holder.switchActiveServer("b")
-        assertEquals(listOf("b1", "b2"), holder.state.value.sessions.map { it.id })
-        assertEquals(listOf("pb"), holder.state.value.projects.map { it.id })
+    fun eachServerKeepsItsOwnList() {
+        val holder = ProjectStateHolder()
+        holder.setServerSessions("a", listOf(chat("a1")))
+        holder.setServerSessions("b", listOf(chat("b1"), chat("b2")))
+        assertEquals(listOf("a1"), holder.state.value.sessionsOf("a").map { it.id })
+        assertEquals(listOf("b1", "b2"), holder.state.value.sessionsOf("b").map { it.id })
     }
 
     @Test
-    fun switchingKeepsEveryServersCache() {
-        val holder = ProjectStateHolder(
-            ProjectState(sessionsByEnv = mapOf("a" to listOf(chat("a1")), "b" to listOf(chat("b1")))),
-        )
-        holder.switchActiveServer("b")
-        assertEquals(setOf("a", "b"), holder.state.value.sessionsByEnv.keys)
+    fun reloadingOneServerLeavesTheOthersAlone() {
+        val holder = ProjectStateHolder()
+        holder.setServerSessions("a", listOf(chat("a1")))
+        holder.setServerSessions("b", listOf(chat("b1")))
+        holder.setServerSessions("b", listOf(chat("b1"), chat("b9")))
+        assertEquals(listOf("a1"), holder.state.value.sessionsOf("a").map { it.id })
     }
 
     @Test
-    fun aServerWithNoCacheShowsAnEmptyListUntilItLoads() {
-        val holder = ProjectStateHolder(ProjectState(sessions = listOf(chat("a1"))))
-        holder.switchActiveServer("new")
-        assertTrue(holder.state.value.sessions.isEmpty())
+    fun removingAServerDropsOnlyItsSlice() {
+        val holder = ProjectStateHolder()
+        holder.setServerSessions("a", listOf(chat("a1")))
+        holder.setServerProjects("a", listOf(ProjectInfo(id = "pa", name = "A")))
+        holder.setServerSessions("b", listOf(chat("b1")))
+        holder.setServerError("a", "down")
+        holder.removeServer("a")
+        assertEquals(setOf("b"), holder.state.value.sessionsByServer.keys)
+        assertTrue(holder.state.value.projectsByServer.isEmpty())
+        assertTrue(holder.state.value.errorsByServer.isEmpty())
     }
 
     @Test
-    fun draftsAndTranscriptsInChatsAreNotTouchedByAServerSwitch() {
+    fun aServerWithNothingLoadedYetHasEmptyLists() {
+        val state = ProjectState()
+        assertTrue(state.sessionsOf("new").isEmpty())
+        assertTrue(state.projectsOf("new").isEmpty())
+    }
+
+    @Test
+    fun draftsAndTranscriptsAreNotTouchedByLoadingAServer() {
         val chats = ChatStateHolder(mapOf("a1" to ChatSessionState(input = "half-written")))
-        val holder = ProjectStateHolder(ProjectState(sessionsByEnv = mapOf("b" to listOf(chat("b1")))))
-        holder.switchActiveServer("b")
+        val holder = ProjectStateHolder()
+        holder.setServerSessions("b", listOf(chat("b1")))
         assertEquals("half-written", chats.get("a1").input)
     }
 

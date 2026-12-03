@@ -46,8 +46,7 @@ class NotificationCoordinator(
             while (isActive) {
                 delay(SESSION_POLL_MS)
                 if (AppForegroundTracker.isForeground.value) {
-                    sessionRepository.loadSessions()
-                    sessionRepository.loadAllEnvironmentSessions()
+                    sessionRepository.loadAllServers()
                 }
             }
         }
@@ -159,7 +158,7 @@ class NotificationCoordinator(
     }
 
     private fun refreshLists(serverId: String) {
-        sessionRepository.refreshServer(serverId)
+        sessionRepository.loadServer(serverId)
     }
 
     private companion object {

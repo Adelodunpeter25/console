@@ -44,13 +44,13 @@ class NotificationStreamsTest {
 
     @Test
     fun aBannerNamesTheServerWhenNoListHasTheChatYet() {
-        val owner = owningServerId("c9", "a", listOf(SessionHeader(id = "c1")), emptyMap(), hint = "b")
+        val owner = owningServerId("c9", listOf("a", "b"), mapOf("a" to listOf(SessionHeader(id = "c1"))), hint = "b")
         assertEquals("b", owner)
     }
 
     @Test
     fun aLoadedListBeatsTheBannersHint() {
-        val owner = owningServerId("c1", "a", listOf(SessionHeader(id = "c1")), emptyMap(), hint = "b")
+        val owner = owningServerId("c1", listOf("a", "b"), mapOf("a" to listOf(SessionHeader(id = "c1"))), hint = "b")
         assertEquals("a", owner)
     }
 }

@@ -68,22 +68,23 @@ fun ProjectsSettings(onBack: () -> Unit, onAddProject: () -> Unit) {
     val projectState by AppContainer.projectStateHolder.state.collectAsStateWithLifecycle()
     var busyId by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val allProjects = remember(projectState.projectsByServer) { projectState.allProjects }
 
     LaunchedEffect(Unit) { AppContainer.projectRepository.loadProjects() }
 
     ProvideHazeState { hazeState ->
     Box(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
         Box(modifier = Modifier.fillMaxSize().hazeSource(state = hazeState)) {
-        if (projectState.loading && projectState.projects.isEmpty()) {
+        if (projectState.loadingServers.isNotEmpty() && allProjects.isEmpty()) {
             LoadingState("Loading projects…", Modifier.fillMaxSize().padding(top = PageHeaderHeight))
-        } else if (projectState.error != null && projectState.projects.isEmpty()) {
+        } else if (projectState.error != null && allProjects.isEmpty()) {
             EmptyView(
                 title = "Couldn't load projects",
                 description = projectState.error ?: "Failed to load projects.",
                 icon = TablerIcons.Outline.AlertTriangle, iconTint = NewTheme.Danger,
                 modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight),
             )
-        } else if (projectState.projects.isEmpty()) {
+        } else if (allProjects.isEmpty()) {
             EmptyView(
                 title = "No project folders",
                 description = "Add a project folder from your host filesystem to start creating sessions.",
@@ -99,9 +100,9 @@ fun ProjectsSettings(onBack: () -> Unit, onAddProject: () -> Unit) {
                     .padding(horizontal = 16.dp)
                     .padding(top = PageHeaderHeight, bottom = PageBottomPadding),
             ) {
-                val n = projectState.projects.size
+                val n = allProjects.size
                 Section("$n project folder${if (n == 1) "" else "s"}") {
-                    projectState.projects.forEachIndexed { index, proj ->
+                    allProjects.forEachIndexed { index, proj ->
                         ProjectRow(proj = proj, busy = busyId == proj.id, onDelete = {
                             confirmAlert("Remove Project", "Are you sure you want to remove \"${proj.name}\" from your project workspace list? The folder on disk will not be deleted.", listOf(ConfirmButton("Cancel", cancel = true), ConfirmButton("Remove", destructive = true, onPress = {
                                 busyId = proj.id
@@ -114,7 +115,7 @@ fun ProjectsSettings(onBack: () -> Unit, onAddProject: () -> Unit) {
                                 }
                             })))
                         })
-                        if (index < projectState.projects.lastIndex) SectionDivider(startInset = 58.dp)
+                        if (index < allProjects.lastIndex) SectionDivider(startInset = 58.dp)
                     }
                 }
             }

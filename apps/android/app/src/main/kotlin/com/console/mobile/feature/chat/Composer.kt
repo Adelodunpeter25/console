@@ -104,7 +104,7 @@ fun Composer(
     val sessionViews by AppContainer.sessionStateHolder.views.collectAsStateWithLifecycle()
     val projectState by AppContainer.projectStateHolder.state.collectAsStateWithLifecycle()
     val sessionCwd = sessionViews[sessionId]?.sessionCwd
-    val projectRoot = projectState.projects.firstOrNull { p -> sessionCwd != null && (p.path == sessionCwd || sessionCwd.startsWith(p.path + "/")) }?.path ?: sessionCwd
+    val projectRoot = projectState.projectsForChat(sessionId, com.console.mobile.data.repo.newChatServerId(AppContainer.environmentsStateHolder.state.value)).firstOrNull { p -> sessionCwd != null && (p.path == sessionCwd || sessionCwd.startsWith(p.path + "/")) }?.path ?: sessionCwd
     // Speech-to-text dictation. Enabled only when the server has a
     // credential; the status loads at app start, never only from Providers.
     val authState by AppContainer.authStateHolder.state.collectAsStateWithLifecycle()

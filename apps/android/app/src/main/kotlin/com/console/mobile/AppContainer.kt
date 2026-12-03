@@ -270,15 +270,6 @@ object AppContainer {
 
         val streamClient = ChatStreamClient(httpClient)
 
-        projectRepository = ProjectRepository(
-            api = consoleApi,
-            projectState = projectStateHolder,
-            appState = appStateHolder,
-        )
-        providerRepository = ProviderRepository(
-            api = consoleApi,
-            providerState = providerStateHolder,
-        )
         serverConnections = ServerConnections(
             callClient = httpCallClient,
             tokenFor = { url -> tokenStore.tokenFor(url) },
@@ -289,6 +280,17 @@ object AppContainer {
             projectState = projectStateHolder,
             fallbackApi = consoleApi,
             fallbackClient = consoleApiClient,
+        )
+        projectRepository = ProjectRepository(
+            router = chatServerRouter,
+            connections = serverConnections,
+            environmentsState = environmentsStateHolder,
+            projectState = projectStateHolder,
+            appState = appStateHolder,
+        )
+        providerRepository = ProviderRepository(
+            api = consoleApi,
+            providerState = providerStateHolder,
         )
         fsRepository = FsRepository(
             api = consoleApi,
@@ -408,8 +410,7 @@ object AppContainer {
                 backgroundScope.launch { portsRepository.stop() }
                 scriptsRepository.clear()
                 automationsRepository.restart()
-                projectRepository.loadProjects()
-                sessionRepository.loadSessions()
+                sessionRepository.loadAllServers()
                 providerRepository.loadProviders()
                 providerRepository.loadApprovalModes()
                 usageRepository.loadAllUsage()

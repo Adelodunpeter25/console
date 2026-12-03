@@ -94,6 +94,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import com.console.mobile.data.repo.mergeServerLists
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -147,9 +148,7 @@ fun HomeScreen(
     }
 
     LaunchedEffect(environmentsState.environments) {
-        AppContainer.projectRepository.loadProjects()
-        AppContainer.sessionRepository.loadSessions()
-        AppContainer.sessionRepository.loadAllEnvironmentSessions()
+        AppContainer.sessionRepository.loadAllServers()
     }
     LaunchedEffect(searchQuery) {
         val trimmed = searchQuery.trim()
@@ -157,81 +156,43 @@ fun HomeScreen(
         kotlinx.coroutines.delay(150)
         AppContainer.sessionRepository.searchSessions(trimmed)
     }
-    LaunchedEffect(projectState.projects) {
-        val projs = projectState.projects
-        if (projs.isNotEmpty()) AppContainer.gitRepository.watchProjectBranches(projs)
+    val allProjects = remember(projectState.projectsByServer) { projectState.allProjects }
+    LaunchedEffect(allProjects) {
+        if (allProjects.isNotEmpty()) AppContainer.gitRepository.watchProjectBranches(allProjects)
     }
 
     val multiEnv = environmentsState.environments.size > 1
-    val (mergedSessions, mergedProjects, sessionEnvMap) = remember(
+    val merged = remember(
         environmentsState.environments,
-        environmentsState.activeId,
-        projectState.sessions,
-        projectState.projects,
-        projectState.sessionsByEnv,
-        projectState.projectsByEnv,
+        projectState.sessionsByServer,
+        projectState.projectsByServer,
         projectState.envFilter,
         projectState.projectFilter,
     ) {
-        if (!multiEnv) {
-            val filtered = projectState.projectFilter?.let { pf ->
-                projectState.sessions.filter { it.project_id == pf }
-            } ?: projectState.sessions
-            Triple(filtered, projectState.projects, emptyMap<String, Environment>())
-        } else {
-            val sessionsOut = mutableListOf<SessionHeader>()
-            val projectsOut = mutableListOf<ProjectInfo>()
-            val seenSessions = HashSet<String>()
-            val seenProjects = HashSet<String>()
-            val envMap = HashMap<String, Environment>()
-            for (env in environmentsState.environments) {
-                if (projectState.envFilter != null && env.id != projectState.envFilter) continue
-                val envSessions = if (env.id == environmentsState.activeId) {
-                    projectState.sessions
-                } else {
-                    projectState.sessionsByEnv[env.id].orEmpty()
-                }
-                for (s in envSessions) {
-                    if (projectState.projectFilter != null && s.project_id != projectState.projectFilter) continue
-                    if (seenSessions.add(s.id)) {
-                        sessionsOut.add(s)
-                        envMap[s.id] = env
-                    }
-                }
-                val envProjects = if (env.id == environmentsState.activeId) {
-                    projectState.projects
-                } else {
-                    projectState.projectsByEnv[env.id].orEmpty()
-                }
-                for (p in envProjects) {
-                    if (seenProjects.add(p.id)) {
-                        projectsOut.add(p)
-                    }
-                }
-            }
-            Triple(sessionsOut, projectsOut, envMap)
-        }
+        mergeServerLists(
+            environmentsState.environments,
+            projectState.sessionsByServer,
+            projectState.projectsByServer,
+            projectState.envFilter,
+            projectState.projectFilter,
+        )
     }
+    val mergedSessions = merged.sessions
+    val mergedProjects = merged.projects
+    val sessionEnvMap = merged.serverOf
+    // The project picker lists every project of the servers in view, ignoring the project filter.
     val allAvailableProjects = remember(
         environmentsState.environments,
-        environmentsState.activeId,
-        projectState.projects,
-        projectState.projectsByEnv,
+        projectState.projectsByServer,
         projectState.envFilter,
     ) {
-        if (!multiEnv) projectState.projects
-        else {
-            val out = mutableListOf<ProjectInfo>()
-            val seen = HashSet<String>()
-            for (env in environmentsState.environments) {
-                if (projectState.envFilter != null && env.id != projectState.envFilter) continue
-                val list = if (env.id == environmentsState.activeId) projectState.projects else projectState.projectsByEnv[env.id].orEmpty()
-                for (p in list) {
-                    if (seen.add(p.id)) out.add(p)
-                }
-            }
-            out
-        }
+        mergeServerLists(
+            environmentsState.environments,
+            projectState.sessionsByServer,
+            projectState.projectsByServer,
+            projectState.envFilter,
+            null,
+        ).projects
     }
 
     var filter by remember { mutableStateOf(HomeFilter.All) }
@@ -245,7 +206,7 @@ fun HomeScreen(
             if (kept.isEmpty()) null else section.copy(data = kept)
         }
     }
-    val isLoading = projectState.sessionsLoading && allSections.isEmpty()
+    val isLoading = projectState.loadingServers.isNotEmpty() && allSections.isEmpty()
 
     fun projectNameFor(s: SessionHeader): String {
         val proj = mergedProjects.firstOrNull { p ->
@@ -264,11 +225,7 @@ fun HomeScreen(
         refreshing = true
         scope.launch {
             try {
-                withContext(Dispatchers.IO) {
-                    AppContainer.projectRepository.loadProjects()
-                    AppContainer.sessionRepository.loadSessions()
-                }
-                AppContainer.sessionRepository.loadAllEnvironmentSessions()
+                AppContainer.sessionRepository.loadAllServers()
             } finally {
                 refreshing = false
             }
@@ -276,8 +233,8 @@ fun HomeScreen(
     }
 
     fun startChat(projectId: String?) {
-        val proj = projectId?.let { id -> projectState.projects.firstOrNull { it.id == id } }
-            ?: projectState.projects.firstOrNull()
+        val proj = projectId?.let { id -> allProjects.firstOrNull { it.id == id } }
+            ?: allProjects.firstOrNull()
         val id = AppContainer.sessionRepository.startNewChat(proj?.id, proj?.path)
         AppContainer.appStateHolder.openChatSession(id)
         onOpenChat(id)
@@ -295,7 +252,7 @@ fun HomeScreen(
                     Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(top = PageHeaderHeight)) {
                         HomeSkeleton()
                     }
-                } else if (allSections.isEmpty() && projectState.error != null) {
+                } else if (allSections.isEmpty() && projectState.error != null && projectState.errorsByServer.size >= environmentsState.environments.size) {
                     LazyColumn(
                         contentPadding = PaddingValues(top = PageHeaderHeight + 8.dp, bottom = PageBottomPadding),
                         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
@@ -387,7 +344,7 @@ fun HomeScreen(
                         }
                         if (multiEnv) {
                             val unreachable = environmentsState.environments.filter {
-                                it.id in projectState.envErrors && it.id != environmentsState.activeId
+                                it.id in projectState.unreachable
                             }
                             if (unreachable.isNotEmpty()) {
                                 item(key = "env-errors") {

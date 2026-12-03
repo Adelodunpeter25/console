@@ -448,7 +448,8 @@ fun AppNavGraph() {
                     }
                 },
                 onNewChat = {
-                    val proj = AppContainer.projectStateHolder.state.value.projects.firstOrNull()
+                    val newChatServer = com.console.mobile.data.repo.newChatServerId(AppContainer.environmentsStateHolder.state.value)
+                    val proj = AppContainer.projectStateHolder.state.value.projectsOf(newChatServer).firstOrNull()
                     val id = AppContainer.sessionRepository.startNewChat(proj?.id, proj?.path)
                     AppContainer.appStateHolder.openChatSession(id)
                     navController.navigate(RouteChat) { launchSingleTop = true }

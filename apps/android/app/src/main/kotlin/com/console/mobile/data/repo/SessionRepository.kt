@@ -59,84 +59,65 @@ class SessionRepository(
         const val OLDER_PAGE = 50
     }
 
-    fun loadAllEnvironmentSessions() {
+    /** Refresh every saved server's chats and projects. */
+    fun loadAllServers() {
         val envs = environmentsState?.state?.value?.environments.orEmpty()
-        val registry = connections ?: return
-        registry.sync(envs)
-        for (env in envs) loadEnvironmentSessions(env.id)
+        connections?.sync(envs)
+        for (env in envs) loadServer(env.id)
     }
 
-    /** Refresh one server's chats and projects, whichever server is active. */
-    fun loadEnvironmentSessions(envId: String) {
+    /** Refresh one server's chats and projects. */
+    fun loadServer(serverId: String) {
         val registry = connections ?: return
-        val env = environmentsState?.state?.value?.environments?.firstOrNull { it.id == envId } ?: return
+        val env = environmentsState?.state?.value?.environments?.firstOrNull { it.id == serverId } ?: return
         val connection = registry.upsert(env)
         scope.launch {
+            projectState.setServerLoading(serverId, true)
             try {
-                val (envSessions, envProjects) = withContext(Dispatchers.IO) {
+                val (serverSessions, serverProjects) = withContext(Dispatchers.IO) {
                     connection.api.getSessions() to connection.api.getProjects()
                 }
-                registry.report(env.id, null)
-                projectState.setEnvSessions(env.id, envSessions)
-                projectState.setEnvProjects(env.id, envProjects)
-                projectState.setEnvError(env.id, false)
+                registry.report(serverId, null)
+                projectState.setServerSessions(serverId, serverSessions)
+                projectState.setServerProjects(serverId, serverProjects)
+                projectState.setServerError(serverId, null)
                 sessions.setStatuses(
-                    envSessions.associate { h ->
+                    serverSessions.associate { h ->
                         h.id to com.console.mobile.data.model.SessionStatus.fromValue(h.status)
                     },
                 )
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                registry.report(env.id, e)
-                projectState.setEnvError(env.id, true)
+                registry.report(serverId, e)
+                projectState.setServerError(serverId, e.message ?: "Failed to load chats")
+            } finally {
+                projectState.setServerLoading(serverId, false)
             }
         }
-    }
-
-    /** A server announced a change: refresh that server only, not every server. */
-    fun refreshServer(envId: String) {
-        if (envId == environmentsState?.state?.value?.activeId) loadSessions() else loadEnvironmentSessions(envId)
     }
 
     fun envIdForSession(sessionId: String): String? = router.serverIdFor(sessionId)
 
     /** A chat's header from whichever server's list has it. */
-    private fun headerOf(id: String): SessionHeader? {
-        val s = projectState.state.value
-        return com.console.mobile.data.repo.findSessionHeader(id, s.sessions, s.sessionsByEnv)
-    }
-
-    fun loadSessions() {
-        scope.launch {
-            projectState.patchSessionsLoading(true)
-            try {
-                val list = withContext(Dispatchers.IO) { api.getSessions() }
-                projectState.setSessions(list)
-                environmentsState?.state?.value?.activeId?.let { activeId ->
-                    projectState.setEnvSessions(activeId, list)
-                }
-                sessions.setStatusesSeed(list.map { h ->
-                    h.id to com.console.mobile.data.model.SessionStatus.fromValue(h.status)
-                }.toMap())
-            } catch (e: Exception) {
-                projectState.patchSessionsLoading(false)
-                projectState.setError(e.message ?: "Failed to load chat sessions")
-            }
-        }
-    }
+    private fun headerOf(id: String): SessionHeader? =
+        findSessionHeader(id, projectState.state.value.sessionsByServer)
 
     suspend fun searchSessions(query: String) {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return
-        try {
-            val list = withContext(Dispatchers.IO) { api.getSessions(query = trimmed) }
-            withContext(Dispatchers.Main.immediate) {
-                projectState.mergeSessions(list)
-                list.forEach { h ->
-                    sessions.setStatus(h.id, com.console.mobile.data.model.SessionStatus.fromValue(h.status))
+        val registry = connections ?: return
+        for (env in environmentsState?.state?.value?.environments.orEmpty()) {
+            val connection = registry.upsert(env)
+            try {
+                val list = withContext(Dispatchers.IO) { connection.api.getSessions(query = trimmed) }
+                withContext(Dispatchers.Main.immediate) {
+                    projectState.mergeSessions(env.id, list)
+                    list.forEach { h ->
+                        sessions.setStatus(h.id, com.console.mobile.data.model.SessionStatus.fromValue(h.status))
+                    }
                 }
+            } catch (_: Exception) {
             }
-        } catch (_: Exception) {
         }
     }
 
@@ -148,7 +129,6 @@ class SessionRepository(
                 projectState.setDeleted(list)
             } catch (e: Exception) {
                 projectState.patchDeletedLoading(false)
-                projectState.setError(e.message ?: "Failed to load deleted chats")
             }
         }
     }
@@ -166,7 +146,7 @@ class SessionRepository(
             ),
         )
         withContext(Dispatchers.Main.immediate) {
-            projectState.prependSession(created)
+            router.serverForNewChat()?.let { projectState.prependSession(it, created) }
             sessions.setStatus(created.id, com.console.mobile.data.model.SessionStatus.fromValue(created.status))
         }
         created
@@ -236,7 +216,7 @@ class SessionRepository(
                 )
             }
             withContext(Dispatchers.Main.immediate) {
-                projectState.prependSession(created.copy(message_count = 1))
+                router.serverForNewChat()?.let { projectState.prependSession(it, created.copy(message_count = 1)) }
                 applyHeader(created.id, created)
                 if (created.thinking_level.isNullOrBlank() && view.thinkingLevel != null) {
                     sessions.setView(created.id, sessions.getView(created.id).copy(thinkingLevel = view.thinkingLevel))
@@ -296,7 +276,7 @@ class SessionRepository(
         }
         withContext(Dispatchers.Main.immediate) {
             // The prompt is about to be sent, so the row reads "Generating title…" like desktop.
-            projectState.prependSession(created.copy(message_count = 1))
+            router.serverForNewChat()?.let { projectState.prependSession(it, created.copy(message_count = 1)) }
             applyHeader(created.id, created)
             if (created.thinking_level.isNullOrBlank() && view.thinkingLevel != null) {
                 sessions.setView(created.id, sessions.getView(created.id).copy(thinkingLevel = view.thinkingLevel))
@@ -457,7 +437,7 @@ class SessionRepository(
         projectState.patchSession(id, header.copy(unread = false, status = settled))
         try {
             withContext(Dispatchers.IO) { router.apiFor(id).markSessionRead(id) }
-            if (force) loadSessions()
+            if (force) router.serverIdFor(id)?.let { loadServer(it) }
         } catch (e: Exception) {
             android.util.Log.d("ProjectRepository", "markSessionRead($id) failed", e)
         }
@@ -495,7 +475,7 @@ class SessionRepository(
 
     /** The server deleted a chat (another device, or the settled-chat sweep). Main thread only. */
     fun onSessionDeletedRemotely(id: String) {
-        if (projectState.state.value.sessions.any { it.id == id }) forgetSession(id)
+        if (headerOf(id) != null) forgetSession(id)
     }
 
     private fun forgetSession(id: String) {
@@ -516,7 +496,7 @@ class SessionRepository(
             val restored = projectState.state.value.deletedSessions.firstOrNull { it.id == id }
             projectState.removeDeleted(id)
             if (restored != null) {
-                projectState.prependSession(restored)
+                router.serverIdFor(id)?.let { projectState.prependSession(it, restored) }
             }
         }
     }
@@ -533,7 +513,7 @@ class SessionRepository(
     suspend fun forkSession(id: String, messageId: String): SessionHeader = withContext(Dispatchers.IO) {
         val forked = router.apiFor(id).forkSession(id, messageId)
         withContext(Dispatchers.Main.immediate) {
-            projectState.prependSession(forked)
+            router.serverIdFor(id)?.let { projectState.prependSession(it, forked) }
             sessions.setStatus(forked.id, com.console.mobile.data.model.SessionStatus.fromValue(forked.status))
         }
         forked

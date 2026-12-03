@@ -87,8 +87,8 @@ fun PortsScreen(
     LaunchedEffect(Unit) { repo.refresh() }
 
     val rows = remember(ports, locals) { portRows(ports, locals) }
-    val projectNames = remember(projectState.projects) {
-        projectState.projects.associate { it.id to it.name }
+    val projectNames = remember(projectState.projectsByServer) {
+        projectState.allProjects.associate { it.id to it.name }
     }
 
     val forward: () -> Unit = {
