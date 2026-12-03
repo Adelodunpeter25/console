@@ -30,6 +30,7 @@ import java.io.InputStreamReader
 class GitRepository(
     private val api: ConsoleApi,
     private val apiClient: ConsoleApiClient,
+    private val router: ChatServerRouter,
     private val httpClient: OkHttpClient,
 ) {
     private val statusAdapter = Moshi.Builder().add(WireJsonAdapterFactory()).build()
@@ -41,15 +42,17 @@ class GitRepository(
     val projectBranches: StateFlow<Map<String, String>> = _projectBranches
 
     /** Live git status via GET /api/git/status/watch SSE; the server sends a snapshot on subscribe. */
-    fun watchStatus(path: String): Flow<GitStatusSummary> = callbackFlow {
-        val url = apiClient.baseUrl.trimEnd('/').toHttpUrl().newBuilder()
+    fun watchStatus(path: String, sessionId: String? = null): Flow<GitStatusSummary> = callbackFlow {
+        val baseUrl = sessionId?.let { router.baseUrl(it) } ?: apiClient.baseUrl
+        val token = sessionId?.let { router.authToken(it) } ?: apiClient.authToken
+        val url = baseUrl.trimEnd('/').toHttpUrl().newBuilder()
             .addEncodedPathSegments("api/git/status/watch")
             .addQueryParameter("path", path)
             .build()
         val req = Request.Builder().url(url)
             .addHeader("Accept", "text/event-stream")
             .addHeader("Cache-Control", "no-cache")
-        apiClient.authToken?.let { req.addHeader("Authorization", "Bearer $it") }
+        token?.let { req.addHeader("Authorization", "Bearer $it") }
         val call = httpClient.newCall(req.build())
         val job = launch(Dispatchers.IO) {
             try {
@@ -95,12 +98,13 @@ class GitRepository(
         api.getGitStatus(path)
     }
 
-    suspend fun listBranches(repoPath: String): GitBranchesResponse? = withContext(Dispatchers.IO) {
-        api.listBranches(repoPath)
+    /** [sessionId] names the chat the folder belongs to, so a chat on another server asks its own server. */
+    suspend fun listBranches(repoPath: String, sessionId: String? = null): GitBranchesResponse? = withContext(Dispatchers.IO) {
+        (sessionId?.let { router.apiFor(it) } ?: api).listBranches(repoPath)
     }
 
-    suspend fun checkoutBranch(repoPath: String, branch: String) = withContext(Dispatchers.IO) {
-        api.checkoutBranch(repoPath, branch)
+    suspend fun checkoutBranch(repoPath: String, branch: String, sessionId: String? = null) = withContext(Dispatchers.IO) {
+        (sessionId?.let { router.apiFor(it) } ?: api).checkoutBranch(repoPath, branch)
     }
 
     suspend fun fetchBranchesForProjects(projects: List<ProjectInfo>): Map<String, String> = withContext(Dispatchers.IO) {

@@ -312,6 +312,9 @@ fun ChatScreen(
         }
     }
 
+    androidx.compose.runtime.CompositionLocalProvider(
+        com.console.mobile.feature.chat.visual.LocalChatSessionId provides sessionId,
+    ) {
     ProvideHazeState { hazeState ->
     Box(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
         // The transcript shrinks with the keyboard instead of hiding behind the
@@ -534,6 +537,7 @@ fun ChatScreen(
         )
     }
 
+    }
     }
 
     @Suppress("UNUSED_EXPRESSION")

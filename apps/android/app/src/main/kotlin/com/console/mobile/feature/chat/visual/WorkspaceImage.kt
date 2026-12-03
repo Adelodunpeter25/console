@@ -28,6 +28,9 @@ import com.console.mobile.ui.theme.NewTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/** The chat an image is shown in, so its file is read from that chat's own server. */
+val LocalChatSessionId = androidx.compose.runtime.compositionLocalOf<String?> { null }
+
 /**
  * A workspace image for chat: `path` is resolved against the session cwd and
  * fetched through the authenticated fs raw endpoint, then decoded by Coil.
@@ -37,9 +40,10 @@ import kotlinx.coroutines.withContext
 fun WorkspaceImage(path: String, alt: String?, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val absPath = chatImagePath(path) ?: path
-    val bytes by produceState<ByteArray?>(initialValue = null, absPath) {
+    val chatId = LocalChatSessionId.current
+    val bytes by produceState<ByteArray?>(initialValue = null, absPath, chatId) {
         value = withContext(Dispatchers.IO) {
-            runCatching { AppContainer.fsRepository.readFileRaw(absPath) }.getOrNull()
+            runCatching { AppContainer.fsRepository.readFileRaw(absPath, chatId) }.getOrNull()
         }
     }
     val caption = alt?.takeIf { it.isNotBlank() }

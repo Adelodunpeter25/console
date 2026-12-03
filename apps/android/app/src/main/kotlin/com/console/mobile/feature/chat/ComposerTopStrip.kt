@@ -61,7 +61,7 @@ fun ComposerTopStrip(sessionId: String, running: Boolean, projectLocked: Boolean
         if (cwd.isNullOrEmpty()) { isRepo = false; branches = null; return@LaunchedEffect }
         loadingBranches = true
         try {
-            val res = AppContainer.gitRepository.listBranches(cwd)
+            val res = AppContainer.gitRepository.listBranches(cwd, sessionId)
             isRepo = res?.is_git_repository == true
             branches = res?.branches
         } catch (_: Exception) {
@@ -74,7 +74,7 @@ fun ComposerTopStrip(sessionId: String, running: Boolean, projectLocked: Boolean
     // The server sends a snapshot on subscribe, which the load above already covers.
     LaunchedEffect(cwd) {
         if (cwd.isNullOrEmpty()) return@LaunchedEffect
-        AppContainer.gitRepository.watchStatus(cwd).drop(1).collect { reloadTick++ }
+        AppContainer.gitRepository.watchStatus(cwd, sessionId).drop(1).collect { reloadTick++ }
     }
 
     val worktreeBranch = view?.worktreeBranch
@@ -211,7 +211,7 @@ fun ComposerTopStrip(sessionId: String, running: Boolean, projectLocked: Boolean
                     switchingTo = name
                     scope.launch {
                         try {
-                            AppContainer.gitRepository.checkoutBranch(cwd, name)
+                            AppContainer.gitRepository.checkoutBranch(cwd, name, sessionId)
                             // Reflect the switch immediately; the reload below confirms it.
                             branches = branches?.map { it.copy(current = it.name == name) }
                             reloadTick++

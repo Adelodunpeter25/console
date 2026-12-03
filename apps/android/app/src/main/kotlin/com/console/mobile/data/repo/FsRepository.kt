@@ -12,6 +12,7 @@ import kotlinx.coroutines.withContext
 
 class FsRepository(
     private val api: ConsoleApi,
+    private val router: ChatServerRouter,
     private val fsState: FsStateHolder,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
 ) {
@@ -49,8 +50,9 @@ class FsRepository(
         file
     }
 
-    suspend fun readFileRaw(path: String): ByteArray = withContext(Dispatchers.IO) {
-        api.readFileRaw(path)
+    /** [sessionId] names the chat the file belongs to, so a chat on another server reads from its own server. */
+    suspend fun readFileRaw(path: String, sessionId: String? = null): ByteArray = withContext(Dispatchers.IO) {
+        (sessionId?.let { router.apiFor(it) } ?: api).readFileRaw(path)
     }
 
     suspend fun deleteFile(path: String) = withContext(Dispatchers.IO) {

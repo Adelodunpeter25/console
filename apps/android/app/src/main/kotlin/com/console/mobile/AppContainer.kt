@@ -276,8 +276,20 @@ object AppContainer {
             api = consoleApi,
             providerState = providerStateHolder,
         )
+        serverConnections = ServerConnections(
+            callClient = httpCallClient,
+            tokenFor = { url -> tokenStore.tokenFor(url) },
+        )
+        val chatServerRouter = ChatServerRouter(
+            connections = serverConnections,
+            environmentsState = environmentsStateHolder,
+            projectState = projectStateHolder,
+            fallbackApi = consoleApi,
+            fallbackClient = consoleApiClient,
+        )
         fsRepository = FsRepository(
             api = consoleApi,
+            router = chatServerRouter,
             fsState = fsStateHolder,
         )
         assistRepository = AssistRepository(api = consoleApi)
@@ -296,6 +308,7 @@ object AppContainer {
         gitRepository = GitRepository(
             api = consoleApi,
             apiClient = consoleApiClient,
+            router = chatServerRouter,
             httpClient = httpClient,
         )
         terminalRepository = TerminalRepository(
@@ -308,17 +321,6 @@ object AppContainer {
             httpClient = httpClient,
         )
 
-        serverConnections = ServerConnections(
-            callClient = httpCallClient,
-            tokenFor = { url -> tokenStore.tokenFor(url) },
-        )
-        val chatServerRouter = ChatServerRouter(
-            connections = serverConnections,
-            environmentsState = environmentsStateHolder,
-            projectState = projectStateHolder,
-            fallbackApi = consoleApi,
-            fallbackClient = consoleApiClient,
-        )
         chatRepository = ChatRepository(
             api = consoleApi,
             apiClient = consoleApiClient,
