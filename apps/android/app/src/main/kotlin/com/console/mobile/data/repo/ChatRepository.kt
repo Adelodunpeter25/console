@@ -75,6 +75,10 @@ class ChatRepository(
 
 
 
+    /** The server that owns this chat, or the one a new chat is going to. */
+    private fun serverOf(sessionId: String): String? =
+        router.serverIdFor(sessionId) ?: router.serverForNewChat()
+
     /** The api for the server that owns this chat; new chats go to the active server. */
     private fun apiFor(sessionId: String): ConsoleApi = router.apiFor(sessionId)
 
@@ -583,7 +587,7 @@ class ChatRepository(
     ) {
         val view = sessions.getView(sessionId)
 
-        if (attachments.isNotEmpty() && providerRepo?.supportsImages(view.sessionProvider, view.sessionModelId) == false) {
+        if (attachments.isNotEmpty() && providerRepo?.supportsImages(serverOf(sessionId), view.sessionProvider, view.sessionModelId) == false) {
             chats.update(sessionId) { current ->
                 val errMsg = AssistantMessage(
                     id = newMessageId(),
@@ -643,7 +647,7 @@ class ChatRepository(
             modelId = view.sessionModelId,
             provider = view.sessionProvider,
             approvalMode = view.approvalMode.takeIf { it.isNotBlank() },
-            thinkingLevel = providerRepo?.validThinkingLevel(view.sessionProvider, view.sessionModelId, view.thinkingLevel) ?: view.thinkingLevel.takeIf { providerRepo == null },
+            thinkingLevel = providerRepo?.validThinkingLevel(serverOf(sessionId), view.sessionProvider, view.sessionModelId, view.thinkingLevel) ?: view.thinkingLevel.takeIf { providerRepo == null },
             attachments = attachments,
             contextFiles = contextFiles,
         )
@@ -716,7 +720,7 @@ class ChatRepository(
             modelId = view.sessionModelId,
             provider = view.sessionProvider,
             approvalMode = view.approvalMode.takeIf { it.isNotBlank() },
-            thinkingLevel = providerRepo?.validThinkingLevel(view.sessionProvider, view.sessionModelId, view.thinkingLevel) ?: view.thinkingLevel.takeIf { providerRepo == null },
+            thinkingLevel = providerRepo?.validThinkingLevel(serverOf(sessionId), view.sessionProvider, view.sessionModelId, view.thinkingLevel) ?: view.thinkingLevel.takeIf { providerRepo == null },
             attachments = attachments,
             contextFiles = mentionPaths(prompt),
         )

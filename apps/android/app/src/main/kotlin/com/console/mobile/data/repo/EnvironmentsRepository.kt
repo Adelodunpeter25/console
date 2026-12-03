@@ -8,6 +8,8 @@ import com.console.mobile.data.store.Environment
 import com.console.mobile.data.store.EnvironmentsState
 import com.console.mobile.data.store.EnvironmentsStateHolder
 import com.console.mobile.data.store.FsStateHolder
+import com.console.mobile.data.store.IntegrationsStateHolder
+import com.console.mobile.data.store.McpStateHolder
 import com.console.mobile.data.store.ProjectStateHolder
 import com.console.mobile.data.store.ProviderStateHolder
 import com.console.mobile.data.store.SessionStateHolder
@@ -26,6 +28,8 @@ class EnvironmentsRepository(
     private val authState: AuthStateHolder,
     private val fsState: FsStateHolder,
     private val usageState: UsageStateHolder,
+    private val mcpState: McpStateHolder,
+    private val integrationsState: IntegrationsStateHolder,
     private val terminalState: TerminalStateHolder,
     private val onBackendUrlChanged: (String?) -> Unit = {},
     /** Chats whose server went away, so their runs and local state can be dropped. */
@@ -47,12 +51,6 @@ class EnvironmentsRepository(
         val trimmedName = name.trim()
         val url = rawUrl.trim().trimEnd('/')
         val currentEnvs = environmentsState.state.value.environments
-        val previousUrl = currentEnvs.firstOrNull { it.id == environmentsState.state.value.activeId }?.url
-
-        if (previousUrl != null && previousUrl != url) {
-            resetServerState()
-        }
-
         val env = Environment(
             id = "env_" + UUID.randomUUID().toString().take(6),
             name = trimmedName,
@@ -117,16 +115,7 @@ class EnvironmentsRepository(
     fun activateEnvironment(id: String) {
         val current = environmentsState.state.value
         val target = current.environments.firstOrNull { it.id == id } ?: return
-        val previousUrl = current.environments.firstOrNull { it.id == current.activeId }?.url
-        val isDifferent = previousUrl != null && previousUrl != target.url
-
-        if (isDifferent) {
-            // Other servers' chats stay as they are: they are keyed by chat id
-            // and their calls go to their own server, so only what belongs to
-            // the active server is swapped.
-            resetServerState()
-        }
-
+        // Nothing is cleared: every server's data is held under its own id.
         environmentsState.set(current.copy(activeId = id))
         preferencesStore.saveEnvironments(current.environments, id)
         applyActive(target.url)
@@ -139,13 +128,10 @@ class EnvironmentsRepository(
         val nextActiveId = if (wasActive) nextEnvs.firstOrNull()?.id else current.activeId
 
         forgetChatsOf(id)
+        forgetServerData(id)
         appState.state.value.selectedSessionId
             ?.takeIf { selected -> selected in goneChatIds(id) }
             ?.let { appState.clearSelections() }
-        if (wasActive) {
-            resetServerState()
-        }
-
         projectState.removeServer(id)
         environmentsState.set(
             current.copy(
@@ -170,7 +156,7 @@ class EnvironmentsRepository(
         if (urlChanged) {
             // A new address may be a different machine, so what was held for the old one goes.
             forgetChatsOf(id)
-            resetServerState()
+            forgetServerData(id)
             projectState.removeServer(id)
         }
 
@@ -197,13 +183,25 @@ class EnvironmentsRepository(
         applyActive(null)
     }
 
-    /** Drop what is held for the server being left: its providers, auth, files, usage and terminals. */
-    fun resetServerState() {
+    /** Drop everything held for one server: its providers, auth, files, usage, MCP and integrations. */
+    private fun forgetServerData(serverId: String) {
+        providerState.remove(serverId)
+        authState.remove(serverId)
+        fsState.remove(serverId)
+        usageState.remove(serverId)
+        mcpState.remove(serverId)
+        integrationsState.remove(serverId)
+    }
+
+    /** Drop everything held for every server, when the last one is removed. */
+    private fun resetServerState() {
         sessionState.removeNewChatViews()
         providerState.clear()
-        authState.patch { it.copy(status = null, projectIds = emptyMap(), error = null, sttStatus = null) }
-        fsState.patch { it.copy(treesByPath = emptyMap(), fileContentsByPath = emptyMap(), busyPaths = emptySet(), error = null) }
-        usageState.invalidate()
+        authState.clear()
+        fsState.clear()
+        usageState.clear()
+        mcpState.clear()
+        integrationsState.clear()
         terminalState.clear()
     }
 

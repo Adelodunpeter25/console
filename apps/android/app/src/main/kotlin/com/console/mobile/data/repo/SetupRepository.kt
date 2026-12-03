@@ -21,7 +21,7 @@ import kotlinx.coroutines.launch
  * just opened would be worse than closing it.
  */
 class SetupRepository(
-    private val api: ConsoleApi,
+    private val servers: SettingsServers,
     private val preferencesStore: PreferencesStore,
     private val environmentsState: EnvironmentsStateHolder,
     private val setupState: SetupStateHolder,
@@ -49,8 +49,9 @@ class SetupRepository(
             return
         }
         val name = environmentsState.state.value.environments.firstOrNull { it.id == id }?.name
+        val api = servers.api(id) ?: return
         scope.launch {
-            val status = fetchStatus()
+            val status = fetchStatus(api)
             if (status.isComplete) {
                 setupState.close()
             } else {
@@ -61,7 +62,7 @@ class SetupRepository(
     }
 
     /** The three live facts, each isolated so one failure cannot blank the rest. */
-    private suspend fun fetchStatus(): SetupState = SetupState(
+    private suspend fun fetchStatus(api: ConsoleApi): SetupState = SetupState(
         hasProject = runCatching { api.getProjects() }.getOrNull()?.isNotEmpty() == true,
         hasProvider = runCatching { api.getProviderCredentials() }.getOrNull()
             ?.values?.any { it.configured == true } == true,

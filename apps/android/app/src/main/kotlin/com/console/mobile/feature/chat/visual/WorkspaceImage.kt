@@ -43,7 +43,10 @@ fun WorkspaceImage(path: String, alt: String?, modifier: Modifier = Modifier) {
     val chatId = LocalChatSessionId.current
     val bytes by produceState<ByteArray?>(initialValue = null, absPath, chatId) {
         value = withContext(Dispatchers.IO) {
-            runCatching { AppContainer.fsRepository.readFileRaw(absPath, chatId) }.getOrNull()
+            runCatching {
+                if (chatId != null) AppContainer.fsRepository.readFileRawForChat(chatId, absPath)
+                else AppContainer.fsRepository.readFileRaw(AppContainer.settingsServers.defaultId().orEmpty(), absPath)
+            }.getOrNull()
         }
     }
     val caption = alt?.takeIf { it.isNotBlank() }

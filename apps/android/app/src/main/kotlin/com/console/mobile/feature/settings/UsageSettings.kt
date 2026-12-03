@@ -40,6 +40,7 @@ import io.github.lyxnx.compose.ui.tablericons.outline.Check
 import io.github.lyxnx.compose.ui.tablericons.outline.Circle
 import io.github.lyxnx.compose.ui.tablericons.outline.Refresh
 import com.console.mobile.AppContainer
+import com.console.mobile.data.store.collectFor
 import com.console.mobile.core.util.formatUsageValue
 import com.console.mobile.core.util.limitTone
 import com.console.mobile.core.util.usageResetLabel
@@ -67,16 +68,19 @@ import com.console.mobile.ui.components.common.new.SectionSkeleton
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UsageSettings(onBack: (() -> Unit)? = null) {
-    val usageState by AppContainer.usageStateHolder.state.collectAsStateWithLifecycle()
-    val authState by AppContainer.authStateHolder.state.collectAsStateWithLifecycle()
+    val envState by AppContainer.environmentsStateHolder.state.collectAsStateWithLifecycle()
+    val serverId = com.console.mobile.data.store.settingsServerId(AppContainer.settingsSelection, envState)
+    val usageState by AppContainer.usageStateHolder.slices.collectFor(serverId)
+    val authState by AppContainer.authStateHolder.slices.collectFor(serverId)
     var refreshing by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        AppContainer.authRepository.loadStatus()
+    LaunchedEffect(serverId) {
+        val id = serverId ?: return@LaunchedEffect
+        AppContainer.authRepository.loadStatus(id)
         // A key provider's card reads "connected" from whether a key is
         // stored, so the credential status has to be loaded too.
-        AppContainer.authRepository.loadProviderCredentials()
-        AppContainer.usageRepository.loadAllUsage()
+        AppContainer.authRepository.loadProviderCredentials(id)
+        AppContainer.usageRepository.loadAllUsage(id)
     }
 
     val cards = listOf(
@@ -106,7 +110,7 @@ fun UsageSettings(onBack: (() -> Unit)? = null) {
                 isRefreshing = refreshing,
                 onRefresh = {
                     refreshing = true
-                    AppContainer.usageRepository.loadAllUsage(force = true)
+                    serverId?.let { AppContainer.usageRepository.loadAllUsage(it, force = true) }
                     refreshing = false
                 },
                 modifier = Modifier.fillMaxSize(),
@@ -131,7 +135,7 @@ fun UsageSettings(onBack: (() -> Unit)? = null) {
             blurred = true,
             onBack = onBack,
             actions = {
-                IconButton(onClick = { AppContainer.usageRepository.loadAllUsage(force = true) }, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = { serverId?.let { AppContainer.usageRepository.loadAllUsage(it, force = true) } }, modifier = Modifier.size(36.dp)) {
                     Icon(TablerIcons.Outline.Refresh, contentDescription = "Refresh", tint = NewTheme.TextPrimary, modifier = Modifier.size(16.dp))
                 }
             },

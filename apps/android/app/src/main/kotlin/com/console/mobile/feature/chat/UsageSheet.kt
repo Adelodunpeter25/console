@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.console.mobile.AppContainer
+import com.console.mobile.data.store.collectFor
 import com.console.mobile.core.util.UsageTone
 import com.console.mobile.core.util.contextTone
 import com.console.mobile.core.util.formatContextUsage
@@ -50,13 +51,18 @@ import com.console.mobile.ui.components.common.new.Note
 @Composable
 fun UsageSheet(sessionId: String, onDismiss: () -> Unit) {
     val chatSessions by AppContainer.chatStateHolder.sessions.collectAsStateWithLifecycle()
-    val usage by AppContainer.usageStateHolder.state.collectAsStateWithLifecycle()
+    val chatServer = AppContainer.chatServerRouter.serverIdFor(sessionId)
+        ?: com.console.mobile.data.repo.newChatServerId(AppContainer.environmentsStateHolder.state.value)
+    val usage by AppContainer.usageStateHolder.slices.collectFor(chatServer)
     val sessionViews by AppContainer.sessionStateHolder.views.collectAsStateWithLifecycle()
 
     val view = sessionViews[sessionId]
     val provider = view?.sessionProvider?.takeIf { it.isNotBlank() }
     // Fresh numbers on every open (the repository still de-dupes within 30s).
-    LaunchedEffect(provider) { provider?.let { AppContainer.usageRepository.loadUsage(it) } }
+    LaunchedEffect(provider, chatServer) {
+        val id = chatServer
+        if (id != null) provider?.let { AppContainer.usageRepository.loadUsage(id, it) }
+    }
     LaunchedEffect(sessionId) { AppContainer.chatRepository.loadContext(sessionId) }
 
     val snapshot = chatSessions[sessionId]?.context

@@ -51,14 +51,15 @@ object McpOAuthLauncher {
         context: Context,
         mcpRepo: McpRepository,
         serverId: String,
+        mcpId: String,
     ): Boolean {
         val (server, redirectUri) = bindCallback() ?: run {
             // No loopback: plain server-side connect, previous behavior.
-            val settled = mcpRepo.startConnect(serverId, null)
+            val settled = mcpRepo.startConnect(serverId, mcpId, null)
             return settled?.isConnected == true
         }
         try {
-            val settled = mcpRepo.startConnect(serverId, redirectUri) ?: return false
+            val settled = mcpRepo.startConnect(serverId, mcpId, redirectUri) ?: return false
             if (settled.isConnected) return true
             val authUrl = settled.auth_url
             if (!settled.needsAuth || authUrl.isNullOrBlank()) return false
@@ -75,12 +76,13 @@ object McpOAuthLauncher {
             val callback = awaitCallback(server, expectedState) ?: return false
             val forwarded = mcpRepo.forwardOAuthCallback(
                 serverId,
+                mcpId,
                 state = callback.state,
                 code = callback.code,
                 error = callback.error,
             )
             if (!forwarded) return false
-            return mcpRepo.awaitTerminal(serverId)?.isConnected == true
+            return mcpRepo.awaitTerminal(serverId, mcpId)?.isConnected == true
         } finally {
             runCatching { server.close() }
         }

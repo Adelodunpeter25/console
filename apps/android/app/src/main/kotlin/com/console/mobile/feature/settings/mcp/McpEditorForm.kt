@@ -43,7 +43,7 @@ import com.console.mobile.ui.components.common.new.ChoiceGroup
 import com.console.mobile.ui.components.common.new.TextInput
 
 @Composable
-internal fun McpEditorForm(server: McpServerEntry?, onDone: () -> Unit, modifier: Modifier = Modifier) {
+internal fun McpEditorForm(serverId: String?, server: McpServerEntry?, onDone: () -> Unit, modifier: Modifier = Modifier) {
     var name by remember(server?.id) { mutableStateOf(server?.displayName ?: "") }
     var isHttp by remember(server?.id) { mutableStateOf(server?.transport == "http") }
     var url by remember(server?.id) { mutableStateOf(server?.url ?: "") }
@@ -104,9 +104,9 @@ internal fun McpEditorForm(server: McpServerEntry?, onDone: () -> Unit, modifier
         formError = null
         scope.launch {
             val ok = if (server != null) {
-                AppContainer.mcpRepository.saveServer(payload, server.id)
+                AppContainer.mcpRepository.saveServer(serverId ?: return@launch, payload, server.id)
             } else {
-                AppContainer.mcpRepository.saveServer(payload.copy(id = id))
+                AppContainer.mcpRepository.saveServer(serverId ?: return@launch, payload.copy(id = id))
             }
             saving = false
             if (ok) onDone()

@@ -10,6 +10,7 @@ import com.console.mobile.data.api.HttpTransport
 import com.console.mobile.data.api.OkHttpConsoleApi
 import com.console.mobile.data.api.ServerConnections
 import com.console.mobile.data.repo.ChatServerRouter
+import com.console.mobile.data.repo.SettingsServers
 import com.console.mobile.data.local.PreferencesStore
 import com.console.mobile.data.local.TokenStore
 import com.console.mobile.data.repo.AuthRepository
@@ -94,6 +95,22 @@ object AppContainer {
         private set
 
     lateinit var chatServerRouter: ChatServerRouter
+        private set
+
+    /** What a server's chats and pages read at once: providers, usage, auth and speech-to-text status. */
+    fun loadServerSettings(serverId: String) {
+        providerRepository.loadProviders(serverId)
+        providerRepository.loadApprovalModes(serverId)
+        usageRepository.loadAllUsage(serverId)
+        authRepository.loadStatus(serverId)
+        backgroundScope.launch { authRepository.loadSttStatus(serverId) }
+    }
+
+    /** Which server the Settings pages are showing (a picker's choice, nothing more). */
+    val settingsSelection = com.console.mobile.data.store.SettingsSelectionHolder()
+
+    /** Resolves a server id to its api for the settings-like repositories. */
+    lateinit var settingsServers: SettingsServers
         private set
 
     lateinit var consoleApiClient: ConsoleApiClient
@@ -288,26 +305,27 @@ object AppContainer {
             projectState = projectStateHolder,
             appState = appStateHolder,
         )
+        settingsServers = SettingsServers(serverConnections, environmentsStateHolder)
         providerRepository = ProviderRepository(
-            api = consoleApi,
+            servers = settingsServers,
             providerState = providerStateHolder,
         )
         fsRepository = FsRepository(
-            api = consoleApi,
+            servers = settingsServers,
             router = chatServerRouter,
             fsState = fsStateHolder,
         )
-        assistRepository = AssistRepository(api = consoleApi)
+        assistRepository = AssistRepository(servers = settingsServers, router = chatServerRouter)
         usageRepository = UsageRepository(
-            api = consoleApi,
+            servers = settingsServers,
             usageState = usageStateHolder,
         )
         mcpRepository = McpRepository(
-            api = consoleApi,
+            servers = settingsServers,
             mcpState = mcpStateHolder,
         )
         integrationsRepository = IntegrationsRepository(
-            api = consoleApi,
+            servers = settingsServers,
             integrationsState = integrationsStateHolder,
         )
         gitRepository = GitRepository(
@@ -348,12 +366,13 @@ object AppContainer {
             onSessionGone = { chatRepository.discard(it) },
         )
         authRepository = AuthRepository(
-            api = consoleApi,
+            pairingApi = consoleApi,
+            servers = settingsServers,
             authState = authStateHolder,
             tokenStore = tokenStore,
         )
         setupRepository = SetupRepository(
-            api = consoleApi,
+            servers = settingsServers,
             preferencesStore = preferencesStore,
             environmentsState = environmentsStateHolder,
             setupState = setupStateHolder,
@@ -401,6 +420,8 @@ object AppContainer {
             authState = authStateHolder,
             fsState = fsStateHolder,
             usageState = usageStateHolder,
+            mcpState = mcpStateHolder,
+            integrationsState = integrationsStateHolder,
             terminalState = terminalStateHolder,
             onChatsGone = { ids -> ids.forEach { chatRepository.discard(it) } },
             onBackendUrlChanged = {
@@ -411,13 +432,10 @@ object AppContainer {
                 scriptsRepository.clear()
                 automationsRepository.restart()
                 sessionRepository.loadAllServers()
-                providerRepository.loadProviders()
-                providerRepository.loadApprovalModes()
-                usageRepository.loadAllUsage()
-                authRepository.loadStatus()
-                // STT status is per-server state the composer's mic reads, so
-                // it loads with everything else — not only from Providers.
-                backgroundScope.launch { authRepository.loadSttStatus() }
+                // Each saved server's catalog, usage, auth and speech-to-text
+                // status load under its own id, so a chat or page on any of
+                // them has its own server's data ready.
+                for (id in settingsServers.ids()) loadServerSettings(id)
             },
         )
 
@@ -435,9 +453,7 @@ object AppContainer {
         }
 
         automationsRepository.start()
-        if (!appStateHolder.state.value.backendUrl.isNullOrBlank()) {
-            backgroundScope.launch { authRepository.loadSttStatus() }
-        }
+        for (id in settingsServers.ids()) loadServerSettings(id)
 
         notificationCoordinator = NotificationCoordinator(
             context = app,

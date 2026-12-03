@@ -80,7 +80,18 @@ fun HtmlPreviewWebView(
     nestedInList: Boolean = false,
     onContentHeight: ((Int) -> Unit)? = null,
 ) {
-    val pageUrl = remember(path) { AppContainer.consoleApi.fsHtmlUrl(path, theme = "dark") }
+    // The page is served by the server the chat lives on. Inside a chat that is the
+    // chat the card is drawn in; from the Files tab or the preview route it is the
+    // chat currently selected.
+    val chatId = com.console.mobile.feature.chat.visual.LocalChatSessionId.current
+        ?: AppContainer.appStateHolder.state.value.selectedSessionId
+    val pageUrl = remember(path, chatId) {
+        val serverId = chatId?.let { AppContainer.chatServerRouter.serverIdFor(it) }
+            ?: com.console.mobile.data.repo.newChatServerId(AppContainer.environmentsStateHolder.state.value)
+        val api = serverId?.let { AppContainer.settingsServers.api(it) }
+            ?: error("No server is saved")
+        api.fsHtmlUrl(path, theme = "dark")
+    }
     val basePage = remember(pageUrl) { pageUrl.substringBefore('#') }
 
     AndroidView(

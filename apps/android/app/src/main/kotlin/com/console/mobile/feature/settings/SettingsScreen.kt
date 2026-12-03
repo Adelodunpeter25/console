@@ -116,7 +116,8 @@ fun SettingsScreen(
 @Composable
 private fun SettingsLanding(onBack: () -> Unit, onOpen: (SettingsSection) -> Unit) {
     val envState by AppContainer.environmentsStateHolder.state.collectAsStateWithLifecycle()
-    val activeEnv = envState.environments.firstOrNull { it.id == envState.activeId }
+    val shownServerId = com.console.mobile.data.store.settingsServerId(AppContainer.settingsSelection, envState)
+    val shownEnv = envState.environments.firstOrNull { it.id == shownServerId }
     var serverPickerOpen by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -147,7 +148,7 @@ private fun SettingsLanding(onBack: () -> Unit, onOpen: (SettingsSection) -> Uni
         }
         PageHeader(
             title = "Settings",
-            subtitle = activeEnv?.name,
+            subtitle = shownEnv?.name,
             blurred = true,
             onBack = { onBack() },
             actions = {
@@ -166,21 +167,15 @@ private fun SettingsLanding(onBack: () -> Unit, onOpen: (SettingsSection) -> Uni
     }
 
     if (serverPickerOpen) {
-        BaseSheet(onDismiss = { serverPickerOpen = false }, title = "Active server") {
+        BaseSheet(onDismiss = { serverPickerOpen = false }, title = "Server") {
             SectionCard {
                 envState.environments.forEachIndexed { index, env ->
-                    val isActive = env.id == envState.activeId
+                    val isShown = env.id == shownServerId
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
-                                if (!isActive) {
-                                    scope.launch {
-                                        withContext(Dispatchers.IO) {
-                                            AppContainer.environmentsRepository.activateEnvironment(env.id)
-                                        }
-                                    }
-                                }
+                                AppContainer.settingsSelection.select(env.id)
                                 serverPickerOpen = false
                             }
                             .padding(horizontal = 18.dp, vertical = 15.dp),
@@ -202,8 +197,8 @@ private fun SettingsLanding(onBack: () -> Unit, onOpen: (SettingsSection) -> Uni
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        if (isActive) {
-                            Icon(TablerIcons.Outline.Check, contentDescription = "Active", tint = NewTheme.Success)
+                        if (isShown) {
+                            Icon(TablerIcons.Outline.Check, contentDescription = "Shown", tint = NewTheme.Success)
                         }
                     }
                     if (index < envState.environments.lastIndex) SectionDivider()

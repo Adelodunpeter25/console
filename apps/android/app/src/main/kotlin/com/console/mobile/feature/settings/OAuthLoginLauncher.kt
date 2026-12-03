@@ -70,8 +70,8 @@ object OAuthLoginLauncher {
      * Runs the full interactive login. Suspends until the provider redirects
      * back and the server has exchanged the code. Throws on any failure.
      */
-    suspend fun login(context: Context, authRepo: AuthRepository, provider: String) {
-        val result = authRepo.getLoginUrl(provider)
+    suspend fun login(context: Context, authRepo: AuthRepository, serverId: String, provider: String) {
+        val result = authRepo.getLoginUrl(serverId, provider)
         val port = redirectPort(result.redirect_uri)
 
         withContext(Dispatchers.IO) {
@@ -101,7 +101,7 @@ object OAuthLoginLauncher {
                     }
                 }
                 val callback = awaitCallback(server, result.state)
-                authRepo.submitCallback(provider, callback.code, callback.state)
+                authRepo.submitCallback(serverId, provider, callback.code, callback.state)
             } finally {
                 runCatching { server.close() }
             }

@@ -1,6 +1,5 @@
 package com.console.mobile.data.repo
 
-import com.console.mobile.data.api.ConsoleApi
 import com.console.mobile.data.model.McpOAuthCallbackPayload
 import com.console.mobile.data.model.McpSavePayload
 import console.v1.McpServerStatus as McpServerEntry
@@ -19,7 +18,7 @@ import kotlinx.coroutines.withContext
  * captured result, then polls to a terminal state.
  */
 class McpRepository(
-    private val api: ConsoleApi,
+    private val servers: SettingsServers,
     private val mcpState: McpStateHolder,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
 ) {
@@ -30,59 +29,67 @@ class McpRepository(
         const val SETTLE_TIMEOUT_MS = 60_000L
     }
 
-    fun loadServers() {
+    fun loadServers(serverId: String) {
+        val api = servers.api(serverId) ?: return
         scope.launch {
-            mcpState.patch { it.copy(loading = true, error = null) }
+            mcpState.patch(serverId) { it.copy(loading = true, error = null) }
             try {
-                val servers = withContext(Dispatchers.IO) { api.listMcpServers() }
-                mcpState.patch { it.copy(servers = servers, loading = false, error = null) }
+                val list = withContext(Dispatchers.IO) { api.listMcpServers() }
+                mcpState.patch(serverId) { it.copy(servers = list, loading = false, error = null) }
             } catch (e: Exception) {
-                mcpState.patch { it.copy(loading = false, error = e.message ?: "Failed to load MCP servers") }
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                mcpState.patch(serverId) { it.copy(loading = false, error = e.message ?: "Failed to load MCP servers") }
             }
         }
     }
 
-    suspend fun saveServer(payload: McpSavePayload, id: String? = null): Boolean {
-        mcpState.patch { it.copy(error = null) }
-        setBusy(id, true)
+    suspend fun saveServer(serverId: String, payload: McpSavePayload, id: String? = null): Boolean {
+        val api = servers.api(serverId) ?: return false
+        mcpState.patch(serverId) { it.copy(error = null) }
+        setBusy(serverId, id, true)
         try {
             withContext(Dispatchers.IO) {
                 if (id != null) api.updateMcpServer(id, payload) else api.saveMcpServer(payload)
             }
-            refresh()
+            refresh(serverId)
             return true
         } catch (e: Exception) {
-            mcpState.patch { it.copy(error = e.message ?: "Failed to save MCP server") }
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            mcpState.patch(serverId) { it.copy(error = e.message ?: "Failed to save MCP server") }
             return false
         } finally {
-            setBusy(id, false)
+            setBusy(serverId, id, false)
         }
     }
 
-    fun deleteServer(id: String) {
+    fun deleteServer(serverId: String, id: String) {
+        val api = servers.api(serverId) ?: return
         scope.launch {
-            setBusy(id, true)
+            setBusy(serverId, id, true)
             try {
                 withContext(Dispatchers.IO) { api.deleteMcpServer(id) }
-                refresh()
+                refresh(serverId)
             } catch (e: Exception) {
-                mcpState.patch { it.copy(error = e.message ?: "Failed to delete MCP server") }
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                mcpState.patch(serverId) { it.copy(error = e.message ?: "Failed to delete MCP server") }
             } finally {
-                setBusy(id, false)
+                setBusy(serverId, id, false)
             }
         }
     }
 
-    fun disconnectServer(id: String) {
+    fun disconnectServer(serverId: String, id: String) {
+        val api = servers.api(serverId) ?: return
         scope.launch {
-            setBusy(id, true)
+            setBusy(serverId, id, true)
             try {
                 withContext(Dispatchers.IO) { api.disconnectMcpServer(id) }
-                refresh()
+                refresh(serverId)
             } catch (e: Exception) {
-                mcpState.patch { it.copy(error = e.message ?: "Failed to disconnect MCP server") }
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                mcpState.patch(serverId) { it.copy(error = e.message ?: "Failed to disconnect MCP server") }
             } finally {
-                setBusy(id, false)
+                setBusy(serverId, id, false)
             }
         }
     }
@@ -94,52 +101,60 @@ class McpRepository(
      * caller opens `authUrl` on `needs_auth` and forwards the captured
      * result via [forwardOAuthCallback], then calls [awaitTerminal].
      */
-    suspend fun startConnect(id: String, redirectUri: String?): McpServerEntry? {
+    suspend fun startConnect(serverId: String, id: String, redirectUri: String?): McpServerEntry? {
+        val api = servers.api(serverId) ?: return null
         return try {
             withContext(Dispatchers.IO) { api.connectMcpServer(id, redirectUri) }
-            pollUntil(id, SETTLE_TIMEOUT_MS) { it.status != "connecting" }
+            pollUntil(serverId, id, SETTLE_TIMEOUT_MS) { it.status != "connecting" }
         } catch (e: Exception) {
-            mcpState.patch { it.copy(error = e.message ?: "Failed to connect MCP server") }
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            mcpState.patch(serverId) { it.copy(error = e.message ?: "Failed to connect MCP server") }
             null
         }
     }
 
     /** Polls until the row reaches a terminal state (connected / error / disconnected). */
-    suspend fun awaitTerminal(id: String, timeoutMs: Long = 90_000L): McpServerEntry? =
-        pollUntil(id, timeoutMs) { it.status != "connecting" && it.status != "needs_auth" }
+    suspend fun awaitTerminal(serverId: String, id: String, timeoutMs: Long = 90_000L): McpServerEntry? =
+        pollUntil(serverId, id, timeoutMs) { it.status != "connecting" && it.status != "needs_auth" }
 
-    suspend fun forwardOAuthCallback(id: String, state: String, code: String?, error: String?): Boolean {
+    suspend fun forwardOAuthCallback(serverId: String, id: String, state: String, code: String?, error: String?): Boolean {
+        val api = servers.api(serverId) ?: return false
         return try {
             withContext(Dispatchers.IO) {
                 api.forwardMcpOAuthCallback(id, McpOAuthCallbackPayload(state = state, code = code, error = error))
             }
             true
         } catch (e: Exception) {
-            mcpState.patch { it.copy(error = e.message ?: "Failed to complete browser sign-in") }
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            mcpState.patch(serverId) { it.copy(error = e.message ?: "Failed to complete browser sign-in") }
             false
         }
     }
 
-    private suspend fun refresh() {
+    private suspend fun refresh(serverId: String) {
+        val api = servers.api(serverId) ?: return
         try {
-            val servers = withContext(Dispatchers.IO) { api.listMcpServers() }
-            mcpState.patch { it.copy(servers = servers, error = null) }
+            val list = withContext(Dispatchers.IO) { api.listMcpServers() }
+            mcpState.patch(serverId) { it.copy(servers = list, error = null) }
         } catch (e: Exception) {
-            mcpState.patch { it.copy(error = e.message ?: "Failed to load MCP servers") }
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            mcpState.patch(serverId) { it.copy(error = e.message ?: "Failed to load MCP servers") }
         }
     }
 
-    private suspend fun pollUntil(id: String, timeoutMs: Long, done: (McpServerEntry) -> Boolean): McpServerEntry? {
+    private suspend fun pollUntil(serverId: String, id: String, timeoutMs: Long, done: (McpServerEntry) -> Boolean): McpServerEntry? {
+        val api = servers.api(serverId) ?: return null
         val deadline = System.currentTimeMillis() + timeoutMs
         var last: McpServerEntry? = null
         while (System.currentTimeMillis() < deadline) {
             try {
-                val servers = withContext(Dispatchers.IO) { api.listMcpServers() }
-                mcpState.patch { it.copy(servers = servers, error = null) }
-                last = servers.firstOrNull { it.id == id }
+                val list = withContext(Dispatchers.IO) { api.listMcpServers() }
+                mcpState.patch(serverId) { it.copy(servers = list, error = null) }
+                last = list.firstOrNull { it.id == id }
                 if (last != null && done(last)) return last
             } catch (e: Exception) {
-                mcpState.patch { it.copy(error = e.message ?: "Failed to load MCP servers") }
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                mcpState.patch(serverId) { it.copy(error = e.message ?: "Failed to load MCP servers") }
                 return last
             }
             delay(POLL_MS)
@@ -147,9 +162,9 @@ class McpRepository(
         return last
     }
 
-    private fun setBusy(id: String?, busy: Boolean) {
+    private fun setBusy(serverId: String, id: String?, busy: Boolean) {
         if (id == null) return
-        mcpState.patch {
+        mcpState.patch(serverId) {
             it.copy(busyServerIds = if (busy) it.busyServerIds + id else it.busyServerIds - id)
         }
     }

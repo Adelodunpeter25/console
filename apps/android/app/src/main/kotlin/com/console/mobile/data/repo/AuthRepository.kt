@@ -33,7 +33,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class AuthRepository(
-    private val api: ConsoleApi,
+    /** Pairing posts to an address it is given, so it needs no saved server. */
+    private val pairingApi: ConsoleApi,
+    private val servers: SettingsServers,
     private val authState: AuthStateHolder,
     private val tokenStore: TokenStore,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
@@ -44,7 +46,7 @@ class AuthRepository(
      * to several environments without their tokens overwriting each other.
      */
     suspend fun pair(serverUrl: String, request: PairingRequest): PairingData = withContext(Dispatchers.IO) {
-        val paired = api.pair(request)
+        val paired = pairingApi.pair(request)
         // The device is optional in the schema, so it is read defensively:
         // the token is what the client actually needs.
         val device = paired.device
@@ -78,7 +80,7 @@ class AuthRepository(
     ): PairingData = withContext(Dispatchers.IO) {
         val baseUrl = normalizeBackendUrl(host)
             ?: throw ApiException("That host cannot be used.")
-        val paired = api.pairWithUrl(
+        val paired = pairingApi.pairWithUrl(
             reachableUrl(baseUrl),
             PairingRequest(
                 grant = code.trim(),
@@ -114,7 +116,7 @@ class AuthRepository(
         val parsed = parsePairingUrl(url).getOrElse { error ->
             throw ApiException(error.message ?: "That is not a pairing URL.")
         }
-        val paired = api.pairWithUrl(
+        val paired = pairingApi.pairWithUrl(
             reachableUrl(parsed.baseUrl),
             PairingRequest(
                 grant = parsed.code,
@@ -168,17 +170,18 @@ class AuthRepository(
         tokenStore.clear(serverUrl)
     }
 
-    suspend fun createPairingGrant(request: PairingGrantRequest): PairingGrantData = withContext(Dispatchers.IO) {
-        api.createPairingGrant(request)
+    suspend fun createPairingGrant(serverId: String, request: PairingGrantRequest): PairingGrantData = withContext(Dispatchers.IO) {
+        servers.requireApi(serverId).createPairingGrant(request)
     }
 
-    suspend fun listDevices(): List<DeviceInfo> = withContext(Dispatchers.IO) { api.listAuthDevices() }
+    suspend fun listDevices(serverId: String): List<DeviceInfo> = withContext(Dispatchers.IO) { servers.requireApi(serverId).listAuthDevices() }
 
-    suspend fun revokeDevice(id: String) = withContext(Dispatchers.IO) { api.revokeAuthDevice(id) }
+    suspend fun revokeDevice(serverId: String, id: String) = withContext(Dispatchers.IO) { servers.requireApi(serverId).revokeAuthDevice(id) }
 
-    fun loadStatus() {
+    fun loadStatus(serverId: String) {
+        val api = servers.api(serverId) ?: return
         scope.launch {
-            authState.patch { it.copy(loading = true, error = null) }
+            authState.patch(serverId) { it.copy(loading = true, error = null) }
             try {
                 val status = withContext(Dispatchers.IO) { api.getAuthStatus() }
                 // Provider sub-messages are optional in proto; the server always
@@ -196,7 +199,7 @@ class AuthRepository(
                 val projectIds = mapOf(
                     "antigravity" to antigravity.configured_project_id,
                 )
-                authState.patch {
+                authState.patch(serverId) {
                     it.copy(
                         status = statusMap,
                         loading = false,
@@ -211,24 +214,25 @@ class AuthRepository(
                     )
                 }
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 // Keep the last known status/projectIds. Overwriting them with
                 // all-loggedOut made one transient 500 look like every provider
                 // had been disconnected, and discarded a saved antigravity project.
-                authState.patch { it.copy(loading = false, error = e.message ?: "Failed to load auth status") }
+                authState.patch(serverId) { it.copy(loading = false, error = e.message ?: "Failed to load auth status") }
             }
         }
     }
 
-    suspend fun getLoginUrl(provider: String): OAuthLoginUrlResponse =
+    suspend fun getLoginUrl(serverId: String, provider: String): OAuthLoginUrlResponse =
         withContext(Dispatchers.IO) {
-            api.getLoginUrl(OAuthLoginUrlDto(provider = provider))
+            servers.requireApi(serverId).getLoginUrl(OAuthLoginUrlDto(provider = provider))
         }
 
-    suspend fun submitCallback(provider: String, code: String, state: String? = null) {
+    suspend fun submitCallback(serverId: String, provider: String, code: String, state: String? = null) {
         withContext(Dispatchers.IO) {
-            api.handleCallback(OAuthCallbackDto(provider = provider, code = code, state = state))
+            servers.requireApi(serverId).handleCallback(OAuthCallbackDto(provider = provider, code = code, state = state))
         }
-        loadStatus()
+        loadStatus(serverId)
     }
 
     /**
@@ -239,15 +243,17 @@ class AuthRepository(
      * promotes the next-oldest server-side.
      */
     private suspend fun applyAccountMutation(
+        serverId: String,
         provider: String,
         id: String,
         busyText: String,
-        patch: suspend () -> console.v1.AccountMutationResponse,
+        patch: suspend (ConsoleApi) -> console.v1.AccountMutationResponse,
     ) {
-        authState.patch { it.copy(accountBusy = provider to id, error = null) }
+        val api = servers.requireApi(serverId)
+        authState.patch(serverId) { it.copy(accountBusy = provider to id, error = null) }
         try {
-            val mutated = withContext(Dispatchers.IO) { patch() }
-            authState.patch { st ->
+            val mutated = withContext(Dispatchers.IO) { patch(api) }
+            authState.patch(serverId) { st ->
                 st.copy(
                     accountBusy = null,
                     error = null,
@@ -256,14 +262,14 @@ class AuthRepository(
                 )
             }
         } catch (e: Exception) {
-            authState.patch { it.copy(accountBusy = null, error = e.message ?: busyText) }
+            authState.patch(serverId) { it.copy(accountBusy = null, error = e.message ?: busyText) }
             throw e
         }
     }
 
     /** Activate one stored account (decision 2: explicit switching only). */
-    suspend fun useAccount(provider: String, id: String) {
-        applyAccountMutation(provider, id, "Failed to switch account") {
+    suspend fun useAccount(serverId: String, provider: String, id: String) {
+        applyAccountMutation(serverId, provider, id, "Failed to switch account") { api ->
             api.patchAccount(provider, id, active = true)
         }
     }
@@ -273,8 +279,8 @@ class AuthRepository(
      * clears its legacy credential file, so the response may drop the row's
      * loggedIn to false entirely.
      */
-    suspend fun removeAccount(provider: String, id: String) {
-        applyAccountMutation(provider, id, "Failed to remove account") {
+    suspend fun removeAccount(serverId: String, provider: String, id: String) {
+        applyAccountMutation(serverId, provider, id, "Failed to remove account") { api ->
             api.deleteAccount(provider, id)
         }
     }
@@ -284,8 +290,8 @@ class AuthRepository(
      * every account row shows instead of the raw email, so the name goes
      * with the account wherever it renders.
      */
-    suspend fun renameAccount(provider: String, id: String, label: String) {
-        applyAccountMutation(provider, id, "Failed to rename account") {
+    suspend fun renameAccount(serverId: String, provider: String, id: String, label: String) {
+        applyAccountMutation(serverId, provider, id, "Failed to rename account") { api ->
             api.patchAccount(provider, id, label = label.trim())
         }
     }
@@ -296,25 +302,27 @@ class AuthRepository(
      * answers with the username only; the token is never kept here. Throws the
      * server's message on failure (invalid token, GitHub unreachable).
      */
-    suspend fun connectGitHub(token: String) {
-        authState.patch { it.copy(githubBusy = true) }
+    suspend fun connectGitHub(serverId: String, token: String) {
+        val api = servers.requireApi(serverId)
+        authState.patch(serverId) { it.copy(githubBusy = true) }
         try {
             val status = withContext(Dispatchers.IO) { api.connectGitHub(GitHubTokenDto(token.trim())) }
-            authState.patch { it.copy(github = status, githubBusy = false) }
+            authState.patch(serverId) { it.copy(github = status, githubBusy = false) }
         } catch (e: Exception) {
-            authState.patch { it.copy(githubBusy = false) }
+            authState.patch(serverId) { it.copy(githubBusy = false) }
             throw e
         }
     }
 
     /** Remove the stored GitHub token from the server. */
-    suspend fun disconnectGitHub() {
-        authState.patch { it.copy(githubBusy = true) }
+    suspend fun disconnectGitHub(serverId: String) {
+        val api = servers.requireApi(serverId)
+        authState.patch(serverId) { it.copy(githubBusy = true) }
         try {
             withContext(Dispatchers.IO) { api.disconnectGitHub() }
-            authState.patch { it.copy(github = GitHubAuthStatus(), githubBusy = false) }
+            authState.patch(serverId) { it.copy(github = GitHubAuthStatus(), githubBusy = false) }
         } catch (e: Exception) {
-            authState.patch { it.copy(githubBusy = false) }
+            authState.patch(serverId) { it.copy(githubBusy = false) }
             throw e
         }
     }
@@ -324,14 +332,16 @@ class AuthRepository(
      * that a key exists and where it came from — the key itself lives on the
      * server and no endpoint will hand it back.
      */
-    suspend fun loadProviderCredentials() {
+    suspend fun loadProviderCredentials(serverId: String) {
+        val api = servers.api(serverId) ?: return
         try {
             val statuses = withContext(Dispatchers.IO) { api.getProviderCredentials() }
-            authState.patch { it.copy(providerCredentials = statuses) }
+            authState.patch(serverId) { it.copy(providerCredentials = statuses) }
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             // Status is decorative: a failure here must not block the page, and
             // a provider with no entry simply renders as "not connected".
-            authState.patch { it.copy(error = e.message ?: "Couldn't read provider credentials") }
+            authState.patch(serverId) { it.copy(error = e.message ?: "Couldn't read provider credentials") }
         }
     }
 
@@ -342,11 +352,12 @@ class AuthRepository(
      * mean holding the user's provider secret in app state for no benefit,
      * since nothing on this side ever needs to read it back.
      */
-    suspend fun setProviderCredential(provider: String, apiKey: String) {
-        authState.patch { it.copy(credentialsBusy = it.credentialsBusy + provider) }
+    suspend fun setProviderCredential(serverId: String, provider: String, apiKey: String) {
+        val api = servers.requireApi(serverId)
+        authState.patch(serverId) { it.copy(credentialsBusy = it.credentialsBusy + provider) }
         try {
             val response = withContext(Dispatchers.IO) { api.setProviderCredential(provider, apiKey) }
-            authState.patch {
+            authState.patch(serverId) {
                 it.copy(
                     credentialsBusy = it.credentialsBusy - provider,
                     providerCredentials = it.providerCredentials + (
@@ -358,17 +369,18 @@ class AuthRepository(
                 )
             }
         } catch (e: Exception) {
-            authState.patch { it.copy(credentialsBusy = it.credentialsBusy - provider) }
+            authState.patch(serverId) { it.copy(credentialsBusy = it.credentialsBusy - provider) }
             throw e
         }
     }
 
     /** Remove a provider's stored key, falling back to whatever the server did before. */
-    suspend fun clearProviderCredential(provider: String) {
-        authState.patch { it.copy(credentialsBusy = it.credentialsBusy + provider) }
+    suspend fun clearProviderCredential(serverId: String, provider: String) {
+        val api = servers.requireApi(serverId)
+        authState.patch(serverId) { it.copy(credentialsBusy = it.credentialsBusy + provider) }
         try {
             val response = withContext(Dispatchers.IO) { api.clearProviderCredential(provider) }
-            authState.patch {
+            authState.patch(serverId) {
                 it.copy(
                     credentialsBusy = it.credentialsBusy - provider,
                     providerCredentials = it.providerCredentials + (
@@ -380,7 +392,7 @@ class AuthRepository(
                 )
             }
         } catch (e: Exception) {
-            authState.patch { it.copy(credentialsBusy = it.credentialsBusy - provider) }
+            authState.patch(serverId) { it.copy(credentialsBusy = it.credentialsBusy - provider) }
             throw e
         }
     }
@@ -390,14 +402,16 @@ class AuthRepository(
      * that a pair exists and where it came from — the token lives on the
      * server and no endpoint will hand it back.
      */
-    suspend fun loadSttStatus() {
+    suspend fun loadSttStatus(serverId: String) {
+        val api = servers.api(serverId) ?: return
         try {
             val status = withContext(Dispatchers.IO) { api.getSttStatus() }
-            authState.patch { it.copy(sttStatus = status) }
+            authState.patch(serverId) { it.copy(sttStatus = status) }
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             // Decorative like provider credentials below: a failed fetch must
             // not block the page, and the composer simply stays disabled.
-            authState.patch { it.copy(error = e.message ?: "Couldn't read speech-to-text status") }
+            authState.patch(serverId) { it.copy(error = e.message ?: "Couldn't read speech-to-text status") }
         }
     }
 
@@ -407,47 +421,50 @@ class AuthRepository(
      * cannot preserve it. The pair is handed straight to the server and
      * dropped, like the GitHub token above.
      */
-    suspend fun setSttConfig(accountId: String, apiToken: String) {
-        authState.patch { it.copy(sttBusy = true) }
+    suspend fun setSttConfig(serverId: String, accountId: String, apiToken: String) {
+        val api = servers.requireApi(serverId)
+        authState.patch(serverId) { it.copy(sttBusy = true) }
         try {
             val response = withContext(Dispatchers.IO) { api.setSttConfig(accountId, apiToken) }
-            authState.patch { it.copy(sttBusy = false, sttStatus = response.status ?: it.sttStatus) }
+            authState.patch(serverId) { it.copy(sttBusy = false, sttStatus = response.status ?: it.sttStatus) }
         } catch (e: Exception) {
-            authState.patch { it.copy(sttBusy = false) }
+            authState.patch(serverId) { it.copy(sttBusy = false) }
             throw e
         }
     }
 
     /** Remove the stored pair. An environment-supplied pair survives this. */
-    suspend fun clearSttConfig() {
-        authState.patch { it.copy(sttBusy = true) }
+    suspend fun clearSttConfig(serverId: String) {
+        val api = servers.requireApi(serverId)
+        authState.patch(serverId) { it.copy(sttBusy = true) }
         try {
             withContext(Dispatchers.IO) { api.clearSttConfig() }
-            authState.patch { it.copy(sttBusy = false, sttStatus = null) }
+            authState.patch(serverId) { it.copy(sttBusy = false, sttStatus = null) }
         } catch (e: Exception) {
-            authState.patch { it.copy(sttBusy = false) }
+            authState.patch(serverId) { it.copy(sttBusy = false) }
             throw e
         }
     }
 
-    /** Transcribe one recorded clip. The audio is sent once and dropped. */
-    suspend fun transcribeStt(audio: ByteArray, fileName: String, contentType: String): String =
-        withContext(Dispatchers.IO) { api.transcribeStt(audio, fileName, contentType).text }
+    /** Transcribe one recorded clip on a server. The audio is sent once and dropped. */
+    suspend fun transcribeStt(serverId: String, audio: ByteArray, fileName: String, contentType: String): String =
+        withContext(Dispatchers.IO) { servers.requireApi(serverId).transcribeStt(audio, fileName, contentType).text }
 
-    suspend fun saveProjectId(provider: String, projectId: String?) {
-        authState.patch { it.copy(savingProjectId = true, error = null) }
+    suspend fun saveProjectId(serverId: String, provider: String, projectId: String?) {
+        val api = servers.requireApi(serverId)
+        authState.patch(serverId) { it.copy(savingProjectId = true, error = null) }
         try {
             withContext(Dispatchers.IO) {
                 api.saveProjectId(provider, projectId?.trim()?.ifEmpty { null })
             }
-            authState.patch {
+            authState.patch(serverId) {
                 it.copy(
                     savingProjectId = false,
                     projectIds = it.projectIds + (provider to projectId?.trim()?.ifEmpty { null }),
                 )
             }
         } catch (e: Exception) {
-            authState.patch {
+            authState.patch(serverId) {
                 it.copy(
                     savingProjectId = false,
                     error = e.message ?: "Failed to save project ID",
@@ -457,7 +474,7 @@ class AuthRepository(
         }
     }
 
-    fun reset() {
-        authState.patch { it.copy(loggingIn = null, error = null) }
+    fun reset(serverId: String) {
+        authState.patch(serverId) { it.copy(loggingIn = null, error = null) }
     }
 }

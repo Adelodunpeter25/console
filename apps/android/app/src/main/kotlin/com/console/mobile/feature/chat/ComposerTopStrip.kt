@@ -118,6 +118,8 @@ fun ComposerTopStrip(sessionId: String, running: Boolean, projectLocked: Boolean
 
     if (projectSheet) {
         ProjectPickerSheet(
+            serverId = com.console.mobile.data.repo.newChatServerId(AppContainer.environmentsStateHolder.state.value)
+                .let { fallback -> AppContainer.chatServerRouter.serverIdFor(sessionId) ?: fallback },
             projects = projects,
             selectedId = selectedProject?.id,
             locked = projectLocked,

@@ -142,13 +142,15 @@ fun FilesScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val appState by AppContainer.appStateHolder.state.collectAsStateWithLifecycle()
     val projectState by AppContainer.projectStateHolder.state.collectAsStateWithLifecycle()
-    val fsState by AppContainer.fsStateHolder.state.collectAsStateWithLifecycle()
-
     val sessionViews by AppContainer.sessionStateHolder.views.collectAsStateWithLifecycle()
     // The chat being viewed decides the project: selectedProjectId only changes when a
     // project tab is opened from a chat, so it goes stale once the chat moves projects.
     val sessionView = appState.selectedSessionId?.let { sessionViews[it] }
-    val serverProjects = projectState.projectsForChat(appState.selectedSessionId, com.console.mobile.data.repo.newChatServerId(AppContainer.environmentsStateHolder.state.value))
+    // The files are the chat's server's, so every call below goes to that server.
+    val serverId = AppContainer.chatServerRouter.serverIdFor(appState.selectedSessionId.orEmpty())
+        ?: com.console.mobile.data.repo.newChatServerId(AppContainer.environmentsStateHolder.state.value)
+    val serverProjects = projectState.projectsForChat(appState.selectedSessionId, serverId)
+    val fsApi = remember(serverId) { serverId?.let { AppContainer.settingsServers.api(it) } }
     val project = projectForSession(serverProjects, sessionView?.projectId, sessionView?.sessionCwd)
         ?: serverProjects.firstOrNull { it.id == appState.selectedProjectId }
         ?: serverProjects.firstOrNull()
@@ -193,33 +195,33 @@ fun FilesScreen(onBack: () -> Unit) {
     var zoomImage by remember { mutableStateOf<ByteArray?>(null) }
     var searchJob by remember { mutableStateOf<Job?>(null) }
 
-    LaunchedEffect(projectRoot) {
-        if (projectRoot == null) return@LaunchedEffect
+    LaunchedEffect(projectRoot, serverId) {
+        if (projectRoot == null || serverId == null) return@LaunchedEffect
         entriesLoading = true
         entriesError = null
         try {
-            val res = withContext(Dispatchers.IO) { AppContainer.fsRepository.browseDirectory(projectRoot) }
+            val res = withContext(Dispatchers.IO) { AppContainer.fsRepository.browseDirectory(serverId, projectRoot) }
             entries = res.entries
         } catch (e: Exception) {
             entriesError = e.message ?: "Failed to load directory."
         } finally {
             entriesLoading = false
         }
-        gitBadges = loadGitBadges(projectRoot)
+        gitBadges = loadGitBadges(fsApi, projectRoot)
     }
 
-    LaunchedEffect(projectRoot) {
+    LaunchedEffect(projectRoot, appState.selectedSessionId) {
         if (projectRoot == null) return@LaunchedEffect
-        AppContainer.gitRepository.watchStatus(projectRoot).collect { status ->
+        AppContainer.gitRepository.watchStatus(projectRoot, appState.selectedSessionId).collect { status ->
             val files = status.files
             gitBadges = gitBadges(files.map { it.path }, files.map { it.status })
         }
     }
 
-    LaunchedEffect(searchQuery, projectRoot) {
+    LaunchedEffect(searchQuery, projectRoot, serverId) {
         searchJob?.cancel()
         val q = searchQuery.trim()
-        if (projectRoot == null || q.isEmpty()) {
+        if (projectRoot == null || serverId == null || q.isEmpty()) {
             searchResults = null
             searching = false
             return@LaunchedEffect
@@ -228,7 +230,7 @@ fun FilesScreen(onBack: () -> Unit) {
         val job = scope.launch {
             delay(350)
             try {
-                val res = withContext(Dispatchers.IO) { AppContainer.fsRepository.searchFiles(projectRoot, q, 20, false) }
+                val res = withContext(Dispatchers.IO) { AppContainer.fsRepository.searchFiles(serverId, projectRoot, q, 20, false) }
                 searchResults = res.map { FsTreeEntry(name = it.absolute_path.split("/").lastOrNull() ?: it.relative_path, path = it.absolute_path, is_dir = it.is_dir) }
             } catch (_: Exception) {
                 searchResults = emptyList()
@@ -251,7 +253,7 @@ fun FilesScreen(onBack: () -> Unit) {
         loadingDirs = loadingDirs + path
         scope.launch {
             try {
-                val kids = withContext(Dispatchers.IO) { AppContainer.consoleApi.getFsEntries(path, 1) }
+                val kids = withContext(Dispatchers.IO) { (fsApi ?: error("No server is saved")).getFsEntries(path, 1) }
                 childrenByPath = childrenByPath + (path to kids)
             } catch (_: Exception) {
             } finally {
@@ -265,7 +267,7 @@ fun FilesScreen(onBack: () -> Unit) {
             fileLoading = true
             fileError = null
             try {
-                val file = withContext(Dispatchers.IO) { AppContainer.fsRepository.readFile(path) }
+                val file = withContext(Dispatchers.IO) { AppContainer.fsRepository.readFile(serverId ?: error("No server is saved"), path) }
                 if (selectedPath == path) fileContent = file.content
             } catch (e: Exception) {
                 if (selectedPath == path) fileError = e.message ?: "Failed to load file."
@@ -295,15 +297,15 @@ fun FilesScreen(onBack: () -> Unit) {
             try {
                 when (kind) {
                     FilePreviewKind.IMAGE, FilePreviewKind.PDF -> {
-                        val bytes = withContext(Dispatchers.IO) { AppContainer.fsRepository.readFileRaw(path) }
+                        val bytes = withContext(Dispatchers.IO) { AppContainer.fsRepository.readFileRaw(serverId ?: error("No server is saved"), path) }
                         if (selectedPath == path) fileBytes = bytes
                     }
                     FilePreviewKind.VIDEO, FilePreviewKind.AUDIO -> {
-                        val url = withContext(Dispatchers.IO) { AppContainer.consoleApi.fsMediaUrl(path) }
+                        val url = withContext(Dispatchers.IO) { (fsApi ?: error("No server is saved")).fsMediaUrl(path) }
                         if (selectedPath == path) mediaUrl = url
                     }
                     else -> {
-                        val file = withContext(Dispatchers.IO) { AppContainer.fsRepository.readFile(path) }
+                        val file = withContext(Dispatchers.IO) { AppContainer.fsRepository.readFile(serverId ?: error("No server is saved"), path) }
                         if (selectedPath == path) fileContent = file.content
                     }
                 }
@@ -319,7 +321,7 @@ fun FilesScreen(onBack: () -> Unit) {
         scope.launch {
             entriesLoading = true
             try {
-                val res = withContext(Dispatchers.IO) { AppContainer.fsRepository.browseDirectory(projectRoot) }
+                val res = withContext(Dispatchers.IO) { AppContainer.fsRepository.browseDirectory(serverId ?: error("No server is saved"), projectRoot) }
                 entries = res.entries
                 entriesError = null
             } catch (e: Exception) {
@@ -327,7 +329,7 @@ fun FilesScreen(onBack: () -> Unit) {
             } finally {
                 entriesLoading = false
             }
-            gitBadges = loadGitBadges(projectRoot)
+            gitBadges = loadGitBadges(fsApi, projectRoot)
         }
     }
 
@@ -345,7 +347,7 @@ fun FilesScreen(onBack: () -> Unit) {
         // A bare name only resolves when the file sits in the project root, so look it up.
         if (isBareFileName(pendingFile) && !pendingFile.startsWith("~")) {
             val name = stripLineSuffix(pendingFile.trim())
-            val found = runCatching { AppContainer.fsRepository.searchFiles(projectRoot, name, 20, false) }.getOrDefault(emptyList())
+            val found = runCatching { AppContainer.fsRepository.searchFiles(serverId ?: error("No server is saved"), projectRoot, name, 20, false) }.getOrDefault(emptyList())
                 .filter { !it.is_dir && it.absolute_path.substringAfterLast('/').equals(name, ignoreCase = true) }
                 .map { it.absolute_path }
             if (target !in found) closestMatch(cwd ?: projectRoot, found)?.let { target = it }
@@ -434,10 +436,10 @@ fun FilesScreen(onBack: () -> Unit) {
                                 // fallback for files too large for it).
                                 val uri = withContext(Dispatchers.IO) {
                                     runCatching {
-                                        AppContainer.fsRepository.readFileRaw(sel)
+                                        AppContainer.fsRepository.readFileRaw(serverId ?: error("No server is saved"), sel)
                                     }.mapCatching { writeExternalCopy(previewContext, fileName, it) }
                                         .getOrElse {
-                                            Uri.parse(AppContainer.consoleApi.fsMediaUrl(sel))
+                                            Uri.parse((fsApi ?: error("No server is saved")).fsMediaUrl(sel))
                                         }
                                 }
                                 openExternal(previewContext, fileName, uri)
@@ -680,8 +682,6 @@ fun FilesScreen(onBack: () -> Unit) {
                 },
             )
         }
-        @Suppress("UNUSED_EXPRESSION")
-        fsState
     }
     }
 }
@@ -694,10 +694,10 @@ fun FilesScreen(onBack: () -> Unit) {
  * Empty when the folder is not a repository or the server cannot be reached:
  * the tree then shows no badges rather than wrong ones.
  */
-private suspend fun loadGitBadges(root: String?): Map<String, GitBadgeInfo> = withContext(Dispatchers.IO) {
+private suspend fun loadGitBadges(api: com.console.mobile.data.api.ConsoleApi?, root: String?): Map<String, GitBadgeInfo> = withContext(Dispatchers.IO) {
     val repo = root ?: return@withContext emptyMap()
     try {
-        val status = AppContainer.consoleApi.getGitStatus(repo) ?: return@withContext emptyMap()
+        val status = (api ?: return@withContext emptyMap()).getGitStatus(repo) ?: return@withContext emptyMap()
         val files = status.files
         gitBadges(files.map { it.path }, files.map { it.status })
     } catch (_: Exception) {

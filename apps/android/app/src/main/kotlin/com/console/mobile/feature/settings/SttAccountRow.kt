@@ -22,6 +22,7 @@ import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.Login
 import io.github.lyxnx.compose.ui.tablericons.outline.Refresh
 import com.console.mobile.AppContainer
+import com.console.mobile.data.store.collectFor
 import com.console.mobile.ui.components.ConfirmButton
 import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.components.common.new.ActionButton
@@ -45,8 +46,8 @@ import kotlinx.coroutines.launch
  * is only whether one is configured and where it came from.
  */
 @Composable
-fun SttAccountSection() {
-    val authState by AppContainer.authStateHolder.state.collectAsStateWithLifecycle()
+fun SttAccountSection(serverId: String?) {
+    val authState by AppContainer.authStateHolder.slices.collectFor(serverId)
     val stt = authState.sttStatus
     val configured = stt?.configured == true
     val fromEnv = stt?.source == "env"
@@ -96,7 +97,7 @@ fun SttAccountSection() {
                                     ConfirmButton("Disconnect", destructive = true, onPress = {
                                         scope.launch {
                                             try {
-                                                AppContainer.authRepository.clearSttConfig()
+                                                AppContainer.authRepository.clearSttConfig(serverId ?: return@launch)
                                             } catch (e: Exception) {
                                                 confirmAlert("Disconnect Failed", e.message ?: "Couldn't disconnect.")
                                             }
@@ -126,7 +127,7 @@ fun SttAccountSection() {
     }
     Note("Paste a Cloudflare account ID and API token. Recordings are transcribed on the server with a Whisper model — nothing is stored from the audio itself.")
 
-    if (sheetOpen) SttConfigSheet(onDismiss = { sheetOpen = false })
+    if (sheetOpen) SttConfigSheet(serverId, onDismiss = { sheetOpen = false })
 }
 
 /**
@@ -135,7 +136,7 @@ fun SttAccountSection() {
  * submit, the same way the GitHub and API-key sheets do.
  */
 @Composable
-private fun SttConfigSheet(onDismiss: () -> Unit) {
+private fun SttConfigSheet(serverId: String?, onDismiss: () -> Unit) {
     var accountId by remember { mutableStateOf("") }
     var apiToken by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -167,7 +168,7 @@ private fun SttConfigSheet(onDismiss: () -> Unit) {
                 error = null
                 scope.launch {
                     try {
-                        AppContainer.authRepository.setSttConfig(accountId.trim(), apiToken.trim())
+                        AppContainer.authRepository.setSttConfig(serverId ?: return@launch, accountId.trim(), apiToken.trim())
                         // Done with the pair: drop both before the sheet closes.
                         accountId = ""
                         apiToken = ""

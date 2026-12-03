@@ -14,8 +14,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * Projects: the list, add, clone, delete, and the connected GitHub account's repos.
- * Add, clone and delete act on one server, named by [serverForNewChat] until the
- * screens that call them pick a server themselves.
+ * Add, clone and the GitHub list act on the server they are given; delete acts
+ * on the server that lists the project.
  */
 class ProjectRepository(
     private val router: ChatServerRouter,
@@ -25,8 +25,7 @@ class ProjectRepository(
     private val appState: AppStateHolder,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
 ) {
-    private fun targetServer(): String = router.serverForNewChat() ?: error("No server is saved")
-    private fun targetApi(): ConsoleApi = router.apiForServer(targetServer()) ?: error("No server is saved")
+    private fun apiOf(serverId: String): ConsoleApi = router.apiForServer(serverId) ?: error("That server is no longer saved.")
 
     /** Refresh every server's projects. A server that cannot be reached keeps what it had. */
     fun loadProjects() {
@@ -45,9 +44,8 @@ class ProjectRepository(
         }
     }
 
-    suspend fun addProject(path: String): ProjectInfo = withContext(Dispatchers.IO) {
-        val serverId = targetServer()
-        val proj = targetApi().addProject(path)
+    suspend fun addProject(serverId: String, path: String): ProjectInfo = withContext(Dispatchers.IO) {
+        val proj = apiOf(serverId).addProject(path)
         withContext(Dispatchers.Main.immediate) {
             projectState.addProject(serverId, proj)
         }
@@ -55,8 +53,8 @@ class ProjectRepository(
     }
 
     /** Repos of the connected GitHub account, for the pickers' GitHub section. */
-    suspend fun listGithubRepos(): List<com.console.mobile.data.model.GithubRepo> = withContext(Dispatchers.IO) {
-        targetApi().getGithubRepos()
+    suspend fun listGithubRepos(serverId: String): List<com.console.mobile.data.model.GithubRepo> = withContext(Dispatchers.IO) {
+        apiOf(serverId).getGithubRepos()
     }
 
     /**
@@ -66,9 +64,8 @@ class ProjectRepository(
      * "target folder already exists" error — the project registered on the
      * first tap is then selectable from the regular list.
      */
-    suspend fun cloneProject(url: String, parentDir: String = "", name: String? = null): ProjectInfo = withContext(Dispatchers.IO) {
-        val serverId = targetServer()
-        val proj = targetApi().cloneProject(url, parentDir, name)
+    suspend fun cloneProject(serverId: String, url: String, parentDir: String = "", name: String? = null): ProjectInfo = withContext(Dispatchers.IO) {
+        val proj = apiOf(serverId).cloneProject(url, parentDir, name)
         withContext(Dispatchers.Main.immediate) {
             projectState.addProject(serverId, proj)
         }
@@ -77,8 +74,9 @@ class ProjectRepository(
 
     suspend fun deleteProject(projectId: String) = withContext(Dispatchers.IO) {
         val owner = projectState.state.value.projectsByServer.entries
-            .firstOrNull { (_, list) -> list.any { it.id == projectId } }?.key ?: targetServer()
-        (router.apiForServer(owner) ?: targetApi()).deleteProject(projectId)
+            .firstOrNull { (_, list) -> list.any { it.id == projectId } }?.key
+            ?: error("No server lists that project.")
+        apiOf(owner).deleteProject(projectId)
         withContext(Dispatchers.Main.immediate) {
             projectState.removeProject(projectId)
             if (appState.state.value.selectedProjectId == projectId) {

@@ -39,6 +39,7 @@ import io.github.lyxnx.compose.ui.tablericons.outline.AlertTriangle
 import io.github.lyxnx.compose.ui.tablericons.outline.Plus
 import io.github.lyxnx.compose.ui.tablericons.outline.Server
 import com.console.mobile.AppContainer
+import com.console.mobile.data.store.collectFor
 import com.console.mobile.feature.settings.mcp.McpEditorForm
 import com.console.mobile.feature.settings.mcp.McpOAuthLauncher
 import com.console.mobile.feature.settings.mcp.McpServerCard
@@ -65,34 +66,37 @@ import com.console.mobile.ui.components.common.new.PageBottomPadding
  */
 @Composable
 fun McpSettings(onBack: () -> Unit) {
-    val mcpState by AppContainer.mcpStateHolder.state.collectAsStateWithLifecycle()
+    val envState by AppContainer.environmentsStateHolder.state.collectAsStateWithLifecycle()
+    val serverId = com.console.mobile.data.store.settingsServerId(AppContainer.settingsSelection, envState)
+    val mcpState by AppContainer.mcpStateHolder.slices.collectFor(serverId)
     var editing by remember { mutableStateOf<String?>(null) } // null=list, "__create__"=create, else server id
     BackHandler(enabled = editing != null) { editing = null }
     var connectingIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
-    LaunchedEffect(Unit) { AppContainer.mcpRepository.loadServers() }
+    LaunchedEffect(serverId) { serverId?.let { AppContainer.mcpRepository.loadServers(it) } }
 
     fun connect(id: String) {
+        val owner = serverId ?: return
         if (id in connectingIds) return
         connectingIds = connectingIds + id
         scope.launch {
             try {
-                McpOAuthLauncher.connectAndAuthorize(context, AppContainer.mcpRepository, id)
+                McpOAuthLauncher.connectAndAuthorize(context, AppContainer.mcpRepository, owner, id)
             } finally {
                 connectingIds = connectingIds - id
-                AppContainer.mcpRepository.loadServers()
+                AppContainer.mcpRepository.loadServers(owner)
             }
         }
     }
 
     Column(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
         if (editing != null) {
-            val serverId = editing!!.takeIf { it != "__create__" }
-            val server = mcpState.servers.firstOrNull { it.id == serverId }
-            PageHeader(title = if (serverId != null) "Edit MCP server" else "Add MCP server", onBack = { editing = null })
-            McpEditorForm(server = server, onDone = { editing = null }, modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = PageBottomPadding))
+            val editedId = editing!!.takeIf { it != "__create__" }
+            val server = mcpState.servers.firstOrNull { it.id == editedId }
+            PageHeader(title = if (editedId != null) "Edit MCP server" else "Add MCP server", onBack = { editing = null })
+            McpEditorForm(serverId = serverId, server = server, onDone = { editing = null }, modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = PageBottomPadding))
         } else {
             ProvideHazeState { hazeState ->
             Box(modifier = Modifier.fillMaxSize()) {
@@ -125,9 +129,9 @@ fun McpSettings(onBack: () -> Unit) {
                                     server = server,
                                     busy = server.id in connectingIds || server.id in mcpState.busyServerIds,
                                     onConnect = { connect(server.id) },
-                                    onDisconnect = { AppContainer.mcpRepository.disconnectServer(server.id) },
+                                    onDisconnect = { serverId?.let { owner -> AppContainer.mcpRepository.disconnectServer(owner, server.id) } },
                                     onEdit = { editing = server.id },
-                                    onDelete = { AppContainer.mcpRepository.deleteServer(server.id) },
+                                    onDelete = { serverId?.let { owner -> AppContainer.mcpRepository.deleteServer(owner, server.id) } },
                                 )
                                 if (index < mcpState.servers.lastIndex) SectionDivider()
                             }
