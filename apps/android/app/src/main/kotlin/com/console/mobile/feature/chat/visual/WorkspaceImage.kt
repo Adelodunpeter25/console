@@ -58,12 +58,11 @@ fun WorkspaceImage(path: String, alt: String?, modifier: Modifier = Modifier) {
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).clickable { preview = data },
             )
-        } else {
-            // Still loading or failed: keep the reference visible.
+            if (caption.isNotBlank()) {
+                Text(caption, color = NewTheme.TextMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+            }
+        } else if (caption.isNotBlank()) {
             Text(caption, color = NewTheme.TextMuted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 8.dp))
-        }
-        if (caption.isNotBlank()) {
-            Text(caption, color = NewTheme.TextMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
         }
     }
     preview?.let { ImagePreviewDialog(image = it, onDismiss = { preview = null }) }

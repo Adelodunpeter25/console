@@ -329,16 +329,7 @@ impl RenderOnce for ChatImage {
                         ),
                 );
             }
-            _ => {
-                // No client wired or the fetch failed: keep the caption visible
-                // so the reference is not silently dropped.
-                col = col.child(
-                    div()
-                        .text_size(px(12.0))
-                        .text_color(theme.text_tertiary)
-                        .child(caption.clone()),
-                );
-            }
+            _ => {}
         }
         if !caption.is_empty() {
             col = col.child(
