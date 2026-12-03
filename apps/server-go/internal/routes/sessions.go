@@ -3,6 +3,7 @@ package routes
 import (
 	"errors"
 	"github.com/MoeForge/moego/json"
+	"os"
 	"path/filepath"
 	"strconv"
 
@@ -289,6 +290,35 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 			"hasMore": result.HasMore, "header": json.RawMessage(headerRaw),
 			"turns": turnsData, "nextCursor": result.NextCursor,
 		}})
+	})
+
+	// GET /api/sessions/:id/images/:ref — an attachment image whose bytes
+	// were replaced by a "ref:<sha256>" marker in the transcript page.
+	h.Get("/:id/images/:ref", func(c *fiber.Ctx) error {
+		ref := c.Params("ref")
+		if len(ref) != 64 {
+			return sessionError(c, fiber.StatusBadRequest, "Invalid image ref.")
+		}
+		for _, ch := range ref {
+			if !(ch >= '0' && ch <= '9' || ch >= 'a' && ch <= 'f') {
+				return sessionError(c, fiber.StatusBadRequest, "Invalid image ref.")
+			}
+		}
+		header, err := sessions.Header(c.Params("id"))
+		if err != nil || header == nil {
+			return sessionError(c, fiber.StatusNotFound, "Session not found.")
+		}
+		projectID := ""
+		if header.ProjectID != nil {
+			projectID = *header.ProjectID
+		}
+		dir := utils.SessionImagesDir(sessions.StorageDir(), projectID, header.ID)
+		path := filepath.Join(dir, ref)
+		info, err := os.Lstat(path)
+		if err != nil || !info.Mode().IsRegular() {
+			return sessionError(c, fiber.StatusNotFound, "Image not found.")
+		}
+		return c.SendFile(path)
 	})
 
 	// GET /api/sessions/:id/messages/:messageId/results/:callId — the full
