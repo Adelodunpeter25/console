@@ -221,3 +221,50 @@ func TestListedProjectsCarryTheirRemoteKey(t *testing.T) {
 		t.Fatalf("a repo with no remote is keyed by its server and folder: %q", keys["b"])
 	}
 }
+
+func TestProjectKeyIsCachedButFollowsARemoteAddedLater(t *testing.T) {
+	manager, err := db.Open(db.OpenOptions{Path: ":memory:"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(manager.Close)
+	svc := projectssvc.NewProjectService(manager)
+
+	dir := t.TempDir()
+	if out, err := exec.Command("git", "-C", dir, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v %s", err, out)
+	}
+	if _, err := svc.Create(projectssvc.CreateProjectOptions{Name: "a", Dir: dir}); err != nil {
+		t.Fatal(err)
+	}
+	first, err := svc.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(first[0].ProjectKey, "host:") {
+		t.Fatalf("no remote yet, so the key names this server and folder: %q", first[0].ProjectKey)
+	}
+
+	// Within the cache window the answer is reused, so the second list does not
+	// run git again: adding a remote now is not seen yet.
+	if out, err := exec.Command("git", "-C", dir, "remote", "add", "origin", "git@github.com:o/r.git").CombinedOutput(); err != nil {
+		t.Fatalf("git remote add: %v %s", err, out)
+	}
+	second, err := svc.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second[0].ProjectKey != first[0].ProjectKey {
+		t.Fatalf("expected the cached key inside the window: %q vs %q", second[0].ProjectKey, first[0].ProjectKey)
+	}
+
+	// Once the entry expires the new remote is picked up.
+	projectssvc.ExpireRemoteCacheForTest()
+	third, err := svc.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if third[0].ProjectKey != "remote:github.com/o/r" {
+		t.Fatalf("after expiry the new remote is used: %q", third[0].ProjectKey)
+	}
+}
