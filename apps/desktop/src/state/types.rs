@@ -720,6 +720,7 @@ pub struct ConsoleDesktopApp {
     /// sidebar has not listed yet.
     pub session_env_hint: std::collections::HashMap<String, String>,
     pub env_filter_menu: console_ui::primitives::ContextMenuHandle,
+    pub settings_server_menu: console_ui::primitives::ContextMenuHandle,
     /// Saved layouts keyed by (server id, chat id): two servers can hold a chat
     /// with the same id.
     pub session_layouts_cache:

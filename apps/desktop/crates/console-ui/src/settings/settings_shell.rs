@@ -61,6 +61,8 @@ pub struct SettingsShell {
     pub active_tab: SettingsTab,
     pub on_select_tab: Rc<dyn Fn(SettingsTab, &mut Window, &mut App) + 'static>,
     pub content: AnyElement,
+    /// The server the pages show, as a chip under the title. Absent with one server.
+    pub server_selector: Option<AnyElement>,
 }
 
 impl SettingsShell {
@@ -73,7 +75,13 @@ impl SettingsShell {
             active_tab,
             on_select_tab,
             content: content.into_any_element(),
+            server_selector: None,
         }
+    }
+
+    pub fn server_selector(mut self, selector: Option<impl IntoElement>) -> Self {
+        self.server_selector = selector.map(IntoElement::into_any_element);
+        self
     }
 }
 
@@ -124,6 +132,7 @@ impl RenderOnce for SettingsShell {
                                             .child("Settings"),
                                     ),
                             )
+                            .children(self.server_selector.map(|selector| div().px(px(8.0)).child(selector)))
                             // Navigation Groups
                             .child(div().flex().flex_col().gap(px(12.0)).children(
                                 SETTINGS_GROUPS.iter().map(|group| {

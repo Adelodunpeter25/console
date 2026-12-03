@@ -534,6 +534,29 @@ impl Render for SettingsWindow {
 
         let active_tab = self.active_tab;
 
+        let server_selector_element = {
+            let app = app_entity.read(cx);
+            let rows = app.environment_rows();
+            (rows.len() > 1).then(|| {
+                let theme = console_ui::Theme::current(cx);
+                let selected = app.starting_server_id();
+                let handle = app.settings_server_menu.clone();
+                let entity = self.app.clone();
+                console_ui::server_selector(
+                    "settings-server-selector",
+                    &theme,
+                    rows,
+                    selected,
+                    handle,
+                    Rc::new(move |server_id: String, _w: &mut Window, cx: &mut App| {
+                        if let Some(app) = entity.upgrade() {
+                            app.update(cx, |this, cx| this.select_settings_server(server_id, cx));
+                        }
+                    }),
+                )
+            })
+        };
+
         // Built before the `app` read guard below: creating each field needs
         // `&mut self`, which a live Ref would forbid. Doing it here also keeps
         // the guard from being held across the whole tab's render.
@@ -1547,7 +1570,9 @@ impl Render for SettingsWindow {
                     // closes the settings and gives the workspace back.
                 }
             }))
-            .child(SettingsShell::new(active_tab, on_select_tab, content))
+            .child(SettingsShell::new(active_tab, on_select_tab, content).server_selector(
+                server_selector_element,
+            ))
             // The modals sit above the whole window, not inside the
             // scrolling content, so they read as dialogs.
             .when(show_server_modal, |el| el.child(server_modal))

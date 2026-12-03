@@ -10,6 +10,46 @@ use std::rc::Rc;
 
 impl ConsoleDesktopApp {
     /// Reload all server-backed settings-window data in this workspace.
+    /// The user picked a server for the settings pages. Nothing is cleared: each
+    /// page re-reads from the chosen server and shows what it has meanwhile.
+    pub fn select_settings_server(&mut self, server_id: String, cx: &mut Context<Self>) {
+        if self.selected_server_id.as_deref() == Some(server_id.as_str()) {
+            return;
+        }
+        self.selected_server_id = Some(server_id);
+        // These fields hold one server's data, so they are emptied rather than
+        // left showing the previous server's under the new name. Holding each
+        // server's copy side by side is still open work.
+        self.providers = Rc::from([]);
+        self.usage_reports = None;
+        self.usage_last_fetched = None;
+        self.usage_loading = false;
+        self.models_by_provider = Rc::new(std::collections::HashMap::new());
+        self.loading_models.clear();
+        self.provider_credentials.clear();
+        self.github_status = None;
+        self.integrations.clear();
+        self.stt_status = None;
+        self.refresh_auth_status(cx);
+        self.refresh_stt_status(cx);
+        self.refresh_provider_credentials(cx);
+        self.refresh_integrations(cx);
+        self.refresh_github_status(cx);
+        self.load_providers(cx);
+        self.fetch_usage(cx);
+        let client = self.client_for_selected_server();
+        cx.spawn(async move |this, cx| {
+            let Ok(settings) = client.settings.get().await else {
+                return;
+            };
+            cx.update(|cx| {
+                let _ = this.update(cx, |app, cx| app.apply_settings(settings, cx));
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
     pub fn refresh_settings(&mut self, cx: &mut Context<Self>) {
         if let Some(persisted) = crate::persistence::store::load_environments() {
             self.init_environments(Some(persisted), self.active_env_id.clone(), cx);
