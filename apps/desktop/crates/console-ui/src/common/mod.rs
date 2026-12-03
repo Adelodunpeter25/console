@@ -1,5 +1,4 @@
 pub mod attachment;
-pub(crate) mod image_hover;
 pub mod autocomplete;
 pub mod chat_loading_skeleton;
 pub mod composer_pills;
@@ -11,6 +10,7 @@ pub mod file_mention_chip;
 pub mod floating_composer;
 pub mod github_menu;
 pub mod global_search_panel;
+pub(crate) mod image_hover;
 pub mod image_viewer;
 pub mod input;
 pub mod mic_button;
@@ -57,7 +57,7 @@ pub use floating_composer::{
 };
 pub use github_menu::github_menu_section;
 pub use global_search_panel::GlobalSearchPanel;
-pub use image_viewer::ImageViewerModal;
+pub use image_viewer::{ImageViewerModal, ImageViewerState, fit_scale, image_bounds};
 pub use input::*;
 pub use model_picker::{
     ModelDropdownMenu, ModelRolePicker, PickerTab, format_model_name,

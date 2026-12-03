@@ -3,6 +3,7 @@ package com.console.mobile.feature.chat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -171,10 +172,20 @@ private fun DiffLineRow(line: DiffLine, language: String) {
     }
 }
 
+/**
+ * "+12 -3" for a file or a group of files.
+ *
+ * [showZeroes] keeps a "0" on a side that counted nothing. A pure rename has
+ * no line counts in git numstat, so without it the row showed a file with no
+ * numbers at all, which reads as "not loaded yet" rather than "unchanged".
+ * Chat surfaces leave it off, where a zero is noise.
+ */
 @Composable
-fun DiffSummaryBadge(addedCount: Int, removedCount: Int) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        if (addedCount > 0) Text("+$addedCount", color = Color(0xFF34D399), fontSize = 11.sp, fontFamily = ConsoleMonoFamily, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
-        if (removedCount > 0) Text("-$removedCount", color = Color(0xFFF87171), fontSize = 11.sp, fontFamily = ConsoleMonoFamily, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 6.dp))
+fun DiffSummaryBadge(addedCount: Int, removedCount: Int, showZeroes: Boolean = false) {
+    val showAdded = addedCount > 0 || showZeroes
+    val showRemoved = removedCount > 0 || showZeroes
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (showAdded) Text("+$addedCount", color = Color(0xFF34D399), fontSize = 11.sp, fontFamily = ConsoleMonoFamily, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+        if (showRemoved) Text("-$removedCount", color = Color(0xFFF87171), fontSize = 11.sp, fontFamily = ConsoleMonoFamily, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
     }
 }

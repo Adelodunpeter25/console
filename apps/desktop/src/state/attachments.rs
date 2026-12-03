@@ -222,11 +222,12 @@ impl ConsoleDesktopApp {
         let first = self.attachments_for_pane(key).len() + 1;
         let count = items.len();
         self.append_attachments_for_pane(key, items);
-        self.composer_for_attachment_key(key).update(cx, |input, cx| {
-            for number in first..first + count {
-                input.insert_image_chip(number, cx);
-            }
-        });
+        self.composer_for_attachment_key(key)
+            .update(cx, |input, cx| {
+                for number in first..first + count {
+                    input.insert_image_chip(number, cx);
+                }
+            });
         self.save_pane_draft(key, cx);
         cx.notify();
     }
@@ -293,7 +294,7 @@ impl ConsoleDesktopApp {
             .cloned()
             && let Some(image) = attachment_image(&attachment)
         {
-            self.zoomed_image = Some(image);
+            self.zoomed_image = Some((image, Default::default()));
             cx.notify();
         }
     }
@@ -304,7 +305,7 @@ impl ConsoleDesktopApp {
         image: std::sync::Arc<gpui::Image>,
         cx: &mut Context<Self>,
     ) {
-        self.zoomed_image = Some(image);
+        self.zoomed_image = Some((image, Default::default()));
         cx.notify();
     }
 

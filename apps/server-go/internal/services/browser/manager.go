@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/chromedp/cdproto/browser"
+	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/chromedp"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
@@ -19,15 +21,16 @@ import (
 
 // Manager owns a shared headless Chromium instance and per-session tab state.
 type Manager struct {
-	mu          sync.Mutex
-	userDataDir string
-	allocCtx    context.Context
-	allocCancel context.CancelFunc
-	browserCtx  context.Context
-	browserStop context.CancelFunc
-	sessions    map[string]*sessionTabs
-	nextTabSeq  int
-	closed      bool
+	mu             sync.Mutex
+	userDataDir    string
+	tempProfileDir string
+	allocCtx       context.Context
+	allocCancel    context.CancelFunc
+	browserCtx     context.Context
+	browserStop    context.CancelFunc
+	sessions       map[string]*sessionTabs
+	nextTabSeq     int
+	closed         bool
 }
 
 // NewManager creates a browser manager with a persistent profile directory.
@@ -74,6 +77,8 @@ func (m *Manager) Close() {
 		return
 	}
 	m.closed = true
+	tempProfile := m.tempProfileDir
+	m.tempProfileDir = ""
 	sessions := m.sessions
 	m.sessions = map[string]*sessionTabs{}
 	browserCtx := m.browserCtx
@@ -92,7 +97,9 @@ func (m *Manager) Close() {
 	}
 	if browserCtx != nil {
 		closeCtx, cancel := context.WithTimeout(browserCtx, 3*time.Second)
-		_ = chromedp.Cancel(closeCtx)
+		_, _ = chromedp.Run(closeCtx, chromedp.Action[struct{}](func(ctx context.Context, t *chromedp.Target) (struct{}, error) {
+			return cdp.Call(ctx, t, browser.Close, struct{}{})
+		}))
 		cancel()
 	}
 	if browserStop != nil {
@@ -100,6 +107,9 @@ func (m *Manager) Close() {
 	}
 	if allocCancel != nil {
 		allocCancel()
+	}
+	if tempProfile != "" {
+		_ = os.RemoveAll(tempProfile)
 	}
 }
 
@@ -126,17 +136,29 @@ func (m *Manager) ensureBrowser() (context.Context, error) {
 		chromedp.Flag("disable-gpu", true),
 		chromedp.WindowSize(1280, 800),
 	)
-	if m.userDataDir != "" {
-		if err := os.MkdirAll(m.userDataDir, 0o700); err != nil {
+	profileDir := m.userDataDir
+	if profileDir != "" {
+		if err := os.MkdirAll(profileDir, 0o700); err != nil {
 			return nil, fmt.Errorf("failed to create browser profile dir: %w", err)
 		}
-		opts = append(opts, chromedp.UserDataDir(m.userDataDir))
+	} else {
+		profileDir, err = os.MkdirTemp("", "console-browser-profile-")
+		if err != nil {
+			return nil, fmt.Errorf("failed to create temporary browser profile dir: %w", err)
+		}
 	}
+	if m.userDataDir == "" {
+		m.tempProfileDir = profileDir
+	}
+	opts = append(opts, chromedp.UserDataDir(profileDir))
 	allocCtx, allocCancel := chromedp.NewExecAllocator(context.Background(), opts...)
 	browserCtx, browserStop := chromedp.NewContext(allocCtx)
 	if err := chromedp.Do(browserCtx); err != nil {
 		browserStop()
 		allocCancel()
+		if m.userDataDir == "" {
+			_ = os.RemoveAll(profileDir)
+		}
 		return nil, fmt.Errorf("failed to start headless browser (%s): %w", bin, err)
 	}
 

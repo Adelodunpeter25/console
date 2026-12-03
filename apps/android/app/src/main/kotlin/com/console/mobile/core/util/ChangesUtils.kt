@@ -1,5 +1,6 @@
 package com.console.mobile.core.util
 
+import console.v1.GitFileEntry
 import console.v1.SessionFileChange
 
 /** One changed file in the flat changes list. */
@@ -108,6 +109,27 @@ fun buildRows(files: List<SessionFileChange>, repoPath: String?): List<ChangesRo
         .map { f ->
             ChangesRow("file:${f.path}", f.path, baseOf(f.path), stripRepoPrefix(f.path, repoPath), f.status, f.additions, f.deletions, f.turn_index)
         }
+
+/**
+ * The same row model, built from git's file entries: the working tree or one
+ * commit. Git reports absolute paths, so each is made repo-relative first —
+ * otherwise the folder hint would spell out the whole checkout path.
+ *
+ * A pure rename carries no line counts; both stay 0 and the badge omits itself.
+ */
+fun gitChangeRows(files: List<GitFileEntry>, repoPath: String?): List<ChangesRow> =
+    files.map { f ->
+        val rel = stripRepoPrefix(f.path, repoPath)
+        ChangesRow(
+            key = "file:${f.path}",
+            path = f.path,
+            name = baseOf(rel),
+            rel = rel,
+            status = f.status,
+            additions = f.additions ?: 0,
+            deletions = f.deletions ?: 0,
+        )
+    }
 
 /** The last two folders of a repo-relative path, for the dim hint beside a file name; "" at the repo root. */
 fun parentLabel(rel: String): String {

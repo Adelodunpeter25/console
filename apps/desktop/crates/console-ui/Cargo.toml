@@ -142,6 +142,10 @@ name = "svg_test"
 path = "tests/viewer/svg_test.rs"
 
 [[test]]
+name = "image_viewer_test"
+path = "tests/viewer/image_viewer_test.rs"
+
+[[test]]
 name = "link_icons_test"
 path = "tests/markdown/link_icons_test.rs"
 

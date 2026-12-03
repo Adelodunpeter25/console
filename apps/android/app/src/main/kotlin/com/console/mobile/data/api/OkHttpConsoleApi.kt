@@ -38,6 +38,8 @@ import console.v1.ModelFavorite
 import console.v1.PutDraftResponse
 import console.v1.GitBranchesResponse
 import console.v1.GitCheckoutRequest
+import console.v1.GitCommitFilesResponse
+import console.v1.GitCommitsResponse
 import console.v1.GitDiffResponse
 import console.v1.GitStatusSummary
 import console.v1.ProjectInfo
@@ -113,6 +115,8 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
     private val gitDiffAdapter by lazy { wireMoshi.adapter(GitDiffResponse::class.java) }
     private val gitStatusAdapter by lazy { wireMoshi.adapter(GitStatusSummary::class.java) }
     private val gitBranchesAdapter by lazy { wireMoshi.adapter(GitBranchesResponse::class.java) }
+    private val gitCommitsAdapter by lazy { wireMoshi.adapter(GitCommitsResponse::class.java) }
+    private val gitCommitFilesAdapter by lazy { wireMoshi.adapter(GitCommitFilesResponse::class.java) }
     private val contextAdapter by lazy { wireMoshi.adapter(console.v1.ContextSnapshot::class.java) }
     private val gitCheckoutAdapter by lazy { wireMoshi.adapter(GitCheckoutRequest::class.java) }
     private val fsBrowseAdapter by lazy { wireMoshi.adapter(FsBrowseResult::class.java) }
@@ -570,6 +574,38 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         val element = http.unwrap(raw, JsonElement.serializer(), "load git status")
         if (element is JsonNull) return null
         return gitStatusAdapter.fromJson(element.toString())
+    }
+
+    override suspend fun getGitCommits(path: String, limit: Int, before: String?, query: String?): GitCommitsResponse? {
+        val raw = http.get(
+            "/api/git/log",
+            mapOf(
+                "path" to path,
+                "limit" to limit.toString(),
+                "before" to before,
+                "q" to query?.takeIf { it.isNotBlank() },
+            ),
+        )
+        val element = http.unwrap(raw, JsonElement.serializer(), "load git commits")
+        if (element is JsonNull) return null
+        return gitCommitsAdapter.fromJson(element.toString())
+    }
+
+    override suspend fun getGitCommitFiles(path: String, commit: String): GitCommitFilesResponse? {
+        val raw = http.get("/api/git/commit-files", mapOf("path" to path, "commit" to commit))
+        val element = http.unwrap(raw, JsonElement.serializer(), "load commit files")
+        if (element is JsonNull) return null
+        return gitCommitFilesAdapter.fromJson(element.toString())
+    }
+
+    override suspend fun getGitDiff(repoPath: String, path: String, commit: String?): GitDiffResponse? {
+        val raw = http.get(
+            "/api/git/diff",
+            mapOf("repoPath" to repoPath, "path" to path, "commit" to commit),
+        )
+        val element = http.unwrap(raw, JsonElement.serializer(), "load git diff")
+        if (element is JsonNull) return null
+        return gitDiffAdapter.fromJson(element.toString())
     }
 
     override suspend fun listBranches(repoPath: String): GitBranchesResponse? {

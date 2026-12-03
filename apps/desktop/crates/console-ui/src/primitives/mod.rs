@@ -39,7 +39,7 @@ pub use menu::{
 pub use ring::{RingArc, ring_chart, split_arcs};
 pub use scrollbar::ScrollbarState;
 pub use text_field::TextField;
-pub use transparency::transparency_grid;
+pub use transparency::{paint_grid, transparency_grid};
 
 /// Key context pushed onto the workspace tree while a project has scripts with
 /// configured shortcuts. Bindings for those shortcuts are scoped to this

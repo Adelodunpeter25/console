@@ -209,7 +209,7 @@ class SessionRepository(
                     com.console.mobile.data.model.LaunchWorktreeDto(
                         cwd = view.sessionCwd,
                         projectId = view.projectId,
-                        title = "New Chat",
+                        title = null,
                         modelId = view.sessionModelId,
                         provider = view.sessionProvider,
                         approvalMode = view.approvalMode,
@@ -281,7 +281,7 @@ class SessionRepository(
                     projectId = view.projectId,
                     modelId = view.sessionModelId,
                     provider = view.sessionProvider,
-                    title = "New Chat",
+                    title = null,
                     approvalMode = view.approvalMode,
                     thinkingLevel = view.thinkingLevel,
                     worktree = if (view.worktreePending) com.console.mobile.data.model.CreateWorktreeDto(baseBranch = view.worktreeBase) else null,

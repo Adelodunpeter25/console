@@ -34,6 +34,7 @@ func gitFixture(t *testing.T, name string) string {
 
 func TestGitProtoMatchesFixtures(t *testing.T) {
 	zero := uint32(0)
+	two := uint32(2)
 	twelve := uint32(12)
 	four := uint32(4)
 	check := func(name string, msg proto.Message) {
@@ -65,6 +66,29 @@ func TestGitProtoMatchesFixtures(t *testing.T) {
 		Path: "/r/a.go", Diff: "--- a/a.go\n+++ b/a.go\n",
 	})
 	check("checkout.json", &consolev1.GitCheckoutResponse{Branch: "dev"})
+	check("log.json", &consolev1.GitCommitsResponse{
+		Commits: []*consolev1.GitCommit{
+			{
+				Sha: "1111111111111111111111111111111111111111", ShortSha: "1111111",
+				Subject: "Add the picker", Author: "Ada Lovelace", Date: "2026-01-02T03:04:05Z",
+			},
+			{
+				Sha: "2222222222222222222222222222222222222222", ShortSha: "2222222",
+				Subject: "Initial commit", Author: "Grace Hopper", Date: "2026-01-01T00:00:00Z",
+			},
+		},
+		IsGitRepository: true,
+	})
+	check("log_empty.json", &consolev1.GitCommitsResponse{IsGitRepository: true})
+	check("commit_files.json", &consolev1.GitCommitFilesResponse{
+		Files: []*consolev1.GitFileEntry{
+			{Path: "/r/a.go", Status: "M", Additions: &two, Deletions: &zero},
+			{Path: "/r/b.go", Status: "R", Additions: &zero, Deletions: &zero},
+		},
+	})
+	check("diff_with_commit.json", &consolev1.GitDiffResponse{
+		Path: "/r/a.go", Diff: "--- a/a.go\n+++ b/a.go\n", CommitSha: proto.String("1111111"),
+	})
 
 	// Fixtures stay parseable with unknown-field tolerance.
 	var decoded consolev1.GitStatusSummary

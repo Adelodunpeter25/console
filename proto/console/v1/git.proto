@@ -29,6 +29,33 @@ message GitDiffResponse {
   // Empty when the diff covers the whole repo rather than one file.
   string path = 1;
   string diff = 2;
+  // Echoes the commit the diff came from; absent for a working-tree diff.
+  optional string commit_sha = 3;
+}
+
+// One row of the commit picker. Dates are git's ISO 8601 %ad, not millis.
+message GitCommit {
+  string sha = 1;
+  string short_sha = 2;
+  string subject = 3;
+  string author = 4;
+  string date = 5;
+}
+
+message GitCommitsResponse {
+  repeated GitCommit commits = 1;
+  // False for a plain directory and for a repo whose HEAD has no commits
+  // yet; canonical omission keeps an empty history a short payload.
+  bool is_git_repository = 2;
+  // The sha to resume from for the next page, echoed back as 'before'.
+  // Absent when this page is the end of the history.
+  optional string next_cursor = 3;
+  // True when at least one more commit exists beyond this page.
+  bool has_more = 4;
+}
+
+message GitCommitFilesResponse {
+  repeated GitFileEntry files = 1;
 }
 
 message GitBranchInfo {
