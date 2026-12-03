@@ -15,7 +15,7 @@ After this work:
 Out of scope:
 - **Mixed-server splits.** One desk on screen holds one chat's tabs, so it is always one server (see Design). A single split tree mixing servers is not wanted.
 - **WebSocket per server**, **server-to-server delegation**, **terminals owned by the server** (listed under Still open).
-- **Merging same-named projects** across servers.
+- **Mixed-server desks** are still out of scope; merging the same project across servers is Stage G (optional, can ship after F).
 
 ## Why: the bugs parking causes (read from the code, not run)
 
@@ -34,6 +34,26 @@ With no live slot and no parking, 1 to 5 stop existing as a class. Patching them
 
 The earlier plan (`server-connections.md`, deleted with this change) chose "level B: one server in front, others parked" and rejected "level C: every pane picks its own server" with "Wanted: no". The conversation behind this plan went the other way: no active server on either app. This plan is that decision. A pane choosing its own server stays out of scope (see Design), so the cost is closer to Android's than to a full rewrite.
 
+## How Paseo does it (read from `reference/paseo`)
+
+- **The server is in the route:** `/h/[serverId]/...`, with a `HostRouteProvider` supplying the id. Where you are decides which server you talk to.
+- **State keyed by server:** `session-store` holds `sessions: Record<serverId, SessionState>`. One `HostRuntimeController` per host, each with its own connection status (online, connecting, offline, error). Nothing reconnects on a move.
+- **Workspace keys carry the server:** the key is `${serverId}:${workspaceId}`, and every layout, tab and split map is keyed by it (`layoutByWorkspace[workspaceKey]`). Two servers can never share a desk.
+- **One workspace is one host.** There are no mixed-server splits, same as this plan.
+- **The one thing that looks like an "active host"** is `resolveActiveHostServerId`, used only to pick which server a Settings section shows: the picker's choice, else the local host, else the first connected one. It only accepts a host that is currently connected, because a stale id renders "host not found". Add-project does the same: hosts listed local first, only an online one is picked.
+- **The last selection is remembered across launches** (`last-workspace-selection`: `{serverId, workspaceId}`).
+- **The same project on two hosts is one group.** See below.
+
+### Same project on two servers, five chats across them
+
+Paseo shows them in **one project group, one list**, with the host named on a row only when you have more than one host.
+- Each server reports its own projects with an opaque `projectKey`. The server derives it from the git remote (`remote:github.com/owner/repo`, host and path normalised, GitHub paths lowercased). A repo with no remote falls back to `host:<serverId>:<path>`, which can never match another server.
+- `buildWorkspaceStructureProjects` groups every server's projects by `projectKey`. A project becomes one entry with a `hosts[]` list (one placement per server: its own project id and root path). All five chats sit under that one entry, each tagged with its own `serverId:workspaceId`, sorted together (by name, created time or last prompt).
+- A key is used for grouping only if it is unique within its own server. If one server has two projects with the same key, both fall back to a per-server placement key so they are never merged by accident.
+- Opening a chat, creating a worktree or adding a project goes to that chat's own host. The group only decides where the row is drawn.
+
+**Desktop today does not do this.** `ProjectInfo` is `{id, name, path, created_at, updated_at}`: no remote, no key. The sidebar groups by `project_id` (`group_indices_by_project`), and `merged_sidebar_data` concatenates every server's projects and dedups by id. Project ids are random per server (`utils.RandomID()`), so the same repo on two servers is **two groups, both called the same**, with their chats split between them. That is the duplicate-"Console" problem noted on Android. Stage G fixes it the Paseo way.
+
 ## Design
 
 **The server comes from the thing you are looking at, not from a mode.**
@@ -42,7 +62,7 @@ The earlier plan (`server-connections.md`, deleted with this change) chose "leve
 - A **project** has a server (it was listed by one).
 - A **desk** (one entry in `project_workspace_roots`, keyed by project, project + chat, or project + worktree) belongs to one chat or project, so it belongs to one server. Desktop already swaps desks on every chat click with `switch_desk`. That stays. What goes is swapping *server* state on top of it.
 - **Tabs in a desk** (terminal, file, diff, browser, changes review, computer, device) use the desk's server. The file tree, branches and git badges follow the desk on screen.
-- **No-chat surfaces** (new-chat composer, Settings, Computer and Devices opened from the nav) take a server from a selector, with the Android starting rule: the sidebar's server filter if set, else the server of the chat opened last, else the first server. The starting value is shown in the control, never hidden.
+- **No-chat surfaces** (new-chat composer, Settings, Computer and Devices opened from the nav) take a server from a selector. Starting value: the sidebar's server filter if set, else the server of the chat opened last (**persisted across launches**, as Paseo does), else the local server, else the first. Only a server that is currently online is used as a starting value, so a stale id never lands on "host not found". The starting value is shown in the control, never hidden.
 
 What replaces `self.client`: `console_core::connections::shared()` already holds one client per server, never repointed. Callers look it up by server id at the point of use: `client_for_server(id)`, `client_for_session(id)`, `client_for_desk()`.
 
@@ -60,7 +80,7 @@ What replaces `self.client`: `console_core::connections::shared()` already holds
 
 ## Stages
 
-Each stage ends with `cd apps/desktop && cargo check` clean, its tests passing, and its own commit. Each starts by listing the call sites it moves and ends with a grep showing none are left. Deleting a field and letting the compiler list the leftovers is the main tool, as on Android.
+Stages A to F are desktop only. Stage G also touches the server and proto. Each stage ends with `cd apps/desktop && cargo check` clean, its tests passing, and its own commit. Each starts by listing the call sites it moves and ends with a grep showing none are left. Deleting a field and letting the compiler list the leftovers is the main tool, as on Android.
 
 ### Stage A: one list per server
 
@@ -70,6 +90,7 @@ Each stage ends with `cd apps/desktop && cargo check` clean, its tests passing, 
 - `merged_sidebar_data` becomes a pure function over the keyed maps, with unit tests (order follows the server list, filter, a repeated id keeps one copy).
 - The Dock badge is a sum over every server's list with no "others" special case.
 - Per-server load state (loading, error) replaces the single flag.
+- **Desk keys get the server prefix** and `workspace.json` is migrated on read (see "Decision: desk keys carry the server"). It is done here so every later stage already works on server-qualified keys.
 
 ### Stage B: every call names its server
 
@@ -90,7 +111,7 @@ Each stage ends with `cd apps/desktop && cargo check` clean, its tests passing, 
 ### Stage D: new chat picks its server
 
 - The **floating composer** and the **normal composer** show a server chip on a new chat, before the project chip, only when more than one server is saved. It opens a list of servers. Once a chat is sent its server is fixed and the chip is gone.
-- Starting value: the sidebar's server filter if set, else the server of the last chat opened, else the first server.
+- Starting value: the rule in Design (filter, else last chat opened, persisted, else local, else first; online only).
 - Changing the server drops the old server's project, branch, worktree and model picks (they do not exist on the new one) and picks the new server's first project. Approval mode is kept.
 - `create_session_from_floating`, the worktree launch and retry, draft sync and `refresh_draft_session_ids` use the draft's server. Drafts are per server.
 - "Add project" from the composer adds to the chosen server.
@@ -112,11 +133,28 @@ Each stage ends with `cd apps/desktop && cargo check` clean, its tests passing, 
 - Persistence: stop writing the active id; ignore a saved one on read (a test with old data, as on Android).
 - `keybindings.rs` and `view/mod.rs` read the server of the focused chat instead.
 
+## Decision: desk keys carry the server (do in Stage A, before E)
+
+Paseo keys every workspace as `${serverId}:${workspaceId}`. Desktop keys `project_workspace_roots` by the bare project id (plus chat id or worktree path, see `workspace_key_test.rs`). Project ids are random per server, so a collision is very unlikely, but the id is opaque, `Create` accepts a caller-supplied id, and a key that does not name its server is exactly the kind of hidden "active server" this plan removes. So:
+
+- Every desk key gets the server id as a prefix. `session_workspace_key`, `worktree_workspace_key`, `split_workspace_key`, `project_id_of_workspace_key` and the other helpers in `console-core` learn it, with tests in `workspace_key_test.rs`.
+- `workspace.json` is migrated once on read: an unprefixed key gets the id of the server that owns that project (found in the cached project lists, else the first server) and is rewritten prefixed. A key whose owner cannot be found is kept under the first server rather than dropped. Needs a test with an old file.
+- Tab configs keep their `project_id`; the server comes from the desk key, not from each tab.
+
+### Stage G: one group for the same project across servers (optional)
+
+Needs the server first, then the desktop. This is the only stage that changes `apps/server-go`.
+
+- **Server:** add `project_key` to `ProjectInfo` (proto field, then `proto` testdata so Android and desktop decode it). Derive it from `git remote get-url origin` (`pull_request/repo.go` already runs that command): `remote:<host>/<path>`, GitHub paths lowercased, `.git` and scheme stripped. No remote: `host:<server id>:<path>`, so it never joins another server. Stored in `projects`, refreshed when the project is listed so a later `git remote add` is picked up. Test in `tests/` for URL forms (ssh, https, `.git`, port, GitHub case).
+- **Desktop:** `merged_sidebar_data` and the sidebar group by project key instead of project id: one header, chats from every server under it, sorted together by activity. A key counts only if unique within its server, otherwise that project stays a per-server group (Paseo's rule). The header keeps showing which servers hold the project.
+- **A project's actions go to the chat's own server.** New chat from a group header uses the composer's server chip (the group has several), starting on the server of the group's most recent chat.
+- **Android** reads the same field in `mergeServerLists` afterwards; separate commit.
+- An old server that does not send the key keeps today's behaviour (one group per server project). That is the compatibility rule, so Stage G can ship per server.
+
 ## Check before Stage E (not read yet)
 
 These decide the cost:
-- **Can project ids collide across servers?** Chat ids are assumed unique (the merged list keeps the first copy of a repeated id). `project_workspace_roots` is keyed by bare project id, so a collision would merge two servers' desks. If ids can collide, workspace keys need a server prefix and `workspace.json` needs a migration.
-- **How is `workspace.json` stored with respect to servers today?** `persistence/workspace.rs` and `workspace_state.rs` were not read. The tab config carries a project id but no server id.
+- **What does `persistence/workspace.rs` / `workspace_state.rs` write exactly?** Not read. The migration above depends on it.
 - **The no-project desk** (`__default__`, key `None`): which server does a terminal opened with no chat use? Proposed: the server last used on that desk, else the selector's starting value. Needs a decision.
 - **Terminals and browser webviews on a hidden desk:** do they keep draining output? This decides whether Stage E changes anything for them.
 - **Secondary windows:** each is its own app today with its own active server. Check that none of the new keyed maps assume one window.
@@ -131,7 +169,9 @@ These decide the cost:
 ## Verification
 
 - **Tests** (dedicated `tests/` files, never inline `#[cfg(test)]`): the merged sidebar list over per-server maps; a stale `load(server)` response is dropped when the address changed; a session action reaches the owning server's client and closes tabs on any server; a run ending while another server's desk is on screen clears the running mark and the Dock badge; new-chat server starting rule and the pick reset; old persisted data with an active id loads; keyed settings data survives changing the selector. Remove or rewrite `tests/workspace/parked_unload_test.rs`, per the decision above.
+- **Stage G tests:** the same repo on two servers is one group with chats from both; a repo with no remote never merges; two projects with the same key on one server stay separate; an old server with no key falls back to per-server groups; remote URL forms normalise to one key.
 - **Manual, two servers:**
+  - Add the same repo on both servers. One group in the sidebar, chats from both, each row naming its server.
   - Start a long run on server 1, open a chat on server 2, wait for the run to end. The chat on server 1 shows done and unread, and the Dock badge counts it.
   - Open chats from both servers back to back. No reload, no flicker, right titles, right file tree.
   - Start a new chat on each server from the composer dropdown (floating and normal) and send it. It lands on the chosen server.
