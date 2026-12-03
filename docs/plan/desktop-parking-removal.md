@@ -33,14 +33,14 @@ Stages A to G are implemented on PR #113, each its own commit, each with `cargo 
 
 ### What differs from the plan above
 
-- **The Settings pages hold one server's data and clear it on a selector change**, then reload. They do not keep every server's copy side by side. Providers, usage, models, credentials, GitHub, integrations and STT status are still single fields. Still open.
-- **Streams are not per server.** `port_stream`, `automation_stream` and `webhook_stream` follow the starting server. Still open.
-- **The starting server is not persisted.** "Last chat opened" is held in memory, so after a cold start it falls through to the local server, then the first. Still open.
-- **Computer and Devices:** the tabs use the desk's server, but the single shared `computer_view` and `device_view` are repointed by `refresh_server_bound_clients` rather than one view per server. The "disabled with no chat" rule is not done. Still open.
-- **Image and HTML preview clients** are still process-wide, set to the starting server. A chat image from another server uses the wrong client. Still open.
-- **The docked composer has no server chip.** Its project picker lists every server's projects, so choosing one also chooses the server. Only the floating composer has the chip.
-- **Group header** does not yet list which servers hold the project. A new chat from a group header starts on the server of the group's most recent chat.
-- **Project key at list time:** computed on every `GET /api/projects` by running `git remote get-url origin` with a 2 s timeout per project, not stored.
+- **Settings pages hold one server's data and clear it on a selector change**, then reload. They do not keep every server's copy side by side. Providers, usage, models, credentials, GitHub, integrations and STT status are single fields. **Decided to keep this:** the brief empty state on a switch is acceptable and not worth a per-server cache.
+- **Ports, automations and webhooks are per server.** One stream per saved server, opened, replaced or closed as servers are added, removed or re-addressed (`sync_server_streams`). Their data is keyed by server, and pause, resume and delete go to the server that owns the item.
+- **The last chat's server is saved** in `state.json` and restored at launch (a removed server is ignored), so the starting rule survives a restart.
+- **Computer and Devices** use one view per server, created when a chat on that server opens one and closed with its last tab. Both are disabled in the `+` menu when no chat is selected, and the palette entries do nothing.
+- **New chats come only from the floating composer.** The docked composer never creates a chat: a prompt with no chat open does nothing, "New worktree…" only converts a chat that has no messages, and its project picker lists only its own chat's server's projects. It has no server chip, by design.
+- **Image and HTML preview clients** for chat images are per chat (images load from the chat's own server). The shared widgets (palettes, workspace image and HTML preview) still follow the starting server.
+- **Group header** does not list which servers hold a project, by design. A new chat from a group header starts on the server of the group's most recent chat.
+- **Project key:** computed on every project read from the folder's origin remote, cached on the server for 30 seconds per folder, and the whole list is looked up at once. A remote added later shows up within the half minute. A server that predates the field sends no key and joins nothing, so every server must run a build with it for the same repo to group.
 - **No desktop migration** of old data, as decided: an old `workspace.json` with unprefixed desk keys is not matched and its desks start empty.
 - **Pre-existing failures, not caused by this work:** five server tests (`TestMessageProtoMatchesFixtures`, `TestSessionSettleRoutes`, `TestFreshChatIsNotUnread`, `TestFinishedRunIsUnreadUntilRead`, `TestSessionHeaderRoutes`) fail identically on a checkout without these changes, and `console-ui` has a stale `[[test]]` entry for a deleted file (`browser_driver_script_test`) that stops `cargo test -p console-ui` and `--workspace` from starting.
 
@@ -204,8 +204,7 @@ Needs the server first, then the desktop. This is the only stage that changes `a
 
 ## Still open
 
-- **Everything under "What differs from the plan above"** that says "Still open".
-- **Run it.** Every manual check under Verification, with two servers.
+- **Run the rest of the manual checks** under Verification with two servers. The grouping of one repo across servers, new chats on each server and Computer and Devices have been run and work.
 
 ### Carried from the deleted plans
 
