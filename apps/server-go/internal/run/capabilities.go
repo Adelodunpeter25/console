@@ -100,7 +100,11 @@ var Capabilities = []Capability{
 				storageDir = s.sessions.StorageDir()
 			}
 			scratchDir := utils.SessionRendersDir(storageDir, c.projectID, c.sessionID)
-			_, err := htmlrender.NewLoader(htmlrender.Options{Cwd: c.cwd, ScratchDir: scratchDir}, c.browserHandler).Load(registry)
+			previewBrowser := tools.BrowserHandler(nil)
+			if s != nil && s.previewBrowserManager != nil {
+				previewBrowser = s.previewBrowserManager.HandlerFor(c.sessionID)
+			}
+			_, err := htmlrender.NewLoader(htmlrender.Options{Cwd: c.cwd, ScratchDir: scratchDir}, previewBrowser).Load(registry)
 			return err
 		},
 	},

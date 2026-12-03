@@ -109,6 +109,10 @@ type Service struct {
 	browserManager *browser.Manager
 	// browseruseManager owns the /browser-use kernels and their owned tabs.
 	browseruseManager *browseruse.Manager
+	// previewBrowserManager owns headless Chromium for html preview only. It
+	// uses a temporary profile so previews never contend with the shared
+	// agent browser profile.
+	previewBrowserManager *browser.Manager
 	// codemodeManager owns the codemode REPL runtimes.
 	codemodeManager *codemode.Manager
 	// ctxCache holds the last context-window snapshot per session, keyed
@@ -135,7 +139,7 @@ type Service struct {
 }
 
 func NewService(sessions *services.SessionService) *Service {
-	s := &Service{active: map[string]*activeRun{}, pending: map[string]Prompt{}, sessions: sessions, decisions: newDecisions(), Lookup: providers.Lookup, snapshots: newWriteSnapshots(), cuaManager: cua.NewManager(), consoleManager: console.NewManager(), browserManager: browser.NewManager(), browseruseManager: browseruse.NewManager(), codemodeManager: codemode.NewManager(nil, nil), background: background.NewManager()}
+	s := &Service{active: map[string]*activeRun{}, pending: map[string]Prompt{}, sessions: sessions, decisions: newDecisions(), Lookup: providers.Lookup, snapshots: newWriteSnapshots(), cuaManager: cua.NewManager(), consoleManager: console.NewManager(), browserManager: browser.NewManager(), previewBrowserManager: browser.NewManagerWithDir(""), browseruseManager: browseruse.NewManager(), codemodeManager: codemode.NewManager(nil, nil), background: background.NewManager()}
 	s.background.SetListener(s.backgroundWorkListener)
 	s.decisions.Notify = func(ctx context.Context, sessionID string, event loop.Event) {
 		s.notifyEvent(ctx, sessionID, event)
@@ -488,6 +492,9 @@ func (s *Service) AbortAll() {
 	}
 	if s.browserManager != nil {
 		s.browserManager.Close()
+	}
+	if s.previewBrowserManager != nil {
+		s.previewBrowserManager.Close()
 	}
 }
 
