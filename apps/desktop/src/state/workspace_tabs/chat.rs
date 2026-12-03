@@ -26,7 +26,8 @@ impl ConsoleDesktopApp {
             return;
         }
 
-        let transcript_view = cx.new(TranscriptView::new);
+        let transcript_view = self.ensure_transcript_for_pane(pane_id, cx);
+        self.pending_transcripts.remove(pane_id);
         let composer_input = cx.new(|cx| {
             ComposerInput::new(window, cx)
                 .enable_large_paste_chip()
@@ -136,34 +137,7 @@ impl ConsoleDesktopApp {
                 }
             }
         });
-        transcript_view.update(cx, |transcript, _| {
-            super::super::transcript_wiring::wire_preview_image(transcript, entity.clone());
-            super::super::transcript_wiring::wire_open_file_for_pane(
-                transcript,
-                entity.clone(),
-                pane_id_owned.clone(),
-            );
-            super::super::transcript_wiring::wire_open_change_for_pane(
-                transcript,
-                entity.clone(),
-                pane_id_owned.clone(),
-            );
-            super::super::transcript_wiring::wire_tool_result_for_pane(
-                transcript,
-                entity.clone(),
-                pane_id_owned.clone(),
-            );
-            super::super::transcript_wiring::wire_fork_for_pane(
-                transcript,
-                entity.clone(),
-                pane_id_owned.clone(),
-            );
-            super::super::transcript_wiring::wire_cite_for_pane(
-                transcript,
-                entity.clone(),
-                pane_id_owned.clone(),
-            );
-        });
+
         let submit_pane_id = pane_id.to_string();
         let edit_pane_id = pane_id.to_string();
         let steer_pane_id = pane_id.to_string();
@@ -339,6 +313,56 @@ impl ConsoleDesktopApp {
         self.restore_draft_for_pane(pane_id, active_session.as_deref(), cx);
     }
 
+    pub(crate) fn ensure_transcript_for_pane(
+        &mut self,
+        pane_id: &str,
+        cx: &mut Context<Self>,
+    ) -> Entity<TranscriptView> {
+        if pane_id == "pane-main" {
+            return self.transcript_view.clone();
+        }
+        if let Some(state) = self.workspace_pane_states.get(pane_id) {
+            return state.transcript_view.clone();
+        }
+        if let Some(transcript) = self.pending_transcripts.get(pane_id) {
+            return transcript.clone();
+        }
+        let entity = cx.entity().downgrade();
+        let pane_id_owned = pane_id.to_string();
+        let transcript_view = cx.new(TranscriptView::new);
+        transcript_view.update(cx, |transcript, _| {
+            super::super::transcript_wiring::wire_preview_image(transcript, entity.clone());
+            super::super::transcript_wiring::wire_open_file_for_pane(
+                transcript,
+                entity.clone(),
+                pane_id_owned.clone(),
+            );
+            super::super::transcript_wiring::wire_open_change_for_pane(
+                transcript,
+                entity.clone(),
+                pane_id_owned.clone(),
+            );
+            super::super::transcript_wiring::wire_tool_result_for_pane(
+                transcript,
+                entity.clone(),
+                pane_id_owned.clone(),
+            );
+            super::super::transcript_wiring::wire_fork_for_pane(
+                transcript,
+                entity.clone(),
+                pane_id_owned.clone(),
+            );
+            super::super::transcript_wiring::wire_cite_for_pane(
+                transcript,
+                entity.clone(),
+                pane_id_owned.clone(),
+            );
+        });
+        self.pending_transcripts
+            .insert(pane_id_owned, transcript_view.clone());
+        transcript_view
+    }
+
     pub(crate) fn transcript_for_pane(&self, pane_id: &str) -> Entity<TranscriptView> {
         if pane_id == "pane-main" {
             self.transcript_view.clone()
@@ -346,6 +370,7 @@ impl ConsoleDesktopApp {
             self.workspace_pane_states
                 .get(pane_id)
                 .map(|state| state.transcript_view.clone())
+                .or_else(|| self.pending_transcripts.get(pane_id).cloned())
                 .unwrap_or_else(|| self.transcript_view.clone())
         }
     }
@@ -365,6 +390,7 @@ impl ConsoleDesktopApp {
         self.workspace_pane_states
             .get(pane_id)
             .map(|state| state.transcript_view.clone())
+            .or_else(|| self.pending_transcripts.get(pane_id).cloned())
     }
 
     pub(crate) fn composer_for_pane(&self, pane_id: &str) -> Entity<ComposerInput> {

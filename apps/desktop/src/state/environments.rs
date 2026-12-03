@@ -367,6 +367,7 @@ impl ConsoleDesktopApp {
                         this.project_workspace_roots.clear();
                         this.active_pane_id = Some("pane-main".to_string());
                         this.workspace_pane_states.clear();
+                        this.pending_transcripts.clear();
                         this.terminals.clear();
                         this.attachments.clear();
                         this.browser_annotations.clear();

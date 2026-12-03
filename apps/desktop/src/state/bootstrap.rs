@@ -143,13 +143,17 @@ impl ConsoleDesktopApp {
                     .map(|leaf| leaf.id.clone())
                     .collect();
                 for pane_id in pane_ids {
-                    self.transcript_for_pane(&pane_id).update(cx, |t, cx| {
+                    self.ensure_transcript_for_pane(&pane_id, cx).update(cx, |t, cx| {
                         t.set_loading(true, cx);
                     });
                 }
             }
             crate::window::WindowLaunchTarget::Session(_) => {
-                self.active_transcript_view().update(cx, |t, cx| {
+                let pane_id = self
+                    .active_pane_id
+                    .clone()
+                    .unwrap_or_else(|| "pane-main".to_string());
+                self.ensure_transcript_for_pane(&pane_id, cx).update(cx, |t, cx| {
                     t.set_loading(true, cx);
                 });
             }
@@ -183,7 +187,7 @@ impl ConsoleDesktopApp {
                                         }
                                     }
                                     for pane_id in empty_panes {
-                                        this.transcript_for_pane(&pane_id).update(cx, |t, cx| {
+                                        this.ensure_transcript_for_pane(&pane_id, cx).update(cx, |t, cx| {
                                             t.set_loading(false, cx);
                                         });
                                         this.restore_draft_for_pane(&pane_id, None, cx);
@@ -230,7 +234,7 @@ impl ConsoleDesktopApp {
                                     .map(|leaf| leaf.id.clone())
                                     .collect();
                                 for pane_id in pane_ids {
-                                    this.transcript_for_pane(&pane_id).update(cx, |t, cx| {
+                                    this.ensure_transcript_for_pane(&pane_id, cx).update(cx, |t, cx| {
                                         t.set_loading(false, cx);
                                     });
                                 }
