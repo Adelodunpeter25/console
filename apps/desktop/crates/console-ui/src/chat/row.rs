@@ -90,6 +90,9 @@ pub fn transcript_row(
                     });
                 }
             });
+        if let Some(session_id) = view_ref.session_id.as_deref() {
+            bubble = bubble.session_id(session_id);
+        }
         if let Some(attachments) = attachments {
             bubble = bubble.attachments(attachments.clone());
         }

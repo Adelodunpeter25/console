@@ -9,10 +9,15 @@ use std::sync::Arc;
 use base64::Engine as _;
 use console_core::ImageAttachment;
 
+use crate::chat::image::{cached_ref_image, session_image_ref};
+
 /// Decode an attachment's base64 payload into a renderable gpui image.
 /// Returns `None` when the MIME type is not a supported image format or the
 /// payload is empty/undecodable.
 pub fn attachment_image(attachment: &ImageAttachment) -> Option<Arc<gpui::Image>> {
+    if let Some(ref_id) = session_image_ref(&attachment.data) {
+        return cached_ref_image(ref_id);
+    }
     let format = gpui::ImageFormat::from_mime_type(&attachment.mime_type)?;
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(&attachment.data)

@@ -191,6 +191,29 @@ impl SessionService {
         .await
     }
 
+    /// `GET /api/sessions/:id/images/:ref` — attachment bytes kept out of the
+    /// transcript response and stored in the session image store.
+    pub async fn get_image(&self, session_id: &str, ref_id: &str) -> Result<Vec<u8>> {
+        let url = self
+            .transport
+            .url(&format!("/api/sessions/{session_id}/images/{ref_id}"))
+            .await;
+        let resp = self
+            .transport
+            .client()
+            .get(&url)
+            .headers(self.transport.build_headers().await)
+            .send()
+            .await
+            .context("Failed to get session image")?;
+        let status = resp.status();
+        let bytes = resp.bytes().await.context("Failed to read session image")?;
+        if !status.is_success() {
+            return Err(anyhow!("Failed to get session image: HTTP {status}"));
+        }
+        Ok(bytes.to_vec())
+    }
+
     /// `GET /api/sessions/:id/prompts` — every user prompt of the chat,
     /// oldest first, including ones not yet paged into the transcript.
     pub async fn prompts(&self, id: &str) -> Result<Vec<SessionPrompt>> {

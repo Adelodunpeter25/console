@@ -930,6 +930,7 @@ impl ConsoleDesktopApp {
         let cwd = (!header.cwd.is_empty()).then(|| header.cwd.clone());
         self.transcript_for_pane(pane_id)
             .update(cx, |transcript, _| {
+                transcript.set_session_id(Some(header.id.clone()));
                 transcript.set_session_cwd(cwd);
             });
 
