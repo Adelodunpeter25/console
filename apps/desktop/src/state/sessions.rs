@@ -61,61 +61,11 @@ impl ConsoleDesktopApp {
         super::macos_notifications::set_dock_badge(total);
     }
 
-    /// Reload the active server's chats. The answer is applied only while that
-    /// server is still active at the same address: a switch mid-request would
-    /// otherwise store one server's list under another.
+    /// Reload every server's chats and projects. Each answer is applied only
+    /// if its server is still saved at the same address, so a server that was
+    /// removed or re-pointed mid-request never gets another's list.
     pub fn load_sessions(&mut self, cx: &mut Context<Self>) {
-        let Some((env_id, url)) = self.active_env() else {
-            return;
-        };
-        let client = self.client.clone();
-        // Chats known when the request left: one created while it was in
-        // flight is missing from a response that raced it.
-        let known_at_request: HashSet<String> =
-            self.sessions_iter().map(|s| s.id.clone()).collect();
-        cx.spawn(
-            async move |entity, cx| match client.sessions.list(None, None).await {
-                Ok(sessions) => {
-                    cx.update(|cx| {
-                        if let Some(app) = entity.upgrade() {
-                            app.update(cx, |this, cx| {
-                                if !this.is_env_active(&env_id)
-                                    || this.env_url(&env_id).as_deref() != Some(url.as_str())
-                                {
-                                    return;
-                                }
-                                let created_meanwhile = this
-                                    .active_sessions()
-                                    .iter()
-                                    .any(|s| !known_at_request.contains(&s.id));
-                                this.set_session_list(&env_id, sessions, cx);
-                                this.load_inactive_environment_sessions(cx);
-                                // Chats that no longer exist cannot be
-                                // restored to, so their remembered positions
-                                // are dropped.
-                                this.prune_transcript_scroll_positions(cx);
-                                // A worktree whose chats are all gone loses its
-                                // workspace too — unless the response may predate
-                                // a chat just created (it would look dead).
-                                if !created_meanwhile {
-                                    this.sweep_dead_workspaces(cx);
-                                }
-                                cx.notify();
-                            });
-                        }
-                    });
-                }
-                Err(error) => {
-                    let message = format!("Unable to load sessions: {error}");
-                    cx.update(|cx| {
-                        if let Some(app) = entity.upgrade() {
-                            app.update(cx, |this, cx| this.set_error(message, cx));
-                        }
-                    });
-                }
-            },
-        )
-        .detach();
+        self.load_all_environment_sessions(cx);
     }
 
     pub(crate) fn begin_session_rename(
@@ -473,7 +423,7 @@ impl ConsoleDesktopApp {
     /// Delete a session: tear down its open tabs, cleanup in-memory state,
     /// select the next appropriate session, and notify the backend to soft-delete.
     pub(crate) fn delete_session(&mut self, id: String, cx: &mut Context<Self>) {
-        if let Some(env_id) = self.active_env_id.clone() {
+        if let Some(env_id) = self.env_id_for_session(&id) {
             self.forget_session_caches(&env_id, &id);
         }
         let del_id = id.clone();

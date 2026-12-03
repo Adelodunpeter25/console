@@ -134,12 +134,16 @@ impl ConsoleDesktopApp {
         cx: &mut Context<Self>,
     ) {
         let fallback_client = self.client.clone();
-        let active = self.active_env();
+        // The server the first screen reads from: the starting rule's pick. The
+        // rest are refreshed right after, all the same way.
+        let active = self
+            .starting_server_id()
+            .and_then(|id| self.env_url(&id).map(|url| (id, url)));
         let boot_env_id = active.as_ref().map(|(id, _)| id.clone());
         let target_for_bootstrap = target;
 
         cx.spawn(async move |entity, cx| {
-            // The active server's own client, not the placeholder the app was
+            // The first server's own client, not the placeholder the app was
             // built with: that one points at the default address until the
             // server list is applied.
             let client_clone = match active {
@@ -157,7 +161,7 @@ impl ConsoleDesktopApp {
                                 if let Some(id) = &boot_env_id {
                                     this.set_session_list(id, sessions, cx);
                                 }
-                                this.load_inactive_environment_sessions(cx);
+                                this.load_all_environment_sessions(cx);
                                 this.refresh_draft_session_ids(cx);
                                 if matches!(
                                     target_for_bootstrap,
@@ -404,43 +408,21 @@ impl ConsoleDesktopApp {
         .detach();
 
         // 5. Periodic polling for session list / working status sync across surfaces.
-        let poll_fallback = self.client.clone();
+        // Every saved server is refreshed, each answer checked against its own
+        // address when it lands.
         cx.spawn(async move |entity, cx| {
             loop {
                 cx.background_executor()
                     .timer(std::time::Duration::from_secs(30))
                     .await;
-                // Resolved every round, so a server switch is followed.
-                let active = cx.update(|cx| {
-                    entity
-                        .upgrade()
-                        .and_then(|app| app.read(cx).active_env())
-                });
-                let poll_env = active.clone();
-                let poll_client = match active {
-                    Some((env_id, url)) => {
-                        super::environments::client_for_env(&env_id, &url).await
+                let _ = cx.update(|cx| {
+                    if let Some(app) = entity.upgrade() {
+                        app.update(cx, |this, cx| {
+                            this.load_all_environment_sessions(cx);
+                            this.refresh_draft_session_ids(cx);
+                        });
                     }
-                    None => poll_fallback.clone(),
-                };
-                if let Ok(sessions) = poll_client.sessions.list(None, None).await {
-                    let _ = cx.update(|cx| {
-                        if let Some(app) = entity.upgrade() {
-                            app.update(cx, |this, cx| {
-                                // Dropped if the active server changed while the request ran.
-                                let Some((env_id, url)) = poll_env else { return };
-                                if !this.is_env_active(&env_id)
-                                    || this.env_url(&env_id).as_deref() != Some(url.as_str())
-                                {
-                                    return;
-                                }
-                                this.set_session_list(&env_id, sessions, cx);
-                                this.refresh_draft_session_ids(cx);
-                                cx.notify();
-                            });
-                        }
-                    });
-                }
+                });
             }
         })
         .detach();

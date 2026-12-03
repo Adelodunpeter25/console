@@ -421,12 +421,9 @@ impl Render for ConsoleDesktopApp {
                         && event.keystroke.modifiers.shift
                         && event.keystroke.key.eq_ignore_ascii_case("n")
                     {
-                        let environment_id = entity
-                            .upgrade()
-                            .and_then(|app| app.read(cx).active_env_id.clone());
                         crate::window::open_workspace_window(
                             cx,
-                            crate::window::WindowLaunchTarget::Fresh { environment_id },
+                            crate::window::WindowLaunchTarget::Fresh,
                         );
                     } else if let Some(app) = entity.upgrade() {
                         // Project script shortcut. This handler sits at the

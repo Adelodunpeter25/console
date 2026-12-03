@@ -7,6 +7,7 @@ use console_core::{CreateSessionDto, CreateWorktreeSpec, ProjectInfo, UpdateSess
 use gpui::Context;
 
 use super::ConsoleDesktopApp;
+use super::types::rc_slice_edit;
 
 impl ConsoleDesktopApp {
     /// The project behind a pane's workspace. In a worktree workspace the
@@ -457,7 +458,9 @@ impl ConsoleDesktopApp {
                             if let Some(id) = server_id.clone() {
                                 this.add_project_to_server(&id, project.clone());
                             } else {
-                                this.edit_active_projects(|v| v.push(project.clone()));
+                                if let Some(id) = this.starting_server_id() {
+                                    this.add_project_to_server(&id, project.clone());
+                                }
                             }
                         }
                         this.select_project_for_pane(pane_id.clone(), project.id, cx);
@@ -492,7 +495,11 @@ impl ConsoleDesktopApp {
         if !self.projects_iter().any(|p| p.id == project.id) {
             match self.add_project_server_id() {
                 Some(id) => self.add_project_to_server(&id, project.clone()),
-                None => self.edit_active_projects(|v| v.push(project.clone())),
+                None => {
+                if let Some(id) = self.starting_server_id() {
+                    self.add_project_to_server(&id, project.clone());
+                }
+            }
             }
         }
         self.select_project_for_pane(pane_id, project.id, cx);
@@ -751,34 +758,15 @@ impl ConsoleDesktopApp {
     }
 
     pub fn load_projects(&mut self, cx: &mut Context<Self>) {
-        let Some((env_id, url)) = self.active_env() else {
-            return;
-        };
-        let client = self.client.clone();
-        cx.spawn(async move |entity, cx| {
-            if let Ok(projects) = client.projects.list().await {
-                cx.update(|cx| {
-                    if let Some(app) = entity.upgrade() {
-                        app.update(cx, |this, cx| {
-                            if !this.is_env_active(&env_id)
-                                || this.env_url(&env_id).as_deref() != Some(url.as_str())
-                            {
-                                return;
-                            }
-                            this.projects_by_env.insert(env_id, Rc::from(projects));
-                            cx.notify();
-                        });
-                    }
-                });
-            }
-        })
-        .detach();
+        self.load_all_environment_sessions(cx);
     }
 
     pub fn remove_project(&mut self, project_id: String, cx: &mut Context<Self>) {
         // Before the row goes: the lookup needs the project to still be listed.
         let client = self.client_for_project(&project_id);
-        self.edit_active_projects( |v| v.retain(|p| p.id != project_id));
+        self.projects_by_env.values_mut().for_each(|list| {
+            rc_slice_edit(list, |v| v.retain(|p| p.id != project_id));
+        });
         if self
             .selected_project_id
             .as_deref()

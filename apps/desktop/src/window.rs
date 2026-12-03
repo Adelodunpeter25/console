@@ -49,9 +49,7 @@ pub fn titlebar_options(title: Option<SharedString>) -> TitlebarOptions {
 pub enum WindowLaunchTarget {
     /// Startup restore of the single persisted main window.
     RestorePersisted,
-    Fresh {
-        environment_id: Option<String>,
-    },
+    Fresh,
     Session(String),
 }
 

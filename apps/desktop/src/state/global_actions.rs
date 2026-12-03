@@ -520,7 +520,7 @@ impl ConsoleDesktopApp {
         }
         desk_rows(
             &desks,
-            &self.active_sessions(),
+            &self.all_sessions(),
             |session| self.workspace_key_for_header(session),
             |session| {
                 self.projects_iter()

@@ -1,7 +1,6 @@
 use super::ConsoleDesktopApp;
 use crate::persistence::store::{
-    PersistedEnvironment, PersistedEnvironmentsState, save_environment_list_preserving_active,
-    save_environments,
+    PersistedEnvironment, PersistedEnvironmentsState, save_environments,
 };
 use console_ui::settings::{EnvironmentRow, ProbeState};
 use gpui::Context;
@@ -65,7 +64,6 @@ impl ConsoleDesktopApp {
     pub fn init_environments(
         &mut self,
         persisted: Option<PersistedEnvironmentsState>,
-        inherited_environment_id: Option<String>,
         cx: &mut Context<Self>,
     ) {
         let def = Environment::default_local();
@@ -98,43 +96,32 @@ impl ConsoleDesktopApp {
                     }
                 })
                 .collect();
-            let persisted_active_id = state.active_id;
-            self.active_env_id = inherited_environment_id
-                .filter(|id| self.environments.iter().any(|e| &e.id == id))
-                .or_else(|| {
-                    persisted_active_id.filter(|id| self.environments.iter().any(|e| &e.id == id))
-                })
-                .or_else(|| self.environments.first().map(|e| e.id.clone()));
             mutated = fixed_legacy_url;
         }
         if self.environments.is_empty() {
             if let Some(def) = def {
-                self.active_env_id = Some(def.id.clone());
                 self.environments = vec![def];
                 mutated = true;
             }
-        } else if self.active_env_id.is_none() {
-            self.active_env_id = self.environments.first().map(|e| e.id.clone());
         }
         if mutated {
             self.save_persisted_environments();
         }
 
-        // Boot into an un-onboarded server is the case this panel exists for:
-        // the user just opened the app onto a machine they have not set up.
-        // `active_env_id` is assigned directly here rather than through
-        // `activate_environment`, so this has to be checked explicitly or the
-        // launch case would never fire.
-        self.maybe_show_onboarding(self.active_env_id.clone().as_deref(), cx);
-
-        let active_url = self.active_environment_url();
+        // The first screen starts on the starting rule's server. Nothing is
+        // "active": this only picks where the surfaces with no chat of their
+        // own begin, and the user can change it in the page.
+        let start = self.starting_server_id();
+        self.maybe_show_onboarding(start.as_deref(), cx);
 
         // The device this app is known as on the server, restored beside the
         // token. The server never sends it back, so it is read from the
         // credential store; without it the app cannot tell which entry on
         // the server's device list is this one, and would offer to revoke
         // itself.
-        if let Some(auth) = crate::persistence::load_server_auth(&active_url)
+        let start_url = start.as_deref().and_then(|id| self.env_url(id));
+        if let Some(url) = start_url.as_deref()
+            && let Some(auth) = crate::persistence::load_server_auth(url)
             && !auth.device_id.is_empty()
         {
             self.server_device = Some(console_core::services::ServerDevice {
@@ -147,23 +134,27 @@ impl ConsoleDesktopApp {
             });
         }
 
-        if let Some(active_id) = self.active_env_id.clone() {
-            cx.spawn(async move |entity, cx| {
-                let client = client_for_env(&active_id, &active_url).await;
-                let _ = cx.update(|cx| {
-                    if let Some(app) = entity.upgrade() {
-                        app.update(cx, |this, cx| {
-                            if this.is_env_active(&active_id) {
-                                this.set_active_client(client, cx);
-                                this.restart_active_server_work(cx);
-                                this.sync_browser_cookies_to_server(cx);
-                            }
-                        });
-                    }
-                });
-            })
-            .detach();
-        }
+        // Every saved server is registered, so a lookup by id never misses.
+        let registrations: Vec<(String, String)> = self
+            .environments
+            .iter()
+            .map(|e| (e.id.clone(), e.url.clone()))
+            .collect();
+        cx.spawn(async move |entity, cx| {
+            for (id, url) in registrations {
+                client_for_env(&id, &url).await;
+            }
+            let _ = cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        this.refresh_server_bound_clients(cx);
+                        this.restart_active_server_work(cx);
+                        this.sync_browser_cookies_to_server(cx);
+                    });
+                }
+            });
+        })
+        .detach();
 
         // Auto probe configured environments and load their session lists
         let env_ids: Vec<String> = self.environments.iter().map(|e| e.id.clone()).collect();
@@ -173,11 +164,10 @@ impl ConsoleDesktopApp {
         self.load_all_environment_sessions(cx);
     }
 
-    pub fn active_environment_url(&self) -> String {
-        self.active_env_id
-            .as_ref()
-            .and_then(|id| self.environments.iter().find(|e| &e.id == id))
-            .map(|e| e.url.clone())
+    /// The address of the server a settings page shows.
+    pub fn selected_server_url(&self) -> String {
+        self.starting_server_id()
+            .and_then(|id| self.env_url(&id))
             .or_else(|| Environment::default_local().map(|e| e.url))
             .unwrap_or_default()
     }
@@ -192,24 +182,13 @@ impl ConsoleDesktopApp {
                 url: e.url.clone(),
             })
             .collect();
-        if self.is_main_window {
-            // Only the main window owns the boot server (`active_id`).
-            save_environments(PersistedEnvironmentsState {
-                environments,
-                active_id: self.active_env_id.clone(),
-            });
-        } else {
-            // Secondary "New Window" instances share the server list but must
-            // never overwrite which server the main window boots with.
-            save_environment_list_preserving_active(environments);
-        }
+        save_environments(PersistedEnvironmentsState { environments });
     }
 
     pub fn environment_rows(&self) -> Vec<EnvironmentRow> {
         self.environments
             .iter()
             .map(|e| {
-                let is_active = self.active_env_id.as_deref() == Some(&e.id);
                 let probe_state = self
                     .env_probes
                     .get(&e.id)
@@ -219,7 +198,6 @@ impl ConsoleDesktopApp {
                     id: e.id.clone(),
                     name: e.name.clone(),
                     url: e.url.clone(),
-                    is_active,
                     probe_state,
                 }
             })
@@ -293,29 +271,39 @@ impl ConsoleDesktopApp {
             env.url = url.clone();
             self.save_persisted_environments();
 
-            if self.active_env_id.as_deref() == Some(&env_id) && url_changed {
-                self.port_stream = None;
-                self.forwarded_ports_by_project.clear();
-                let client = self.client.clone();
+            if url_changed {
+                // The server answers from a new address: its tunnels and the
+                // settings data read from the old one are dropped, and its
+                // client is rebuilt before anything asks it for more.
+                let stale_client = console_core::connections::shared().get(&env_id);
+                self.sessions_by_env.remove(&env_id);
+                self.projects_by_env.remove(&env_id);
+                let was_selected = self.starting_server_id().as_deref() == Some(env_id.as_str());
+                if was_selected {
+                    self.port_stream = None;
+                    self.forwarded_ports_by_project.clear();
+                    self.stt_status = None;
+                    self.github_repos = None;
+                    self.github_repos_loaded = false;
+                }
+                let rebuild_id = env_id.clone();
                 cx.spawn(async move |entity, cx| {
-                    client.local_forwards.clear().await;
-                    client.set_base_url(&url).await;
+                    if let Some(client) = stale_client {
+                        client.local_forwards.clear().await;
+                    }
+                    client_for_env(&rebuild_id, &url).await;
                     let _ = cx.update(|cx| {
                         if let Some(app) = entity.upgrade() {
                             app.update(cx, |this, cx| {
-                                this.load_sessions(cx);
-                                this.load_providers(cx);
-                                this.load_projects(cx);
-                                this.refresh_auth_status(cx);
-                                this.stt_status = None;
-                                this.refresh_stt_status(cx);
-                                // The URL changed: the repo list belongs to
-                                // the old server until refetched.
-                                this.github_repos = None;
-                                this.github_repos_loaded = false;
-                                this.fetch_usage(cx);
-                                this.init_port_stream(cx);
-                                this.sync_browser_cookies_to_server(cx);
+                                if was_selected {
+                                    this.refresh_server_bound_clients(cx);
+                                    this.restart_active_server_work(cx);
+                                    this.refresh_auth_status(cx);
+                                    this.refresh_stt_status(cx);
+                                    this.fetch_usage(cx);
+                                    this.load_providers(cx);
+                                    this.sync_browser_cookies_to_server(cx);
+                                }
                                 cx.notify();
                             });
                         }
@@ -333,8 +321,21 @@ impl ConsoleDesktopApp {
     }
 
     pub fn remove_environment(&mut self, env_id: String, cx: &mut Context<Self>) {
-        if self.active_env_id.as_deref() == Some(&env_id) {
-            return; // Cannot remove active
+        // Its chats leave with it, along with their tabs and cached state.
+        let owned: Vec<String> = self
+            .sessions_by_env
+            .get(&env_id)
+            .map(|list| list.iter().map(|s| s.id.clone()).collect())
+            .unwrap_or_default();
+        for session_id in &owned {
+            self.close_session_chat_tabs(session_id, cx);
+            self.wake_records.remove(session_id);
+        }
+        if self.selected_server_id.as_deref() == Some(env_id.as_str()) {
+            self.selected_server_id = None;
+        }
+        if self.last_chat_server_id.as_deref() == Some(env_id.as_str()) {
+            self.last_chat_server_id = None;
         }
         self.environments.retain(|e| e.id != env_id);
         self.env_probes.remove(&env_id);
@@ -352,12 +353,11 @@ impl ConsoleDesktopApp {
         cx.notify();
     }
 
-    pub(crate) fn set_active_client(
-        &mut self,
-        client: console_core::ConsoleClient,
-        cx: &mut Context<Self>,
-    ) {
-        self.client = client.clone();
+    /// Point the pieces that hold one client at the server a page shows. They
+    /// are shared widgets, not chats, so they follow the starting server; a chat
+    /// opened later points the chat-bound ones at its own server.
+    pub(crate) fn refresh_server_bound_clients(&mut self, cx: &mut Context<Self>) {
+        let client = self.client_for_selected_server();
         console_ui::chat::set_workspace_image_client(&client);
         console_ui::chat::set_html_render_client(&client);
         self.quick_open_palette
@@ -372,13 +372,6 @@ impl ConsoleDesktopApp {
         if let Some(ref device) = self.device_view {
             device.update(cx, |view, _| view.set_client(client));
         }
-    }
-
-    /// The active server's id and address, read when asked rather than held.
-    pub(crate) fn active_env(&self) -> Option<(String, String)> {
-        let id = self.active_env_id.clone()?;
-        let url = self.env_url(&id)?;
-        Some((id, url))
     }
 
     /// Streams and loads that must talk to whichever server is active now.
@@ -399,22 +392,9 @@ impl ConsoleDesktopApp {
             .map(|e| e.url.clone())
     }
 
-    pub(crate) fn is_env_active(&self, env_id: &str) -> bool {
-        self.active_env_id.as_deref() == Some(env_id)
-    }
-
     pub fn load_all_environment_sessions(&mut self, cx: &mut Context<Self>) {
         for env in self.environments.clone() {
             self.load_environment_sessions(env.id, cx);
-        }
-    }
-
-    /// Every server except the active one, whose list is already live.
-    pub fn load_inactive_environment_sessions(&mut self, cx: &mut Context<Self>) {
-        for env in self.environments.clone() {
-            if !self.is_env_active(&env.id) {
-                self.load_environment_sessions(env.id, cx);
-            }
         }
     }
 
@@ -422,6 +402,10 @@ impl ConsoleDesktopApp {
         let Some(url) = self.env_url(&env_id) else {
             return;
         };
+        // Chats known when the request left: one created while it was in
+        // flight is missing from a response that raced it.
+        let known_at_request: std::collections::HashSet<String> =
+            self.sessions_iter().map(|s| s.id.clone()).collect();
         cx.spawn(async move |entity, cx| {
             let client = client_for_env(&env_id, &url).await;
             let connections = console_core::connections::shared();
@@ -452,14 +436,24 @@ impl ConsoleDesktopApp {
                             return;
                         }
                         this.sync_probe_state(&env_id);
-                        if let Ok(sessions) = sessions_res {
-                            this.sessions_by_env
-                                .insert(env_id.clone(), std::rc::Rc::from(sessions));
-                            this.refresh_dock_badge();
-                        }
                         if let Ok(projects) = projects_res {
                             this.projects_by_env
                                 .insert(env_id.clone(), std::rc::Rc::from(projects));
+                        }
+                        if let Ok(sessions) = sessions_res {
+                            let created_meanwhile = this
+                                .sessions_iter()
+                                .any(|s| !known_at_request.contains(&s.id));
+                            this.set_session_list(&env_id, sessions, cx);
+                            // Chats that no longer exist cannot be restored to,
+                            // so their remembered positions are dropped.
+                            this.prune_transcript_scroll_positions(cx);
+                            // A worktree whose chats are all gone loses its
+                            // workspace too, unless the response may predate a
+                            // chat just created (it would look dead).
+                            if !created_meanwhile {
+                                this.sweep_dead_workspaces(cx);
+                            }
                         }
                         cx.notify();
                     });

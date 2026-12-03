@@ -92,7 +92,7 @@ impl ConsoleDesktopApp {
             }
         };
 
-        let active_sessions = self.active_sessions();
+        let active_sessions = self.all_sessions();
         let state = self
             .autocomplete_states
             .entry(owner.to_owned())

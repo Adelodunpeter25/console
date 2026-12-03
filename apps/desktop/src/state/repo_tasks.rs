@@ -161,7 +161,11 @@ impl ConsoleDesktopApp {
                                 if !this.projects_iter().any(|p| p.id == project.id) {
                                     match this.add_project_server_id() {
                                         Some(id) => this.add_project_to_server(&id, project.clone()),
-                                        None => this.edit_active_projects(|v| v.push(project.clone())),
+                                        None => {
+                if let Some(id) = this.starting_server_id() {
+                    this.add_project_to_server(&id, project.clone());
+                }
+            }
                                     }
                                 }
                                 // The card paints its own copy of the list.
@@ -204,7 +208,11 @@ impl ConsoleDesktopApp {
         if !self.projects_iter().any(|p| p.id == task.project.id) {
             match server.as_deref() {
                 Some(id) => self.add_project_to_server(id, task.project.clone()),
-                None => self.edit_active_projects(|v| v.push(task.project.clone())),
+                None => {
+                if let Some(id) = self.starting_server_id() {
+                    self.add_project_to_server(&id, task.project.clone());
+                }
+            }
             }
         }
         if !self.sessions_iter().any(|s| s.id == task.session.id) {

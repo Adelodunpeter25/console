@@ -128,6 +128,5 @@ pub struct EnvironmentRow {
     pub id: String,
     pub name: String,
     pub url: String,
-    pub is_active: bool,
     pub probe_state: ProbeState,
 }

@@ -916,17 +916,6 @@ impl Render for SettingsWindow {
                 .into_any_element()
             }
             SettingsTab::Servers => {
-                let on_activate: Rc<dyn Fn(String, &mut Window, &mut App) + 'static> = {
-                    let app_handle = self.app.clone();
-                    Rc::new(move |env_id: String, _w: &mut Window, cx: &mut App| {
-                        if let Some(app) = app_handle.upgrade() {
-                            app.update(cx, |app_state, cx| {
-                                app_state.select_settings_server(env_id, cx);
-                            });
-                        }
-                    })
-                };
-
                 let on_probe: Rc<dyn Fn(String, &mut Window, &mut App) + 'static> = {
                     let app_handle = self.app.clone();
                     Rc::new(move |env_id: String, _w: &mut Window, cx: &mut App| {
@@ -1026,7 +1015,6 @@ impl Render for SettingsWindow {
 
                 ServersPage {
                     environments: app.environment_rows(),
-                    on_activate,
                     on_probe,
                     on_edit,
                     on_remove,
@@ -1211,7 +1199,7 @@ impl Render for SettingsWindow {
                 };
 
                 ProjectsPage {
-                    projects: app.active_projects(),
+                    projects: app.all_projects(),
                     on_add_project,
                     on_remove_project,
                 }

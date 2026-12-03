@@ -622,7 +622,6 @@ pub struct ConsoleDesktopApp {
     /// `contextUpdate` stream frames and the on-demand context endpoint.
     pub context_usage: std::collections::HashMap<String, console_core::types::ContextSnapshot>,
     pub environments: Vec<super::environments::Environment>,
-    pub active_env_id: Option<String>,
     pub env_probes: std::collections::HashMap<String, console_ui::settings::ProbeState>,
     pub sessions_by_env: std::collections::HashMap<String, Rc<[SessionHeader]>>,
     pub projects_by_env: std::collections::HashMap<String, Rc<[ProjectInfo]>>,

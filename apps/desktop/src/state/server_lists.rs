@@ -53,7 +53,11 @@ impl ConsoleDesktopApp {
                     |v| v.insert(0, session),
                 );
             }
-            None => self.edit_active_sessions(|v| v.insert(0, session)),
+            None => {
+                if let Some(id) = self.starting_server_id() {
+                    self.edit_server_sessions(&id, |v| v.insert(0, session));
+                }
+            }
         }
     }
 
@@ -154,13 +158,18 @@ impl ConsoleDesktopApp {
         }
     }
 
-    /// The chats of the server the app's client is bound to.
-    pub(crate) fn active_sessions(&self) -> Rc<[SessionHeader]> {
-        self.active_env_id
-            .as_ref()
-            .and_then(|id| self.sessions_by_env.get(id))
+    /// Every server's chats, in server order, a repeated id kept once.
+    pub(crate) fn all_sessions(&self) -> Rc<[SessionHeader]> {
+        let mut seen = std::collections::HashSet::new();
+        let merged: Vec<SessionHeader> = self
+            .environments
+            .iter()
+            .filter_map(|env| self.sessions_by_env.get(&env.id))
+            .flat_map(|list| list.iter())
+            .filter(|s| seen.insert(s.id.clone()))
             .cloned()
-            .unwrap_or_else(|| Rc::from([]))
+            .collect();
+        Rc::from(merged)
     }
 
     /// Every server's projects, for a picker that spans servers: choosing a
@@ -176,14 +185,6 @@ impl ConsoleDesktopApp {
             .cloned()
             .collect();
         Rc::from(merged)
-    }
-
-    pub(crate) fn active_projects(&self) -> Rc<[ProjectInfo]> {
-        self.active_env_id
-            .as_ref()
-            .and_then(|id| self.projects_by_env.get(id))
-            .cloned()
-            .unwrap_or_else(|| Rc::from([]))
     }
 
     /// Apply `f` to every server's list; it finds its chat by id and leaves
@@ -205,17 +206,17 @@ impl ConsoleDesktopApp {
         }
     }
 
-    pub(crate) fn edit_active_sessions(&mut self, f: impl FnOnce(&mut Vec<SessionHeader>)) {
-        let Some(id) = self.active_env_id.clone() else {
-            return;
-        };
-        rc_slice_edit(self.sessions_by_env.entry(id).or_insert_with(|| Rc::from([])), f);
-    }
-
-    pub(crate) fn edit_active_projects(&mut self, f: impl FnOnce(&mut Vec<ProjectInfo>)) {
-        let Some(id) = self.active_env_id.clone() else {
-            return;
-        };
-        rc_slice_edit(self.projects_by_env.entry(id).or_insert_with(|| Rc::from([])), f);
+    /// Edit one server's chat list.
+    pub(crate) fn edit_server_sessions(
+        &mut self,
+        server_id: &str,
+        f: impl FnOnce(&mut Vec<SessionHeader>),
+    ) {
+        rc_slice_edit(
+            self.sessions_by_env
+                .entry(server_id.to_string())
+                .or_insert_with(|| Rc::from([])),
+            f,
+        );
     }
 }

@@ -52,7 +52,7 @@ impl ConsoleDesktopApp {
 
     pub fn refresh_settings(&mut self, cx: &mut Context<Self>) {
         if let Some(persisted) = crate::persistence::store::load_environments() {
-            self.init_environments(Some(persisted), self.active_env_id.clone(), cx);
+            self.init_environments(Some(persisted), cx);
         }
         self.refresh_auth_status(cx);
         // The composer's mic button reads this without the Providers page, so

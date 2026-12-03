@@ -739,7 +739,6 @@ impl ConsoleDesktopApp {
             usage_last_fetched: None,
             context_usage: std::collections::HashMap::new(),
             environments: Vec::new(),
-            active_env_id: None,
             env_probes: std::collections::HashMap::new(),
             sessions_by_env: std::collections::HashMap::new(),
             projects_by_env: std::collections::HashMap::new(),
@@ -776,12 +775,6 @@ impl ConsoleDesktopApp {
             crate::assets::register_remaining_fonts_once(cx);
         });
 
-        let inherited_environment_id = match target {
-            crate::window::WindowLaunchTarget::Fresh { ref environment_id } => {
-                environment_id.clone()
-            }
-            _ => None,
-        };
         // Restore the "the panel has been seen" bit *before* environments
         // init, which is where the panel is first considered. Loading it
         // afterwards would open the panel once on every launch.
@@ -789,13 +782,13 @@ impl ConsoleDesktopApp {
         // Remembered transcript scroll positions, so a chat reopens where it
         // was left rather than at the top.
         app.seed_transcript_scroll_positions(startup.transcript_scroll.as_ref());
-        app.init_environments(startup.environments.clone(), inherited_environment_id, cx);
+        app.init_environments(startup.environments.clone(), cx);
 
         // Windows is a thin client: with no server configured there is nothing
         // to show, so go straight to the add-server form instead of a dead
         // localhost workspace.
         #[cfg(target_os = "windows")]
-        if app.active_env_id.is_none() {
+        if app.environments.is_empty() {
             app.open_add_server(window, cx);
         }
 

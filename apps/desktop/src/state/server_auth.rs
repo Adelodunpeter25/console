@@ -95,7 +95,7 @@ impl ConsoleDesktopApp {
             cx.notify();
             return;
         }
-        let base_url = self.active_environment_url();
+        let base_url = self.selected_server_url();
         // Only a paired device may mint a grant, so say so plainly instead
         // of letting the server answer "Authentication required." to a
         // question the user did not ask.
@@ -204,7 +204,7 @@ impl ConsoleDesktopApp {
 
     /// Drop the device credential from the transport and from disk.
     pub fn unpair_server(&mut self, cx: &mut Context<Self>) {
-        let url = self.active_environment_url();
+        let url = self.selected_server_url();
         let _ = crate::persistence::clear_server_auth(&url);
         self.server_device = None;
         self.server_pairing_grant = None;
