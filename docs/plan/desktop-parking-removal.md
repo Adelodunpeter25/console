@@ -17,6 +17,33 @@ Out of scope:
 - **WebSocket per server**, **server-to-server delegation**, **terminals owned by the server** (listed under Still open).
 - **Mixed-server desks** are still out of scope; merging the same project across servers is Stage G (optional, can ship after F).
 
+## Status
+
+Stages A to G are implemented on PR #113, each its own commit, each with `cargo check` clean and its tests passing (desktop `console-core`, `console-app` and the composer and workspace `console-ui` suites: 215 tests, 0 failures; server project tests pass). **None of it has been run as an app.** Every manual check under Verification is still to do.
+
+| Stage | Commit | Result |
+|---|---|---|
+| A: one list per server | `41a57868`, `5eeb4b0c` | `self.sessions` and `self.projects` are gone; chats and projects live only in `sessions_by_env` / `projects_by_env`. `merge_server_lists` is a pure function in `console-core`. Desk keys carry the server (`server_workspace_key`). |
+| B: every call names its server | `56d175c2`, `0f1a19c1` | `client_for_session` / `_pane` / `_project` / `_desk` / `_server`. `remote_session_action` and `inactive_env_for_session` deleted; one path for every server. |
+| C: Settings selector | `e4cf4808` | Selector in the Settings sidebar; `starting_server` rule in `console-core` with tests. |
+| D: new chat picks its server | `33225314`, `48999294` | Server chip in the floating composer; chats and projects are created on the chosen server. |
+| E: delete parking | `e2301b8f` | `ServerDesk`, parking, the switch, the pending-open id and the parked-browser unload are gone. |
+| F: remove the active concept | `0ebffb1a` | `active_env_id`, "Set as active", the ACTIVE badge and the saved active id are gone. |
+| G: group the same project across servers | `8e49f56b` (server), `078da20c` (desktop) | `ProjectInfo.project_key` from the origin remote; the sidebar merge joins projects by it. |
+
+### What differs from the plan above
+
+- **The Settings pages hold one server's data and clear it on a selector change**, then reload. They do not keep every server's copy side by side. Providers, usage, models, credentials, GitHub, integrations and STT status are still single fields. Still open.
+- **Streams are not per server.** `port_stream`, `automation_stream` and `webhook_stream` follow the starting server. Still open.
+- **The starting server is not persisted.** "Last chat opened" is held in memory, so after a cold start it falls through to the local server, then the first. Still open.
+- **Computer and Devices:** the tabs use the desk's server, but the single shared `computer_view` and `device_view` are repointed by `refresh_server_bound_clients` rather than one view per server. The "disabled with no chat" rule is not done. Still open.
+- **Image and HTML preview clients** are still process-wide, set to the starting server. A chat image from another server uses the wrong client. Still open.
+- **The docked composer has no server chip.** Its project picker lists every server's projects, so choosing one also chooses the server. Only the floating composer has the chip.
+- **Group header** does not yet list which servers hold the project. A new chat from a group header starts on the server of the group's most recent chat.
+- **Project key at list time:** computed on every `GET /api/projects` by running `git remote get-url origin` with a 2 s timeout per project, not stored.
+- **No desktop migration** of old data, as decided: an old `workspace.json` with unprefixed desk keys is not matched and its desks start empty.
+- **Pre-existing failures, not caused by this work:** five server tests (`TestMessageProtoMatchesFixtures`, `TestSessionSettleRoutes`, `TestFreshChatIsNotUnread`, `TestFinishedRunIsUnreadUntilRead`, `TestSessionHeaderRoutes`) fail identically on a checkout without these changes, and `console-ui` has a stale `[[test]]` entry for a deleted file (`browser_driver_script_test`) that stops `cargo test -p console-ui` and `--workspace` from starting.
+
 ## Why: the bugs parking causes (read from the code, not run)
 
 These come from a review of `apps/desktop/src/state`. They are one defect: async work started for one server lands on the single live slot after the slot has been given to another server.
@@ -153,13 +180,6 @@ Needs the server first, then the desktop. This is the only stage that changes `a
 - **Android** reads the same field in `mergeServerLists` afterwards; separate commit.
 - A server that does not send the key keeps one group per server project (nothing to join on).
 
-## Check before Stage E (not read yet)
-
-These decide the cost:
-- **The no-project desk** (`__default__`, key `None`): which server does a terminal opened with no chat use? Proposed: the server last used on that desk, else the selector's starting value. Needs a decision.
-- **Terminals and browser webviews on a hidden desk:** do they keep draining output? This decides whether Stage E changes anything for them.
-- **Secondary windows:** each is its own app today with its own active server. Check that none of the new keyed maps assume one window.
-
 ## Risks
 
 - **Size.** Stage B moves 127 uses across 38 files. The compiler finds every leftover, but the diff is large. Keep it mechanical and split it into commits by area.
@@ -182,7 +202,12 @@ These decide the cost:
   - Take one server offline: the other still works and the sidebar says which one is down.
   - A banner click for either server opens its chat.
 
-## Still open (carried from the deleted plans)
+## Still open
+
+- **Everything under "What differs from the plan above"** that says "Still open".
+- **Run it.** Every manual check under Verification, with two servers.
+
+### Carried from the deleted plans
 
 - **One owner for background streams.** Each window is its own app, so notification streams and the polling of other servers multiply by the number of windows. Move them into the process-wide connections manager and fan events out.
 - **"Open in new window" for a chat on another server.** The launch target carries only the chat id; add the server id.
