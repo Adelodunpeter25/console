@@ -39,6 +39,22 @@ Fix: pass real argv — `RunGit(cwd, "diff", "HEAD", "--", abs)` — keeping the
   - Statuses map to the existing `GitFileStatus` vocabulary (`M`, `A`, `D`, `R`, `C`, `T` → `M`); `staged` is meaningless for a commit and stays false.
 - Keep all new commands on `RunGit` / `runGitCtx` so stderr reaches the caller.
 
+### 1b. Performance (`services/git/cache.go`)
+
+Measured on a 4k-commit, 2.1k-file repo; every git process costs ~2.5ms of fork/exec before it does any work, so the goal is fewer processes and fewer repeated ones — not faster parsing.
+
+- **Cache with per-key coalescing.** `valueCache[V]` is a bounded TTL map where concurrent callers of the same missing key wait on the first one's result instead of repeating the work; a *failed* fill is returned to waiters but never stored, so a broken repo keeps reporting its error.
+- **Commit data is immutable, so it never needs revalidating.** The log, a commit's file list, and a commit's patch are keyed on the SHA itself with a 10-minute TTL. A SHA names fixed content, so a hit is always correct.
+- **The working-tree diff is mutable, so it is keyed on a stamp**: index mtime+size plus the file's own mtime+size, 500ms TTL. The index covers staged changes and git-side writes; the file's own stat covers the plain unstaged edit that leaves the index untouched — which is exactly the case a naive TTL would get wrong.
+- **The log is keyed on a ref stamp** (packed-refs plus the loose ref HEAD points at), so a new commit invalidates it immediately instead of waiting out a TTL.
+- **Stamps never fork git.** `repoCommonDir` resolves `<repo>/.git` (and a worktree's `gitdir:` pointer) by reading the filesystem; using `git rev-parse --git-common-dir` for the stamp cost 2.5ms and made a cached read *slower* than the uncached one.
+- **Drop `%h` from the log format.** git recomputes the abbreviation's uniqueness against the whole object database on every call; the short SHA is now derived from `%H` in Go.
+- **Fetch a commit's file list in one process.** `--raw --numstat -z` emits both blocks from a single `git show`; `--name-status` silently swallows `--numstat`, and the two-call version measured 7.7ms against 5.3ms. The `-z` form also avoids git's ambiguous `dir/{a => b}` rename compaction.
+- **`GIT_OPTIONAL_LOCKS=0` is set in the exec layer**, so every read path — including the subcommands that accept no such flag — stops taking the index lock and cannot contend with the user's own git commands.
+- Do **not** add a server-side diff parser. The server only produces and ships unified diff text; Rust `parse_unified_diff` and Kotlin `SharedNative.parseDiff` already do the parsing. The server's only per-byte cost is protojson escaping (~1.02x size, ~3.9ms for a 1.26MB patch).
+
+Result: a warm log read 4.3ms → 0.10ms, a warm file list 8.4ms → 0.34ms, a warm patch 10.4ms → 0.57ms.
+
 ### 2. Proto (`proto/console/v1/git.proto`)
 
 Add (canonical omissions as elsewhere — `is_git_repository: false` omits its key):
