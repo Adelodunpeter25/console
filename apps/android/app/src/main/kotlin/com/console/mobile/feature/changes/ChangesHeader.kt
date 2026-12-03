@@ -64,12 +64,11 @@ internal fun SourceBar(
                 // what truncates when the two compete for a narrow screen.
                 .weight(1f)
                 .clip(RoundedCornerShape(NewTheme.ChipRadius))
-                .background(if (selectedSha == null) NewTheme.Field else NewTheme.Accent.copy(alpha = 0.10f))
-                .border(
-                    1.dp,
-                    if (selectedSha == null) NewTheme.CardBorder else NewTheme.Accent.copy(alpha = 0.34f),
-                    RoundedCornerShape(NewTheme.ChipRadius),
-                )
+                // One look either way. Colouring the commit state differently
+                // implied the two selections were different kinds of control;
+                // they are the same picker with a different value.
+                .background(NewTheme.Field)
+                .border(1.dp, NewTheme.CardBorder, RoundedCornerShape(NewTheme.ChipRadius))
                 .clickable(onClick = onOpenPicker)
                 .padding(horizontal = 11.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -78,7 +77,7 @@ internal fun SourceBar(
             Icon(
                 if (selectedSha == null) TablerIcons.Outline.GitBranch else TablerIcons.Outline.GitCommit,
                 contentDescription = null,
-                tint = if (selectedSha == null) NewTheme.TextSecondary else NewTheme.Accent,
+                tint = NewTheme.TextSecondary,
                 modifier = Modifier.size(15.dp),
             )
             if (selectedSha == null) {
@@ -89,7 +88,7 @@ internal fun SourceBar(
                 // and it cost the width the subject needed.
                 Text(
                     commit?.subject ?: selectedSha.take(7),
-                    color = NewTheme.Accent,
+                    color = NewTheme.TextPrimary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,

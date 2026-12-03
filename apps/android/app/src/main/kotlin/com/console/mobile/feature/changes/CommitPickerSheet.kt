@@ -31,6 +31,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.console.mobile.ui.components.common.new.BaseSheet
+import com.console.mobile.ui.components.common.new.LoadingState
 import com.console.mobile.ui.components.common.new.SearchInput
 import com.console.mobile.ui.theme.ConsoleMonoFamily
 import com.console.mobile.ui.theme.NewTheme
@@ -88,9 +89,18 @@ fun CommitPickerSheet(
             placeholder = "Search commits",
             modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
         )
+        // A first load or a running search owns the sheet, so it centres rather
+        // than leaving a half-list under the field. Paging a list that is
+        // already on screen must not: it keeps its rows and appends below.
+        if (loading) {
+            LoadingState(
+                caption = if (query.isBlank()) "Loading commits…" else "Searching…",
+                modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+            )
+            return@BaseSheet
+        }
         Text(
             when {
-                loading -> "Loading history…"
                 commits.isEmpty() && query.isNotBlank() -> "No commits match \"$query\""
                 commits.isEmpty() -> "No commits yet"
                 hasMore -> "${commits.size}+ commits"
