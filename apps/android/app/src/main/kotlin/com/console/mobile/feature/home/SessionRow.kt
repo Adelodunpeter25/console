@@ -54,7 +54,6 @@ internal fun SessionRow(
     branch: String?,
     status: SessionStatus?,
     isDraft: Boolean,
-    draftPreview: String?,
     hasAutomation: Boolean = false,
     hasWebhook: Boolean = false,
     hostLabel: String? = null,
@@ -160,37 +159,33 @@ internal fun SessionRow(
             when (session.launch_state) {
                 "provisioning" -> SubLine("Creating worktree…", NewTheme.Accent)
                 "failed" -> SubLine("Worktree failed", NewTheme.Danger)
-                else -> if (isDraft && draftPreview != null) {
-                    SubLine(draftPreview, NewTheme.Warning)
-                } else {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (!hostLabel.isNullOrBlank()) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            ) {
-                                Icon(
-                                    TablerIcons.Outline.Server,
-                                    contentDescription = hostLabel,
-                                    tint = NewTheme.Accent,
-                                    modifier = Modifier.size(12.dp),
-                                )
-                                Text(
-                                    hostLabel,
-                                    color = NewTheme.TextSecondary,
-                                    fontSize = 12.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
+                else -> Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (!hostLabel.isNullOrBlank()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Icon(
+                                TablerIcons.Outline.Server,
+                                contentDescription = hostLabel,
+                                tint = NewTheme.Accent,
+                                modifier = Modifier.size(12.dp),
+                            )
+                            Text(
+                                hostLabel,
+                                color = NewTheme.TextSecondary,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
-                        val meta = listOfNotNull(projectName.ifBlank { null }, branch).joinToString(" · ")
-                        if (meta.isNotBlank()) {
-                            SubLine(meta, NewTheme.TextMuted)
-                        }
+                    }
+                    val meta = listOfNotNull(projectName.ifBlank { null }, branch).joinToString(" · ")
+                    if (meta.isNotBlank()) {
+                        SubLine(meta, NewTheme.TextMuted)
                     }
                 }
             }

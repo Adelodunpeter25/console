@@ -54,7 +54,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.console.mobile.AppContainer
 import com.console.mobile.core.chat.GroupedProjectSection
 import com.console.mobile.core.chat.buildGroupedProjectSections
-import com.console.mobile.core.chat.draftPreview
 import com.console.mobile.core.chat.formatProjectTitle
 import com.console.mobile.core.chat.isDraftSession
 import com.console.mobile.core.chat.sessionBranch
@@ -420,7 +419,6 @@ fun HomeScreen(
                                     ) { session ->
                                         val draft = chatSessions[session.id]
                                         val isDraft = draft != null && isDraftSession(draft)
-                                        val preview = if (isDraft) draftPreview(draft) else null
                                         val status: SessionStatus? = sessionStatuses[session.id]
                                             ?: SessionStatus.fromValue(session.status)
                                         val hostEnv = sessionEnvMap[session.id]
@@ -430,7 +428,6 @@ fun HomeScreen(
                                             branch = branchFor(session),
                                             status = status,
                                             isDraft = isDraft,
-                                            draftPreview = preview,
                                             hasAutomation = session.id in automationSessionIds,
                                             hasWebhook = session.id in webhookSessionIds,
                                             hostLabel = if (multiEnv) hostEnv?.let { envLabels[it.id] ?: it.name } else null,

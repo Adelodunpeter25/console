@@ -190,7 +190,6 @@ internal fun rememberChatTranscriptScroll(
             }
         }
     }
-
     LaunchedEffect(sessionId, sessionReady, messagesLoaded, displaySize, scroll) {
         if (scroll.settledInitialPage || !sessionReady || displaySize <= 0) return@LaunchedEffect
         val remembered = restored

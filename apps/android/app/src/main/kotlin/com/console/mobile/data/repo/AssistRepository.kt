@@ -25,22 +25,27 @@ class AssistRepository(private val api: ConsoleApi) {
     /**
      * Same-project chats for `$` chat-ref suggestions, excluding the current
      * chat. The scope comes from the current session's own header (project,
-     * falling back to cwd), matching the server's ResolveReference scope.
+     * falling back to cwd), matching the server's ResolveReference scope. A
+     * new chat has no server header yet, so its pending project/cwd are passed in.
      */
-    suspend fun listChatRefs(sessionId: String): List<SessionHeader> = withContext(Dispatchers.IO) {
-        if (isNewChatId(sessionId)) return@withContext emptyList()
+    suspend fun listChatRefs(
+        sessionId: String,
+        projectId: String? = null,
+        cwd: String? = null,
+    ): List<SessionHeader> = withContext(Dispatchers.IO) {
         try {
-            val header = try {
-                api.getSession(sessionId, limit = 0).header
-            } catch (_: Exception) {
-                null
-            }
-            val siblings = if (header != null && !header.project_id.isNullOrBlank()) {
-                api.getSessions(projectId = header.project_id)
-            } else if (header != null && !header.cwd.isNullOrBlank()) {
-                api.getSessions(cwd = header.cwd)
-            } else {
-                api.getSessions()
+            val newChat = isNewChatId(sessionId)
+            val header = if (!newChat) {
+                try { api.getSession(sessionId, limit = 0).header } catch (_: Exception) { null }
+            } else null
+            val scopeProject = header?.project_id?.takeIf { it.isNotBlank() }
+                ?: projectId?.takeIf { it.isNotBlank() }
+            val scopeCwd = header?.cwd?.takeIf { it.isNotBlank() }
+                ?: cwd?.takeIf { it.isNotBlank() }
+            val siblings = when {
+                scopeProject != null -> api.getSessions(projectId = scopeProject)
+                scopeCwd != null -> api.getSessions(cwd = scopeCwd)
+                else -> api.getSessions()
             }
             siblings.filter { it.id != sessionId }
         } catch (_: Exception) {

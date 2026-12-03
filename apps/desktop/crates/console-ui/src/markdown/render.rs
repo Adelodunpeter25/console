@@ -1350,23 +1350,33 @@ fn registry_point(
     registry: &SelectionRegistry<TextGeometry>,
     position: Point<Pixels>,
 ) -> Option<(usize, usize)> {
-    let mut best: Option<(usize, f32)> = None;
+    // Elements side by side (table cells) share a vertical range, so ties on
+    // y break by horizontal distance rather than taking the first in the row.
+    let mut best: Option<(usize, (f32, f32))> = None;
     for (index, entry) in registry.entries().iter().enumerate() {
         if layout_missing(&entry.geometry) {
             continue;
         }
         let bounds = entry.geometry.bounds();
-        let distance = if position.y < bounds.top() {
+        let dy = if position.y < bounds.top() {
             f32::from(bounds.top() - position.y)
         } else if position.y > bounds.bottom() {
             f32::from(position.y - bounds.bottom())
         } else {
             0.0
         };
-        if best.is_none_or(|(_, best)| distance < best) {
-            best = Some((index, distance));
+        let dx = if position.x < bounds.left() {
+            f32::from(bounds.left() - position.x)
+        } else if position.x > bounds.right() {
+            f32::from(position.x - bounds.right())
+        } else {
+            0.0
+        };
+        let score = (dy, dx);
+        if best.is_none_or(|(_, best)| score < best) {
+            best = Some((index, score));
         }
-        if distance == 0.0 {
+        if score == (0.0, 0.0) {
             break;
         }
     }
