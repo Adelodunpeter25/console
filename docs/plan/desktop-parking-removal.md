@@ -62,7 +62,8 @@ Paseo shows them in **one project group, one list**, with the host named on a ro
 - A **project** has a server (it was listed by one).
 - A **desk** (one entry in `project_workspace_roots`, keyed by project, project + chat, or project + worktree) belongs to one chat or project, so it belongs to one server. Desktop already swaps desks on every chat click with `switch_desk`. That stays. What goes is swapping *server* state on top of it.
 - **Tabs in a desk** (terminal, file, diff, browser, changes review, computer, device) use the desk's server. The file tree, branches and git badges follow the desk on screen.
-- **No-chat surfaces** (new-chat composer, Settings, Computer and Devices opened from the nav) take a server from a selector. Starting value: the sidebar's server filter if set, else the server of the chat opened last (**persisted across launches**, as Paseo does), else the local server, else the first. Only a server that is currently online is used as a starting value, so a stale id never lands on "host not found". The starting value is shown in the control, never hidden.
+- **No-chat surfaces** (new-chat composer, Settings) take a server from a selector. Starting value: the sidebar's server filter if set, else the server of the chat opened last (**persisted across launches**, as Paseo does), else the local server, else the first. Only a server that is currently online is used as a starting value, so a stale id never lands on "host not found". The starting value is shown in the control, never hidden.
+- **Computer and Devices always belong to a chat.** They are opened only from the new-tab menu (`new_tab_menu.rs`) and the global actions (`global_actions.rs`), both of which act on the focused pane. So they never need a selector: they use the server of the chat whose desk they are opened in. When no chat is selected, the two entries are disabled in the menu and the actions do nothing, instead of opening on some default server. (This is a small behaviour change from today, where they open into any pane.)
 
 What replaces `self.client`: `console_core::connections::shared()` already holds one client per server, never repointed. Callers look it up by server id at the point of use: `client_for_server(id)`, `client_for_session(id)`, `client_for_desk()`.
 
@@ -98,13 +99,14 @@ Stages A to F are desktop only. Stage G also touches the server and proto. Each 
 - The 127 uses move in this order: session and run calls (the chat's server), project and git calls (the project's server), file tree, terminal, file and diff tabs (the desk's server), then the rest. The compiler lists what is left.
 - Run, attach, steer and queue tasks capture the chat's server client once at start and use it for the whole run, so a run on server A finishes correctly while server B is on screen. Bug 1 is only gone for good after Stage E.
 - `remote_session_action` is deleted. One `session_action(id, action)` resolves the chat's server and works the same for every server. The 6 `inactive_env_for_session` sites go with it.
-- `set_workspace_image_client` and `set_html_render_client` become lookups by server (those views already know their chat) instead of one global that is repointed. The palettes and the Computer and Device views take a server when opened.
+- `set_workspace_image_client` and `set_html_render_client` become lookups by server (those views already know their chat) instead of one global that is repointed. The palettes take a server when opened. `computer_view` and `device_view` are single shared entities today, repointed by `set_client` and `set_base_url`; they become one view per server (a map keyed by server id), created on first use by a chat on that server, so two desks on two servers never share a surface.
 - Layout save and restore use the chat's server, not `active_env_id`.
 
 ### Stage C: settings-like state per server, Settings selector
 
 - Providers, models, favorites, usage, auth status, STT status, provider credentials, GitHub, integrations, automations, webhooks and port forwards become keyed by server (one `PerServer<T>` map, like Android's `PerServerState`). A page shows the selected server's cached data at once and nothing is cleared when the selector changes.
 - `port_stream`, `automation_stream` and `webhook_stream` become one set per saved server, started, stopped or restarted as servers are added, removed or re-addressed, the way `sync_notification_streams` already works.
+- `open_computer_tab` and `open_device_tab` need a selected chat: disable both entries in the new-tab menu and make the two global actions a no-op without one. Their tab and view use the chat's server.
 - The Settings sidebar gets the server selector. The settings window takes the connections registry and a selected server instead of one `ConsoleClient`.
 - Composer pickers that need providers or models (model, thinking level) read the draft's or the chat's server.
 
@@ -176,6 +178,7 @@ These decide the cost:
   - Open chats from both servers back to back. No reload, no flicker, right titles, right file tree.
   - Start a new chat on each server from the composer dropdown (floating and normal) and send it. It lands on the chosen server.
   - Settle and delete chats on the server you are not looking at. Their tabs close.
+  - With no chat selected, Computer and Devices are disabled in the new-tab menu. With a chat on each server, each opens its own server's surface.
   - Flip the Settings selector. Providers, usage and MCP change at once and nothing is cleared.
   - Take one server offline: the other still works and the sidebar says which one is down.
   - A banner click for either server opens its chat.
