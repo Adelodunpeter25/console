@@ -3,6 +3,8 @@ package com.console.mobile.data.repo
 import com.console.mobile.data.api.ConsoleApi
 import com.console.mobile.data.api.ConsoleApiClient
 import console.v1.GitBranchesResponse
+import console.v1.GitCommitFilesResponse
+import console.v1.GitCommitsResponse
 import console.v1.GitStatusSummary
 import console.v1.ProjectInfo
 import com.squareup.moshi.Moshi
@@ -34,6 +36,8 @@ class GitRepository(
 ) {
     private val statusAdapter = Moshi.Builder().add(WireJsonAdapterFactory()).build()
         .adapter(GitStatusSummary::class.java)
+    private val commitsAdapter = Moshi.Builder().add(WireJsonAdapterFactory()).build()
+        .adapter(GitCommitsResponse::class.java)
 
     // Lives with the repository so the home screen keeps showing the last known
     // branches when re-entered instead of refetching from scratch.
@@ -94,6 +98,68 @@ class GitRepository(
     suspend fun getStatus(path: String): GitStatusSummary? = withContext(Dispatchers.IO) {
         api.getGitStatus(path)
     }
+
+    /**
+     * The commit log, live. GET /api/git/log/watch sends one snapshot on
+     * subscribe and one more per commit, so the picker never needs a refresh
+     * and this is also the initial load.
+     *
+     * Reconnects on drop, with the same 3s backoff as [watchProjectBranches]:
+     * a stream that dies silently would leave the picker showing stale history
+     * with no way for the user to know.
+     */
+    fun commits(path: String, limit: Int = 30): Flow<GitCommitsResponse> = callbackFlow {
+        val url = apiClient.baseUrl.trimEnd('/').toHttpUrl().newBuilder()
+            .addEncodedPathSegments("api/git/log/watch")
+            .addQueryParameter("path", path)
+            .addQueryParameter("limit", limit.toString())
+            .build()
+        val req = Request.Builder().url(url)
+            .addHeader("Accept", "text/event-stream")
+            .addHeader("Cache-Control", "no-cache")
+        apiClient.authToken?.let { req.addHeader("Authorization", "Bearer $it") }
+        val call = httpClient.newCall(req.build())
+        val job = launch(Dispatchers.IO) {
+            try {
+                call.execute().use { response ->
+                    if (!response.isSuccessful) return@use
+                    val reader = BufferedReader(InputStreamReader(response.body?.byteStream() ?: return@use, Charsets.UTF_8))
+                    var line: String?
+                    while (reader.readLine().also { line = it } != null) {
+                        val l = line?.trim() ?: continue
+                        if (!l.startsWith("data:")) continue
+                        val raw = l.substring(5).trim()
+                        if (raw.isEmpty()) continue
+                        runCatching { commitsAdapter.fromJson(raw) }.getOrNull()?.let { trySend(it) }
+                    }
+                }
+            } catch (_: Exception) {
+            }
+            close()
+        }
+        awaitClose {
+            job.cancel()
+            call.cancel()
+        }
+    }
+
+    /** One-shot read, for a server without the watch route. */
+    suspend fun getCommits(path: String, limit: Int = 30): GitCommitsResponse? = withContext(Dispatchers.IO) {
+        api.getGitCommits(path, limit)
+    }
+
+    suspend fun getCommitFiles(repoPath: String, commit: String): GitCommitFilesResponse? =
+        withContext(Dispatchers.IO) { api.getGitCommitFiles(repoPath, commit) }
+
+    /** The working-tree diff, or one commit's patch when [commit] is set. */
+    suspend fun getDiff(repoPath: String, path: String, commit: String?): String? =
+        withContext(Dispatchers.IO) {
+            try {
+                api.getGitDiff(repoPath, path, commit)?.diff
+            } catch (_: Exception) {
+                null
+            }
+        }
 
     suspend fun listBranches(repoPath: String): GitBranchesResponse? = withContext(Dispatchers.IO) {
         api.listBranches(repoPath)

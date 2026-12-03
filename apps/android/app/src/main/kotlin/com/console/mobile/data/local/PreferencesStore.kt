@@ -7,6 +7,9 @@ import com.console.mobile.data.api.ConsoleJson
 import com.console.mobile.data.store.Environment
 import kotlinx.serialization.Serializable
 
+/** Which side the Changes screen reads: git history, or the recorded session diff. */
+enum class DiffSource { GIT, SESSION }
+
 @Serializable
 data class PersistedEnvironments(
     val environments: List<Environment> = emptyList(),
@@ -87,6 +90,20 @@ class PreferencesStore(context: Context) {
 
     /** Home section keys the user collapsed. Settled is collapsed until the
      * user first toggles something. */
+    /**
+     * Which diff the Changes screen shows by default. Git wins: with code-mode
+     * active the agent writes through the JavaScript REPL, so the session diff
+     * recorded by the run service no longer reflects what actually changed.
+     */
+    var diffSource: DiffSource
+        get() = when (prefs.getString(KEY_DIFF_SOURCE, null)) {
+            DiffSource.SESSION.name -> DiffSource.SESSION
+            else -> DiffSource.GIT
+        }
+        set(value) {
+            prefs.edit().putString(KEY_DIFF_SOURCE, value.name).apply()
+        }
+
     fun loadCollapsedSections(): Set<String> =
         prefs.getStringSet(KEY_COLLAPSED_SECTIONS, null)?.toSet() ?: setOf("settled")
 
@@ -116,5 +133,6 @@ class PreferencesStore(context: Context) {
         const val KEY_ONBOARDING_DISMISSED = "onboarding_dismissed"
         const val KEY_ONBOARDING_SEEN = "onboarding_seen"
         const val KEY_COLLAPSED_SECTIONS = "home_collapsed_sections"
+        const val KEY_DIFF_SOURCE = "diff_source"
     }
 }

@@ -14,6 +14,8 @@ import console.v1.FsDirectoryTree
 import console.v1.FsFileContent
 import console.v1.FsTreeEntry
 import console.v1.GitBranchesResponse
+import console.v1.GitCommitFilesResponse
+import console.v1.GitCommitsResponse
 import console.v1.GitDiffResponse
 import console.v1.GitStatusSummary
 import com.console.mobile.data.model.McpOAuthCallbackPayload
@@ -113,6 +115,9 @@ interface ConsoleApi {
     suspend fun deleteDir(path: String)
     // git
     suspend fun getGitStatus(path: String): GitStatusSummary?
+    suspend fun getGitCommits(path: String, limit: Int): GitCommitsResponse?
+    suspend fun getGitCommitFiles(path: String, commit: String): GitCommitFilesResponse?
+    suspend fun getGitDiff(repoPath: String, path: String, commit: String?): GitDiffResponse?
     suspend fun listBranches(repoPath: String): GitBranchesResponse?
     suspend fun checkoutBranch(repoPath: String, branch: String)
     suspend fun getSessionContext(sessionId: String): console.v1.ContextSnapshot?
