@@ -79,4 +79,84 @@ class MergeServerListsTest {
         assertEquals(listOf("p", "q"), state.allProjects.map { it.id })
         assertTrue(ProjectState().allProjects.isEmpty())
     }
+
+    private fun keyed(id: String, key: String, path: String) = ProjectInfo(id = id, name = id, path = path, project_key = key)
+
+    @Test
+    fun theSameRepoOnTwoServersIsOneProjectWithEveryChatUnderIt() {
+        val both = mapOf(
+            "a" to listOf(chat("a1", "pa"), chat("a2", "pa")),
+            "b" to listOf(chat("b1", "pb"), chat("b2", "pb"), chat("b3", "pb")),
+        )
+        val keyedProjects = mapOf(
+            "a" to listOf(keyed("pa", "remote:github.com/o/r", "/a/r")),
+            "b" to listOf(keyed("pb", "remote:github.com/o/r", "/b/r")),
+        )
+        val merged = mergeServerLists(listOf(a, b), both, keyedProjects, null, null)
+        assertEquals(listOf("pa"), merged.projects.map { it.id })
+        assertEquals(5, merged.sessions.size)
+        assertTrue(merged.sessions.all { it.project_id == "pa" })
+        assertEquals("Beta", merged.serverOf["b2"]?.name)
+    }
+
+    @Test
+    fun theProjectFilterOnAJoinedGroupKeepsChatsFromEveryServer() {
+        val both = mapOf("a" to listOf(chat("a1", "pa")), "b" to listOf(chat("b1", "pb")))
+        val keyedProjects = mapOf(
+            "a" to listOf(keyed("pa", "remote:x/y", "/a")),
+            "b" to listOf(keyed("pb", "remote:x/y", "/b")),
+        )
+        val merged = mergeServerLists(listOf(a, b), both, keyedProjects, null, "pa")
+        assertEquals(listOf("a1", "b1"), merged.sessions.map { it.id })
+    }
+
+    @Test
+    fun onlyTheDisplayedCopyIsRewritten() {
+        val source = chat("b1", "pb")
+        val keyedProjects = mapOf(
+            "a" to listOf(keyed("pa", "remote:x/y", "/a")),
+            "b" to listOf(keyed("pb", "remote:x/y", "/b")),
+        )
+        val merged = mergeServerLists(listOf(a, b), mapOf("b" to listOf(source)), keyedProjects, null, null)
+        assertEquals("pa", merged.sessions[0].project_id)
+        assertEquals("pb", source.project_id)
+    }
+
+    @Test
+    fun differentReposStayApart() {
+        val keyedProjects = mapOf(
+            "a" to listOf(keyed("pa", "remote:x/one", "/a")),
+            "b" to listOf(keyed("pb", "remote:x/two", "/b")),
+        )
+        assertEquals(2, mergeServerLists(listOf(a, b), emptyMap(), keyedProjects, null, null).projects.size)
+    }
+
+    @Test
+    fun aServerWithNoKeyJoinsNothing() {
+        val keyedProjects = mapOf(
+            "a" to listOf(keyed("pa", "remote:x/y", "/a")),
+            "b" to listOf(keyed("pb", "", "/b")),
+        )
+        assertEquals(2, mergeServerLists(listOf(a, b), emptyMap(), keyedProjects, null, null).projects.size)
+    }
+
+    @Test
+    fun aKeyUsedTwiceOnOneServerIsNotMerged() {
+        val keyedProjects = mapOf(
+            "a" to listOf(keyed("pa1", "remote:x/y", "/a1"), keyed("pa2", "remote:x/y", "/a2")),
+            "b" to listOf(keyed("pb", "remote:x/y", "/b")),
+        )
+        assertEquals(3, mergeServerLists(listOf(a, b), emptyMap(), keyedProjects, null, null).projects.size)
+    }
+
+    @Test
+    fun aChatFoundByFolderJoinsToo() {
+        val byFolder = SessionHeader(id = "b1", cwd = "/b", project_id = null)
+        val keyedProjects = mapOf(
+            "a" to listOf(keyed("pa", "remote:x/y", "/a")),
+            "b" to listOf(keyed("pb", "remote:x/y", "/b")),
+        )
+        val merged = mergeServerLists(listOf(a, b), mapOf("b" to listOf(byFolder)), keyedProjects, null, null)
+        assertEquals("pa", merged.sessions[0].project_id)
+    }
 }

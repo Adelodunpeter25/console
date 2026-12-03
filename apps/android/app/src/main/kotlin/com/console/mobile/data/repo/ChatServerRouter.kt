@@ -86,6 +86,13 @@ data class MergedLists(
  * Merge every server's lists in saved order. A chat or project id a server
  * repeats is kept once, from the first server. [envFilter] limits the merge to
  * one server and [projectFilter] to one project's chats.
+ *
+ * The same repository on two servers is one project: projects sharing a
+ * non-empty `project_key` collapse into the first one seen, and the chats of
+ * the others are listed under it. A key only joins projects when it is unique
+ * within its own server, and a server that sends no key joins nothing. Only the
+ * copies returned here change; a chat's own header, and so the server its calls
+ * go to, stays as the server sent it.
  */
 fun mergeServerLists(
     servers: List<com.console.mobile.data.store.Environment>,
@@ -94,25 +101,53 @@ fun mergeServerLists(
     envFilter: String?,
     projectFilter: String?,
 ): MergedLists {
+    val visible = servers.filter { envFilter == null || it.id == envFilter }
+    val joinedTo = joinedProjectIds(visible, projectsByServer)
     val sessions = mutableListOf<SessionHeader>()
     val projects = mutableListOf<console.v1.ProjectInfo>()
     val seenSessions = HashSet<String>()
     val seenProjects = HashSet<String>()
     val serverOf = HashMap<String, com.console.mobile.data.store.Environment>()
-    for (server in servers) {
-        if (envFilter != null && server.id != envFilter) continue
+    for (server in visible) {
+        val own = projectsByServer[server.id].orEmpty()
         for (s in sessionsByServer[server.id].orEmpty()) {
-            if (projectFilter != null && s.project_id != projectFilter) continue
+            val project = own.firstOrNull { it.id == s.project_id || (s.cwd.isNotEmpty() && it.path == s.cwd) }
+            val joined = project?.let { joinedTo[server.id to it.id] }
+            val shown = if (joined != null && joined != s.project_id) s.copy(project_id = joined) else s
+            if (projectFilter != null && shown.project_id != projectFilter) continue
             if (seenSessions.add(s.id)) {
-                sessions.add(s)
+                sessions.add(shown)
                 serverOf[s.id] = server
             }
         }
-        for (p in projectsByServer[server.id].orEmpty()) {
-            if (seenProjects.add(p.id)) projects.add(p)
+        for (p in own) {
+            val joinedElsewhere = joinedTo[server.id to p.id]?.let { it != p.id } == true
+            if (!joinedElsewhere && seenProjects.add(p.id)) projects.add(p)
         }
     }
     return MergedLists(sessions, projects, serverOf)
+}
+
+/** (server id, project id) to the id of the project it joins, for projects sharing a usable key. */
+private fun joinedProjectIds(
+    servers: List<com.console.mobile.data.store.Environment>,
+    projectsByServer: Map<String, List<console.v1.ProjectInfo>>,
+): Map<Pair<String, String>, String> {
+    val usesInServer = HashMap<Pair<String, String>, Int>()
+    for (server in servers) {
+        for (p in projectsByServer[server.id].orEmpty()) {
+            if (p.project_key.isNotEmpty()) usesInServer.merge(server.id to p.project_key, 1, Int::plus)
+        }
+    }
+    val firstForKey = HashMap<String, String>()
+    val joined = HashMap<Pair<String, String>, String>()
+    for (server in servers) {
+        for (p in projectsByServer[server.id].orEmpty()) {
+            if (p.project_key.isEmpty() || usesInServer[server.id to p.project_key] != 1) continue
+            joined[server.id to p.id] = firstForKey.getOrPut(p.project_key) { p.id }
+        }
+    }
+    return joined
 }
 
 /**
