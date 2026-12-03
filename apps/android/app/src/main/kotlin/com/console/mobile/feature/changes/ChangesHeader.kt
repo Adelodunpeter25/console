@@ -26,7 +26,6 @@ import io.github.lyxnx.compose.ui.tablericons.outline.ChevronDown
 import io.github.lyxnx.compose.ui.tablericons.outline.GitBranch
 import io.github.lyxnx.compose.ui.tablericons.outline.GitCommit
 import com.console.mobile.feature.chat.DiffSummaryBadge
-import com.console.mobile.ui.theme.ConsoleMonoFamily
 import com.console.mobile.ui.theme.NewTheme
 import console.v1.GitCommit
 
@@ -85,18 +84,14 @@ internal fun SourceBar(
             if (selectedSha == null) {
                 Text("Working tree", color = NewTheme.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             } else {
+                // The subject alone, no short sha: the hash added a second,
+                // unreadable identifier for a commit the subject already names,
+                // and it cost the width the subject needed.
                 Text(
-                    commit?.short_sha ?: selectedSha!!.take(7),
+                    commit?.subject ?: selectedSha.take(7),
                     color = NewTheme.Accent,
-                    fontSize = 12.sp,
-                    fontFamily = ConsoleMonoFamily,
-                )
-                // The subject gives way first: it is the only open-ended text
-                // on the row, and one line of it is enough to recognise a commit.
-                Text(
-                    commit?.subject ?: "Commit",
-                    color = NewTheme.TextMuted,
-                    fontSize = 12.5.sp,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
