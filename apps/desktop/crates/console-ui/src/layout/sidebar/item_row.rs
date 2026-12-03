@@ -1,4 +1,4 @@
-//! Shared anatomy of a single-line sidebar row, used by session and draft
+//! Shared anatomy of a sidebar row, used by session and draft
 //! items so their height, padding, status slot and title style cannot drift.
 
 use gpui::{
@@ -13,8 +13,8 @@ use crate::theme::Theme;
 const ROW_HEIGHT: f32 = 36.0;
 const ROW_PADDING_X: f32 = 6.0;
 const ROW_RADIUS: f32 = 6.0;
-const ROW_GAP: f32 = 6.0;
-const STATUS_SLOT: f32 = 16.0;
+pub const ROW_GAP: f32 = 6.0;
+pub const STATUS_SLOT: f32 = 16.0;
 const TITLE_SIZE: f32 = 13.5;
 
 /// The row shell: fixed height, highlight when active or hovered, children laid
@@ -24,7 +24,8 @@ pub fn row_container(id: ElementId, is_active: bool, theme: Theme) -> Stateful<D
         .id(id)
         .w_full()
         .min_w_0()
-        .h(px(ROW_HEIGHT))
+        .min_h(px(ROW_HEIGHT))
+        .py(px(6.0))
         .px(px(ROW_PADDING_X))
         .rounded(px(ROW_RADIUS))
         .cursor_default()
@@ -76,6 +77,12 @@ pub fn draft_badge(id: ElementId, theme: Theme) -> Stateful<Div> {
         .justify_center()
         .tooltip(Tooltip::text("Unsent draft"))
         .child(app_icon(IconName::Pencil, 12.0, theme.text_tertiary))
+}
+
+/// What a chat's second line shows: the server it lives on, when there is one.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SessionRowMeta {
+    pub host: Option<String>,
 }
 
 /// Marker shown next to a title when the chat has an active automation or webhook.

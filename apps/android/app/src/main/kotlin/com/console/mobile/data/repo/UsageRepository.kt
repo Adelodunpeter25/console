@@ -1,7 +1,5 @@
 package com.console.mobile.data.repo
 
-import com.console.mobile.data.api.ConsoleApi
-import console.v1.UsageReport
 import com.console.mobile.data.store.UsageStateHolder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -9,8 +7,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** Provider usage, per server: a chat reads its own server's, Settings the picked one's. */
 class UsageRepository(
-    private val api: ConsoleApi,
+    private val servers: SettingsServers,
     private val usageState: UsageStateHolder,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
 ) {
@@ -18,42 +17,47 @@ class UsageRepository(
         const val STALE_MS = 30_000L
     }
 
-    fun loadAllUsage(force: Boolean = false) {
-        val last = usageState.state.value.lastFetchedAt
+    fun loadAllUsage(serverId: String, force: Boolean = false) {
+        val api = servers.api(serverId) ?: return
+        val current = usageState.stateOf(serverId)
+        val last = current.lastFetchedAt
         val isStale = last == null || (System.currentTimeMillis() - last) > STALE_MS
-        if (!force && !isStale && usageState.state.value.reports.isNotEmpty()) return
+        if (!force && !isStale && current.reports.isNotEmpty()) return
 
         scope.launch {
-            usageState.patch { it.copy(loading = true, error = null) }
+            usageState.patch(serverId) { it.copy(loading = true, error = null) }
             try {
                 val reports = withContext(Dispatchers.IO) { api.getAllUsage() }
-                usageState.set(
-                    usageState.state.value.copy(
+                usageState.patch(serverId) {
+                    it.copy(
                         reports = reports,
                         loading = false,
                         error = null,
                         lastFetchedAt = System.currentTimeMillis(),
-                    ),
-                )
+                    )
+                }
             } catch (e: Exception) {
-                usageState.patch { it.copy(loading = false, error = e.message ?: "Failed to load usage") }
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                usageState.patch(serverId) { it.copy(loading = false, error = e.message ?: "Failed to load usage") }
             }
         }
     }
 
-    fun loadUsage(providerId: String) {
-        val cached = usageState.state.value.reports[providerId]
-        val last = usageState.state.value.lastFetchedAt
+    fun loadUsage(serverId: String, providerId: String) {
+        val api = servers.api(serverId) ?: return
+        val current = usageState.stateOf(serverId)
+        val cached = current.reports[providerId]
+        val last = current.lastFetchedAt
         val isStale = last == null || (System.currentTimeMillis() - last) > STALE_MS
         if (cached != null && !isStale) return
 
         scope.launch {
-            usageState.patch {
+            usageState.patch(serverId) {
                 it.copy(loadingByProvider = it.loadingByProvider + (providerId to true))
             }
             try {
                 val report = withContext(Dispatchers.IO) { api.getProviderUsage(providerId) }
-                usageState.patch {
+                usageState.patch(serverId) {
                     it.copy(
                         reports = it.reports + (providerId to report),
                         loadingByProvider = it.loadingByProvider + (providerId to false),
@@ -61,7 +65,8 @@ class UsageRepository(
                     )
                 }
             } catch (e: Exception) {
-                usageState.patch {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                usageState.patch(serverId) {
                     it.copy(
                         loadingByProvider = it.loadingByProvider + (providerId to false),
                         error = e.message ?: "Failed to load usage for $providerId",
@@ -71,7 +76,7 @@ class UsageRepository(
         }
     }
 
-    fun invalidate(providerId: String? = null) {
-        usageState.invalidate(providerId)
+    fun invalidate(serverId: String, providerId: String? = null) {
+        usageState.invalidate(serverId, providerId)
     }
 }

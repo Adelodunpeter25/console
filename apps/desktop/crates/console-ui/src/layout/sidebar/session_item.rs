@@ -8,7 +8,10 @@ use gpui::{
     canvas, deferred, div, prelude::FluentBuilder, px,
 };
 
-use super::item_row::{draft_badge, row_container, scheduled_badge, status_slot, title_label};
+use super::item_row::{
+    SessionRowMeta, ROW_GAP, STATUS_SLOT, draft_badge, row_container, scheduled_badge, status_slot,
+    title_label,
+};
 use super::session_card::{
     CardStatusMark, SidebarHoverManager, dismiss_card, on_card_hover, on_row_hover,
     render_session_card_content,
@@ -79,6 +82,19 @@ pub fn settle_tooltip_label(settled: bool) -> String {
     format!("{action} ({SETTLE_SHORTCUT_LABEL})")
 }
 
+/// The row's second line: the server the chat lives on, always shown in full.
+fn server_line(text: &str, theme: Theme) -> gpui::Div {
+    div()
+        .ml(px(STATUS_SLOT + ROW_GAP))
+        .flex()
+        .items_center()
+        .gap_x(px(4.0))
+        .text_size(px(11.5))
+        .text_color(theme.text_ghost)
+        .child(div().flex_none().child(app_icon(IconName::Server, 11.0, theme.text_ghost)))
+        .child(div().flex_none().child(text.to_string()))
+}
+
 #[derive(IntoElement)]
 pub struct SidebarSessionItem {
     session: SessionHeader,
@@ -87,6 +103,7 @@ pub struct SidebarSessionItem {
     has_draft: bool,
     has_automation: bool,
     has_webhook: bool,
+    host_badge: Option<SessionRowMeta>,
     is_renaming: bool,
     rename_input: Option<Entity<ComposerInput>>,
     project_name: String,
@@ -130,6 +147,7 @@ impl SidebarSessionItem {
             has_draft,
             has_automation: false,
             has_webhook: false,
+            host_badge: None,
             is_renaming,
             rename_input,
             project_name,
@@ -149,6 +167,11 @@ impl SidebarSessionItem {
     pub fn scheduled(mut self, has_automation: bool, has_webhook: bool) -> Self {
         self.has_automation = has_automation;
         self.has_webhook = has_webhook;
+        self
+    }
+
+    pub fn host_badge(mut self, badge: Option<SessionRowMeta>) -> Self {
+        self.host_badge = badge;
         self
     }
 }
@@ -281,6 +304,8 @@ impl RenderOnce for SidebarSessionItem {
             .read(cx)
             .clone();
 
+        let host_label = self.host_badge.as_ref().and_then(|m| m.host.as_deref());
+
         let mut row = row_container(ElementId::Name(session.id.clone().into()), is_active, theme)
             .relative()
             .child(
@@ -320,24 +345,31 @@ impl RenderOnce for SidebarSessionItem {
                     .flex_1()
                     .min_w_0()
                     .flex()
-                    .items_center()
-                    .gap_x(px(6.0))
-                    .child(status_indicator)
-                    .child(title)
-                    .when(self.has_automation || self.has_webhook, |el| {
-                        el.child(scheduled_badge(
-                            ElementId::Name(format!("scheduled-{}", session.id).into()),
-                            self.has_automation,
-                            self.has_webhook,
-                            theme,
-                        ))
-                    })
-                    .when(self.has_draft, |el| {
-                        el.child(draft_badge(
-                            ElementId::Name(format!("draft-{}", session.id).into()),
-                            theme,
-                        ))
-                    }),
+                    .flex_col()
+                    .gap_y(px(2.0))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_x(px(ROW_GAP))
+                            .child(status_indicator)
+                            .child(title)
+                            .when(self.has_automation || self.has_webhook, |el| {
+                                el.child(scheduled_badge(
+                                    ElementId::Name(format!("scheduled-{}", session.id).into()),
+                                    self.has_automation,
+                                    self.has_webhook,
+                                    theme,
+                                ))
+                            })
+                            .when(self.has_draft, |el| {
+                                el.child(draft_badge(
+                                    ElementId::Name(format!("draft-{}", session.id).into()),
+                                    theme,
+                                ))
+                            }),
+                    )
+                    .when_some(host_label, |col, label| col.child(server_line(label, theme))),
             );
 
         if is_card_active
@@ -408,6 +440,7 @@ impl RenderOnce for SidebarSessionItem {
                     session.updated_at,
                     model_name.as_deref(),
                     &self.project_name,
+                    self.host_badge.as_ref().and_then(|m| m.host.as_deref()),
                     branch,
                     is_worktree,
                     status_label,
@@ -473,6 +506,7 @@ pub fn render_sidebar_session_item(
     has_draft: bool,
     has_automation: bool,
     has_webhook: bool,
+    host_badge: Option<SessionRowMeta>,
     on_select: &Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
     on_open_in_new_window: &Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
     on_rename: &Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
@@ -567,5 +601,6 @@ pub fn render_sidebar_session_item(
         },
     )
     .scheduled(has_automation, has_webhook)
+    .host_badge(host_badge)
     .into_any_element()
 }

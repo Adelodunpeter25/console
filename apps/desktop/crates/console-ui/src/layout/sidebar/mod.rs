@@ -10,6 +10,7 @@ pub use group_header::{
 pub use session_card::{
     SidebarHoverManager, dismiss_card, on_card_hover, on_row_hover, render_session_card_content,
 };
+pub use item_row::SessionRowMeta;
 pub use session_item::{
     CancelSessionRename, CommitSessionRename, SidebarSessionItem, init_session_rename_keybindings,
     render_sidebar_session_item,
@@ -54,7 +55,7 @@ use crate::input::ComposerInput;
 use crate::primitives::menu::{ContextMenuHandle, MenuAlign, MenuItem, dropdown_menu};
 use crate::primitives::tooltip::Tooltip;
 use crate::primitives::{IconName, app_icon};
-use crate::settings::EnvironmentRow;
+use crate::settings::{EnvironmentRow, ProbeState};
 use crate::theme::Theme;
 use crate::utils::{ProjectSectionKey, group_indices_by_project, partition_settled};
 
@@ -167,6 +168,37 @@ impl SidebarRow {
 #[derive(Default)]
 struct SidebarScrollTracker {
     row_keys: Vec<SidebarRowKey>,
+    /// The chat the list was last scrolled to, so a selection is revealed once
+    /// and the list is then left to the user's own scrolling.
+    revealed: Option<String>,
+}
+
+/// Where the selected chat sits in the list, if it is shown. A chat in a
+/// collapsed section has no row.
+pub fn selected_row_index(keys: &[SidebarRowKey], selected: &str) -> Option<usize> {
+    keys.iter()
+        .position(|key| matches!(key, SidebarRowKey::Session(id) if id == selected))
+}
+
+/// The row to scroll into view for this render, or `None` to leave the list
+/// alone. A new selection is revealed once. A selection with no row yet (the
+/// list is still loading, or its section is collapsed) is not marked as
+/// revealed, so it is revealed as soon as its row appears.
+pub fn reveal_selected(
+    revealed: &mut Option<String>,
+    selected: Option<&str>,
+    row: Option<usize>,
+) -> Option<usize> {
+    let Some(selected) = selected else {
+        *revealed = None;
+        return None;
+    };
+    let row = row?;
+    if revealed.as_deref() == Some(selected) {
+        return None;
+    }
+    *revealed = Some(selected.to_string());
+    Some(row)
 }
 
 /// Determine the target scroll offset after the sidebar row structure has changed
@@ -237,6 +269,12 @@ pub struct SidebarView {
     pub automation_sessions: HashSet<String>,
     /// Sessions with an active webhook subscription.
     pub webhook_sessions: HashSet<String>,
+    /// Host badge per session id (omitted for local host by default).
+    pub host_badges: HashMap<String, SessionRowMeta>,
+    /// Active environment filter (`None` = all environments).
+    pub env_filter: Option<String>,
+    pub env_filter_menu: Option<ContextMenuHandle>,
+    pub on_select_env_filter: Option<Rc<dyn Fn(Option<String>, &mut Window, &mut App) + 'static>>,
     /// Whether the Pinned section is collapsed (rows hidden, sticky header
     /// chevron flipped).
     pub pinned_collapsed: bool,
@@ -268,10 +306,7 @@ pub struct SidebarView {
     rename_input: Option<Entity<ComposerInput>>,
     on_resize_start: Rc<dyn Fn(f32, &mut Window, &mut App) + 'static>,
     on_open_settings: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
-    on_open_server_settings: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
     pub environments: Vec<EnvironmentRow>,
-    pub server_menu: ContextMenuHandle,
-    on_switch_environment: Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
     pub search_active: bool,
     pub search_query: String,
     pub search_input: Option<Entity<ComposerInput>>,
@@ -297,7 +332,6 @@ impl SidebarView {
         settled_collapsed: bool,
         sidebar_list_state: ListState,
         environments: Vec<EnvironmentRow>,
-        server_menu: ContextMenuHandle,
         on_select_session: impl Fn(String, &mut Window, &mut App) + 'static,
         on_open_in_new_window: impl Fn(String, &mut Window, &mut App) + 'static,
         on_new_chat: impl Fn(&mut Window, &mut App) + 'static,
@@ -319,8 +353,6 @@ impl SidebarView {
         rename_input: Option<Entity<ComposerInput>>,
         on_resize_start: impl Fn(f32, &mut Window, &mut App) + 'static,
         on_open_settings: impl Fn(&mut Window, &mut App) + 'static,
-        on_open_server_settings: impl Fn(&mut Window, &mut App) + 'static,
-        on_switch_environment: impl Fn(String, &mut Window, &mut App) + 'static,
     ) -> Self {
         Self {
             visible,
@@ -334,6 +366,10 @@ impl SidebarView {
             draft_summaries,
             automation_sessions: HashSet::new(),
             webhook_sessions: HashSet::new(),
+            host_badges: HashMap::new(),
+            env_filter: None,
+            env_filter_menu: None,
+            on_select_env_filter: None,
             pinned_collapsed,
             workspaces_collapsed,
             settled_collapsed,
@@ -359,10 +395,7 @@ impl SidebarView {
             rename_input,
             on_resize_start: Rc::new(on_resize_start),
             on_open_settings: Rc::new(on_open_settings),
-            on_open_server_settings: Rc::new(on_open_server_settings),
             environments,
-            server_menu,
-            on_switch_environment: Rc::new(on_switch_environment),
             search_active: false,
             search_query: String::new(),
             search_input: None,
@@ -399,6 +432,20 @@ impl SidebarView {
         self.webhook_sessions = webhook_sessions;
         self
     }
+
+    pub fn multihost(
+        mut self,
+        host_badges: HashMap<String, SessionRowMeta>,
+        env_filter: Option<String>,
+        env_filter_menu: ContextMenuHandle,
+        on_select_env_filter: impl Fn(Option<String>, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.host_badges = host_badges;
+        self.env_filter = env_filter;
+        self.env_filter_menu = Some(env_filter_menu);
+        self.on_select_env_filter = Some(Rc::new(on_select_env_filter));
+        self
+    }
 }
 
 impl RenderOnce for SidebarView {
@@ -430,10 +477,10 @@ impl RenderOnce for SidebarView {
         let rename_input = self.rename_input;
         let on_resize_start = self.on_resize_start;
         let on_open_settings = self.on_open_settings;
-        let on_open_server_settings = self.on_open_server_settings;
         let environments = self.environments;
-        let server_menu = self.server_menu;
-        let on_switch_env = self.on_switch_environment;
+        let env_filter = self.env_filter;
+        let env_filter_menu = self.env_filter_menu;
+        let on_select_env_filter = self.on_select_env_filter;
         let width = self.width;
 
         let sessions = self.sessions;
@@ -599,6 +646,20 @@ impl RenderOnce for SidebarView {
             sidebar_list_state.scroll_to(new_offset);
         }
 
+        let reveal_row = SIDEBAR_SCROLL_TRACKER.with(|cell| {
+            let selected_row = selected_id
+                .as_deref()
+                .and_then(|id| selected_row_index(&current_row_keys, id));
+            reveal_selected(
+                &mut cell.borrow_mut().revealed,
+                selected_id.as_deref(),
+                selected_row,
+            )
+        });
+        if let Some(row) = reveal_row {
+            sidebar_list_state.scroll_to_reveal_item(row);
+        }
+
         let list_fresh = fading_rows(
             list_rows
                 .iter()
@@ -616,6 +677,7 @@ impl RenderOnce for SidebarView {
         let list_draft_sessions = draft_sessions;
         let list_automation_sessions = self.automation_sessions;
         let list_webhook_sessions = self.webhook_sessions;
+        let list_host_badges = self.host_badges;
         let list_on_sel = on_sel;
         let list_on_open_in_new_window = on_open_in_new_window;
         let list_on_rename = on_rename;
@@ -661,6 +723,7 @@ impl RenderOnce for SidebarView {
                     let has_draft = list_draft_sessions.contains(&session.id);
                     let has_automation = list_automation_sessions.contains(&session.id);
                     let has_webhook = list_webhook_sessions.contains(&session.id);
+                    let host_badge = list_host_badges.get(&session.id).cloned();
                     render_sidebar_session_item(
                         session,
                         &list_projects,
@@ -670,6 +733,7 @@ impl RenderOnce for SidebarView {
                         has_draft,
                         has_automation,
                         has_webhook,
+                        host_badge,
                         &list_on_sel,
                         &list_on_open_in_new_window,
                         &list_on_rename,
@@ -913,6 +977,81 @@ impl RenderOnce for SidebarView {
                     })
                     .when(!self.search_active, |el| el.child(compose_button)),
             )
+            .when(environments.len() > 1, |el| {
+                if let (Some(filter_menu), Some(on_select_filter)) =
+                    (env_filter_menu.clone(), on_select_env_filter.clone())
+                {
+                    let active_label = env_filter
+                        .as_deref()
+                        .and_then(|id| environments.iter().find(|e| e.id == id))
+                        .map(|e| e.name.clone())
+                        .unwrap_or_else(|| "All environments".to_string());
+                    let envs_for_menu = environments.clone();
+                    let current_filter = env_filter.clone();
+                    let trigger = div()
+                        .id("sidebar-env-filter")
+                        .h(px(24.0))
+                        .px(px(8.0))
+                        .rounded(px(6.0))
+                        .bg(theme.overlay)
+                        .hover(|s| s.bg(theme.overlay_strong))
+                        .cursor_pointer()
+                        .flex()
+                        .items_center()
+                        .gap_x(px(5.0))
+                        .child(app_icon(IconName::Server, 11.0, theme.text_secondary))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(11.5))
+                                .text_color(theme.text_secondary)
+                                .child(active_label),
+                        )
+                        .child(app_icon(IconName::ChevronDown, 11.0, theme.text_tertiary));
+
+                    el.child(
+                        div().pb(px(4.0)).flex().items_center().child(dropdown_menu(
+                            trigger,
+                            "sidebar-env-filter-menu",
+                            &filter_menu,
+                            MenuAlign::BelowLeft,
+                            move |_| {
+                                let mut items = Vec::new();
+                                let on_all = on_select_filter.clone();
+                                items.push(
+                                    MenuItem::new("All environments", move |window, cx| {
+                                        (on_all)(None, window, cx);
+                                    })
+                                    .icon(IconName::Server.path())
+                                    .selected(current_filter.is_none()),
+                                );
+                                items.push(MenuItem::Separator);
+                                for env in &envs_for_menu {
+                                    let env_id = env.id.clone();
+                                    let on_one = on_select_filter.clone();
+                                    let selected = current_filter.as_deref() == Some(&env.id);
+                                    let label = if env.probe_state == ProbeState::Failed {
+                                        format!("{} (unreachable)", env.name)
+                                    } else {
+                                        env.name.clone()
+                                    };
+                                    items.push(
+                                        MenuItem::new(label, move |window, cx| {
+                                            (on_one)(Some(env_id.clone()), window, cx);
+                                        })
+                                        .icon(IconName::Server.path())
+                                        .selected(selected),
+                                    );
+                                }
+                                items
+                            },
+                        )),
+                    )
+                } else {
+                    el
+                }
+            })
             .children(search_header)
             // Session List Container: the remaining groups' headers and all
             // sessions live here and scroll; toggling a group only changes
@@ -974,58 +1113,6 @@ impl RenderOnce for SidebarView {
                             })
                             .tooltip(Tooltip::text("Settings"))
                             .child(app_icon(IconName::Settings, 15.0, theme.text_tertiary))
-                    })
-                    .child({
-                        let server_chip = div()
-                            .id("open-server-picker")
-                            .tab_index(0)
-                            .w(px(26.0))
-                            .h(px(26.0))
-                            .rounded(px(6.0))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .cursor_pointer()
-                            .hover(|s| s.bg(theme.overlay))
-                            .active(|s| s.bg(theme.overlay_strong))
-                            .tooltip(Tooltip::text("Servers"))
-                            .child(app_icon(IconName::Server, 15.0, theme.text_tertiary));
-
-                        let on_open_server_settings = on_open_server_settings.clone();
-                        dropdown_menu(
-                            server_chip,
-                            "sidebar-server-menu",
-                            &server_menu,
-                            MenuAlign::AboveRight,
-                            move |_| {
-                                let mut items = environments
-                                    .iter()
-                                    .map(|env| {
-                                        let env_id = env.id.clone();
-                                        let on_switch = on_switch_env.clone();
-                                        let is_active = env.is_active;
-                                        let label = env.name.clone();
-                                        MenuItem::new(label, move |window, cx| {
-                                            (on_switch)(env_id.clone(), window, cx);
-                                        })
-                                        .icon(IconName::Server.path())
-                                        .selected(is_active)
-                                    })
-                                    .collect::<Vec<_>>();
-
-                                if !items.is_empty() {
-                                    items.push(MenuItem::Separator);
-                                }
-                                let on_open_server_settings = on_open_server_settings.clone();
-                                items.push(
-                                    MenuItem::new("Server Settings…", move |window, cx| {
-                                        (on_open_server_settings)(window, cx);
-                                    })
-                                    .icon(IconName::Settings.path()),
-                                );
-                                items
-                            },
-                        )
                     }),
             )
             // The divider is also the resize target. Keep the hit area a few

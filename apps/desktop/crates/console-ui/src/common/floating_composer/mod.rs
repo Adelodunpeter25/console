@@ -146,6 +146,8 @@ pub fn resolve_pending_pastes(
 /// Everything the app needs to create the session the user described.
 #[derive(Clone, Default)]
 pub struct FloatingSubmit {
+    /// The server this chat is created on, picked in the card.
+    pub server_id: Option<String>,
     pub prompt: String,
     /// The prompt's inline @-file mentions, carried onto the new session so the
     /// chips the user assembled aren't flattened into plain text.
@@ -171,6 +173,7 @@ pub struct FloatingSubmit {
 
 /// The app-state snapshot pushed into the card on open.
 pub struct FloatingSnapshot {
+    pub server_id: Option<String>,
     pub projects: Rc<[ProjectInfo]>,
     pub selected_project_id: Option<String>,
     pub github_repos: Option<Rc<[GithubRepo]>>,
@@ -191,6 +194,7 @@ impl FloatingSnapshot {
     /// has pushed a real one.
     pub fn empty() -> Self {
         Self {
+            server_id: None,
             projects: Rc::from([]),
             selected_project_id: None,
             github_repos: None,
@@ -204,6 +208,32 @@ impl FloatingSnapshot {
             thinking_level: None,
             supported_thinking_levels: Vec::new(),
             approval_mode: ApprovalMode::default(),
+        }
+    }
+}
+
+/// What the card holds that belongs to one server. A server change drops all of
+/// it, because a project, branch or model only exists on the server it came
+/// from; the approval mode and the prompt are not here and so are kept.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ServerScopedPicks {
+    pub selected_project_id: Option<String>,
+    pub branch: BranchChoice,
+    pub worktree_base: Option<String>,
+    pub selected_model: Option<SelectedModel>,
+    pub thinking_level: Option<ThinkingLevel>,
+}
+
+impl ServerScopedPicks {
+    /// The picks for a freshly chosen server: its first project, no branch, no
+    /// worktree base and no model.
+    pub fn for_server(projects: &[ProjectInfo]) -> Self {
+        Self {
+            selected_project_id: projects.first().map(|p| p.id.clone()),
+            branch: BranchChoice::default(),
+            worktree_base: None,
+            selected_model: None,
+            thinking_level: None,
         }
     }
 }
@@ -226,6 +256,9 @@ pub struct FloatingComposerState {
     pub open: bool,
     pub submitting: bool,
     pub error: Option<String>,
+    pub server_menu: ContextMenuHandle,
+    /// The server a new chat is created on. Picked here, fixed once sent.
+    pub server_id: Option<String>,
     pub projects: Rc<[ProjectInfo]>,
     pub selected_project_id: Option<String>,
     /// The connected GitHub account's repos for the project menu's GitHub
@@ -296,6 +329,8 @@ impl FloatingComposerState {
                     }
                 })
             },
+            server_menu: ContextMenuHandle::new(cx),
+            server_id: None,
             branch_menu: ContextMenuHandle::new(cx),
             worktree_base_menu: ContextMenuHandle::new(cx),
             model_menu: ContextMenuHandle::new(cx),
@@ -349,6 +384,7 @@ impl FloatingComposerState {
     /// open so the defaults track whatever the user last had selected.
     pub fn show(&mut self, snapshot: FloatingSnapshot, window: &mut Window, cx: &mut App) {
         let FloatingSnapshot {
+            server_id,
             projects,
             selected_project_id,
             github_repos,
@@ -364,6 +400,7 @@ impl FloatingComposerState {
             approval_mode,
         } = snapshot;
 
+        self.server_id = server_id;
         self.projects = projects;
         self.selected_project_id = selected_project_id;
         self.github_repos = github_repos;
@@ -462,6 +499,9 @@ impl FloatingComposerState {
     /// once for the model dropdown.
     pub fn view_data(&self, model_search_query: String) -> FloatingComposerData {
         FloatingComposerData {
+            server_id: self.server_id.clone(),
+            // Filled per frame by the app, which owns the server list.
+            servers: Vec::new(),
             projects: self.projects.clone(),
             selected_project_id: self.selected_project_id.clone(),
             github_repos: self.github_repos.clone(),
@@ -516,6 +556,7 @@ impl FloatingComposerState {
         // cleared, so the created session inherits what the user attached.
         let mentions = self.input.read(cx).mentions().to_vec();
         let submit = FloatingSubmit {
+            server_id: self.server_id.clone(),
             prompt: text,
             mentions,
             attachments: self.attachments.clone(),
@@ -540,6 +581,22 @@ impl FloatingComposerState {
     pub fn set_error(&mut self, error: Option<String>) {
         self.error = error;
         self.submitting = false;
+    }
+
+    /// A different server: its projects replace the list, and the previous
+    /// server's project, branch, worktree base and model are dropped because
+    /// they do not exist there. The approval mode is kept.
+    pub fn choose_server(&mut self, id: String, projects: Rc<[ProjectInfo]>) {
+        let picks = ServerScopedPicks::for_server(&projects);
+        self.server_id = Some(id);
+        self.projects = projects;
+        self.selected_project_id = picks.selected_project_id;
+        self.branches = Rc::from([]);
+        self.branch = picks.branch;
+        self.worktree_base = picks.worktree_base;
+        self.selected_model = picks.selected_model;
+        self.thinking_level = picks.thinking_level;
+        self.supported_thinking_levels = Vec::new();
     }
 
     pub fn choose_project(&mut self, id: String) {

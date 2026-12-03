@@ -320,7 +320,7 @@ impl ConsoleDesktopApp {
             self.paste_text_inline(pane_id, text, cx);
             return;
         };
-        let client = self.client.clone();
+        let client = self.client_for_pane(pane_id);
         let pane_id = pane_id.to_string();
         let entity = cx.entity().downgrade();
         cx.spawn(async move |_entity, cx| {

@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.console.mobile.AppContainer
+import com.console.mobile.data.store.collectFor
 import com.console.mobile.core.util.ComposerTrigger
 import com.console.mobile.core.util.detectComposerTrigger
 import com.console.mobile.core.util.filterChatRefs
@@ -92,7 +93,7 @@ fun Composer(
     onChange: (String) -> Unit,
     running: Boolean,
     projectLocked: Boolean,
-    onAddProject: () -> Unit,
+    onAddProject: (String?) -> Unit,
     onConnectGithub: () -> Unit = {},
     topBanner: (@Composable () -> Unit)? = null,
     onSend: () -> Unit,
@@ -104,13 +105,16 @@ fun Composer(
     val sessionViews by AppContainer.sessionStateHolder.views.collectAsStateWithLifecycle()
     val projectState by AppContainer.projectStateHolder.state.collectAsStateWithLifecycle()
     val sessionCwd = sessionViews[sessionId]?.sessionCwd
-    val projectRoot = projectState.projects.firstOrNull { p -> sessionCwd != null && (p.path == sessionCwd || sessionCwd.startsWith(p.path + "/")) }?.path ?: sessionCwd
+    val projectRoot = projectState.projectsForChat(sessionId, AppContainer.chatServerRouter.serverOrDefault(sessionId)).firstOrNull { p -> sessionCwd != null && (p.path == sessionCwd || sessionCwd.startsWith(p.path + "/")) }?.path ?: sessionCwd
     // Speech-to-text dictation. Enabled only when the server has a
     // credential; the status loads at app start, never only from Providers.
-    val authState by AppContainer.authStateHolder.state.collectAsStateWithLifecycle()
-    androidx.compose.runtime.LaunchedEffect(authState.sttStatus) {
-        if (authState.sttStatus == null) {
-            AppContainer.authRepository.loadSttStatus()
+    // The chat's own server decides: its speech-to-text credential is the one that counts.
+    val chatServer = AppContainer.chatServerRouter.serverOrDefault(sessionId)
+    val authState by AppContainer.authStateHolder.slices.collectFor(chatServer)
+    androidx.compose.runtime.LaunchedEffect(authState.sttStatus, chatServer) {
+        val id = chatServer
+        if (authState.sttStatus == null && id != null) {
+            AppContainer.authRepository.loadSttStatus(id)
         }
     }
     val dictationEnabled = authState.sttStatus?.configured == true
@@ -150,7 +154,7 @@ fun Composer(
         val draft = value
         scope.launch {
             try {
-                val text = AppContainer.authRepository.transcribeStt(bytes, "dictation.m4a", "audio/mp4").trim()
+                val text = AppContainer.authRepository.transcribeStt(chatServer ?: error("No server is saved"), bytes, "dictation.m4a", "audio/mp4").trim()
                 if (text.isEmpty()) {
                     dictationError = "I couldn't hear anything — try again."
                 } else {
@@ -240,7 +244,7 @@ fun Composer(
     var slashCommands by remember(sessionId) { mutableStateOf<List<SlashCommandInfo>>(emptyList()) }
     LaunchedEffect(sessionId, trigger is ComposerTrigger.Slash) {
         if (trigger is ComposerTrigger.Slash && slashCommands.isEmpty()) {
-            slashCommands = AppContainer.assistRepository.listSlashCommands(sessionId)
+            slashCommands = AppContainer.assistRepository.listSlashCommands(sessionId, chatServer)
         }
     }
     var chatRefSessions by remember(sessionId) { mutableStateOf<List<SessionHeader>>(emptyList()) }
@@ -250,6 +254,7 @@ fun Composer(
                 sessionId,
                 projectId = sessionViews[sessionId]?.projectId,
                 cwd = sessionCwd,
+                newChatServerId = chatServer,
             )
         }
     }
@@ -258,7 +263,7 @@ fun Composer(
         val t = trigger
         if (t is ComposerTrigger.Mention) {
             delay(200)
-            mentionResults = AppContainer.assistRepository.searchMentionFiles(sessionId, t.query, projectRoot)
+            mentionResults = AppContainer.assistRepository.searchMentionFiles(sessionId, t.query, projectRoot, chatServer)
         } else {
             mentionResults = emptyList()
         }

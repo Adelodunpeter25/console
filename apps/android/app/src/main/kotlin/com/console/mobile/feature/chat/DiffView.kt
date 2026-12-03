@@ -185,7 +185,7 @@ fun DiffSummaryBadge(addedCount: Int, removedCount: Int, showZeroes: Boolean = f
     val showAdded = addedCount > 0 || showZeroes
     val showRemoved = removedCount > 0 || showZeroes
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (showAdded) Text("+$addedCount", color = Color(0xFF34D399), fontSize = 11.sp, fontFamily = ConsoleMonoFamily, fontWeight = FontWeight.SemiBold)
-        if (showRemoved) Text("-$removedCount", color = Color(0xFFF87171), fontSize = 11.sp, fontFamily = ConsoleMonoFamily, fontWeight = FontWeight.SemiBold)
+        if (showAdded) Text("+$addedCount", color = Color(0xFF34D399), fontSize = 11.sp, fontFamily = ConsoleMonoFamily, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+        if (showRemoved) Text("-$removedCount", color = Color(0xFFF87171), fontSize = 11.sp, fontFamily = ConsoleMonoFamily, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
     }
 }

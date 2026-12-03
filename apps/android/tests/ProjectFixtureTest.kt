@@ -41,6 +41,20 @@ class ProjectFixtureTest {
     }
 
     @Test
+    fun decodesTheProjectKey() {
+        val msg = projectAdapter.fromJson(fixture("project_keyed.json"))!!
+        assertEquals("remote:github.com/owner/repo", msg.project_key)
+        val items = listAdapter.fromJson(fixture("list_keyed.json"))!!
+        assertEquals("remote:github.com/owner/repo", items[0].project_key)
+    }
+
+    @Test
+    fun aProjectFromAnOlderServerHasAnEmptyKey() {
+        val msg = projectAdapter.fromJson(fixture("project.json"))!!
+        assertEquals("", msg.project_key)
+    }
+
+    @Test
     fun decodesGoldenListFixture() {
         val items = listAdapter.fromJson(fixture("list.json"))!!
         assertEquals(1, items.size)

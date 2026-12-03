@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use console_core::{
-    AgentMessage, AgentSessionEvent, CreateSessionDto, ImageAttachment, RunPromptDto,
+    AgentMessage, AgentSessionEvent, ImageAttachment, RunPromptDto,
 };
 use futures_util::StreamExt;
 use gpui::Context;
@@ -162,7 +162,7 @@ impl ConsoleDesktopApp {
             created_at: chrono::Utc::now().to_rfc3339(),
         };
         self.add_queued_prompt_for_session(&session_id, queued_item);
-        super::types::rc_slice_update(&mut self.sessions, |sessions| {
+        self.update_sessions(|sessions| {
             if let Some(session) = sessions.iter_mut().find(|s| s.id == session_id) {
                 session.settled_at = None;
             }
@@ -186,7 +186,7 @@ impl ConsoleDesktopApp {
                 );
             });
         }
-        let client = self.client.clone();
+        let client = self.client_for_pane(&pane_id);
         let entity = cx.entity().downgrade();
         cx.spawn(
             async move |_, cx| match client.runs.queue_prompt(&session_id, dq).await {
@@ -269,7 +269,7 @@ impl ConsoleDesktopApp {
         prompt_id: &str,
         cx: &mut Context<Self>,
     ) {
-        let client = self.client.clone();
+        let client = self.client_for_session(session_id);
         let session_id = session_id.to_string();
         let prompt_id = prompt_id.to_string();
         cx.spawn(async move |_, _| {
@@ -365,7 +365,7 @@ impl ConsoleDesktopApp {
             attachments: console_core::queued_attachments_from_proto(&queued.attachments),
             annotations: console_core::queued_annotations_from_proto(&queued.annotations),
         };
-        let client = self.client.clone();
+        let client = self.client_for_pane(&pane_id);
         let entity = cx.entity().downgrade();
         let queued_id = queued.id;
         cx.spawn(async move |_, cx| {
@@ -487,7 +487,7 @@ impl ConsoleDesktopApp {
                 Some(annotations.clone())
             },
         };
-        let client = self.client.clone();
+        let client = self.client_for_session(&session_id);
         let entity = cx.entity().downgrade();
         cx.spawn(async move |_, cx| {
             if let Err(err) = client.runs.steer(&session_id, dto).await {
@@ -577,6 +577,11 @@ impl ConsoleDesktopApp {
             .clone()
             .unwrap_or_else(|| "pane-main".to_string());
         self.clear_error_for_pane(&run_pane_id, cx);
+        // A prompt is only ever sent into a chat that already exists. New chats
+        // are made in the floating composer, never from the docked one.
+        if self.active_session_for_pane(&run_pane_id).is_none() {
+            return;
+        }
         let active_session = self.active_session_for_pane(&run_pane_id);
         if !keep_draft {
             self.clear_draft_for_session(active_session.as_deref(), cx);
@@ -629,12 +634,10 @@ impl ConsoleDesktopApp {
         let provider =
             queued_provider.or_else(|| selected_model.as_ref().map(|m| m.provider.clone()));
         let thinking_level = queued_thinking.or_else(|| self.pane_thinking_level(&run_pane_id));
-        let active_sid = self.active_session_for_pane(&run_pane_id);
-        let session_project_id = self.pane_real_project_id(&run_pane_id);
-        let session_cwd = self
-            .selected_project_for_pane(&run_pane_id)
-            .map(|project| project.path);
-        let client = self.client.clone();
+        let Some(active_sid) = self.active_session_for_pane(&run_pane_id) else {
+            return;
+        };
+        let client = self.client_for_pane(&run_pane_id);
         let transport = self.transport;
 
         if !keep_draft {
@@ -646,12 +649,11 @@ impl ConsoleDesktopApp {
             self.set_annotations_for_pane(&run_pane_id, Vec::new());
         }
         // Capture the run's start time once. Running state is keyed by session
-        // id so it stays attached to the owning chat across pane switches. For
-        // an existing chat we know the session id now; for a brand-new chat the
-        // id is resolved after creation inside the spawned run.
+        // id so it stays attached to the owning chat across pane switches.
         let run_started_at = chrono::Utc::now().timestamp();
-        let initial_run_token = if let Some(ref sid) = active_sid {
-            super::types::rc_slice_update(&mut self.sessions, |sessions| {
+        let initial_run_token = {
+            let sid = &active_sid;
+            self.update_sessions(|sessions| {
                 if let Some(session) = sessions.iter_mut().find(|s| &s.id == sid) {
                     let count = session.message_count.unwrap_or(0);
                     session.message_count = Some(count + 1);
@@ -660,92 +662,13 @@ impl ConsoleDesktopApp {
             });
             self.set_session_running(sid, Some(run_started_at));
             self.next_run_token_for_session(sid)
-        } else {
-            0
         };
         cx.notify();
 
         // Spawn async streaming run
         cx.spawn(async move |entity, cx| {
-            let mut run_pane_id = run_pane_id;
-            // Resolve or create session ID
-            let (session_id, run_token) = match active_sid {
-                Some(id) => (id, initial_run_token),
-                None => {
-                    match client.sessions.create(CreateSessionDto {
-                        cwd: session_cwd,
-                        project_id: session_project_id,
-                        model_id: model_id.clone(),
-                        provider: provider.clone(),
-                        // No title: the server autotitles the first turn and
-                        // renames via SessionTitleUpdated. A prompt-derived
-                        // stored title would suppress generation forever.
-                        title: None,
-                        approval_mode: approval_mode.clone(),
-                        thinking_level,
-                        worktree: None,
-                    }).await {
-                        Ok(s) => {
-                            let sid = s.id.clone();
-                            let mut new_session = s;
-                            new_session.message_count = Some(1);
-                            let mut assigned_token = 0;
-                            let mut resolved_pane = run_pane_id.clone();
-                            cx.update(|cx| {
-                                if let Some(app) = entity.upgrade() {
-                                    app.update(cx, |this, cx| {
-                                        // The new chat replaces this pane's
-                                        // transcript, so the chat it was
-                                        // showing keeps its position.
-                                        this.save_pane_scroll_position(&run_pane_id, cx);
-                                        super::types::rc_slice_edit(&mut this.sessions, |v| v.insert(0, new_session.clone()));
-                                        this.switch_workspace_for_session(&sid, &run_pane_id, cx);
-                                        let target_pane = this
-                                            .active_pane_id
-                                            .clone()
-                                            .unwrap_or_else(|| run_pane_id.clone());
-                                        if target_pane != run_pane_id {
-                                            this.transcript_for_pane(&run_pane_id).update(cx, |t, cx| {
-                                                t.finish_streaming(cx);
-                                            });
-                                            this.transcript_for_pane(&target_pane).update(cx, |t, cx| {
-                                                t.set_turns(Vec::new(), cx);
-                                                t.push_message(user_msg, cx);
-                                                t.begin_streaming(cx);
-                                            });
-                                        }
-                                        this.apply_session_header_for_pane(&target_pane, &new_session, cx);
-                                        if this.active_pane_id.as_deref() == Some(target_pane.as_str()) {
-                                            this.selected_session_id = Some(sid.clone());
-                                        }
-                                        this.open_chat_tab_in_pane(&target_pane, sid.clone(), new_session.title.clone(), cx);
-                                        this.set_session_running(&sid, Some(run_started_at));
-                                        assigned_token = this.next_run_token_for_session(&sid);
-                                        resolved_pane = target_pane;
-                                        cx.notify();
-                                    });
-                                }
-                            });
-                            run_pane_id = resolved_pane;
-                            (sid, assigned_token)
-                        }
-                        Err(error) => {
-                            let message = format!("Unable to create a session: {error}");
-                            cx.update(|cx| {
-                                if let Some(app) = entity.upgrade() {
-                                    app.update(cx, |this, cx| {
-                                        this.set_error(message, cx);
-                                        this.transcript_for_pane(&run_pane_id).update(cx, |t, cx| {
-                                            t.finish_streaming(cx);
-                                        });
-                                    });
-                                }
-                            });
-                            return;
-                        }
-                    }
-                }
-            };
+            let run_pane_id = run_pane_id;
+            let (session_id, run_token) = (active_sid, initial_run_token);
 
             // The session that owns this run. All run-derived state below is
             // keyed by this id so a pane switching to another chat never
@@ -1332,7 +1255,7 @@ impl ConsoleDesktopApp {
                 }
             }
             AgentSessionEvent::SessionTitleUpdated { title } => {
-                super::types::rc_slice_update(&mut self.sessions, |sessions| {
+                self.update_sessions(|sessions| {
                     if let Some(session) = sessions
                         .iter_mut()
                         .find(|session| session.id == run_session_id)
@@ -1344,7 +1267,7 @@ impl ConsoleDesktopApp {
             }
             AgentSessionEvent::SessionApprovalModeUpdated { approval_mode } => {
                 let mode = console_core::ApprovalMode::from_value(&approval_mode);
-                super::types::rc_slice_update(&mut self.sessions, |sessions| {
+                self.update_sessions(|sessions| {
                     if let Some(session) = sessions
                         .iter_mut()
                         .find(|session| session.id == run_session_id)
@@ -1419,7 +1342,7 @@ impl ConsoleDesktopApp {
                                 t.resume_streaming(started_at, cx);
                             });
                         }
-                        let client = self.client.clone();
+                        let client = self.client_for_session(run_session_id);
                         let sid = run_session_id.to_string();
                         let pane = run_pane_id.to_string();
                         let current_token = self.current_run_token_for_session(run_session_id);
@@ -1504,7 +1427,7 @@ impl ConsoleDesktopApp {
         self.set_session_running(&session_id, Some(now));
         let run_token = self.next_run_token_for_session(&session_id);
 
-        let client = self.client.clone();
+        let client = self.client_for_session(&session_id);
         let transport = self.transport;
         let entity = cx.entity().downgrade();
         let run_pane_id = pane_id.clone();

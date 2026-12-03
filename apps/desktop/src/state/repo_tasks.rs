@@ -45,7 +45,7 @@ impl ConsoleDesktopApp {
         self.github_repos_error = None;
         cx.notify();
 
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
             let result = client.projects.list_github_repos().await;
             let _ = cx.update(|cx| {
@@ -109,7 +109,7 @@ impl ConsoleDesktopApp {
         self.github_repos_error = None;
         cx.notify();
 
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         let url = repo.clone_target();
         cx.spawn(async move |entity, cx| {
             let result = client.projects.create_session_from_repo(&url, None).await;
@@ -148,7 +148,7 @@ impl ConsoleDesktopApp {
         self.floating_composer.error = None;
         cx.notify();
 
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         let url = repo.clone_target();
         cx.spawn(async move |entity, cx| {
             let result = client.projects.clone_project(&url, "", None).await;
@@ -158,10 +158,15 @@ impl ConsoleDesktopApp {
                         this.repo_task_cloning = None;
                         match result {
                             Ok(project) => {
-                                if !this.projects.iter().any(|p| p.id == project.id) {
-                                    super::types::rc_slice_edit(&mut this.projects, |v| {
-                                        v.push(project.clone())
-                                    });
+                                if !this.projects_iter().any(|p| p.id == project.id) {
+                                    match this.add_project_server_id() {
+                                        Some(id) => this.add_project_to_server(&id, project.clone()),
+                                        None => {
+                if let Some(id) = this.starting_server_id() {
+                    this.add_project_to_server(&id, project.clone());
+                }
+            }
+                                    }
                                 }
                                 // The card paints its own copy of the list.
                                 if !this
@@ -199,11 +204,19 @@ impl ConsoleDesktopApp {
     /// this only mirrors them, then `select_and_open_session` handles the
     /// workspace switch (it reads the session's project).
     pub fn adopt_repo_task(&mut self, task: console_core::types::RepoTask, cx: &mut Context<Self>) {
-        if !self.projects.iter().any(|p| p.id == task.project.id) {
-            super::types::rc_slice_edit(&mut self.projects, |v| v.push(task.project.clone()));
+        let server = self.starting_server_id();
+        if !self.projects_iter().any(|p| p.id == task.project.id) {
+            match server.as_deref() {
+                Some(id) => self.add_project_to_server(id, task.project.clone()),
+                None => {
+                if let Some(id) = self.starting_server_id() {
+                    self.add_project_to_server(&id, task.project.clone());
+                }
+            }
+            }
         }
-        if !self.sessions.iter().any(|s| s.id == task.session.id) {
-            super::types::rc_slice_edit(&mut self.sessions, |v| v.push(task.session.clone()));
+        if !self.sessions_iter().any(|s| s.id == task.session.id) {
+            self.add_session_to_server(server.as_deref(), task.session.clone());
         }
         crate::window::broadcast_settings_refresh(cx);
         self.select_and_open_session(task.session.id, cx);

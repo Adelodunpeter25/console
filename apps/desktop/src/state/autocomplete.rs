@@ -92,6 +92,7 @@ impl ConsoleDesktopApp {
             }
         };
 
+        let active_sessions = self.all_sessions();
         let state = self
             .autocomplete_states
             .entry(owner.to_owned())
@@ -115,7 +116,7 @@ impl ConsoleDesktopApp {
         let chat_key = format!("{session_key}\u{0}{scope_key}");
         if state.chat_key.as_deref() != Some(chat_key.as_str()) {
             state.chat_key = Some(chat_key);
-            state.chats = chat_ref_candidates(&self.sessions, session_id, chat_scope_project_id);
+            state.chats = chat_ref_candidates(&active_sessions, session_id, chat_scope_project_id);
         }
         let session_for_request = (!session_key.is_empty()).then(|| session_key.clone());
         let command_key = session_key.clone();
@@ -148,7 +149,10 @@ impl ConsoleDesktopApp {
 
         let session_for_file = session_for_request.clone();
         if load_commands {
-            let client = self.client.clone();
+            let client = session_for_file
+                .as_deref()
+                .map(|id| self.client_for_session(id))
+                .unwrap_or_else(|| self.client_for_desk());
             let entity = cx.entity().downgrade();
             let owner = owner.to_owned();
             let apply_key = command_key;
@@ -176,7 +180,10 @@ impl ConsoleDesktopApp {
         }
 
         if load_files {
-            let client = self.client.clone();
+            let client = session_for_file
+                .as_deref()
+                .map(|id| self.client_for_session(id))
+                .unwrap_or_else(|| self.client_for_desk());
             let entity = cx.entity().downgrade();
             let owner = owner.to_owned();
             let apply_key = file_key;

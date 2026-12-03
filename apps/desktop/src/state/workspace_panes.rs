@@ -243,6 +243,72 @@ impl ConsoleDesktopApp {
         self.persist_workspaces();
     }
 
+    /// Close the Computer and Devices surface of any server that no open tab
+    /// uses any more. A tab's desk key names its server, so the tabs decide
+    /// which servers still need a surface.
+    pub(crate) fn close_unused_server_views(&mut self, cx: &mut Context<Self>) {
+        let mut computer_servers = std::collections::HashSet::new();
+        let mut device_servers = std::collections::HashSet::new();
+        let mut roots: Vec<&console_core::WorkspaceNode> = vec![&self.workspace_root];
+        roots.extend(self.project_workspace_roots.values());
+        for root in roots {
+            for leaf in root.leaves() {
+                for tab in &leaf.tabs {
+                    let server = tab
+                        .project_id()
+                        .and_then(console_core::server_id_of_workspace_key)
+                        .map(str::to_owned)
+                        .unwrap_or_default();
+                    match tab {
+                        WorkspaceTabConfig::Computer { .. } => {
+                            computer_servers.insert(server);
+                        }
+                        WorkspaceTabConfig::Device { .. } => {
+                            device_servers.insert(server);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        let stale: Vec<String> = self
+            .computer_views
+            .keys()
+            .filter(|server| !computer_servers.contains(*server))
+            .cloned()
+            .collect();
+        for server in stale {
+            if let Some(view) = self.computer_views.remove(&server) {
+                view.update(cx, |view, cx| view.close(cx));
+                // GPUI focus stays on the dropped viewer's handle, which
+                // swallows keystrokes meant for the composer.
+                let entity = cx.entity().downgrade();
+                cx.defer(move |cx| {
+                    if let Some(window) = cx.active_window() {
+                        let _ = window.update(cx, |_, window, cx| {
+                            if view.focus_handle(cx).is_focused(window)
+                                && let Some(app) = entity.upgrade()
+                            {
+                                app.update(cx, |this, cx| this.focus_composer(window, cx));
+                            }
+                        });
+                    }
+                });
+            }
+        }
+        let stale: Vec<String> = self
+            .device_views
+            .keys()
+            .filter(|server| !device_servers.contains(*server))
+            .cloned()
+            .collect();
+        for server in stale {
+            if let Some(view) = self.device_views.remove(&server) {
+                view.update(cx, |view, cx| view.close(cx));
+            }
+        }
+    }
+
     /// Close and forget every browser view that no workspace references — not
     /// the open one, nor any stashed project workspace. A tab can leave the
     /// tree without going through `dispose_closed_tab` (e.g. a removed
@@ -279,12 +345,10 @@ impl ConsoleDesktopApp {
     /// worktree is only recognised as a worktree chat once its project's
     /// folder is known, and sweeping earlier would discard live workspaces.
     pub(crate) fn sweep_dead_workspaces(&mut self, cx: &mut Context<Self>) {
-        if self.projects.is_empty() {
+        if self.projects_iter().next().is_none() {
             return;
         }
-        let live: std::collections::HashSet<String> = self
-            .sessions
-            .iter()
+        let live: std::collections::HashSet<String> = self.sessions_iter()
             // A settled chat is filed away, and its workspace with it.
             .filter(|session| session.settled_at.is_none())
             .filter_map(|session| self.workspace_key_for_header(session))
@@ -513,40 +577,10 @@ impl ConsoleDesktopApp {
             WorkspaceTabConfig::Chat { .. } => {}
             WorkspaceTabConfig::Settings { .. } => {}
             WorkspaceTabConfig::Device { .. } => {
-                let still_open = self
-                    .workspace_root
-                    .leaves()
-                    .iter()
-                    .flat_map(|leaf| leaf.tabs.iter())
-                    .any(|open_tab| matches!(open_tab, WorkspaceTabConfig::Device { .. }));
-                if !still_open && let Some(device) = self.device_view.take() {
-                    device.update(cx, |view, cx| view.close(cx));
-                }
+                self.close_unused_server_views(cx);
             }
             WorkspaceTabConfig::Computer { .. } => {
-                let still_open = self
-                    .workspace_root
-                    .leaves()
-                    .iter()
-                    .flat_map(|leaf| leaf.tabs.iter())
-                    .any(|open_tab| matches!(open_tab, WorkspaceTabConfig::Computer { .. }));
-                if !still_open && let Some(view) = self.computer_view.take() {
-                    view.update(cx, |view, cx| view.close(cx));
-                    // GPUI focus stays on the dropped viewer's handle, which
-                    // swallows keystrokes meant for the composer.
-                    let entity = cx.entity().downgrade();
-                    cx.defer(move |cx| {
-                        if let Some(window) = cx.active_window() {
-                            let _ = window.update(cx, |_, window, cx| {
-                                if view.focus_handle(cx).is_focused(window)
-                                    && let Some(app) = entity.upgrade()
-                                {
-                                    app.update(cx, |this, cx| this.focus_composer(window, cx));
-                                }
-                            });
-                        }
-                    });
-                }
+                self.close_unused_server_views(cx);
             }
             WorkspaceTabConfig::FileTree { .. } => {
                 let tab_id = tab.id();
@@ -617,9 +651,7 @@ impl ConsoleDesktopApp {
             super::macos_notifications::clear_for_session(sid);
             self.selected_session_id = Some(sid.to_string());
             // The pane's workspace key: the project, or project + worktree.
-            let key = self
-                .sessions
-                .iter()
+            let key = self.sessions_iter()
                 .find(|s| s.id == sid)
                 .and_then(|session| self.workspace_key_for_header(session));
             if let Some(key) = key
@@ -742,7 +774,7 @@ impl ConsoleDesktopApp {
         let key = self
             .selected_session_id
             .as_deref()
-            .and_then(|session_id| self.sessions.iter().find(|s| s.id == session_id))
+            .and_then(|session_id| self.sessions_iter().find(|s| s.id == session_id))
             .and_then(|session| self.workspace_key_for_header(session));
         if let Some(key) = key
             && let Some(state) = self.workspace_pane_states.get_mut(pane_id)
@@ -921,6 +953,74 @@ impl ConsoleDesktopApp {
     }
 
     /// Move a dragged tab into the existing target pane as a new tab.
+    /// The pane filling the workspace, when one is zoomed.
+    pub(crate) fn zoomed_pane_id(&self) -> Option<String> {
+        workspace_ops::zoomed_leaf(&self.workspace_root, &self.zoomed_panes)
+            .map(|leaf| leaf.id.clone())
+    }
+
+    /// The panes on screen: just the zoomed one, or all of them. Native
+    /// surfaces (browser, device, computer, media) key their visibility off
+    /// this, since they paint above GPUI and would show through a zoomed pane.
+    pub(crate) fn visible_leaves(&self) -> Vec<&console_core::LeafPaneNode> {
+        match self.zoomed_pane_id() {
+            Some(id) => self
+                .workspace_root
+                .leaves()
+                .into_iter()
+                .filter(|leaf| leaf.id == id)
+                .collect(),
+            None => self.workspace_root.leaves(),
+        }
+    }
+
+    /// Bring the other panes back. Anything that opens or moves a tab into a
+    /// pane calls this first, so the new tab never lands in a hidden pane.
+    pub(crate) fn unzoom_workspace(&mut self) {
+        if self.zoomed_panes.is_empty() {
+            return;
+        }
+        let ids: Vec<String> = self
+            .workspace_root
+            .leaves()
+            .iter()
+            .map(|leaf| leaf.id.clone())
+            .collect();
+        self.zoomed_panes.retain(|id| !ids.contains(id));
+    }
+
+    /// Zoom `pane_id` to fill the workspace, or restore the layout if it is
+    /// already zoomed.
+    pub fn toggle_pane_zoom(&mut self, pane_id: &str, cx: &mut Context<Self>) {
+        let was_zoomed = self.zoomed_pane_id().as_deref() == Some(pane_id);
+        self.unzoom_workspace();
+        if !was_zoomed && self.workspace_root.leaves().len() > 1 {
+            self.zoomed_panes.insert(pane_id.to_string());
+        }
+        self.focus_workspace_pane(pane_id, cx);
+        self.sync_workspace_webviews(cx);
+        cx.notify();
+    }
+
+    /// A pane a tab was just moved out of, left with no tabs, is closed so its
+    /// sibling takes the space instead of an empty pane staying behind.
+    /// Returns whether the pane was removed. The last pane is never removed.
+    fn collapse_emptied_source_pane(&mut self, source_pane_id: &str, cx: &mut Context<Self>) -> bool {
+        let emptied = self
+            .workspace_root
+            .leaves()
+            .into_iter()
+            .find(|leaf| leaf.id == source_pane_id)
+            .is_some_and(|leaf| leaf.tabs.is_empty());
+        if !emptied || !workspace_ops::close_pane(&mut self.workspace_root, source_pane_id) {
+            return false;
+        }
+        self.carry_staged_comments(source_pane_id, cx);
+        self.workspace_pane_states.remove(source_pane_id);
+        self.todo_items.remove(source_pane_id);
+        true
+    }
+
     pub fn move_workspace_tab_to_pane(
         &mut self,
         target_pane_id: String,
@@ -934,6 +1034,7 @@ impl ConsoleDesktopApp {
         if self.focus_existing_chat_tab_from_drag(&drag, cx) {
             return;
         }
+        self.unzoom_workspace();
         let source_pane_id = drag.source_pane_id.clone();
         let tab = drag.tab.clone();
         // The chat leaving the source pane and the chat the target pane is
@@ -954,6 +1055,7 @@ impl ConsoleDesktopApp {
 
         if source_pane_id.as_deref() != Some(target_pane_id.as_str())
             && let Some(source_pane_id) = source_pane_id
+            && !self.collapse_emptied_source_pane(&source_pane_id, cx)
         {
             if let Some(source_session_id) = self.active_session_for_pane(&source_pane_id) {
                 let source_transcript = self.transcript_for_pane(&source_pane_id);
@@ -1008,6 +1110,7 @@ impl ConsoleDesktopApp {
         if self.focus_existing_chat_tab_from_drag(&drag, cx) {
             return;
         }
+        self.unzoom_workspace();
         let source_pane_id = drag.source_pane_id.clone();
         let tab = drag.tab.clone();
         // The chat leaving the source pane loses its transcript in this move,
@@ -1026,7 +1129,9 @@ impl ConsoleDesktopApp {
             return;
         };
 
-        if let Some(source_pane_id) = source_pane_id {
+        if let Some(source_pane_id) = source_pane_id
+            && !self.collapse_emptied_source_pane(&source_pane_id, cx)
+        {
             if let Some(source_session_id) = self.active_session_for_pane(&source_pane_id) {
                 let source_transcript = self.transcript_for_pane(&source_pane_id);
                 source_transcript.update(cx, |transcript, cx| {
@@ -1123,6 +1228,7 @@ impl ConsoleDesktopApp {
     /// Target pane for secondary subtabs (Files, Diffs, Terminals, Browsers).
     /// If a chat is open, opens or targets the right-hand split so the chat stays pinned left.
     pub fn target_subtab_pane_id(&mut self) -> String {
+        self.unzoom_workspace();
         let chat_pane_id = self.workspace_chat().map(|(pane, _)| pane.to_owned());
         if let Some(chat_pane_id) = chat_pane_id {
             let other_pane = self

@@ -3,10 +3,11 @@
 
 use std::rc::Rc;
 
-use console_core::{CreateSessionDto, CreateWorktreeSpec, ProjectInfo, UpdateSessionDto};
+use console_core::{CreateWorktreeSpec, ProjectInfo, UpdateSessionDto};
 use gpui::Context;
 
 use super::ConsoleDesktopApp;
+use super::types::rc_slice_edit;
 
 impl ConsoleDesktopApp {
     /// The project behind a pane's workspace. In a worktree workspace the
@@ -16,7 +17,7 @@ impl ConsoleDesktopApp {
     pub(crate) fn selected_project_for_pane(&self, pane_id: &str) -> Option<ProjectInfo> {
         let key = self.pane_workspace_key(pane_id)?;
         let (project_id, worktree) = console_core::split_workspace_key(&key);
-        let mut project = self.projects.iter().find(|p| p.id == project_id)?.clone();
+        let mut project = self.projects_iter().find(|p| p.id == project_id)?.clone();
         if let Some(path) = worktree {
             project.path = path.to_owned();
         }
@@ -36,9 +37,7 @@ impl ConsoleDesktopApp {
     pub(crate) fn workspace_path_for_key(&self, key: &str) -> Option<String> {
         match console_core::split_workspace_key(key) {
             (_, Some(path)) => Some(path.to_owned()),
-            (project_id, None) => self
-                .projects
-                .iter()
+            (project_id, None) => self.projects_iter()
                 .find(|p| p.id == project_id)
                 .map(|p| p.path.clone()),
         }
@@ -54,22 +53,24 @@ impl ConsoleDesktopApp {
         let project = session
             .project_id
             .as_deref()
-            .and_then(|id| self.projects.iter().find(|p| p.id == id))
+            .and_then(|id| self.projects_iter().find(|p| p.id == id))
             .or_else(|| {
                 (!session.cwd.is_empty())
-                    .then(|| self.projects.iter().find(|p| p.path == session.cwd))
+                    .then(|| self.projects_iter().find(|p| p.path == session.cwd))
                     .flatten()
             });
         match project {
-            Some(project) => Some(
+            Some(project) => Some(self.qualify_desk_key(
+                &session.id,
                 match console_core::session_checkout_path(session, Some(&project.path)) {
                     Some(path) => console_core::worktree_workspace_key(&project.id, path),
                     // One chat, one desk: plain chats each get their own
                     // workspace too.
                     None => console_core::session_workspace_key(&project.id, &session.id),
                 },
-            ),
-            None => console_core::workspace_key_for_session(session, None),
+            )),
+            None => console_core::workspace_key_for_session(session, None)
+                .map(|key| self.qualify_desk_key(&session.id, key)),
         }
     }
 
@@ -79,6 +80,7 @@ impl ConsoleDesktopApp {
         project_id: String,
         cx: &mut Context<Self>,
     ) {
+        let project_id_for_client = project_id.clone();
         // Lock the working directory once a chat has messages. Each run
         // reloads header.cwd for prompt-ref expansion, project context, and
         // all tool paths — changing it mid-chat mixes old context with a
@@ -197,7 +199,7 @@ impl ConsoleDesktopApp {
         // Use the pre-move session id: after the workspace switch the old
         // pane id may no longer exist in the active tree.
         if let Some(sid) = session_id.clone() {
-            super::types::rc_slice_update(&mut self.sessions, |sessions| {
+            self.update_sessions(|sessions| {
                 if let Some(session) = sessions.iter_mut().find(|s| s.id == sid) {
                     session.project_id = Some(project.id.clone());
                     session.cwd = project.path.clone();
@@ -212,7 +214,7 @@ impl ConsoleDesktopApp {
             });
         self.refresh_file_tree(cx);
 
-        let client = self.client.clone();
+        let client = self.client_for_project(&project_id_for_client);
         let entity = cx.entity().downgrade();
         let pane_id_for_result = effective_pane;
         let project_id_for_dto = project.id;
@@ -366,14 +368,14 @@ impl ConsoleDesktopApp {
         self.pending_project_override
             .insert(session_id.clone(), None);
 
-        super::types::rc_slice_update(&mut self.sessions, |sessions| {
+        self.update_sessions(|sessions| {
             if let Some(session) = sessions.iter_mut().find(|s| s.id == session_id) {
                 session.project_id = None;
             }
         });
         self.refresh_file_tree(cx);
 
-        let client = self.client.clone();
+        let client = self.client_for_pane(&pane_id);
         let entity = cx.entity().downgrade();
         let pane_for_confirm = effective_pane;
         cx.spawn(async move |_entity, cx| {
@@ -440,16 +442,26 @@ impl ConsoleDesktopApp {
             .active_pane_id
             .clone()
             .unwrap_or_else(|| "pane-main".to_string());
-        let client = self.client.clone();
+        // The server the project is added to: the one the browser was opened
+        // for, never whichever server happens to be in front.
+        let server_id = self.add_project_server_id();
+        let client = server_id
+            .as_deref()
+            .map(|id| self.client_for_server(id))
+            .unwrap_or_else(|| self.client_for_selected_server());
         let entity = cx.entity().downgrade();
         cx.spawn(async move |_, cx| match client.projects.add(&path).await {
             Ok(project) => cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
-                        if !this.projects.iter().any(|p| p.id == project.id) {
-                            super::types::rc_slice_edit(&mut this.projects, |v| {
-                                v.push(project.clone())
-                            });
+                        if !this.projects_iter().any(|p| p.id == project.id) {
+                            if let Some(id) = server_id.clone() {
+                                this.add_project_to_server(&id, project.clone());
+                            } else {
+                                if let Some(id) = this.starting_server_id() {
+                                    this.add_project_to_server(&id, project.clone());
+                                }
+                            }
                         }
                         this.select_project_for_pane(pane_id.clone(), project.id, cx);
                         crate::window::broadcast_settings_refresh(cx);
@@ -480,8 +492,15 @@ impl ConsoleDesktopApp {
             .active_pane_id
             .clone()
             .unwrap_or_else(|| "pane-main".to_string());
-        if !self.projects.iter().any(|p| p.id == project.id) {
-            super::types::rc_slice_edit(&mut self.projects, |v| v.push(project.clone()));
+        if !self.projects_iter().any(|p| p.id == project.id) {
+            match self.add_project_server_id() {
+                Some(id) => self.add_project_to_server(&id, project.clone()),
+                None => {
+                if let Some(id) = self.starting_server_id() {
+                    self.add_project_to_server(&id, project.clone());
+                }
+            }
+            }
         }
         self.select_project_for_pane(pane_id, project.id, cx);
         crate::window::broadcast_settings_refresh(cx);
@@ -499,7 +518,7 @@ impl ConsoleDesktopApp {
         // worktree, not the project's main checkout.
         let session_cwd = self
             .active_session_for_pane(&pane_id)
-            .and_then(|sid| self.sessions.iter().find(|s| s.id == sid))
+            .and_then(|sid| self.sessions_iter().find(|s| s.id == sid))
             .map(|s| s.cwd.clone())
             .filter(|cwd| !cwd.is_empty());
         let Some(path) = session_cwd.or_else(|| {
@@ -514,7 +533,7 @@ impl ConsoleDesktopApp {
         }
         cx.notify();
 
-        let client = self.client.clone();
+        let client = self.client_for_pane(&pane_id);
         cx.spawn(async move |entity, cx| {
             let result = match client.git.checkout_branch(Some(&path), &branch).await {
                 Ok(()) => client
@@ -551,98 +570,18 @@ impl ConsoleDesktopApp {
         .detach();
     }
 
-    /// "New worktree…" in the branch dropdown.
-    ///
-    /// If the pane's current session has no messages yet (the common "New
-    /// Chat" → "New worktree…" flow), convert it in place: attach a fresh
-    /// worktree/branch to the *same* session via `PATCH`-style attach, no
-    /// new session row, no duplicate sidebar entry. Once a chat has
-    /// messages its cwd is locked, so that case falls back to spawning a
-    /// brand-new session rooted in a fresh worktree (server auto-derives
-    /// the branch name) and opens it in this pane.
+    /// "New worktree…" in the branch dropdown. Only a chat with no messages yet
+    /// can take one: its cwd is still free to move, so the worktree is attached
+    /// to that same chat. Once a chat has messages its folder is locked, and a
+    /// new chat in a new worktree is made from the floating composer, never from
+    /// here.
     pub fn new_worktree_for_pane(&mut self, pane_id: String, cx: &mut Context<Self>) {
-        if !self.session_has_messages(&pane_id)
-            && let Some(session_id) = self.active_session_for_pane(&pane_id)
-        {
+        if self.session_has_messages(&pane_id) {
+            return;
+        }
+        if let Some(session_id) = self.active_session_for_pane(&pane_id) {
             self.attach_worktree_for_pane(pane_id, session_id, cx);
-            return;
         }
-
-        let Some(path) = self
-            .selected_project_for_pane(&pane_id)
-            .map(|project| project.path)
-        else {
-            return;
-        };
-        let session_project_id = self.pane_real_project_id(&pane_id);
-        let approval_mode = self.pane_approval_mode(&pane_id);
-        let thinking_level = self.pane_thinking_level(&pane_id);
-        let selected_model = self.pane_selected_model(&pane_id);
-
-        if let Some(state) = self.workspace_pane_states.get_mut(&pane_id) {
-            state.branch_pending = true;
-        }
-        cx.notify();
-
-        let client = self.client.clone();
-        cx.spawn(async move |entity, cx| {
-            let result = client
-                .sessions
-                .create(CreateSessionDto {
-                    cwd: Some(path),
-                    project_id: session_project_id,
-                    model_id: selected_model.as_ref().map(|model| model.model_id.clone()),
-                    provider: selected_model.as_ref().map(|model| model.provider.clone()),
-                    title: Some("New Chat".into()),
-                    approval_mode: Some(approval_mode.value().to_string()),
-                    thinking_level,
-                    worktree: Some(CreateWorktreeSpec::default()),
-                })
-                .await;
-            cx.update(|cx| {
-                if let Some(app) = entity.upgrade() {
-                    app.update(cx, |this, cx| {
-                        if let Some(state) = this.workspace_pane_states.get_mut(&pane_id) {
-                            state.branch_pending = false;
-                        }
-                        match result {
-                            Ok(new_session) => {
-                                // The new chat replaces this pane's transcript,
-                                // so the chat it was showing keeps its position.
-                                this.save_pane_scroll_position(&pane_id, cx);
-                                this.apply_session_header_for_pane(&pane_id, &new_session, cx);
-                                this.clear_error_for_pane(&pane_id, cx);
-                                if this.active_pane_id.as_deref() == Some(pane_id.as_str()) {
-                                    this.selected_session_id = Some(new_session.id.clone());
-                                }
-                                super::types::rc_slice_edit(&mut this.sessions, |v| {
-                                    v.insert(0, new_session.clone())
-                                });
-                                this.open_chat_tab_in_pane(
-                                    &pane_id,
-                                    new_session.id.clone(),
-                                    "New Chat",
-                                    cx,
-                                );
-                                this.restore_draft_for_pane(&pane_id, Some(&new_session.id), cx);
-                                this.sync_workspace_webviews(cx);
-                                this.transcript_for_pane(&pane_id).update(cx, |t, cx| {
-                                    t.set_turns(Vec::new(), cx);
-                                });
-                            }
-                            Err(error) => {
-                                this.set_error(
-                                    format!("Unable to create a worktree session: {error}"),
-                                    cx,
-                                );
-                            }
-                        }
-                        cx.notify();
-                    });
-                }
-            });
-        })
-        .detach();
     }
 
     /// Attach a fresh worktree/branch to `session_id` in place — used when
@@ -659,7 +598,7 @@ impl ConsoleDesktopApp {
         }
         cx.notify();
 
-        let client = self.client.clone();
+        let client = self.client_for_session(&session_id);
         cx.spawn(async move |entity, cx| {
             let result = client
                 .sessions
@@ -710,7 +649,7 @@ impl ConsoleDesktopApp {
             state.branch_request_seq += 1;
             seq = state.branch_request_seq;
         }
-        let branch_client = self.client.clone();
+        let branch_client = self.client_for_pane(&pane_id);
         cx.spawn(async move |entity, cx| {
             let result = branch_client.git.list_branches(Some(&cwd)).await;
             cx.update(|cx| {
@@ -738,24 +677,15 @@ impl ConsoleDesktopApp {
     }
 
     pub fn load_projects(&mut self, cx: &mut Context<Self>) {
-        let client = self.client.clone();
-        cx.spawn(async move |entity, cx| {
-            if let Ok(projects) = client.projects.list().await {
-                cx.update(|cx| {
-                    if let Some(app) = entity.upgrade() {
-                        app.update(cx, |this, cx| {
-                            this.projects = Rc::from(projects);
-                            cx.notify();
-                        });
-                    }
-                });
-            }
-        })
-        .detach();
+        self.load_all_environment_sessions(cx);
     }
 
     pub fn remove_project(&mut self, project_id: String, cx: &mut Context<Self>) {
-        super::types::rc_slice_edit(&mut self.projects, |v| v.retain(|p| p.id != project_id));
+        // Before the row goes: the lookup needs the project to still be listed.
+        let client = self.client_for_project(&project_id);
+        self.projects_by_env.values_mut().for_each(|list| {
+            rc_slice_edit(list, |v| v.retain(|p| p.id != project_id));
+        });
         if self
             .selected_project_id
             .as_deref()
@@ -791,7 +721,6 @@ impl ConsoleDesktopApp {
         }
         cx.notify();
 
-        let client = self.client.clone();
         cx.spawn(async move |entity, cx| {
             if let Err(error) = client.projects.remove(&project_id).await {
                 let message = format!("Unable to remove project: {error}");

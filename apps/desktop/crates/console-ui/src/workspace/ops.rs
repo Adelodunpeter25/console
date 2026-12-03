@@ -186,6 +186,39 @@ pub fn is_workspace_empty(root: &WorkspaceNode) -> bool {
 /// Remove a pane and collapse its parent split into the remaining sibling.
 /// The final pane is never removed, so the workspace always has a host for a
 /// new chat.
+/// The pane currently zoomed, if any. Zoom only means something when there are
+/// other panes to hide, so a lone pane is never reported as zoomed.
+pub fn zoomed_leaf<'a>(
+    root: &'a WorkspaceNode,
+    zoomed: &std::collections::HashSet<String>,
+) -> Option<&'a LeafPaneNode> {
+    let leaves = root.leaves();
+    if leaves.len() < 2 {
+        return None;
+    }
+    leaves.into_iter().find(|leaf| zoomed.contains(&leaf.id))
+}
+
+/// The pane holding the workspace's chat: the "center" a tab can be moved to.
+/// When several panes hold a chat tab, the most recently used one wins.
+pub fn chat_pane_id(root: &WorkspaceNode) -> Option<String> {
+    let mut best: Option<(i64, String)> = None;
+    for leaf in root.leaves() {
+        for tab in &leaf.tabs {
+            if let WorkspaceTabConfig::Chat {
+                last_active_at_ms, ..
+            } = tab
+            {
+                let ts = last_active_at_ms.unwrap_or(0);
+                if best.as_ref().is_none_or(|(b, _)| ts > *b) {
+                    best = Some((ts, leaf.id.clone()));
+                }
+            }
+        }
+    }
+    best.map(|(_, pane)| pane)
+}
+
 pub fn close_pane(root: &mut WorkspaceNode, pane_id: &str) -> bool {
     if root.leaves().len() <= 1 {
         return false;

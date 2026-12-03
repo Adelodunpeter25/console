@@ -22,6 +22,13 @@ message ProjectInfo {
   string path = 3;
   int64 created_at = 4;
   int64 updated_at = 5;
+  // Joins one repository across servers: the same origin remote gives the same
+  // key on every server ("remote:host/owner/repo"), so a client can show a
+  // project that lives on two servers as one group. A project with no remote
+  // gets a key that names its own server and folder, so it never joins another.
+  // Empty from a server that predates the field; clients then keep one group
+  // per server project.
+  string project_key = 6;
 }
 
 message CreateProjectRequest {

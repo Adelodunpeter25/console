@@ -1,6 +1,7 @@
 use futures_util::StreamExt;
-use gpui::Context;
+use gpui::{Context, Task};
 
+use console_core::types::NotificationEvent;
 use console_core::types::notification::{
     NotificationDecision, decide_notification, normalize_notification_title,
 };
@@ -13,8 +14,6 @@ use super::macos_notifications;
 
 impl ConsoleDesktopApp {
     pub fn init_notifications(&mut self, cx: &mut Context<Self>) {
-        let client = self.client.clone();
-        let transport = self.transport;
         let entity = cx.entity().downgrade();
 
         #[cfg(target_os = "macos")]
@@ -30,7 +29,7 @@ impl ConsoleDesktopApp {
                     let _ = cx.update(|cx| {
                         if let Some(app) = click_entity.upgrade() {
                             app.update(cx, |this, cx| {
-                                this.select_and_open_session(session_id, cx);
+                                this.open_session_across_environments(session_id, cx);
                             });
                         }
                     });
@@ -47,193 +46,64 @@ impl ConsoleDesktopApp {
                     && let Some(app) = click_entity.upgrade()
                 {
                     app.update(cx, |this, cx| {
-                        this.select_and_open_session(session_id, cx);
+                        this.open_session_across_environments(session_id, cx);
                     });
                 }
             });
         }
 
-        // SSE event stream → native banner (or silent in-app update).
-        cx.spawn(async move |_entity, cx| {
+        self.sync_notification_streams(cx);
+    }
+
+    /// Keep one notification stream open per server, so a chat finishing on a
+    /// server that is not the active one still raises its banner. A stream is
+    /// replaced when its server's address changes and dropped when the server
+    /// is removed.
+    pub(crate) fn sync_notification_streams(&mut self, cx: &mut Context<Self>) {
+        let wanted: std::collections::HashMap<String, String> = self
+            .environments
+            .iter()
+            .map(|e| (e.id.clone(), e.url.clone()))
+            .collect();
+        self.notification_streams
+            .retain(|id, (url, _)| wanted.get(id) == Some(url));
+        for (env_id, url) in wanted {
+            if self.notification_streams.contains_key(&env_id) {
+                continue;
+            }
+            let task = self.spawn_notification_stream(env_id.clone(), url.clone(), cx);
+            self.notification_streams.insert(env_id, (url, task));
+        }
+    }
+
+    fn spawn_notification_stream(
+        &self,
+        env_id: String,
+        url: String,
+        cx: &mut Context<Self>,
+    ) -> Task<()> {
+        let transport = self.transport;
+        cx.spawn(async move |entity, cx| {
             loop {
+                let client = super::environments::client_for_env(&env_id, &url).await;
                 match transport.watch_notifications(&client).await {
                     Ok(mut stream) => {
-                        // Pushes sent while the stream was down are gone;
-                        // the server kept the latest set, so ask for it.
+                        // Pushes sent while the stream was down are gone; the
+                        // server kept the latest set, so ask for it.
                         let _ = cx.update(|cx| {
                             if let Some(app) = entity.upgrade() {
-                                app.update(cx, |this, cx| this.reload_open_suggestions(cx));
+                                app.update(cx, |this, cx| {
+                                    this.reload_open_suggestions(cx);
+                                    this.load_environment_sessions(env_id.clone(), cx);
+                                });
                             }
                         });
                         while let Some(event_res) = stream.next().await {
                             if let Ok(event) = event_res {
-                                let session_id = event.session_id.clone();
-                                if event.kind == "resumed" {
-                                    // Silent signal: an idle session woke itself for
-                                    // finished background work. Its old run stream has
-                                    // ended, so re-attach to the new run. Wait briefly
-                                    // so the old run's sessionEnd lands first.
-                                    let wake_message = event.body.clone();
-                                    let resumed_at = chrono::Utc::now().timestamp();
-                                    cx.background_executor()
-                                        .timer(std::time::Duration::from_millis(400))
-                                        .await;
-                                    let _ = cx.update(|cx| {
-                                        if let Some(app) = entity.upgrade() {
-                                            app.update(cx, |this, cx| {
-                                                this.attach_resumed_session(
-                                                    &session_id,
-                                                    &wake_message,
-                                                    resumed_at,
-                                                    cx,
-                                                );
-                                            });
-                                        }
-                                    });
-                                    continue;
-                                }
-                                if event.kind == "suggestions" {
-                                    // Silent signal: chips for the chat that just
-                                    // finished. Dropped if the chat started working
-                                    // again before they arrived.
-                                    let items = event.items.clone();
-                                    let _ = cx.update(|cx| {
-                                        if let Some(app) = entity.upgrade() {
-                                            app.update(cx, |this, cx| {
-                                                this.set_suggestions(&session_id, items, cx);
-                                            });
-                                        }
-                                    });
-                                    continue;
-                                }
-                                if event.kind == "read_state" {
-                                    // Silent signal: another device (or this one) read
-                                    // or unread a chat. Refresh the headers so the dot
-                                    // and the Dock badge follow without waiting for the
-                                    // 30-second poll. Cheap: one list request.
-                                    let _ = cx.update(|cx| {
-                                        if let Some(app) = entity.upgrade() {
-                                            app.update(cx, |this, cx| this.load_sessions(cx));
-                                        }
-                                    });
-                                    continue;
-                                }
-                                if event.kind == "session_deleted" {
-                                    // Silent signal: the chat was deleted (here or on
-                                    // another device or by the retention sweep). Its
-                                    // sidebar row, chat tabs and agent browser tabs go
-                                    // with it; a no-op for a chat already dropped here.
-                                    if !session_id.is_empty() {
-                                        let _ = cx.update(|cx| {
-                                            if let Some(app) = entity.upgrade() {
-                                                app.update(cx, |this, cx| {
-                                                    if this
-                                                        .sessions
-                                                        .iter()
-                                                        .any(|s| s.id == session_id)
-                                                    {
-                                                        super::types::rc_slice_edit(
-                                                            &mut this.sessions,
-                                                            |v| v.retain(|s| s.id != session_id),
-                                                        );
-                                                        this.close_session_chat_tabs(
-                                                            &session_id,
-                                                            cx,
-                                                        );
-                                                    }
-                                                    this.wake_records.remove(&session_id);
-                                                });
-                                            }
-                                        });
-                                    }
-                                    continue;
-                                }
-                                if event.kind == "background_work" {
-                                    // Silent signal: background shell status changed. Refresh
-                                    // the session's work list so the shell pill updates immediately.
-                                    if !session_id.is_empty() {
-                                        let _ = cx.update(|cx| {
-                                            if let Some(app) = entity.upgrade() {
-                                                app.update(cx, |this, cx| {
-                                                    this.load_background_work(
-                                                        session_id.clone(),
-                                                        cx,
-                                                    );
-                                                });
-                                            }
-                                        });
-                                    }
-                                    continue;
-                                }
-                                let title = normalize_notification_title(&event.title);
-                                let subtitle = event.subtitle.clone();
-                                let body = event.body.clone();
                                 let _ = cx.update(|cx| {
                                     if let Some(app) = entity.upgrade() {
                                         app.update(cx, |this, cx| {
-                                            // Suppress the banner when the user is already
-                                            // viewing this session and the window is active —
-                                            // silent in-app update, matching mobile. If the window
-                                            // is in the background, we notify even for the active tab.
-                                            // Same identifier replaces the previous banner instead of stacking.
-                                            //
-                                            // Deliberately no `cx.notify()` here: the decision's
-                                            // effects are all OS-side (UNUserNotificationCenter
-                                            // banner + dock badge), so re-rendering the whole
-                                            // window per SSE event would be pure waste.
-                                            let viewing = if this.is_window_active {
-                                                this.active_pane_id.as_deref().and_then(|pane| {
-                                                    this.active_session_for_pane(pane)
-                                                })
-                                            } else {
-                                                None
-                                            };
-                                            match decide_notification(
-                                                viewing.as_deref(),
-                                                &session_id,
-                                            ) {
-                                                NotificationDecision::SuppressViewing => {
-                                                    #[cfg(target_os = "macos")]
-                                                    macos_notifications::clear_for_session(
-                                                        &session_id,
-                                                    );
-                                                    #[cfg(not(target_os = "macos"))]
-                                                    cx.dismiss_system_notification(
-                                                        &notification_ident(&session_id),
-                                                    );
-                                                }
-                                                NotificationDecision::Notify => {
-                                                    #[cfg(target_os = "macos")]
-                                                    macos_notifications::notify_session(
-                                                        &session_id,
-                                                        &title,
-                                                        &subtitle,
-                                                        &body,
-                                                    );
-                                                    #[cfg(not(target_os = "macos"))]
-                                                    {
-                                                        let full_body = if subtitle.is_empty() {
-                                                            body
-                                                        } else if body.is_empty() {
-                                                            subtitle
-                                                        } else {
-                                                            format!("{subtitle}\n{body}")
-                                                        };
-                                                        cx.show_system_notification(
-                                                            gpui::SystemNotification {
-                                                                tag: notification_ident(
-                                                                    &session_id,
-                                                                )
-                                                                .into(),
-                                                                title: title.into(),
-                                                                body: full_body.into(),
-                                                                actions: Vec::new(),
-                                                            },
-                                                        );
-                                                    }
-                                                }
-                                                NotificationDecision::SkipEmpty => {}
-                                            }
+                                            this.handle_notification_event(&env_id, event, cx);
                                         });
                                     }
                                 });
@@ -241,13 +111,145 @@ impl ConsoleDesktopApp {
                         }
                     }
                     Err(err) => {
-                        log::debug!("Notification stream reconnecting: {err}");
+                        log::debug!("Notification stream for {env_id} reconnecting: {err}");
                     }
                 }
-                tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(3))
+                    .await;
             }
         })
-        .detach();
+    }
+
+    /// One event from one server's stream. Every server's chats are held the
+    /// same way, so an event acts on its chat whichever server sent it.
+    fn handle_notification_event(
+        &mut self,
+        env_id: &str,
+        event: NotificationEvent,
+        cx: &mut Context<Self>,
+    ) {
+        let session_id = event.session_id.clone();
+        match event.kind.as_str() {
+            "resumed" => {
+                // An idle session woke itself for finished background work. Its
+                // old run stream has ended, so re-attach to the new run. Wait
+                // briefly so the old run's sessionEnd lands first.
+                let wake_message = event.body.clone();
+                let resumed_at = chrono::Utc::now().timestamp();
+                cx.spawn(async move |entity, cx| {
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_millis(400))
+                        .await;
+                    let _ = cx.update(|cx| {
+                        if let Some(app) = entity.upgrade() {
+                            app.update(cx, |this, cx| {
+                                this.attach_resumed_session(
+                                    &session_id,
+                                    &wake_message,
+                                    resumed_at,
+                                    cx,
+                                );
+                            });
+                        }
+                    });
+                })
+                .detach();
+            }
+            "suggestions" => {
+                // Chips for the chat that just finished. Dropped if the chat
+                // started working again before they arrived.
+                self.set_suggestions(&session_id, event.items.clone(), cx);
+            }
+            "read_state" => {
+                // Another device (or this one) read or unread a chat. Refresh
+                // that server's headers so the dot and the Dock badge follow
+                // without waiting for the poll. Cheap: one list request.
+                self.load_environment_sessions(env_id.to_string(), cx);
+            }
+            "session_deleted" => {
+                // The chat was deleted (here, on another device, or by the
+                // retention sweep). Its row, tabs and cached state go with it.
+                if session_id.is_empty() {
+                    return;
+                }
+                // The same for every server: the row goes, and so do the chat's tabs
+                // wherever its desk is.
+                if self.sessions_iter().any(|s| s.id == session_id) {
+                    self.edit_all_sessions(|v| v.retain(|s| s.id != session_id));
+                    self.close_session_chat_tabs(&session_id, cx);
+                }
+                self.wake_records.remove(&session_id);
+                self.forget_session_caches(env_id, &session_id);
+                self.refresh_dock_badge();
+                cx.notify();
+            }
+            "background_work" => {
+                // Background shell status changed: refresh the session's work
+                // list so the shell pill updates immediately.
+                if !session_id.is_empty() {
+                    self.load_background_work(session_id.clone(), cx);
+                }
+            }
+            _ => self.show_session_banner(env_id, event, cx),
+        }
+    }
+
+    fn show_session_banner(
+        &mut self,
+        env_id: &str,
+        event: NotificationEvent,
+        cx: &mut Context<Self>,
+    ) {
+        let session_id = event.session_id.clone();
+        let title = normalize_notification_title(&event.title);
+        let subtitle = event.subtitle.clone();
+        let body = event.body.clone();
+        // A banner click must find its server even for a chat the sidebar has
+        // not listed yet, and a chat that just finished should show up there.
+        self.session_env_hint
+            .insert(session_id.clone(), env_id.to_string());
+        self.load_environment_sessions(env_id.to_string(), cx);
+        // Suppress the banner when the user is already viewing this session and
+        // the window is active: silent in-app update, matching mobile. If the
+        // window is in the background, notify even for the chat on screen. The
+        // same identifier replaces the previous banner instead of stacking.
+        let viewing = if self.is_window_active {
+            self.active_pane_id
+                .as_deref()
+                .and_then(|pane| self.active_session_for_pane(pane))
+        } else {
+            None
+        };
+        match decide_notification(viewing.as_deref(), &session_id) {
+            NotificationDecision::SuppressViewing => {
+                #[cfg(target_os = "macos")]
+                macos_notifications::clear_for_session(&session_id);
+                #[cfg(not(target_os = "macos"))]
+                cx.dismiss_system_notification(&notification_ident(&session_id));
+            }
+            NotificationDecision::Notify => {
+                #[cfg(target_os = "macos")]
+                macos_notifications::notify_session(&session_id, &title, &subtitle, &body);
+                #[cfg(not(target_os = "macos"))]
+                {
+                    let full_body = if subtitle.is_empty() {
+                        body
+                    } else if body.is_empty() {
+                        subtitle
+                    } else {
+                        format!("{subtitle}\n{body}")
+                    };
+                    cx.show_system_notification(gpui::SystemNotification {
+                        tag: notification_ident(&session_id).into(),
+                        title: title.into(),
+                        body: full_body.into(),
+                        actions: Vec::new(),
+                    });
+                }
+            }
+            NotificationDecision::SkipEmpty => {}
+        }
     }
 
     /// Re-attach every pane showing `session_id` to its freshly woken run.

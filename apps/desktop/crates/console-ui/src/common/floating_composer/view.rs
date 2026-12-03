@@ -36,6 +36,9 @@ use super::super::picker_menus::{
 
 /// One frame of state to paint.
 pub struct Data {
+    pub server_id: Option<String>,
+    /// Saved servers for the chip; shown only when there is more than one.
+    pub servers: Vec<crate::settings::EnvironmentRow>,
     pub projects: Rc<[ProjectInfo]>,
     pub selected_project_id: Option<String>,
     /// The connected GitHub account's repos for the project menu's GitHub
@@ -74,6 +77,7 @@ pub struct Data {
 
 pub struct FloatingComposerView {
     input: Entity<ComposerInput>,
+    server_menu: ContextMenuHandle,
     project_menu: ContextMenuHandle,
     branch_menu: ContextMenuHandle,
     worktree_base_menu: ContextMenuHandle,
@@ -82,6 +86,7 @@ pub struct FloatingComposerView {
     model_dropdown: ModelDropdownMenu,
     data: Data,
     on_dismiss: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
+    on_choose_server: Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
     on_choose_project: Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
     on_no_project: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
     on_new_project: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
@@ -108,6 +113,7 @@ pub struct FloatingComposerView {
 impl FloatingComposerView {
     pub fn new(
         input: Entity<ComposerInput>,
+        server_menu: ContextMenuHandle,
         project_menu: ContextMenuHandle,
         branch_menu: ContextMenuHandle,
         worktree_base_menu: ContextMenuHandle,
@@ -117,6 +123,7 @@ impl FloatingComposerView {
     ) -> Self {
         Self {
             input,
+            server_menu,
             project_menu,
             branch_menu,
             worktree_base_menu,
@@ -124,6 +131,8 @@ impl FloatingComposerView {
             thinking_menu,
             model_dropdown,
             data: Data {
+                server_id: None,
+                servers: Vec::new(),
                 projects: Rc::from([]),
                 selected_project_id: None,
                 github_repos: None,
@@ -153,6 +162,7 @@ impl FloatingComposerView {
                 error: None,
             },
             on_dismiss: Rc::new(|_, _| {}),
+            on_choose_server: Rc::new(|_, _, _| {}),
             on_choose_project: Rc::new(|_, _, _| {}),
             on_no_project: Rc::new(|_, _| {}),
             on_new_project: Rc::new(|_, _| {}),
@@ -187,6 +197,14 @@ impl FloatingComposerView {
     /// the app side drop it, since the card keeps no window-scoped state.
     pub fn on_dismiss(mut self, f: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.on_dismiss = Rc::new(f);
+        self
+    }
+
+    pub fn on_choose_server(
+        mut self,
+        f: impl Fn(String, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_choose_server = Rc::new(f);
         self
     }
 
@@ -366,6 +384,18 @@ impl FloatingComposerView {
                 theme.text_tertiary,
             )
             .label(project_label);
+        // Only a chat that is not sent yet reaches this card, so the server is
+        // still a choice here; it is hidden with a single saved server.
+        let server_control = (data.servers.len() > 1).then(|| {
+            crate::common::server_selector(
+                "floating-server-chip",
+                &theme,
+                data.servers.clone(),
+                data.server_id.clone(),
+                self.server_menu.clone(),
+                self.on_choose_server.clone(),
+            )
+        });
         let on_choose_project = self.on_choose_project.clone();
         let on_no_project = self.on_no_project.clone();
         let on_new_project = self.on_new_project.clone();
@@ -744,6 +774,7 @@ impl FloatingComposerView {
                             .gap(px(8.0))
                             .border_b_1()
                             .border_color(theme.border)
+                            .children(server_control)
                             .child(project_control)
                             .when(has_project, |el| el.child(branch_control))
                             .when(has_project, |el| el.child(worktree_base_control))

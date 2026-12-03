@@ -12,7 +12,7 @@ impl ConsoleDesktopApp {
         self.usage_loading = true;
         cx.notify();
 
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
 
         cx.spawn(async move |entity, cx| {
             let res = client.usage.get_all().await;
@@ -40,9 +40,7 @@ impl ConsoleDesktopApp {
     /// Fetch usage data for the given provider (identified by session).
     pub fn maybe_fetch_usage(&mut self, session_id: &str, cx: &mut gpui::Context<Self>) {
         // Extract provider from session
-        let provider = self
-            .sessions
-            .iter()
+        let provider = self.sessions_iter()
             .find(|s| s.id == session_id)
             .map(|s| s.provider.clone());
 
@@ -56,7 +54,7 @@ impl ConsoleDesktopApp {
         }
 
         self.usage_loading = true;
-        let client = self.client.clone();
+        let client = self.client_for_session(&session_id);
         let entity = cx.entity().downgrade();
 
         cx.spawn(async move |_, cx| {
@@ -106,7 +104,7 @@ impl ConsoleDesktopApp {
             return;
         }
         let session_id = session_id.to_owned();
-        let client = self.client.clone();
+        let client = self.client_for_session(&session_id);
         let entity = cx.entity().downgrade();
 
         cx.spawn(async move |_, cx| {

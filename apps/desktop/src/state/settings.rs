@@ -10,9 +10,49 @@ use std::rc::Rc;
 
 impl ConsoleDesktopApp {
     /// Reload all server-backed settings-window data in this workspace.
+    /// The user picked a server for the settings pages. Nothing is cleared: each
+    /// page re-reads from the chosen server and shows what it has meanwhile.
+    pub fn select_settings_server(&mut self, server_id: String, cx: &mut Context<Self>) {
+        if self.selected_server_id.as_deref() == Some(server_id.as_str()) {
+            return;
+        }
+        self.selected_server_id = Some(server_id);
+        // These fields hold one server's data, so they are emptied rather than
+        // left showing the previous server's under the new name. Holding each
+        // server's copy side by side is still open work.
+        self.providers = Rc::from([]);
+        self.usage_reports = None;
+        self.usage_last_fetched = None;
+        self.usage_loading = false;
+        self.models_by_provider = Rc::new(std::collections::HashMap::new());
+        self.loading_models.clear();
+        self.provider_credentials.clear();
+        self.github_status = None;
+        self.integrations.clear();
+        self.stt_status = None;
+        self.refresh_auth_status(cx);
+        self.refresh_stt_status(cx);
+        self.refresh_provider_credentials(cx);
+        self.refresh_integrations(cx);
+        self.refresh_github_status(cx);
+        self.load_providers(cx);
+        self.fetch_usage(cx);
+        let client = self.client_for_selected_server();
+        cx.spawn(async move |this, cx| {
+            let Ok(settings) = client.settings.get().await else {
+                return;
+            };
+            cx.update(|cx| {
+                let _ = this.update(cx, |app, cx| app.apply_settings(settings, cx));
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
     pub fn refresh_settings(&mut self, cx: &mut Context<Self>) {
         if let Some(persisted) = crate::persistence::store::load_environments() {
-            self.init_environments(Some(persisted), self.active_env_id.clone(), cx);
+            self.init_environments(Some(persisted), cx);
         }
         self.refresh_auth_status(cx);
         // The composer's mic button reads this without the Providers page, so
@@ -27,7 +67,7 @@ impl ConsoleDesktopApp {
         // means it is ready the first time the menu opens.
         self.refresh_github_repos(cx);
 
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         cx.spawn(async move |this, cx| {
             let Ok(settings) = client.settings.get().await else {
                 return;
@@ -49,7 +89,7 @@ impl ConsoleDesktopApp {
     }
 
     pub fn save_model_settings(&mut self, settings: ConsoleSettings, cx: &mut Context<Self>) {
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         let Some(settings_view) = self.settings_view.clone() else {
             return;
         };
@@ -95,7 +135,7 @@ impl ConsoleDesktopApp {
         }
 
         let app_weak = cx.entity().downgrade();
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         let view = cx.new(|cx| SettingsWindow::new(app_weak, client, tab, window, cx));
         self.settings_view = Some(view.clone());
         view
@@ -139,7 +179,7 @@ impl ConsoleDesktopApp {
         self.refresh_auth_status(cx);
         self.refresh_deleted_sessions(cx);
 
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         let settings_view = self.get_or_create_settings_view(tab, window, cx);
         settings_view.update(cx, |view, cx| {
             view.set_tab(tab, client, cx);
@@ -283,7 +323,7 @@ impl ConsoleDesktopApp {
         };
 
         let app_entity = cx.entity().downgrade();
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
 
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(gpui::Bounds {

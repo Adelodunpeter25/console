@@ -9,6 +9,10 @@ use crate::state::app::ConsoleDesktopApp;
 impl ConsoleDesktopApp {
     /// Open (or focus, if already open) the Computer tab in the right-hand split.
     pub fn open_computer_tab(&mut self, cx: &mut Context<Self>) {
+        // A Computer tab belongs to a chat's server; with no chat there is none.
+        if self.workspace_chat().is_none() {
+            return;
+        }
         let pane_id = self.target_subtab_pane_id();
         let tab = WorkspaceTabConfig::Computer {
             title: "Computer".to_string(),
@@ -26,7 +30,7 @@ impl ConsoleDesktopApp {
     /// some pane and settings are closed.
     pub(crate) fn sync_computer_webview(&self, cx: &mut Context<Self>) {
         let visible = !self.settings_open
-            && self.workspace_root.leaves().iter().any(|leaf| {
+            && self.visible_leaves().iter().any(|leaf| {
                 matches!(
                     leaf.active_tab_id
                         .as_deref()
@@ -34,10 +38,11 @@ impl ConsoleDesktopApp {
                     Some(WorkspaceTabConfig::Computer { .. })
                 )
             });
-        if let Some(ref view) = self.computer_view {
-            view.update(cx, |view, cx| {
-                view.sync_native_state(visible, cx);
-            });
+        // Only the server whose desk is on screen may show its surface.
+        let shown = self.desk_server_id();
+        for (server, view) in &self.computer_views {
+            let on_screen = visible && shown.as_deref() == Some(server.as_str());
+            view.update(cx, |view, cx| view.sync_native_state(on_screen, cx));
         }
     }
 
@@ -46,12 +51,13 @@ impl ConsoleDesktopApp {
         window: &mut gpui::Window,
         cx: &mut Context<Self>,
     ) -> gpui::Entity<console_ui::ComputerViewer> {
-        if let Some(ref view) = self.computer_view {
+        let server = self.desk_server_id().unwrap_or_default();
+        if let Some(view) = self.computer_views.get(&server) {
             return view.clone();
         }
-        let client = self.client.clone();
+        let client = self.client_for_server(&server);
         let view = cx.new(|cx| console_ui::ComputerViewer::new(client, window, cx));
-        self.computer_view = Some(view.clone());
+        self.computer_views.insert(server, view.clone());
         view
     }
 }

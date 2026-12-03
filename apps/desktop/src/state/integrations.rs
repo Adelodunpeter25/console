@@ -25,7 +25,7 @@ impl ConsoleDesktopApp {
         self.integrations_error = None;
         cx.notify();
 
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
             let result = client.integrations.list().await;
             let _ = cx.update(|cx| {
@@ -63,7 +63,7 @@ impl ConsoleDesktopApp {
         self.integrations_error = None;
         cx.notify();
 
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         let id = id.to_string();
         cx.spawn(async move |entity, cx| {
             let result = client.integrations.install(&id).await;

@@ -1,6 +1,5 @@
 package com.console.mobile.data.repo
 
-import com.console.mobile.data.api.ConsoleApi
 import console.v1.FileSearchResult
 import console.v1.FsBrowseResult
 import console.v1.FsFileContent
@@ -10,16 +9,23 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.withContext
 
+/**
+ * A server's filesystem, browsed through that server. Every call names the
+ * server (or the chat whose server it is), and caches are kept per server so
+ * the same path on two servers never shares a cache entry.
+ */
 class FsRepository(
-    private val api: ConsoleApi,
+    private val servers: SettingsServers,
+    private val router: ChatServerRouter,
     private val fsState: FsStateHolder,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
 ) {
-    suspend fun browseDirectory(path: String?, showHidden: Boolean = false): FsBrowseResult = withContext(Dispatchers.IO) {
-        fsState.patch { it.copy(browsing = true, error = null) }
+    suspend fun browseDirectory(serverId: String, path: String?, showHidden: Boolean = false): FsBrowseResult = withContext(Dispatchers.IO) {
+        val api = servers.requireApi(serverId)
+        fsState.patch(serverId) { it.copy(browsing = true, error = null) }
         try {
             val res = api.getFsBrowse(path, showHidden)
-            fsState.patch {
+            fsState.patch(serverId) {
                 it.copy(
                     browsePath = res.current_path,
                     browseEntries = res.entries,
@@ -28,63 +34,73 @@ class FsRepository(
             }
             res
         } catch (e: Exception) {
-            fsState.patch { it.copy(browsing = false, error = e.message ?: "Failed to browse") }
+            fsState.patch(serverId) { it.copy(browsing = false, error = e.message ?: "Failed to browse") }
             throw e
         }
     }
 
-    suspend fun getDirectoryTree(path: String?): String = withContext(Dispatchers.IO) {
-        val res = api.getFsTree(path)
+    suspend fun getDirectoryTree(serverId: String, path: String?): String = withContext(Dispatchers.IO) {
+        val res = servers.requireApi(serverId).getFsTree(path)
         val key = path ?: ""
-        fsState.patch { it.copy(treesByPath = it.treesByPath + (key to res.tree_formatted)) }
+        fsState.patch(serverId) { it.copy(treesByPath = it.treesByPath + (key to res.tree_formatted)) }
         res.tree_formatted
     }
 
-    suspend fun readFile(path: String): FsFileContent = withContext(Dispatchers.IO) {
-        val cached = fsState.state.value.fileContentsByPath[path]
+    suspend fun readFile(serverId: String, path: String): FsFileContent = withContext(Dispatchers.IO) {
+        val cached = fsState.stateOf(serverId).fileContentsByPath[path]
         if (cached != null) return@withContext FsFileContent(content = cached, path = path)
 
-        val file = api.readFile(path)
-        fsState.patch { it.copy(fileContentsByPath = it.fileContentsByPath + (path to file.content)) }
+        val file = servers.requireApi(serverId).readFile(path)
+        fsState.patch(serverId) { it.copy(fileContentsByPath = it.fileContentsByPath + (path to file.content)) }
         file
     }
 
-    suspend fun readFileRaw(path: String): ByteArray = withContext(Dispatchers.IO) {
-        api.readFileRaw(path)
+    /** A file of a chat, read from the server that chat lives on. */
+    suspend fun readFileRaw(serverId: String, path: String): ByteArray = withContext(Dispatchers.IO) {
+        servers.requireApi(serverId).readFileRaw(path)
     }
 
-    suspend fun deleteFile(path: String) = withContext(Dispatchers.IO) {
-        fsState.markBusy(path)
+    /** The same, naming the chat; null when no server lists the chat yet. */
+    suspend fun readFileRawForChat(sessionId: String, path: String): ByteArray = withContext(Dispatchers.IO) {
+        router.apiFor(sessionId).readFileRaw(path)
+    }
+
+    suspend fun deleteFile(serverId: String, path: String) = withContext(Dispatchers.IO) {
+        val api = servers.requireApi(serverId)
+        fsState.markBusy(serverId, path)
         try {
             api.deleteFile(path)
-            fsState.invalidateFile(path)
+            fsState.invalidateFile(serverId, path)
         } finally {
-            fsState.clearBusy(path)
+            fsState.clearBusy(serverId, path)
         }
     }
 
-    suspend fun createDirectory(path: String) = withContext(Dispatchers.IO) {
-        fsState.markBusy(path)
+    suspend fun createDirectory(serverId: String, path: String) = withContext(Dispatchers.IO) {
+        val api = servers.requireApi(serverId)
+        fsState.markBusy(serverId, path)
         try {
             api.createDir(path)
         } finally {
-            fsState.clearBusy(path)
+            fsState.clearBusy(serverId, path)
         }
     }
 
-    suspend fun deleteDirectory(path: String) = withContext(Dispatchers.IO) {
-        fsState.markBusy(path)
+    suspend fun deleteDirectory(serverId: String, path: String) = withContext(Dispatchers.IO) {
+        val api = servers.requireApi(serverId)
+        fsState.markBusy(serverId, path)
         try {
             api.deleteDir(path)
-            fsState.patch { s ->
+            fsState.patch(serverId) { s ->
                 s.copy(treesByPath = s.treesByPath.filterKeys { k -> k != path && !k.startsWith("$path/") })
             }
         } finally {
-            fsState.clearBusy(path)
+            fsState.clearBusy(serverId, path)
         }
     }
 
     suspend fun searchFiles(
+        serverId: String,
         root: String,
         query: String,
         limit: Int = 20,
@@ -92,7 +108,7 @@ class FsRepository(
     ): List<FileSearchResult> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext emptyList()
         try {
-            api.searchFiles(root, query.trim(), limit, includeDirs)
+            servers.requireApi(serverId).searchFiles(root, query.trim(), limit, includeDirs)
         } catch (_: Exception) {
             emptyList()
         }

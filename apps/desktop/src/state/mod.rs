@@ -39,6 +39,7 @@ mod providers;
 mod repo_tasks;
 mod run;
 mod server_auth;
+mod server_lists;
 mod session_titles;
 mod sessions;
 mod settings;

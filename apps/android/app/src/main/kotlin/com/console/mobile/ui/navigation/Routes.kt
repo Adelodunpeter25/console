@@ -24,4 +24,5 @@ import kotlinx.serialization.Serializable
 // Settings, opened straight on Providers — where the GitHub token row lives.
 // The project pickers' "Connect GitHub…" hands off here.
 @Serializable object RouteSettingsProviders
-@Serializable object RouteAddProject
+/** [serverId] is the server the folder is added to; null falls back to the first saved server. */
+@Serializable data class RouteAddProject(val serverId: String? = null)

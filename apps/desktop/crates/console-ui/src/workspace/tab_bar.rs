@@ -11,11 +11,16 @@ use gpui::{
 use crate::primitives::file_icon;
 use crate::primitives::file_icons::file_icon_for_name;
 use crate::primitives::tooltip::Tooltip;
+use crate::primitives::{tab_context_menu, tab_menu_actions};
 use crate::primitives::{ContextMenuHandle, MenuAlign, MenuItem, dropdown_menu};
 use crate::primitives::{IconName, app_icon, provider_app_icon};
 use crate::theme::{TABBAR_HEIGHT, Theme};
 
-use super::{WorkspaceDrag, WorkspaceDragPreview};
+use super::{WorkspaceDrag, WorkspaceDragPreview, WorkspaceTabMenuAction};
+
+/// Runs a tab-menu choice: (pane id, tab id, action).
+pub type TabMenuHandler =
+    Rc<dyn Fn(String, String, WorkspaceTabMenuAction, &mut Window, &mut App) + 'static>;
 
 /// Supplies a pane's `+` dropdown: the handle that holds its open state and
 /// the rows to show, both keyed by pane id so panes never share a menu.
@@ -116,6 +121,14 @@ pub struct WorkspaceTabBar {
     can_close_pane: bool,
     on_close_pane: Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
     new_tab_menu: Option<NewTabMenuProvider>,
+    on_tab_menu: Option<TabMenuHandler>,
+    /// The pane holding the chat. A tab already there has nothing to "move to
+    /// center".
+    chat_pane_id: Option<String>,
+    /// There are other panes to hide, so the tab menu offers zoom.
+    can_zoom: bool,
+    /// This pane is the one filling the workspace.
+    zoomed: bool,
     follow: Option<TabStripFollow>,
     /// Files whose buffer has unsaved edits, so their tab shows a dot in place
     /// of the close button. The desktop app owns the editors, so it computes
@@ -140,9 +153,30 @@ impl WorkspaceTabBar {
             can_close_pane,
             on_close_pane: Rc::new(on_close_pane),
             new_tab_menu: None,
+            on_tab_menu: None,
+            chat_pane_id: None,
+            can_zoom: false,
+            zoomed: false,
             follow: None,
             dirty_paths: std::collections::HashSet::new(),
         }
+    }
+
+    /// The right-click menu on each tab, and double-click to zoom: zoom,
+    /// split right or left, or move the tab to the center pane (the one
+    /// holding the chat).
+    pub fn with_tab_menu(
+        mut self,
+        handler: Option<TabMenuHandler>,
+        chat_pane_id: Option<String>,
+        can_zoom: bool,
+        zoomed: bool,
+    ) -> Self {
+        self.on_tab_menu = handler;
+        self.chat_pane_id = chat_pane_id;
+        self.can_zoom = can_zoom;
+        self.zoomed = zoomed;
+        self
     }
 
     /// The `+` button's dropdown. Called with this pane's id; `None` hides the button.
@@ -165,7 +199,7 @@ impl WorkspaceTabBar {
 }
 
 impl RenderOnce for WorkspaceTabBar {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::current(cx);
         let pane_id = self.pane.id.clone();
         let active_id = self.pane.active_tab_id.clone();
@@ -175,6 +209,11 @@ impl RenderOnce for WorkspaceTabBar {
         let can_close_pane = self.can_close_pane;
         let on_close_pane = self.on_close_pane;
         let new_tab_menu = self.new_tab_menu.and_then(|provider| (provider)(&pane_id));
+        let on_tab_menu = self.on_tab_menu;
+        let chat_pane_id = self.chat_pane_id;
+        let can_zoom = self.can_zoom;
+        let pane_zoomed = self.zoomed;
+        let pane_tab_count = self.pane.tabs.len();
         let follow = self.follow;
         let dirty_paths = self.dirty_paths;
 
@@ -207,6 +246,19 @@ impl RenderOnce for WorkspaceTabBar {
                         el.track_scroll(&fol.scroll_handle)
                     })
                     .children(self.pane.tabs.into_iter().map(|tab| {
+                        let menu_actions = on_tab_menu
+                            .as_ref()
+                            .map(|_| {
+                                tab_menu_actions(
+                                    &tab,
+                                    &pane_id,
+                                    pane_tab_count,
+                                    chat_pane_id.as_deref(),
+                                    can_zoom,
+                                )
+                            })
+                            .unwrap_or_default();
+                        let on_tab_menu = on_tab_menu.clone();
                         let tab_id = tab.id();
                         let is_active = active_id.as_deref() == Some(tab_id.as_str());
                         let title = tab.title().to_string();
@@ -225,7 +277,8 @@ impl RenderOnce for WorkspaceTabBar {
                         let group_name = format!("workspace-tab-{}", tab_id);
                         let tab_follow = follow.clone();
 
-                        div()
+                        let menu_tab_id = tab_id.clone();
+                        let tab_element = div()
                             .id(ElementId::Name(
                                 format!("workspace-tab-{}-{}", pane_id, tab_id).into(),
                             ))
@@ -275,9 +328,21 @@ impl RenderOnce for WorkspaceTabBar {
                                 let id = id_for_select;
                                 let on_s = s_on_sel;
                                 let pane_id = pane_id.clone();
-                                move |_, window, cx| {
+                                let on_zoom = can_zoom.then(|| on_tab_menu.clone()).flatten();
+                                move |event: &gpui::MouseDownEvent, window, cx| {
                                     cx.stop_propagation();
                                     (on_s)(pane_id.clone(), id.clone(), window, cx);
+                                    if event.click_count == 2
+                                        && let Some(on_zoom) = on_zoom.as_ref()
+                                    {
+                                        on_zoom(
+                                            pane_id.clone(),
+                                            id.clone(),
+                                            WorkspaceTabMenuAction::ToggleZoom,
+                                            window,
+                                            cx,
+                                        );
+                                    }
                                 }
                             })
                             // Tab Icon
@@ -445,7 +510,32 @@ impl RenderOnce for WorkspaceTabBar {
                                     // tab strip's canvas in both themes.
                                     .child(app_icon(IconName::X, 12.0, theme.text_secondary))
                                     .into_any_element()
-                            })
+                            });
+
+                        match on_tab_menu {
+                            Some(on_tab_menu) => {
+                                let pane_id = pane_id.clone();
+                                let tab_id = menu_tab_id.clone();
+                                tab_context_menu(
+                                    tab_element,
+                                    format!("workspace-tab-menu-{}-{}", pane_id, menu_tab_id),
+                                    window,
+                                    cx,
+                                    menu_actions,
+                                    pane_zoomed,
+                                    Rc::new(move |action, window, cx| {
+                                        on_tab_menu(
+                                            pane_id.clone(),
+                                            tab_id.clone(),
+                                            action,
+                                            window,
+                                            cx,
+                                        )
+                                    }),
+                                )
+                            }
+                            None => tab_element.into_any_element(),
+                        }
                     }))
                     .when_some(new_tab_menu, |scroll, (handle, items)| {
                         let menu_id = format!("workspace-new-tab-menu-{}", pane_id);

@@ -97,7 +97,7 @@ impl McpTabState {
         let Some(app_entity) = self.app.upgrade() else {
             return;
         };
-        let client = app_entity.read(cx).client.clone();
+        let client = app_entity.read(cx).client_for_selected_server();
         self.fetch_mcp_servers_with_client(client, cx);
     }
 
@@ -257,7 +257,7 @@ impl McpTabState {
                 let Some(app) = app_handle.upgrade() else {
                     return;
                 };
-                let client = app.read(cx).client.clone();
+                let client = app.read(cx).client_for_selected_server();
                 let name = name_input.read(cx).content().trim().to_string();
                 let url = url_input.read(cx).content().trim().to_string();
                 let cmd = command_input.read(cx).content().trim().to_string();
@@ -402,7 +402,7 @@ impl McpTabState {
                 let Some(app) = app_handle.upgrade() else {
                     return;
                 };
-                let client = app.read(cx).client.clone();
+                let client = app.read(cx).client_for_selected_server();
                 let entity_clone = entity.clone();
                 cx.spawn(async move |cx| {
                     if client.mcp.delete_server(&id).await.is_ok() {
@@ -426,7 +426,7 @@ impl McpTabState {
                 let Some(app) = app_handle.upgrade() else {
                     return;
                 };
-                let client = app.read(cx).client.clone();
+                let client = app.read(cx).client_for_selected_server();
                 let entity_clone = entity.clone();
                 // Optimistically set to Connecting
                 entity.update(cx, |this, cx| {
@@ -597,7 +597,7 @@ impl McpTabState {
                 let Some(app) = app_handle.upgrade() else {
                     return;
                 };
-                let client = app.read(cx).client.clone();
+                let client = app.read(cx).client_for_selected_server();
                 let entity_clone = entity.clone();
                 cx.spawn(async move |cx| {
                     if client.mcp.disconnect_server(&id).await.is_ok() {

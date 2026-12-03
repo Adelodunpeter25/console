@@ -15,7 +15,6 @@ import com.console.mobile.core.chat.TranscriptTurn
 
 import com.console.mobile.core.util.mentionPaths
 import com.console.mobile.data.api.ConsoleApi
-import com.console.mobile.data.api.ConsoleApiClient
 import com.console.mobile.data.api.ConsoleJson
 import com.console.mobile.data.model.AgentMessage
 import com.console.mobile.data.model.AgentSessionEvent
@@ -49,8 +48,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
 class ChatRepository(
-    private val api: ConsoleApi,
-    private val apiClient: ConsoleApiClient,
+    private val router: ChatServerRouter,
     private val streamClient: ChatStreamClient,
     private val chats: ChatStateHolder,
     private val sessions: SessionStateHolder,
@@ -73,6 +71,13 @@ class ChatRepository(
     )
 
 
+
+    /** The server that owns this chat, or the one a new chat is going to. */
+    private fun serverOf(sessionId: String): String? =
+        router.serverIdFor(sessionId) ?: router.serverForNewChat()
+
+    /** The api for the server that owns this chat; new chats go to the active server. */
+    private fun apiFor(sessionId: String): ConsoleApi = router.apiFor(sessionId)
 
     fun snapshot(sessionId: String) = toChatSnapshot(chats.get(sessionId))
 
@@ -120,7 +125,7 @@ class ChatRepository(
         val key = draftKey(sessionId)
         scope.launch {
             try {
-                val remote = withContext(Dispatchers.IO) { api.getDraft(key) } ?: return@launch
+                val remote = withContext(Dispatchers.IO) { apiFor(sessionId).getDraft(key) } ?: return@launch
                 adoptDraft(sessionId, remote)
             } catch (_: Exception) {
             }
@@ -234,8 +239,8 @@ class ChatRepository(
                 updated_at = System.currentTimeMillis(),
             )
             try {
-                val result = withContext(Dispatchers.IO) { api.putDraft(draft) }
-                result.draft?.let { serverDrafts[FLOATING_DRAFT_KEY] = it }
+                val result = withContext(Dispatchers.IO) { (router.serverForNewChat()?.let { router.apiForServer(it) } ?: return@withContext null).putDraft(draft) }
+                result?.draft?.let { serverDrafts[FLOATING_DRAFT_KEY] = it }
             } catch (_: Exception) {
             }
         }
@@ -256,7 +261,7 @@ class ChatRepository(
             floating = if (isFloating) buildFloatingChoices(sessionId) else null,
         )
         try {
-            val result = withContext(Dispatchers.IO) { api.putDraft(draft) }
+            val result = withContext(Dispatchers.IO) { apiFor(sessionId).putDraft(draft) }
             val stored = result.draft
             if (stored != null) serverDrafts[key] = stored
             if (!result.applied && stored != null && chats.get(sessionId).input == text) {
@@ -319,7 +324,7 @@ class ChatRepository(
                 // is not evidence that it is still current. The server response is
                 // authoritative here, including an empty response after tasks are
                 // completed or removed.
-                val todos = withContext(Dispatchers.IO) { api.getTodos(sessionId) }
+                val todos = withContext(Dispatchers.IO) { apiFor(sessionId).getTodos(sessionId) }
                 setTodoItems(sessionId, todos)
             } catch (_: Exception) {
             }
@@ -339,7 +344,7 @@ class ChatRepository(
     fun loadSuggestions(sessionId: String) {
         scope.launch {
             try {
-                val items = withContext(Dispatchers.IO) { api.getSuggestions(sessionId) }
+                val items = withContext(Dispatchers.IO) { apiFor(sessionId).getSuggestions(sessionId) }
                 setSuggestions(sessionId, if (chats.get(sessionId).running) emptyList() else items)
             } catch (_: Exception) {
             }
@@ -377,7 +382,7 @@ class ChatRepository(
     fun loadSubagents(sessionId: String) {
         scope.launch {
             try {
-                val subagents = withContext(Dispatchers.IO) { api.getSubagents(sessionId) }
+                val subagents = withContext(Dispatchers.IO) { apiFor(sessionId).getSubagents(sessionId) }
                 if (subagents.isNotEmpty()) {
                     setSubagents(sessionId, subagents)
                 }
@@ -390,7 +395,7 @@ class ChatRepository(
     fun loadBackgroundWork(sessionId: String) {
         scope.launch {
             try {
-                val work = withContext(Dispatchers.IO) { api.getBackgroundWork(sessionId) }
+                val work = withContext(Dispatchers.IO) { apiFor(sessionId).getBackgroundWork(sessionId) }
                 chats.update(sessionId) { if (it.backgroundWork == work) it else it.copy(backgroundWork = work) }
             } catch (_: Exception) {
             }
@@ -401,7 +406,7 @@ class ChatRepository(
     fun cancelBackgroundWork(sessionId: String, workId: String) {
         scope.launch {
             try {
-                val work = withContext(Dispatchers.IO) { api.cancelBackgroundWork(sessionId, workId) }
+                val work = withContext(Dispatchers.IO) { apiFor(sessionId).cancelBackgroundWork(sessionId, workId) }
                 chats.update(sessionId) { state ->
                     state.copy(backgroundWork = state.backgroundWork.map { if (it.id == work.id) work else it })
                 }
@@ -418,13 +423,13 @@ class ChatRepository(
      * no longer running; it throws if the stream cannot be opened.
      */
     fun backgroundWorkOutputStream(sessionId: String, workId: String): Flow<BackgroundWorkOutputFrame> =
-        streamClient.shellOutput(apiClient.baseUrl, sessionId, workId, apiClient.authToken)
+        streamClient.shellOutput(router.baseUrl(sessionId), sessionId, workId, router.authToken(sessionId))
 
     /** Load any staged next-turn prompt into state on session open. */
     fun loadQueuedPrompt(sessionId: String) {
         scope.launch {
             try {
-                val queued = withContext(Dispatchers.IO) { api.getQueuedPrompt(sessionId) }
+                val queued = withContext(Dispatchers.IO) { apiFor(sessionId).getQueuedPrompt(sessionId) }
                 chats.update(sessionId) { it.copy(queuedPrompt = queued) }
             } catch (_: Exception) {
             }
@@ -435,7 +440,7 @@ class ChatRepository(
     fun loadContext(sessionId: String) {
         scope.launch {
             try {
-                val snap = withContext(Dispatchers.IO) { api.getSessionContext(sessionId) } ?: return@launch
+                val snap = withContext(Dispatchers.IO) { apiFor(sessionId).getSessionContext(sessionId) } ?: return@launch
                 chats.update(sessionId) { if (it.context == null) it.copy(context = snap) else it }
             } catch (_: Exception) {
             }
@@ -486,7 +491,7 @@ class ChatRepository(
     fun fetchToolResult(sessionId: String, messageId: String, callId: String) {
         scope.launch {
             try {
-                val full = withContext(Dispatchers.IO) { api.getToolResult(sessionId, messageId, callId) }
+                val full = withContext(Dispatchers.IO) { apiFor(sessionId).getToolResult(sessionId, messageId, callId) }
                 chats.update(sessionId) { current ->
                     val updatedTurns = current.turns.map { turn ->
                         val run = turn.run ?: return@map turn
@@ -579,7 +584,7 @@ class ChatRepository(
     ) {
         val view = sessions.getView(sessionId)
 
-        if (attachments.isNotEmpty() && providerRepo?.supportsImages(view.sessionProvider, view.sessionModelId) == false) {
+        if (attachments.isNotEmpty() && providerRepo?.supportsImages(serverOf(sessionId), view.sessionProvider, view.sessionModelId) == false) {
             chats.update(sessionId) { current ->
                 val errMsg = AssistantMessage(
                     id = newMessageId(),
@@ -639,7 +644,7 @@ class ChatRepository(
             modelId = view.sessionModelId,
             provider = view.sessionProvider,
             approvalMode = view.approvalMode.takeIf { it.isNotBlank() },
-            thinkingLevel = providerRepo?.validThinkingLevel(view.sessionProvider, view.sessionModelId, view.thinkingLevel) ?: view.thinkingLevel.takeIf { providerRepo == null },
+            thinkingLevel = providerRepo?.validThinkingLevel(serverOf(sessionId), view.sessionProvider, view.sessionModelId, view.thinkingLevel) ?: view.thinkingLevel.takeIf { providerRepo == null },
             attachments = attachments,
             contextFiles = contextFiles,
         )
@@ -677,7 +682,7 @@ class ChatRepository(
         controllers.remove(sessionId)?.cancel()
         scope.launch {
             try {
-                withContext(Dispatchers.IO) { api.abortRun(sessionId) }
+                withContext(Dispatchers.IO) { apiFor(sessionId).abortRun(sessionId) }
             } catch (_: Exception) {
             }
             chats.update(sessionId) { abortSessionRun(it) }
@@ -712,13 +717,13 @@ class ChatRepository(
             modelId = view.sessionModelId,
             provider = view.sessionProvider,
             approvalMode = view.approvalMode.takeIf { it.isNotBlank() },
-            thinkingLevel = providerRepo?.validThinkingLevel(view.sessionProvider, view.sessionModelId, view.thinkingLevel) ?: view.thinkingLevel.takeIf { providerRepo == null },
+            thinkingLevel = providerRepo?.validThinkingLevel(serverOf(sessionId), view.sessionProvider, view.sessionModelId, view.thinkingLevel) ?: view.thinkingLevel.takeIf { providerRepo == null },
             attachments = attachments,
             contextFiles = mentionPaths(prompt),
         )
         scope.launch {
             try {
-                val queued = withContext(Dispatchers.IO) { api.queuePrompt(sessionId, body) }
+                val queued = withContext(Dispatchers.IO) { apiFor(sessionId).queuePrompt(sessionId, body) }
                 chats.update(sessionId) { it.copy(queuedPrompt = it.queuedPrompt ?: queued) }
             } catch (e: Exception) {
                 // Restore draft on failure. A chip never took the draft, so
@@ -740,7 +745,7 @@ class ChatRepository(
         val q = chats.get(sessionId).queuedPrompt ?: return
         scope.launch {
             try {
-                withContext(Dispatchers.IO) { api.deleteQueuedPrompt(sessionId, q.id) }
+                withContext(Dispatchers.IO) { apiFor(sessionId).deleteQueuedPrompt(sessionId, q.id) }
                 chats.update(sessionId) { it.copy(queuedPrompt = null) }
                 loadQueuedPrompt(sessionId)
             } catch (_: Exception) {}
@@ -753,7 +758,7 @@ class ChatRepository(
         val q = session.queuedPrompt ?: return
         scope.launch {
             try {
-                withContext(Dispatchers.IO) { api.deleteQueuedPrompt(sessionId, q.id) }
+                withContext(Dispatchers.IO) { apiFor(sessionId).deleteQueuedPrompt(sessionId, q.id) }
             } catch (_: Exception) {}
             loadQueuedPrompt(sessionId)
             chats.update(sessionId) { current ->
@@ -794,7 +799,7 @@ class ChatRepository(
             }
             scope.launch {
                 try {
-                    withContext(Dispatchers.IO) { api.deleteQueuedPrompt(sessionId, q.id) }
+                    withContext(Dispatchers.IO) { apiFor(sessionId).deleteQueuedPrompt(sessionId, q.id) }
                 } catch (_: Exception) {}
                 startRun(sessionId, q.prompt, attachments, contextFiles = q.context_files, clearComposer = false)
             }
@@ -821,12 +826,12 @@ class ChatRepository(
             try {
                 // The server still holds this card; take it out first, or it
                 // would run again after the steered prompt.
-                withContext(Dispatchers.IO) { api.deleteQueuedPrompt(sessionId, q.id) }
+                withContext(Dispatchers.IO) { apiFor(sessionId).deleteQueuedPrompt(sessionId, q.id) }
                 try {
-                    withContext(Dispatchers.IO) { api.steerRun(sessionId, body) }
+                    withContext(Dispatchers.IO) { apiFor(sessionId).steerRun(sessionId, body) }
                 } catch (e: Exception) {
                     // The run may have ended mid-flight: put the card back.
-                    withContext(Dispatchers.IO) { api.queuePrompt(sessionId, body) }
+                    withContext(Dispatchers.IO) { apiFor(sessionId).queuePrompt(sessionId, body) }
                     throw e
                 }
                 chats.update(sessionId) { it.copy(queuedPrompt = null) }
@@ -860,7 +865,7 @@ class ChatRepository(
         scope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    api.answerQuestion(sessionId, com.console.mobile.data.model.AnswerQuestionDto(requestId, answer))
+                    apiFor(sessionId).answerQuestion(sessionId, com.console.mobile.data.model.AnswerQuestionDto(requestId, answer))
                 }
             } catch (_: Exception) {
             }
@@ -894,8 +899,8 @@ class ChatRepository(
                 controllers.remove(sessionId)
             }
             override fun onRunOpened() = this@ChatRepository.onRunOpened(sessionId)
-            override fun baseUrl(): String = apiClient.baseUrl
-            override fun authToken(): String? = apiClient.authToken
+            override fun baseUrl(): String = router.baseUrl(sessionId)
+            override fun authToken(): String? = router.authToken(sessionId)
             override fun runBodyJson(): String = bodyJson
             override fun scope(): CoroutineScope = this@ChatRepository.scope
         })

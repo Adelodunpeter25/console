@@ -70,6 +70,7 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun ScriptsSheet(
+    serverId: String,
     projectId: String,
     cwd: String?,
     onOpenUrl: (String) -> Unit,
@@ -79,13 +80,13 @@ fun ScriptsSheet(
     val states by repo.states.collectAsStateWithLifecycle()
     val runs by repo.runs.collectAsStateWithLifecycle()
     val state: ProjectScriptsState =
-        states[ScriptsRepository.projectKey(projectId, cwd)] ?: ProjectScriptsState()
+        states[ScriptsRepository.projectKey(serverId, projectId, cwd)] ?: ProjectScriptsState()
     val scope = rememberCoroutineScope()
 
     var expanded by remember { mutableStateOf(emptySet<String>()) }
     var notice by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(projectId, cwd) { repo.refresh(projectId, cwd) }
+    LaunchedEffect(serverId, projectId, cwd) { repo.refresh(serverId, projectId, cwd) }
 
     BaseSheet(onDismiss = onDismiss, scrollable = false) {
         Row(
@@ -96,7 +97,7 @@ fun ScriptsSheet(
                 SheetTitle("Run scripts")
             }
             IconButton(
-                onClick = { scope.launch { repo.refresh(projectId, cwd) } },
+                onClick = { scope.launch { repo.refresh(serverId, projectId, cwd) } },
                 modifier = Modifier.size(40.dp),
             ) {
                 if (state.loading) {
@@ -133,7 +134,7 @@ fun ScriptsSheet(
                 action = {
                     ActionButton(
                         text = "Retry",
-                        onClick = { scope.launch { repo.refresh(projectId, cwd) } },
+                        onClick = { scope.launch { repo.refresh(serverId, projectId, cwd) } },
                     )
                 },
             )
@@ -150,7 +151,7 @@ fun ScriptsSheet(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(state.scripts, key = { it.id }) { script ->
-                    val view = runs[ScriptsRepository.runKey(projectId, cwd, script.id)]
+                    val view = runs[ScriptsRepository.runKey(serverId, projectId, cwd, script.id)]
                         ?: ScriptRunView()
                     ScriptRowItem(
                         script = script,
@@ -159,12 +160,12 @@ fun ScriptsSheet(
                         onToggle = {
                             expanded = if (script.id in expanded) expanded - script.id else expanded + script.id
                         },
-                        onRun = { repo.run(projectId, cwd, script.id) },
-                        onStop = { repo.stop(projectId, cwd, script.id) },
+                        onRun = { repo.run(serverId, projectId, cwd, script.id) },
+                        onStop = { repo.stop(serverId, projectId, cwd, script.id) },
                         onOpenPort = { port ->
                             scope.launch {
                                 notice = null
-                                val url = AppContainer.portsRepository.openUrl(port)
+                                val url = AppContainer.portsRepository.openUrl(serverId, port)
                                 if (url != null) {
                                     onOpenUrl(url)
                                 } else {

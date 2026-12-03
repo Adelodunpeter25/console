@@ -125,8 +125,7 @@ impl ConsoleDesktopApp {
     /// Only browser tabs active in currently visible panes stay visible; inactive ones are hidden.
     pub fn sync_workspace_webviews(&self, cx: &mut Context<Self>) {
         let mut active_browser_ids: std::collections::HashSet<String> = self
-            .workspace_root
-            .leaves()
+            .visible_leaves()
             .into_iter()
             .filter_map(|leaf| {
                 let active_id = leaf.active_tab_id.as_deref()?;
@@ -154,8 +153,7 @@ impl ConsoleDesktopApp {
         // Media file tabs: the surface is visible only while its file tab is
         // the active tab of a visible pane.
         let active_media_paths: std::collections::HashSet<String> = self
-            .workspace_root
-            .leaves()
+            .visible_leaves()
             .into_iter()
             .filter_map(|leaf| {
                 let active_id = leaf.active_tab_id.as_deref()?;
@@ -188,8 +186,7 @@ impl ConsoleDesktopApp {
     fn focus_pane_of_browser(&mut self, browser_id: &str, cx: &mut Context<Self>) {
         let tab_id = format!("browser:{browser_id}");
         let pane_id = self
-            .workspace_root
-            .leaves()
+            .visible_leaves()
             .into_iter()
             .find(|leaf| leaf.active_tab_id.as_deref() == Some(tab_id.as_str()))
             .map(|leaf| leaf.id.clone());
@@ -247,108 +244,6 @@ impl ConsoleDesktopApp {
             // Focus the browser so keyboard input works immediately (address bar via ⌘L, etc.)
             window.focus(&view.read(cx).focus_handle(cx), cx);
         }
-    }
-
-    /// Open a chat's agent browser tab (always in the background) inside the
-    /// workspace that chat lives in, tagged with the owning session so the
-    /// chat's browser actions can only ever reach its own tabs. It never
-    /// steals focus: the user keeps their current tab and pane. Returns the
-    /// view for the navigation wait loop.
-    pub fn open_agent_browser_tab(
-        &mut self,
-        session_id: &str,
-        url: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<Entity<BrowserView>> {
-        if cfg!(target_os = "windows") {
-            cx.open_url(&url);
-            return None;
-        }
-
-        let chat_tab_id = format!("chat:{session_id}");
-        // The pane showing this chat in the active (visible) workspace, if any.
-        let active_chat_pane = self
-            .workspace_root
-            .leaves()
-            .into_iter()
-            .find(|leaf| leaf.tabs.iter().any(|t| t.id() == chat_tab_id))
-            .map(|leaf| leaf.id.clone());
-
-        // Which tree/pane the tab opens in: the chat's own workspace when one
-        // can be located, else the active pane as before.
-        enum Target {
-            Active {
-                pane_id: String,
-            },
-            Stashed {
-                key: Option<String>,
-                pane_id: String,
-            },
-        }
-        let target = if active_chat_pane.is_some() {
-            // The right-hand split, like every other subtab, so the chat stays
-            // where it is and the page appears beside it.
-            Target::Active {
-                pane_id: self.target_subtab_pane_id(),
-            }
-        } else {
-            let mut stashed = None;
-            for (key, root) in self.project_workspace_roots.iter() {
-                let leaves = root.leaves();
-                let chat_pane = leaves
-                    .iter()
-                    .find(|leaf| leaf.tabs.iter().any(|t| t.id() == chat_tab_id))
-                    .map(|leaf| leaf.id.clone());
-                let remembered_pane = self
-                    .project_active_panes
-                    .get(key)
-                    .cloned()
-                    .filter(|pane| leaves.iter().any(|leaf| &leaf.id == pane));
-                let pane = chat_pane
-                    .or(remembered_pane)
-                    .or_else(|| root.first_leaf().map(|leaf| leaf.id.clone()));
-                if let Some(pane) = pane {
-                    stashed = Some((key.clone(), pane));
-                    break;
-                }
-            }
-            match stashed {
-                Some((key, pane_id)) => Target::Stashed { key, pane_id },
-                // Chat rendered nowhere: fall back to the active tree/pane.
-                None => {
-                    let pane_id = self
-                        .active_pane_id
-                        .clone()
-                        .unwrap_or_else(|| "pane-main".into());
-                    Target::Active { pane_id }
-                }
-            }
-        };
-        let (tree_key, pane_id) = match &target {
-            Target::Active { pane_id } => (None, pane_id.clone()),
-            Target::Stashed { key, pane_id } => (key.clone(), pane_id.clone()),
-        };
-
-        let (browser_id, tab) = self.new_browser_tab(
-            Some(url.clone()),
-            Some(session_id.to_string()),
-            tree_key,
-            &pane_id,
-        );
-        match &target {
-            Target::Active { .. } => {
-                workspace_ops::open_tab_in_background(&mut self.workspace_root, &pane_id, tab);
-            }
-            Target::Stashed { key, .. } => {
-                let root = self.project_workspace_roots.get_mut(key)?;
-                workspace_ops::open_tab_in_background(root, &pane_id, tab);
-            }
-        }
-        self.agent_browser_tabs
-            .insert(session_id.to_string(), browser_id.clone());
-        let view = self.finish_browser_tab_open(&browser_id, Some(url), true, window, cx);
-        Some(view)
     }
 
     /// Build the id and tab config for the next browser tab in `pane_id`.

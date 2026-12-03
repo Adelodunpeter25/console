@@ -56,6 +56,10 @@ class MainActivity : ComponentActivity() {
     private fun handleNotificationLaunchIntent(intent: Intent?) {
         val tid = intent?.getStringExtra(LocalNotificationPresenter.EXTRA_THREAD_ID)?.trim() ?: return
         if (tid.isNotEmpty() && LocalNotificationPresenter.consumeLaunchToken(this, intent, tid)) {
+            // A cold start has no stream yet, so the banner says which server the chat is on.
+            intent.getStringExtra(LocalNotificationPresenter.EXTRA_SERVER_ID)?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { AppContainer.chatServerRouter.noteOwner(tid, it) }
             AppContainer.setPendingOpenFromNotification(tid)
         }
     }

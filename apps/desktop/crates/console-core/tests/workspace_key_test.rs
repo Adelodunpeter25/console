@@ -3,6 +3,7 @@
 //! prefix so grouping and lookups keep working.
 
 use console_core::{
+    server_id_of_workspace_key, server_workspace_key,
     SessionHeader, SessionWorktree, desk_leaf_id, desk_pane_prefix, is_session_workspace_key,
     is_worktree_workspace_key, namespace_pane_ids, project_id_of_workspace_key,
     session_workspace_key, split_workspace_key, workspace_key_for_session, worktree_workspace_key,
@@ -186,4 +187,34 @@ fn pane_namespacing_is_idempotent() {
     let renamed_again = namespace_pane_ids(&mut root, &key);
     assert!(renamed_again.is_empty());
     assert_eq!(root.leaves()[0].id, namespaced);
+}
+
+#[test]
+fn a_server_qualified_key_names_its_server_and_still_splits() {
+    let key = server_workspace_key("srv-1", &session_workspace_key("proj-1", "s1"));
+    assert_eq!(server_id_of_workspace_key(&key), Some("srv-1"));
+    assert_eq!(project_id_of_workspace_key(&key), "proj-1");
+    assert!(is_session_workspace_key(&key));
+    assert_eq!(console_core::session_id_of_workspace_key(&key), Some("s1"));
+}
+
+#[test]
+fn a_qualified_worktree_key_keeps_its_path() {
+    let key = server_workspace_key("srv-1", &worktree_workspace_key("proj-1", "/w/a"));
+    assert_eq!(split_workspace_key(&key), ("proj-1", Some("/w/a")));
+    assert!(is_worktree_workspace_key(&key));
+}
+
+#[test]
+fn two_servers_never_share_a_desk_key() {
+    let inner = session_workspace_key("same-project-id", "same-chat-id");
+    assert_ne!(
+        server_workspace_key("srv-1", &inner),
+        server_workspace_key("srv-2", &inner)
+    );
+}
+
+#[test]
+fn an_unqualified_key_names_no_server() {
+    assert_eq!(server_id_of_workspace_key("proj-1"), None);
 }

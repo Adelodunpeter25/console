@@ -177,6 +177,7 @@ pub fn render_session_card_content(
     updated_at: i64,
     model_name: Option<&str>,
     project_name: &str,
+    environment_name: Option<&str>,
     branch: Option<&str>,
     is_worktree: bool,
     status_label: &str,
@@ -299,6 +300,33 @@ pub fn render_session_card_content(
                         .into_any_element()
                 }),
         )
+        .when_some(environment_name, |card, name| {
+            card.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_x(px(6.0))
+                    .text_size(px(12.0))
+                    .child(
+                        div()
+                            .w(px(60.0))
+                            .flex_none()
+                            .text_color(theme.text_tertiary)
+                            .child("Server"),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .items_center()
+                            .gap_x(px(5.0))
+                            .text_color(theme.text_secondary)
+                            .child(app_icon(IconName::Server, 13.0, theme.text_tertiary))
+                            .child(div().flex_1().min_w_0().truncate().child(name.to_string())),
+                    ),
+            )
+        })
         .when_some(branch.filter(|b| !b.is_empty()), |card, b| {
             card.child(
                 div()

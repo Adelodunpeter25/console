@@ -48,7 +48,7 @@ impl ConsoleDesktopApp {
         session_id: String,
         cx: &mut Context<Self>,
     ) {
-        let client = self.client.clone();
+        let client = self.client_for_session(&session_id);
         let tab_id = tab_id.to_string();
         cx.spawn(async move |entity, cx| {
             match client.sessions.get_changes(&session_id, None).await {

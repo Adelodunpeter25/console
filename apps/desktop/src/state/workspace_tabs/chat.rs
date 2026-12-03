@@ -104,7 +104,7 @@ impl ConsoleDesktopApp {
                     app.update(cx, |this, cx| {
                         let session_cwd = this
                             .active_session_for_pane(&pane_id)
-                            .and_then(|sid| this.sessions.iter().find(|s| s.id == sid))
+                            .and_then(|sid| this.sessions_iter().find(|s| s.id == sid))
                             .map(|s| s.cwd.clone())
                             .filter(|cwd| !cwd.is_empty());
                         let target_cwd = session_cwd.or_else(|| {
@@ -651,7 +651,7 @@ impl ConsoleDesktopApp {
 
         // Check active session header
         if let Some(session_id) = self.active_session_for_pane(pane_id)
-            && let Some(session) = self.sessions.iter().find(|s| s.id == session_id)
+            && let Some(session) = self.sessions_iter().find(|s| s.id == session_id)
             && let Some(level) = session
                 .thinking_level
                 .as_deref()
@@ -842,8 +842,7 @@ impl ConsoleDesktopApp {
         // Use the server-reported count from the session header. The backend
         // guard (session.service.ts) is the real safety net; this UI lock just
         // reflects reality so the user doesn't try and fail.
-        self.sessions
-            .iter()
+        self.sessions_iter()
             .find(|s| s.id == session_id)
             .and_then(|s| s.message_count)
             .is_some_and(|count| count > 0)
@@ -909,6 +908,9 @@ impl ConsoleDesktopApp {
                 None
             }
         }) {
+            if self.zoomed_pane_id().is_some_and(|zoomed| zoomed != existing_pane_id) {
+                self.unzoom_workspace();
+            }
             workspace_ops::select_tab(&mut self.workspace_root, &existing_pane_id, &tab_id);
             self.active_pane_id = Some(existing_pane_id);
             self.sync_workspace_webviews(cx);
@@ -950,7 +952,7 @@ impl ConsoleDesktopApp {
         // A known session stamps its project and provider verbatim — including explicit
         // None (No project) — so reopening never inherits the pane's project.
         // Only truly unknown sessions fall back to the pane.
-        let known_session = self.sessions.iter().find(|s| s.id == session_id);
+        let known_session = self.sessions_iter().find(|s| s.id == session_id);
         let known_project_id = known_session.map(|s| self.workspace_key_for_header(s));
         let project_id = known_project_id
             .clone()

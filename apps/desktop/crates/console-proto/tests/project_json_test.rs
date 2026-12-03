@@ -56,10 +56,28 @@ fn serializes_timestamps_as_strings() {
         path: "/tmp/demo".into(),
         created_at: 1700000000000,
         updated_at: 1700000000001,
+        project_key: String::new(),
     })
     .expect("encode project");
     assert!(
         raw.contains(r#""createdAt":"1700000000000""#),
         "unexpected encoding: {raw}"
     );
+}
+
+#[test]
+fn decodes_the_project_key() {
+    let msg: ProjectInfo =
+        serde_json::from_str(fixture("project_keyed.json").trim()).expect("decode keyed project");
+    assert_eq!(msg.project_key, "remote:github.com/owner/repo");
+    let items: Vec<ProjectInfo> =
+        serde_json::from_str(fixture("list_keyed.json").trim()).expect("decode keyed list");
+    assert_eq!(items[0].project_key, "remote:github.com/owner/repo");
+}
+
+#[test]
+fn a_project_from_an_older_server_has_an_empty_key() {
+    let msg: ProjectInfo =
+        serde_json::from_str(fixture("project.json").trim()).expect("decode project fixture");
+    assert_eq!(msg.project_key, "");
 }

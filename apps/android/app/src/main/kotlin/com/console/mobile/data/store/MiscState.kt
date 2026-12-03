@@ -44,11 +44,14 @@ data class AuthState(
     val sttBusy: Boolean = false,
 )
 
-class AuthStateHolder(initial: AuthState = AuthState()) {
-    private val _state = MutableStateFlow(initial)
-    val state: StateFlow<AuthState> = _state.asStateFlow()
-    fun set(v: AuthState) { _state.value = v }
-    fun patch(fn: (AuthState) -> AuthState) { _state.update(fn) }
+/** Every server's auth, credential and speech-to-text state, side by side. */
+class AuthStateHolder {
+    val slices = PerServerState(AuthState())
+    fun stateOf(serverId: String?): AuthState = slices.get(serverId)
+    fun flowFor(serverId: String?): kotlinx.coroutines.flow.Flow<AuthState> = slices.flowFor(serverId)
+    fun patch(serverId: String, fn: (AuthState) -> AuthState) = slices.patch(serverId, fn)
+    fun remove(serverId: String) = slices.remove(serverId)
+    fun clear() = slices.clear()
 }
 
 data class FsState(
@@ -61,14 +64,20 @@ data class FsState(
     val error: String? = null,
 )
 
-class FsStateHolder(initial: FsState = FsState()) {
-    private val _state = MutableStateFlow(initial)
-    val state: StateFlow<FsState> = _state.asStateFlow()
-    fun set(v: FsState) { _state.value = v }
-    fun patch(fn: (FsState) -> FsState) { _state.update(fn) }
-    fun markBusy(path: String) { patch { it.copy(busyPaths = it.busyPaths + path) } }
-    fun clearBusy(path: String) { patch { it.copy(busyPaths = it.busyPaths - path) } }
-    fun invalidateFile(path: String) { patch { it.copy(fileContentsByPath = it.fileContentsByPath - path) } }
+/**
+ * Every server's file browsing caches, side by side. Two servers can have the
+ * same path with different contents, so a cache is never shared between them.
+ */
+class FsStateHolder {
+    val slices = PerServerState(FsState())
+    fun stateOf(serverId: String?): FsState = slices.get(serverId)
+    fun flowFor(serverId: String?): kotlinx.coroutines.flow.Flow<FsState> = slices.flowFor(serverId)
+    fun patch(serverId: String, fn: (FsState) -> FsState) = slices.patch(serverId, fn)
+    fun markBusy(serverId: String, path: String) { patch(serverId) { it.copy(busyPaths = it.busyPaths + path) } }
+    fun clearBusy(serverId: String, path: String) { patch(serverId) { it.copy(busyPaths = it.busyPaths - path) } }
+    fun invalidateFile(serverId: String, path: String) { patch(serverId) { it.copy(fileContentsByPath = it.fileContentsByPath - path) } }
+    fun remove(serverId: String) = slices.remove(serverId)
+    fun clear() = slices.clear()
 }
 
 data class UsageState(
@@ -79,17 +88,21 @@ data class UsageState(
     val lastFetchedAt: Long? = null,
 )
 
-class UsageStateHolder(initial: UsageState = UsageState()) {
-    private val _state = MutableStateFlow(initial)
-    val state: StateFlow<UsageState> = _state.asStateFlow()
-    fun set(v: UsageState) { _state.value = v }
-    fun patch(fn: (UsageState) -> UsageState) { _state.update(fn) }
-    fun invalidate(providerId: String? = null) {
-        patch { s ->
+/** Every server's provider usage, side by side. */
+class UsageStateHolder {
+    val slices = PerServerState(UsageState())
+    fun stateOf(serverId: String?): UsageState = slices.get(serverId)
+    fun flowFor(serverId: String?): kotlinx.coroutines.flow.Flow<UsageState> = slices.flowFor(serverId)
+    fun patch(serverId: String, fn: (UsageState) -> UsageState) = slices.patch(serverId, fn)
+    fun set(serverId: String, v: UsageState) = slices.set(serverId, v)
+    fun invalidate(serverId: String, providerId: String? = null) {
+        patch(serverId) { s ->
             if (providerId != null) s.copy(reports = s.reports - providerId, loadingByProvider = s.loadingByProvider + (providerId to false))
             else s.copy(reports = emptyMap(), loadingByProvider = emptyMap(), lastFetchedAt = null)
         }
     }
+    fun remove(serverId: String) = slices.remove(serverId)
+    fun clear() = slices.clear()
 }
 
 data class McpState(
@@ -99,18 +112,22 @@ data class McpState(
     val error: String? = null,
 )
 
-class McpStateHolder(initial: McpState = McpState()) {
-    private val _state = MutableStateFlow(initial)
-    val state: StateFlow<McpState> = _state.asStateFlow()
-    fun set(v: McpState) { _state.value = v }
-    fun patch(fn: (McpState) -> McpState) { _state.update(fn) }
-    fun entry(id: String): McpServerEntry? = _state.value.servers.firstOrNull { it.id == id }
+/** Every server's MCP server list, side by side. */
+class McpStateHolder {
+    val slices = PerServerState(McpState())
+    fun stateOf(serverId: String?): McpState = slices.get(serverId)
+    fun flowFor(serverId: String?): kotlinx.coroutines.flow.Flow<McpState> = slices.flowFor(serverId)
+    fun patch(serverId: String, fn: (McpState) -> McpState) = slices.patch(serverId, fn)
+    fun entry(serverId: String, id: String): McpServerEntry? = stateOf(serverId).servers.firstOrNull { it.id == id }
+    fun remove(serverId: String) = slices.remove(serverId)
+    fun clear() = slices.clear()
 }
 
 enum class TerminalStatus { Spawning, Running, Exited, Error }
 
 data class TerminalRecord(
     val id: String,
+    val serverId: String,
     val projectId: String,
     val status: TerminalStatus,
     val pid: Int? = null,
@@ -159,8 +176,8 @@ class TerminalStateHolder {
             map + (id to capped)
         }
     }
-    fun findLive(projectId: String, cwd: String?): String? {
-        val cands = _terminals.value.values.filter { it.projectId == projectId && (it.status == TerminalStatus.Spawning || it.status == TerminalStatus.Running) }
+    fun findLive(serverId: String, projectId: String, cwd: String?): String? {
+        val cands = _terminals.value.values.filter { it.serverId == serverId && it.projectId == projectId && (it.status == TerminalStatus.Spawning || it.status == TerminalStatus.Running) }
         if (cwd != null) cands.firstOrNull { it.cwd == cwd }?.let { return it.id }
         return cands.firstOrNull()?.id
     }
@@ -172,11 +189,9 @@ data class Environment(val id: String, val name: String, val url: String)
 
 data class EnvironmentsState(
     val environments: List<Environment> = emptyList(),
-    val activeId: String? = null,
     val probes: Map<String, Boolean> = emptyMap(),
 )
 
-fun activeUrlOf(s: EnvironmentsState): String? = s.environments.firstOrNull { it.id == s.activeId }?.url
 
 class EnvironmentsStateHolder(initial: EnvironmentsState = EnvironmentsState()) {
     private val _state = MutableStateFlow(initial)
@@ -191,9 +206,12 @@ data class IntegrationsState(
     val error: String? = null,
 )
 
-class IntegrationsStateHolder(initial: IntegrationsState = IntegrationsState()) {
-    private val _state = MutableStateFlow(initial)
-    val state: StateFlow<IntegrationsState> = _state.asStateFlow()
-    fun set(v: IntegrationsState) { _state.value = v }
-    fun patch(fn: (IntegrationsState) -> IntegrationsState) { _state.update(fn) }
+/** Every server's integration rows, side by side. */
+class IntegrationsStateHolder {
+    val slices = PerServerState(IntegrationsState())
+    fun stateOf(serverId: String?): IntegrationsState = slices.get(serverId)
+    fun flowFor(serverId: String?): kotlinx.coroutines.flow.Flow<IntegrationsState> = slices.flowFor(serverId)
+    fun patch(serverId: String, fn: (IntegrationsState) -> IntegrationsState) = slices.patch(serverId, fn)
+    fun remove(serverId: String) = slices.remove(serverId)
+    fun clear() = slices.clear()
 }

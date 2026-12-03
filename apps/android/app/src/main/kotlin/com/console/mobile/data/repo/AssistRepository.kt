@@ -1,6 +1,5 @@
 package com.console.mobile.data.repo
 
-import com.console.mobile.data.api.ConsoleApi
 import com.console.mobile.core.chat.isNewChatId
 import console.v1.FileSearchResult
 import console.v1.SessionHeader
@@ -8,17 +7,29 @@ import console.v1.SlashCommandInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Composer autocomplete data sources — slash commands and `@`-mention file search. */
-class AssistRepository(private val api: ConsoleApi) {
-    suspend fun listSlashCommands(sessionId: String): List<SlashCommandInfo> = withContext(Dispatchers.IO) {
-        try { api.listSlashCommands(sessionId.takeUnless { isNewChatId(it) }) } catch (_: Exception) { emptyList() }
+/**
+ * Composer autocomplete data sources — slash commands and `@`-mention file
+ * search. A chat's own server answers; a brand-new chat asks the server it is
+ * going to ([newChatServerId]), passed in by the composer.
+ */
+class AssistRepository(
+    private val servers: SettingsServers,
+    private val router: ChatServerRouter,
+) {
+    private fun apiFor(sessionId: String, newChatServerId: String?) =
+        if (isNewChatId(sessionId)) newChatServerId?.let { servers.api(it) } else router.apiFor(sessionId)
+
+    suspend fun listSlashCommands(sessionId: String, newChatServerId: String? = null): List<SlashCommandInfo> = withContext(Dispatchers.IO) {
+        try {
+            apiFor(sessionId, newChatServerId)?.listSlashCommands(sessionId.takeUnless { isNewChatId(it) }) ?: emptyList()
+        } catch (_: Exception) { emptyList() }
     }
 
-    suspend fun searchMentionFiles(sessionId: String, query: String, root: String?): List<FileSearchResult> = withContext(Dispatchers.IO) {
+    suspend fun searchMentionFiles(sessionId: String, query: String, root: String?, newChatServerId: String? = null): List<FileSearchResult> = withContext(Dispatchers.IO) {
         try {
-            api.assistSearchFiles(sessionId.takeUnless { isNewChatId(it) }, query, root).items.sortedWith(
+            apiFor(sessionId, newChatServerId)?.assistSearchFiles(sessionId.takeUnless { isNewChatId(it) }, query, root)?.items?.sortedWith(
                 compareByDescending<FileSearchResult> { it.is_dir }.thenBy { it.relative_path }
-            )
+            ) ?: emptyList()
         } catch (_: Exception) { emptyList() }
     }
 
@@ -32,8 +43,10 @@ class AssistRepository(private val api: ConsoleApi) {
         sessionId: String,
         projectId: String? = null,
         cwd: String? = null,
+        newChatServerId: String? = null,
     ): List<SessionHeader> = withContext(Dispatchers.IO) {
         try {
+            val api = apiFor(sessionId, newChatServerId) ?: return@withContext emptyList()
             val newChat = isNewChatId(sessionId)
             val header = if (!newChat) {
                 try { api.getSession(sessionId, limit = 0).header } catch (_: Exception) { null }

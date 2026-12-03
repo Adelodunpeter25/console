@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.console.mobile.AppContainer
+import com.console.mobile.data.store.collectFor
 import com.console.mobile.data.model.ApprovalMode
 import com.console.mobile.data.model.UpdateSessionDto
 import com.console.mobile.ui.components.picker.ThinkingLevelPickerSheet
@@ -85,6 +86,9 @@ fun ModelChip(sessionId: String, modifier: Modifier = Modifier) {
     HoldComposerOpen(sheet)
     val modelId = view?.sessionModelId?.ifBlank { null }
     val provider = view?.sessionProvider
+    // A chat's model list is its own server's: the server that lists the chat, or
+    // the one a brand-new chat is going to.
+    val chatServer = AppContainer.chatServerRouter.serverOrDefault(sessionId)
 
     PickerChip(
         icon = TablerIcons.Outline.Robot,
@@ -93,12 +97,13 @@ fun ModelChip(sessionId: String, modifier: Modifier = Modifier) {
         surface = NewTheme.Raised,
         modifier = modifier,
     ) {
-        AppContainer.providerRepository.loadProviders()
+        chatServer?.let { AppContainer.providerRepository.loadProviders(it) }
         sheet = true
     }
 
     if (sheet) {
         com.console.mobile.ui.components.picker.ModelPickerSheet(
+            serverId = chatServer,
             selectedModel = view?.sessionModelId,
             selectedProvider = provider,
             onDismiss = { sheet = false },
@@ -121,14 +126,18 @@ fun ModelChip(sessionId: String, modifier: Modifier = Modifier) {
 @Composable
 fun ThinkingChip(sessionId: String, running: Boolean, modifier: Modifier = Modifier) {
     val sessionViews by AppContainer.sessionStateHolder.views.collectAsStateWithLifecycle()
-    val providerState by AppContainer.providerStateHolder.state.collectAsStateWithLifecycle()
+    val chatServer = AppContainer.chatServerRouter.serverOrDefault(sessionId)
+    val providerState by AppContainer.providerStateHolder.slices.collectFor(chatServer)
     val scope = rememberCoroutineScope()
     val view = sessionViews[sessionId]
     val modelId = view?.sessionModelId?.ifBlank { null }
     val provider = view?.sessionProvider
 
     // The committed model's list has to be in memory for its levels to be known.
-    LaunchedEffect(provider) { provider?.let { AppContainer.providerRepository.loadModels(it) } }
+    LaunchedEffect(provider, chatServer) {
+        val id = chatServer
+        if (id != null) provider?.let { AppContainer.providerRepository.loadModels(id, it) }
+    }
     val model = provider?.let { providerState.modelsByProvider[it] }?.firstOrNull { it.id == modelId }
         ?: providerState.providers.firstOrNull { it.name == provider }?.models?.firstOrNull { it.id == modelId }
     val supported = model?.supported_thinking_levels.orEmpty()

@@ -54,8 +54,12 @@ func (s *ProjectService) Get(projectID string) (types.ProjectInfo, error) {
 }
 
 func (s *ProjectService) GetByDir(dir string) (types.ProjectInfo, error) {
-	return scanProject(s.manager.Global().QueryRow(
+	p, err := scanProject(s.manager.Global().QueryRow(
 		`SELECT id, name, dir, created_at, updated_at FROM projects WHERE dir = ?`, dir))
+	if err != nil {
+		return p, err
+	}
+	return withProjectKey(p), nil
 }
 
 func (s *ProjectService) List() ([]types.ProjectInfo, error) {
@@ -76,7 +80,10 @@ func (s *ProjectService) List() ([]types.ProjectInfo, error) {
 		}
 		out = append(out, p)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return withProjectKeys(out), nil
 }
 
 // pruneMissing deletes projects whose directory is gone (deleted, moved,
@@ -140,6 +147,7 @@ func (s *ProjectService) Delete(projectID string) (bool, error) {
 
 	os.RemoveAll(utils.ProjectStorageDir(s.manager.StorageDir(), projectID))
 
+	_, _ = s.manager.Global().Exec(`DELETE FROM session_layouts WHERE session_id IN (SELECT id FROM sessions WHERE project_id = ?)`, projectID)
 	if _, err := s.manager.Global().Exec(`DELETE FROM sessions WHERE project_id = ?`, projectID); err != nil {
 		return false, err
 	}

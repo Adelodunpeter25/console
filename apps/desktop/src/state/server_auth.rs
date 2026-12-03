@@ -37,7 +37,7 @@ impl ConsoleDesktopApp {
         self.server_auth_error = None;
         cx.notify();
 
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
             let result = client
                 .server_auth
@@ -95,7 +95,7 @@ impl ConsoleDesktopApp {
             cx.notify();
             return;
         }
-        let base_url = self.active_environment_url();
+        let base_url = self.selected_server_url();
         // Only a paired device may mint a grant, so say so plainly instead
         // of letting the server answer "Authentication required." to a
         // question the user did not ask.
@@ -111,7 +111,7 @@ impl ConsoleDesktopApp {
         self.server_auth_error = None;
         cx.notify();
 
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
             let result = client
                 .server_auth
@@ -160,7 +160,7 @@ impl ConsoleDesktopApp {
                 expires_at: data.expires_at,
             },
         );
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         let token = data.token.clone();
         cx.spawn(async move |_entity, _cx| {
             client.set_auth_token(Some(token)).await;
@@ -198,12 +198,13 @@ impl ConsoleDesktopApp {
                 }
             }
         };
-        self.activate_environment(env_id, cx);
+        // Settings now shows the server that was just paired.
+        self.select_settings_server(env_id, cx);
     }
 
     /// Drop the device credential from the transport and from disk.
     pub fn unpair_server(&mut self, cx: &mut Context<Self>) {
-        let url = self.active_environment_url();
+        let url = self.selected_server_url();
         let _ = crate::persistence::clear_server_auth(&url);
         self.server_device = None;
         self.server_pairing_grant = None;
@@ -212,7 +213,7 @@ impl ConsoleDesktopApp {
     }
 
     fn clear_paired_device(&mut self, cx: &mut Context<Self>) {
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         cx.spawn(async move |_entity, _cx| {
             client.set_auth_token(None).await;
         })

@@ -44,7 +44,7 @@ impl ConsoleDesktopApp {
         }
         let name = links::strip_line_suffix(link.trim()).to_owned();
         let root = project_path.or_else(|| cwd.clone());
-        let client = self.client.clone();
+        let client = self.client_for_pane(pane_id);
         cx.spawn(async move |entity, cx| {
             let found = client
                 .assist
@@ -197,7 +197,7 @@ impl ConsoleDesktopApp {
             console_core::FileKind::Markdown | console_core::FileKind::Text => {
                 // Content comes only from the API: this client never reads
                 // workspace files off its own disk.
-                let client = self.client.clone();
+                let client = self.client_for_desk();
                 let file_path = path;
                 cx.spawn(async move |entity, cx| {
                     match client.fs.read_file_with_etag(&file_path).await {
@@ -250,7 +250,7 @@ impl ConsoleDesktopApp {
                     .insert(path.clone(), ImageFileState::Loading);
                 cx.notify();
 
-                let client = self.client.clone();
+                let client = self.client_for_desk();
                 let file_path = path;
                 let is_svg = kind == console_core::FileKind::Svg;
 
@@ -408,7 +408,7 @@ impl ConsoleDesktopApp {
                 );
                 cx.notify();
 
-                let client = self.client.clone();
+                let client = self.client_for_desk();
                 let file_path = path;
                 let file_kind = kind;
                 cx.spawn(async move |entity, cx| {
@@ -567,7 +567,7 @@ impl ConsoleDesktopApp {
         diff_override: Option<String>,
         cx: &mut Context<Self>,
     ) {
-        let client = self.client.clone();
+        let client = self.client_for_pane(pane_id);
         let file_path = path;
         let session_change_diff = diff_override.filter(|d| !d.trim().is_empty());
         // Resolve against the pane's own chat checkout, not the globally

@@ -1,6 +1,8 @@
 package com.console.mobile.data.repo
 
 import com.console.mobile.data.api.ConsoleApi
+import com.console.mobile.data.api.ServerConnections
+import com.console.mobile.data.store.EnvironmentsStateHolder
 import com.console.mobile.data.model.ApprovalMode
 import com.console.mobile.data.store.ProjectStateHolder
 import com.console.mobile.data.store.AppStateHolder
@@ -21,6 +23,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -31,12 +35,14 @@ import kotlinx.coroutines.withContext
  * [ProjectStateHolder.state]; nothing here keeps a second copy.
  */
 class SessionRepository(
-    private val api: ConsoleApi,
     private val projectState: ProjectStateHolder,
     private val sessions: SessionStateHolder,
     private val appState: AppStateHolder,
     private val chats: ChatStateHolder,
     private val chatRepo: ChatRepository,
+    private val router: ChatServerRouter,
+    private val environmentsState: EnvironmentsStateHolder? = null,
+    private val connections: ServerConnections? = null,
     /** Called once a session is gone for good, so chat state (and its draft) can be dropped. */
     private val onSessionGone: (String) -> Unit = {},
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
@@ -54,71 +60,97 @@ class SessionRepository(
         const val OLDER_PAGE = 50
     }
 
-    fun loadSessions() {
+    /** Refresh every saved server's chats and projects. */
+    fun loadAllServers() {
+        val envs = environmentsState?.state?.value?.environments.orEmpty()
+        connections?.sync(envs)
+        for (env in envs) loadServer(env.id)
+    }
+
+    /** Refresh one server's chats and projects. */
+    fun loadServer(serverId: String) {
+        val registry = connections ?: return
+        val env = environmentsState?.state?.value?.environments?.firstOrNull { it.id == serverId } ?: return
+        val connection = registry.upsert(env)
         scope.launch {
-            projectState.patchSessionsLoading(true)
+            projectState.setServerLoading(serverId, true)
             try {
-                val list = withContext(Dispatchers.IO) { api.getSessions() }
-                projectState.setSessions(list)
-                sessions.setStatusesSeed(list.map { h ->
-                    h.id to com.console.mobile.data.model.SessionStatus.fromValue(h.status)
-                }.toMap())
+                val (serverSessions, serverProjects) = withContext(Dispatchers.IO) {
+                    connection.api.getSessions() to connection.api.getProjects()
+                }
+                registry.report(serverId, null)
+                projectState.setServerSessions(serverId, serverSessions)
+                projectState.setServerProjects(serverId, serverProjects)
+                projectState.setServerError(serverId, null)
+                sessions.setStatuses(
+                    serverSessions.associate { h ->
+                        h.id to com.console.mobile.data.model.SessionStatus.fromValue(h.status)
+                    },
+                )
             } catch (e: Exception) {
-                projectState.patchSessionsLoading(false)
-                projectState.setError(e.message ?: "Failed to load chat sessions")
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                registry.report(serverId, e)
+                projectState.setServerError(serverId, e.message ?: "Failed to load chats")
+            } finally {
+                projectState.setServerLoading(serverId, false)
             }
         }
     }
+
+    fun envIdForSession(sessionId: String): String? = router.serverIdFor(sessionId)
+
+    /** A chat's header from whichever server's list has it. */
+    private fun headerOf(id: String): SessionHeader? =
+        findSessionHeader(id, projectState.state.value.sessionsByServer)
 
     suspend fun searchSessions(query: String) {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return
-        try {
-            val list = withContext(Dispatchers.IO) { api.getSessions(query = trimmed) }
-            withContext(Dispatchers.Main.immediate) {
-                projectState.mergeSessions(list)
-                list.forEach { h ->
-                    sessions.setStatus(h.id, com.console.mobile.data.model.SessionStatus.fromValue(h.status))
+        val registry = connections ?: return
+        for (env in environmentsState?.state?.value?.environments.orEmpty()) {
+            val connection = registry.upsert(env)
+            try {
+                val list = withContext(Dispatchers.IO) { connection.api.getSessions(query = trimmed) }
+                withContext(Dispatchers.Main.immediate) {
+                    projectState.mergeSessions(env.id, list)
+                    list.forEach { h ->
+                        sessions.setStatus(h.id, com.console.mobile.data.model.SessionStatus.fromValue(h.status))
+                    }
                 }
+            } catch (_: Exception) {
             }
-        } catch (_: Exception) {
         }
     }
 
+    /**
+     * Every server's deleted chats, merged. Each chat is noted as belonging to
+     * the server that listed it, since a deleted chat is in no server's normal
+     * list and restoring or purging it has to reach the right server.
+     */
     fun loadDeletedSessions() {
         scope.launch {
             projectState.patchDeletedLoading(true)
             try {
-                val list = withContext(Dispatchers.IO) { api.getSessions(onlyDeleted = true) }
-                projectState.setDeleted(list)
+                val envs = environmentsState?.state?.value?.environments.orEmpty()
+                val lists = withContext(Dispatchers.IO) {
+                    envs.map { env ->
+                        async {
+                            val api = router.apiForServer(env.id) ?: return@async emptyList<SessionHeader>()
+                            // One server being down must not hide the others' deleted chats.
+                            val list = try { api.getSessions(onlyDeleted = true) } catch (_: Exception) { emptyList() }
+                            list.onEach { router.noteOwner(it.id, env.id) }
+                        }
+                    }.awaitAll()
+                }
+                projectState.setDeleted(lists.flatten().distinctBy { it.id })
             } catch (e: Exception) {
                 projectState.patchDeletedLoading(false)
-                projectState.setError(e.message ?: "Failed to load deleted chats")
             }
         }
     }
 
-    suspend fun createSession(
-        cwd: String? = null,
-        projectId: String? = null,
-        title: String? = null,
-    ): SessionHeader = withContext(Dispatchers.IO) {
-        val created = api.createSession(
-            CreateSessionDto(
-                cwd = cwd,
-                projectId = projectId,
-                title = title,
-            ),
-        )
-        withContext(Dispatchers.Main.immediate) {
-            projectState.prependSession(created)
-            sessions.setStatus(created.id, com.console.mobile.data.model.SessionStatus.fromValue(created.status))
-        }
-        created
-    }
-
     /** Open a new chat locally; nothing reaches the server until [commitNewChat]. */
-    fun startNewChat(projectId: String?, cwd: String?): String {
+    fun startNewChat(serverId: String?, projectId: String?, cwd: String?): String {
         val id = com.console.mobile.core.chat.newChatId()
         sessions.setView(
             id,
@@ -126,10 +158,23 @@ class SessionRepository(
                 sessionCwd = cwd,
                 approvalMode = ApprovalMode.PlanMode.value,
                 projectId = projectId,
+                serverId = serverId,
             ),
         )
         chatRepo.loadDraft(id)
         return id
+    }
+
+    /**
+     * Change the server a new chat will be created on. What was picked on the
+     * old server (project, branch, worktree, model) does not exist on the new one,
+     * so it is replaced by the new server's first project and no model.
+     */
+    fun setNewChatServer(id: String, serverId: String) {
+        if (!com.console.mobile.core.chat.isNewChatId(id)) return
+        val first = projectState.state.value.projectsOf(serverId).firstOrNull()
+        sessions.setView(id, sessions.getView(id).onServer(serverId, first))
+        chatRepo.scheduleDraftPush(id)
     }
 
     fun discardNewChat(id: String) {
@@ -152,6 +197,10 @@ class SessionRepository(
      */
     suspend fun commitNewChat(draftId: String): CommitResult {
         val view = sessions.getView(draftId)
+        // The server this chat was created on is fixed from here on: it is the
+        // draft's own pick, never whichever server happens to be first.
+        val serverId = view.serverId ?: router.serverForNewChat() ?: error("No server is saved")
+        val api = router.apiForServer(serverId) ?: error("That server is no longer saved.")
         val draft = chats.get(draftId)
         val prompt = draft.input.trim()
         if (view.worktreePending && prompt.isNotEmpty()) {
@@ -181,7 +230,7 @@ class SessionRepository(
                 )
             }
             withContext(Dispatchers.Main.immediate) {
-                projectState.prependSession(created.copy(message_count = 1))
+                projectState.prependSession(serverId, created.copy(message_count = 1))
                 applyHeader(created.id, created)
                 if (created.thinking_level.isNullOrBlank() && view.thinkingLevel != null) {
                     sessions.setView(created.id, sessions.getView(created.id).copy(thinkingLevel = view.thinkingLevel))
@@ -241,7 +290,7 @@ class SessionRepository(
         }
         withContext(Dispatchers.Main.immediate) {
             // The prompt is about to be sent, so the row reads "Generating title…" like desktop.
-            projectState.prependSession(created.copy(message_count = 1))
+            projectState.prependSession(serverId, created.copy(message_count = 1))
             applyHeader(created.id, created)
             if (created.thinking_level.isNullOrBlank() && view.thinkingLevel != null) {
                 sessions.setView(created.id, sessions.getView(created.id).copy(thinkingLevel = view.thinkingLevel))
@@ -271,7 +320,7 @@ class SessionRepository(
             repeat(300) {
                 delay(1000)
                 val detail = try {
-                    withContext(Dispatchers.IO) { api.getSession(sessionId, 1, null) }
+                    withContext(Dispatchers.IO) { router.apiFor(sessionId).getSession(sessionId, 1, null) }
                 } catch (_: Exception) {
                     return@repeat
                 }
@@ -300,7 +349,7 @@ class SessionRepository(
     fun retryWorktreeLaunch(sessionId: String) {
         scope.launch {
             try {
-                withContext(Dispatchers.IO) { api.retryWorktreeLaunch(sessionId) }
+                withContext(Dispatchers.IO) { router.apiFor(sessionId).retryWorktreeLaunch(sessionId) }
                 watchWorktreeLaunch(sessionId)
             } catch (e: Exception) {
                 // Keep the failed header; the banner stays and can retry again.
@@ -357,7 +406,7 @@ class SessionRepository(
 
     suspend fun updateSession(id: String, dto: UpdateSessionDto): SessionHeader = withContext(Dispatchers.IO) {
         if (com.console.mobile.core.chat.isNewChatId(id)) return@withContext updateNewChat(id, dto)
-        val updated = api.updateSession(id, dto)
+        val updated = router.apiFor(id).updateSession(id, dto)
         withContext(Dispatchers.Main.immediate) {
             projectState.patchSession(id, updated)
         }
@@ -370,9 +419,9 @@ class SessionRepository(
      * local mark is only applied after the call succeeds.
      */
     suspend fun settleSession(id: String, settled: Boolean) = withContext(Dispatchers.IO) {
-        if (settled) api.settleSession(id) else api.unsettleSession(id)
+        if (settled) router.apiFor(id).settleSession(id) else router.apiFor(id).unsettleSession(id)
         withContext(Dispatchers.Main.immediate) {
-            projectState.state.value.sessions.firstOrNull { it.id == id }?.let { header ->
+            headerOf(id)?.let { header ->
                 val patch = if (settled) {
                     // Pinned and settled are mutually exclusive: settling unpins.
                     header.copy(settled_at = System.currentTimeMillis(), pinned_at = null)
@@ -392,7 +441,7 @@ class SessionRepository(
      * dot clears on the next refresh.
      */
     suspend fun markSessionRead(id: String, force: Boolean = false) {
-        val header = projectState.state.value.sessions.firstOrNull { it.id == id } ?: return
+        val header = headerOf(id) ?: return
         // `force` is for a run that just finished on screen: the local header is
         // stale (it has not been refreshed since the run ended), so it still
         // reads as already-read while the server has just marked it unread.
@@ -401,8 +450,8 @@ class SessionRepository(
         val settled = if (header.status == "needs_attention") "done" else header.status
         projectState.patchSession(id, header.copy(unread = false, status = settled))
         try {
-            withContext(Dispatchers.IO) { api.markSessionRead(id) }
-            if (force) loadSessions()
+            withContext(Dispatchers.IO) { router.apiFor(id).markSessionRead(id) }
+            if (force) router.serverIdFor(id)?.let { loadServer(it) }
         } catch (e: Exception) {
             android.util.Log.d("ProjectRepository", "markSessionRead($id) failed", e)
         }
@@ -414,13 +463,13 @@ class SessionRepository(
      * caller can show the reason.
      */
     suspend fun markSessionUnread(id: String) {
-        val header = projectState.state.value.sessions.firstOrNull { it.id == id } ?: return
+        val header = headerOf(id) ?: return
         if (header.unread) return
         projectState.patchSession(id, header.copy(unread = true))
         try {
-            withContext(Dispatchers.IO) { api.markSessionUnread(id) }
+            withContext(Dispatchers.IO) { router.apiFor(id).markSessionUnread(id) }
         } catch (e: Exception) {
-            projectState.state.value.sessions.firstOrNull { it.id == id }?.let {
+            headerOf(id)?.let {
                 projectState.patchSession(id, it.copy(unread = false))
             }
             throw e
@@ -429,7 +478,7 @@ class SessionRepository(
 
     suspend fun deleteSession(id: String) = withContext(Dispatchers.IO) {
         try {
-            api.deleteSession(id)
+            router.apiFor(id).deleteSession(id)
         } catch (e: com.console.mobile.data.api.ApiException) {
             // Already gone server-side (deleted from the desktop): the local row
             // and its draft are all that's left, and those still need clearing.
@@ -440,7 +489,7 @@ class SessionRepository(
 
     /** The server deleted a chat (another device, or the settled-chat sweep). Main thread only. */
     fun onSessionDeletedRemotely(id: String) {
-        if (projectState.state.value.sessions.any { it.id == id }) forgetSession(id)
+        if (headerOf(id) != null) forgetSession(id)
     }
 
     private fun forgetSession(id: String) {
@@ -456,18 +505,18 @@ class SessionRepository(
     }
 
     suspend fun restoreSession(id: String) = withContext(Dispatchers.IO) {
-        api.restoreSession(id)
+        router.apiFor(id).restoreSession(id)
         withContext(Dispatchers.Main.immediate) {
             val restored = projectState.state.value.deletedSessions.firstOrNull { it.id == id }
             projectState.removeDeleted(id)
             if (restored != null) {
-                projectState.prependSession(restored)
+                router.serverIdFor(id)?.let { projectState.prependSession(it, restored) }
             }
         }
     }
 
     suspend fun permanentlyDeleteSession(id: String) = withContext(Dispatchers.IO) {
-        api.permanentlyDeleteSession(id)
+        router.apiFor(id).permanentlyDeleteSession(id)
         withContext(Dispatchers.Main.immediate) {
             projectState.removeDeleted(id)
             onSessionGone(id)
@@ -476,9 +525,9 @@ class SessionRepository(
 
     /** Fork a session through messageId; the new idle session is prepended like a fresh chat. */
     suspend fun forkSession(id: String, messageId: String): SessionHeader = withContext(Dispatchers.IO) {
-        val forked = api.forkSession(id, messageId)
+        val forked = router.apiFor(id).forkSession(id, messageId)
         withContext(Dispatchers.Main.immediate) {
-            projectState.prependSession(forked)
+            router.serverIdFor(id)?.let { projectState.prependSession(it, forked) }
             sessions.setStatus(forked.id, com.console.mobile.data.model.SessionStatus.fromValue(forked.status))
         }
         forked
@@ -501,7 +550,7 @@ class SessionRepository(
      */
     suspend fun loadDetail(sessionId: String, limit: Int = FIRST_PAGE): SessionHeader? {
         return try {
-            val detail: SessionDetailResponse = withContext(Dispatchers.IO) { api.getSession(sessionId, limit, null) }
+            val detail: SessionDetailResponse = withContext(Dispatchers.IO) { router.apiFor(sessionId).getSession(sessionId, limit, null) }
             applyDetail(sessionId, detail)
             chatRepo.loadQueuedPrompt(sessionId)
             detail.header
@@ -520,7 +569,7 @@ class SessionRepository(
      */
     suspend fun loadBootstrap(sessionId: String): SessionHeader? {
         return try {
-            val b = withContext(Dispatchers.IO) { api.getSessionBootstrap(sessionId) }
+            val b = withContext(Dispatchers.IO) { router.apiFor(sessionId).getSessionBootstrap(sessionId) }
             applyDetail(sessionId, b.detail)
             chatRepo.applyBootstrap(sessionId, b)
             sessions.setSessionChanges(sessionId, b.changes)
@@ -553,7 +602,7 @@ class SessionRepository(
         chatRepo.setLoadingOlder(sessionId, true)
         scope.launch {
             try {
-                val detail = withContext(Dispatchers.IO) { api.getSession(sessionId, limit, before) }
+                val detail = withContext(Dispatchers.IO) { router.apiFor(sessionId).getSession(sessionId, limit, before) }
                 chatRepo.prependTurns(sessionId, detail.turns)
                 chatRepo.setPagination(sessionId, detail.hasMore, detail.nextCursor)
             } catch (e: Exception) {
@@ -580,7 +629,7 @@ class SessionRepository(
     suspend fun ensurePrompts(sessionId: String, latestUserId: String?) {
         if (_promptLists.value[sessionId]?.forLatestUserId == latestUserId) return
         try {
-            val prompts = withContext(Dispatchers.IO) { api.getSessionPrompts(sessionId) }
+            val prompts = withContext(Dispatchers.IO) { router.apiFor(sessionId).getSessionPrompts(sessionId) }
             _promptLists.update { it + (sessionId to PromptList(prompts, latestUserId)) }
         } catch (e: Exception) {
             android.util.Log.w("SessionRepository", "ensurePrompts($sessionId) failed", e)
@@ -606,7 +655,7 @@ class SessionRepository(
             }
             chatRepo.setLoadingOlder(sessionId, true)
             try {
-                val detail = withContext(Dispatchers.IO) { api.getSession(sessionId, OLDER_PAGE, before) }
+                val detail = withContext(Dispatchers.IO) { router.apiFor(sessionId).getSession(sessionId, OLDER_PAGE, before) }
                 chatRepo.prependTurns(sessionId, detail.turns)
                 chatRepo.setPagination(sessionId, detail.hasMore, detail.nextCursor)
             } catch (e: Exception) {
@@ -623,7 +672,7 @@ class SessionRepository(
     fun loadSessionChanges(sessionId: String) {
         scope.launch {
             try {
-                val changes = withContext(Dispatchers.IO) { api.getChanges(sessionId) }
+                val changes = withContext(Dispatchers.IO) { router.apiFor(sessionId).getChanges(sessionId) }
                 sessions.setSessionChanges(sessionId, changes)
             } catch (_: Exception) {
             }
@@ -635,7 +684,7 @@ class SessionRepository(
         scope.launch {
             sessions.patchReviewed(sessionId, path, turnIndex, reviewed)
             try {
-                withContext(Dispatchers.IO) { api.markChangeReviewed(sessionId, path, turnIndex, reviewed) }
+                withContext(Dispatchers.IO) { router.apiFor(sessionId).markChangeReviewed(sessionId, path, turnIndex, reviewed) }
             } catch (_: Exception) {
                 sessions.patchReviewed(sessionId, path, turnIndex, !reviewed)
             }
@@ -645,7 +694,7 @@ class SessionRepository(
     suspend fun loadChangeDiff(sessionId: String, path: String, turnIndex: Int): String? =
         withContext(Dispatchers.IO) {
             try {
-                api.getChangeDiff(sessionId, path, turnIndex)
+                router.apiFor(sessionId).getChangeDiff(sessionId, path, turnIndex)
             } catch (_: Exception) {
                 null
             }
@@ -653,7 +702,7 @@ class SessionRepository(
 
     /** Turn a message-less session into a worktree session; the header carries the new cwd/branch. */
     suspend fun attachWorktree(sessionId: String): SessionHeader {
-        val header = withContext(Dispatchers.IO) { api.attachWorktree(sessionId, null, null) }
+        val header = withContext(Dispatchers.IO) { router.apiFor(sessionId).attachWorktree(sessionId, null, null) }
         applyHeader(sessionId, header)
         return header
     }
@@ -663,7 +712,7 @@ class SessionRepository(
         if (com.console.mobile.core.chat.isNewChatId(sessionId)) return
         scope.launch {
             try {
-                val detail = withContext(Dispatchers.IO) { api.getSession(sessionId, 1, null) }
+                val detail = withContext(Dispatchers.IO) { router.apiFor(sessionId).getSession(sessionId, 1, null) }
                 applyHeader(sessionId, detail.header)
             } catch (_: Exception) {
             }

@@ -89,28 +89,31 @@ fun TerminalScreen(onBack: () -> Unit) {
     val terminals by AppContainer.terminalStateHolder.terminals.collectAsStateWithLifecycle()
     val buffers by AppContainer.terminalStateHolder.buffers.collectAsStateWithLifecycle()
 
-    val project = appState.selectedProjectId?.let { id -> projectState.projects.firstOrNull { it.id == id } }
-    val needsProjectPick = project == null && projectState.projects.isNotEmpty()
+    val allProjects = projectState.allProjects
+    val project = appState.selectedProjectId?.let { id -> allProjects.firstOrNull { it.id == id } }
+    // A terminal runs on the server its project lives on.
+    val serverId = project?.let { p -> projectState.projectsByServer.entries.firstOrNull { (_, l) -> l.any { it.id == p.id } }?.key }
+    val needsProjectPick = project == null && allProjects.isNotEmpty()
     var terminalId by remember(project?.id, project?.path) { mutableStateOf<String?>(null) }
     var spawnError by remember(project?.id, project?.path) { mutableStateOf<String?>(null) }
     // The hidden EditText inside this view owns the IME, so the keyboard button has to go through it.
     var terminalView by remember { mutableStateOf<NativeTerminalView?>(null) }
 
     // Spawn or reuse on entry (80×24 default; resize follows surface — PTY reflows).
-    LaunchedEffect(project?.id, project?.path) {
+    LaunchedEffect(serverId, project?.id, project?.path) {
         val p = project ?: return@LaunchedEffect
         terminalId = null
         spawnError = null
         try {
             val live = withContext(Dispatchers.IO) {
-                AppContainer.terminalStateHolder.findLive(p.id, p.path)
+                AppContainer.terminalStateHolder.findLive(serverId ?: error("No server"), p.id, p.path)
             }
             if (live != null) {
                 terminalId = live
                 return@LaunchedEffect
             }
             val spawned = withContext(Dispatchers.IO) {
-                AppContainer.terminalRepository.openTerminal(projectId = p.id, cwd = p.path, cols = 80, rows = 24)
+                AppContainer.terminalRepository.openTerminal(serverId = serverId ?: error("No server"), projectId = p.id, cwd = p.path, cols = 80, rows = 24)
             }
             terminalId = spawned.id
         } catch (e: Exception) {
@@ -133,7 +136,7 @@ fun TerminalScreen(onBack: () -> Unit) {
             }
             try {
                 val spawned = withContext(Dispatchers.IO) {
-                    AppContainer.terminalRepository.openTerminal(projectId = p.id, cwd = p.path, cols = 80, rows = 24)
+                    AppContainer.terminalRepository.openTerminal(serverId = serverId ?: error("No server"), projectId = p.id, cwd = p.path, cols = 80, rows = 24)
                 }
                 terminalId = spawned.id
             } catch (e: Exception) {
@@ -144,7 +147,7 @@ fun TerminalScreen(onBack: () -> Unit) {
 
     val statusBanner = when {
         spawnError != null -> "Failed to start terminal: $spawnError"
-        project == null -> if (projectState.projects.isEmpty()) "No projects yet — add a project first." else null
+        project == null -> if (allProjects.isEmpty()) "No projects yet — add a project first." else null
         term?.status == TerminalStatus.Exited -> "Session ended."
         term?.status == TerminalStatus.Error -> "Session error: ${term.error ?: "unknown"}"
         else -> null
@@ -165,7 +168,7 @@ fun TerminalScreen(onBack: () -> Unit) {
         }
         when {
             needsProjectPick -> ProjectPicker(
-                projects = projectState.projects,
+                projects = allProjects,
                 onSelect = { AppContainer.appStateHolder.setSelectedProjectId(it) },
             )
             project == null -> EmptyView(title = "No projects yet", description = "Add a project folder in Settings → Projects to open a shell.", icon = TablerIcons.Outline.FolderOpen, modifier = Modifier.fillMaxSize())

@@ -77,7 +77,7 @@ impl ConsoleDesktopApp {
         }
 
         let view = cx
-            .new(|cx| TerminalView::with_cwd(cwd, self.client.clone(), self.transport, window, cx));
+            .new(|cx| TerminalView::with_cwd(cwd, self.client_for_desk(), self.transport, window, cx));
 
         let tid = terminal_id.to_string();
         let sub = cx.observe(&view, move |this, view, cx| {

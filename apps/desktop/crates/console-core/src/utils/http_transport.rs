@@ -47,6 +47,20 @@ impl HttpTransport {
     }
 
     pub fn new_with_auth(base_url: Option<String>, auth_token: Option<String>) -> Self {
+        Self::with_http(
+            base_url,
+            auth_token,
+            reqwest::Client::builder().build().unwrap_or_default(),
+        )
+    }
+
+    /// Like [`Self::new_with_auth`], but sends through an existing HTTP client so
+    /// its connection pool is shared with other transports.
+    pub fn with_http(
+        base_url: Option<String>,
+        auth_token: Option<String>,
+        http: reqwest::Client,
+    ) -> Self {
         let resolved_url = base_url
             .or_else(|| std::env::var("CONSOLE_BACKEND_URL").ok())
             .unwrap_or_else(|| "http://localhost:3000".to_string());
@@ -55,7 +69,7 @@ impl HttpTransport {
             base_url: Arc::new(RwLock::new(resolved_url)),
             is_tunneled: Arc::new(RwLock::new(false)),
             auth_token: Arc::new(RwLock::new(auth_token)),
-            http: reqwest::Client::builder().build().unwrap_or_default(),
+            http,
         }
     }
 
@@ -157,13 +171,37 @@ impl HttpTransport {
     where
         T: DeserializeOwned + Send + 'static,
     {
+        let status = response.status();
         let bytes = response
             .bytes()
             .await
             .context("Failed to read response body")?;
-        decode_json_bytes(bytes.to_vec()).await
+        match decode_json_bytes(bytes.to_vec()).await {
+            Ok(value) => Ok(value),
+            // A proxy, gateway or auth layer can answer an error with no JSON
+            // body at all. Without this the caller sees a parse error and
+            // cannot tell an unpaired device from a broken server.
+            Err(_) if !status.is_success() => Err(anyhow::Error::new(HttpStatusError(status))),
+            Err(error) => Err(error),
+        }
     }
 }
+
+/// A non-success HTTP status whose body held no API error to show.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct HttpStatusError(pub reqwest::StatusCode);
+
+impl std::fmt::Display for HttpStatusError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.0 == reqwest::StatusCode::UNAUTHORIZED {
+            write!(f, "Authentication required (HTTP 401).")
+        } else {
+            write!(f, "Server responded with status {}.", self.0)
+        }
+    }
+}
+
+impl std::error::Error for HttpStatusError {}
 
 /// Decode already-buffered JSON off the polling thread.
 ///

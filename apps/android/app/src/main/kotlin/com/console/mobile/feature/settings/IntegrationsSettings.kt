@@ -31,6 +31,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.Refresh
 import com.console.mobile.AppContainer
+import com.console.mobile.data.store.collectFor
 import com.console.mobile.ui.components.common.new.PageHeaderHeight
 import com.console.mobile.ui.components.common.new.PageBottomPadding
 import com.console.mobile.ui.components.common.new.ProvideHazeState
@@ -55,10 +56,12 @@ import console.v1.IntegrationStatus
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun IntegrationsSettings(onBack: () -> Unit) {
-    val integrationsState by AppContainer.integrationsStateHolder.state.collectAsStateWithLifecycle()
+    val envState by AppContainer.environmentsStateHolder.state.collectAsStateWithLifecycle()
+    val serverId = com.console.mobile.data.store.settingsServerId(AppContainer.settingsSelection, envState)
+    val integrationsState by AppContainer.integrationsStateHolder.slices.collectFor(serverId)
     var refreshing by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) { AppContainer.integrationsRepository.loadIntegrations() }
+    LaunchedEffect(serverId) { serverId?.let { AppContainer.integrationsRepository.loadIntegrations(it) } }
 
     val isLoading = integrationsState.loading && integrationsState.integrations.isEmpty()
 
@@ -77,7 +80,7 @@ fun IntegrationsSettings(onBack: () -> Unit) {
                 isRefreshing = refreshing,
                 onRefresh = {
                     refreshing = true
-                    AppContainer.integrationsRepository.loadIntegrations()
+                    serverId?.let { AppContainer.integrationsRepository.loadIntegrations(it) }
                     refreshing = false
                 },
                 modifier = Modifier.fillMaxSize(),
@@ -88,7 +91,7 @@ fun IntegrationsSettings(onBack: () -> Unit) {
                     if (integrationsState.integrations.isEmpty() && !isLoading) {
                         Note("No integrations reported.")
                     }
-                    integrationsState.integrations.forEach { IntegrationCard(it, integrationsState.loading) }
+                    integrationsState.integrations.forEach { IntegrationCard(serverId, it, integrationsState.loading) }
                 }
             }
         }
@@ -97,7 +100,7 @@ fun IntegrationsSettings(onBack: () -> Unit) {
             blurred = true,
             onBack = onBack,
             actions = {
-                IconButton(onClick = { AppContainer.integrationsRepository.loadIntegrations() }, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = { serverId?.let { AppContainer.integrationsRepository.loadIntegrations(it) } }, modifier = Modifier.size(36.dp)) {
                     Icon(TablerIcons.Outline.Refresh, contentDescription = "Refresh", tint = NewTheme.TextPrimary, modifier = Modifier.size(16.dp))
                 }
             },
@@ -108,7 +111,7 @@ fun IntegrationsSettings(onBack: () -> Unit) {
 }
 
 @Composable
-private fun IntegrationCard(row: IntegrationStatus, busy: Boolean) {
+private fun IntegrationCard(serverId: String?, row: IntegrationStatus, busy: Boolean) {
     // `installed` has explicit presence on the wire: absent reads as not
     // installed, matching the GitHub `connected` idiom.
     val installed = row.installed == true
@@ -139,7 +142,7 @@ private fun IntegrationCard(row: IntegrationStatus, busy: Boolean) {
             Text(row.install_url, color = NewTheme.TextMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp))
             ActionButton(
                 text = "Install",
-                onClick = { AppContainer.integrationsRepository.installIntegration(row.id) },
+                onClick = { serverId?.let { AppContainer.integrationsRepository.installIntegration(it, row.id) } },
                 kind = ActionButtonKind.Primary,
                 loading = busy,
                 compact = true,

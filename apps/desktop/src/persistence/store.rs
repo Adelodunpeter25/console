@@ -27,7 +27,10 @@ pub struct PersistedEnvironment {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct PersistedEnvironmentsState {
     pub environments: Vec<PersistedEnvironment>,
-    pub active_id: Option<String>,
+    /// The server of the chat opened last: where a new chat and the Settings
+    /// pages start next launch.
+    #[serde(default)]
+    pub last_chat_server_id: Option<String>,
 }
 
 /// Which servers have already been shown the first-run setup panel.
@@ -248,20 +251,4 @@ pub fn save_environments(state: PersistedEnvironmentsState) {
     update_document(|document| document.environments = Some(state));
 }
 
-/// List-only save for secondary windows: persists added/removed/edited
-/// servers without clobbering the main window's boot server (`active_id`).
-/// Runs as a single read-modify-write so the preserved `active_id` cannot
-/// race with a concurrent main-window switch.
-pub fn save_environment_list_preserving_active(environments: Vec<PersistedEnvironment>) {
-    update_document(|document| {
-        let active_id = document
-            .environments
-            .as_ref()
-            .and_then(|state| state.active_id.clone());
-        document.environments = Some(PersistedEnvironmentsState {
-            environments,
-            active_id,
-        });
-    });
-}
 

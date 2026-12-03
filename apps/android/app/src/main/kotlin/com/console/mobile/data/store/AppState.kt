@@ -12,7 +12,6 @@ data class AppState(
     val previousTab: MobileTab? = null,
     val selectedProjectId: String? = null,
     val selectedSessionId: String? = null,
-    val backendUrl: String? = null,
     val pendingServersSection: Boolean = false,
     /** A file a link asked to open; the Files screen consumes it. */
     val pendingFilePath: String? = null,
@@ -47,7 +46,6 @@ class AppStateHolder(initial: AppState = AppState()) {
 
     fun setSelectedProjectId(id: String?) { _state.update { it.copy(selectedProjectId = id) } }
     fun setSelectedSessionId(id: String?) { _state.update { it.copy(selectedSessionId = id) } }
-    fun setBackendUrl(url: String?) { _state.update { it.copy(backendUrl = url) } }
     fun setPendingServersSection(pending: Boolean) { _state.update { it.copy(pendingServersSection = pending) } }
 
     fun openChatSession(sessionId: String) {

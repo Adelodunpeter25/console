@@ -13,7 +13,7 @@ use super::app::ConsoleDesktopApp;
 
 impl ConsoleDesktopApp {
     pub fn load_providers(&mut self, cx: &mut gpui::Context<Self>) {
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
             if let Ok(providers) = client.providers.list().await {
                 cx.update(|cx| {
@@ -46,7 +46,7 @@ impl ConsoleDesktopApp {
             return;
         }
         self.loading_models.insert(provider_id.to_string());
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         let provider_id = provider_id.to_string();
         let entity = cx.entity().downgrade();
         cx.spawn(async move |_entity, cx| {
@@ -99,7 +99,7 @@ impl ConsoleDesktopApp {
             Rc::make_mut(&mut self.favorites).insert(key);
             true
         };
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         let entity = cx.entity().downgrade();
         cx.spawn(async move |_entity, cx| {
             if let Err(error) = client

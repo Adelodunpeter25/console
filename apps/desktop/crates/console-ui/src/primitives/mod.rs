@@ -22,7 +22,9 @@ pub use animations::{
     ANIMATION_FRAME_INTERVAL, DEFAULT_SCROLL_DURATION, ease_in_out_cubic, ease_out_cubic,
     ease_out_quad, interpolate_list_offset, lerp, lerp_px,
 };
-pub use context_menu::{ReadAction, html_file_context_menu, session_context_menu};
+pub use context_menu::{
+    ReadAction, html_file_context_menu, session_context_menu, tab_context_menu, tab_menu_actions,
+};
 pub use file_icons::{
     base_name, file_icon_for_language, file_icon_for_name, file_icon_for_path, file_type_icon,
     lang_tag_for_path,

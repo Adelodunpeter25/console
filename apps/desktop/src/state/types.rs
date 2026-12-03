@@ -140,10 +140,6 @@ pub struct ConsoleDesktopApp {
     /// Streaming plumbing shared by every surface (start/attach run, watch
     /// streams, terminal spawn). See [`console_core::services::Transport`].
     pub transport: console_core::services::Transport,
-    /// Shared session history for the sidebar/titlebar. `Rc` so per-frame
-    /// renders clone a refcount, not the vector; mutations go through
-    /// `Rc::make_mut`.
-    pub sessions: Rc<[SessionHeader]>,
     pub selected_session_id: Option<String>,
     /// Session currently being renamed inline in the sidebar.
     pub(crate) session_rename_id: Option<String>,
@@ -200,9 +196,6 @@ pub struct ConsoleDesktopApp {
     pub shells_menu: ContextMenuHandle,
     /// Anchors the automations & webhooks popover to this pane's pill.
     pub automations_menu: ContextMenuHandle,
-    /// Shared with the sidebar and footer; cloned per frame as a refcount
-    /// bump.
-    pub projects: Rc<[ProjectInfo]>,
     pub selected_project_id: Option<String>,
     pub branches: Rc<[GitBranchInfo]>,
     pub branch_loaded: bool,
@@ -318,9 +311,13 @@ pub struct ConsoleDesktopApp {
     /// scripts in the same project sharing a shortcut) are omitted and surfaced
     /// via `shortcut_conflict` on the row's view model instead.
     pub active_project_shortcuts: std::collections::HashMap<String, String>,
-    pub device_view: Option<gpui::Entity<console_ui::DeviceViewer>>,
-    pub computer_view: Option<gpui::Entity<console_ui::ComputerViewer>>,
-    pub forwarded_ports_by_project:
+    /// One Devices surface and one Computer surface per server, made when a chat
+    /// on that server first opens one, so two desks on two servers never share
+    /// a view.
+    pub device_views: std::collections::HashMap<String, gpui::Entity<console_ui::DeviceViewer>>,
+    pub computer_views: std::collections::HashMap<String, gpui::Entity<console_ui::ComputerViewer>>,
+    /// Ports forwarded from each server, by server id.
+    pub forwarded_ports_by_server:
         std::collections::HashMap<String, Rc<[console_core::ForwardedPort]>>,
     pub ports_menu_handle: console_ui::ContextMenuHandle,
     /// In-window menu bar dropdowns (Windows/Linux; macOS uses the native menu).
@@ -329,6 +326,10 @@ pub struct ConsoleDesktopApp {
     /// The pane created by opening a tab in a new split, until its grow-in
     /// animation has been handed to the next render.
     pub(crate) new_split_pane: Option<String>,
+    /// Panes zoomed to fill their workspace. Pane ids carry their workspace's
+    /// namespace, so each workspace zooms on its own. Never persisted: a
+    /// restart always shows the full layout.
+    pub(crate) zoomed_panes: std::collections::HashSet<String>,
     /// The `+` dropdown's open state, one per workspace pane.
     pub(crate) new_tab_menus: std::collections::HashMap<String, console_ui::ContextMenuHandle>,
     pub file_tree_nodes: Rc<[console_ui::FileTreeNode]>,
@@ -343,12 +344,15 @@ pub struct ConsoleDesktopApp {
     /// Same as `file_tree_fs_watch` for the git-status watch stream.
     pub(crate) file_tree_git_watch: Option<(String, gpui::Task<()>)>,
     /// One live forwarded-port SSE stream for the active backend environment.
-    pub(crate) port_stream: Option<gpui::Task<()>>,
+    /// One stream task per saved server, keyed by server id with the address it
+    /// was opened against. Dropping an entry stops its stream.
+    pub(crate) port_streams: std::collections::HashMap<String, (String, gpui::Task<()>)>,
     /// Live automations and webhook subscriptions fed by SSE streams.
-    pub automations: Vec<console_core::Automation>,
-    pub webhooks: Vec<console_core::WebhookSubscription>,
-    pub(crate) automation_stream: Option<gpui::Task<()>>,
-    pub(crate) webhook_stream: Option<gpui::Task<()>>,
+    pub automations_by_server: std::collections::HashMap<String, Vec<console_core::Automation>>,
+    pub webhooks_by_server:
+        std::collections::HashMap<String, Vec<console_core::WebhookSubscription>>,
+    pub(crate) automation_streams: std::collections::HashMap<String, (String, gpui::Task<()>)>,
+    pub(crate) webhook_streams: std::collections::HashMap<String, (String, gpui::Task<()>)>,
     /// Trailing-debounce latch so bursts of fs events fetch the tree once.
     pub(crate) fs_tree_fetch_pending: bool,
     /// Fetched change list for each open "View all" review tab, keyed by the
@@ -495,10 +499,6 @@ pub struct ConsoleDesktopApp {
     /// `WorkspaceTabConfig::Browser { browser_id }`. Separate from the
     /// inspector's singleton `browser_view`.
     pub browser_views: std::collections::HashMap<String, Entity<console_ui::BrowserView>>,
-    /// Browser tab each chat's agent last navigated or acted on, keyed by
-    /// session id. Untargeted browser actions default to the session's own
-    /// tab; actions never reach another chat's or the user's tabs.
-    pub agent_browser_tabs: std::collections::HashMap<String, String>,
     pub auth_status: Option<console_core::types::AuthStatusResponse>,
     pub auth_logging_in: std::collections::HashSet<String>,
     /// Last OAuth sign-in failure, shown verbatim on that provider's card.
@@ -631,9 +631,27 @@ pub struct ConsoleDesktopApp {
     /// `contextUpdate` stream frames and the on-demand context endpoint.
     pub context_usage: std::collections::HashMap<String, console_core::types::ContextSnapshot>,
     pub environments: Vec<super::environments::Environment>,
-    pub active_env_id: Option<String>,
     pub env_probes: std::collections::HashMap<String, console_ui::settings::ProbeState>,
-    pub server_menu: console_ui::primitives::ContextMenuHandle,
+    pub sessions_by_env: std::collections::HashMap<String, Rc<[SessionHeader]>>,
+    pub projects_by_env: std::collections::HashMap<String, Rc<[ProjectInfo]>>,
+    pub sidebar_env_filter: Option<String>,
+    /// The server a settings page or a new chat starts on. A starting value the
+    /// user can change in the page, never a mode: it gates nothing.
+    pub selected_server_id: Option<String>,
+    /// The server of the chat opened last, remembered for the starting rule.
+    pub last_chat_server_id: Option<String>,
+    /// One notification stream per server, keyed by server id with the URL it
+    /// was opened against. Dropping an entry closes its stream.
+    pub notification_streams: std::collections::HashMap<String, (String, gpui::Task<()>)>,
+    /// Which server a chat from a notification banner belongs to, for chats the
+    /// sidebar has not listed yet.
+    pub session_env_hint: std::collections::HashMap<String, String>,
+    pub env_filter_menu: console_ui::primitives::ContextMenuHandle,
+    pub settings_server_menu: console_ui::primitives::ContextMenuHandle,
+    /// Saved layouts keyed by (server id, chat id): two servers can hold a chat
+    /// with the same id.
+    pub session_layouts_cache:
+        std::collections::HashMap<(String, String), crate::persistence::PersistedWorkspace>,
     pub deleted_sessions: Vec<SessionHeader>,
     /// The settings view. One per window, reused across openings, so a
     /// half-filled form keeps what was typed into it.

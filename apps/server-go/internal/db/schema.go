@@ -119,6 +119,15 @@ func InitGlobalDB(db *sql.DB, path string) error {
 			updated_at INTEGER NOT NULL
 		);
 
+		CREATE TABLE IF NOT EXISTS session_layouts (
+			session_id TEXT PRIMARY KEY,
+			version INTEGER NOT NULL DEFAULT 1,
+			layout_json TEXT NOT NULL,
+			updated_at INTEGER NOT NULL
+		);
+		-- Layouts saved before they were removed with their chat.
+		DELETE FROM session_layouts WHERE session_id NOT IN (SELECT id FROM sessions);
+
 		CREATE TABLE IF NOT EXISTS file_comments (
 			id TEXT PRIMARY KEY,
 			project_id TEXT NOT NULL,

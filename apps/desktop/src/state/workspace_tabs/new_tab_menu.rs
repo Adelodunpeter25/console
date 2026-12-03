@@ -40,7 +40,12 @@ pub(crate) fn new_tab_menu_items(
     entity: WeakEntity<ConsoleDesktopApp>,
     pane_id: String,
 ) -> Rc<dyn Fn(&mut App) -> Vec<MenuItem>> {
-    Rc::new(move |_cx| {
+    Rc::new(move |cx| {
+        // Computer and Devices belong to a chat's server, so with no chat in
+        // the workspace there is nothing for them to attach to.
+        let has_chat = entity
+            .upgrade()
+            .is_some_and(|app| app.read(cx).workspace_chat().is_some());
         let row = |label: &'static str,
                    icon: IconName,
                    shortcut: Option<&'static str>,
@@ -80,12 +85,15 @@ pub(crate) fn new_tab_menu_items(
             ),
         ];
         #[cfg(target_os = "macos")]
-        items.push(row(
-            "Devices",
-            IconName::Smartphone,
-            None,
-            Rc::new(|this, _, cx| this.open_device_tab(cx)),
-        ));
+        items.push(
+            row(
+                "Devices",
+                IconName::Smartphone,
+                None,
+                Rc::new(|this, _, cx| this.open_device_tab(cx)),
+            )
+            .disabled(!has_chat),
+        );
         items.push(row(
             "Changes",
             IconName::FileDiff,
@@ -107,12 +115,15 @@ pub(crate) fn new_tab_menu_items(
             Rc::new(|this, window, cx| this.open_terminal_tab(window, cx)),
         ));
         #[cfg(target_os = "macos")]
-        items.push(row(
-            "Computer",
-            IconName::Computer,
-            None,
-            Rc::new(|this, _, cx| this.open_computer_tab(cx)),
-        ));
+        items.push(
+            row(
+                "Computer",
+                IconName::Computer,
+                None,
+                Rc::new(|this, _, cx| this.open_computer_tab(cx)),
+            )
+            .disabled(!has_chat),
+        );
         items
     })
 }

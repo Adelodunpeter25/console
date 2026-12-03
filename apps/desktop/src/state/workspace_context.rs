@@ -20,15 +20,13 @@ impl ConsoleDesktopApp {
         project_id: Option<&str>,
         pane_id: &str,
     ) -> Option<String> {
-        self.sessions
-            .iter()
+        self.sessions_iter()
             .find(|s| s.id == session_id)
             .and_then(|s| {
                 if !s.cwd.is_empty() {
                     Some(s.cwd.clone())
                 } else if let Some(pid) = &s.project_id {
-                    self.projects
-                        .iter()
+                    self.projects_iter()
                         .find(|p| &p.id == pid)
                         .map(|p| p.path.clone())
                 } else {
@@ -126,7 +124,7 @@ impl ConsoleDesktopApp {
         session_id: &str,
         cx: &mut Context<Self>,
     ) {
-        let client = self.client.clone();
+        let client = self.client_for_session(session_id);
         let pane_id = pane_id.to_string();
         let session_id = session_id.to_string();
         cx.spawn(async move |entity, cx| {

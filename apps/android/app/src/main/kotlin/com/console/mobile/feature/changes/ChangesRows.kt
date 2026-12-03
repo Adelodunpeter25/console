@@ -125,6 +125,8 @@ internal fun FileChangeRow(row: ChangesRow, open: Boolean, onToggle: () -> Unit)
 @Composable
 internal fun GitDiffBody(
     repoPath: String?,
+    sessionId: String?,
+    serverId: String?,
     row: ChangesRow,
     sha: String?,
     cache: MutableMap<String, String>,
@@ -139,7 +141,7 @@ internal fun GitDiffBody(
         loading = true
         error = null
         try {
-            val d = AppContainer.gitRepository.getDiff(repoPath, row.path, sha)
+            val d = AppContainer.gitRepository.getDiff(repoPath, row.path, sha, sessionId, serverId)
             cache[key] = d.orEmpty()
             text = d.orEmpty()
         } catch (e: Exception) {

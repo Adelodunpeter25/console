@@ -69,7 +69,7 @@ impl ConsoleDesktopApp {
     /// Load the session's work list so a reopened chat shows shells that were
     /// started before this window attached.
     pub(crate) fn load_background_work(&mut self, session_id: String, cx: &mut Context<Self>) {
-        let client = self.client.clone();
+        let client = self.client_for_session(&session_id);
         cx.spawn(async move |entity, cx| {
             let Ok(list) = client.runs.list_background_work(&session_id).await else {
                 return;
@@ -87,7 +87,7 @@ impl ConsoleDesktopApp {
 
     /// Poll while detached shells are running in the session to keep the pill honest.
     pub(crate) fn poll_background_shells(&mut self, session_id: String, cx: &mut Context<Self>) {
-        let client = self.client.clone();
+        let client = self.client_for_session(&session_id);
         cx.spawn(async move |entity, cx| {
             cx.background_executor()
                 .timer(std::time::Duration::from_secs(3))
@@ -119,7 +119,7 @@ impl ConsoleDesktopApp {
         work_id: String,
         cx: &mut Context<Self>,
     ) {
-        let client = self.client.clone();
+        let client = self.client_for_session(&session_id);
         cx.spawn(async move |entity, cx| {
             let Ok(work) = client
                 .runs

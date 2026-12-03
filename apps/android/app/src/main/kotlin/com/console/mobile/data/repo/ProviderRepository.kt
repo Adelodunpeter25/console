@@ -1,112 +1,124 @@
 package com.console.mobile.data.repo
 
-import com.console.mobile.data.api.ConsoleApi
-import com.console.mobile.data.model.ApprovalModeOption
-import console.v1.Model
-import console.v1.ProviderCatalogEntry
 import com.console.mobile.data.model.favoriteKey
 import com.console.mobile.data.model.toRefMap
-import console.v1.ModelFavorite
 import com.console.mobile.data.store.ProviderStateHolder
+import console.v1.Model
+import console.v1.ModelFavorite
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/**
+ * Providers, models, roles and favorites. Every call names the server it is
+ * for: a chat's model picker uses the chat's server, and the Settings pages use
+ * the server picked on the page.
+ */
 class ProviderRepository(
-    private val api: ConsoleApi,
+    private val servers: SettingsServers,
     private val providerState: ProviderStateHolder,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
 ) {
-    fun loadProviders() {
+    fun loadProviders(serverId: String) {
+        val api = servers.api(serverId) ?: return
         scope.launch {
-            providerState.setLoadingProviders(true)
-            providerState.setError(null)
+            providerState.setLoadingProviders(serverId, true)
+            providerState.setError(serverId, null)
             try {
                 val list = withContext(Dispatchers.IO) { api.getProviders() }
-                providerState.setProviders(list)
+                providerState.setProviders(serverId, list)
                 // Pre-warm live models for all providers so favorites are ready immediately
                 list.forEach { entry ->
                     launch(Dispatchers.IO) {
                         try {
                             val models = api.getProviderModels(entry.name)
-                            providerState.setModels(entry.name, models)
+                            providerState.setModels(serverId, entry.name, models)
                         } catch (_: Exception) {}
                     }
                 }
             } catch (e: Exception) {
-                providerState.setLoadingProviders(false)
-                providerState.setError(e.message ?: "Failed to load providers")
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                providerState.setLoadingProviders(serverId, false)
+                providerState.setError(serverId, e.message ?: "Failed to load providers")
             }
         }
     }
 
-    suspend fun loadModels(providerId: String): List<Model> {
-        val cached = providerState.state.value.modelsByProvider[providerId]
+    suspend fun loadModels(serverId: String, providerId: String): List<Model> {
+        val cached = providerState.stateOf(serverId).modelsByProvider[providerId]
         if (cached != null) return cached
+        val api = servers.api(serverId) ?: return emptyList()
 
-        providerState.setLoadingModel(providerId, true)
-        providerState.setError(null)
+        providerState.setLoadingModel(serverId, providerId, true)
+        providerState.setError(serverId, null)
         return try {
             val models = withContext(Dispatchers.IO) { api.getProviderModels(providerId) }
-            providerState.setModels(providerId, models)
+            providerState.setModels(serverId, providerId, models)
             models
         } catch (e: Exception) {
-            providerState.setLoadingModel(providerId, false)
-            providerState.setError(e.message ?: "Failed to load models")
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            providerState.setLoadingModel(serverId, providerId, false)
+            providerState.setError(serverId, e.message ?: "Failed to load models")
             emptyList()
         }
     }
 
-    fun loadApprovalModes() {
-        if (providerState.state.value.approvalModes.isNotEmpty()) return
+    fun loadApprovalModes(serverId: String) {
+        if (providerState.stateOf(serverId).approvalModes.isNotEmpty()) return
+        val api = servers.api(serverId) ?: return
         scope.launch {
             try {
                 val modes = withContext(Dispatchers.IO) { api.getApprovalModes() }
-                providerState.setApprovalModes(modes)
+                providerState.setApprovalModes(serverId, modes)
             } catch (_: Exception) {
             }
         }
     }
 
-    fun loadSettings() {
-        if (providerState.state.value.loadingRoles) return
+    fun loadSettings(serverId: String) {
+        if (providerState.stateOf(serverId).loadingRoles) return
+        val api = servers.api(serverId) ?: return
         scope.launch {
-            providerState.setLoadingRoles(true)
+            providerState.setLoadingRoles(serverId, true)
             try {
                 val settings = withContext(Dispatchers.IO) { api.getSettings() }
-                providerState.setModelRoles(settings.model_roles?.toRefMap() ?: emptyMap())
+                providerState.setModelRoles(serverId, settings.model_roles?.toRefMap() ?: emptyMap())
             } catch (e: Exception) {
-                providerState.setLoadingRoles(false)
-                providerState.setRolesError(e.message ?: "Failed to load settings")
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                providerState.setLoadingRoles(serverId, false)
+                providerState.setRolesError(serverId, e.message ?: "Failed to load settings")
             }
         }
     }
 
     /** PATCH the given roles; a null reference clears that role. */
-    suspend fun saveModelRoles(roles: Map<String, String?>): Boolean {
-        providerState.setSavingRoles(true)
+    suspend fun saveModelRoles(serverId: String, roles: Map<String, String?>): Boolean {
+        val api = servers.api(serverId) ?: return false
+        providerState.setSavingRoles(serverId, true)
         return try {
             val settings = withContext(Dispatchers.IO) { api.updateModelRoles(roles) }
-            providerState.setModelRoles(settings.model_roles?.toRefMap() ?: emptyMap())
-            providerState.setSavingRoles(false)
+            providerState.setModelRoles(serverId, settings.model_roles?.toRefMap() ?: emptyMap())
+            providerState.setSavingRoles(serverId, false)
             true
         } catch (e: Exception) {
-            providerState.setRolesError(e.message ?: "Failed to save model roles")
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            providerState.setRolesError(serverId, e.message ?: "Failed to save model roles")
             false
         }
     }
 
-    fun loadFavorites() {
-        if (providerState.state.value.loadingFavorites) return
+    fun loadFavorites(serverId: String) {
+        if (providerState.stateOf(serverId).loadingFavorites) return
+        val api = servers.api(serverId) ?: return
         scope.launch {
-            providerState.setLoadingFavorites(true)
+            providerState.setLoadingFavorites(serverId, true)
             try {
                 val favorites = withContext(Dispatchers.IO) { api.listFavorites() }
-                providerState.setFavorites(favorites.mapTo(mutableSetOf()) { favoriteKey(it.provider, it.model_id) })
+                providerState.setFavorites(serverId, favorites.mapTo(mutableSetOf()) { favoriteKey(it.provider, it.model_id) })
             } catch (_: Exception) {
-                providerState.setLoadingFavorites(false)
+                providerState.setLoadingFavorites(serverId, false)
             }
         }
     }
@@ -115,40 +127,43 @@ class ProviderRepository(
      * Star or unstar a model. The optimistic update keeps the star responsive;
      * a failure restores the previous value rather than leaving the UI lying.
      */
-    suspend fun setFavorite(providerId: String, modelId: String, isFavorite: Boolean) {
+    suspend fun setFavorite(serverId: String, providerId: String, modelId: String, isFavorite: Boolean) {
+        val api = servers.api(serverId) ?: return
         val key = favoriteKey(providerId, modelId)
-        val before = providerState.state.value.favorites
-        providerState.setFavorites(if (isFavorite) before + key else before - key)
+        val before = providerState.stateOf(serverId).favorites
+        providerState.setFavorites(serverId, if (isFavorite) before + key else before - key)
         try {
             withContext(Dispatchers.IO) {
                 api.setFavorite(ModelFavorite(provider = providerId, model_id = modelId), isFavorite)
             }
         } catch (_: Exception) {
-            providerState.setFavorites(before)
+            providerState.setFavorites(serverId, before)
         }
     }
 
-    fun resolveProvider(modelId: String, fallback: String? = null): String? =
-        providerState.resolveProvider(modelId, fallback)
+    fun resolveProvider(serverId: String?, modelId: String, fallback: String? = null): String? =
+        providerState.resolveProvider(serverId, modelId, fallback)
 
     /**
      * The saved level if this model still offers it, else null so the server
      * falls back to the model's default. Switching models can leave a level
      * the new one doesn't list, which the server would reject for the run.
      */
-    fun validThinkingLevel(providerId: String?, modelId: String?, level: String?): String? {
+    fun validThinkingLevel(serverId: String?, providerId: String?, modelId: String?, level: String?): String? {
         if (level.isNullOrBlank() || providerId.isNullOrBlank() || modelId.isNullOrBlank()) return null
-        val models = providerState.state.value.modelsByProvider[providerId]
-            ?: providerState.state.value.providers.firstOrNull { it.name == providerId }?.models
+        val state = providerState.stateOf(serverId)
+        val models = state.modelsByProvider[providerId]
+            ?: state.providers.firstOrNull { it.name == providerId }?.models
             ?: return level
         val model = models.firstOrNull { it.id == modelId } ?: return level
         return level.takeIf { it in model.supported_thinking_levels }
     }
 
-    fun supportsImages(providerId: String?, modelId: String?): Boolean {
+    fun supportsImages(serverId: String?, providerId: String?, modelId: String?): Boolean {
         if (providerId.isNullOrBlank() || modelId.isNullOrBlank()) return true
-        val models = providerState.state.value.modelsByProvider[providerId]
-            ?: providerState.state.value.providers.firstOrNull { it.name == providerId }?.models
+        val state = providerState.stateOf(serverId)
+        val models = state.modelsByProvider[providerId]
+            ?: state.providers.firstOrNull { it.name == providerId }?.models
             ?: return true
         val model = models.firstOrNull { it.id == modelId } ?: return true
         return model.supports_images

@@ -22,6 +22,7 @@ import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.Key
 import io.github.lyxnx.compose.ui.tablericons.outline.Refresh
 import com.console.mobile.AppContainer
+import com.console.mobile.data.store.collectFor
 import com.console.mobile.ui.components.ConfirmButton
 import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.components.common.new.ActionButton
@@ -53,12 +54,13 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun ApiKeyProviderRow(
+    serverId: String?,
     providerId: String,
     displayName: String,
     description: String,
     modifier: Modifier = Modifier,
 ) {
-    val authState by AppContainer.authStateHolder.state.collectAsStateWithLifecycle()
+    val authState by AppContainer.authStateHolder.slices.collectFor(serverId)
     val status = authState.providerCredentials[providerId]
     val configured = status?.configured == true
     val fromEnv = status?.source == "env"
@@ -108,7 +110,7 @@ fun ApiKeyProviderRow(
                                     ConfirmButton("Remove", destructive = true, onPress = {
                                         scope.launch {
                                             try {
-                                                AppContainer.authRepository.clearProviderCredential(providerId)
+                                                AppContainer.authRepository.clearProviderCredential(serverId ?: return@launch, providerId)
                                             } catch (e: Exception) {
                                                 confirmAlert("Remove Failed", e.message ?: "Couldn't remove the key.")
                                             }
@@ -148,7 +150,7 @@ fun ApiKeyProviderRow(
     }
 
     if (sheetOpen) {
-        ApiKeySheet(providerId, displayName, onDismiss = { sheetOpen = false })
+        ApiKeySheet(serverId, providerId, displayName, onDismiss = { sheetOpen = false })
     }
 }
 
@@ -157,7 +159,7 @@ fun ApiKeyProviderRow(
  * way the GitHub token sheet does.
  */
 @Composable
-private fun ApiKeySheet(providerId: String, displayName: String, onDismiss: () -> Unit) {
+private fun ApiKeySheet(serverId: String?, providerId: String, displayName: String, onDismiss: () -> Unit) {
     var key by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -181,7 +183,7 @@ private fun ApiKeySheet(providerId: String, displayName: String, onDismiss: () -
                 error = null
                 scope.launch {
                     try {
-                        AppContainer.authRepository.setProviderCredential(providerId, key.trim())
+                        AppContainer.authRepository.setProviderCredential(serverId ?: return@launch, providerId, key.trim())
                         // Done with the key: drop it before the sheet closes.
                         key = ""
                         onDismiss()

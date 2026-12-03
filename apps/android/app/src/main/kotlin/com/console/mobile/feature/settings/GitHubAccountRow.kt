@@ -24,6 +24,7 @@ import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.Login
 import io.github.lyxnx.compose.ui.tablericons.outline.Refresh
 import com.console.mobile.AppContainer
+import com.console.mobile.data.store.collectFor
 import com.console.mobile.ui.components.ConfirmButton
 import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.components.common.new.ActionButton
@@ -46,8 +47,8 @@ import kotlinx.coroutines.launch
  * is the username and, for a classic token, its scopes.
  */
 @Composable
-fun GitHubAccountSection() {
-    val authState by AppContainer.authStateHolder.state.collectAsStateWithLifecycle()
+fun GitHubAccountSection(serverId: String?) {
+    val authState by AppContainer.authStateHolder.slices.collectFor(serverId)
     val github = authState.github
     val connected = github?.connected == true
     var sheetOpen by remember { mutableStateOf(false) }
@@ -96,7 +97,7 @@ fun GitHubAccountSection() {
                                     ConfirmButton("Disconnect", destructive = true, onPress = {
                                         scope.launch {
                                             try {
-                                                AppContainer.authRepository.disconnectGitHub()
+                                                AppContainer.authRepository.disconnectGitHub(serverId ?: return@launch)
                                             } catch (e: Exception) {
                                                 confirmAlert("Disconnect Failed", e.message ?: "Couldn't disconnect GitHub.")
                                             }
@@ -126,12 +127,12 @@ fun GitHubAccountSection() {
     }
     Note("A personal access token lets git on the server clone and push private repositories, from the agent and the terminal.")
 
-    if (sheetOpen) GitHubTokenSheet(onDismiss = { sheetOpen = false })
+    if (sheetOpen) GitHubTokenSheet(serverId, onDismiss = { sheetOpen = false })
 }
 
 /** Paste sheet: validates the token on the server and closes on success. */
 @Composable
-private fun GitHubTokenSheet(onDismiss: () -> Unit) {
+private fun GitHubTokenSheet(serverId: String?, onDismiss: () -> Unit) {
     var token by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -155,7 +156,7 @@ private fun GitHubTokenSheet(onDismiss: () -> Unit) {
                 error = null
                 scope.launch {
                     try {
-                        AppContainer.authRepository.connectGitHub(token)
+                        AppContainer.authRepository.connectGitHub(serverId ?: return@launch, token)
                         // Done with the token: drop it before the sheet closes.
                         token = ""
                         onDismiss()

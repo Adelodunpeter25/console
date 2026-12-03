@@ -25,6 +25,9 @@ data class SessionViewState(
     // A new chat where "No project" was picked on purpose, so it reads as that
     // instead of as a chat that has no folder yet.
     val projectCleared: Boolean = false,
+    // The server a new chat will be created on, chosen in the composer's dropdown.
+    // Null for a chat that already lives on a server (its server is where it is listed).
+    val serverId: String? = null,
 )
 
 val EMPTY_SESSION_VIEW = SessionViewState()
@@ -45,9 +48,30 @@ class SessionStateHolder {
         _statuses.value = cur
     }
 
+    /** Set many chats' statuses with one update, instead of one map copy per chat. */
+    fun setStatuses(updates: Map<String, SessionStatus>) {
+        if (updates.isEmpty()) return
+        _statuses.value = _statuses.value + updates
+    }
+
     fun setStatus(id: String, status: SessionStatus) { _statuses.value = _statuses.value + (id to status) }
     fun clearStatus(id: String) { _statuses.value = _statuses.value - id }
     fun clearAll() { _statuses.value = emptyMap(); _views.value = emptyMap(); _sessionChanges.value = emptyMap() }
+
+    /** Forget everything held for one chat, when its server goes away. */
+    fun remove(id: String) {
+        _statuses.value = _statuses.value - id
+        _views.value = _views.value - id
+        _sessionChanges.value = _sessionChanges.value - id
+    }
+
+    /**
+     * New chats pick a project from the active server, so their picks mean
+     * nothing on another server. The composer text is kept elsewhere.
+     */
+    fun removeNewChatViews() {
+        _views.value = _views.value.filterKeys { !com.console.mobile.core.chat.isNewChatId(it) }
+    }
 
     fun setSessionChanges(id: String, changes: List<SessionFileChange>) {
         _sessionChanges.value = _sessionChanges.value + (id to changes)

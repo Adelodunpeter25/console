@@ -48,6 +48,7 @@ import io.github.lyxnx.compose.ui.tablericons.outline.ChevronRight
 import io.github.lyxnx.compose.ui.tablericons.outline.Edit
 import io.github.lyxnx.compose.ui.tablericons.outline.Plus
 import com.console.mobile.AppContainer
+import com.console.mobile.data.store.collectFor
 import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.components.common.new.PageHeaderHeight
 import com.console.mobile.ui.components.common.new.PageBottomPadding
@@ -90,32 +91,36 @@ internal fun accountDisplayName(acc: ProviderAccount): String =
 @Composable
 fun ProvidersSettings(onBack: () -> Unit) {
     val context = LocalContext.current
-    val authState by AppContainer.authStateHolder.state.collectAsStateWithLifecycle()
-    val providerState by AppContainer.providerStateHolder.state.collectAsStateWithLifecycle()
+    val envState by AppContainer.environmentsStateHolder.state.collectAsStateWithLifecycle()
+    val serverId = com.console.mobile.data.store.settingsServerId(AppContainer.settingsSelection, envState)
+    val authState by AppContainer.authStateHolder.slices.collectFor(serverId)
+    val providerState by AppContainer.providerStateHolder.slices.collectFor(serverId)
     var sheetProvider by remember { mutableStateOf<String?>(null) }
     var renameTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var loggingIn by remember { mutableStateOf<String?>(null) }
     var refreshing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(Unit) {
-        AppContainer.providerRepository.loadProviders()
-        AppContainer.authRepository.loadStatus()
-        AppContainer.authRepository.loadProviderCredentials()
-        AppContainer.authRepository.loadSttStatus()
+    LaunchedEffect(serverId) {
+        val id = serverId ?: return@LaunchedEffect
+        AppContainer.providerRepository.loadProviders(id)
+        AppContainer.authRepository.loadStatus(id)
+        AppContainer.authRepository.loadProviderCredentials(id)
+        AppContainer.authRepository.loadSttStatus(id)
     }
 
     // Reload on resume: returning from the OAuth Custom Tab after a successful
     // sign-in is a lifecycle resume, and this is what makes the provider row
     // reflect the new connection immediately instead of after re-entering.
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, serverId) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                AppContainer.authRepository.loadStatus()
+            val id = serverId
+            if (event == Lifecycle.Event.ON_RESUME && id != null) {
+                AppContainer.authRepository.loadStatus(id)
                 scope.launch {
-                    AppContainer.authRepository.loadProviderCredentials()
-                    AppContainer.authRepository.loadSttStatus()
+                    AppContainer.authRepository.loadProviderCredentials(id)
+                    AppContainer.authRepository.loadSttStatus(id)
                 }
             }
         }
@@ -128,12 +133,14 @@ fun ProvidersSettings(onBack: () -> Unit) {
         PullToRefreshBox(
             isRefreshing = refreshing,
             onRefresh = {
+                val id = serverId
+                if (id == null) return@PullToRefreshBox
                 refreshing = true
-                AppContainer.providerRepository.loadProviders()
-                AppContainer.authRepository.loadStatus()
+                AppContainer.providerRepository.loadProviders(id)
+                AppContainer.authRepository.loadStatus(id)
                 scope.launch {
-                    AppContainer.authRepository.loadProviderCredentials()
-                    AppContainer.authRepository.loadSttStatus()
+                    AppContainer.authRepository.loadProviderCredentials(id)
+                    AppContainer.authRepository.loadSttStatus(id)
                     refreshing = false
                 }
             },
@@ -153,6 +160,7 @@ fun ProvidersSettings(onBack: () -> Unit) {
                         // instead of the account sheet below.
                         if (p.auth_method == "api-key") {
                             ApiKeyProviderRow(
+                                serverId = serverId,
                                 providerId = p.name,
                                 displayName = p.display_name,
                                 description = p.description,
@@ -199,8 +207,8 @@ fun ProvidersSettings(onBack: () -> Unit) {
                     }
                 }
             }
-            GitHubAccountSection()
-            SttAccountSection()
+            GitHubAccountSection(serverId)
+            SttAccountSection(serverId)
             val err = authState.error
             if (err != null) {
                 Text(err, color = NewTheme.Danger, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 4.dp, vertical = 16.dp))
@@ -231,6 +239,7 @@ fun ProvidersSettings(onBack: () -> Unit) {
                 } else {
                     accounts.forEachIndexed { i, acc ->
                         AccountSheetRow(
+                            serverId = serverId,
                             providerId = providerId,
                             account = acc,
                             onRename = { renameTarget = providerId to acc.id },
@@ -253,7 +262,7 @@ fun ProvidersSettings(onBack: () -> Unit) {
                                 // LocalContext.current inside the sheet is
                                 // still the hosting Activity, which Custom
                                 // Tabs requires.
-                                OAuthLoginLauncher.login(context, AppContainer.authRepository, current)
+                                OAuthLoginLauncher.login(context, AppContainer.authRepository, serverId ?: return@launch, current)
                             } catch (e: Exception) {
                                 confirmAlert("Login Failed", e.message ?: "Login failed.")
                             } finally {
@@ -292,7 +301,7 @@ fun ProvidersSettings(onBack: () -> Unit) {
                     onClick = {
                         renameTarget = null
                         scope.launch {
-                            try { AppContainer.authRepository.renameAccount(rProvider, rId, name) }
+                            try { AppContainer.authRepository.renameAccount(serverId ?: return@launch, rProvider, rId, name) }
                             catch (_: Exception) { /* authState.error shows it */ }
                         }
                     },
@@ -322,11 +331,12 @@ private fun actuallySignedIn(accounts: List<ProviderAccount>, loggedIn: Boolean)
  */
 @Composable
 private fun AccountSheetRow(
+    serverId: String?,
     providerId: String,
     account: ProviderAccount,
     onRename: () -> Unit,
 ) {
-    val authState by AppContainer.authStateHolder.state.collectAsStateWithLifecycle()
+    val authState by AppContainer.authStateHolder.slices.collectFor(serverId)
     val scope = rememberCoroutineScope()
     val accId = account.id
     val active = account.active == true
@@ -359,7 +369,7 @@ private fun AccountSheetRow(
                         modifier = Modifier
                             .clickable {
                                 scope.launch {
-                                    try { AppContainer.authRepository.useAccount(providerId, accId) }
+                                    try { AppContainer.authRepository.useAccount(serverId ?: return@launch, providerId, accId) }
                                     catch (_: Exception) { /* authState.error shows it */ }
                                 }
                             }
@@ -373,7 +383,7 @@ private fun AccountSheetRow(
                     modifier = Modifier
                         .clickable {
                             scope.launch {
-                                try { AppContainer.authRepository.removeAccount(providerId, accId) }
+                                try { AppContainer.authRepository.removeAccount(serverId ?: return@launch, providerId, accId) }
                                 catch (_: Exception) { /* authState.error shows it */ }
                             }
                         }
@@ -386,7 +396,7 @@ private fun AccountSheetRow(
             // offers, and a no-op for the already-active or env account.
             if (!isEnv && !active && authState.accountBusy == null) {
                 scope.launch {
-                    try { AppContainer.authRepository.useAccount(providerId, accId) }
+                    try { AppContainer.authRepository.useAccount(serverId ?: return@launch, providerId, accId) }
                     catch (_: Exception) { /* authState.error shows it */ }
                 }
             }

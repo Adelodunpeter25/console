@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -155,5 +156,115 @@ func TestProjectRoutesRoundTrip(t *testing.T) {
 	}
 	if deleted["id"] != id || deleted["deleted"] != true {
 		t.Fatalf("delete data: %v", deleted)
+	}
+}
+
+func TestProjectProtoCarriesTheProjectKey(t *testing.T) {
+	raw, err := protojson.Marshal(&consolev1.ProjectInfo{
+		Id: "p1", Name: "demo", Path: "/tmp/demo",
+		CreatedAt: 1700000000000, UpdatedAt: 1700000000001,
+		ProjectKey: "remote:github.com/owner/repo",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if compactJSON(t, raw) != projectFixture(t, "project_keyed.json") {
+		t.Fatalf("keyed project bytes drifted:\n got %s\nwant %s", compactJSON(t, raw), projectFixture(t, "project_keyed.json"))
+	}
+	// A server that predates the field sends none; it must still decode.
+	var old consolev1.ProjectInfo
+	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal([]byte(projectFixture(t, "project.json")), &old); err != nil {
+		t.Fatal(err)
+	}
+	if old.GetProjectKey() != "" {
+		t.Fatalf("an older server's project has no key: %q", old.GetProjectKey())
+	}
+}
+
+func TestListedProjectsCarryTheirRemoteKey(t *testing.T) {
+	manager, err := db.Open(db.OpenOptions{Path: ":memory:"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(manager.Close)
+	svc := projectssvc.NewProjectService(manager)
+
+	withRemote := t.TempDir()
+	for _, args := range [][]string{
+		{"init", "-q"},
+		{"remote", "add", "origin", "git@github.com:Owner/Repo.git"},
+	} {
+		cmd := exec.Command("git", append([]string{"-C", withRemote}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	noRemote := t.TempDir()
+	if _, err := svc.Create(projectssvc.CreateProjectOptions{Name: "a", Dir: withRemote}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Create(projectssvc.CreateProjectOptions{Name: "b", Dir: noRemote}); err != nil {
+		t.Fatal(err)
+	}
+	list, err := svc.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := map[string]string{}
+	for _, p := range list {
+		keys[p.Name] = p.ProjectKey
+	}
+	if keys["a"] != "remote:github.com/owner/repo" {
+		t.Fatalf("a repo with an origin is keyed by it: %q", keys["a"])
+	}
+	if !strings.HasPrefix(keys["b"], "host:") || !strings.HasSuffix(keys["b"], ":"+filepath.Clean(noRemote)) {
+		t.Fatalf("a repo with no remote is keyed by its server and folder: %q", keys["b"])
+	}
+}
+
+func TestProjectKeyIsCachedButFollowsARemoteAddedLater(t *testing.T) {
+	manager, err := db.Open(db.OpenOptions{Path: ":memory:"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(manager.Close)
+	svc := projectssvc.NewProjectService(manager)
+
+	dir := t.TempDir()
+	if out, err := exec.Command("git", "-C", dir, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v %s", err, out)
+	}
+	if _, err := svc.Create(projectssvc.CreateProjectOptions{Name: "a", Dir: dir}); err != nil {
+		t.Fatal(err)
+	}
+	first, err := svc.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(first[0].ProjectKey, "host:") {
+		t.Fatalf("no remote yet, so the key names this server and folder: %q", first[0].ProjectKey)
+	}
+
+	// Within the cache window the answer is reused, so the second list does not
+	// run git again: adding a remote now is not seen yet.
+	if out, err := exec.Command("git", "-C", dir, "remote", "add", "origin", "git@github.com:o/r.git").CombinedOutput(); err != nil {
+		t.Fatalf("git remote add: %v %s", err, out)
+	}
+	second, err := svc.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second[0].ProjectKey != first[0].ProjectKey {
+		t.Fatalf("expected the cached key inside the window: %q vs %q", second[0].ProjectKey, first[0].ProjectKey)
+	}
+
+	// Once the entry expires the new remote is picked up.
+	projectssvc.ExpireRemoteCacheForTest()
+	third, err := svc.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if third[0].ProjectKey != "remote:github.com/o/r" {
+		t.Fatalf("after expiry the new remote is used: %q", third[0].ProjectKey)
 	}
 }

@@ -69,8 +69,11 @@ import com.console.mobile.ui.components.common.new.PageHeaderHeight
  * The footer pins "Use this folder" for whatever is currently open.
  */
 @Composable
-fun AddProjectScreen(onBack: () -> Unit, onAdded: () -> Unit) {
+fun AddProjectScreen(serverId: String?, onBack: () -> Unit, onAdded: () -> Unit) {
     val scope = rememberCoroutineScope()
+    // The folder is picked on, and the project added to, the server the caller named.
+    // The first-run panel names none, so it gets the first saved server.
+    val serverId = serverId ?: AppContainer.settingsServers.defaultId()
     var currentPath by remember { mutableStateOf<String?>(null) }
     var parentPath by remember { mutableStateOf<String?>(null) }
     var dirs by remember { mutableStateOf<List<console.v1.FsTreeEntry>>(emptyList()) }
@@ -86,7 +89,7 @@ fun AddProjectScreen(onBack: () -> Unit, onAdded: () -> Unit) {
         error = null
         scope.launch {
             try {
-                val res = withContext(Dispatchers.IO) { AppContainer.fsRepository.browseDirectory(path, hidden) }
+                val res = withContext(Dispatchers.IO) { AppContainer.fsRepository.browseDirectory(serverId ?: error("No server is saved"), path, hidden) }
                 currentPath = res.current_path
                 parentPath = res.parent_path
                 dirs = res.entries.filter { it.is_dir }
@@ -165,7 +168,7 @@ fun AddProjectScreen(onBack: () -> Unit, onAdded: () -> Unit) {
                     adding = true
                     scope.launch {
                         try {
-                            withContext(Dispatchers.IO) { AppContainer.projectRepository.addProject(target) }
+                            withContext(Dispatchers.IO) { AppContainer.projectRepository.addProject(serverId ?: error("No server is saved"), target) }
                             onAdded()
                         } catch (e: Exception) {
                             confirmAlert("Failed", e.message ?: "Unable to add project.")

@@ -48,11 +48,8 @@ impl ConsoleDesktopApp {
     /// Show the setup panel if it has never been dismissed *and* this server
     /// has something left to set up.
     ///
-    /// Called from both places that change which server is active — the boot
-    /// path in `init_environments` and `activate_environment` — because boot
-    /// assigns `active_env_id` directly rather than going through the switch
-    /// path, and "launch the app onto a new server" is the case that matters
-    /// most.
+    /// Called at launch for the starting server, which is the case that matters
+    /// most: the user just opened the app onto a machine they have not set up.
     ///
     /// The completeness check runs *before* the panel opens, not after. Opening
     /// first and hiding a moment later still shows a first-run screen to someone
@@ -73,7 +70,7 @@ impl ConsoleDesktopApp {
             return;
         }
         self.setup_status_loading = true;
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
             // Issued together: three sequential round trips would make the
             // panel feel slow for no reason.

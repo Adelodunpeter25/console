@@ -279,7 +279,7 @@ impl ConsoleDesktopApp {
                     app.update(cx, |this, cx| {
                         let session_cwd = this
                             .active_session_for_pane("pane-main")
-                            .and_then(|sid| this.sessions.iter().find(|s| s.id == sid))
+                            .and_then(|sid| this.sessions_iter().find(|s| s.id == sid))
                             .map(|s| s.cwd.clone())
                             .filter(|cwd| !cwd.is_empty());
                         let target_cwd = session_cwd.or_else(|| {
@@ -532,7 +532,6 @@ impl ConsoleDesktopApp {
         let mut app = Self {
             client,
             transport: console_core::services::Transport,
-            sessions: Rc::from([]),
             selected_session_id: None,
             session_rename_id: None,
             session_rename_input,
@@ -565,7 +564,6 @@ impl ConsoleDesktopApp {
             subagents_menu,
             shells_menu,
             automations_menu,
-            projects: Rc::from([]),
             selected_project_id: initial_selected_project_id,
             branches: Rc::from([]),
             branch_loaded: false,
@@ -614,24 +612,25 @@ impl ConsoleDesktopApp {
             project_script_streams: std::collections::HashMap::new(),
             project_script_stream_seq: 0,
             active_project_shortcuts: std::collections::HashMap::new(),
-            device_view: None,
-            computer_view: None,
-            forwarded_ports_by_project: std::collections::HashMap::new(),
+            device_views: std::collections::HashMap::new(),
+            computer_views: std::collections::HashMap::new(),
+            forwarded_ports_by_server: std::collections::HashMap::new(),
             ports_menu_handle: console_ui::ContextMenuHandle::new(cx),
             menubar_file_menu: console_ui::ContextMenuHandle::new(cx),
             menubar_edit_menu: console_ui::ContextMenuHandle::new(cx),
             new_split_pane: None,
+            zoomed_panes: std::collections::HashSet::new(),
             new_tab_menus: std::collections::HashMap::new(),
             file_tree_nodes: Rc::from([]),
             working_changes: Rc::from([]),
             git_badges: Rc::new(std::collections::HashMap::new()),
             file_tree_fs_watch: None,
             file_tree_git_watch: None,
-            port_stream: None,
-            automations: Vec::new(),
-            webhooks: Vec::new(),
-            automation_stream: None,
-            webhook_stream: None,
+            port_streams: std::collections::HashMap::new(),
+            automations_by_server: std::collections::HashMap::new(),
+            webhooks_by_server: std::collections::HashMap::new(),
+            automation_streams: std::collections::HashMap::new(),
+            webhook_streams: std::collections::HashMap::new(),
             fs_tree_fetch_pending: false,
             changes_review_data: std::collections::HashMap::new(),
             file_tree_data: std::collections::HashMap::new(),
@@ -688,7 +687,6 @@ impl ConsoleDesktopApp {
             },
             terminals: std::collections::HashMap::new(),
             browser_views: std::collections::HashMap::new(),
-            agent_browser_tabs: std::collections::HashMap::new(),
             auth_status: None,
             auth_logging_in: std::collections::HashSet::new(),
             auth_login_error: None,
@@ -742,9 +740,17 @@ impl ConsoleDesktopApp {
             usage_last_fetched: None,
             context_usage: std::collections::HashMap::new(),
             environments: Vec::new(),
-            active_env_id: None,
             env_probes: std::collections::HashMap::new(),
-            server_menu: console_ui::primitives::ContextMenuHandle::new(cx),
+            sessions_by_env: std::collections::HashMap::new(),
+            projects_by_env: std::collections::HashMap::new(),
+            sidebar_env_filter: None,
+            selected_server_id: None,
+            last_chat_server_id: None,
+            notification_streams: std::collections::HashMap::new(),
+            session_env_hint: std::collections::HashMap::new(),
+            env_filter_menu: console_ui::primitives::ContextMenuHandle::new(cx),
+            settings_server_menu: console_ui::primitives::ContextMenuHandle::new(cx),
+            session_layouts_cache: std::collections::HashMap::new(),
             deleted_sessions: Vec::new(),
             settings_view: None,
             settings_open: false,
@@ -770,12 +776,6 @@ impl ConsoleDesktopApp {
             crate::assets::register_remaining_fonts_once(cx);
         });
 
-        let inherited_environment_id = match target {
-            crate::window::WindowLaunchTarget::Fresh { ref environment_id } => {
-                environment_id.clone()
-            }
-            _ => None,
-        };
         // Restore the "the panel has been seen" bit *before* environments
         // init, which is where the panel is first considered. Loading it
         // afterwards would open the panel once on every launch.
@@ -783,13 +783,13 @@ impl ConsoleDesktopApp {
         // Remembered transcript scroll positions, so a chat reopens where it
         // was left rather than at the top.
         app.seed_transcript_scroll_positions(startup.transcript_scroll.as_ref());
-        app.init_environments(startup.environments.clone(), inherited_environment_id, cx);
+        app.init_environments(startup.environments.clone(), cx);
 
         // Windows is a thin client: with no server configured there is nothing
         // to show, so go straight to the add-server form instead of a dead
         // localhost workspace.
         #[cfg(target_os = "windows")]
-        if app.active_env_id.is_none() {
+        if app.environments.is_empty() {
             app.open_add_server(window, cx);
         }
 
@@ -847,9 +847,7 @@ impl ConsoleDesktopApp {
 
         // Port forwards can be created by the agent or another client. Keep the
         // title-bar popover synchronized without repeatedly probing the server.
-        app.init_port_stream(cx);
-        app.init_automation_stream(cx);
-        app.init_webhook_stream(cx);
+        app.sync_server_streams(cx);
 
         app
     }

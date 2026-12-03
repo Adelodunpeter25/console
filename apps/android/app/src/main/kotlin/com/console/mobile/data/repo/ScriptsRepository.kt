@@ -1,7 +1,5 @@
 package com.console.mobile.data.repo
 
-import com.console.mobile.data.api.ConsoleApi
-import com.console.mobile.data.api.ConsoleApiClient
 import com.squareup.moshi.Moshi
 import com.squareup.wire.WireJsonAdapterFactory
 import console.v1.ProjectScript
@@ -65,11 +63,12 @@ private val PORT_PATTERN = Regex("""(?:localhost|127\.0\.0\.1|0\.0\.0\.0):(\d{2,
  * sheet is reopened.
  */
 class ScriptsRepository(
-    private val api: ConsoleApi,
-    private val apiClient: ConsoleApiClient,
+    private val servers: SettingsServers,
     private val httpClient: OkHttpClient,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
 ) {
+    private fun api(serverId: String) = servers.requireConnection(serverId).api
+
     private val _states = MutableStateFlow<Map<String, ProjectScriptsState>>(emptyMap())
     val states: StateFlow<Map<String, ProjectScriptsState>> = _states.asStateFlow()
 
@@ -91,13 +90,13 @@ class ScriptsRepository(
         /** Cap on kept output per run, so a chatty dev server cannot grow unbounded. */
         private const val MAX_OUTPUT = 200_000
 
-        fun projectKey(projectId: String, cwd: String?): String = projectId + SEP + cwd.orEmpty()
+        fun projectKey(serverId: String, projectId: String, cwd: String?): String = serverId + SEP + projectId + SEP + cwd.orEmpty()
 
         /** Every run key of one checkout starts with this prefix. */
-        fun projectPrefix(projectId: String, cwd: String?): String = projectKey(projectId, cwd) + SEP
+        fun projectPrefix(serverId: String, projectId: String, cwd: String?): String = projectKey(serverId, projectId, cwd) + SEP
 
-        fun runKey(projectId: String, cwd: String?, scriptId: String): String =
-            projectKey(projectId, cwd) + SEP + scriptId
+        fun runKey(serverId: String, projectId: String, cwd: String?, scriptId: String): String =
+            projectKey(serverId, projectId, cwd) + SEP + scriptId
 
         /**
          * A port announced in [output], when the run looks like a dev server.
@@ -108,16 +107,16 @@ class ScriptsRepository(
     }
 
     /** The script list state for one checkout, defaulted when unseen. */
-    fun stateFor(projectId: String, cwd: String?): ProjectScriptsState =
-        _states.value[projectKey(projectId, cwd)] ?: ProjectScriptsState()
+    fun stateFor(serverId: String, projectId: String, cwd: String?): ProjectScriptsState =
+        _states.value[projectKey(serverId, projectId, cwd)] ?: ProjectScriptsState()
 
     /** The run view for one script, defaulted when never run. */
-    fun runViewFor(projectId: String, cwd: String?, scriptId: String): ScriptRunView =
-        _runs.value[runKey(projectId, cwd, scriptId)] ?: ScriptRunView()
+    fun runViewFor(serverId: String, projectId: String, cwd: String?, scriptId: String): ScriptRunView =
+        _runs.value[runKey(serverId, projectId, cwd, scriptId)] ?: ScriptRunView()
 
     /** Live run count for a checkout, for the chat header's indicator. */
-    fun runningCount(projectId: String, cwd: String?): Int {
-        val prefix = projectKey(projectId, cwd) + SEP
+    fun runningCount(serverId: String, projectId: String, cwd: String?): Int {
+        val prefix = projectKey(serverId, projectId, cwd) + SEP
         return _runs.value.count { (key, view) -> key.startsWith(prefix) && view.isRunning }
     }
 
@@ -125,12 +124,12 @@ class ScriptsRepository(
      * Re-read the script list and latest runs for a checkout. Follows any run
      * already live (a dev server started before this screen opened).
      */
-    suspend fun refresh(projectId: String, cwd: String?) {
-        val key = projectKey(projectId, cwd)
-        _states.value = _states.value + (key to stateFor(projectId, cwd).copy(loading = true, error = null))
+    suspend fun refresh(serverId: String, projectId: String, cwd: String?) {
+        val key = projectKey(serverId, projectId, cwd)
+        _states.value = _states.value + (key to stateFor(serverId, projectId, cwd).copy(loading = true, error = null))
         try {
             val (result, runs) = withContext(Dispatchers.IO) {
-                api.getProjectScripts(projectId, cwd) to api.listScriptRuns(projectId, cwd)
+                api(serverId).getProjectScripts(projectId, cwd) to api(serverId).listScriptRuns(projectId, cwd)
             }
             _states.value = _states.value + (
                 key to ProjectScriptsState(
@@ -141,10 +140,10 @@ class ScriptsRepository(
                     error = null,
                 )
                 )
-            applyRuns(projectId, cwd, runs)
+            applyRuns(serverId, projectId, cwd, runs)
         } catch (e: Exception) {
             _states.value = _states.value + (
-                key to stateFor(projectId, cwd).copy(
+                key to stateFor(serverId, projectId, cwd).copy(
                     loading = false,
                     loaded = true,
                     error = e.message ?: "Couldn't load run scripts",
@@ -158,76 +157,75 @@ class ScriptsRepository(
      * entry so the header can say whether this checkout has a script running
      * without loading the whole panel.
      */
-    suspend fun refreshRuns(projectId: String, cwd: String?) {
+    suspend fun refreshRuns(serverId: String, projectId: String, cwd: String?) {
         try {
-            val runs = withContext(Dispatchers.IO) { api.listScriptRuns(projectId, cwd) }
-            applyRuns(projectId, cwd, runs)
+            val runs = withContext(Dispatchers.IO) { api(serverId).listScriptRuns(projectId, cwd) }
+            applyRuns(serverId, projectId, cwd, runs)
         } catch (_: Exception) {
             // Silent: the badge is an extra, the sheet reports real errors.
         }
     }
 
     /** Start [scriptId] and follow its run. The command stays server-side. */
-    fun run(projectId: String, cwd: String?, scriptId: String) {
-        val key = runKey(projectId, cwd, scriptId)
+    fun run(serverId: String, projectId: String, cwd: String?, scriptId: String) {
+        val key = runKey(serverId, projectId, cwd, scriptId)
         val existing = _runs.value[key]
         if (existing?.isRunning == true) return
         _runs.value = _runs.value + (key to ScriptRunView(run = existing?.run, output = existing?.output ?: "", starting = true))
         scope.launch {
             try {
-                val run = withContext(Dispatchers.IO) { api.startScriptRun(projectId, scriptId, cwd) }
+                val run = withContext(Dispatchers.IO) { api(serverId).startScriptRun(projectId, scriptId, cwd) }
                 val output = snapshotOutput(run)
                 _runs.value = _runs.value + (key to ScriptRunView(run = run, output = output, starting = false))
-                watch(projectId, cwd, scriptId, run.run_id)
+                watch(serverId, projectId, cwd, scriptId, run.run_id)
             } catch (e: Exception) {
                 val current = _runs.value[key] ?: ScriptRunView()
                 _runs.value = _runs.value + (key to current.copy(starting = false))
-                setError(projectId, cwd, "Couldn't start script: ${e.message ?: "unknown error"}")
+                setError(serverId, projectId, cwd, "Couldn't start script: ${e.message ?: "unknown error"}")
             }
         }
     }
 
     /** Stop the script's latest run; the stream delivers the final status. */
-    fun stop(projectId: String, cwd: String?, scriptId: String) {
-        val runId = _runs.value[runKey(projectId, cwd, scriptId)]?.run?.run_id ?: return
+    fun stop(serverId: String, projectId: String, cwd: String?, scriptId: String) {
+        val runId = _runs.value[runKey(serverId, projectId, cwd, scriptId)]?.run?.run_id ?: return
         scope.launch {
             try {
-                withContext(Dispatchers.IO) { api.stopScriptRun(projectId, runId, cwd) }
+                withContext(Dispatchers.IO) { api(serverId).stopScriptRun(projectId, runId, cwd) }
             } catch (e: Exception) {
-                setError(projectId, cwd, "Couldn't stop script: ${e.message ?: "unknown error"}")
+                setError(serverId, projectId, cwd, "Couldn't stop script: ${e.message ?: "unknown error"}")
             }
         }
     }
 
     /**
-     * Drop every script and run view. Used when the backend changes: streams
-     * and run ids belong to the server they came from, so keeping them would
-     * show the previous server's state.
+     * Drop one server's script and run views, and stop following its runs. Run
+     * ids and streams belong to the server they came from; other servers' stay.
      */
-    fun clear() {
-        watches.values.forEach { it.cancel() }
-        watches.clear()
-        _states.value = emptyMap()
-        _runs.value = emptyMap()
+    fun clear(serverId: String) {
+        val prefix = serverId + SEP
+        watches.keys.filter { it.startsWith(prefix) }.forEach { watches.remove(it)?.cancel() }
+        _states.value = _states.value.filterKeys { !it.startsWith(prefix) }
+        _runs.value = _runs.value.filterKeys { !it.startsWith(prefix) }
     }
 
     // --- internals ----------------------------------------------------------
 
-    private fun setError(projectId: String, cwd: String?, message: String) {
-        val key = projectKey(projectId, cwd)
-        _states.value = _states.value + (key to stateFor(projectId, cwd).copy(error = message))
+    private fun setError(serverId: String, projectId: String, cwd: String?, message: String) {
+        val key = projectKey(serverId, projectId, cwd)
+        _states.value = _states.value + (key to stateFor(serverId, projectId, cwd).copy(error = message))
     }
 
     /** Merge latest-run snapshots, letting a live stream own its own run. */
-    private fun applyRuns(projectId: String, cwd: String?, runs: List<ScriptRun>) {
+    private fun applyRuns(serverId: String, projectId: String, cwd: String?, runs: List<ScriptRun>) {
         for (run in runs) {
-            val key = runKey(projectId, cwd, run.script_id)
+            val key = runKey(serverId, projectId, cwd, run.script_id)
             val live = watches[key]?.isActive == true
             val owned = live && run.status == "running" &&
                 _runs.value[key]?.run?.run_id == run.run_id
             if (owned) continue
             _runs.value = _runs.value + (key to ScriptRunView(run = run, output = snapshotOutput(run), starting = false))
-            if (run.status == "running") watch(projectId, cwd, run.script_id, run.run_id)
+            if (run.status == "running") watch(serverId, projectId, cwd, run.script_id, run.run_id)
         }
     }
 
@@ -238,12 +236,12 @@ class ScriptsRepository(
      * retained record, so output between frames and a missed final status
      * cannot leave the row stuck.
      */
-    private fun watch(projectId: String, cwd: String?, scriptId: String, runId: String) {
-        val key = runKey(projectId, cwd, scriptId)
+    private fun watch(serverId: String, projectId: String, cwd: String?, scriptId: String, runId: String) {
+        val key = runKey(serverId, projectId, cwd, scriptId)
         if (watches[key]?.isActive == true) return
         watches[key] = scope.launch {
             try {
-                events(projectId, runId).collect { event ->
+                events(serverId, projectId, runId).collect { event ->
                     when (val payload = event.event) {
                         is ScriptRunEvent.Event.Output -> appendOutput(key, payload.value.text)
                         is ScriptRunEvent.Event.Status -> applyStatus(key, payload.value.status)
@@ -254,14 +252,14 @@ class ScriptsRepository(
             } catch (_: Exception) {
                 // A dropped stream still reconciles below.
             }
-            reconcile(projectId, cwd, scriptId, runId)
+            reconcile(serverId, projectId, cwd, scriptId, runId)
         }
     }
 
-    private suspend fun reconcile(projectId: String, cwd: String?, scriptId: String, runId: String) {
-        val key = runKey(projectId, cwd, scriptId)
+    private suspend fun reconcile(serverId: String, projectId: String, cwd: String?, scriptId: String, runId: String) {
+        val key = runKey(serverId, projectId, cwd, scriptId)
         try {
-            val run = withContext(Dispatchers.IO) { api.getScriptRun(projectId, runId, cwd) }
+            val run = withContext(Dispatchers.IO) { api(serverId).getScriptRun(projectId, runId, cwd) }
             _runs.value = _runs.value + (key to ScriptRunView(run = run, output = snapshotOutput(run), starting = false))
         } catch (e: Exception) {
             // The server forgot the run (daemon restart): drop the stale view
@@ -297,15 +295,16 @@ class ScriptsRepository(
         return if (combined.length > MAX_OUTPUT) combined.takeLast(MAX_OUTPUT) else combined
     }
 
-    /** GET /api/projects/:id/scripts/runs/:runId/stream, as an SSE flow. */    private fun events(projectId: String, runId: String): Flow<ScriptRunEvent> = callbackFlow {
-        val baseUrl = apiClient.baseUrl.trimEnd('/')
+    /** GET /api/projects/:id/scripts/runs/:runId/stream, as an SSE flow. */    private fun events(serverId: String, projectId: String, runId: String): Flow<ScriptRunEvent> = callbackFlow {
+        val connection = servers.requireConnection(serverId)
+        val baseUrl = connection.baseUrl().trimEnd('/')
         val url = "$baseUrl/api/projects/$projectId/scripts/runs/$runId/stream"
 
         val reqBuilder = Request.Builder()
             .url(url)
             .addHeader("Accept", "text/event-stream")
             .addHeader("Cache-Control", "no-cache")
-        apiClient.authToken?.let { reqBuilder.addHeader("Authorization", "Bearer $it") }
+        connection.authToken()?.let { reqBuilder.addHeader("Authorization", "Bearer $it") }
 
         val call = httpClient.newCall(reqBuilder.build())
         val job = launch(Dispatchers.IO) {

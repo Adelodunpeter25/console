@@ -94,7 +94,7 @@ fn load_change_diff(
     let target = entity.upgrade().and_then(|app| {
         let app = app.read(cx);
         app.active_session_for_pane(pane_id)
-            .map(|session_id| (app.client.clone(), session_id))
+            .map(|session_id| (app.client_for_session(&session_id), session_id))
     });
     let path = path.to_string();
     cx.spawn(async move |_cx| {
@@ -235,7 +235,7 @@ pub(crate) fn wire_tool_result_for_pane(
         let target = entity.upgrade().and_then(|app| {
             let app = app.read(cx);
             app.active_session_for_pane(&pane_id)
-                .map(|session_id| (app.client.clone(), session_id))
+                .map(|session_id| (app.client_for_session(&session_id), session_id))
         });
         cx.spawn(async move |_cx| {
             let (client, session_id) = target?;
@@ -261,7 +261,7 @@ pub(crate) fn wire_view_subagent(
                 .clone()
                 .unwrap_or_else(|| "pane-main".to_string());
             app.active_session_for_pane(&pane_id)
-                .map(|session_id| (app.client.clone(), session_id))
+                .map(|session_id| (app.client_for_session(&session_id), session_id))
         });
         cx.spawn(async move |_cx| {
             let (client, session_id) = target?;

@@ -1,6 +1,6 @@
 package com.console.mobile.data.repo
 
-import com.console.mobile.data.api.ConsoleApiClient
+import com.console.mobile.data.api.ServerConnection
 import com.console.mobile.data.api.ConsoleJson
 import com.squareup.moshi.Moshi
 import com.squareup.wire.WireJsonAdapterFactory
@@ -20,11 +20,10 @@ import okhttp3.Response
 import java.io.IOException
 
 class NotificationRepository(
-    private val apiClient: ConsoleApiClient,
     private val httpClient: OkHttpClient,
 ) {
     /**
-     * Subscribes to backend notifications via GET /api/notifications/stream SSE.
+     * Subscribes to one server's notifications via GET /api/notifications/stream SSE.
      */
     // NotificationEvent is a shared-schema type (console.v1); the stream has
     // no envelope, so the frame decodes straight off the SSE line.
@@ -34,8 +33,8 @@ class NotificationRepository(
     /**
      * Notification banners, via GET /api/notifications/stream SSE.
      */
-    fun notifications(): Flow<NotificationEvent> = callbackFlow {
-        val baseUrl = apiClient.baseUrl.trimEnd('/')
+    fun notifications(server: ServerConnection): Flow<NotificationEvent> = callbackFlow {
+        val baseUrl = server.baseUrl().trimEnd('/')
         val url = "$baseUrl/api/notifications/stream"
 
         val reqBuilder = Request.Builder()
@@ -43,7 +42,7 @@ class NotificationRepository(
             .addHeader("Accept", "text/event-stream")
             .addHeader("Cache-Control", "no-cache")
 
-        apiClient.authToken?.let {
+        server.authToken()?.let {
             reqBuilder.addHeader("Authorization", "Bearer $it")
         }
 

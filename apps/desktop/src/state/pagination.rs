@@ -17,13 +17,6 @@ pub(crate) struct SessionPaginationState {
 }
 
 impl ConsoleDesktopApp {
-    /// Forget pagination state for a session whose chat was switched out.
-    /// Called from environments.rs alongside the scroll-position clearing.
-    pub(crate) fn clear_transcript_pagination(&mut self) {
-        self.transcript_pagination.clear();
-        self.pagination_in_flight.clear();
-    }
-
     /// Look up the pagination state for the session a pane currently shows.
     /// Falls back to `None` if no state exists (e.g. nothing has been loaded
     /// yet, or the session was cleared on branch switch).
@@ -85,7 +78,7 @@ impl ConsoleDesktopApp {
             .update(cx, |t, _| t.set_loading_older(true));
         cx.notify();
 
-        let client = self.client.clone();
+        let client = self.client_for_pane(&pane_id);
         let entity = cx.entity().downgrade();
         let session_id_for_task = session_id;
         cx.spawn(async move |_, cx| {
@@ -151,7 +144,7 @@ impl ConsoleDesktopApp {
         else {
             return;
         };
-        let client = self.client.clone();
+        let client = self.client_for_pane(&pane_id);
         let entity = cx.entity().downgrade();
         cx.spawn(async move |_, cx| {
             let Ok(prompts) = client.sessions.prompts(&session_id).await else {
@@ -204,7 +197,7 @@ impl ConsoleDesktopApp {
         transcript.update(cx, |t, _| t.set_loading_older(true));
         cx.notify();
 
-        let client = self.client.clone();
+        let client = self.client_for_pane(&pane_id);
         let entity = cx.entity().downgrade();
         cx.spawn(async move |_, cx| {
             loop {

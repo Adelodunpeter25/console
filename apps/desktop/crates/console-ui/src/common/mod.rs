@@ -21,6 +21,7 @@ pub mod picker_menus;
 pub(crate) mod pill_popovers;
 pub mod project_browse_palette;
 pub mod queued_prompt_card;
+pub mod server_selector;
 pub mod quick_open_palette;
 pub mod stripe;
 pub mod usage_meter;
@@ -41,6 +42,7 @@ pub use composer_pills::{
 };
 pub(crate) use composer_view::plan_mode_stripes;
 pub use composer_view::{ComposerAnnotation, ComposerComment, ComposerView};
+pub use server_selector::server_selector;
 pub use copy_button::{copy_button, copy_button_with_action};
 pub use error_banner::{BannerAction, error_banner};
 pub use file_browser::FileBrowser;
@@ -53,7 +55,7 @@ pub(crate) use file_mention_chip::{InlineFileMention, InlineFileMentionText};
 pub use floating_composer::init as init_floating_composer_keybindings;
 pub use floating_composer::{
     BranchChoice, FloatingComposerData, FloatingComposerState, FloatingComposerView,
-    FloatingSnapshot, FloatingSubmit, PendingPaste, resolve_pending_pastes,
+    FloatingSnapshot, FloatingSubmit, PendingPaste, ServerScopedPicks, resolve_pending_pastes,
 };
 pub use github_menu::github_menu_section;
 pub use global_search_panel::GlobalSearchPanel;

@@ -42,6 +42,10 @@ pub enum WorkspaceImageState {
 struct ImageRegistry {
     fs: Option<FsService>,
     sessions: Option<SessionService>,
+    /// The client of the server each chat lives on. A chat's image refs are
+    /// only valid on that server, so a fetch never goes to whichever server the
+    /// shared client happens to point at.
+    session_clients: HashMap<String, SessionService>,
     preview: Option<ImagePreviewHandler>,
     states: HashMap<String, WorkspaceImageState>,
     ref_images: HashMap<String, Arc<gpui::Image>>,
@@ -52,6 +56,7 @@ static REGISTRY: LazyLock<Mutex<ImageRegistry>> = LazyLock::new(|| {
     Mutex::new(ImageRegistry {
         fs: None,
         sessions: None,
+        session_clients: HashMap::new(),
         preview: None,
         states: HashMap::new(),
         ref_images: HashMap::new(),
@@ -65,6 +70,14 @@ pub fn set_workspace_image_client(client: &ConsoleClient) {
     if let Ok(mut reg) = REGISTRY.lock() {
         reg.fs = Some(client.fs.clone());
         reg.sessions = Some(client.sessions.clone());
+    }
+}
+
+/// Point one chat's image fetches at the server it lives on.
+pub fn set_session_image_client(session_id: &str, client: &ConsoleClient) {
+    if let Ok(mut reg) = REGISTRY.lock() {
+        reg.session_clients
+            .insert(session_id.to_string(), client.sessions.clone());
     }
 }
 
@@ -186,7 +199,13 @@ pub fn session_image_state(
     mime_type: &str,
     cx: &mut App,
 ) -> Option<WorkspaceImageState> {
-    let sessions = REGISTRY.lock().ok()?.sessions.clone()?;
+    let sessions = {
+        let reg = REGISTRY.lock().ok()?;
+        reg.session_clients
+            .get(session_id)
+            .cloned()
+            .or_else(|| reg.sessions.clone())?
+    };
     let key = session_image_key(session_id, ref_id);
     if let Some(state) = REGISTRY.lock().ok()?.states.get(&key) {
         return Some(state.clone());

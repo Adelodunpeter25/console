@@ -66,7 +66,7 @@ import kotlinx.coroutines.launch
 fun ChatScreen(
     onBackToHome: () -> Unit,
     onOpenTab: (MobileTab) -> Unit,
-    onAddProject: () -> Unit,
+    onAddProject: (String?) -> Unit,
     onConnectGithub: () -> Unit = {},
     onOpenPorts: () -> Unit,
     onOpenUrl: (String) -> Unit,
@@ -100,6 +100,9 @@ fun ChatScreen(
 
     BackHandler { leave() }
 
+    // The chat opened last is where the next new chat's server dropdown starts.
+    LaunchedEffect(sessionId) { sessionId?.let { AppContainer.noteChatOpened(it) } }
+
     if (sessionId == null) {
         Column(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
             PageHeader(title = "Chat", onBack = { onBackToHome() })
@@ -110,7 +113,7 @@ fun ChatScreen(
 
     val chat: ChatSessionState = chatSessions[sessionId] ?: createChatSessionState()
     // The instant worktree launch's live state rides on the header.
-    val launchHeader = projectState.sessions.firstOrNull { it.id == sessionId }
+    val launchHeader = com.console.mobile.data.repo.findSessionHeader(sessionId, projectState.sessionsByServer)
     val worktreeLaunchState = launchHeader?.launch_state
     val worktreeLaunchError = launchHeader?.launch_error
     // The session-detail request owns the initial transcript load. Auxiliary
@@ -242,8 +245,8 @@ fun ChatScreen(
         }
     }
 
-    val chatTitle = remember(sessionId, turns, projectState.sessions) {
-        val header = projectState.sessions.firstOrNull { it.id == sessionId }
+    val chatTitle = remember(sessionId, turns, projectState.sessionsByServer) {
+        val header = com.console.mobile.data.repo.findSessionHeader(sessionId, projectState.sessionsByServer)
         when {
             isNewChat -> "New chat"
             header != null && header.message_count != 0 && com.console.mobile.core.chat.isGenericTitle(header.title) -> titleFallback
@@ -262,7 +265,8 @@ fun ChatScreen(
     // Run scripts: the chat's project (worktree chats keep their own checkout
     // via cwd).
     var scriptsSheet by remember { mutableStateOf(false) }
-    val scriptProject = projectForSession(projectState.projects, view?.projectId, cwd)
+    val chatProjects = projectState.projectsForChat(sessionId, AppContainer.chatServerRouter.serverOrDefault(sessionId))
+    val scriptProject = projectForSession(chatProjects, view?.projectId, cwd)
 
     // Prompt list for the pill's sheet: the server's full list, cached per chat
     // and refetched only when a new prompt changes the newest user message.
@@ -276,8 +280,8 @@ fun ChatScreen(
 
     fun jumpToProjectTab(tab: MobileTab) {
         if (cwd != null) {
-            val match = projectForSession(projectState.projects, view.projectId, cwd)
-                ?: projectState.projects.firstOrNull { p -> p.path.endsWith(cwd) }
+            val match = projectForSession(chatProjects, view.projectId, cwd)
+                ?: chatProjects.firstOrNull { p -> p.path.endsWith(cwd) }
             if (match != null) AppContainer.appStateHolder.setSelectedProjectId(match.id)
         }
         AppContainer.appStateHolder.setActiveTab(tab)
@@ -325,6 +329,9 @@ fun ChatScreen(
         }
     }
 
+    androidx.compose.runtime.CompositionLocalProvider(
+        com.console.mobile.feature.chat.visual.LocalChatSessionId provides sessionId,
+    ) {
     ProvideHazeState { hazeState ->
     Box(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
         // The transcript shrinks with the keyboard instead of hiding behind the
@@ -547,8 +554,10 @@ fun ChatScreen(
         onDismiss = { inspectingChange = null },
     )
 
-    if (scriptsSheet && scriptProject != null) {
+    val scriptServerId = AppContainer.chatServerRouter.serverOrDefault(sessionId)
+    if (scriptsSheet && scriptProject != null && scriptServerId != null) {
         ScriptsSheet(
+            serverId = scriptServerId,
             projectId = scriptProject.id,
             cwd = cwd,
             onOpenUrl = onOpenUrl,
@@ -556,6 +565,7 @@ fun ChatScreen(
         )
     }
 
+    }
     }
 
     @Suppress("UNUSED_EXPRESSION")

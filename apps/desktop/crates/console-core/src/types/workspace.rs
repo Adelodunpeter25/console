@@ -442,7 +442,26 @@ pub fn session_workspace_key(project_id: &str, session_id: &str) -> String {
 
 /// The chat session behind a session-scoped workspace key.
 pub fn session_id_of_workspace_key(key: &str) -> Option<&str> {
-    key.split_once(SESSION_KEY_SEP).map(|(_, id)| id)
+    strip_server_prefix(key).split_once(SESSION_KEY_SEP).map(|(_, id)| id)
+}
+
+/// Separator between a server id and the rest of a workspace key. A desk
+/// belongs to one chat or project, which belongs to one server; naming the
+/// server in the key means two servers can never share a desk.
+const SERVER_KEY_SEP: &str = "::srv::";
+
+/// Qualify `key` with the server that owns it.
+pub fn server_workspace_key(server_id: &str, key: &str) -> String {
+    format!("{server_id}{SERVER_KEY_SEP}{key}")
+}
+
+/// The server a qualified workspace key belongs to.
+pub fn server_id_of_workspace_key(key: &str) -> Option<&str> {
+    key.split_once(SERVER_KEY_SEP).map(|(server, _)| server)
+}
+
+fn strip_server_prefix(key: &str) -> &str {
+    key.split_once(SERVER_KEY_SEP).map_or(key, |(_, rest)| rest)
 }
 
 /// Marks the start of a desk's namespace inside a pane id.
@@ -521,6 +540,7 @@ pub fn is_session_workspace_key(key: &str) -> bool {
 /// workspace, the worktree path. Session-scoped keys sit in the project
 /// folder, so they split to no path.
 pub fn split_workspace_key(key: &str) -> (&str, Option<&str>) {
+    let key = strip_server_prefix(key);
     if let Some((project_id, _)) = key.split_once(SESSION_KEY_SEP) {
         return (project_id, None);
     }

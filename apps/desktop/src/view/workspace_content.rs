@@ -515,7 +515,7 @@ impl ConsoleDesktopApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let client = self.client.clone();
+        let client = self.client_for_desk();
         let file_path = path.to_owned();
         let window_handle = window.window_handle();
         let entity = cx.entity().downgrade();
@@ -1310,7 +1310,7 @@ impl ConsoleDesktopApp {
         let new_worktree_pane_id = pane_id.to_owned();
 
         WorkspaceFooter::new(
-            self.projects.clone(),
+            self.projects_of_pane_server(pane_id),
             pane_workspace_key,
             pane_branches,
             pane_branch_loaded,
@@ -1582,7 +1582,7 @@ impl ConsoleDesktopApp {
         });
 
         let entity = cx.entity().downgrade();
-        let client = self.client.clone();
+        let client = self.client_for_pane(pane_id);
         let providers = self.providers.clone();
         let favorites = self.favorites.clone();
         let models_by_provider = self.models_by_provider.clone();
@@ -1924,9 +1924,7 @@ impl ConsoleDesktopApp {
         let Some(session_id) = self.active_session_for_pane(pane_id) else {
             return;
         };
-        let title = self
-            .sessions
-            .iter()
+        let title = self.sessions_iter()
             .find(|session| session.id == session_id)
             .map(|session| session.display_title().to_string())
             .unwrap_or_else(|| "Chat".to_string());

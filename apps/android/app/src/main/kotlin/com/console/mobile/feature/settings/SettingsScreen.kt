@@ -19,8 +19,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.style.TextOverflow
+import com.console.mobile.core.util.urlHostPort
+import com.console.mobile.ui.components.common.new.BaseSheet
+import com.console.mobile.ui.components.common.new.SectionCard
+import com.console.mobile.ui.components.common.new.SectionDivider
+import io.github.lyxnx.compose.ui.tablericons.outline.Adjustments
+import io.github.lyxnx.compose.ui.tablericons.outline.Check
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,6 +56,7 @@ import com.console.mobile.ui.theme.NewTheme
 import dev.chrisbanes.haze.hazeSource
 import com.console.mobile.ui.components.common.new.NavRow
 import com.console.mobile.ui.components.common.new.Section
+import com.console.mobile.ui.components.common.new.HeaderIconButton
 import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.components.common.new.PageHeaderHeight
 import com.console.mobile.ui.components.common.new.PageBottomPadding
@@ -64,7 +77,7 @@ enum class SettingsSection { Servers, Providers, Models, Integrations, Projects,
 @Composable
 fun SettingsScreen(
     onBackToHome: () -> Unit,
-    onAddProject: () -> Unit,
+    onAddProject: (String?) -> Unit,
     startSection: SettingsSection? = null,
     openedFromSetup: Boolean = false,
 ) {
@@ -102,6 +115,12 @@ fun SettingsScreen(
 
 @Composable
 private fun SettingsLanding(onBack: () -> Unit, onOpen: (SettingsSection) -> Unit) {
+    val envState by AppContainer.environmentsStateHolder.state.collectAsStateWithLifecycle()
+    val shownServerId = com.console.mobile.data.store.settingsServerId(AppContainer.settingsSelection, envState)
+    val shownEnv = envState.environments.firstOrNull { it.id == shownServerId }
+    var serverPickerOpen by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
     ProvideHazeState { hazeState ->
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
@@ -129,10 +148,62 @@ private fun SettingsLanding(onBack: () -> Unit, onOpen: (SettingsSection) -> Uni
         }
         PageHeader(
             title = "Settings",
+            subtitle = shownEnv?.name,
             blurred = true,
             onBack = { onBack() },
+            actions = {
+                if (envState.environments.size > 1) {
+                    HeaderIconButton(
+                        icon = TablerIcons.Outline.Adjustments,
+                        contentDescription = "Switch server",
+                        onClick = { serverPickerOpen = true },
+                        tint = NewTheme.Accent,
+                    )
+                }
+            },
             modifier = Modifier.align(Alignment.TopCenter),
         )
     }
+    }
+
+    if (serverPickerOpen) {
+        BaseSheet(onDismiss = { serverPickerOpen = false }, title = "Server") {
+            SectionCard {
+                envState.environments.forEachIndexed { index, env ->
+                    val isShown = env.id == shownServerId
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                AppContainer.settingsSelection.select(env.id)
+                                serverPickerOpen = false
+                            }
+                            .padding(horizontal = 18.dp, vertical = 15.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                env.name,
+                                color = NewTheme.TextPrimary,
+                                fontSize = 16.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                urlHostPort(env.url),
+                                color = NewTheme.TextMuted,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (isShown) {
+                            Icon(TablerIcons.Outline.Check, contentDescription = "Shown", tint = NewTheme.Success)
+                        }
+                    }
+                    if (index < envState.environments.lastIndex) SectionDivider()
+                }
+            }
+        }
     }
 }

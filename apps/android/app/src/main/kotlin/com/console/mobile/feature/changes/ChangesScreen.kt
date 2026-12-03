@@ -66,9 +66,11 @@ fun ChangesScreen(onBack: () -> Unit) {
 
     val sessionId = appState.selectedSessionId
     val sessionCwd = sessionId?.let { sessionViews[it]?.sessionCwd }
-    val project = projectForSession(projectState.projects, sessionId?.let { sessionViews[it]?.projectId }, sessionCwd)
-        ?: projectState.projects.firstOrNull { it.id == appState.selectedProjectId } ?: projectState.projects.firstOrNull()
+    val serverProjects = projectState.projectsForChat(sessionId, AppContainer.chatServerRouter.serverOrDefault(sessionId))
+    val project = projectForSession(serverProjects, sessionId?.let { sessionViews[it]?.projectId }, sessionCwd)
+        ?: serverProjects.firstOrNull { it.id == appState.selectedProjectId } ?: serverProjects.firstOrNull()
     val repoPath = sessionCwd ?: project?.path
+    val serverId = AppContainer.chatServerRouter.serverOrDefault(sessionId)
 
     // null means the working tree. Reset per session: a commit SHA from another
     // checkout would be meaningless here.
@@ -101,9 +103,9 @@ fun ChangesScreen(onBack: () -> Unit) {
             try {
                 val files = withContext(Dispatchers.IO) {
                     if (sha == null) {
-                        AppContainer.gitRepository.getStatus(repo)?.files.orEmpty()
+                        AppContainer.gitRepository.getStatus(repo, sessionId, serverId)?.files.orEmpty()
                     } else {
-                        AppContainer.gitRepository.getCommitFiles(repo, sha)?.files.orEmpty()
+                        AppContainer.gitRepository.getCommitFiles(repo, sha, sessionId, serverId)?.files.orEmpty()
                     }
                 }
                 rows = gitChangeRows(files, repo)
@@ -122,7 +124,7 @@ fun ChangesScreen(onBack: () -> Unit) {
         scope.launch {
             try {
                 val page = withContext(Dispatchers.IO) {
-                    AppContainer.gitRepository.getCommits(repo, before = cursor, query = searchQuery)
+                    AppContainer.gitRepository.getCommits(repo, sessionId, serverId, before = cursor, query = searchQuery)
                 }
                 if (page != null) {
                     // Merge by sha: the stream only ever sends the head, so a
@@ -146,7 +148,7 @@ fun ChangesScreen(onBack: () -> Unit) {
         scope.launch {
             try {
                 val page = withContext(Dispatchers.IO) {
-                    AppContainer.gitRepository.getCommits(repo, before = null, query = query)
+                    AppContainer.gitRepository.getCommits(repo, sessionId, serverId, before = null, query = query)
                 }
                 searchResults = page?.commits.orEmpty()
                 nextCursor = page?.next_cursor
@@ -168,22 +170,22 @@ fun ChangesScreen(onBack: () -> Unit) {
     // reload above, and re-fetching every file's diff on entry would be wasted
     // work. Only the working tree follows the repo: a commit is immutable, so
     // its file list never needs re-reading.
-    LaunchedEffect(repoPath, selectedSha) {
+    LaunchedEffect(repoPath, serverId, selectedSha) {
         val repo = repoPath ?: return@LaunchedEffect
         if (selectedSha != null) return@LaunchedEffect
-        AppContainer.gitRepository.watchStatus(repo).drop(1).collect { status ->
+        AppContainer.gitRepository.watchStatus(repo, sessionId, serverId).drop(1).collect { status ->
             rows = gitChangeRows(status.files, repo)
         }
     }
 
     // The live head of history. Reconnects through the flow's own retry on
     // recomposition; a frame simply replaces page 1 and keeps loaded tails.
-    LaunchedEffect(repoPath) {
+    LaunchedEffect(repoPath, serverId) {
         val repo = repoPath ?: return@LaunchedEffect
         commits = emptyList()
         nextCursor = null
         hasMore = false
-        AppContainer.gitRepository.commits(repo).collect { frame ->
+        AppContainer.gitRepository.commits(repo, sessionId, serverId).collect { frame ->
             val seen = commits.mapTo(HashSet()) { it.sha }
             val head = frame.commits
             if (head.isNotEmpty() && commits.isEmpty()) {
@@ -268,7 +270,7 @@ fun ChangesScreen(onBack: () -> Unit) {
                             onToggle = { expanded = if (isOpen) expanded - row.path else expanded + row.path },
                         )
                         if (isOpen) {
-                            GitDiffBody(repoPath = repoPath, row = row, sha = selectedSha, cache = diffCache)
+                            GitDiffBody(repoPath = repoPath, sessionId = sessionId, serverId = serverId, row = row, sha = selectedSha, cache = diffCache)
                         }
                     }
                 }

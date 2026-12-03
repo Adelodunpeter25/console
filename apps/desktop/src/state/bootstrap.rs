@@ -159,17 +159,35 @@ impl ConsoleDesktopApp {
             }
             crate::window::WindowLaunchTarget::Fresh { .. } => {}
         }
-        let client_clone = self.client.clone();
+        let fallback_client = self.client.clone();
+        // The server the first screen reads from: the starting rule's pick. The
+        // rest are refreshed right after, all the same way.
+        let active = self
+            .starting_server_id()
+            .and_then(|id| self.env_url(&id).map(|url| (id, url)));
+        let boot_env_id = active.as_ref().map(|(id, _)| id.clone());
         let target_for_bootstrap = target;
 
         cx.spawn(async move |entity, cx| {
+            // The first server's own client, not the placeholder the app was
+            // built with: that one points at the default address until the
+            // server list is applied.
+            let client_clone = match active {
+                Some((env_id, url)) => {
+                    super::environments::client_for_env(&env_id, &url).await
+                }
+                None => fallback_client,
+            };
             // 1. Fetch the session list for the sidebar.
             match client_clone.sessions.list(None, None).await {
                 Ok(sessions) => {
                     cx.update(|cx| {
                         if let Some(app) = entity.upgrade() {
                             app.update(cx, |this, cx| {
-                                this.set_session_list(sessions, cx);
+                                if let Some(id) = &boot_env_id {
+                                    this.set_session_list(id, sessions, cx);
+                                }
+                                this.load_all_environment_sessions(cx);
                                 this.refresh_draft_session_ids(cx);
                                 if matches!(
                                     target_for_bootstrap,
@@ -357,14 +375,17 @@ impl ConsoleDesktopApp {
                     let project_path = cx.update(|cx| {
                         if let Some(app) = entity.upgrade() {
                             app.update(cx, |this, cx| {
-                                this.projects = Rc::from(projects);
+                                if let Some(id) = &boot_env_id {
+                                    this.projects_by_env
+                                        .insert(id.clone(), Rc::from(projects));
+                                }
                                 if this.selected_project_id.is_none() {
                                     // The workspace key, so a restored worktree chat
                                     // lands in its worktree's workspace.
                                     this.selected_project_id = this
                                         .selected_session_id
                                         .as_deref()
-                                        .and_then(|sid| this.sessions.iter().find(|s| s.id == sid))
+                                        .and_then(|sid| this.sessions_iter().find(|s| s.id == sid))
                                         .and_then(|session| this.workspace_key_for_header(session));
                                 }
                                 let active_id = this
@@ -429,23 +450,21 @@ impl ConsoleDesktopApp {
         .detach();
 
         // 5. Periodic polling for session list / working status sync across surfaces.
-        let poll_client = self.client.clone();
+        // Every saved server is refreshed, each answer checked against its own
+        // address when it lands.
         cx.spawn(async move |entity, cx| {
             loop {
                 cx.background_executor()
                     .timer(std::time::Duration::from_secs(30))
                     .await;
-                if let Ok(sessions) = poll_client.sessions.list(None, None).await {
-                    let _ = cx.update(|cx| {
-                        if let Some(app) = entity.upgrade() {
-                            app.update(cx, |this, cx| {
-                                this.set_session_list(sessions, cx);
-                                this.refresh_draft_session_ids(cx);
-                                cx.notify();
-                            });
-                        }
-                    });
-                }
+                let _ = cx.update(|cx| {
+                    if let Some(app) = entity.upgrade() {
+                        app.update(cx, |this, cx| {
+                            this.load_all_environment_sessions(cx);
+                            this.refresh_draft_session_ids(cx);
+                        });
+                    }
+                });
             }
         })
         .detach();

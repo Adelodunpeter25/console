@@ -22,7 +22,7 @@ impl ConsoleDesktopApp {
     /// "no credential", and a failed fetch rendering the same text made an
     /// unreachable backend indistinguishable from a disconnected account.
     pub fn refresh_stt_status(&mut self, cx: &mut Context<Self>) {
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
             let result = client.stt.status().await;
             let _ = cx.update(|cx| {
@@ -73,7 +73,7 @@ impl ConsoleDesktopApp {
         self.stt_error = None;
         cx.notify();
 
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
             let result = client.stt.set_config(&account_id, &api_token).await;
             let _ = cx.update(|cx| {
@@ -111,7 +111,7 @@ impl ConsoleDesktopApp {
         self.stt_error = None;
         cx.notify();
 
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
             let result = client.stt.clear_config().await;
             let _ = cx.update(|cx| {
@@ -257,7 +257,7 @@ impl ConsoleDesktopApp {
 
         self.stt_transcribing = true;
         cx.notify();
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
             let result = client.stt.transcribe(&wav).await;
             let _ = cx.update(|cx| {

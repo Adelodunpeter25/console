@@ -7,7 +7,7 @@ use std::time::Duration;
 
 impl ConsoleDesktopApp {
     pub fn refresh_auth_status(&mut self, cx: &mut Context<Self>) {
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
             if let Ok(status) = client.auth.status().await {
                 let _ = cx.update(|cx| {
@@ -53,7 +53,7 @@ impl ConsoleDesktopApp {
     }
 
     fn login_oauth(&mut self, provider: OAuthProviderId, cx: &mut Context<Self>) {
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         let provider_name = provider.as_str().to_string();
 
         cx.spawn(async move |entity, cx| {
@@ -238,7 +238,7 @@ impl ConsoleDesktopApp {
         self.account_error = None;
         cx.notify();
 
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
             let res = client
                 .auth
@@ -292,7 +292,7 @@ impl ConsoleDesktopApp {
         self.account_error = None;
         cx.notify();
 
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
             let res = client
                 .auth
@@ -342,7 +342,7 @@ impl ConsoleDesktopApp {
         self.account_error = None;
         cx.notify();
 
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
             let res = client.auth.delete_account(&provider, &account_id).await;
             let _ = cx.update(|cx| {

@@ -19,7 +19,9 @@ import com.console.mobile.core.chat.projectForSession
 import com.console.mobile.data.model.UpdateSessionDto
 import com.console.mobile.ui.components.picker.BranchPickerSheet
 import com.console.mobile.ui.components.picker.PickerChip
+import com.console.mobile.ui.components.common.new.ServerIconVector
 import com.console.mobile.ui.components.picker.ProjectPickerSheet
+import com.console.mobile.ui.components.picker.ServerPickerSheet
 import console.v1.GitBranchInfo
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.Folder
@@ -33,17 +35,22 @@ import kotlinx.coroutines.launch
  * repo rather than showing a control that can't do anything.
  */
 @Composable
-fun ComposerTopStrip(sessionId: String, running: Boolean, projectLocked: Boolean, onAddProject: () -> Unit, onConnectGithub: () -> Unit = {}) {
+fun ComposerTopStrip(sessionId: String, running: Boolean, projectLocked: Boolean, onAddProject: (String?) -> Unit, onConnectGithub: () -> Unit = {}) {
     val projectState by AppContainer.projectStateHolder.state.collectAsStateWithLifecycle()
     val sessionViews by AppContainer.sessionStateHolder.views.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val view = sessionViews[sessionId]
     val cwd = view?.sessionCwd
-    val projects = projectState.projects
+    val projects = projectState.projectsForChat(sessionId, AppContainer.chatServerRouter.serverOrDefault(sessionId))
     var projectSheet by remember { mutableStateOf(false) }
     var branchSheet by remember { mutableStateOf(false) }
     var baseSheet by remember { mutableStateOf(false) }
-    HoldComposerOpen(projectSheet || branchSheet || baseSheet)
+    var serverSheet by remember { mutableStateOf(false) }
+    HoldComposerOpen(projectSheet || branchSheet || baseSheet || serverSheet)
+    val environments by AppContainer.environmentsStateHolder.state.collectAsStateWithLifecycle()
+    val isNewChat = com.console.mobile.core.chat.isNewChatId(sessionId)
+    val chatServerId = AppContainer.chatServerRouter.serverOrDefault(sessionId)
+    val chatServer = environments.environments.firstOrNull { it.id == chatServerId }
 
     val selectedProject = projectForSession(projects, view?.projectId, cwd)
 
@@ -61,7 +68,7 @@ fun ComposerTopStrip(sessionId: String, running: Boolean, projectLocked: Boolean
         if (cwd.isNullOrEmpty()) { isRepo = false; branches = null; return@LaunchedEffect }
         loadingBranches = true
         try {
-            val res = AppContainer.gitRepository.listBranches(cwd)
+            val res = AppContainer.gitRepository.listBranches(cwd, sessionId, chatServerId)
             isRepo = res?.is_git_repository == true
             branches = res?.branches
         } catch (_: Exception) {
@@ -74,7 +81,7 @@ fun ComposerTopStrip(sessionId: String, running: Boolean, projectLocked: Boolean
     // The server sends a snapshot on subscribe, which the load above already covers.
     LaunchedEffect(cwd) {
         if (cwd.isNullOrEmpty()) return@LaunchedEffect
-        AppContainer.gitRepository.watchStatus(cwd).drop(1).collect { reloadTick++ }
+        AppContainer.gitRepository.watchStatus(cwd, sessionId, chatServerId).drop(1).collect { reloadTick++ }
     }
 
     val worktreeBranch = view?.worktreeBranch
@@ -83,6 +90,17 @@ fun ComposerTopStrip(sessionId: String, running: Boolean, projectLocked: Boolean
     val worktreePending = view?.worktreePending == true
 
     LazyRow(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+        // The server comes first: the project list below is that server's. It is only
+        // on a new chat. Once a chat is sent its server is fixed, so it is not a control.
+        if (isNewChat && environments.environments.size > 1 && chatServer != null) {
+            item {
+                PickerChip(
+                    icon = ServerIconVector,
+                    label = chatServer.name,
+                    modifier = Modifier.padding(end = 8.dp),
+                ) { serverSheet = true }
+            }
+        }
         item {
             PickerChip(
                 icon = if (projectLocked) TablerIcons.Outline.Lock else TablerIcons.Outline.Folder,
@@ -116,8 +134,26 @@ fun ComposerTopStrip(sessionId: String, running: Boolean, projectLocked: Boolean
         }
     }
 
+    if (serverSheet) {
+        ServerPickerSheet(
+            servers = environments.environments,
+            selectedId = chatServerId,
+            onDismiss = { serverSheet = false },
+            onSelect = { env ->
+                serverSheet = false
+                if (env.id != chatServerId) {
+                    // The old server's branches and project are not this server's.
+                    branches = null
+                    isRepo = null
+                    AppContainer.sessionRepository.setNewChatServer(sessionId, env.id)
+                    AppContainer.projectRepository.loadProjects()
+                }
+            },
+        )
+    }
     if (projectSheet) {
         ProjectPickerSheet(
+            serverId = AppContainer.chatServerRouter.serverOrDefault(sessionId),
             projects = projects,
             selectedId = selectedProject?.id,
             locked = projectLocked,
@@ -144,7 +180,7 @@ fun ComposerTopStrip(sessionId: String, running: Boolean, projectLocked: Boolean
             },
             onAddProject = {
                 projectSheet = false
-                onAddProject()
+                onAddProject(chatServerId)
             },
             onConnectGithub = {
                 projectSheet = false
@@ -211,7 +247,7 @@ fun ComposerTopStrip(sessionId: String, running: Boolean, projectLocked: Boolean
                     switchingTo = name
                     scope.launch {
                         try {
-                            AppContainer.gitRepository.checkoutBranch(cwd, name)
+                            AppContainer.gitRepository.checkoutBranch(cwd, name, sessionId, chatServerId)
                             // Reflect the switch immediately; the reload below confirms it.
                             branches = branches?.map { it.copy(current = it.name == name) }
                             reloadTick++

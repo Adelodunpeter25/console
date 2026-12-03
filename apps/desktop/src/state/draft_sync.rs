@@ -32,7 +32,7 @@ impl ConsoleDesktopApp {
                 app.update(cx, |this, _| {
                     this.drafts_push_pending.remove(&session_id);
                     let draft = this.build_server_draft(&session_id)?;
-                    Some((this.client.clone(), draft))
+                    Some((this.client_for_session(&session_id), draft))
                 })
             });
             let Some((client, draft)) = prepared else {
@@ -221,7 +221,7 @@ impl ConsoleDesktopApp {
 
     /// Fetch the synced floating composer draft from the server.
     pub(crate) fn pull_floating_draft(&mut self, cx: &mut Context<Self>) {
-        let client = self.client.clone();
+        let client = self.client_for_desk();
         cx.spawn(async move |entity, cx| {
             let Ok(Some(remote)) = client.drafts.get(FLOATING_KEY).await else {
                 return;
@@ -238,7 +238,7 @@ impl ConsoleDesktopApp {
     /// Fetch the list of session IDs that have non-empty drafts on the server
     /// so the sidebar pencil icon reflects server state.
     pub(crate) fn refresh_draft_session_ids(&mut self, cx: &mut Context<Self>) {
-        let client = self.client.clone();
+        let client = self.client_for_desk();
         cx.spawn(async move |entity, cx| {
             let Ok(ids) = client.drafts.list().await else {
                 return;

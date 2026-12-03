@@ -51,6 +51,7 @@ import io.github.lyxnx.compose.ui.tablericons.outline.Check
 import io.github.lyxnx.compose.ui.tablericons.outline.Brain
 import io.github.lyxnx.compose.ui.tablericons.outline.Star
 import com.console.mobile.AppContainer
+import com.console.mobile.data.store.collectFor
 import com.console.mobile.core.chat.thinkingLevelColorHex
 import com.console.mobile.core.util.formatContextWindow
 import com.console.mobile.core.util.formatModelName
@@ -92,8 +93,42 @@ import io.github.lyxnx.compose.ui.tablericons.outline.Refresh
  * they live with the other shared UI rather than inside a feature.
  */
 
+/**
+ * Which server a new chat is created on. The server is the first choice: the
+ * projects and branches offered after it are that server's.
+ */
+@Composable
+fun ServerPickerSheet(
+    servers: List<com.console.mobile.data.store.Environment>,
+    selectedId: String?,
+    onDismiss: () -> Unit,
+    onSelect: (com.console.mobile.data.store.Environment) -> Unit,
+) {
+    BaseSheet(onDismiss = onDismiss, title = "Server") {
+        SectionCard {
+            servers.forEachIndexed { index, env ->
+                OptionRow(
+                    title = env.name,
+                    subtitle = com.console.mobile.core.util.urlHostPort(env.url),
+                    selected = env.id == selectedId,
+                    leading = {
+                        Icon(
+                            com.console.mobile.ui.components.common.new.ServerIconVector,
+                            contentDescription = null,
+                            tint = NewTheme.TextSecondary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    },
+                ) { onSelect(env) }
+                if (index < servers.lastIndex) SectionDivider()
+            }
+        }
+    }
+}
+
 @Composable
 fun ProjectPickerSheet(
+    serverId: String?,
     projects: List<ProjectInfo>,
     selectedId: String?,
     locked: Boolean,
@@ -122,7 +157,7 @@ fun ProjectPickerSheet(
                     modifier = Modifier.fillMaxWidth().padding(top = 20.dp),
                 )
             }
-            GithubPickerSection(onSelect = onSelect, onConnectGithub = onConnectGithub)
+            GithubPickerSection(serverId = serverId, onSelect = onSelect, onConnectGithub = onConnectGithub)
         }
     }
 }
@@ -136,6 +171,7 @@ fun ProjectPickerSheet(
  */
 @Composable
 private fun GithubPickerSection(
+    serverId: String?,
     onSelect: (ProjectInfo) -> Unit,
     onConnectGithub: () -> Unit,
 ) {
@@ -154,7 +190,7 @@ private fun GithubPickerSection(
             loading = true
             error = null
             try {
-                repos = AppContainer.projectRepository.listGithubRepos()
+                repos = AppContainer.projectRepository.listGithubRepos(serverId ?: error("No server is saved"))
             } catch (e: ApiException) {
                 if (e.code != "409") error = e.message ?: "Couldn't load repositories"
             } catch (_: Exception) {
@@ -172,7 +208,7 @@ private fun GithubPickerSection(
         cloneError = null
         scope.launch {
             try {
-                val proj = AppContainer.projectRepository.cloneProject(repo.cloneUrl)
+                val proj = AppContainer.projectRepository.cloneProject(serverId ?: error("No server is saved"), repo.cloneUrl)
                 cloningRepo = null
                 onSelect(proj)
             } catch (e: ApiException) {
@@ -225,13 +261,14 @@ private data class FavoriteEntry(
 /** Provider → model browser, with the desktop's favourites tab and per-row star. */
 @Composable
 fun ModelPickerSheet(
+    serverId: String?,
     title: String = "Select Model",
     selectedModel: String?,
     selectedProvider: String?,
     onDismiss: () -> Unit,
     onSelect: (String, String?) -> Unit,
 ) {
-    val providerState by AppContainer.providerStateHolder.state.collectAsStateWithLifecycle()
+    val providerState by AppContainer.providerStateHolder.slices.collectFor(serverId)
     val scope = rememberCoroutineScope()
     var search by remember { mutableStateOf("") }
     val providers = providerState.providers
@@ -241,9 +278,10 @@ fun ModelPickerSheet(
     val showFavorites = pagerState.currentPage == 0
     val activeProvider = if (pagerState.currentPage in 1..providers.size) providers[pagerState.currentPage - 1].name else null
 
-    LaunchedEffect(Unit) {
-        AppContainer.providerRepository.loadProviders()
-        AppContainer.providerRepository.loadFavorites()
+    LaunchedEffect(serverId) {
+        val id = serverId ?: return@LaunchedEffect
+        AppContainer.providerRepository.loadProviders(id)
+        AppContainer.providerRepository.loadFavorites(id)
     }
     // Keep the selected tab pill scrolled into view when swiping between pages.
     LaunchedEffect(pagerState.currentPage) {
@@ -255,12 +293,14 @@ fun ModelPickerSheet(
     // provider tabs never fetch anything — only the favourites tab does, which
     // is why it appeared to be the only one with a working loading state.
     LaunchedEffect(activeProvider) {
-        activeProvider?.let { AppContainer.providerRepository.loadModels(it) }
+        val id = serverId
+        if (id != null) activeProvider?.let { AppContainer.providerRepository.loadModels(id, it) }
     }
     // Favourite rows can live under any provider, so load them all before the
     // favourites tab can render an empty list it does not deserve.
     LaunchedEffect(showFavorites) {
-        if (showFavorites) providers.forEach { AppContainer.providerRepository.loadModels(it.name) }
+        val id = serverId
+        if (id != null && showFavorites) providers.forEach { AppContainer.providerRepository.loadModels(id, it.name) }
     }
 
     val modelsByProvider = providerState.modelsByProvider
@@ -277,7 +317,8 @@ fun ModelPickerSheet(
 
     fun toggleFavorite(providerId: String, modelId: String) {
         val isFav = favoriteKey(providerId, modelId) in favorites
-        scope.launch { AppContainer.providerRepository.setFavorite(providerId, modelId, !isFav) }
+        val id = serverId ?: return
+        scope.launch { AppContainer.providerRepository.setFavorite(id, providerId, modelId, !isFav) }
     }
 
     // The list scrolls itself (LazyColumn), so the sheet must not also scroll.

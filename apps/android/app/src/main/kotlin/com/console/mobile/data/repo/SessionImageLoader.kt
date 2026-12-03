@@ -27,7 +27,7 @@ object SessionImageLoader {
         if (ref == null) return attachmentBytes(data)
         mutex.withLock { cache[ref] }?.let { return it }
         val bytes = try {
-            AppContainer.consoleApi.getSessionImage(sessionId, ref)
+            AppContainer.chatServerRouter.apiFor(sessionId).getSessionImage(sessionId, ref)
         } catch (e: Exception) {
             android.util.Log.w("SessionImageLoader", "load image $ref failed", e)
             return null

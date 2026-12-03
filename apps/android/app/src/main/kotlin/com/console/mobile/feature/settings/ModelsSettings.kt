@@ -36,6 +36,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.X
 import com.console.mobile.AppContainer
+import com.console.mobile.data.store.collectFor
 import com.console.mobile.core.util.formatModelName
 import com.console.mobile.data.model.MODEL_ROLES
 import com.console.mobile.data.model.ROLE_SMOL
@@ -70,14 +71,16 @@ private val ROLE_SPECS = listOf(
  */
 @Composable
 fun ModelsSettings(onBack: () -> Unit) {
-    val providerState by AppContainer.providerStateHolder.state.collectAsStateWithLifecycle()
+    val envState by AppContainer.environmentsStateHolder.state.collectAsStateWithLifecycle()
+    val serverId = com.console.mobile.data.store.settingsServerId(AppContainer.settingsSelection, envState)
+    val providerState by AppContainer.providerStateHolder.slices.collectFor(serverId)
     val scope = rememberCoroutineScope()
     // Pending edits, keyed by role. Null means "unset" — distinct from absent
     // (not yet loaded), so a load never clobbers a choice made before it lands.
-    var pending by remember { mutableStateOf<Map<String, String?>?>(null) }
+    var pending by remember(serverId) { mutableStateOf<Map<String, String?>?>(null) }
     var sheetRole by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(Unit) { AppContainer.providerRepository.loadSettings() }
+    LaunchedEffect(serverId) { serverId?.let { AppContainer.providerRepository.loadSettings(it) } }
 
     val loaded = providerState.modelRoles
     val drafts = pending ?: loaded
@@ -123,6 +126,7 @@ fun ModelsSettings(onBack: () -> Unit) {
                 onClick = {
                     scope.launch {
                         val saved = AppContainer.providerRepository.saveModelRoles(
+                            serverId ?: return@launch,
                             MODEL_ROLES.associateWith { drafts[it] },
                         )
                         // Only drop the pending overlay once the server has
@@ -145,6 +149,7 @@ fun ModelsSettings(onBack: () -> Unit) {
         val ref = drafts[activeSpec.role]
         val (refProvider, refModel) = splitRef(ref)
         ModelPickerSheet(
+            serverId = serverId,
             title = "Select ${activeSpec.label} Model",
             selectedModel = refModel,
             selectedProvider = refProvider,

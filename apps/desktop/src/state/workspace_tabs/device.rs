@@ -9,6 +9,10 @@ use crate::state::app::ConsoleDesktopApp;
 impl ConsoleDesktopApp {
     /// Open (or focus, if already open) the Devices tab in the right-hand split.
     pub fn open_device_tab(&mut self, cx: &mut Context<Self>) {
+        // A Devices tab belongs to a chat's server; with no chat there is none.
+        if self.workspace_chat().is_none() {
+            return;
+        }
         let pane_id = self.target_subtab_pane_id();
         let tab = WorkspaceTabConfig::Device {
             title: "Devices".to_string(),
@@ -26,7 +30,7 @@ impl ConsoleDesktopApp {
     /// tab of some pane and settings are closed.
     pub(crate) fn sync_device_webview(&self, cx: &mut Context<Self>) {
         let visible = !self.settings_open
-            && self.workspace_root.leaves().iter().any(|leaf| {
+            && self.visible_leaves().iter().any(|leaf| {
                 matches!(
                     leaf.active_tab_id
                         .as_deref()
@@ -34,10 +38,10 @@ impl ConsoleDesktopApp {
                     Some(WorkspaceTabConfig::Device { .. })
                 )
             });
-        if let Some(ref device) = self.device_view {
-            device.update(cx, |view, cx| {
-                view.sync_native_state(visible, cx);
-            });
+        let shown = self.desk_server_id();
+        for (server, view) in &self.device_views {
+            let on_screen = visible && shown.as_deref() == Some(server.as_str());
+            view.update(cx, |view, cx| view.sync_native_state(on_screen, cx));
         }
     }
 
@@ -46,10 +50,11 @@ impl ConsoleDesktopApp {
         window: &mut gpui::Window,
         cx: &mut Context<Self>,
     ) -> gpui::Entity<console_ui::DeviceViewer> {
-        if let Some(ref view) = self.device_view {
+        let server = self.desk_server_id().unwrap_or_default();
+        if let Some(view) = self.device_views.get(&server) {
             view.clone()
         } else {
-            let client = self.client.clone();
+            let client = self.client_for_server(&server);
             let entity = cx.entity().downgrade();
             let view = cx.new(|cx| {
                 console_ui::DeviceViewer::new(client, window, cx).on_screenshot(
@@ -62,7 +67,7 @@ impl ConsoleDesktopApp {
                     },
                 )
             });
-            self.device_view = Some(view.clone());
+            self.device_views.insert(server, view.clone());
             view
         }
     }

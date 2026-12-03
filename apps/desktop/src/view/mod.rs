@@ -5,7 +5,8 @@ use std::rc::Rc;
 
 use console_core::ProjectInfoExt;
 use console_ui::workspace::{
-    ContentRenderer, WorkspaceDrag, WorkspaceDropAction, WorkspacePane, cancel_workspace_drags,
+    ContentRenderer, WorkspaceDrag, WorkspaceDropAction, WorkspacePane, WorkspaceTabMenuAction,
+    cancel_workspace_drags,
 };
 use console_ui::{ImageViewerModal, SidebarView, Theme, TitleBar};
 use gpui::{
@@ -49,7 +50,7 @@ impl Render for ConsoleDesktopApp {
 
         let workspace_root = self.workspace_root.clone();
         let active_pane = self.active_pane_id.clone();
-        let sessions = self.sessions.clone();
+        let (sessions, sidebar_projects, row_meta) = self.merged_sidebar_data();
         let (automation_sessions, webhook_sessions) = self.scheduled_session_sets();
         // Shared "New Chat" action for the empty state's New Chat button. Opens
         // the floating composer, like ⌘N and the sidebar's New Task row, so the
@@ -176,6 +177,46 @@ impl Render for ConsoleDesktopApp {
                 }
             })
         };
+        // The tab menu performs the same move a drop would, so it goes through
+        // the same handler: split right/left target the tab's own pane, and
+        // "center" targets the pane holding the chat.
+        let on_tab_menu = {
+            let entity = entity.clone();
+            let on_drop_tab = on_drop_tab.clone();
+            move |pane_id: String,
+                  tab_id: String,
+                  action: WorkspaceTabMenuAction,
+                  window: &mut Window,
+                  cx: &mut App| {
+                let Some(app) = entity.upgrade() else {
+                    return;
+                };
+                if action == WorkspaceTabMenuAction::ToggleZoom {
+                    app.update(cx, |this, cx| this.toggle_pane_zoom(&pane_id, cx));
+                    return;
+                }
+                let (tab, target) = {
+                    let root = &app.read(cx).workspace_root;
+                    let Some(tab) = console_ui::workspace::ops::find_tab(root, &tab_id) else {
+                        return;
+                    };
+                    let target = match action {
+                        WorkspaceTabMenuAction::MoveToCenter => {
+                            console_ui::workspace::ops::chat_pane_id(root)
+                        }
+                        _ => Some(pane_id.clone()),
+                    };
+                    (tab, target)
+                };
+                let Some(target) = target else {
+                    return;
+                };
+                let drag = WorkspaceDrag::new(tab, Some(pane_id));
+                if let Some(drop) = action.drop_action() {
+                    (on_drop_tab)(target, drag, drop, window, cx);
+                }
+            }
+        };
         let on_close_pane: Rc<dyn Fn(String, &mut Window, &mut App) + 'static> = {
             let entity = entity.clone();
             Rc::new(move |pane_id, _window, cx| {
@@ -234,15 +275,13 @@ impl Render for ConsoleDesktopApp {
                         .as_deref()
                         .map(console_core::project_id_of_workspace_key)
                         .and_then(|pid| {
-                            self.projects
-                                .iter()
+                            self.projects_iter()
                                 .find(|p| p.id == pid)
                                 .map(|p| p.name.clone())
                         })
                         .or_else(|| {
                             self.pane_real_project_id(active_pane_id).and_then(|pid| {
-                                self.projects
-                                    .iter()
+                                self.projects_iter()
                                     .find(|p| p.id == pid)
                                     .map(|p| p.name.clone())
                             })
@@ -250,10 +289,9 @@ impl Render for ConsoleDesktopApp {
                         .or_else(|| {
                             self.selected_session_id
                                 .as_deref()
-                                .and_then(|sid| self.sessions.iter().find(|s| s.id == sid))
+                                .and_then(|sid| self.sessions_iter().find(|s| s.id == sid))
                                 .and_then(|session| {
-                                    self.projects
-                                        .iter()
+                                    self.projects_iter()
                                         .find(|p| p.matches_session(session))
                                         .map(|p| p.name.clone())
                                         .or_else(|| {
@@ -279,10 +317,9 @@ impl Render for ConsoleDesktopApp {
                 Some(console_core::WorkspaceTabConfig::Chat {
                     session_id, title, ..
                 }) => {
-                    let session = self.sessions.iter().find(|s| &s.id == session_id);
+                    let session = self.sessions_iter().find(|s| &s.id == session_id);
                     let folder = session.and_then(|s| {
-                        self.projects
-                            .iter()
+                        self.projects_iter()
                             .find(|p| p.matches_session(s))
                             .map(|p| p.name.clone())
                             .or_else(|| {
@@ -384,12 +421,9 @@ impl Render for ConsoleDesktopApp {
                         && event.keystroke.modifiers.shift
                         && event.keystroke.key.eq_ignore_ascii_case("n")
                     {
-                        let environment_id = entity
-                            .upgrade()
-                            .and_then(|app| app.read(cx).active_env_id.clone());
                         crate::window::open_workspace_window(
                             cx,
-                            crate::window::WindowLaunchTarget::Fresh { environment_id },
+                            crate::window::WindowLaunchTarget::Fresh,
                         );
                     } else if let Some(app) = entity.upgrade() {
                         // Project script shortcut. This handler sits at the
@@ -482,7 +516,7 @@ impl Render for ConsoleDesktopApp {
                             self.sidebar_visible,
                             self.sidebar_width,
                             sessions,
-                            self.projects.clone(),
+                            sidebar_projects,
                             self.selected_session_id
                                 .clone()
                                 // A workspace with just one chat keeps it
@@ -498,13 +532,12 @@ impl Render for ConsoleDesktopApp {
                             self.settled_collapsed,
                             self.sidebar_list_state.clone(),
                             self.environment_rows(),
-                            self.server_menu.clone(),
                             {
                                 let entity = entity.clone();
                                 move |id: String, _w, cx| {
                                     if let Some(app) = entity.upgrade() {
                                         app.update(cx, |this, cx| {
-                                            this.select_and_open_session(id, cx);
+                                            this.open_session_across_environments(id, cx);
                                         });
                                     }
                                 }
@@ -691,32 +724,24 @@ impl Render for ConsoleDesktopApp {
                                     }
                                 }
                             },
+                        )
+                        .scheduled_sessions(automation_sessions, webhook_sessions)
+                        .multihost(
+                            row_meta,
+                            self.sidebar_env_filter.clone(),
+                            self.env_filter_menu.clone(),
                             {
                                 let entity = entity.clone();
-                                move |window, cx| {
+                                move |filter: Option<String>, _w, cx| {
                                     if let Some(app) = entity.upgrade() {
                                         app.update(cx, |this, cx| {
-                                            this.open_settings_tab(
-                                                console_ui::settings::SettingsTab::Servers,
-                                                window,
-                                                cx,
-                                            );
-                                        });
-                                    }
-                                }
-                            },
-                            {
-                                let entity = entity.clone();
-                                move |env_id: String, _w, cx| {
-                                    if let Some(app) = entity.upgrade() {
-                                        app.update(cx, |this, cx| {
-                                            this.activate_environment(env_id, cx);
+                                            this.sidebar_env_filter = filter;
+                                            cx.notify();
                                         });
                                     }
                                 }
                             },
                         )
-                        .scheduled_sessions(automation_sessions, webhook_sessions)
                         .search(
                             self.sidebar_search_active,
                             self.sidebar_search_query.clone(),
@@ -768,6 +793,7 @@ impl Render for ConsoleDesktopApp {
                                 // Handed over once: a later render of the same
                                 // split must not animate it again.
                                 let new_split_pane = self.new_split_pane.take();
+                                let zoomed_pane = self.zoomed_pane_id();
                                 let new_tab_menus = self.new_tab_menus.clone();
                                 let tab_follows: std::collections::HashMap<
                                     String,
@@ -793,6 +819,8 @@ impl Render for ConsoleDesktopApp {
                                 )
                                 .with_tab_follow(move |pane_id| tab_follows.get(pane_id).cloned())
                                 .with_dirty_paths(dirty_file_paths)
+                                .with_tab_menu(on_tab_menu)
+                                .with_zoomed_pane(zoomed_pane)
                                 .with_new_pane(new_split_pane)
                                 .with_new_tab_menu({
                                     let entity = entity.clone();

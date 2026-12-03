@@ -78,6 +78,10 @@ name = "partition_settled_test"
 path = "tests/sidebar/partition_settled_test.rs"
 
 [[test]]
+name = "reveal_selected_test"
+path = "tests/sidebar/reveal_selected_test.rs"
+
+[[test]]
 name = "scroll_persistence_test"
 path = "tests/sidebar/scroll_persistence_test.rs"
 
@@ -92,6 +96,14 @@ path = "tests/sidebar/settle_tooltip_test.rs"
 [[test]]
 name = "api_key_section_test"
 path = "tests/settings/api_key_section_test.rs"
+
+[[test]]
+name = "tab_menu_test"
+path = "tests/workspace/tab_menu_test.rs"
+
+[[test]]
+name = "move_tab_test"
+path = "tests/workspace/move_tab_test.rs"
 
 [[test]]
 name = "time_ago_test"

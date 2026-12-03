@@ -43,6 +43,7 @@ import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.Bolt
 import io.github.lyxnx.compose.ui.tablericons.outline.Calendar
 import io.github.lyxnx.compose.ui.tablericons.outline.Pencil
+import com.console.mobile.ui.components.common.new.ServerIconVector
 import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -55,6 +56,7 @@ internal fun SessionRow(
     isDraft: Boolean,
     hasAutomation: Boolean = false,
     hasWebhook: Boolean = false,
+    hostLabel: String? = null,
     onClick: () -> Unit,
     onLongPress: () -> Unit,
 ) {
@@ -157,7 +159,35 @@ internal fun SessionRow(
             when (session.launch_state) {
                 "provisioning" -> SubLine("Creating worktree…", NewTheme.Accent)
                 "failed" -> SubLine("Worktree failed", NewTheme.Danger)
-                else -> SubLine(listOfNotNull(projectName.ifBlank { null }, branch).joinToString(" · "), NewTheme.TextMuted)
+                else -> Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (!hostLabel.isNullOrBlank()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Icon(
+                                ServerIconVector,
+                                contentDescription = hostLabel,
+                                tint = NewTheme.TextSecondary,
+                                modifier = Modifier.size(12.dp),
+                            )
+                            Text(
+                                hostLabel,
+                                color = NewTheme.TextSecondary,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    val meta = listOfNotNull(projectName.ifBlank { null }, branch).joinToString(" · ")
+                    if (meta.isNotBlank()) {
+                        SubLine(meta, NewTheme.TextMuted)
+                    }
+                }
             }
         }
 
