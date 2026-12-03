@@ -32,7 +32,7 @@ impl ConsoleDesktopApp {
                 app.update(cx, |this, _| {
                     this.drafts_push_pending.remove(&session_id);
                     let draft = this.build_server_draft(&session_id)?;
-                    Some((this.client.clone(), draft))
+                    Some((this.client_for_session(&session_id), draft))
                 })
             });
             let Some((client, draft)) = prepared else {

@@ -37,7 +37,7 @@ impl ConsoleDesktopApp {
         self.server_auth_error = None;
         cx.notify();
 
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
             let result = client
                 .server_auth
@@ -111,7 +111,7 @@ impl ConsoleDesktopApp {
         self.server_auth_error = None;
         cx.notify();
 
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
             let result = client
                 .server_auth
@@ -160,7 +160,7 @@ impl ConsoleDesktopApp {
                 expires_at: data.expires_at,
             },
         );
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         let token = data.token.clone();
         cx.spawn(async move |_entity, _cx| {
             client.set_auth_token(Some(token)).await;
@@ -212,7 +212,7 @@ impl ConsoleDesktopApp {
     }
 
     fn clear_paired_device(&mut self, cx: &mut Context<Self>) {
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         cx.spawn(async move |_entity, _cx| {
             client.set_auth_token(None).await;
         })

@@ -13,7 +13,7 @@ use super::ConsoleDesktopApp;
 impl ConsoleDesktopApp {
     pub fn init_automation_stream(&mut self, cx: &mut Context<Self>) {
         self.automation_stream = None;
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         let transport = self.transport;
         let entity = cx.entity().downgrade();
         self.automation_stream = Some(cx.spawn(async move |_, cx| {
@@ -48,7 +48,7 @@ impl ConsoleDesktopApp {
 
     pub fn init_webhook_stream(&mut self, cx: &mut Context<Self>) {
         self.webhook_stream = None;
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         let transport = self.transport;
         let entity = cx.entity().downgrade();
         self.webhook_stream = Some(cx.spawn(async move |_, cx| {
@@ -160,7 +160,7 @@ impl ConsoleDesktopApp {
     }
 
     pub fn pause_automation(&mut self, id: String, cx: &mut Context<Self>) {
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         let entity = cx.entity().downgrade();
         cx.spawn(async move |_, cx| {
             if let Ok(updated) = client.automations.pause(&id).await {
@@ -183,7 +183,7 @@ impl ConsoleDesktopApp {
     }
 
     pub fn resume_automation(&mut self, id: String, cx: &mut Context<Self>) {
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         let entity = cx.entity().downgrade();
         cx.spawn(async move |_, cx| {
             if let Ok(updated) = client.automations.resume(&id).await {
@@ -206,7 +206,7 @@ impl ConsoleDesktopApp {
     }
 
     pub fn delete_automation(&mut self, id: String, cx: &mut Context<Self>) {
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         let entity = cx.entity().downgrade();
         cx.spawn(async move |_, cx| {
             if client.automations.delete(&id).await.is_ok() {
@@ -224,7 +224,7 @@ impl ConsoleDesktopApp {
     }
 
     pub fn delete_webhook(&mut self, id: String, cx: &mut Context<Self>) {
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         let entity = cx.entity().downgrade();
         cx.spawn(async move |_, cx| {
             if client.webhooks.delete(&id).await.is_ok() {

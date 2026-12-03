@@ -58,6 +58,38 @@ impl ConsoleDesktopApp {
         }
     }
 
+    /// The server a surface with no chat of its own starts on.
+    pub(crate) fn starting_server_id(&self) -> Option<String> {
+        let connections = console_core::connections::shared();
+        let choices: Vec<console_core::ServerChoice> = self
+            .environments
+            .iter()
+            .map(|env| console_core::ServerChoice {
+                id: &env.id,
+                online: matches!(
+                    connections.status(&env.id),
+                    console_core::ServerStatus::Online | console_core::ServerStatus::Unauthorized
+                ),
+                is_local: env.id == "default-local",
+            })
+            .collect();
+        console_core::starting_server(
+            &choices,
+            self.selected_server_id.as_deref(),
+            self.sidebar_env_filter.as_deref(),
+            self.last_chat_server_id.as_deref(),
+        )
+        .map(str::to_owned)
+    }
+
+    /// The client of the server a settings page shows.
+    pub(crate) fn client_for_selected_server(&self) -> console_core::ConsoleClient {
+        match self.starting_server_id() {
+            Some(id) => self.client_for_server(&id),
+            None => self.client.clone(),
+        }
+    }
+
     /// The client of one server, by id.
     pub(crate) fn client_for_server(&self, server_id: &str) -> console_core::ConsoleClient {
         console_core::connections::shared()

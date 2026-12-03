@@ -20,7 +20,7 @@ impl ConsoleDesktopApp {
     /// backend indistinguishable from a disconnected account. The error
     /// renders under the row, where a form error would also appear.
     pub fn refresh_github_status(&mut self, cx: &mut Context<Self>) {
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
             let result = client.auth.github_status().await;
             let _ = cx.update(|cx| {
@@ -64,7 +64,7 @@ impl ConsoleDesktopApp {
         self.github_error = None;
         cx.notify();
 
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
             let result = client.auth.connect_github(&trimmed).await;
             let _ = cx.update(|cx| {
@@ -101,7 +101,7 @@ impl ConsoleDesktopApp {
         self.github_error = None;
         cx.notify();
 
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
             let result = client.auth.disconnect_github().await;
             let _ = cx.update(|cx| {

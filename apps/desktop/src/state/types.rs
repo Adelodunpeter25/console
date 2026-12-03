@@ -708,6 +708,11 @@ pub struct ConsoleDesktopApp {
     pub sessions_by_env: std::collections::HashMap<String, Rc<[SessionHeader]>>,
     pub projects_by_env: std::collections::HashMap<String, Rc<[ProjectInfo]>>,
     pub sidebar_env_filter: Option<String>,
+    /// The server a settings page or a new chat starts on. A starting value the
+    /// user can change in the page, never a mode: it gates nothing.
+    pub selected_server_id: Option<String>,
+    /// The server of the chat opened last, remembered for the starting rule.
+    pub last_chat_server_id: Option<String>,
     /// One notification stream per server, keyed by server id with the URL it
     /// was opened against. Dropping an entry closes its stream.
     pub notification_streams: std::collections::HashMap<String, (String, gpui::Task<()>)>,

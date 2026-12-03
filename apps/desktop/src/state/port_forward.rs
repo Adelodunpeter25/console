@@ -10,7 +10,7 @@ impl ConsoleDesktopApp {
     /// Start one reconnecting SSE stream for the current backend environment.
     pub fn init_port_stream(&mut self, cx: &mut Context<Self>) {
         self.port_stream = None;
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         let transport = self.transport;
         let entity = cx.entity().downgrade();
         self.port_stream = Some(cx.spawn(async move |_, cx| {
@@ -74,7 +74,7 @@ impl ConsoleDesktopApp {
 
     /// Fetch latest forwarded ports from the server.
     pub fn fetch_forwarded_ports(&mut self, cx: &mut Context<Self>) {
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         let entity = cx.entity().downgrade();
         cx.spawn(async move |_, cx| {
             if let Ok(ports) = client.ports.list(None).await {
@@ -117,7 +117,7 @@ impl ConsoleDesktopApp {
 
     /// Unforward a port on the server.
     pub fn unforward_port(&mut self, port: u16, cx: &mut Context<Self>) {
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         let entity = cx.entity().downgrade();
         cx.spawn(async move |_, cx| {
             if let Ok(()) = client.ports.unforward(port, None).await {

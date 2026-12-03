@@ -209,7 +209,7 @@ impl NewProjectDialog {
         let Some(app) = self.app.upgrade() else {
             return;
         };
-        let client = app.read(cx).client.clone();
+        let client = app.read(cx).client_for_selected_server();
         self.busy = true;
         self.error = None;
         cx.notify();

@@ -431,14 +431,27 @@ impl ConsoleDesktopApp {
             self.palette_search_task = None;
             return;
         }
-        let client = self.client.clone();
+        let server_ids: Vec<String> = self.environments.iter().map(|e| e.id.clone()).collect();
         self.palette_search_task = Some(cx.spawn(async move |entity, cx| {
             cx.background_executor()
                 .timer(std::time::Duration::from_millis(150))
                 .await;
-            let Ok(results) = client.sessions.search_by_title(&query).await else {
+            let searches = server_ids.into_iter().map(|id| {
+                let query = query.clone();
+                async move {
+                    let client = console_core::connections::shared().get(&id)?;
+                    let results = client.sessions.search_by_title(&query).await.ok()?;
+                    Some((id, results))
+                }
+            });
+            let answers: Vec<_> = futures::future::join_all(searches)
+                .await
+                .into_iter()
+                .flatten()
+                .collect();
+            if answers.is_empty() {
                 return;
-            };
+            }
             cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
@@ -446,7 +459,9 @@ impl ConsoleDesktopApp {
                             return;
                         }
                         // Opening a chat needs its header in the session list.
-                        this.merge_sidebar_search_results(results, cx);
+                        for (id, results) in answers {
+                            this.merge_sidebar_search_results(&id, results, cx);
+                        }
                         let entity = cx.entity().downgrade();
                         let environments = this.environments.clone();
                         let sessions = this.palette_chats();

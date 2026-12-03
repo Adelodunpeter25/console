@@ -27,7 +27,7 @@ impl ConsoleDesktopApp {
         // means it is ready the first time the menu opens.
         self.refresh_github_repos(cx);
 
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         cx.spawn(async move |this, cx| {
             let Ok(settings) = client.settings.get().await else {
                 return;
@@ -49,7 +49,7 @@ impl ConsoleDesktopApp {
     }
 
     pub fn save_model_settings(&mut self, settings: ConsoleSettings, cx: &mut Context<Self>) {
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         let Some(settings_view) = self.settings_view.clone() else {
             return;
         };
@@ -95,7 +95,7 @@ impl ConsoleDesktopApp {
         }
 
         let app_weak = cx.entity().downgrade();
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         let view = cx.new(|cx| SettingsWindow::new(app_weak, client, tab, window, cx));
         self.settings_view = Some(view.clone());
         view
@@ -139,7 +139,7 @@ impl ConsoleDesktopApp {
         self.refresh_auth_status(cx);
         self.refresh_deleted_sessions(cx);
 
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         let settings_view = self.get_or_create_settings_view(tab, window, cx);
         settings_view.update(cx, |view, cx| {
             view.set_tab(tab, client, cx);
@@ -283,7 +283,7 @@ impl ConsoleDesktopApp {
         };
 
         let app_entity = cx.entity().downgrade();
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
 
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(gpui::Bounds {

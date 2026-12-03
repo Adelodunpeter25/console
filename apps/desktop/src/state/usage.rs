@@ -12,7 +12,7 @@ impl ConsoleDesktopApp {
         self.usage_loading = true;
         cx.notify();
 
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
 
         cx.spawn(async move |entity, cx| {
             let res = client.usage.get_all().await;

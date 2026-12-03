@@ -19,7 +19,7 @@ impl ConsoleDesktopApp {
     /// mean "no key", and a failed fetch rendering the same text made an
     /// unreachable backend indistinguishable from an unconfigured provider.
     pub fn refresh_provider_credentials(&mut self, cx: &mut Context<Self>) {
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
             let result = client.auth.provider_credentials().await;
             let _ = cx.update(|cx| {
@@ -68,7 +68,7 @@ impl ConsoleDesktopApp {
         self.provider_credential_error = None;
         cx.notify();
 
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
             let result = client
                 .auth
@@ -115,7 +115,7 @@ impl ConsoleDesktopApp {
         self.provider_credential_error = None;
         cx.notify();
 
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
             let result = client.auth.clear_provider_credential(&provider).await;
             let _ = cx.update(|cx| {

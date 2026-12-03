@@ -45,7 +45,7 @@ impl ConsoleDesktopApp {
         self.github_repos_error = None;
         cx.notify();
 
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
             let result = client.projects.list_github_repos().await;
             let _ = cx.update(|cx| {
@@ -109,7 +109,7 @@ impl ConsoleDesktopApp {
         self.github_repos_error = None;
         cx.notify();
 
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         let url = repo.clone_target();
         cx.spawn(async move |entity, cx| {
             let result = client.projects.create_session_from_repo(&url, None).await;
@@ -148,7 +148,7 @@ impl ConsoleDesktopApp {
         self.floating_composer.error = None;
         cx.notify();
 
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         let url = repo.clone_target();
         cx.spawn(async move |entity, cx| {
             let result = client.projects.clone_project(&url, "", None).await;

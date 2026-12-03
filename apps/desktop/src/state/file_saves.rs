@@ -37,7 +37,7 @@ impl ConsoleDesktopApp {
                 let (client, base_etag) = cx.update(|cx| {
                     app.update(cx, |this, _cx| {
                         (
-                            this.client.clone(),
+                            this.client_for_desk(),
                             this.viewer_file_etags.get(&request.path).cloned(),
                         )
                     })

@@ -13,6 +13,7 @@ use console_ui::utils::group_indices_by_project;
 use gpui::{Context, Window};
 
 use super::ConsoleDesktopApp;
+use super::types::rc_slice_edit;
 use super::user_prompt_history;
 
 impl ConsoleDesktopApp {
@@ -288,34 +289,46 @@ impl ConsoleDesktopApp {
     pub fn on_sidebar_search_query_changed(&mut self, query: String, cx: &mut Context<Self>) {
         self.sidebar_search_query = query.clone();
         self.sidebar_list_state.scroll_to_reveal_item(0);
-        let client = self.client.clone();
         let trimmed = query.trim().to_string();
         if trimmed.is_empty() {
             self.sidebar_search_task = None;
             cx.notify();
             return;
         }
+        let server_ids: Vec<String> = self.environments.iter().map(|e| e.id.clone()).collect();
         self.sidebar_search_task = Some(cx.spawn(async move |entity, cx| {
             cx.background_executor()
                 .timer(std::time::Duration::from_millis(150))
                 .await;
-            if let Ok(results) = client.sessions.search_by_title(&trimmed).await {
-                cx.update(|cx| {
-                    if let Some(app) = entity.upgrade() {
-                        app.update(cx, |this, cx| {
-                            if this.sidebar_search_query.trim() == trimmed {
-                                this.merge_sidebar_search_results(results, cx);
-                            }
-                        });
-                    }
-                });
-            }
+            // Every saved server answers; one that is down just adds nothing.
+            let searches = server_ids.into_iter().map(|id| {
+                let query = trimmed.clone();
+                async move {
+                    let client = console_core::connections::shared().get(&id)?;
+                    let results = client.sessions.search_by_title(&query).await.ok()?;
+                    Some((id, results))
+                }
+            });
+            let answers = futures::future::join_all(searches).await;
+            cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        if this.sidebar_search_query.trim() != trimmed {
+                            return;
+                        }
+                        for (id, results) in answers.into_iter().flatten() {
+                            this.merge_sidebar_search_results(&id, results, cx);
+                        }
+                    });
+                }
+            });
         }));
         cx.notify();
     }
 
     pub fn merge_sidebar_search_results(
         &mut self,
+        env_id: &str,
         server_sessions: Vec<SessionHeader>,
         cx: &mut Context<Self>,
     ) {
@@ -325,7 +338,12 @@ impl ConsoleDesktopApp {
             .filter(|s| !existing_ids.contains(&s.id))
             .collect();
         if !new_sessions.is_empty() {
-            self.edit_active_sessions(|all| all.extend(new_sessions));
+            rc_slice_edit(
+                self.sessions_by_env
+                    .entry(env_id.to_string())
+                    .or_insert_with(|| Rc::from([])),
+                |all| all.extend(new_sessions),
+            );
         }
         cx.notify();
     }

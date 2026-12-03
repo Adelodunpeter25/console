@@ -16,7 +16,7 @@ impl ConsoleDesktopApp {
         self.chrome_profiles_loading = true;
         cx.notify();
 
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
             let profiles = client.chrome.profiles().await;
             let _ = cx.update(|cx| {
@@ -82,7 +82,7 @@ impl ConsoleDesktopApp {
         ));
         cx.notify();
 
-        let client = self.client.clone();
+        let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
             let imported = client.chrome.import(&profile_id, true, true).await;
             let _ = cx.update(|cx| {
@@ -144,7 +144,7 @@ impl ConsoleDesktopApp {
     pub(crate) fn sync_browser_cookies_to_server(&self, cx: &mut Context<Self>) {
         #[cfg(target_os = "macos")]
         {
-            let client = self.client.clone();
+            let client = self.client_for_selected_server();
             console_ui::browser::browser_state::cookies::read_all_cookies(move |cookies| {
                 if cookies.is_empty() {
                     return;

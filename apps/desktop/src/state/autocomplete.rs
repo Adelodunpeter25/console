@@ -149,7 +149,10 @@ impl ConsoleDesktopApp {
 
         let session_for_file = session_for_request.clone();
         if load_commands {
-            let client = self.client.clone();
+            let client = session_for_file
+                .as_deref()
+                .map(|id| self.client_for_session(id))
+                .unwrap_or_else(|| self.client_for_desk());
             let entity = cx.entity().downgrade();
             let owner = owner.to_owned();
             let apply_key = command_key;
@@ -177,7 +180,10 @@ impl ConsoleDesktopApp {
         }
 
         if load_files {
-            let client = self.client.clone();
+            let client = session_for_file
+                .as_deref()
+                .map(|id| self.client_for_session(id))
+                .unwrap_or_else(|| self.client_for_desk());
             let entity = cx.entity().downgrade();
             let owner = owner.to_owned();
             let apply_key = file_key;
