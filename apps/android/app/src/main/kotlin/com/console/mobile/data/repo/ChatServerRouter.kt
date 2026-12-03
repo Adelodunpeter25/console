@@ -11,16 +11,18 @@ import console.v1.SessionHeader
 /**
  * The server a chat lives on: the active server when its list has the chat,
  * otherwise the first other server whose list does. Null when no list has it
- * yet (a new chat that was never sent).
+ * yet (a new chat that was never sent). A server that announced the chat (a
+ * notification) is the answer when its list has not loaded yet.
  */
 fun owningServerId(
     sessionId: String,
     activeId: String?,
     activeSessions: List<SessionHeader>,
     sessionsByEnv: Map<String, List<SessionHeader>>,
+    hint: String? = null,
 ): String? {
     if (activeId != null && activeSessions.any { it.id == sessionId }) return activeId
-    return sessionsByEnv.entries.firstOrNull { (_, list) -> list.any { it.id == sessionId } }?.key
+    return sessionsByEnv.entries.firstOrNull { (_, list) -> list.any { it.id == sessionId } }?.key ?: hint
 }
 
 /**
@@ -35,6 +37,13 @@ class ChatServerRouter(
     private val fallbackApi: ConsoleApi,
     private val fallbackClient: ConsoleApiClient,
 ) {
+    private val announcedBy = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** A server's own notification named this chat, so the chat lives there. */
+    fun noteOwner(sessionId: String, serverId: String) {
+        if (sessionId.isNotBlank()) announcedBy[sessionId] = serverId
+    }
+
     fun serverIdFor(sessionId: String): String? {
         val projects = projectState.state.value
         return owningServerId(
@@ -42,6 +51,7 @@ class ChatServerRouter(
             environmentsState.state.value.activeId,
             projects.sessions,
             projects.sessionsByEnv,
+            hint = announcedBy[sessionId],
         )
     }
 

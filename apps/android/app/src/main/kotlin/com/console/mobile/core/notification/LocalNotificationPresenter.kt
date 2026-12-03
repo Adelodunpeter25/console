@@ -15,6 +15,7 @@ object LocalNotificationPresenter {
     const val CHANNEL_ID = "console_general"
     const val UPDATE_CHANNEL_ID = "console_updates"
     const val EXTRA_THREAD_ID = "extra_thread_id"
+    const val EXTRA_SERVER_ID = "extra_server_id"
 
     fun ensureChannelCreated(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -37,12 +38,13 @@ object LocalNotificationPresenter {
         }
     }
 
-    fun showNotification(context: Context, title: String, body: String, sessionId: String, subtitle: String = "") {
+    fun showNotification(context: Context, title: String, body: String, sessionId: String, subtitle: String = "", serverId: String? = null) {
         ensureChannelCreated(context)
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(EXTRA_THREAD_ID, sessionId)
+            serverId?.let { putExtra(EXTRA_SERVER_ID, it) }
         }
         val pendingIntent = PendingIntent.getActivity(
             context,

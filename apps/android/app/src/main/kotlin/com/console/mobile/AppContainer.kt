@@ -93,6 +93,9 @@ object AppContainer {
     lateinit var serverConnections: ServerConnections
         private set
 
+    lateinit var chatServerRouter: ChatServerRouter
+        private set
+
     lateinit var consoleApiClient: ConsoleApiClient
         private set
 
@@ -280,7 +283,7 @@ object AppContainer {
             callClient = httpCallClient,
             tokenFor = { url -> tokenStore.tokenFor(url) },
         )
-        val chatServerRouter = ChatServerRouter(
+        chatServerRouter = ChatServerRouter(
             connections = serverConnections,
             environmentsState = environmentsStateHolder,
             projectState = projectStateHolder,
@@ -317,7 +320,6 @@ object AppContainer {
             terminalState = terminalStateHolder,
         )
         notificationRepository = NotificationRepository(
-            apiClient = consoleApiClient,
             httpClient = httpClient,
         )
 
@@ -441,6 +443,9 @@ object AppContainer {
             chatRepository = chatRepository,
             sessionRepository = sessionRepository,
             appStateHolder = appStateHolder,
+            environmentsState = environmentsStateHolder,
+            connections = serverConnections,
+            router = chatServerRouter,
         ).apply { start() }
     }
 }
