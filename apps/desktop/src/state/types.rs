@@ -311,9 +311,13 @@ pub struct ConsoleDesktopApp {
     /// scripts in the same project sharing a shortcut) are omitted and surfaced
     /// via `shortcut_conflict` on the row's view model instead.
     pub active_project_shortcuts: std::collections::HashMap<String, String>,
-    pub device_view: Option<gpui::Entity<console_ui::DeviceViewer>>,
-    pub computer_view: Option<gpui::Entity<console_ui::ComputerViewer>>,
-    pub forwarded_ports_by_project:
+    /// One Devices surface and one Computer surface per server, made when a chat
+    /// on that server first opens one, so two desks on two servers never share
+    /// a view.
+    pub device_views: std::collections::HashMap<String, gpui::Entity<console_ui::DeviceViewer>>,
+    pub computer_views: std::collections::HashMap<String, gpui::Entity<console_ui::ComputerViewer>>,
+    /// Ports forwarded from each server, by server id.
+    pub forwarded_ports_by_server:
         std::collections::HashMap<String, Rc<[console_core::ForwardedPort]>>,
     pub ports_menu_handle: console_ui::ContextMenuHandle,
     /// In-window menu bar dropdowns (Windows/Linux; macOS uses the native menu).
@@ -340,12 +344,15 @@ pub struct ConsoleDesktopApp {
     /// Same as `file_tree_fs_watch` for the git-status watch stream.
     pub(crate) file_tree_git_watch: Option<(String, gpui::Task<()>)>,
     /// One live forwarded-port SSE stream for the active backend environment.
-    pub(crate) port_stream: Option<gpui::Task<()>>,
+    /// One stream task per saved server, keyed by server id with the address it
+    /// was opened against. Dropping an entry stops its stream.
+    pub(crate) port_streams: std::collections::HashMap<String, (String, gpui::Task<()>)>,
     /// Live automations and webhook subscriptions fed by SSE streams.
-    pub automations: Vec<console_core::Automation>,
-    pub webhooks: Vec<console_core::WebhookSubscription>,
-    pub(crate) automation_stream: Option<gpui::Task<()>>,
-    pub(crate) webhook_stream: Option<gpui::Task<()>>,
+    pub automations_by_server: std::collections::HashMap<String, Vec<console_core::Automation>>,
+    pub webhooks_by_server:
+        std::collections::HashMap<String, Vec<console_core::WebhookSubscription>>,
+    pub(crate) automation_streams: std::collections::HashMap<String, (String, gpui::Task<()>)>,
+    pub(crate) webhook_streams: std::collections::HashMap<String, (String, gpui::Task<()>)>,
     /// Trailing-debounce latch so bursts of fs events fetch the tree once.
     pub(crate) fs_tree_fetch_pending: bool,
     /// Fetched change list for each open "View all" review tab, keyed by the

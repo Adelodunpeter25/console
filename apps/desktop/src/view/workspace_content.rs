@@ -1310,7 +1310,7 @@ impl ConsoleDesktopApp {
         let new_worktree_pane_id = pane_id.to_owned();
 
         WorkspaceFooter::new(
-            self.all_projects(),
+            self.projects_of_pane_server(pane_id),
             pane_workspace_key,
             pane_branches,
             pane_branch_loaded,

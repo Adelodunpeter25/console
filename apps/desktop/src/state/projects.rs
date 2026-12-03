@@ -3,7 +3,7 @@
 
 use std::rc::Rc;
 
-use console_core::{CreateSessionDto, CreateWorktreeSpec, ProjectInfo, UpdateSessionDto};
+use console_core::{CreateWorktreeSpec, ProjectInfo, UpdateSessionDto};
 use gpui::Context;
 
 use super::ConsoleDesktopApp;
@@ -570,99 +570,18 @@ impl ConsoleDesktopApp {
         .detach();
     }
 
-    /// "New worktree…" in the branch dropdown.
-    ///
-    /// If the pane's current session has no messages yet (the common "New
-    /// Chat" → "New worktree…" flow), convert it in place: attach a fresh
-    /// worktree/branch to the *same* session via `PATCH`-style attach, no
-    /// new session row, no duplicate sidebar entry. Once a chat has
-    /// messages its cwd is locked, so that case falls back to spawning a
-    /// brand-new session rooted in a fresh worktree (server auto-derives
-    /// the branch name) and opens it in this pane.
+    /// "New worktree…" in the branch dropdown. Only a chat with no messages yet
+    /// can take one: its cwd is still free to move, so the worktree is attached
+    /// to that same chat. Once a chat has messages its folder is locked, and a
+    /// new chat in a new worktree is made from the floating composer, never from
+    /// here.
     pub fn new_worktree_for_pane(&mut self, pane_id: String, cx: &mut Context<Self>) {
-        if !self.session_has_messages(&pane_id)
-            && let Some(session_id) = self.active_session_for_pane(&pane_id)
-        {
+        if self.session_has_messages(&pane_id) {
+            return;
+        }
+        if let Some(session_id) = self.active_session_for_pane(&pane_id) {
             self.attach_worktree_for_pane(pane_id, session_id, cx);
-            return;
         }
-
-        let Some(path) = self
-            .selected_project_for_pane(&pane_id)
-            .map(|project| project.path)
-        else {
-            return;
-        };
-        let session_project_id = self.pane_real_project_id(&pane_id);
-        let approval_mode = self.pane_approval_mode(&pane_id);
-        let thinking_level = self.pane_thinking_level(&pane_id);
-        let selected_model = self.pane_selected_model(&pane_id);
-
-        if let Some(state) = self.workspace_pane_states.get_mut(&pane_id) {
-            state.branch_pending = true;
-        }
-        cx.notify();
-
-        let worktree_server = self
-            .pane_real_project_id(&pane_id)
-            .and_then(|id| self.server_id_for_project(&id));
-        let client = self.client_for_pane(&pane_id);
-        cx.spawn(async move |entity, cx| {
-            let result = client
-                .sessions
-                .create(CreateSessionDto {
-                    cwd: Some(path),
-                    project_id: session_project_id,
-                    model_id: selected_model.as_ref().map(|model| model.model_id.clone()),
-                    provider: selected_model.as_ref().map(|model| model.provider.clone()),
-                    title: Some("New Chat".into()),
-                    approval_mode: Some(approval_mode.value().to_string()),
-                    thinking_level,
-                    worktree: Some(CreateWorktreeSpec::default()),
-                })
-                .await;
-            cx.update(|cx| {
-                if let Some(app) = entity.upgrade() {
-                    app.update(cx, |this, cx| {
-                        if let Some(state) = this.workspace_pane_states.get_mut(&pane_id) {
-                            state.branch_pending = false;
-                        }
-                        match result {
-                            Ok(new_session) => {
-                                // The new chat replaces this pane's transcript,
-                                // so the chat it was showing keeps its position.
-                                this.save_pane_scroll_position(&pane_id, cx);
-                                this.apply_session_header_for_pane(&pane_id, &new_session, cx);
-                                this.clear_error_for_pane(&pane_id, cx);
-                                if this.active_pane_id.as_deref() == Some(pane_id.as_str()) {
-                                    this.selected_session_id = Some(new_session.id.clone());
-                                }
-                                this.add_session_to_server(worktree_server.as_deref(), new_session.clone());
-                                this.open_chat_tab_in_pane(
-                                    &pane_id,
-                                    new_session.id.clone(),
-                                    "New Chat",
-                                    cx,
-                                );
-                                this.restore_draft_for_pane(&pane_id, Some(&new_session.id), cx);
-                                this.sync_workspace_webviews(cx);
-                                this.transcript_for_pane(&pane_id).update(cx, |t, cx| {
-                                    t.set_turns(Vec::new(), cx);
-                                });
-                            }
-                            Err(error) => {
-                                this.set_error(
-                                    format!("Unable to create a worktree session: {error}"),
-                                    cx,
-                                );
-                            }
-                        }
-                        cx.notify();
-                    });
-                }
-            });
-        })
-        .detach();
     }
 
     /// Attach a fresh worktree/branch to `session_id` in place — used when

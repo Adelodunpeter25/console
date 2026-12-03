@@ -67,6 +67,9 @@ impl ConsoleDesktopApp {
         cx: &mut Context<Self>,
     ) {
         let def = Environment::default_local();
+        let saved_last_chat = persisted
+            .as_ref()
+            .and_then(|state| state.last_chat_server_id.clone());
         // Only write back when something actually changed: this runs on every
         // launch and a save is a full store read + rewrite.
         let mut mutated = false;
@@ -104,6 +107,9 @@ impl ConsoleDesktopApp {
                 mutated = true;
             }
         }
+        // A saved server that was removed since is simply not used.
+        self.last_chat_server_id = saved_last_chat
+            .filter(|id| self.environments.iter().any(|e| &e.id == id));
         if mutated {
             self.save_persisted_environments();
         }
@@ -182,7 +188,10 @@ impl ConsoleDesktopApp {
                 url: e.url.clone(),
             })
             .collect();
-        save_environments(PersistedEnvironmentsState { environments });
+        save_environments(PersistedEnvironmentsState {
+            environments,
+            last_chat_server_id: self.last_chat_server_id.clone(),
+        });
     }
 
     pub fn environment_rows(&self) -> Vec<EnvironmentRow> {
@@ -254,6 +263,7 @@ impl ConsoleDesktopApp {
         self.probe_environment(env_id, cx);
         self.load_all_environment_sessions(cx);
         self.sync_notification_streams(cx);
+        self.sync_server_streams(cx);
         crate::window::broadcast_settings_refresh(cx);
         cx.notify();
     }
@@ -280,8 +290,6 @@ impl ConsoleDesktopApp {
                 self.projects_by_env.remove(&env_id);
                 let was_selected = self.starting_server_id().as_deref() == Some(env_id.as_str());
                 if was_selected {
-                    self.port_stream = None;
-                    self.forwarded_ports_by_project.clear();
                     self.stt_status = None;
                     self.github_repos = None;
                     self.github_repos_loaded = false;
@@ -315,6 +323,7 @@ impl ConsoleDesktopApp {
             self.probe_environment(env_id, cx);
             self.load_all_environment_sessions(cx);
             self.sync_notification_streams(cx);
+            self.sync_server_streams(cx);
             crate::window::broadcast_settings_refresh(cx);
             cx.notify();
         }
@@ -345,6 +354,7 @@ impl ConsoleDesktopApp {
         self.session_env_hint.retain(|_, hinted| hinted != &env_id);
         self.session_layouts_cache.retain(|(env, _), _| env != &env_id);
         self.sync_notification_streams(cx);
+        self.sync_server_streams(cx);
         if self.sidebar_env_filter.as_deref() == Some(&env_id) {
             self.sidebar_env_filter = None;
         }
@@ -366,20 +376,12 @@ impl ConsoleDesktopApp {
             .update(cx, |p, _| p.set_client(client.clone()));
         self.project_browse_palette
             .update(cx, |p, _| p.set_client(client.clone()));
-        if let Some(ref computer) = self.computer_view {
-            computer.update(cx, |view, _| view.set_client(client.clone()));
-        }
-        if let Some(ref device) = self.device_view {
-            device.update(cx, |view, _| view.set_client(client));
-        }
     }
 
     /// Streams and loads that must talk to whichever server is active now.
     /// Run after the active client changes, and once at startup when it is set.
     pub(crate) fn restart_active_server_work(&mut self, cx: &mut Context<Self>) {
-        self.init_port_stream(cx);
-        self.init_automation_stream(cx);
-        self.init_webhook_stream(cx);
+        self.sync_server_streams(cx);
         self.refresh_draft_session_ids(cx);
         self.refresh_auth_status(cx);
         self.refresh_stt_status(cx);

@@ -243,6 +243,72 @@ impl ConsoleDesktopApp {
         self.persist_workspaces();
     }
 
+    /// Close the Computer and Devices surface of any server that no open tab
+    /// uses any more. A tab's desk key names its server, so the tabs decide
+    /// which servers still need a surface.
+    pub(crate) fn close_unused_server_views(&mut self, cx: &mut Context<Self>) {
+        let mut computer_servers = std::collections::HashSet::new();
+        let mut device_servers = std::collections::HashSet::new();
+        let mut roots: Vec<&console_core::WorkspaceNode> = vec![&self.workspace_root];
+        roots.extend(self.project_workspace_roots.values());
+        for root in roots {
+            for leaf in root.leaves() {
+                for tab in &leaf.tabs {
+                    let server = tab
+                        .project_id()
+                        .and_then(console_core::server_id_of_workspace_key)
+                        .map(str::to_owned)
+                        .unwrap_or_default();
+                    match tab {
+                        WorkspaceTabConfig::Computer { .. } => {
+                            computer_servers.insert(server);
+                        }
+                        WorkspaceTabConfig::Device { .. } => {
+                            device_servers.insert(server);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        let stale: Vec<String> = self
+            .computer_views
+            .keys()
+            .filter(|server| !computer_servers.contains(*server))
+            .cloned()
+            .collect();
+        for server in stale {
+            if let Some(view) = self.computer_views.remove(&server) {
+                view.update(cx, |view, cx| view.close(cx));
+                // GPUI focus stays on the dropped viewer's handle, which
+                // swallows keystrokes meant for the composer.
+                let entity = cx.entity().downgrade();
+                cx.defer(move |cx| {
+                    if let Some(window) = cx.active_window() {
+                        let _ = window.update(cx, |_, window, cx| {
+                            if view.focus_handle(cx).is_focused(window)
+                                && let Some(app) = entity.upgrade()
+                            {
+                                app.update(cx, |this, cx| this.focus_composer(window, cx));
+                            }
+                        });
+                    }
+                });
+            }
+        }
+        let stale: Vec<String> = self
+            .device_views
+            .keys()
+            .filter(|server| !device_servers.contains(*server))
+            .cloned()
+            .collect();
+        for server in stale {
+            if let Some(view) = self.device_views.remove(&server) {
+                view.update(cx, |view, cx| view.close(cx));
+            }
+        }
+    }
+
     /// Close and forget every browser view that no workspace references — not
     /// the open one, nor any stashed project workspace. A tab can leave the
     /// tree without going through `dispose_closed_tab` (e.g. a removed
@@ -511,40 +577,10 @@ impl ConsoleDesktopApp {
             WorkspaceTabConfig::Chat { .. } => {}
             WorkspaceTabConfig::Settings { .. } => {}
             WorkspaceTabConfig::Device { .. } => {
-                let still_open = self
-                    .workspace_root
-                    .leaves()
-                    .iter()
-                    .flat_map(|leaf| leaf.tabs.iter())
-                    .any(|open_tab| matches!(open_tab, WorkspaceTabConfig::Device { .. }));
-                if !still_open && let Some(device) = self.device_view.take() {
-                    device.update(cx, |view, cx| view.close(cx));
-                }
+                self.close_unused_server_views(cx);
             }
             WorkspaceTabConfig::Computer { .. } => {
-                let still_open = self
-                    .workspace_root
-                    .leaves()
-                    .iter()
-                    .flat_map(|leaf| leaf.tabs.iter())
-                    .any(|open_tab| matches!(open_tab, WorkspaceTabConfig::Computer { .. }));
-                if !still_open && let Some(view) = self.computer_view.take() {
-                    view.update(cx, |view, cx| view.close(cx));
-                    // GPUI focus stays on the dropped viewer's handle, which
-                    // swallows keystrokes meant for the composer.
-                    let entity = cx.entity().downgrade();
-                    cx.defer(move |cx| {
-                        if let Some(window) = cx.active_window() {
-                            let _ = window.update(cx, |_, window, cx| {
-                                if view.focus_handle(cx).is_focused(window)
-                                    && let Some(app) = entity.upgrade()
-                                {
-                                    app.update(cx, |this, cx| this.focus_composer(window, cx));
-                                }
-                            });
-                        }
-                    });
-                }
+                self.close_unused_server_views(cx);
             }
             WorkspaceTabConfig::FileTree { .. } => {
                 let tab_id = tab.id();

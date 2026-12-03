@@ -612,9 +612,9 @@ impl ConsoleDesktopApp {
             project_script_streams: std::collections::HashMap::new(),
             project_script_stream_seq: 0,
             active_project_shortcuts: std::collections::HashMap::new(),
-            device_view: None,
-            computer_view: None,
-            forwarded_ports_by_project: std::collections::HashMap::new(),
+            device_views: std::collections::HashMap::new(),
+            computer_views: std::collections::HashMap::new(),
+            forwarded_ports_by_server: std::collections::HashMap::new(),
             ports_menu_handle: console_ui::ContextMenuHandle::new(cx),
             menubar_file_menu: console_ui::ContextMenuHandle::new(cx),
             menubar_edit_menu: console_ui::ContextMenuHandle::new(cx),
@@ -626,11 +626,11 @@ impl ConsoleDesktopApp {
             git_badges: Rc::new(std::collections::HashMap::new()),
             file_tree_fs_watch: None,
             file_tree_git_watch: None,
-            port_stream: None,
-            automations: Vec::new(),
-            webhooks: Vec::new(),
-            automation_stream: None,
-            webhook_stream: None,
+            port_streams: std::collections::HashMap::new(),
+            automations_by_server: std::collections::HashMap::new(),
+            webhooks_by_server: std::collections::HashMap::new(),
+            automation_streams: std::collections::HashMap::new(),
+            webhook_streams: std::collections::HashMap::new(),
             fs_tree_fetch_pending: false,
             changes_review_data: std::collections::HashMap::new(),
             file_tree_data: std::collections::HashMap::new(),
@@ -847,9 +847,7 @@ impl ConsoleDesktopApp {
 
         // Port forwards can be created by the agent or another client. Keep the
         // title-bar popover synchronized without repeatedly probing the server.
-        app.init_port_stream(cx);
-        app.init_automation_stream(cx);
-        app.init_webhook_stream(cx);
+        app.sync_server_streams(cx);
 
         app
     }

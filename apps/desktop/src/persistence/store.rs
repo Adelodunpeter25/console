@@ -27,6 +27,10 @@ pub struct PersistedEnvironment {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct PersistedEnvironmentsState {
     pub environments: Vec<PersistedEnvironment>,
+    /// The server of the chat opened last: where a new chat and the Settings
+    /// pages start next launch.
+    #[serde(default)]
+    pub last_chat_server_id: Option<String>,
 }
 
 /// Which servers have already been shown the first-run setup panel.

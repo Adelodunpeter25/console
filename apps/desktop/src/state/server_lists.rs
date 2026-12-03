@@ -22,12 +22,31 @@ impl ConsoleDesktopApp {
         self.sessions_iter().find(|s| s.id == id)
     }
 
+    /// The server of the chat the workspace on screen belongs to, else the
+    /// starting server. Computer and Devices tabs only open with a chat, so for
+    /// them this is always that chat's server.
+    pub(crate) fn desk_server_id(&self) -> Option<String> {
+        self.workspace_chat()
+            .and_then(|(_, session_id)| self.env_id_for_session(session_id))
+            .or_else(|| self.starting_server_id())
+    }
+
     /// The client of the server that owns a chat. A chat no list holds yet
     /// falls back to the server in front.
     pub(crate) fn client_for_session(&self, session_id: &str) -> console_core::ConsoleClient {
         self.env_id_for_session(session_id)
             .and_then(|id| console_core::connections::shared().get(&id))
             .unwrap_or_else(|| self.client.clone())
+    }
+
+    /// Remember the server of the chat the user just opened or created, and save
+    /// it so the next launch starts there. Written only when it changes.
+    pub(crate) fn note_last_chat_server(&mut self, server_id: &str) {
+        if self.last_chat_server_id.as_deref() == Some(server_id) {
+            return;
+        }
+        self.last_chat_server_id = Some(server_id.to_string());
+        self.save_persisted_environments();
     }
 
     /// Where a new chat started from a project group should go. A group that
@@ -75,14 +94,6 @@ impl ConsoleDesktopApp {
         }
     }
 
-    /// The server that lists a project.
-    pub(crate) fn server_id_for_project(&self, project_id: &str) -> Option<String> {
-        self.projects_by_env
-            .iter()
-            .find(|(_, list)| list.iter().any(|p| p.id == project_id))
-            .map(|(id, _)| id.clone())
-    }
-
     /// List a chat under the server that created it, so its client, desk key and
     /// sidebar row name that server from the first frame.
     pub(crate) fn add_session_to_server(&mut self, server_id: Option<&str>, session: SessionHeader) {
@@ -90,7 +101,7 @@ impl ConsoleDesktopApp {
             Some(id) => {
                 self.session_env_hint
                     .insert(session.id.clone(), id.to_string());
-                self.last_chat_server_id = Some(id.to_string());
+                self.note_last_chat_server(id);
                 rc_slice_edit(
                     self.sessions_by_env
                         .entry(id.to_string())
@@ -215,6 +226,16 @@ impl ConsoleDesktopApp {
             .cloned()
             .collect();
         Rc::from(merged)
+    }
+
+    /// The projects of the server a pane's chat lives on. The docked composer
+    /// only ever works inside an existing chat, so its project picker offers that
+    /// chat's server's projects and never another server's.
+    pub(crate) fn projects_of_pane_server(&self, pane_id: &str) -> Rc<[ProjectInfo]> {
+        self.active_session_for_pane(pane_id)
+            .and_then(|id| self.env_id_for_session(&id))
+            .and_then(|server| self.projects_by_env.get(&server).cloned())
+            .unwrap_or_else(|| self.all_projects())
     }
 
     /// Every server's projects, for a picker that spans servers: choosing a

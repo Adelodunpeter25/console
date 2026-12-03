@@ -1,4 +1,4 @@
-//! Forwarded ports management and browser preview routing for workspace projects.
+//! Forwarded ports management and browser preview routing, per server.
 
 use std::rc::Rc;
 
@@ -6,49 +6,59 @@ use gpui::Context;
 
 use super::ConsoleDesktopApp;
 
+/// Map a server's reported remote ports to local forwards through that
+/// server's own client.
+async fn map_ports(
+    client: &console_core::ConsoleClient,
+    ports: &[console_core::ForwardedPort],
+) -> Vec<console_core::ForwardedPort> {
+    let remotes: Vec<u16> = ports.iter().map(|port| port.port as u16).collect();
+    let locals = client.local_forwards.ensure(&remotes).await;
+    locals
+        .into_iter()
+        .map(|forward| {
+            let project_id = ports
+                .iter()
+                .find(|p| p.port == forward.remote_port as i32)
+                .and_then(|p| p.project_id.clone());
+            console_core::ForwardedPort {
+                port: forward.remote_port as i32,
+                url: forward.local_url,
+                project_id,
+            }
+        })
+        .collect()
+}
+
 impl ConsoleDesktopApp {
-    /// Start one reconnecting SSE stream for the current backend environment.
-    pub fn init_port_stream(&mut self, cx: &mut Context<Self>) {
-        self.port_stream = None;
-        let client = self.client_for_selected_server();
+    /// One reconnecting SSE stream for a server's forwarded ports. The caller
+    /// keeps the task; dropping it stops the stream.
+    pub(crate) fn spawn_port_stream(
+        &self,
+        server_id: String,
+        url: String,
+        cx: &mut Context<Self>,
+    ) -> gpui::Task<()> {
         let transport = self.transport;
         let entity = cx.entity().downgrade();
-        self.port_stream = Some(cx.spawn(async move |_, cx| {
+        cx.spawn(async move |_, cx| {
             use futures_util::StreamExt;
             loop {
+                let client = super::environments::client_for_env(&server_id, &url).await;
                 match transport.watch_ports(&client, None).await {
                     Ok(mut stream) => {
                         while let Some(Ok(ports)) = stream.next().await {
-                            // Server reports remote ports; expose each one as a
-                            // real localhost URL owned by LocalForwardManager.
-                            let remotes: Vec<u16> =
-                                ports.iter().map(|port| port.port as u16).collect();
-                            let locals = client.local_forwards.ensure(&remotes).await;
-                            let mapped: Vec<console_core::ForwardedPort> = locals
-                                .into_iter()
-                                .map(|forward| {
-                                    let project_id = ports
-                                        .iter()
-                                        .find(|p| p.port == forward.remote_port as i32)
-                                        .and_then(|p| p.project_id.clone());
-                                    console_core::ForwardedPort {
-                                        port: forward.remote_port as i32,
-                                        url: forward.local_url,
-                                        project_id,
-                                    }
-                                })
-                                .collect();
+                            let mapped = map_ports(&client, &ports).await;
                             let _ = cx.update(|cx| {
                                 if let Some(app) = entity.upgrade() {
                                     app.update(cx, |this, cx| {
-                                        let key = "global".to_string();
-                                        let changed =
-                                            this.forwarded_ports_by_project.get(&key).is_none_or(
-                                                |current| current.as_ref() != mapped.as_slice(),
-                                            );
+                                        let changed = this
+                                            .forwarded_ports_by_server
+                                            .get(&server_id)
+                                            .is_none_or(|current| current.as_ref() != mapped.as_slice());
                                         if changed {
-                                            this.forwarded_ports_by_project
-                                                .insert(key, Rc::from(mapped));
+                                            this.forwarded_ports_by_server
+                                                .insert(server_id.clone(), Rc::from(mapped));
                                             cx.notify();
                                         }
                                     });
@@ -56,55 +66,41 @@ impl ConsoleDesktopApp {
                             });
                         }
                     }
-                    Err(error) => log::debug!("Port stream reconnecting: {error}"),
+                    Err(error) => log::debug!("Port stream for {server_id} reconnecting: {error}"),
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(3)).await;
             }
-        }));
+        })
     }
 
-    /// Retrieve the forwarded ports for the currently active workspace/project.
+    /// The forwarded ports of the server the workspace on screen belongs to.
+    /// Port forwards belong to a server, not to an individual project.
     pub fn forwarded_ports_for_active_workspace(&self) -> Rc<[console_core::ForwardedPort]> {
-        // Port forwards belong to the backend, not to an individual project.
-        self.forwarded_ports_by_project
-            .get("global")
-            .cloned()
+        self.desk_server_id()
+            .and_then(|id| self.forwarded_ports_by_server.get(&id).cloned())
             .unwrap_or_else(|| Rc::from([]))
     }
 
-    /// Fetch latest forwarded ports from the server.
+    /// Fetch the latest forwarded ports from the server on screen.
     pub fn fetch_forwarded_ports(&mut self, cx: &mut Context<Self>) {
-        let client = self.client_for_selected_server();
+        let Some(server_id) = self.desk_server_id() else {
+            return;
+        };
+        let client = self.client_for_server(&server_id);
         let entity = cx.entity().downgrade();
         cx.spawn(async move |_, cx| {
             if let Ok(ports) = client.ports.list(None).await {
-                let remotes: Vec<u16> = ports.iter().map(|port| port.port as u16).collect();
-                let locals = client.local_forwards.ensure(&remotes).await;
-                let mapped: Vec<console_core::ForwardedPort> = locals
-                    .into_iter()
-                    .map(|forward| {
-                        let project_id = ports
-                            .iter()
-                            .find(|p| p.port == forward.remote_port as i32)
-                            .and_then(|p| p.project_id.clone());
-                        console_core::ForwardedPort {
-                            port: forward.remote_port as i32,
-                            url: forward.local_url,
-                            project_id,
-                        }
-                    })
-                    .collect();
+                let mapped = map_ports(&client, &ports).await;
                 let _ = cx.update(|cx| {
                     if let Some(app) = entity.upgrade() {
                         app.update(cx, |this, cx| {
-                            let key = "global".to_string();
                             let changed = this
-                                .forwarded_ports_by_project
-                                .get(&key)
+                                .forwarded_ports_by_server
+                                .get(&server_id)
                                 .is_none_or(|current| current.as_ref() != mapped.as_slice());
                             if changed {
-                                this.forwarded_ports_by_project
-                                    .insert(key, Rc::from(mapped));
+                                this.forwarded_ports_by_server
+                                    .insert(server_id, Rc::from(mapped));
                                 cx.notify();
                             }
                         });
@@ -115,9 +111,12 @@ impl ConsoleDesktopApp {
         .detach();
     }
 
-    /// Unforward a port on the server.
+    /// Unforward a port on the server on screen.
     pub fn unforward_port(&mut self, port: u16, cx: &mut Context<Self>) {
-        let client = self.client_for_selected_server();
+        let Some(server_id) = self.desk_server_id() else {
+            return;
+        };
+        let client = self.client_for_server(&server_id);
         let entity = cx.entity().downgrade();
         cx.spawn(async move |_, cx| {
             if let Ok(()) = client.ports.unforward(port, None).await {
@@ -127,7 +126,7 @@ impl ConsoleDesktopApp {
                 let _ = cx.update(|cx| {
                     if let Some(app) = entity.upgrade() {
                         app.update(cx, |this, cx| {
-                            if let Some(list) = this.forwarded_ports_by_project.get_mut("global") {
+                            if let Some(list) = this.forwarded_ports_by_server.get_mut(&server_id) {
                                 let items = list
                                     .iter()
                                     .filter(|p| p.port != port as i32)
