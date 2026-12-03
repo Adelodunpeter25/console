@@ -20,6 +20,15 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 /**
+ * When the list should re-anchor to the newest row. Kept separate from the
+ * scroll plumbing so the rule itself is testable.
+ */
+internal object TranscriptFollow {
+    fun shouldScroll(hasNewItems: Boolean, viewportShrank: Boolean, activeRun: Boolean): Boolean =
+        hasNewItems || viewportShrank || activeRun
+}
+
+/**
  * Scroll state for one chat transcript: where the list is, whether new
  * messages should keep following it, and the viewport anchor used when older
  * messages are prepended.
@@ -177,15 +186,25 @@ internal fun rememberChatTranscriptScroll(
     // text selection or popup appearance on idle messages from slamming the transcript.
     val isActiveRun by rememberUpdatedState(running || isStreaming)
     var previousTotalCount by remember(sessionId) { mutableStateOf(0) }
+    var previousViewportHeight by remember(sessionId) { mutableStateOf(0) }
     LaunchedEffect(scroll) {
         snapshotFlow {
             val info = scroll.listState.layoutInfo
             val last = info.visibleItemsInfo.lastOrNull()
-            Triple(info.totalItemsCount, last?.index, last?.size)
-        }.collect { (totalCount, _, _) ->
+            listOf(info.totalItemsCount, last?.index ?: -1, last?.size ?: 0, info.viewportSize.height)
+        }.collect { (totalCount, _, _, viewportHeight) ->
             val hasNewItems = totalCount > previousTotalCount
             previousTotalCount = totalCount
-            if (scroll.following && !scroll.listState.isScrollInProgress && (hasNewItems || isActiveRun)) {
+            // The keyboard opening shrinks the viewport without adding or resizing
+            // any item, and a LazyColumn keeps its first visible index pinned — so
+            // the newest row slides out below the composer instead of the list
+            // travelling with the shrinking edge. The keyboard animates over many
+            // frames, so each shrink has to be chased, or the list ends up one
+            // frame's worth of growth behind every time.
+            val viewportShrank = previousViewportHeight > 0 && viewportHeight < previousViewportHeight
+            previousViewportHeight = viewportHeight
+            val shouldFollow = TranscriptFollow.shouldScroll(hasNewItems, viewportShrank, isActiveRun)
+            if (scroll.following && !scroll.listState.isScrollInProgress && shouldFollow) {
                 try { scroll.listState.scrollToBottom() } catch (_: Exception) {}
             }
         }
