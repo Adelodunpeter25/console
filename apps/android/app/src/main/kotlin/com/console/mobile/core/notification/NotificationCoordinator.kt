@@ -120,7 +120,7 @@ class NotificationCoordinator(
         if (event.kind == "read_state") {
             // Silent: another device read or unread a chat. Refresh the
             // lists so the dot follows without waiting for the next poll.
-            refreshLists()
+            refreshLists(serverId)
             return
         }
         if (event.kind == "session_deleted") {
@@ -136,7 +136,7 @@ class NotificationCoordinator(
         }
         if (event.kind == "done") {
             // Refresh sessions so the unread dot appears on Home immediately.
-            refreshLists()
+            refreshLists(serverId)
         }
 
         // Notifications post when the app is in the background or when
@@ -158,9 +158,8 @@ class NotificationCoordinator(
         }
     }
 
-    private fun refreshLists() {
-        sessionRepository.loadSessions()
-        sessionRepository.loadAllEnvironmentSessions()
+    private fun refreshLists(serverId: String) {
+        sessionRepository.refreshServer(serverId)
     }
 
     private companion object {

@@ -52,8 +52,18 @@ class ProjectStateHolder(initial: ProjectState = ProjectState()) {
         }
     }
     fun patchSession(id: String, patch: SessionHeader) {
-        _state.update { it.copy(sessions = it.sessions.map { s -> if (s.id == id) patch else s }) }
+        _state.update { state ->
+            state.copy(
+                sessions = replaceHeader(state.sessions, id, patch),
+                // A chat on another server lives in that server's cached list.
+                sessionsByEnv = state.sessionsByEnv.mapValues { (_, list) -> replaceHeader(list, id, patch) },
+            )
+        }
     }
+
+    /** The list with one chat's header replaced; the same list when it has no such chat. */
+    private fun replaceHeader(list: List<SessionHeader>, id: String, patch: SessionHeader): List<SessionHeader> =
+        if (list.none { it.id == id }) list else list.map { s -> if (s.id == id) patch else s }
     fun unsettleSession(id: String) {
         _state.update {
             it.copy(

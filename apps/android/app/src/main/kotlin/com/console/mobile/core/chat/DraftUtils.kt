@@ -18,6 +18,19 @@ fun isDraftSession(state: ChatSessionState): Boolean =
 
 fun hasPersistableDraft(state: ChatSessionState): Boolean = isDraftSession(state)
 
+/**
+ * The unsent drafts the chat list shows as rows of their own. The list is
+ * rebuilt whenever this changes, so it keeps only these: a chat that is
+ * streaming a reply changes its state many times a second, and none of that
+ * is a draft.
+ */
+fun draftChatsForList(chats: Map<String, ChatSessionState>): Map<String, ChatSessionState> =
+    chats.filter { (id, state) -> !isNewChatId(id) && state.turns.isEmpty() && isDraftSession(state) }
+
+/** Ids of every chat with an unsent draft, for the pencil on its row. */
+fun draftChatIds(chats: Map<String, ChatSessionState>): Set<String> =
+    chats.filterValues { isDraftSession(it) }.keys
+
 private val WHITESPACE_REGEX = Regex("\\s+")
 
 fun draftPreview(state: ChatSessionState, maxLen: Int = 48): String {

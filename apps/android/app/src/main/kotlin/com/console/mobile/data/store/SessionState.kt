@@ -45,6 +45,12 @@ class SessionStateHolder {
         _statuses.value = cur
     }
 
+    /** Set many chats' statuses with one update, instead of one map copy per chat. */
+    fun setStatuses(updates: Map<String, SessionStatus>) {
+        if (updates.isEmpty()) return
+        _statuses.value = _statuses.value + updates
+    }
+
     fun setStatus(id: String, status: SessionStatus) { _statuses.value = _statuses.value + (id to status) }
     fun clearStatus(id: String) { _statuses.value = _statuses.value - id }
     fun clearAll() { _statuses.value = emptyMap(); _views.value = emptyMap(); _sessionChanges.value = emptyMap() }

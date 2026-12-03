@@ -26,6 +26,19 @@ fun owningServerId(
 }
 
 /**
+ * A chat's header from the active list or, failing that, the list of the
+ * server it lives on. Screens use this instead of reading the active list, so
+ * a chat on another server has its title, status and launch state too.
+ */
+fun findSessionHeader(
+    sessionId: String,
+    activeSessions: List<SessionHeader>,
+    sessionsByEnv: Map<String, List<SessionHeader>>,
+): SessionHeader? =
+    activeSessions.firstOrNull { it.id == sessionId }
+        ?: sessionsByEnv.values.firstNotNullOfOrNull { list -> list.firstOrNull { it.id == sessionId } }
+
+/**
  * Sends a chat's calls to the server that owns it, whichever server is active.
  * A chat nobody lists yet falls back to the active server, which is where new
  * chats are made.

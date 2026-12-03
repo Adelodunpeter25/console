@@ -55,7 +55,6 @@ import com.console.mobile.AppContainer
 import com.console.mobile.core.chat.GroupedProjectSection
 import com.console.mobile.core.chat.buildGroupedProjectSections
 import com.console.mobile.core.chat.formatProjectTitle
-import com.console.mobile.core.chat.isDraftSession
 import com.console.mobile.core.chat.sessionBranch
 import com.console.mobile.core.util.ScrollMemory
 import com.console.mobile.core.util.folderName
@@ -93,6 +92,8 @@ import io.github.lyxnx.compose.ui.tablericons.outline.Server
 import io.github.lyxnx.compose.ui.tablericons.outline.X
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -112,7 +113,15 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     val projectState by AppContainer.projectStateHolder.state.collectAsStateWithLifecycle()
     val environmentsState by AppContainer.environmentsStateHolder.state.collectAsStateWithLifecycle()
-    val chatSessions by AppContainer.chatStateHolder.sessions.collectAsStateWithLifecycle()
+    // Only the drafts matter to this list. Collecting the whole chat map made
+    // the list regroup every chat on each streamed token of any running chat.
+    val chatStates = AppContainer.chatStateHolder.sessions
+    val listDrafts by remember {
+        chatStates.map { com.console.mobile.core.chat.draftChatsForList(it) }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = com.console.mobile.core.chat.draftChatsForList(chatStates.value))
+    val draftIds by remember {
+        chatStates.map { com.console.mobile.core.chat.draftChatIds(it) }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = com.console.mobile.core.chat.draftChatIds(chatStates.value))
     val sessionStatuses by AppContainer.sessionStateHolder.statuses.collectAsStateWithLifecycle()
     val allAutomations by AppContainer.automationsRepository.automations.collectAsStateWithLifecycle()
     val allWebhooks by AppContainer.automationsRepository.webhooks.collectAsStateWithLifecycle()
@@ -226,8 +235,8 @@ fun HomeScreen(
     }
 
     var filter by remember { mutableStateOf(HomeFilter.All) }
-    val allSections: List<GroupedProjectSection> = remember(mergedSessions, mergedProjects, chatSessions, searchQuery) {
-        buildGroupedProjectSections(mergedSessions, mergedProjects, chatSessions, searchQuery)
+    val allSections: List<GroupedProjectSection> = remember(mergedSessions, mergedProjects, listDrafts, searchQuery) {
+        buildGroupedProjectSections(mergedSessions, mergedProjects, listDrafts, searchQuery)
     }
     val sections: List<GroupedProjectSection> = remember(allSections, filter, sessionStatuses) {
         if (filter == HomeFilter.All) allSections
@@ -418,8 +427,7 @@ fun HomeScreen(
                                         items = section.data,
                                         key = { session -> "row-${section.projectId ?: section.projectName}-${session.id}" },
                                     ) { session ->
-                                        val draft = chatSessions[session.id]
-                                        val isDraft = draft != null && isDraftSession(draft)
+                                        val isDraft = session.id in draftIds
                                         val status: SessionStatus? = sessionStatuses[session.id]
                                             ?: SessionStatus.fromValue(session.status)
                                         val hostEnv = sessionEnvMap[session.id]

@@ -63,30 +63,48 @@ class SessionRepository(
         val envs = environmentsState?.state?.value?.environments.orEmpty()
         val registry = connections ?: return
         registry.sync(envs)
-        for (env in envs) {
-            val connection = registry.get(env.id) ?: continue
-            scope.launch {
-                try {
-                    val (envSessions, envProjects) = withContext(Dispatchers.IO) {
-                        connection.api.getSessions() to connection.api.getProjects()
-                    }
-                    registry.report(env.id, null)
-                    projectState.setEnvSessions(env.id, envSessions)
-                    projectState.setEnvProjects(env.id, envProjects)
-                    projectState.setEnvError(env.id, false)
-                    envSessions.forEach { h ->
-                        sessions.setStatus(h.id, com.console.mobile.data.model.SessionStatus.fromValue(h.status))
-                    }
-                } catch (e: Exception) {
-                    if (e is kotlinx.coroutines.CancellationException) throw e
-                    registry.report(env.id, e)
-                    projectState.setEnvError(env.id, true)
+        for (env in envs) loadEnvironmentSessions(env.id)
+    }
+
+    /** Refresh one server's chats and projects, whichever server is active. */
+    fun loadEnvironmentSessions(envId: String) {
+        val registry = connections ?: return
+        val env = environmentsState?.state?.value?.environments?.firstOrNull { it.id == envId } ?: return
+        val connection = registry.upsert(env)
+        scope.launch {
+            try {
+                val (envSessions, envProjects) = withContext(Dispatchers.IO) {
+                    connection.api.getSessions() to connection.api.getProjects()
                 }
+                registry.report(env.id, null)
+                projectState.setEnvSessions(env.id, envSessions)
+                projectState.setEnvProjects(env.id, envProjects)
+                projectState.setEnvError(env.id, false)
+                sessions.setStatuses(
+                    envSessions.associate { h ->
+                        h.id to com.console.mobile.data.model.SessionStatus.fromValue(h.status)
+                    },
+                )
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                registry.report(env.id, e)
+                projectState.setEnvError(env.id, true)
             }
         }
     }
 
+    /** A server announced a change: refresh that server only, not every server. */
+    fun refreshServer(envId: String) {
+        if (envId == environmentsState?.state?.value?.activeId) loadSessions() else loadEnvironmentSessions(envId)
+    }
+
     fun envIdForSession(sessionId: String): String? = router.serverIdFor(sessionId)
+
+    /** A chat's header from whichever server's list has it. */
+    private fun headerOf(id: String): SessionHeader? {
+        val s = projectState.state.value
+        return com.console.mobile.data.repo.findSessionHeader(id, s.sessions, s.sessionsByEnv)
+    }
 
     fun loadSessions() {
         scope.launch {
@@ -409,7 +427,7 @@ class SessionRepository(
     suspend fun settleSession(id: String, settled: Boolean) = withContext(Dispatchers.IO) {
         if (settled) router.apiFor(id).settleSession(id) else router.apiFor(id).unsettleSession(id)
         withContext(Dispatchers.Main.immediate) {
-            projectState.state.value.sessions.firstOrNull { it.id == id }?.let { header ->
+            headerOf(id)?.let { header ->
                 val patch = if (settled) {
                     // Pinned and settled are mutually exclusive: settling unpins.
                     header.copy(settled_at = System.currentTimeMillis(), pinned_at = null)
@@ -429,7 +447,7 @@ class SessionRepository(
      * dot clears on the next refresh.
      */
     suspend fun markSessionRead(id: String, force: Boolean = false) {
-        val header = projectState.state.value.sessions.firstOrNull { it.id == id } ?: return
+        val header = headerOf(id) ?: return
         // `force` is for a run that just finished on screen: the local header is
         // stale (it has not been refreshed since the run ended), so it still
         // reads as already-read while the server has just marked it unread.
@@ -451,13 +469,13 @@ class SessionRepository(
      * caller can show the reason.
      */
     suspend fun markSessionUnread(id: String) {
-        val header = projectState.state.value.sessions.firstOrNull { it.id == id } ?: return
+        val header = headerOf(id) ?: return
         if (header.unread) return
         projectState.patchSession(id, header.copy(unread = true))
         try {
             withContext(Dispatchers.IO) { router.apiFor(id).markSessionUnread(id) }
         } catch (e: Exception) {
-            projectState.state.value.sessions.firstOrNull { it.id == id }?.let {
+            headerOf(id)?.let {
                 projectState.patchSession(id, it.copy(unread = false))
             }
             throw e
