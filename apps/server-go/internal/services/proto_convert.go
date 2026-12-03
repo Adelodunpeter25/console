@@ -31,7 +31,10 @@ func GitSummaryToProto(s types.GitStatusSummary) *consolev1.GitStatusSummary {
 
 // GitCommitsToProto converts a commit history page to the canonical wire type.
 func GitCommitsToProto(c types.GitCommits) *consolev1.GitCommitsResponse {
-	out := &consolev1.GitCommitsResponse{IsGitRepository: c.IsGitRepository}
+	out := &consolev1.GitCommitsResponse{IsGitRepository: c.IsGitRepository, HasMore: c.HasMore}
+	if c.NextCursor != "" {
+		out.NextCursor = &c.NextCursor
+	}
 	for _, commit := range c.Commits {
 		out.Commits = append(out.Commits, &consolev1.GitCommit{
 			Sha:      commit.SHA,

@@ -97,7 +97,7 @@ func TestGitListCommitsOrderAndFields(t *testing.T) {
 	gitRun(t, repo, "commit", "-q", "-m", "Add b")
 
 	svc := gitsvc.NewGitService()
-	got := svc.ListCommits(repo, 10)
+	got := svc.ListCommits(repo, 10, "", "")
 	if !got.IsGitRepository {
 		t.Fatal("expected a git repository")
 	}
@@ -123,7 +123,7 @@ func TestGitListCommitsOrderAndFields(t *testing.T) {
 	}
 
 	// limit clamps instead of erroring.
-	if limited := svc.ListCommits(repo, 1); len(limited.Commits) != 1 {
+	if limited := svc.ListCommits(repo, 1, "", ""); len(limited.Commits) != 1 {
 		t.Fatalf("limit 1 returned %d commits", len(limited.Commits))
 	}
 }
@@ -133,7 +133,7 @@ func TestGitListCommitsWithoutRepoOrCommits(t *testing.T) {
 
 	// Not a repo at all: empty, not an error.
 	plain := t.TempDir()
-	if got := svc.ListCommits(plain, 5); got.IsGitRepository || len(got.Commits) != 0 {
+	if got := svc.ListCommits(plain, 5, "", ""); got.IsGitRepository || len(got.Commits) != 0 {
 		t.Fatalf("plain dir: %+v", got)
 	}
 
@@ -141,7 +141,7 @@ func TestGitListCommitsWithoutRepoOrCommits(t *testing.T) {
 	// shows the same empty state rather than an error banner.
 	unborn := t.TempDir()
 	gitRun(t, unborn, "init", "-q", "-b", "main")
-	got := svc.ListCommits(unborn, 5)
+	got := svc.ListCommits(unborn, 5, "", "")
 	if len(got.Commits) != 0 {
 		t.Fatalf("unborn HEAD: %+v", got)
 	}
@@ -161,7 +161,7 @@ func TestGitCommitDiffIsScoped(t *testing.T) {
 	gitRun(t, repo, "commit", "-q", "-am", "touch a")
 
 	svc := gitsvc.NewGitService()
-	head := svc.ListCommits(repo, 1).Commits[0]
+	head := svc.ListCommits(repo, 1, "", "").Commits[0]
 
 	whole, err := svc.GetCommitDiff(repo, head.SHA, "")
 	if err != nil {
@@ -214,7 +214,7 @@ func TestGitCommitFilesMergeAndRename(t *testing.T) {
 	gitRun(t, repo, "mv", "kept.txt", "moved.txt")
 	gitRun(t, repo, "commit", "-q", "-m", "rename")
 	svc := gitsvc.NewGitService()
-	renameHead := svc.ListCommits(repo, 1).Commits[0]
+	renameHead := svc.ListCommits(repo, 1, "", "").Commits[0]
 	renameFiles, err := svc.GetCommitFiles(repo, renameHead.SHA)
 	if err != nil {
 		t.Fatal(err)
@@ -235,7 +235,7 @@ func TestGitCommitFilesMergeAndRename(t *testing.T) {
 	gitRun(t, repo, "checkout", "-q", "main")
 	gitRun(t, repo, "merge", "-q", "--no-ff", "-m", "merge feature", "feat")
 
-	mergeHead := svc.ListCommits(repo, 1).Commits[0]
+	mergeHead := svc.ListCommits(repo, 1, "", "").Commits[0]
 	if mergeHead.Subject != "merge feature" {
 		t.Fatalf("head = %q", mergeHead.Subject)
 	}
@@ -271,7 +271,7 @@ func TestGitCommitFilesCountsAndBinary(t *testing.T) {
 	gitRun(t, repo, "commit", "-q", "-m", "grow and add binary")
 
 	svc := gitsvc.NewGitService()
-	head := svc.ListCommits(repo, 1).Commits[0]
+	head := svc.ListCommits(repo, 1, "", "").Commits[0]
 	files, err := svc.GetCommitFiles(repo, head.SHA)
 	if err != nil {
 		t.Fatal(err)

@@ -19,11 +19,11 @@ func TestGitCommitCachesInvalidateOnNewCommit(t *testing.T) {
 	gitRun(t, repo, "commit", "-q", "-m", "first")
 
 	svc := gitsvc.NewGitService()
-	if got := svc.ListCommits(repo, 10); len(got.Commits) != 1 {
+	if got := svc.ListCommits(repo, 10, "", ""); len(got.Commits) != 1 {
 		t.Fatalf("commits: %d, want 1", len(got.Commits))
 	}
 	// Reuse: a second read of an unchanged repo must agree.
-	if got := svc.ListCommits(repo, 10); len(got.Commits) != 1 {
+	if got := svc.ListCommits(repo, 10, "", ""); len(got.Commits) != 1 {
 		t.Fatalf("cached read: %d, want 1", len(got.Commits))
 	}
 
@@ -31,7 +31,7 @@ func TestGitCommitCachesInvalidateOnNewCommit(t *testing.T) {
 	// must not need its TTL to expire before showing the new commit.
 	writeFile(t, repo, "a.txt", "one\ntwo\n")
 	gitRun(t, repo, "commit", "-q", "-am", "second")
-	got := svc.ListCommits(repo, 10)
+	got := svc.ListCommits(repo, 10, "", "")
 	if len(got.Commits) != 2 {
 		t.Fatalf("after commit: %d commits, want 2", len(got.Commits))
 	}
@@ -75,7 +75,7 @@ func TestGitCommitReadsCoalesce(t *testing.T) {
 	gitRun(t, repo, "commit", "-q", "-am", "second")
 
 	svc := gitsvc.NewGitService()
-	head := svc.ListCommits(repo, 1).Commits[0].SHA
+	head := svc.ListCommits(repo, 1, "", "").Commits[0].SHA
 
 	var wg sync.WaitGroup
 	results := make([][]int, 8)

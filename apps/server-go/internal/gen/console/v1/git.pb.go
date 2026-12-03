@@ -309,8 +309,13 @@ type GitCommitsResponse struct {
 	// False for a plain directory and for a repo whose HEAD has no commits
 	// yet; canonical omission keeps an empty history a short payload.
 	IsGitRepository bool `protobuf:"varint,2,opt,name=is_git_repository,json=isGitRepository,proto3" json:"is_git_repository,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The sha to resume from for the next page, echoed back as 'before'.
+	// Absent when this page is the end of the history.
+	NextCursor *string `protobuf:"bytes,3,opt,name=next_cursor,json=nextCursor,proto3,oneof" json:"next_cursor,omitempty"`
+	// True when at least one more commit exists beyond this page.
+	HasMore       bool `protobuf:"varint,4,opt,name=has_more,json=hasMore,proto3" json:"has_more,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GitCommitsResponse) Reset() {
@@ -353,6 +358,20 @@ func (x *GitCommitsResponse) GetCommits() []*GitCommit {
 func (x *GitCommitsResponse) GetIsGitRepository() bool {
 	if x != nil {
 		return x.IsGitRepository
+	}
+	return false
+}
+
+func (x *GitCommitsResponse) GetNextCursor() string {
+	if x != nil && x.NextCursor != nil {
+		return *x.NextCursor
+	}
+	return ""
+}
+
+func (x *GitCommitsResponse) GetHasMore() bool {
+	if x != nil {
+		return x.HasMore
 	}
 	return false
 }
@@ -642,10 +661,14 @@ const file_console_v1_git_proto_rawDesc = "" +
 	"\tshort_sha\x18\x02 \x01(\tR\bshortSha\x12\x18\n" +
 	"\asubject\x18\x03 \x01(\tR\asubject\x12\x16\n" +
 	"\x06author\x18\x04 \x01(\tR\x06author\x12\x12\n" +
-	"\x04date\x18\x05 \x01(\tR\x04date\"q\n" +
+	"\x04date\x18\x05 \x01(\tR\x04date\"\xc2\x01\n" +
 	"\x12GitCommitsResponse\x12/\n" +
 	"\acommits\x18\x01 \x03(\v2\x15.console.v1.GitCommitR\acommits\x12*\n" +
-	"\x11is_git_repository\x18\x02 \x01(\bR\x0fisGitRepository\"H\n" +
+	"\x11is_git_repository\x18\x02 \x01(\bR\x0fisGitRepository\x12$\n" +
+	"\vnext_cursor\x18\x03 \x01(\tH\x00R\n" +
+	"nextCursor\x88\x01\x01\x12\x19\n" +
+	"\bhas_more\x18\x04 \x01(\bR\ahasMoreB\x0e\n" +
+	"\f_next_cursor\"H\n" +
 	"\x16GitCommitFilesResponse\x12.\n" +
 	"\x05files\x18\x01 \x03(\v2\x18.console.v1.GitFileEntryR\x05files\"U\n" +
 	"\rGitBranchInfo\x12\x12\n" +
@@ -705,6 +728,7 @@ func file_console_v1_git_proto_init() {
 	}
 	file_console_v1_git_proto_msgTypes[0].OneofWrappers = []any{}
 	file_console_v1_git_proto_msgTypes[2].OneofWrappers = []any{}
+	file_console_v1_git_proto_msgTypes[4].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

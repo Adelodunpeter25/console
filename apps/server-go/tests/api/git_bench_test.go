@@ -55,14 +55,14 @@ func BenchmarkGitListCommits(b *testing.B) {
 	svc := gitsvc.NewGitService()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		svc.ListCommits(repo, 30)
+		svc.ListCommits(repo, 30, "", "")
 	}
 }
 
 func BenchmarkGitCommitFiles(b *testing.B) {
 	repo := bigRepo(b)
 	svc := gitsvc.NewGitService()
-	head := svc.ListCommits(repo, 1).Commits[0].SHA
+	head := svc.ListCommits(repo, 1, "", "").Commits[0].SHA
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		if _, err := svc.GetCommitFiles(repo, head); err != nil {
@@ -74,7 +74,7 @@ func BenchmarkGitCommitFiles(b *testing.B) {
 func BenchmarkGitCommitDiff(b *testing.B) {
 	repo := bigRepo(b)
 	svc := gitsvc.NewGitService()
-	head := svc.ListCommits(repo, 1).Commits[0].SHA
+	head := svc.ListCommits(repo, 1, "", "").Commits[0].SHA
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		if out, err := svc.GetCommitDiff(repo, head, ""); err != nil || out == "" {
@@ -88,7 +88,7 @@ func BenchmarkGitCommitDiff(b *testing.B) {
 func BenchmarkGitDiffProtoJSON(b *testing.B) {
 	repo := bigRepo(b)
 	svc := gitsvc.NewGitService()
-	head := svc.ListCommits(repo, 1).Commits[0].SHA
+	head := svc.ListCommits(repo, 1, "", "").Commits[0].SHA
 	diff, err := svc.GetCommitDiff(repo, head, "")
 	if err != nil {
 		b.Fatal(err)

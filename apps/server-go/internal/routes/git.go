@@ -27,6 +27,20 @@ import (
 // to a watch stream.
 const gitStatusDebounce = 1500 * time.Millisecond
 
+// pageLimit reads the 'limit' query parameter, leaving 0 for the service to
+// default.
+func pageLimit(c *fiber.Ctx) (int, error) {
+	raw := c.Query("limit")
+	if raw == "" {
+		return 0, nil
+	}
+	parsed, err := strconv.Atoi(raw)
+	if err != nil {
+		return 0, fmt.Errorf("Query parameter 'limit' must be a number.")
+	}
+	return parsed, nil
+}
+
 func RegisterGitRoutes(app *fiber.App, git *gitsvc.GitService, watch *fs.FsWatchService) {
 	h := app.Group("/api/git")
 
@@ -136,21 +150,22 @@ func RegisterGitRoutes(app *fiber.App, git *gitsvc.GitService, watch *fs.FsWatch
 		return okProto(c, &consolev1.GitDiffResponse{Path: filePath, Diff: diff})
 	})
 
-	// GET /api/git/log — recent commits for the picker, newest first.
+	// GET /api/git/log?path=&limit=&before=&q=
+	// One page of HEAD's history, newest first. Before is the sha to resume
+	// from (see ListCommits for why it is a sha and not an offset); q filters by
+	// commit message.
 	h.Get("/log", func(c *fiber.Ctx) error {
 		repoPath := c.Query("path")
 		if repoPath == "" {
 			return fail(c, fmt.Errorf("Query parameter 'path' is required."))
 		}
-		limit := 0
-		if raw := c.Query("limit"); raw != "" {
-			parsed, err := strconv.Atoi(raw)
-			if err != nil {
-				return fail(c, fmt.Errorf("Query parameter 'limit' must be a number."))
-			}
-			limit = parsed
+		limit, err := pageLimit(c)
+		if err != nil {
+			return fail(c, err)
 		}
-		return okProto(c, services.GitCommitsToProto(git.ListCommits(repoPath, limit)))
+		return okProto(c, services.GitCommitsToProto(
+			git.ListCommits(repoPath, limit, c.Query("before"), c.Query("q")),
+		))
 	})
 
 	// GET /api/git/log/watch — SSE commit log: a snapshot on subscribe, then
@@ -165,21 +180,21 @@ func RegisterGitRoutes(app *fiber.App, git *gitsvc.GitService, watch *fs.FsWatch
 		if repoPath == "" {
 			return fail(c, fmt.Errorf("Query parameter 'path' is required."))
 		}
-		limit := 0
-		if raw := c.Query("limit"); raw != "" {
-			parsed, err := strconv.Atoi(raw)
-			if err != nil {
-				return fail(c, fmt.Errorf("Query parameter 'limit' must be a number."))
-			}
-			limit = parsed
+		limit, err := pageLimit(c)
+		if err != nil {
+			return fail(c, err)
 		}
+		// The stream always carries the first page of the unfiltered log: its
+		// job is "history changed at the top", and the client merges by sha.
+		// Honouring a deep cursor here would re-send the whole loaded tail on
+		// every commit event.
 		watch.Watch(repoPath)
 		return streamSSE(c, func(sse *sseStream) {
 			events := watch.Subscribe(repoPath)
 			defer watch.Unsubscribe(events)
 
 			sendLog := func() error {
-				raw, err := protoMarshal.Marshal(services.GitCommitsToProto(git.ListCommits(repoPath, limit)))
+				raw, err := protoMarshal.Marshal(services.GitCommitsToProto(git.ListCommits(repoPath, limit, "", "")))
 				if err != nil {
 					return nil
 				}

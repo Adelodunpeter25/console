@@ -45,4 +45,7 @@ type GitCommits struct {
 	// whose HEAD is unborn — "git log" fails there exactly like it does
 	// outside a repo, and the picker shows the same empty state for both.
 	IsGitRepository bool
+	// NextCursor is the sha to resume from; empty at the end of history.
+	NextCursor string
+	HasMore    bool
 }

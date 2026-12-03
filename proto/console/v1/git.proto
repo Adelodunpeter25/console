@@ -47,6 +47,11 @@ message GitCommitsResponse {
   // False for a plain directory and for a repo whose HEAD has no commits
   // yet; canonical omission keeps an empty history a short payload.
   bool is_git_repository = 2;
+  // The sha to resume from for the next page, echoed back as 'before'.
+  // Absent when this page is the end of the history.
+  optional string next_cursor = 3;
+  // True when at least one more commit exists beyond this page.
+  bool has_more = 4;
 }
 
 message GitCommitFilesResponse {
