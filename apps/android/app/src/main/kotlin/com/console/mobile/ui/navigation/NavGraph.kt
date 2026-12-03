@@ -84,7 +84,8 @@ fun AppNavGraph() {
     val navController = rememberNavController()
     val appState by AppContainer.appStateHolder.state.collectAsStateWithLifecycle()
 
-    if (appState.backendUrl.isNullOrBlank()) {
+    val savedServers by AppContainer.environmentsStateHolder.state.collectAsStateWithLifecycle()
+    if (savedServers.environments.isEmpty()) {
         OnboardingScreen(onConnected = {})
         ConfirmPromptHost()
         return
@@ -98,8 +99,8 @@ fun AppNavGraph() {
     // runs the check again for that server alone.
     val setupState by AppContainer.setupStateHolder.state.collectAsStateWithLifecycle()
     val environments by AppContainer.environmentsStateHolder.state.collectAsStateWithLifecycle()
-    LaunchedEffect(environments.activeId, appState.backendUrl) {
-        AppContainer.setupRepository.maybeShow(environments.activeId)
+    LaunchedEffect(environments.environments.map { it.id }) {
+        AppContainer.setupRepository.maybeShow(AppContainer.settingsServers.defaultId())
     }
     // Setup appears as the start destination when the app opens onto a server
     // that has not been through it, so there is no flash of Home first.

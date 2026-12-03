@@ -103,7 +103,7 @@ fun OnboardingScreen(onConnected: () -> Unit) {
                         }
                         val label = serverName.ifBlank { urlHostPort(normalized) }
                         withContext(Dispatchers.IO) {
-                            AppContainer.environmentsRepository.activateUrl(label, normalized)
+                            AppContainer.environmentsRepository.connectUrl(label, normalized)
                         }
                         onConnected()
                     } catch (e: Exception) {

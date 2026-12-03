@@ -15,7 +15,6 @@ import com.console.mobile.core.chat.TranscriptTurn
 
 import com.console.mobile.core.util.mentionPaths
 import com.console.mobile.data.api.ConsoleApi
-import com.console.mobile.data.api.ConsoleApiClient
 import com.console.mobile.data.api.ConsoleJson
 import com.console.mobile.data.model.AgentMessage
 import com.console.mobile.data.model.AgentSessionEvent
@@ -49,8 +48,6 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
 class ChatRepository(
-    private val api: ConsoleApi,
-    private val apiClient: ConsoleApiClient,
     private val router: ChatServerRouter,
     private val streamClient: ChatStreamClient,
     private val chats: ChatStateHolder,
@@ -242,8 +239,8 @@ class ChatRepository(
                 updated_at = System.currentTimeMillis(),
             )
             try {
-                val result = withContext(Dispatchers.IO) { router.fallback().putDraft(draft) }
-                result.draft?.let { serverDrafts[FLOATING_DRAFT_KEY] = it }
+                val result = withContext(Dispatchers.IO) { (router.serverForNewChat()?.let { router.apiForServer(it) } ?: return@withContext null).putDraft(draft) }
+                result?.draft?.let { serverDrafts[FLOATING_DRAFT_KEY] = it }
             } catch (_: Exception) {
             }
         }

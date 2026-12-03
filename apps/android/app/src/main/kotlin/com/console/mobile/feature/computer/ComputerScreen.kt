@@ -68,14 +68,14 @@ fun ComputerScreen(
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
 ) {
-    val appState by AppContainer.appStateHolder.state.collectAsStateWithLifecycle()
-    val backendUrl = appState.backendUrl ?: ""
+    val server = com.console.mobile.ui.components.common.new.rememberServerChoice()
+    val serverId = server.serverId
     var streamStatus by remember { mutableStateOf("idle") }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var pageReady by remember { mutableStateOf(false) }
 
-    val streamUrl = remember(backendUrl) {
-        if (backendUrl.isBlank()) "" else AppContainer.deviceRepository.getComputerStreamUrl()
+    val streamUrl = remember(serverId) {
+        if (serverId == null) "" else AppContainer.deviceRepository.getComputerStreamUrl(serverId)
     }
 
     LaunchedEffect(streamUrl, webViewRef, pageReady) {
@@ -95,7 +95,17 @@ fun ComputerScreen(
     ) {
         PageHeader(
             title = "Computer",
+            subtitle = server.name,
             onBack = onBack,
+            actions = {
+                if (server.canChange) {
+                    com.console.mobile.ui.components.common.new.HeaderIconButton(
+                        icon = com.console.mobile.ui.components.common.new.ServerIconVector,
+                        contentDescription = "Switch server",
+                        onClick = server.open,
+                    )
+                }
+            },
         )
 
         Box(

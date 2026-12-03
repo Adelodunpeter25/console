@@ -4,8 +4,6 @@ import android.content.Context
 import com.console.mobile.core.forward.LocalForwardManager
 import com.console.mobile.core.notification.LocalNotificationPresenter
 import com.console.mobile.core.notification.NotificationCoordinator
-import com.console.mobile.data.api.ConsoleApi
-import com.console.mobile.data.api.ConsoleApiClient
 import com.console.mobile.data.api.HttpTransport
 import com.console.mobile.data.api.OkHttpConsoleApi
 import com.console.mobile.data.api.ServerConnections
@@ -137,11 +135,7 @@ object AppContainer {
     lateinit var settingsServers: SettingsServers
         private set
 
-    lateinit var consoleApiClient: ConsoleApiClient
-        private set
 
-    lateinit var consoleApi: ConsoleApi
-        private set
 
     lateinit var appStateHolder: AppStateHolder
         private set
@@ -231,8 +225,6 @@ object AppContainer {
     lateinit var deviceRepository: com.console.mobile.data.repo.DeviceRepository
         private set
 
-    lateinit var localForwardManager: LocalForwardManager
-        private set
 
     lateinit var portsRepository: PortsRepository
         private set
@@ -285,19 +277,15 @@ object AppContainer {
             persist = { preferencesStore.settingsServerId = it },
         )
 
-        consoleApiClient = ConsoleApiClient(
-            httpCallClient = httpCallClient,
-            httpClient = httpClient,
-            preferencesStore = preferencesStore,
-            tokenStore = tokenStore,
+        // Pairing posts to the address it is given, so it needs no saved server and
+        // no credential. Every other call goes through a saved server's own connection.
+        val pairingApi = OkHttpConsoleApi(
+            HttpTransport(
+                callClient = httpCallClient,
+                baseUrl = { error("Pairing names its own address") },
+                authToken = { null },
+            ),
         )
-
-        val transport = HttpTransport(
-            callClient = httpCallClient,
-            baseUrl = { consoleApiClient.baseUrl },
-            authToken = { consoleApiClient.authToken },
-        )
-        consoleApi = OkHttpConsoleApi(transport)
 
         appStateHolder = AppStateHolder()
         chatStateHolder = ChatStateHolder()
@@ -323,8 +311,6 @@ object AppContainer {
             connections = serverConnections,
             environmentsState = environmentsStateHolder,
             projectState = projectStateHolder,
-            fallbackApi = consoleApi,
-            fallbackClient = consoleApiClient,
             draftServer = { id -> sessionStateHolder.getView(id).serverId },
         )
         projectRepository = ProjectRepository(
@@ -358,13 +344,12 @@ object AppContainer {
             integrationsState = integrationsStateHolder,
         )
         gitRepository = GitRepository(
-            api = consoleApi,
-            apiClient = consoleApiClient,
+            servers = settingsServers,
             router = chatServerRouter,
             httpClient = httpClient,
         )
         terminalRepository = TerminalRepository(
-            apiClient = consoleApiClient,
+            servers = settingsServers,
             httpClient = httpClient,
             terminalState = terminalStateHolder,
         )
@@ -373,8 +358,6 @@ object AppContainer {
         )
 
         chatRepository = ChatRepository(
-            api = consoleApi,
-            apiClient = consoleApiClient,
             router = chatServerRouter,
             streamClient = streamClient,
             chats = chatStateHolder,
@@ -383,7 +366,6 @@ object AppContainer {
             providerRepo = providerRepository,
         )
         sessionRepository = SessionRepository(
-            api = consoleApi,
             router = chatServerRouter,
             projectState = projectStateHolder,
             sessions = sessionStateHolder,
@@ -395,7 +377,7 @@ object AppContainer {
             onSessionGone = { chatRepository.discard(it) },
         )
         authRepository = AuthRepository(
-            pairingApi = consoleApi,
+            pairingApi = pairingApi,
             servers = settingsServers,
             authState = authStateHolder,
             tokenStore = tokenStore,
@@ -409,35 +391,16 @@ object AppContainer {
         // Seed now rather than waiting for NavGraph's LaunchedEffect: the nav
         // graph picks its start destination from this, so an unseeded holder
         // would compose Home first and flash before switching to setup.
-        setupRepository.maybeShow(environmentsStateHolder.state.value.activeId)
-        deviceRepository = com.console.mobile.data.repo.DeviceRepository(
-            api = consoleApi,
-            apiClient = consoleApiClient,
-        )
+        setupRepository.maybeShow(settingsServers.defaultId())
+        deviceRepository = com.console.mobile.data.repo.DeviceRepository(servers = settingsServers)
         // Ports: the server's forwarded dev ports plus this device's loopback
         // tunnels into them, so the built-in browser can open a dev server that
         // only exists on the backend's own localhost.
-        localForwardManager = LocalForwardManager(
-            client = httpClient,
-            baseUrl = { consoleApiClient.baseUrl },
-            authToken = { consoleApiClient.authToken },
-        )
-        portsRepository = PortsRepository(
-            api = consoleApi,
-            forwards = localForwardManager,
-        )
+        portsRepository = PortsRepository(servers = settingsServers, httpClient = httpClient)
         // Run scripts: console.toml [scripts] for the chat's project, with live
         // run output over the run's SSE stream.
-        scriptsRepository = ScriptsRepository(
-            api = consoleApi,
-            apiClient = consoleApiClient,
-            httpClient = httpClient,
-        )
-        automationsRepository = AutomationsRepository(
-            api = consoleApi,
-            apiClient = consoleApiClient,
-            httpClient = httpClient,
-        )
+        scriptsRepository = ScriptsRepository(servers = settingsServers, httpClient = httpClient)
+        automationsRepository = AutomationsRepository(servers = settingsServers, httpClient = httpClient)
         environmentsRepository = EnvironmentsRepository(
             preferencesStore = preferencesStore,
             environmentsState = environmentsStateHolder,
@@ -453,13 +416,15 @@ object AppContainer {
             integrationsState = integrationsStateHolder,
             terminalState = terminalStateHolder,
             onChatsGone = { ids -> ids.forEach { chatRepository.discard(it) } },
-            onBackendUrlChanged = {
-                // Tunnels are bound to the server they were opened against, so
-                // they do not survive a switch; the next refresh rebuilds them
-                // for whichever server is active now.
-                backgroundScope.launch { portsRepository.stop() }
-                scriptsRepository.clear()
-                automationsRepository.restart()
+            onServerGone = { id ->
+                // Tunnels, terminals and script runs are bound to the server they
+                // were opened against, so they go with it. Other servers' stay.
+                backgroundScope.launch { portsRepository.stop(id) }
+                terminalRepository.closeServer(id)
+                scriptsRepository.clear(id)
+            },
+            onServersChanged = {
+                automationsRepository.sync()
                 sessionRepository.loadAllServers()
                 // Each saved server's catalog, usage, auth and speech-to-text
                 // status load under its own id, so a chat or page on any of
@@ -481,7 +446,7 @@ object AppContainer {
             )
         }
 
-        automationsRepository.start()
+        automationsRepository.sync()
         for (id in settingsServers.ids()) loadServerSettings(id)
 
         notificationCoordinator = NotificationCoordinator(

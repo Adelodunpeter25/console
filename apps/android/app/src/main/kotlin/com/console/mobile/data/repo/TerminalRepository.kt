@@ -1,6 +1,5 @@
 package com.console.mobile.data.repo
 
-import com.console.mobile.data.api.ConsoleApiClient
 import com.console.mobile.data.model.INPUT_FRAME_TAG
 import com.console.mobile.data.model.OUTPUT_FRAME_TAG
 import com.console.mobile.data.model.TerminalSpawnParams
@@ -41,7 +40,7 @@ interface TerminalSink {
 private const val TERMINAL_OPEN_TIMEOUT_MS = 20_000L
 
 class TerminalRepository(
-    private val apiClient: ConsoleApiClient,
+    private val servers: SettingsServers,
     private val httpClient: OkHttpClient,
     private val terminalState: TerminalStateHolder,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
@@ -50,6 +49,7 @@ class TerminalRepository(
     private val openingDeferreds = ConcurrentHashMap<String, CompletableDeferred<TerminalSpawned>>()
 
     suspend fun openTerminal(
+        serverId: String,
         projectId: String,
         cwd: String,
         cols: Int = 80,
@@ -57,7 +57,8 @@ class TerminalRepository(
         label: String? = null,
         shell: String? = null,
     ): TerminalSpawned {
-        val cacheKey = "$projectId::$cwd"
+        val connection = servers.requireConnection(serverId)
+        val cacheKey = "$serverId::$projectId::$cwd"
         val existing = openingDeferreds[cacheKey]
         // Bounded too: the first caller owns cleanup, but a joiner must not be
         // able to hang forever either.
@@ -76,10 +77,10 @@ class TerminalRepository(
             shell = shell,
             proto = "binary",
         )
-        val url = buildTerminalWsUrl(apiClient.baseUrl, params)
+        val url = buildTerminalWsUrl(connection.baseUrl(), params)
 
         val reqBuilder = Request.Builder().url(url)
-        apiClient.authToken?.let {
+        connection.authToken()?.let {
             reqBuilder.addHeader("Authorization", "Bearer $it")
         }
 
@@ -127,6 +128,7 @@ class TerminalRepository(
                                 spawned.id,
                                 TerminalRecord(
                                     id = spawned.id,
+                                    serverId = serverId,
                                     projectId = projectId,
                                     status = TerminalStatus.Running,
                                     pid = spawned.pid,
@@ -241,6 +243,16 @@ class TerminalRepository(
         sink?.kill()
         sink?.close()
         terminalState.remove(terminalId)
+    }
+
+    /** Close this server's terminals only; other servers' keep running. */
+    fun closeServer(serverId: String) {
+        val ids = terminalState.terminals.value.values.filter { it.serverId == serverId }.map { it.id }
+        for (id in ids) {
+            try { sinks.remove(id)?.close() } catch (_: Exception) {}
+            terminalState.remove(id)
+        }
+        openingDeferreds.keys.filter { it.startsWith("$serverId::") }.forEach { openingDeferreds.remove(it) }
     }
 
     fun clearAll() {

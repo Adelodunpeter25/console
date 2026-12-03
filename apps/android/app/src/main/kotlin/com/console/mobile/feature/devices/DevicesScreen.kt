@@ -93,6 +93,8 @@ fun DevicesScreen(
     onBack: (() -> Unit)? = null,
 ) {
     val repo = AppContainer.deviceRepository
+    val server = com.console.mobile.ui.components.common.new.rememberServerChoice()
+    val serverId = server.serverId
     val devices by repo.devices.collectAsStateWithLifecycle()
     val isLoading by repo.isLoading.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -107,8 +109,9 @@ fun DevicesScreen(
     var pageReady by remember { mutableStateOf(false) }
     var dropdownExpanded by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        repo.refreshDevices()
+    LaunchedEffect(serverId) {
+        selectedDevice = null
+        serverId?.let { repo.refreshDevices(it) }
     }
 
     // Keep selected device reference updated from polled device list
@@ -129,7 +132,7 @@ fun DevicesScreen(
         if (isBooting) {
             while (isActive && isBooting) {
                 delay(3000)
-                repo.refreshDevices()
+                serverId?.let { repo.refreshDevices(it) }
             }
         }
     }
@@ -140,7 +143,7 @@ fun DevicesScreen(
         if (!pageReady) return@LaunchedEffect
         val dev = selectedDevice
         if (dev != null && dev.isBooted) {
-            val streamUrl = repo.getStreamUrl(dev.id, dev.platform)
+            val streamUrl = repo.getStreamUrl(serverId ?: return@LaunchedEffect, dev.id, dev.platform)
             val config = buildJsonObject {
                 put("streamUrl", streamUrl)
             }.toString()
@@ -159,8 +162,16 @@ fun DevicesScreen(
     ) {
         PageHeader(
             title = "Devices",
+            subtitle = server.name,
             onBack = onBack,
             actions = {
+                if (server.canChange) {
+                    HeaderIconButton(
+                        icon = com.console.mobile.ui.components.common.new.ServerIconVector,
+                        contentDescription = "Switch server",
+                        onClick = server.open,
+                    )
+                }
                 // The one device control worth having: on a booted device, send
                 // it to its home screen. Everything else lives on the device.
                 val booted = selectedDevice?.isBooted == true
@@ -274,7 +285,7 @@ fun DevicesScreen(
 
             // Refresh button
             IconButton(
-                onClick = { scope.launch { repo.refreshDevices() } },
+                onClick = { scope.launch { serverId?.let { repo.refreshDevices(it) } } },
                 modifier = Modifier.size(40.dp),
             ) {
                 if (isLoading) {
@@ -291,7 +302,7 @@ fun DevicesScreen(
                     selectedDevice?.let { dev ->
                         isBooting = true
                         scope.launch {
-                            repo.bootDevice(dev.id, dev.platform)
+                            repo.bootDevice(serverId ?: return@launch, dev.id, dev.platform)
                         }
                     }
                 },
@@ -314,7 +325,7 @@ fun DevicesScreen(
                         isStopping = true
                         webViewRef?.evaluateJavascript("window.__consoleDevice && window.__consoleDevice.stop()", null)
                         scope.launch {
-                            repo.shutdownDevice(dev.id, dev.platform)
+                            repo.shutdownDevice(serverId ?: return@launch, dev.id, dev.platform)
                             isStopping = false
                         }
                     }

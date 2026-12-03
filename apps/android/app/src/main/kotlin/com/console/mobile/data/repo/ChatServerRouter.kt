@@ -1,7 +1,7 @@
 package com.console.mobile.data.repo
 
 import com.console.mobile.data.api.ConsoleApi
-import com.console.mobile.data.api.ConsoleApiClient
+import com.console.mobile.data.api.ApiException
 import com.console.mobile.data.api.ServerConnection
 import com.console.mobile.data.api.ServerConnections
 import com.console.mobile.data.store.EnvironmentsStateHolder
@@ -116,16 +116,14 @@ fun mergeServerLists(
 }
 
 /**
- * Sends a chat's calls to the server that owns it, whichever server is active.
- * A chat nobody lists yet falls back to the active server, which is where new
- * chats are made.
+ * Sends a chat's calls to the server that owns it. A new chat uses the server
+ * picked in its composer; a chat nobody lists and no draft names falls back to
+ * the first saved server.
  */
 class ChatServerRouter(
     private val connections: ServerConnections,
     private val environmentsState: EnvironmentsStateHolder,
     private val projectState: ProjectStateHolder,
-    private val fallbackApi: ConsoleApi,
-    private val fallbackClient: ConsoleApiClient,
     /** The server a new chat was given in the composer's dropdown. */
     private val draftServer: (String) -> String? = { null },
 ) {
@@ -148,7 +146,7 @@ class ChatServerRouter(
         sessionId?.let { serverIdFor(it) } ?: serverForNewChat()
 
     private fun connectionFor(sessionId: String): ServerConnection? {
-        val id = serverIdFor(sessionId) ?: return null
+        val id = serverIdFor(sessionId) ?: serverForNewChat() ?: return null
         val env = environmentsState.state.value.environments.firstOrNull { it.id == id } ?: return null
         return connections.upsert(env)
     }
@@ -162,9 +160,7 @@ class ChatServerRouter(
         return connections.upsert(env).api
     }
 
-    fun apiFor(sessionId: String): ConsoleApi = connectionFor(sessionId)?.api ?: fallbackApi
-    fun baseUrl(sessionId: String): String = connectionFor(sessionId)?.baseUrl() ?: fallbackClient.baseUrl
-    fun authToken(sessionId: String): String? =
-        connectionFor(sessionId)?.let { it.authToken() } ?: fallbackClient.authToken
-    fun fallback(): ConsoleApi = fallbackApi
+    fun apiFor(sessionId: String): ConsoleApi = (connectionFor(sessionId) ?: throw ApiException("No server is saved.")).api
+    fun baseUrl(sessionId: String): String = (connectionFor(sessionId) ?: throw ApiException("No server is saved.")).baseUrl()
+    fun authToken(sessionId: String): String? = connectionFor(sessionId)?.authToken()
 }

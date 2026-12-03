@@ -216,7 +216,6 @@ fun ServersSettings(onBack: () -> Unit) {
                     } else {
                         envState.environments.forEachIndexed { index, env ->
                             val probe = probes[env.id]
-                            val isActive = env.id == envState.activeId
                             Row(
                                 modifier = Modifier.fillMaxWidth().clickable { editing = env.id }.padding(horizontal = 18.dp, vertical = 16.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -226,11 +225,6 @@ fun ServersSettings(onBack: () -> Unit) {
                                 Column(modifier = Modifier.weight(1f).padding(start = 16.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(env.name, color = NewTheme.TextPrimary, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                                        if (isActive) {
-                                            Box(modifier = Modifier.padding(start = 8.dp).clip(RoundedCornerShape(999.dp)).background(NewTheme.Success.copy(alpha = 0.15f)).padding(horizontal = 8.dp, vertical = 2.dp)) {
-                                                Text("Active", color = NewTheme.Success, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                            }
-                                        }
                                     }
                                     Text(urlHostPort(env.url), color = NewTheme.TextMuted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 1.dp))
                                 }
@@ -329,7 +323,7 @@ private fun AddEnvironmentForm(
                             }
                         }
                         withContext(Dispatchers.IO) {
-                            AppContainer.environmentsRepository.activateEnvironment(saved.id)
+                            AppContainer.environmentsRepository.connectUrl(saved.name, saved.url)
                         }
                         onDone()
                     } catch (e: Exception) {
@@ -369,8 +363,7 @@ private fun EnvironmentEditorForm(
     var name by remember(env?.id) { mutableStateOf(env?.name ?: "") }
     var status by remember(env?.id) { mutableStateOf("idle") } // idle|testing|test-ok|test-fail|saving
     var failure by remember(env?.id) { mutableStateOf<String?>(null) }
-    val isActive = env != null && envState.activeId == env.id
-    val canDelete = env != null && !(isActive && envState.environments.size == 1)
+    val canDelete = env != null
 
     Column(modifier = modifier) {
         SectionCard {
@@ -418,16 +411,6 @@ private fun EnvironmentEditorForm(
         )
         if (status == "test-ok") Text("Connection OK", color = NewTheme.Success, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
         else if (status == "test-fail") Text("Could not reach the backend", color = NewTheme.Danger, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
-        if (env != null && !isActive) {
-            ActionButton(
-                text = "Set as active",
-                onClick = {
-                    scope.launch { withContext(Dispatchers.IO) { AppContainer.environmentsRepository.activateEnvironment(env.id) } }
-                    onDone()
-                },
-                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-            )
-        }
         Row(modifier = Modifier.fillMaxWidth().padding(top = 24.dp)) {
             val doSave: () -> Unit = {
                 val normalized = normalizeBackendUrl(host)

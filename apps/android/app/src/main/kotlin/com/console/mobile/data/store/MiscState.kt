@@ -127,6 +127,7 @@ enum class TerminalStatus { Spawning, Running, Exited, Error }
 
 data class TerminalRecord(
     val id: String,
+    val serverId: String,
     val projectId: String,
     val status: TerminalStatus,
     val pid: Int? = null,
@@ -175,8 +176,8 @@ class TerminalStateHolder {
             map + (id to capped)
         }
     }
-    fun findLive(projectId: String, cwd: String?): String? {
-        val cands = _terminals.value.values.filter { it.projectId == projectId && (it.status == TerminalStatus.Spawning || it.status == TerminalStatus.Running) }
+    fun findLive(serverId: String, projectId: String, cwd: String?): String? {
+        val cands = _terminals.value.values.filter { it.serverId == serverId && it.projectId == projectId && (it.status == TerminalStatus.Spawning || it.status == TerminalStatus.Running) }
         if (cwd != null) cands.firstOrNull { it.cwd == cwd }?.let { return it.id }
         return cands.firstOrNull()?.id
     }
@@ -188,11 +189,9 @@ data class Environment(val id: String, val name: String, val url: String)
 
 data class EnvironmentsState(
     val environments: List<Environment> = emptyList(),
-    val activeId: String? = null,
     val probes: Map<String, Boolean> = emptyMap(),
 )
 
-fun activeUrlOf(s: EnvironmentsState): String? = s.environments.firstOrNull { it.id == s.activeId }?.url
 
 class EnvironmentsStateHolder(initial: EnvironmentsState = EnvironmentsState()) {
     private val _state = MutableStateFlow(initial)

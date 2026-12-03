@@ -1,7 +1,5 @@
 package com.console.mobile.data.repo
 
-import com.console.mobile.data.api.ConsoleApi
-import com.console.mobile.data.api.ConsoleApiClient
 import console.v1.GitBranchesResponse
 import console.v1.GitStatusSummary
 import console.v1.ProjectInfo
@@ -28,11 +26,15 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 
 class GitRepository(
-    private val api: ConsoleApi,
-    private val apiClient: ConsoleApiClient,
+    private val servers: SettingsServers,
     private val router: ChatServerRouter,
     private val httpClient: OkHttpClient,
 ) {
+    /** The chat's server when a chat is named, else the given server. */
+    private fun connectionFor(sessionId: String?, serverId: String?) =
+        (sessionId?.let { router.serverIdFor(it) } ?: serverId)?.let { servers.connection(it) }
+            ?: throw com.console.mobile.data.api.ApiException("No server is saved.")
+
     private val statusAdapter = Moshi.Builder().add(WireJsonAdapterFactory()).build()
         .adapter(GitStatusSummary::class.java)
 
@@ -42,9 +44,10 @@ class GitRepository(
     val projectBranches: StateFlow<Map<String, String>> = _projectBranches
 
     /** Live git status via GET /api/git/status/watch SSE; the server sends a snapshot on subscribe. */
-    fun watchStatus(path: String, sessionId: String? = null): Flow<GitStatusSummary> = callbackFlow {
-        val baseUrl = sessionId?.let { router.baseUrl(it) } ?: apiClient.baseUrl
-        val token = sessionId?.let { router.authToken(it) } ?: apiClient.authToken
+    fun watchStatus(path: String, sessionId: String? = null, serverId: String? = null): Flow<GitStatusSummary> = callbackFlow {
+        val connection = connectionFor(sessionId, serverId)
+        val baseUrl = connection.baseUrl()
+        val token = connection.authToken()
         val url = baseUrl.trimEnd('/').toHttpUrl().newBuilder()
             .addEncodedPathSegments("api/git/status/watch")
             .addQueryParameter("path", path)
@@ -79,11 +82,11 @@ class GitRepository(
     }
 
     /** Keeps [projectBranches] current for these projects until cancelled, reconnecting if a stream drops. */
-    suspend fun watchProjectBranches(projects: List<ProjectInfo>) = coroutineScope {
-        projects.forEach { project ->
+    suspend fun watchProjectBranches(projectsByServer: Map<String, List<ProjectInfo>>) = coroutineScope {
+        projectsByServer.forEach { (serverId, projects) -> projects.forEach { project ->
             launch {
                 while (isActive) {
-                    watchStatus(project.path).collect { status ->
+                    watchStatus(project.path, serverId = serverId).collect { status ->
                         if (status.branch.isNotBlank()) {
                             _projectBranches.update { it + (project.id to status.branch) }
                         }
@@ -91,39 +94,16 @@ class GitRepository(
                     delay(3_000)
                 }
             }
-        }
-    }
-
-    suspend fun getStatus(path: String): GitStatusSummary? = withContext(Dispatchers.IO) {
-        api.getGitStatus(path)
+        } }
     }
 
     /** [sessionId] names the chat the folder belongs to, so a chat on another server asks its own server. */
-    suspend fun listBranches(repoPath: String, sessionId: String? = null): GitBranchesResponse? = withContext(Dispatchers.IO) {
-        (sessionId?.let { router.apiFor(it) } ?: api).listBranches(repoPath)
+    suspend fun listBranches(repoPath: String, sessionId: String? = null, serverId: String? = null): GitBranchesResponse? = withContext(Dispatchers.IO) {
+        connectionFor(sessionId, serverId).api.listBranches(repoPath)
     }
 
-    suspend fun checkoutBranch(repoPath: String, branch: String, sessionId: String? = null) = withContext(Dispatchers.IO) {
-        (sessionId?.let { router.apiFor(it) } ?: api).checkoutBranch(repoPath, branch)
+    suspend fun checkoutBranch(repoPath: String, branch: String, sessionId: String? = null, serverId: String? = null) = withContext(Dispatchers.IO) {
+        connectionFor(sessionId, serverId).api.checkoutBranch(repoPath, branch)
     }
 
-    suspend fun fetchBranchesForProjects(projects: List<ProjectInfo>): Map<String, String> = withContext(Dispatchers.IO) {
-        if (projects.isEmpty()) return@withContext emptyMap()
-        coroutineScope {
-            projects.map { project ->
-                async {
-                    try {
-                        val status = api.getGitStatus(project.path)
-                        if (status != null && status.branch.isNotBlank()) {
-                            project.id to status.branch
-                        } else {
-                            null
-                        }
-                    } catch (_: Exception) {
-                        null
-                    }
-                }
-            }.awaitAll().filterNotNull().toMap()
-        }
-    }
 }

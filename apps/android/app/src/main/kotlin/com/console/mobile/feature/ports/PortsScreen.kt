@@ -72,8 +72,12 @@ fun PortsScreen(
     onBack: (() -> Unit)? = null,
 ) {
     val repo = AppContainer.portsRepository
-    val ports by repo.ports.collectAsStateWithLifecycle()
-    val locals by repo.locals.collectAsStateWithLifecycle()
+    // Ports belong to one server: the chat it was opened from, else the Settings pick.
+    val appState by AppContainer.appStateHolder.state.collectAsStateWithLifecycle()
+    val server = com.console.mobile.ui.components.common.new.rememberServerChoice()
+    val serverId = AppContainer.chatServerRouter.serverIdFor(appState.selectedSessionId.orEmpty()) ?: server.serverId
+    val ports by remember(serverId) { repo.portsOf(serverId.orEmpty()) }.collectAsStateWithLifecycle(emptyList())
+    val locals by remember(serverId) { repo.localsOf(serverId.orEmpty()) }.collectAsStateWithLifecycle(emptyList())
     val isLoading by repo.isLoading.collectAsStateWithLifecycle()
     val error by repo.error.collectAsStateWithLifecycle()
     val projectState by AppContainer.projectStateHolder.state.collectAsStateWithLifecycle()
@@ -84,7 +88,7 @@ fun PortsScreen(
     var notice by remember { mutableStateOf<String?>(null) }
     var openingPort by remember { mutableStateOf<Int?>(null) }
 
-    LaunchedEffect(Unit) { repo.refresh() }
+    LaunchedEffect(serverId) { serverId?.let { repo.refresh(it) } }
 
     val rows = remember(ports, locals) { portRows(ports, locals) }
     val projectNames = remember(projectState.projectsByServer) {
@@ -99,7 +103,7 @@ fun PortsScreen(
             else -> scope.launch {
                 draftError = null
                 notice = null
-                val result = repo.forward(port)
+                val result = repo.forward(serverId ?: return@launch, port)
                 if (result.isSuccess) {
                     draft = ""
                 } else {
@@ -119,7 +123,7 @@ fun PortsScreen(
             onBack = onBack,
             actions = {
                 IconButton(
-                    onClick = { scope.launch { repo.refresh() } },
+                    onClick = { scope.launch { serverId?.let { repo.refresh(it) } } },
                     modifier = Modifier.size(40.dp),
                 ) {
                     if (isLoading) {
@@ -153,7 +157,7 @@ fun PortsScreen(
                 icon = TablerIcons.Outline.PlugConnected,
                 iconTint = if (error != null) NewTheme.Danger else NewTheme.TextMuted,
                 action = if (error != null) ({
-                    ActionButton(text = "Retry", onClick = { scope.launch { repo.refresh() } })
+                    ActionButton(text = "Retry", onClick = { scope.launch { serverId?.let { repo.refresh(it) } } })
                 }) else null,
             )
 
@@ -171,7 +175,7 @@ fun PortsScreen(
                             scope.launch {
                                 openingPort = row.port
                                 notice = null
-                                val url = repo.openUrl(row.port)
+                                val url = repo.openUrl(serverId ?: return@launch, row.port)
                                 openingPort = null
                                 if (url != null) onOpenPort(url) else notice = "Port ${row.port} has no reachable URL"
                             }
@@ -179,7 +183,7 @@ fun PortsScreen(
                         onUnforward = {
                             scope.launch {
                                 notice = null
-                                val result = repo.unforward(row.port)
+                                val result = repo.unforward(serverId ?: return@launch, row.port)
                                 if (result.isFailure) {
                                     notice = result.exceptionOrNull()?.message ?: "Could not stop forwarding ${row.port}"
                                 }

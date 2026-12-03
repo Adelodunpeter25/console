@@ -554,8 +554,10 @@ fun ChatScreen(
         onDismiss = { inspectingChange = null },
     )
 
-    if (scriptsSheet && scriptProject != null) {
+    val scriptServerId = AppContainer.chatServerRouter.serverOrDefault(sessionId)
+    if (scriptsSheet && scriptProject != null && scriptServerId != null) {
         ScriptsSheet(
+            serverId = scriptServerId,
             projectId = scriptProject.id,
             cwd = cwd,
             onOpenUrl = onOpenUrl,

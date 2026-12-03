@@ -35,7 +35,6 @@ import kotlinx.coroutines.withContext
  * [ProjectStateHolder.state]; nothing here keeps a second copy.
  */
 class SessionRepository(
-    private val api: ConsoleApi,
     private val projectState: ProjectStateHolder,
     private val sessions: SessionStateHolder,
     private val appState: AppStateHolder,

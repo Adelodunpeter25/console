@@ -211,7 +211,7 @@ fun FilesScreen(onBack: () -> Unit) {
 
     LaunchedEffect(projectRoot, appState.selectedSessionId) {
         if (projectRoot == null) return@LaunchedEffect
-        AppContainer.gitRepository.watchStatus(projectRoot, appState.selectedSessionId).collect { status ->
+        AppContainer.gitRepository.watchStatus(projectRoot, appState.selectedSessionId, serverId).collect { status ->
             val files = status.files
             gitBadges = gitBadges(files.map { it.path }, files.map { it.status })
         }

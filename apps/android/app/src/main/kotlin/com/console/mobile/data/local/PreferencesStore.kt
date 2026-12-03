@@ -10,7 +10,6 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class PersistedEnvironments(
     val environments: List<Environment> = emptyList(),
-    val activeId: String? = null,
 )
 
 class PreferencesStore(context: Context) {
@@ -19,31 +18,23 @@ class PreferencesStore(context: Context) {
     private val scrollPrefs: SharedPreferences =
         context.getSharedPreferences("console_transcript_scroll", Context.MODE_PRIVATE)
 
-    var backendUrl: String?
-        get() = prefs.getString(KEY_BACKEND_URL, null)
-        set(value) {
-            if (value != null) prefs.edit().putString(KEY_BACKEND_URL, value).apply()
-            else prefs.edit().remove(KEY_BACKEND_URL).apply()
+    /**
+     * The saved servers. Data saved by older versions may still carry an active
+     * server id and a backend URL; both are ignored on read (unknown keys are
+     * skipped) and never written back.
+     */
+    fun loadEnvironments(): List<Environment> {
+        val raw = prefs.getString(KEY_ENVIRONMENTS, null) ?: return emptyList()
+        return try {
+            ConsoleJson.decodeFromString(PersistedEnvironments.serializer(), raw).environments
+        } catch (_: Exception) {
+            emptyList()
         }
-
-    fun loadEnvironments(): Pair<List<Environment>, String?> {
-        val raw = prefs.getString(KEY_ENVIRONMENTS, null)
-        if (raw != null) {
-            try {
-                val parsed = ConsoleJson.decodeFromString(PersistedEnvironments.serializer(), raw)
-                val envs = parsed.environments
-                val activeId = if (parsed.activeId != null && envs.any { it.id == parsed.activeId }) parsed.activeId else null
-                return envs to activeId
-            } catch (_: Exception) {
-            }
-        }
-        return emptyList<Environment>() to null
     }
 
-    fun saveEnvironments(environments: List<Environment>, activeId: String?) {
-        val activeUrl = environments.firstOrNull { it.id == activeId }?.url
-        backendUrl = activeUrl
-        val payload = PersistedEnvironments(environments = environments, activeId = activeId)
+    fun saveEnvironments(environments: List<Environment>) {
+        prefs.edit().remove(KEY_BACKEND_URL).apply()
+        val payload = PersistedEnvironments(environments = environments)
         val json = ConsoleJson.encodeToString(PersistedEnvironments.serializer(), payload)
         prefs.edit().putString(KEY_ENVIRONMENTS, json).apply()
     }

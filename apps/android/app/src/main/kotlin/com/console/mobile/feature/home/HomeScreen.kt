@@ -158,7 +158,7 @@ fun HomeScreen(
     }
     val allProjects = remember(projectState.projectsByServer) { projectState.allProjects }
     LaunchedEffect(allProjects) {
-        if (allProjects.isNotEmpty()) AppContainer.gitRepository.watchProjectBranches(allProjects)
+        if (allProjects.isNotEmpty()) AppContainer.gitRepository.watchProjectBranches(projectState.projectsByServer)
     }
 
     val multiEnv = environmentsState.environments.size > 1
