@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.drop
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.AlertTriangle
 import io.github.lyxnx.compose.ui.tablericons.outline.GitBranch
@@ -159,6 +160,21 @@ fun ChangesScreen(onBack: () -> Unit) {
     }
 
     LaunchedEffect(sessionId, selectedSha, repoPath) { reload() }
+
+    // The working tree, live. The server pushes a status snapshot on subscribe
+    // and another whenever the repo changes, so an edit the agent makes mid-turn
+    // — or a commit, checkout, or stage from anywhere — lands here without the
+    // user asking. `drop(1)` because the snapshot on subscribe duplicates the
+    // reload above, and re-fetching every file's diff on entry would be wasted
+    // work. Only the working tree follows the repo: a commit is immutable, so
+    // its file list never needs re-reading.
+    LaunchedEffect(repoPath, selectedSha) {
+        val repo = repoPath ?: return@LaunchedEffect
+        if (selectedSha != null) return@LaunchedEffect
+        AppContainer.gitRepository.watchStatus(repo).drop(1).collect { status ->
+            rows = gitChangeRows(status.files, repo)
+        }
+    }
 
     // The live head of history. Reconnects through the flow's own retry on
     // recomposition; a frame simply replaces page 1 and keeps loaded tails.
