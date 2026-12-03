@@ -26,7 +26,6 @@ import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.ChevronDown
 import io.github.lyxnx.compose.ui.tablericons.outline.GitBranch
 import io.github.lyxnx.compose.ui.tablericons.outline.GitCommit
-import com.console.mobile.data.local.DiffSource
 import com.console.mobile.ui.theme.ConsoleMonoFamily
 import com.console.mobile.ui.theme.NewTheme
 import console.v1.GitCommit
@@ -38,37 +37,6 @@ import console.v1.GitCommit
  * Split out from the screen because they are pure presentation — they hold no
  * state and own no fetching, so the screen keeps only the wiring.
  */
-
-/** Git / Session segmented control, drawn into the page header's action row. */
-@Composable
-internal fun SourceToggle(source: DiffSource, onPick: (DiffSource) -> Unit) {
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(11.dp))
-            .background(NewTheme.Field)
-            .border(1.dp, NewTheme.CardBorder, RoundedCornerShape(11.dp))
-            .padding(2.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        SourceToggleButton("Git", source == DiffSource.GIT) { onPick(DiffSource.GIT) }
-        SourceToggleButton("Session", source == DiffSource.SESSION) { onPick(DiffSource.SESSION) }
-    }
-}
-
-@Composable
-private fun SourceToggleButton(label: String, selected: Boolean, onClick: () -> Unit) {
-    Text(
-        label,
-        color = if (selected) NewTheme.TextPrimary else NewTheme.TextMuted,
-        fontSize = 12.sp,
-        fontWeight = FontWeight.SemiBold,
-        modifier = Modifier
-            .clip(RoundedCornerShape(9.dp))
-            .background(if (selected) NewTheme.Raised else NewTheme.Field)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-    )
-}
 
 /**
  * The chip above the list: what is being compared, and the live dot that says

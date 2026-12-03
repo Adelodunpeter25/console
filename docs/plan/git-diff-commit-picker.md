@@ -84,8 +84,13 @@ Regenerate Go protobuf with `make proto` (buf when present, `protoc` + local `pr
 
 Query-parameter conventions differ per route today, so be explicit:
 
-- `GET /api/git/log?path=<repo>&limit=<n>` → `GitCommitsResponse`.
+- `GET /api/git/log?path=<repo>&limit=<n>&before=<sha>&q=<text>` → one page of `GitCommitsResponse`. Default page 50, clamped to 200.
+  - **Paging is by sha cursor, not offset.** Resuming from `before` costs the same anywhere in history; an offset re-walks and discards everything above it (measured 8.6ms for page 1 vs 23.6ms for page 101 on a 4k-commit repo). Resume with `log --skip=1 <sha>`, never `<sha>^` — a caret takes only a commit's first parent, which silently drops merge side branches and diverges from the order already shown.
+  - `has_more` comes from asking for `limit + 1` and dropping the probe row: exact, one call, no `rev-list --count` walk.
+  - `q` is `--grep`, `--regexp-ignore-case --fixed-strings`, capped at 200 chars so a client cannot send a pathological pattern.
+  - An unusable `before` restarts from the tip rather than erroring.
 - `GET /api/git/log/watch?path=<repo>&limit=<n>` → SSE `gitCommits` frames: one snapshot on subscribe, then one per debounced git-metadata change. Same shape and throttle as `/status/watch`, so the picker never needs a manual refresh.
+  - The stream always carries **page 1 of the unfiltered log**, ignoring `before`/`q`. Its job is "the top changed"; the client merges by sha and keeps its loaded tail. Honouring a deep cursor here would re-send the whole loaded history on every commit event.
 - `GET /api/git/commit-files?path=<repo>&commit=<sha>` → `GitCommitFilesResponse`.
 - `GET /api/git/diff` — the repo comes from `repoPath` (legacy) or `cwd`; the file comes from `path`. **Do not** introduce a second meaning for `path`. Add `commit=<sha>`: when present, call `GetCommitDiff(repoPath, sha, path)` and set `GitDiffResponse.commit_sha`; when absent, keep the (now fixed) working-tree behavior. Reject a `commit` that fails the hex check with 400, and require a repo path for commit mode.
 - All routes stay behind the existing device-token middleware (registered in `routes.New` after `RequireDeviceToken`).
@@ -107,10 +112,14 @@ Add `types.GitCommit` and `types.GitCommits` next to `GitStatusSummary` / `GitFi
 
 ## Android client
 
-- `DiffSource` preference in `PreferencesStore` (SharedPreferences `console_prefs`, default `GIT`), not a server setting; segmented control in the `ChangesScreen` header.
-- `GitRepository` gains `getCommits(repoPath)`, `getCommitFiles(repoPath, sha)`, and `getDiff(repoPath, path, sha?)`; `ConsoleApi`/`OkHttpConsoleApi` gain the matching endpoints, decoded with the existing Wire-Moshi adapters.
-- `ChangesScreen`: a dropdown above the file list with `"Working tree"` + commits. Selecting a commit reloads the list via `getCommitFiles`; tapping a file loads `getDiff` with that `sha`. The existing per-session `diffCache` stays; add a `(sha|"-", path)`-keyed cache for commit mode and clear it when the commit or source changes.
+- **Git is the only source.** The session diff was removed from the phone outright: it is wrong exactly when code-mode is in use, and offering both invited the wrong one. There is no `DiffSource` preference and no header toggle. (Desktop still keeps the choice.)
+- `GitRepository` gains `commits(path)` (SSE page 1), `getCommits(path, before, query)` (one page), `getCommitFiles(repoPath, sha)`, and `getDiff(repoPath, path, sha?)`; `ConsoleApi`/`OkHttpConsoleApi` gain the matching endpoints, decoded with the existing Wire-Moshi adapters. Page size is `COMMIT_PAGE_SIZE = 50`.
+- `ChangesScreen` header: a `SourceBar` chip naming the current comparison (`Working tree` or `<shortSha> · <subject>`) plus a live dot, and a search action that expands to `ExpandingSearchHeader` — the same component the home and Files screens use, so the interaction does not need inventing.
+- **The file list is a `LazyColumn` now**, not a `verticalScroll` Column: paging a commit list needs item recycling, and the summary became a list item so it scrolls away with the rest.
+- **Paging lives in the picker sheet**: a `derivedStateOf` on the last visible index fires `onLoadMore` four rows from the end. Results merge into one list by sha, because the SSE stream only ever carries the head and a fetched page can overlap it.
+- **Search** queries `/api/git/log?q=`, debounced 250ms, and runs at sheet level so the list, the paging cursor and the empty state all agree. `Working tree` is hidden while a query is active — it is a source, not a commit.
 - Reuse `DiffView` and `SharedNative.parseDiff` as today — no diff parser work.
+- **Loading state**: `ChangesRowsSkeleton` mirrors the real rows (status letter, icon, one line, count) instead of `SectionSkeleton`, whose avatar-plus-two-lines card looked nothing like the dense flat list that replaced it.
 
 ## Tests
 

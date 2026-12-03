@@ -115,7 +115,7 @@ interface ConsoleApi {
     suspend fun deleteDir(path: String)
     // git
     suspend fun getGitStatus(path: String): GitStatusSummary?
-    suspend fun getGitCommits(path: String, limit: Int): GitCommitsResponse?
+    suspend fun getGitCommits(path: String, limit: Int, before: String?, query: String?): GitCommitsResponse?
     suspend fun getGitCommitFiles(path: String, commit: String): GitCommitFilesResponse?
     suspend fun getGitDiff(repoPath: String, path: String, commit: String?): GitDiffResponse?
     suspend fun listBranches(repoPath: String): GitBranchesResponse?

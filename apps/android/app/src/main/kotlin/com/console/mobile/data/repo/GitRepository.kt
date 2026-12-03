@@ -29,6 +29,12 @@ import okhttp3.Request
 import java.io.BufferedReader
 import java.io.InputStreamReader
 
+/**
+ * Commits per page. 50 halves the round-trips against git's own default of 30
+ * while staying a small payload for a phone.
+ */
+const val COMMIT_PAGE_SIZE = 50
+
 class GitRepository(
     private val api: ConsoleApi,
     private val apiClient: ConsoleApiClient,
@@ -100,15 +106,14 @@ class GitRepository(
     }
 
     /**
-     * The commit log, live. GET /api/git/log/watch sends one snapshot on
-     * subscribe and one more per commit, so the picker never needs a refresh
-     * and this is also the initial load.
+     * The first page of history, live. GET /api/git/log/watch sends one
+     * snapshot on subscribe and one more per commit.
      *
-     * Reconnects on drop, with the same 3s backoff as [watchProjectBranches]:
-     * a stream that dies silently would leave the picker showing stale history
-     * with no way for the user to know.
+     * The stream is always the unfiltered head of history: its job is "the top
+     * changed", and the caller merges by sha. Deeper pages and searches come
+     * from [getCommits], fetched on demand.
      */
-    fun commits(path: String, limit: Int = 30): Flow<GitCommitsResponse> = callbackFlow {
+    fun commits(path: String, limit: Int = COMMIT_PAGE_SIZE): Flow<GitCommitsResponse> = callbackFlow {
         val url = apiClient.baseUrl.trimEnd('/').toHttpUrl().newBuilder()
             .addEncodedPathSegments("api/git/log/watch")
             .addQueryParameter("path", path)
@@ -143,9 +148,14 @@ class GitRepository(
         }
     }
 
-    /** One-shot read, for a server without the watch route. */
-    suspend fun getCommits(path: String, limit: Int = 30): GitCommitsResponse? = withContext(Dispatchers.IO) {
-        api.getGitCommits(path, limit)
+    /** One page of history, at the tip or resumed from [before], optionally filtered. */
+    suspend fun getCommits(
+        path: String,
+        before: String? = null,
+        query: String? = null,
+        limit: Int = COMMIT_PAGE_SIZE,
+    ): GitCommitsResponse? = withContext(Dispatchers.IO) {
+        api.getGitCommits(path, limit, before, query)
     }
 
     suspend fun getCommitFiles(repoPath: String, commit: String): GitCommitFilesResponse? =

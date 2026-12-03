@@ -40,6 +40,7 @@ import com.console.mobile.feature.chat.DiffView
 import com.console.mobile.ui.components.FileIcon
 import com.console.mobile.ui.components.common.new.Banner
 import com.console.mobile.ui.components.common.new.Note
+import com.console.mobile.ui.components.common.new.SkeletonBlock
 import com.console.mobile.ui.theme.NewTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -51,6 +52,47 @@ import kotlinx.coroutines.withContext
  * recorded session diff all arrive here as [ChangesRow], so the row layout and
  * the diff viewer are shared rather than duplicated per source.
  */
+
+/**
+ * Placeholders shaped like the rows that replace them.
+ *
+ * The generic SectionSkeleton is a card of avatar-plus-two-lines, which looks
+ * nothing like this list — a status letter, a file icon, one line of text and a
+ * count. Waiting on a card and then getting a dense flat list is the jump this
+ * avoids: same row height, same left-to-right rhythm, no card.
+ */
+@Composable
+internal fun ChangesRowsSkeleton(rows: Int = 6) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        // The summary line, at the width "6 files +218 -16" actually takes.
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 11.dp, top = 2.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SkeletonBlock(width = 58.dp, height = 14.dp, radius = 4.dp)
+            SkeletonBlock(width = 36.dp, height = 12.dp, radius = 4.dp, modifier = Modifier.padding(start = 10.dp))
+        }
+        repeat(rows) {
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(start = 10.dp, end = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SkeletonBlock(width = 10.dp, height = 11.dp, radius = 3.dp)
+                SkeletonBlock(width = 18.dp, height = 18.dp, radius = 4.dp, modifier = Modifier.padding(start = 10.dp))
+                SkeletonBlock(
+                    modifier = Modifier.weight(1f).padding(start = 10.dp),
+                    width = null,
+                    height = 13.dp,
+                    radius = 4.dp,
+                )
+                SkeletonBlock(width = 30.dp, height = 11.dp, radius = 4.dp)
+            }
+        }
+    }
+}
 
 /** "5 files  +64 -11", the first line of the list, so it scrolls away rather than living in the header. */
 @Composable
@@ -125,41 +167,6 @@ internal fun GitDiffBody(
         try {
             val d = AppContainer.gitRepository.getDiff(repoPath, row.path, sha)
             cache[key] = d.orEmpty()
-            text = d.orEmpty()
-        } catch (e: Exception) {
-            error = e.message ?: "Failed to load diff."
-        } finally {
-            loading = false
-        }
-    }
-
-    DiffBodyShell(loading = loading, error = error, body = text, path = row.path)
-}
-
-/**
- * The open file's session diff, in line under its row. Uses the diff the
- * changes list already carried, else fetches it once.
- */
-@Composable
-internal fun SessionDiffBody(
-    sessionId: String,
-    row: ChangesRow,
-    inlineDiff: String?,
-    cache: MutableMap<String, String>,
-) {
-    var text by remember(row.path) { mutableStateOf(inlineDiff?.takeIf { it.isNotEmpty() } ?: cache[row.path]) }
-    var loading by remember(row.path) { mutableStateOf(text == null) }
-    var error by remember(row.path) { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(row.path, sessionId) {
-        if (text != null) return@LaunchedEffect
-        loading = true
-        error = null
-        try {
-            val d: String? = withContext(Dispatchers.IO) {
-                AppContainer.sessionRepository.loadChangeDiff(sessionId, row.path, row.turnIndex)
-            }
-            cache[row.path] = d.orEmpty()
             text = d.orEmpty()
         } catch (e: Exception) {
             error = e.message ?: "Failed to load diff."

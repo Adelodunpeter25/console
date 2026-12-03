@@ -6,6 +6,7 @@ import console.v1.GitCommitFilesResponse
 import console.v1.GitCommitsResponse
 import console.v1.GitDiffResponse
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -39,6 +40,24 @@ class GitCommitsFixtureTest {
         assertEquals("2026-01-02T03:04:05Z", head.date)
         // Newest first is the server's contract; the picker relies on it.
         assertEquals("Initial commit", msg.commits[1].subject)
+    }
+
+    @Test
+    fun decodesPaginatedLog() {
+        val page = commitsAdapter.fromJson(fixture("log_page.json"))!!
+        assertEquals(1, page.commits.size)
+        assertTrue(page.has_more)
+        assertEquals("1111111111111111111111111111111111111111", page.next_cursor)
+    }
+
+    @Test
+    fun decodesSearchResults() {
+        val hits = commitsAdapter.fromJson(fixture("log_search.json"))!!
+        assertEquals(1, hits.commits.size)
+        assertEquals("picker: handle merges", hits.commits[0].subject)
+        // A single short page claims no more, and omits the cursor key entirely.
+        assertFalse(hits.has_more)
+        assertNull(hits.next_cursor)
     }
 
     @Test

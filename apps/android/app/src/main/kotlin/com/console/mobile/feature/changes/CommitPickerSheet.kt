@@ -7,18 +7,23 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -26,6 +31,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.console.mobile.ui.components.common.new.BaseSheet
+import com.console.mobile.ui.components.common.new.SearchInput
 import com.console.mobile.ui.theme.ConsoleMonoFamily
 import com.console.mobile.ui.theme.NewTheme
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
@@ -35,13 +41,15 @@ import io.github.lyxnx.compose.ui.tablericons.outline.GitCommit
 import console.v1.GitCommit
 
 /**
- * The commit picker: "Working tree" first, then one row per commit.
+ * The commit picker: "Working tree" first, then one row per commit, one page at
+ * a time.
  *
  * A bottom sheet rather than a dropdown menu on purpose — each commit needs a
  * full subject plus its author and age, which a menu row cannot show at phone
  * width without truncating all three.
  *
- * [onPick] receives null for the working tree.
+ * [onLoadMore] is called when the list nears its end; [hasMore] says whether
+ * there is anything left to ask for. [onPick] receives null for the working tree.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -49,28 +57,68 @@ fun CommitPickerSheet(
     commits: List<GitCommit>,
     selectedSha: String?,
     loading: Boolean,
+    hasMore: Boolean,
+    loadingMore: Boolean,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onLoadMore: () -> Unit,
     onPick: (String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val listState = rememberLazyListState()
+
+    // Trigger a page a few rows before the end, so scrolling stays continuous
+    // instead of stalling at the last item.
+    val nearEnd by remember {
+        derivedStateOf {
+            val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            last >= listState.layoutInfo.totalItemsCount - 4
+        }
+    }
+    LaunchedEffect(nearEnd, hasMore, loadingMore, query, commits.size) {
+        if (nearEnd && hasMore && !loadingMore) onLoadMore()
+    }
+    // A new query is a different list: start it from the top.
+    LaunchedEffect(query) { listState.scrollToItem(0) }
+
     BaseSheet(onDismiss = onDismiss, title = "Compare with", scrollable = false) {
+        SearchInput(
+            value = query,
+            onValueChange = onQueryChange,
+            placeholder = "Search commits",
+            modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+        )
         Text(
-            if (loading) "Loading history…" else if (commits.isEmpty()) "No commits yet" else "${commits.size} recent commits",
+            when {
+                loading -> "Loading history…"
+                commits.isEmpty() && query.isNotBlank() -> "No commits match \"$query\""
+                commits.isEmpty() -> "No commits yet"
+                hasMore -> "${commits.size}+ commits"
+                else -> if (commits.size == 1) "1 commit" else "${commits.size} commits"
+            },
             color = NewTheme.TextMuted,
             fontSize = 12.sp,
             modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
         )
-        LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f, fill = false)) {
-            item {
-                CommitRow(
-                    sha = null,
-                    title = "Working tree",
-                    subtitle = "Uncommitted changes",
-                    selected = selectedSha == null,
-                    onClick = { onPick(null) },
-                )
-            }
-            if (commits.isNotEmpty()) {
-                item { HorizontalDivider(color = NewTheme.Divider, modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)) }
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+        ) {
+            // The working tree is a source, not a commit, so it stays out of
+            // search results — filtering it away would be confusing.
+            if (query.isBlank()) {
+                item(key = "worktree") {
+                    CommitRow(
+                        sha = null,
+                        title = "Working tree",
+                        subtitle = "Uncommitted changes",
+                        selected = selectedSha == null,
+                        onClick = { onPick(null) },
+                    )
+                }
+                item(key = "divider") {
+                    HorizontalDivider(color = NewTheme.Divider, modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp))
+                }
             }
             items(commits, key = { it.sha }) { commit ->
                 CommitRow(
@@ -83,6 +131,16 @@ fun CommitPickerSheet(
                     selected = commit.sha == selectedSha || commit.short_sha == selectedSha,
                     onClick = { onPick(commit.sha) },
                 )
+            }
+            if (loadingMore) {
+                item(key = "more") {
+                    Text(
+                        "Loading more…",
+                        color = NewTheme.TextMuted,
+                        fontSize = 12.sp,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
+                    )
+                }
             }
         }
     }
@@ -99,7 +157,7 @@ private fun CommitRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(NewTheme.ChipRadius))
+            .clip(RoundedCornerShape(NewTheme.ChipRadius))
             .background(if (selected) NewTheme.Accent.copy(alpha = 0.13f) else NewTheme.Background)
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 11.dp),

@@ -576,8 +576,16 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         return gitStatusAdapter.fromJson(element.toString())
     }
 
-    override suspend fun getGitCommits(path: String, limit: Int): GitCommitsResponse? {
-        val raw = http.get("/api/git/log", mapOf("path" to path, "limit" to limit.toString()))
+    override suspend fun getGitCommits(path: String, limit: Int, before: String?, query: String?): GitCommitsResponse? {
+        val raw = http.get(
+            "/api/git/log",
+            mapOf(
+                "path" to path,
+                "limit" to limit.toString(),
+                "before" to before,
+                "q" to query?.takeIf { it.isNotBlank() },
+            ),
+        )
         val element = http.unwrap(raw, JsonElement.serializer(), "load git commits")
         if (element is JsonNull) return null
         return gitCommitsAdapter.fromJson(element.toString())
