@@ -237,6 +237,9 @@ fun ChangesScreen(onBack: () -> Unit) {
             SourceBar(
                 selectedSha = selectedSha,
                 commit = commits.firstOrNull { it.sha == selectedSha || it.short_sha == selectedSha },
+                fileCount = rows.size,
+                additions = rows.sumOf { it.additions },
+                deletions = rows.sumOf { it.deletions },
                 onOpenPicker = { pickerOpen = true },
             )
         }
@@ -256,13 +259,6 @@ fun ChangesScreen(onBack: () -> Unit) {
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 12.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                item(key = "summary") {
-                    ChangesSummary(
-                        files = rows.size,
-                        additions = rows.sumOf { it.additions },
-                        deletions = rows.sumOf { it.deletions },
-                    )
-                }
                 items(rows, key = { it.key }) { row ->
                     val isOpen = expanded.contains(row.path)
                     Column(modifier = Modifier.fillMaxWidth()) {

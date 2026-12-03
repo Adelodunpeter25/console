@@ -15,8 +15,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -42,8 +42,6 @@ import com.console.mobile.ui.components.common.new.Banner
 import com.console.mobile.ui.components.common.new.Note
 import com.console.mobile.ui.components.common.new.SkeletonBlock
 import com.console.mobile.ui.theme.NewTheme
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 /**
  * The rows of the Changes list and the diff each expands into.
@@ -67,14 +65,6 @@ internal fun ChangesRowsSkeleton(rows: Int = 6) {
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // The summary line, at the width "6 files +218 -16" actually takes.
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 11.dp, top = 2.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            SkeletonBlock(width = 58.dp, height = 14.dp, radius = 4.dp)
-            SkeletonBlock(width = 36.dp, height = 12.dp, radius = 4.dp, modifier = Modifier.padding(start = 10.dp))
-        }
         repeat(rows) {
             Row(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(start = 10.dp, end = 11.dp),
@@ -91,24 +81,6 @@ internal fun ChangesRowsSkeleton(rows: Int = 6) {
                 SkeletonBlock(width = 30.dp, height = 11.dp, radius = 4.dp)
             }
         }
-    }
-}
-
-/** "5 files  +64 -11", the first line of the list, so it scrolls away rather than living in the header. */
-@Composable
-internal fun ChangesSummary(files: Int, additions: Int, deletions: Int) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 11.dp, top = 2.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = if (files == 1) "1 file" else "$files files",
-            color = NewTheme.TextSecondary,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(end = 10.dp),
-        )
-        DiffSummaryBadge(addedCount = additions, removedCount = deletions)
     }
 }
 
