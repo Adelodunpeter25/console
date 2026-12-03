@@ -111,7 +111,7 @@ internal fun SourceBar(
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
             )
-            DiffSummaryBadge(addedCount = additions, removedCount = deletions)
+            DiffSummaryBadge(addedCount = additions, removedCount = deletions, showZeroes = true)
         }
     }
 }

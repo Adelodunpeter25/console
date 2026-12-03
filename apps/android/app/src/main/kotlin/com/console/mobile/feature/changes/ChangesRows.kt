@@ -105,7 +105,9 @@ internal fun FileChangeRow(row: ChangesRow, open: Boolean, onToggle: () -> Unit)
                 Text(hint, color = NewTheme.TextMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).padding(start = 7.dp))
             }
         }
-        DiffSummaryBadge(addedCount = row.additions, removedCount = row.deletions)
+        // showZeroes: a pure rename reports no counts, and a bare row of no
+        // numbers reads as "not loaded" rather than "unchanged".
+        DiffSummaryBadge(addedCount = row.additions, removedCount = row.deletions, showZeroes = true)
         Icon(
             if (open) TablerIcons.Outline.ChevronDown else TablerIcons.Outline.ChevronRight,
             contentDescription = if (open) "Collapse" else "Expand",
