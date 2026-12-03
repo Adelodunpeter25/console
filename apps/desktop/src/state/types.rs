@@ -207,6 +207,8 @@ pub struct ConsoleDesktopApp {
     /// entities in `workspace_pane_states`.
     pub transcript_view: Entity<TranscriptView>,
     pub(crate) workspace_pane_states: std::collections::HashMap<String, WorkspacePaneState>,
+    /// Transcripts created for panes before their first render (when `Window` is not yet available).
+    pub(crate) pending_transcripts: std::collections::HashMap<String, Entity<TranscriptView>>,
     /// Pane-scoped slash-command and file-reference autocomplete state.
     pub(crate) autocomplete_states:
         std::collections::HashMap<String, super::autocomplete::PaneAutocompleteState>,

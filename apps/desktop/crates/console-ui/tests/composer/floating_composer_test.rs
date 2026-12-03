@@ -121,6 +121,7 @@ fn project_menu_section_renders_no_project_row() {
         path: "/path/to/p1".into(),
         created_at: 0,
         updated_at: 0,
+        project_key: String::new(),
     }]);
 
     type SelectCb = Rc<dyn Fn(String, &mut gpui::Window, &mut gpui::App)>;

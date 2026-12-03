@@ -133,6 +133,32 @@ impl ConsoleDesktopApp {
         target: crate::window::WindowLaunchTarget,
         cx: &mut Context<Self>,
     ) {
+        match &target {
+            crate::window::WindowLaunchTarget::RestorePersisted => {
+                let pane_ids: Vec<String> = self
+                    .workspace_root
+                    .leaves()
+                    .into_iter()
+                    .filter(|leaf| self.active_session_for_pane(&leaf.id).is_some())
+                    .map(|leaf| leaf.id.clone())
+                    .collect();
+                for pane_id in pane_ids {
+                    self.ensure_transcript_for_pane(&pane_id, cx).update(cx, |t, cx| {
+                        t.set_loading(true, cx);
+                    });
+                }
+            }
+            crate::window::WindowLaunchTarget::Session(_) => {
+                let pane_id = self
+                    .active_pane_id
+                    .clone()
+                    .unwrap_or_else(|| "pane-main".to_string());
+                self.ensure_transcript_for_pane(&pane_id, cx).update(cx, |t, cx| {
+                    t.set_loading(true, cx);
+                });
+            }
+            crate::window::WindowLaunchTarget::Fresh { .. } => {}
+        }
         let fallback_client = self.client.clone();
         // The server the first screen reads from: the starting rule's pick. The
         // rest are refreshed right after, all the same way.
@@ -179,6 +205,9 @@ impl ConsoleDesktopApp {
                                         }
                                     }
                                     for pane_id in empty_panes {
+                                        this.ensure_transcript_for_pane(&pane_id, cx).update(cx, |t, cx| {
+                                            t.set_loading(false, cx);
+                                        });
                                         this.restore_draft_for_pane(&pane_id, None, cx);
                                     }
                                     for (pane_id, session_id) in to_load {
@@ -215,7 +244,20 @@ impl ConsoleDesktopApp {
                     let message = format!("Unable to load sessions: {error}");
                     cx.update(|cx| {
                         if let Some(app) = entity.upgrade() {
-                            app.update(cx, |this, cx| this.set_error(message, cx));
+                            app.update(cx, |this, cx| {
+                                let pane_ids: Vec<String> = this
+                                    .workspace_root
+                                    .leaves()
+                                    .into_iter()
+                                    .map(|leaf| leaf.id.clone())
+                                    .collect();
+                                for pane_id in pane_ids {
+                                    this.ensure_transcript_for_pane(&pane_id, cx).update(cx, |t, cx| {
+                                        t.set_loading(false, cx);
+                                    });
+                                }
+                                this.set_error(message, cx);
+                            });
                         }
                     });
                 }

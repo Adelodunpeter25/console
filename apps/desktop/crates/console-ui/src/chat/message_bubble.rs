@@ -9,6 +9,7 @@ use super::change_chips::{
 };
 use super::markdown_helpers::assistant_ctx;
 pub(crate) use super::markdown_helpers::render_selectable_markdown;
+use crate::chat::image::{session_image_ref, session_image_state};
 use crate::common::{InlineFileMention, InlineFileMentionText, attachment_image, copy_button};
 use crate::markdown::render::{LinkHandler, MarkdownView, Palette, TranscriptSelection};
 use crate::primitives::tooltip::Tooltip;
@@ -276,6 +277,7 @@ pub fn estimated_text_lines(text: &str) -> usize {
 
 #[derive(IntoElement)]
 pub struct UserMessageBubble {
+    pub session_id: Option<String>,
     pub content: String,
     pub attachments: Vec<ImageAttachment>,
     pub annotations: Vec<console_core::BrowserElementAnnotation>,
@@ -293,6 +295,7 @@ pub struct UserMessageBubble {
 impl UserMessageBubble {
     pub fn new(content: impl Into<String>) -> Self {
         Self {
+            session_id: None,
             content: content.into(),
             attachments: Vec::new(),
             annotations: Vec::new(),
@@ -311,6 +314,11 @@ impl UserMessageBubble {
     pub fn selection(mut self, selection: TranscriptSelection, row: impl Into<String>) -> Self {
         self.selection = Some(selection);
         self.selection_row = row.into();
+        self
+    }
+
+    pub fn session_id(mut self, session_id: impl Into<String>) -> Self {
+        self.session_id = Some(session_id.into());
         self
     }
 
@@ -365,6 +373,15 @@ impl UserMessageBubble {
 impl RenderOnce for UserMessageBubble {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::current(cx);
+        // Ref-backed attachments fetch as soon as the bubble is composed
+        // (i.e. scrolled into the virtualized list), not during bootstrap.
+        if let Some(session_id) = self.session_id.as_deref() {
+            for attachment in &self.attachments {
+                if let Some(ref_id) = session_image_ref(&attachment.data) {
+                    session_image_state(session_id, ref_id, &attachment.mime_type, cx);
+                }
+            }
+        }
         let group_name = format!("user-message-{}", self.selection_row);
         let copy_content = self.content.clone();
         let timestamp = format_message_time(self.created_at);

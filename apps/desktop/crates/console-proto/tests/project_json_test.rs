@@ -56,6 +56,7 @@ fn serializes_timestamps_as_strings() {
         path: "/tmp/demo".into(),
         created_at: 1700000000000,
         updated_at: 1700000000001,
+        project_key: String::new(),
     })
     .expect("encode project");
     assert!(

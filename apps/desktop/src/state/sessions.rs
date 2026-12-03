@@ -909,6 +909,12 @@ impl ConsoleDesktopApp {
         let cwd = (!header.cwd.is_empty()).then(|| header.cwd.clone());
         self.transcript_for_pane(pane_id)
             .update(cx, |transcript, _| {
+                transcript.set_session_id(Some(header.id.clone()));
+                // This chat's images come from the server it lives on.
+                console_ui::chat::set_session_image_client(
+                    &header.id,
+                    &self.client_for_session(&header.id),
+                );
                 transcript.set_session_cwd(cwd);
             });
 
@@ -1289,7 +1295,7 @@ impl ConsoleDesktopApp {
             .clone()
             .unwrap_or_else(|| active_pane_id.clone());
         self.restore_draft_for_pane(&restore_pane, Some(&id), cx);
-        self.active_transcript_view().update(cx, |t, cx| {
+        self.ensure_transcript_for_pane(&restore_pane, cx).update(cx, |t, cx| {
             t.set_turns(Vec::new(), cx);
             t.clear_session_changes(cx);
         });
@@ -1677,7 +1683,7 @@ impl ConsoleDesktopApp {
         cx: &mut Context<Self>,
     ) {
         self.report_session_read(&session_id, cx);
-        self.transcript_for_pane(&pane_id).update(cx, |t, cx| {
+        self.ensure_transcript_for_pane(&pane_id, cx).update(cx, |t, cx| {
             t.set_loading(true, cx);
         });
         let client = self.client_for_session(&session_id);
@@ -1701,7 +1707,7 @@ impl ConsoleDesktopApp {
                                 }
                                 this.apply_session_header_for_pane(&pane_id, &detail.header, cx);
                                 let composer = this.composer_for_pane(&pane_id);
-                                let transcript = this.transcript_for_pane(&pane_id);
+                                let transcript = this.ensure_transcript_for_pane(&pane_id, cx);
                                 let running_started_at = this
                                     .is_session_running(&session_id)
                                     .then(|| this.running_sessions.get(&session_id).copied())
@@ -1824,7 +1830,7 @@ impl ConsoleDesktopApp {
                                 if this.active_session_for_pane(&pane_id).as_deref()
                                     == Some(session_id.as_str())
                                 {
-                                    this.transcript_for_pane(&pane_id).update(cx, |t, cx| {
+                                    this.ensure_transcript_for_pane(&pane_id, cx).update(cx, |t, cx| {
                                         t.set_loading(false, cx);
                                     });
                                 }

@@ -52,7 +52,7 @@ func RegisterBootstrapRoutes(app *fiber.App, sessions *services.SessionService, 
 	app.Get("/api/sessions/:id/bootstrap", func(c *fiber.Ctx) error {
 		id := c.Params("id")
 
-		result, err := sessions.LoadTurns(id, 20, 0, runs.IsActive(id))
+		result, err := sessions.LoadTurns(id, 10, 0, runs.IsActive(id))
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, err.Error())
 		}

@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 
-use console_core::{ConsoleClient, FsService};
+use console_core::{ConsoleClient, FsService, SessionService};
 use gpui::{
     AnyElement, App, InteractiveElement, IntoElement, ParentElement, RenderOnce,
     StatefulInteractiveElement, Styled, StyledImage, div, img, prelude::FluentBuilder as _, px,
@@ -41,16 +41,25 @@ pub enum WorkspaceImageState {
 
 struct ImageRegistry {
     fs: Option<FsService>,
+    sessions: Option<SessionService>,
+    /// The client of the server each chat lives on. A chat's image refs are
+    /// only valid on that server, so a fetch never goes to whichever server the
+    /// shared client happens to point at.
+    session_clients: HashMap<String, SessionService>,
     preview: Option<ImagePreviewHandler>,
     states: HashMap<String, WorkspaceImageState>,
+    ref_images: HashMap<String, Arc<gpui::Image>>,
     in_flight: std::collections::HashSet<String>,
 }
 
 static REGISTRY: LazyLock<Mutex<ImageRegistry>> = LazyLock::new(|| {
     Mutex::new(ImageRegistry {
         fs: None,
+        sessions: None,
+        session_clients: HashMap::new(),
         preview: None,
         states: HashMap::new(),
+        ref_images: HashMap::new(),
         in_flight: std::collections::HashSet::new(),
     })
 });
@@ -60,6 +69,15 @@ static REGISTRY: LazyLock<Mutex<ImageRegistry>> = LazyLock::new(|| {
 pub fn set_workspace_image_client(client: &ConsoleClient) {
     if let Ok(mut reg) = REGISTRY.lock() {
         reg.fs = Some(client.fs.clone());
+        reg.sessions = Some(client.sessions.clone());
+    }
+}
+
+/// Point one chat's image fetches at the server it lives on.
+pub fn set_session_image_client(session_id: &str, client: &ConsoleClient) {
+    if let Ok(mut reg) = REGISTRY.lock() {
+        reg.session_clients
+            .insert(session_id.to_string(), client.sessions.clone());
     }
 }
 
@@ -146,6 +164,94 @@ fn percent_decode(s: &str) -> String {
         i += 1;
     }
     String::from_utf8_lossy(&out).into_owned()
+}
+
+/// A transcript attachment whose bytes were replaced with `ref:<sha256>`.
+pub fn session_image_ref(data: &str) -> Option<&str> {
+    data.strip_prefix("ref:")
+}
+
+fn session_image_key(session_id: &str, ref_id: &str) -> String {
+    format!("{session_id}:{ref_id}")
+}
+
+/// Cached decoded image for a ref marker, used by the synchronous bubble and
+/// hover renderers. A miss returns `None`; callers kick off the fetch with
+/// `session_image_state` from a render pass that has `App`.
+pub fn cached_session_image(session_id: &str, ref_id: &str) -> Option<Arc<gpui::Image>> {
+    match REGISTRY.lock().ok()?.states.get(&session_image_key(session_id, ref_id))? {
+        WorkspaceImageState::Ready { image, .. } => Some(image.clone()),
+        _ => None,
+    }
+}
+
+/// Decoded bytes for a content-addressed ref, independent of session. Lets
+/// synchronous bubble and hover renderers use an image after a fetch completes.
+pub fn cached_ref_image(ref_id: &str) -> Option<Arc<gpui::Image>> {
+    REGISTRY.lock().ok()?.ref_images.get(ref_id).cloned()
+}
+
+/// Kick off a fetch for a session image ref when it first comes into view.
+/// The decode result is cached globally, so scrolling back is free.
+pub fn session_image_state(
+    session_id: &str,
+    ref_id: &str,
+    mime_type: &str,
+    cx: &mut App,
+) -> Option<WorkspaceImageState> {
+    let sessions = {
+        let reg = REGISTRY.lock().ok()?;
+        reg.session_clients
+            .get(session_id)
+            .cloned()
+            .or_else(|| reg.sessions.clone())?
+    };
+    let key = session_image_key(session_id, ref_id);
+    if let Some(state) = REGISTRY.lock().ok()?.states.get(&key) {
+        return Some(state.clone());
+    }
+    let mut reg = REGISTRY.lock().ok()?;
+    if !reg.in_flight.insert(key.clone()) {
+        return Some(WorkspaceImageState::Loading);
+    }
+    drop(reg);
+
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let fetch_key = key.clone();
+    let fetch_sessions = sessions;
+    let fetch_session = session_id.to_string();
+    let fetch_ref = ref_id.to_string();
+    let fetch_mime = mime_type.to_string();
+    let cache_ref = fetch_ref.clone();
+    // The app enters a Tokio runtime before gpui starts, as in the workspace
+    // image loader above.
+    tokio::spawn(async move {
+        let state = match fetch_sessions.get_image(&fetch_session, &fetch_ref).await {
+            Ok(bytes) => decode_image(&bytes, &fetch_mime)
+                .map(|image| WorkspaceImageState::Ready {
+                    dims: crate::image_dimensions(&bytes),
+                    image,
+                })
+                .unwrap_or(WorkspaceImageState::Failed),
+            Err(_) => WorkspaceImageState::Failed,
+        };
+        let _ = tx.send(state);
+    });
+    cx.spawn(async move |cx| {
+        let state = rx.await.unwrap_or(WorkspaceImageState::Failed);
+        cx.update(|cx| {
+            if let Ok(mut reg) = REGISTRY.lock() {
+                reg.in_flight.remove(&fetch_key);
+                if let WorkspaceImageState::Ready { image, .. } = &state {
+                    reg.ref_images.insert(cache_ref.clone(), image.clone());
+                }
+                reg.states.insert(fetch_key, state);
+            }
+            cx.refresh_windows();
+        });
+    })
+    .detach();
+    Some(WorkspaceImageState::Loading)
 }
 
 /// The current state for an absolute workspace path, kicking off the fetch
@@ -329,16 +435,7 @@ impl RenderOnce for ChatImage {
                         ),
                 );
             }
-            _ => {
-                // No client wired or the fetch failed: keep the caption visible
-                // so the reference is not silently dropped.
-                col = col.child(
-                    div()
-                        .text_size(px(12.0))
-                        .text_color(theme.text_tertiary)
-                        .child(caption.clone()),
-                );
-            }
+            _ => {}
         }
         if !caption.is_empty() {
             col = col.child(

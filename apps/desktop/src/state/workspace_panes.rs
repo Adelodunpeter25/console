@@ -414,6 +414,7 @@ impl ConsoleDesktopApp {
             }
             for leaf in root.leaves() {
                 self.workspace_pane_states.remove(&leaf.id);
+                self.pending_transcripts.remove(&leaf.id);
                 self.todo_items.remove(&leaf.id);
                 self.browser_annotations.remove(&leaf.id);
             }
@@ -651,7 +652,7 @@ impl ConsoleDesktopApp {
                 if let Some(prev_sid) = prev_sid.as_deref() {
                     self.save_transcript_scroll_position_for_pane(pane_id, prev_sid, cx);
                 }
-                self.transcript_for_pane(pane_id).update(cx, |t, cx| {
+                self.ensure_transcript_for_pane(pane_id, cx).update(cx, |t, cx| {
                     t.set_turns(Vec::new(), cx);
                     t.clear_session_changes(cx);
                 });
@@ -828,6 +829,7 @@ impl ConsoleDesktopApp {
         self.trim_file_caches(cx);
         self.carry_staged_comments(pane_id, cx);
         self.workspace_pane_states.remove(pane_id);
+        self.pending_transcripts.remove(pane_id);
         self.todo_items.remove(pane_id);
         if self.active_pane_id.as_deref() == Some(pane_id) {
             let next_pane_id = self.workspace_root.first_leaf().map(|leaf| leaf.id.clone());

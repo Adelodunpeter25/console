@@ -183,6 +183,11 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         return decodeSessionDetail(http.unwrap(bytes.toString(Charsets.UTF_8), JsonObject.serializer(), "load session"))
     }
 
+    override suspend fun getSessionImage(sessionId: String, ref: String): ByteArray =
+        withContext(Dispatchers.IO) {
+            http.getBytes("/api/sessions/${enc(sessionId)}/images/${enc(ref)}")
+        }
+
     override suspend fun getToolResult(sessionId: String, messageId: String, callId: String): com.console.mobile.data.model.ToolResult {
         val (contentType, bytes) = http.getRaw(
             "/api/sessions/${enc(sessionId)}/messages/${enc(messageId)}/results/${enc(callId)}",

@@ -5,11 +5,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -22,7 +20,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
-import io.github.lyxnx.compose.ui.tablericons.outline.ChevronDown
 import io.github.lyxnx.compose.ui.tablericons.outline.GitBranch
 import io.github.lyxnx.compose.ui.tablericons.outline.GitCommit
 import com.console.mobile.feature.chat.DiffSummaryBadge
@@ -64,12 +61,11 @@ internal fun SourceBar(
                 // what truncates when the two compete for a narrow screen.
                 .weight(1f)
                 .clip(RoundedCornerShape(NewTheme.ChipRadius))
-                .background(if (selectedSha == null) NewTheme.Field else NewTheme.Accent.copy(alpha = 0.10f))
-                .border(
-                    1.dp,
-                    if (selectedSha == null) NewTheme.CardBorder else NewTheme.Accent.copy(alpha = 0.34f),
-                    RoundedCornerShape(NewTheme.ChipRadius),
-                )
+                // One look either way. Colouring the commit state differently
+                // implied the two selections were different kinds of control;
+                // they are the same picker with a different value.
+                .background(NewTheme.Field)
+                .border(1.dp, NewTheme.CardBorder, RoundedCornerShape(NewTheme.ChipRadius))
                 .clickable(onClick = onOpenPicker)
                 .padding(horizontal = 11.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -78,7 +74,7 @@ internal fun SourceBar(
             Icon(
                 if (selectedSha == null) TablerIcons.Outline.GitBranch else TablerIcons.Outline.GitCommit,
                 contentDescription = null,
-                tint = if (selectedSha == null) NewTheme.TextSecondary else NewTheme.Accent,
+                tint = NewTheme.TextSecondary,
                 modifier = Modifier.size(15.dp),
             )
             if (selectedSha == null) {
@@ -89,7 +85,7 @@ internal fun SourceBar(
                 // and it cost the width the subject needed.
                 Text(
                     commit?.subject ?: selectedSha.take(7),
-                    color = NewTheme.Accent,
+                    color = NewTheme.TextPrimary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -97,8 +93,6 @@ internal fun SourceBar(
                     modifier = Modifier.weight(1f, fill = false),
                 )
             }
-            Spacer(modifier = Modifier.width(2.dp))
-            Icon(TablerIcons.Outline.ChevronDown, contentDescription = "Choose commit", tint = NewTheme.TextMuted, modifier = Modifier.size(16.dp))
         }
         Row(
             verticalAlignment = Alignment.CenterVertically,

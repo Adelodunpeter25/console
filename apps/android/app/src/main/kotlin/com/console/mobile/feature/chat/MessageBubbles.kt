@@ -13,6 +13,7 @@ import console.v1.SessionFileChange
 /** Entry point for one transcript row: dispatch to the matching bubble. */
 @Composable
 fun MessageBubbleItem(
+    sessionId: String,
     item: AgentMessage,
     fileChanges: List<SessionFileChange> = emptyList(),
     onOpenChange: ((SessionFileChange) -> Unit)? = null,
@@ -21,6 +22,7 @@ fun MessageBubbleItem(
 ) {
     when (item) {
         is UserMessage -> UserBubble(
+            sessionId = sessionId,
             content = item.content,
             createdAt = item.createdAt,
             attachments = item.attachments,

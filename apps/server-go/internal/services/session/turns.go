@@ -4,7 +4,10 @@
 package session
 
 import (
+	"crypto/sha256"
 	"database/sql"
+	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"github.com/MoeForge/moego/json"
 	"strconv"
@@ -63,6 +66,7 @@ func (s *Service) LoadTurns(sessionID string, limit int64, before int64, active 
 		if err := rowUnmarshal.Unmarshal(withCreatedAt(bodies[i], r.createdAt, r.id), &m); err != nil {
 			continue
 		}
+		stripInlineImages(&m)
 		msgs = append(msgs, RowMessage{Rowid: r.rowid, Msg: &m})
 	}
 	out := &LoadedTurns{Header: *header, Turns: AssembleTurns(msgs, active), HasMore: hasMore}
@@ -198,6 +202,42 @@ func (s *Service) ToolResult(sessionID, messageID, callID string) (*consolev1.To
 type RowMessage struct {
 	Rowid int64
 	Msg   *consolev1.AgentMessage
+}
+
+// stripInlineImages replaces hydrated attachment image bytes with a compact
+// "ref:<sha256>" marker. The bytes stay in the per-session image store and are
+// served by GET /api/sessions/:id/images/:ref, so transcript pages stay small.
+func stripInlineImages(m *consolev1.AgentMessage) {
+	u := m.GetUser()
+	if u == nil {
+		return
+	}
+	for _, a := range u.GetAttachments() {
+		if a.Data == "" {
+			continue
+		}
+		raw, err := base64.StdEncoding.DecodeString(a.Data)
+		if err != nil || len(raw) == 0 {
+			a.Data = ""
+			continue
+		}
+		sum := sha256.Sum256(raw)
+		a.Data = "ref:" + hex.EncodeToString(sum[:])
+	}
+	for _, ann := range u.GetAnnotations() {
+		s := ann.GetScreenshotBase64()
+		if s == "" {
+			continue
+		}
+		raw, err := base64.StdEncoding.DecodeString(s)
+		if err != nil || len(raw) == 0 {
+			ann.ScreenshotBase64 = nil
+			continue
+		}
+		sum := sha256.Sum256(raw)
+		v := "ref:" + hex.EncodeToString(sum[:])
+		ann.ScreenshotBase64 = &v
+	}
 }
 
 // AssembleTurns groups rows (oldest first) into turns. Rows before the first
@@ -338,18 +378,29 @@ func textEvent(t *consolev1.TranscriptTurn, thinking bool, text string) *console
 }
 
 // summarizeResult keeps small bodies and artifacts, drops large bodies, and
-// always reports the original size.
+// always reports the original size. Large artifact payloads (visual specs and
+// HTML snapshots) are trimmed too: a transcript page should scale with visible
+// text, not with screenshots or rendered previews captured during a run.
 func summarizeResult(res *consolev1.ToolResult) (*consolev1.ToolResult, uint32) {
 	size := uint32(len(res.GetContent()))
 	if size <= inlineResultLimit {
 		return res, size
 	}
-	return &consolev1.ToolResult{
+	out := &consolev1.ToolResult{
 		ToolCallId: res.GetToolCallId(),
 		ToolName:   res.ToolName,
 		IsError:    res.IsError,
 		Visual:     res.Visual,
 		Html:       res.Html,
 		Calls:      res.Calls,
-	}, size
+	}
+	if out.Visual != nil && len(out.Visual.Spec) > inlineResultLimit {
+		out.Visual = &consolev1.VisualPart{Version: out.Visual.Version}
+	}
+	if out.Html != nil && len(out.Html.Snapshot) > inlineResultLimit {
+		out.Html = &consolev1.HtmlPart{
+			Path: out.Html.Path, Title: out.Html.Title, Height: out.Html.Height,
+		}
+	}
+	return out, size
 }

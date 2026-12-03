@@ -168,6 +168,8 @@ pub struct TranscriptView {
     /// IDs of thinking blocks the user has expanded. Thinking is collapsed by
     /// default, but the choice survives virtualized row remounts.
     pub(crate) thinking_expanded: Rc<RefCell<HashSet<String>>>,
+    /// The active session id, for lazily fetching ref-backed images.
+    pub(crate) session_id: Option<String>,
     /// The active session's working directory, for relative tool paths.
     pub(crate) session_cwd: Option<String>,
     /// Pagination for incremental loading: whether older messages exist and cursor.
@@ -253,6 +255,7 @@ impl TranscriptView {
             just_sent: None,
             tool_calls_state: Rc::new(RefCell::new(ToolCallsState::default())),
             thinking_expanded: Rc::new(RefCell::new(HashSet::new())),
+            session_id: None,
             session_cwd: None,
             has_more: false,
             next_cursor: None,
@@ -295,6 +298,15 @@ impl TranscriptView {
         if changed {
             cx.notify();
         }
+    }
+
+    pub fn session_id(&self) -> Option<String> {
+        self.session_id.clone()
+    }
+
+    pub fn set_session_id(&mut self, session_id: Option<String>) -> &mut Self {
+        self.session_id = session_id.filter(|id| !id.is_empty());
+        self
     }
 
     pub fn session_cwd(&self) -> Option<String> {

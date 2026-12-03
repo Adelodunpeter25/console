@@ -53,6 +53,8 @@ interface ConsoleApi {
     suspend fun getToolResult(sessionId: String, messageId: String, callId: String): com.console.mobile.data.model.ToolResult
     /** Header, first message page and every side panel in one request. */
     suspend fun getSessionBootstrap(id: String): com.console.mobile.data.model.SessionBootstrapResponse
+    /** Bytes for a transcript image whose inline data was replaced by a ref marker. */
+    suspend fun getSessionImage(sessionId: String, ref: String): ByteArray
     suspend fun getSessionPrompts(id: String): List<com.console.mobile.data.model.SessionPrompt>
     suspend fun createSession(payload: CreateSessionDto): SessionHeader
     /**

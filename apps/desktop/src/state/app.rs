@@ -573,6 +573,7 @@ impl ConsoleDesktopApp {
             branch_menu,
             transcript_view,
             workspace_pane_states: std::collections::HashMap::new(),
+            pending_transcripts: std::collections::HashMap::new(),
             autocomplete_states: std::collections::HashMap::new(),
             transcript_scroll_positions: std::collections::HashMap::new(),
             transcript_scroll_save_pending: std::cell::Cell::new(false),
