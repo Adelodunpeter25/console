@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.console.mobile.core.chat.ActivityEvent
@@ -40,10 +41,12 @@ internal fun ChatTranscript(
     onOpenHtmlPreview: (com.console.mobile.data.model.HtmlArtifact) -> Unit = {},
     onOpenHtmlEditor: (String) -> Unit = {},
     onExpandToolCall: (messageId: String, callId: String) -> Unit = { _, _ -> },
+    // Space the composer and its pills occupy over the bottom of the list.
+    bottomClearance: Dp = 120.dp,
 ) {
     LazyColumn(
         state = listState,
-        contentPadding = PaddingValues(top = PageHeaderHeight + 8.dp, bottom = 120.dp),
+        contentPadding = PaddingValues(top = PageHeaderHeight + 8.dp, bottom = bottomClearance),
         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
     ) {
         itemsIndexed(turns, key = { _, t -> "${t.id}-$sessionId" }) { index, turn ->

@@ -4,7 +4,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -20,6 +22,8 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -80,6 +84,11 @@ fun ChatScreen(
     val changeTotals = remember(sessionChanges) { changeSummary(sessionChanges) }
 
     var inspectingChange by remember { mutableStateOf<SessionFileChange?>(null) }
+    // The composer overlays the transcript instead of sharing a layout with it,
+    // so the list reserves its live height as scroll padding: a fixed pad left
+    // the newest row sitting under the expanded composer once the keyboard
+    // opened and the bubble grew.
+    var bottomChromeHeight by remember { mutableStateOf(0.dp) }
 
     val isNewChat = com.console.mobile.core.chat.isNewChatId(sessionId)
     var sending by remember { mutableStateOf(false) }
@@ -242,6 +251,10 @@ fun ChatScreen(
         }
     }
     val keyboardController = LocalSoftwareKeyboardController.current
+    val density = LocalDensity.current
+    val imeInset = with(density) {
+        WindowInsets.ime.getBottom(this).toDp()
+    }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val view = sessionViews[sessionId]
     val cwd = view?.sessionCwd
@@ -351,6 +364,10 @@ fun ChatScreen(
                         AppContainer.appStateHolder.openFile(path, forceEditor = true)
                         onOpenTab(MobileTab.Files)
                     },
+                    // The measured chrome already includes the keyboard inset it
+                    // lifts itself by, and the transcript is padded by that same
+                    // inset, so only the chrome's own height is added back.
+                    bottomClearance = (bottomChromeHeight - imeInset).coerceAtLeast(1.dp) + 16.dp,
                     onExpandToolCall = { messageId, callId ->
                         AppContainer.chatRepository.fetchToolResult(sessionId, messageId, callId)
                     },
@@ -378,7 +395,12 @@ fun ChatScreen(
             modifier = Modifier.align(Alignment.TopCenter),
         )
 
-        Box(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .onSizeChanged { bottomChromeHeight = with(density) { it.height.toDp() } },
+        ) {
             Column {
                 if (subagentPanelOpen && subagents.isNotEmpty()) {
                     SubagentFloatingPanel(subagents = subagents, onOpenDetails = { id ->
