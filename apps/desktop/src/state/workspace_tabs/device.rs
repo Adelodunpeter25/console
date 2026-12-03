@@ -49,7 +49,7 @@ impl ConsoleDesktopApp {
         if let Some(ref view) = self.device_view {
             view.clone()
         } else {
-            let client = self.client.clone();
+            let client = self.client_for_desk();
             let entity = cx.entity().downgrade();
             let view = cx.new(|cx| {
                 console_ui::DeviceViewer::new(client, window, cx).on_screenshot(

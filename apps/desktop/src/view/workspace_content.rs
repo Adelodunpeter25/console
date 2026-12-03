@@ -515,7 +515,7 @@ impl ConsoleDesktopApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let client = self.client.clone();
+        let client = self.client_for_desk();
         let file_path = path.to_owned();
         let window_handle = window.window_handle();
         let entity = cx.entity().downgrade();
@@ -1582,7 +1582,7 @@ impl ConsoleDesktopApp {
         });
 
         let entity = cx.entity().downgrade();
-        let client = self.client.clone();
+        let client = self.client_for_pane(pane_id);
         let providers = self.providers.clone();
         let favorites = self.favorites.clone();
         let models_by_provider = self.models_by_provider.clone();

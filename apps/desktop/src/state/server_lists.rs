@@ -22,6 +22,49 @@ impl ConsoleDesktopApp {
         self.sessions_iter().find(|s| s.id == id)
     }
 
+    /// The client of the server that owns a chat. A chat no list holds yet
+    /// falls back to the server in front.
+    pub(crate) fn client_for_session(&self, session_id: &str) -> console_core::ConsoleClient {
+        self.env_id_for_session(session_id)
+            .and_then(|id| console_core::connections::shared().get(&id))
+            .unwrap_or_else(|| self.client.clone())
+    }
+
+    /// The client of the server that owns a project.
+    pub(crate) fn client_for_project(&self, project_id: &str) -> console_core::ConsoleClient {
+        self.projects_by_env
+            .iter()
+            .find(|(_, list)| list.iter().any(|p| p.id == project_id))
+            .map(|(id, _)| self.client_for_server(id))
+            .unwrap_or_else(|| self.client.clone())
+    }
+
+    /// The client for what a pane shows: its chat's server, else its project's.
+    pub(crate) fn client_for_pane(&self, pane_id: &str) -> console_core::ConsoleClient {
+        if let Some(session_id) = self.active_session_for_pane(pane_id) {
+            return self.client_for_session(&session_id);
+        }
+        match self.pane_real_project_id(pane_id) {
+            Some(project_id) => self.client_for_project(&project_id),
+            None => self.client.clone(),
+        }
+    }
+
+    /// The client for the desk in front: the active pane's.
+    pub(crate) fn client_for_desk(&self) -> console_core::ConsoleClient {
+        match self.active_pane_id.as_deref() {
+            Some(pane_id) => self.client_for_pane(pane_id),
+            None => self.client.clone(),
+        }
+    }
+
+    /// The client of one server, by id.
+    pub(crate) fn client_for_server(&self, server_id: &str) -> console_core::ConsoleClient {
+        console_core::connections::shared()
+            .get(server_id)
+            .unwrap_or_else(|| self.client.clone())
+    }
+
     /// Qualify a desk key with the server that owns the chat, so two servers
     /// can never share a desk. A chat no list holds yet stays unqualified.
     pub(crate) fn qualify_desk_key(&self, session_id: &str, key: String) -> String {

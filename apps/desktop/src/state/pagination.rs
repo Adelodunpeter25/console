@@ -85,7 +85,7 @@ impl ConsoleDesktopApp {
             .update(cx, |t, _| t.set_loading_older(true));
         cx.notify();
 
-        let client = self.client.clone();
+        let client = self.client_for_pane(&pane_id);
         let entity = cx.entity().downgrade();
         let session_id_for_task = session_id;
         cx.spawn(async move |_, cx| {
@@ -151,7 +151,7 @@ impl ConsoleDesktopApp {
         else {
             return;
         };
-        let client = self.client.clone();
+        let client = self.client_for_pane(&pane_id);
         let entity = cx.entity().downgrade();
         cx.spawn(async move |_, cx| {
             let Ok(prompts) = client.sessions.prompts(&session_id).await else {
@@ -204,7 +204,7 @@ impl ConsoleDesktopApp {
         transcript.update(cx, |t, _| t.set_loading_older(true));
         cx.notify();
 
-        let client = self.client.clone();
+        let client = self.client_for_pane(&pane_id);
         let entity = cx.entity().downgrade();
         cx.spawn(async move |_, cx| {
             loop {

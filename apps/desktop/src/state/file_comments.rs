@@ -267,7 +267,7 @@ impl ConsoleDesktopApp {
             let snippet = self.comment_snippet(&path, old_side, start_line, end_line);
             self.save_new_comment(pane_id, comment_id, path, text, snippet, cx);
         } else if let Some(server_id) = server_id {
-            let client = self.client.clone();
+            let client = self.client_for_pane(pane_id);
             cx.background_spawn(async move {
                 let _ = client.file_comments.update_text(&server_id, &text).await;
             })
@@ -335,7 +335,7 @@ impl ConsoleDesktopApp {
             text: text.clone(),
             snippet,
         };
-        let client = self.client.clone();
+        let client = self.client_for_pane(pane_id);
         let pane_id = pane_id.to_string();
         cx.spawn(async move |entity, cx| {
             let Ok(saved) = client.file_comments.create(&project_id, &request).await else {
@@ -388,7 +388,7 @@ impl ConsoleDesktopApp {
             return;
         }
         pane.comments_project = Some(project_id.clone());
-        let client = self.client.clone();
+        let client = self.client_for_pane(pane_id);
         let pane_id = pane_id.to_string();
         cx.spawn(async move |entity, cx| {
             let items = client.file_comments.list(&project_id).await.ok();
@@ -632,7 +632,7 @@ impl ConsoleDesktopApp {
         };
         let removed = pane.file_comments.remove(index);
         if let Some(server_id) = removed.server_id {
-            let client = self.client.clone();
+            let client = self.client_for_pane(pane_id);
             cx.background_spawn(async move {
                 let _ = client.file_comments.delete(&server_id).await;
             })

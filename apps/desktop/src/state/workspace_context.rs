@@ -124,7 +124,7 @@ impl ConsoleDesktopApp {
         session_id: &str,
         cx: &mut Context<Self>,
     ) {
-        let client = self.client.clone();
+        let client = self.client_for_session(session_id);
         let pane_id = pane_id.to_string();
         let session_id = session_id.to_string();
         cx.spawn(async move |entity, cx| {

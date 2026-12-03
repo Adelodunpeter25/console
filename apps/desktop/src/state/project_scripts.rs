@@ -154,7 +154,7 @@ impl ConsoleDesktopApp {
         let generation = state.generation;
         cx.notify();
 
-        let client = self.client.clone();
+        let client = self.client_for_project(&project_id);
         // `project_id` is the scripts key; the server wants the real project
         // and, for a worktree, its folder.
         let (server_project_id, cwd) = Self::scripts_server_target(&project_id);
@@ -363,7 +363,7 @@ impl ConsoleDesktopApp {
         }
         cx.notify();
 
-        let client = self.client.clone();
+        let client = self.client_for_desk();
         let project_id_clone = project_id.clone();
         let script_id_owned = script_id.to_string();
         let (server_project_id, cwd) = Self::scripts_server_target(&project_id);
@@ -442,7 +442,7 @@ impl ConsoleDesktopApp {
         }
         cx.notify();
 
-        let client = self.client.clone();
+        let client = self.client_for_desk();
         let (server_project_id, _) = Self::scripts_server_target(&project_id);
         cx.spawn(async move |entity, cx| {
             if let Err(err) = client.scripts.stop_run(&server_project_id, &run_id).await {
@@ -523,7 +523,7 @@ impl ConsoleDesktopApp {
 
         self.project_script_stream_seq += 1;
         let seq = self.project_script_stream_seq;
-        let client = self.client.clone();
+        let client = self.client_for_project(project_id);
         let transport = self.transport;
         let project_id_owned = project_id.to_string();
         let (server_project_id, _) = Self::scripts_server_target(project_id);

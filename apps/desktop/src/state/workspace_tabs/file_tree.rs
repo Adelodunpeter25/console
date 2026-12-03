@@ -97,7 +97,7 @@ impl ConsoleDesktopApp {
         }
         self.file_tree_fs_watch = None;
 
-        let client = self.client.clone();
+        let client = self.client_for_desk();
         let transport = self.transport;
         let watch_cwd = cwd.clone();
         let task = cx.spawn(async move |entity, cx| {
@@ -140,7 +140,7 @@ impl ConsoleDesktopApp {
         }
         self.file_tree_git_watch = None;
 
-        let client = self.client.clone();
+        let client = self.client_for_desk();
         let transport = self.transport;
         let watch_cwd = cwd.clone();
         let task = cx.spawn(async move |entity, cx| {
@@ -223,7 +223,7 @@ impl ConsoleDesktopApp {
             return;
         };
 
-        let client = self.client.clone();
+        let client = self.client_for_desk();
         cx.spawn(async move |entity, cx| {
             // Keep the reqwest future on GPUI's context so it can use the
             // Tokio runtime entered by `main`. GPUI's background executor is
@@ -275,7 +275,7 @@ impl ConsoleDesktopApp {
             return;
         };
 
-        let client = self.client.clone();
+        let client = self.client_for_desk();
         cx.spawn(
             async move |entity, cx| match client.git.get_status(Some(&cwd)).await {
                 Ok(status) => {

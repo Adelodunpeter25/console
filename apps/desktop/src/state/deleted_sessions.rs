@@ -3,7 +3,7 @@ use gpui::Context;
 
 impl ConsoleDesktopApp {
     pub fn refresh_deleted_sessions(&mut self, cx: &mut Context<Self>) {
-        let client = self.client.clone();
+        let client = self.client_for_desk();
         cx.spawn(async move |entity, cx| {
             if let Ok(list) = client.sessions.list_deleted(None).await {
                 let _ = cx.update(|cx| {
@@ -20,7 +20,7 @@ impl ConsoleDesktopApp {
     }
 
     pub fn restore_deleted_session(&mut self, session_id: String, cx: &mut Context<Self>) {
-        let client = self.client.clone();
+        let client = self.client_for_session(&session_id);
         cx.spawn(async move |entity, cx| {
             if client.sessions.restore(&session_id).await.is_ok() {
                 let _ = cx.update(|cx| {
@@ -39,7 +39,7 @@ impl ConsoleDesktopApp {
     }
 
     pub fn permanent_delete_session(&mut self, session_id: String, cx: &mut Context<Self>) {
-        let client = self.client.clone();
+        let client = self.client_for_session(&session_id);
         cx.spawn(async move |entity, cx| {
             if client.sessions.permanent_delete(&session_id).await.is_ok() {
                 let _ = cx.update(|cx| {

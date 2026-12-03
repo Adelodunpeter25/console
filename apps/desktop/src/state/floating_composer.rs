@@ -761,7 +761,7 @@ impl ConsoleDesktopApp {
             return;
         };
         let path = project.path.clone();
-        let client = self.client.clone();
+        let client = self.client_for_project(project_id);
         cx.spawn(async move |entity, cx| {
             let Ok(result) = client.git.list_branches(Some(&path)).await else {
                 return;
@@ -1073,7 +1073,7 @@ impl ConsoleDesktopApp {
         window_handle: Option<gpui::AnyWindowHandle>,
         cx: &mut Context<Self>,
     ) {
-        let client = self.client.clone();
+        let client = self.client_for_pane(&pane_id);
         let optimistic_user_msg = AgentMessage::User {
             id: None,
             content: prompt.clone(),
@@ -1168,7 +1168,7 @@ impl ConsoleDesktopApp {
     /// Retry a failed worktree launch from the pane's banner. The server
     /// re-runs the stored payload; this re-arms the launch watcher.
     pub(crate) fn retry_worktree_launch(&mut self, session_id: String, cx: &mut Context<Self>) {
-        let client = self.client.clone();
+        let client = self.client_for_session(&session_id);
         self.clear_error_for_session(&session_id, cx);
         let pane_id = self
             .workspace_root
@@ -1215,7 +1215,7 @@ impl ConsoleDesktopApp {
     /// already has a run. Failed → persistent error in the pane; its Retry
     /// and Discard render from the banner.
     fn watch_worktree_launch(&mut self, pane_id: &str, session_id: String, cx: &mut Context<Self>) {
-        let client = self.client.clone();
+        let client = self.client_for_session(&session_id);
         let pane_id = pane_id.to_string();
         cx.spawn(async move |entity, cx| {
             // The launch rarely outlives a few seconds (one `git worktree

@@ -54,7 +54,7 @@ impl ConsoleDesktopApp {
         }
 
         self.usage_loading = true;
-        let client = self.client.clone();
+        let client = self.client_for_session(&session_id);
         let entity = cx.entity().downgrade();
 
         cx.spawn(async move |_, cx| {
@@ -104,7 +104,7 @@ impl ConsoleDesktopApp {
             return;
         }
         let session_id = session_id.to_owned();
-        let client = self.client.clone();
+        let client = self.client_for_session(&session_id);
         let entity = cx.entity().downgrade();
 
         cx.spawn(async move |_, cx| {

@@ -186,7 +186,7 @@ impl ConsoleDesktopApp {
                 );
             });
         }
-        let client = self.client.clone();
+        let client = self.client_for_pane(&pane_id);
         let entity = cx.entity().downgrade();
         cx.spawn(
             async move |_, cx| match client.runs.queue_prompt(&session_id, dq).await {
@@ -269,7 +269,7 @@ impl ConsoleDesktopApp {
         prompt_id: &str,
         cx: &mut Context<Self>,
     ) {
-        let client = self.client.clone();
+        let client = self.client_for_session(session_id);
         let session_id = session_id.to_string();
         let prompt_id = prompt_id.to_string();
         cx.spawn(async move |_, _| {
@@ -365,7 +365,7 @@ impl ConsoleDesktopApp {
             attachments: console_core::queued_attachments_from_proto(&queued.attachments),
             annotations: console_core::queued_annotations_from_proto(&queued.annotations),
         };
-        let client = self.client.clone();
+        let client = self.client_for_pane(&pane_id);
         let entity = cx.entity().downgrade();
         let queued_id = queued.id;
         cx.spawn(async move |_, cx| {
@@ -487,7 +487,7 @@ impl ConsoleDesktopApp {
                 Some(annotations.clone())
             },
         };
-        let client = self.client.clone();
+        let client = self.client_for_session(&session_id);
         let entity = cx.entity().downgrade();
         cx.spawn(async move |_, cx| {
             if let Err(err) = client.runs.steer(&session_id, dto).await {
@@ -634,7 +634,7 @@ impl ConsoleDesktopApp {
         let session_cwd = self
             .selected_project_for_pane(&run_pane_id)
             .map(|project| project.path);
-        let client = self.client.clone();
+        let client = self.client_for_pane(&run_pane_id);
         let transport = self.transport;
 
         if !keep_draft {
@@ -1419,7 +1419,7 @@ impl ConsoleDesktopApp {
                                 t.resume_streaming(started_at, cx);
                             });
                         }
-                        let client = self.client.clone();
+                        let client = self.client_for_session(run_session_id);
                         let sid = run_session_id.to_string();
                         let pane = run_pane_id.to_string();
                         let current_token = self.current_run_token_for_session(run_session_id);
@@ -1504,7 +1504,7 @@ impl ConsoleDesktopApp {
         self.set_session_running(&session_id, Some(now));
         let run_token = self.next_run_token_for_session(&session_id);
 
-        let client = self.client.clone();
+        let client = self.client_for_session(&session_id);
         let transport = self.transport;
         let entity = cx.entity().downgrade();
         let run_pane_id = pane_id.clone();

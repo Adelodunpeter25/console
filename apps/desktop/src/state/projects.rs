@@ -79,6 +79,7 @@ impl ConsoleDesktopApp {
         project_id: String,
         cx: &mut Context<Self>,
     ) {
+        let project_id_for_client = project_id.clone();
         // Lock the working directory once a chat has messages. Each run
         // reloads header.cwd for prompt-ref expansion, project context, and
         // all tool paths — changing it mid-chat mixes old context with a
@@ -212,7 +213,7 @@ impl ConsoleDesktopApp {
             });
         self.refresh_file_tree(cx);
 
-        let client = self.client.clone();
+        let client = self.client_for_project(&project_id_for_client);
         let entity = cx.entity().downgrade();
         let pane_id_for_result = effective_pane;
         let project_id_for_dto = project.id;
@@ -373,7 +374,7 @@ impl ConsoleDesktopApp {
         });
         self.refresh_file_tree(cx);
 
-        let client = self.client.clone();
+        let client = self.client_for_pane(&pane_id);
         let entity = cx.entity().downgrade();
         let pane_for_confirm = effective_pane;
         cx.spawn(async move |_entity, cx| {
@@ -514,7 +515,7 @@ impl ConsoleDesktopApp {
         }
         cx.notify();
 
-        let client = self.client.clone();
+        let client = self.client_for_pane(&pane_id);
         cx.spawn(async move |entity, cx| {
             let result = match client.git.checkout_branch(Some(&path), &branch).await {
                 Ok(()) => client
@@ -584,7 +585,7 @@ impl ConsoleDesktopApp {
         }
         cx.notify();
 
-        let client = self.client.clone();
+        let client = self.client_for_pane(&pane_id);
         cx.spawn(async move |entity, cx| {
             let result = client
                 .sessions
@@ -659,7 +660,7 @@ impl ConsoleDesktopApp {
         }
         cx.notify();
 
-        let client = self.client.clone();
+        let client = self.client_for_session(&session_id);
         cx.spawn(async move |entity, cx| {
             let result = client
                 .sessions
@@ -710,7 +711,7 @@ impl ConsoleDesktopApp {
             state.branch_request_seq += 1;
             seq = state.branch_request_seq;
         }
-        let branch_client = self.client.clone();
+        let branch_client = self.client_for_pane(&pane_id);
         cx.spawn(async move |entity, cx| {
             let result = branch_client.git.list_branches(Some(&cwd)).await;
             cx.update(|cx| {
@@ -763,6 +764,8 @@ impl ConsoleDesktopApp {
     }
 
     pub fn remove_project(&mut self, project_id: String, cx: &mut Context<Self>) {
+        // Before the row goes: the lookup needs the project to still be listed.
+        let client = self.client_for_project(&project_id);
         self.edit_active_projects( |v| v.retain(|p| p.id != project_id));
         if self
             .selected_project_id
@@ -799,7 +802,6 @@ impl ConsoleDesktopApp {
         }
         cx.notify();
 
-        let client = self.client.clone();
         cx.spawn(async move |entity, cx| {
             if let Err(error) = client.projects.remove(&project_id).await {
                 let message = format!("Unable to remove project: {error}");

@@ -13,7 +13,6 @@ use console_ui::utils::group_indices_by_project;
 use gpui::{Context, Window};
 
 use super::ConsoleDesktopApp;
-use super::environments::RemoteSessionAction;
 use super::user_prompt_history;
 
 impl ConsoleDesktopApp {
@@ -166,19 +165,6 @@ impl ConsoleDesktopApp {
             cx.notify();
             return;
         }
-
-        if let Some(env_id) = self.inactive_env_for_session(&session_id) {
-            let unchanged = self
-                .sessions_by_env
-                .get(&env_id)
-                .and_then(|list| list.iter().find(|s| s.id == session_id))
-                .is_some_and(|s| s.title == title);
-            if !unchanged {
-                self.remote_session_action(env_id, session_id, RemoteSessionAction::Rename(title), cx);
-            }
-            cx.notify();
-            return;
-        }
         let Some(current_title) = self.sessions_iter()
             .find(|session| session.id == session_id)
             .map(|session| session.title.as_str())
@@ -214,7 +200,7 @@ impl ConsoleDesktopApp {
         }
         cx.notify();
 
-        let client = self.client.clone();
+        let client = self.client_for_session(&session_id);
         let entity = cx.entity().downgrade();
         cx.spawn(async move |_entity, cx| {
             if let Err(error) = client
@@ -345,10 +331,6 @@ impl ConsoleDesktopApp {
     }
 
     pub(crate) fn toggle_pin_session(&mut self, session_id: String, cx: &mut Context<Self>) {
-        if let Some(env_id) = self.inactive_env_for_session(&session_id) {
-            self.remote_session_action(env_id, session_id, RemoteSessionAction::TogglePin, cx);
-            return;
-        }
         let Some(current) = self.sessions_iter()
             .find(|session| session.id == session_id)
             .map(|session| session.pinned_at.is_some())
@@ -371,7 +353,7 @@ impl ConsoleDesktopApp {
         });
         cx.notify();
 
-        let client = self.client.clone();
+        let client = self.client_for_session(&session_id);
         let entity = cx.entity().downgrade();
         cx.spawn(async move |_entity, cx| {
             match client
@@ -476,10 +458,6 @@ impl ConsoleDesktopApp {
     /// Delete a session: tear down its open tabs, cleanup in-memory state,
     /// select the next appropriate session, and notify the backend to soft-delete.
     pub(crate) fn delete_session(&mut self, id: String, cx: &mut Context<Self>) {
-        if let Some(env_id) = self.inactive_env_for_session(&id) {
-            self.remote_session_action(env_id, id, RemoteSessionAction::Delete, cx);
-            return;
-        }
         if let Some(env_id) = self.active_env_id.clone() {
             self.forget_session_caches(&env_id, &id);
         }
@@ -527,7 +505,7 @@ impl ConsoleDesktopApp {
         self.refresh_file_tree(cx);
         cx.notify();
 
-        let client = self.client.clone();
+        let client = self.client_for_session(&id);
         cx.spawn(async move |entity, cx| {
             if let Err(error) = client.sessions.delete(&del_id).await {
                 let message = format!("Unable to delete the session: {error}");
@@ -574,10 +552,6 @@ impl ConsoleDesktopApp {
     }
 
     fn set_settled(&mut self, session_id: String, settled: bool, cx: &mut Context<Self>) {
-        if let Some(env_id) = self.inactive_env_for_session(&session_id) {
-            self.remote_session_action(env_id, session_id, RemoteSessionAction::Settle(settled), cx);
-            return;
-        }
         let Some(previous) = self.sessions_iter()
             .find(|session| session.id == session_id)
             .map(|session| (session.settled_at, session.pinned_at))
@@ -610,7 +584,7 @@ impl ConsoleDesktopApp {
         }
         cx.notify();
 
-        let client = self.client.clone();
+        let client = self.client_for_session(&session_id);
         let entity = cx.entity().downgrade();
         cx.spawn(async move |_entity, cx| {
             let outcome = if settled {
@@ -709,7 +683,7 @@ impl ConsoleDesktopApp {
             cx.notify();
         }
 
-        let client = self.client.clone();
+        let client = self.client_for_pane(&pane_id);
         let entity = cx.entity().downgrade();
         let sid = session_id.clone();
         let pid = pane_id;
@@ -811,7 +785,7 @@ impl ConsoleDesktopApp {
         }
         cx.notify();
 
-        let client = self.client.clone();
+        let client = self.client_for_session(&session_id);
         let entity = cx.entity().downgrade();
         cx.spawn(async move |_, cx| {
             if let Err(error) = client
@@ -1516,7 +1490,7 @@ impl ConsoleDesktopApp {
         let Some(session_id) = self.active_session_for_pane(&pane_id) else {
             return;
         };
-        let client = self.client.clone();
+        let client = self.client_for_pane(&pane_id);
         cx.spawn(async move |entity, cx| {
             match client.sessions.fork(&session_id, &message_id).await {
                 Ok(header) => {
@@ -1593,7 +1567,7 @@ impl ConsoleDesktopApp {
         self.refresh_dock_badge();
         cx.notify();
 
-        let client = self.client.clone();
+        let client = self.client_for_session(session_id);
         let session_id = session_id.to_string();
         cx.spawn(async move |_entity, _cx| {
             if let Err(error) = client.sessions.mark_read(&session_id).await {
@@ -1647,7 +1621,7 @@ impl ConsoleDesktopApp {
         super::macos_notifications::clear_for_session(session_id);
         self.refresh_dock_badge();
         cx.notify();
-        let client = self.client.clone();
+        let client = self.client_for_session(session_id);
         let session_id = session_id.to_string();
         cx.spawn(
             async move |entity, cx| match client.sessions.mark_read(&session_id).await {
@@ -1667,10 +1641,6 @@ impl ConsoleDesktopApp {
     /// The row menu's read-state entry: clears an unread chat, or brings the
     /// dot back on a read one.
     pub(crate) fn toggle_session_read(&mut self, session_id: String, cx: &mut Context<Self>) {
-        if let Some(env_id) = self.inactive_env_for_session(&session_id) {
-            self.remote_session_action(env_id, session_id, RemoteSessionAction::ToggleRead, cx);
-            return;
-        }
         let unread = self.sessions_iter()
             .find(|session| session.id == session_id)
             .is_some_and(|session| session.unread);
@@ -1702,7 +1672,7 @@ impl ConsoleDesktopApp {
         self.refresh_dock_badge();
         cx.notify();
 
-        let client = self.client.clone();
+        let client = self.client_for_session(&session_id);
         let entity = cx.entity().downgrade();
         cx.spawn(async move |_entity, cx| {
             if let Err(error) = client.sessions.mark_unread(&session_id).await {
@@ -1741,7 +1711,7 @@ impl ConsoleDesktopApp {
         self.transcript_for_pane(&pane_id).update(cx, |t, cx| {
             t.set_loading(true, cx);
         });
-        let client = self.client.clone();
+        let client = self.client_for_session(&session_id);
         let saved_position = self.transcript_scroll_positions.get(&session_id).cloned();
         cx.spawn(async move |entity, cx| {
             // One round-trip carries the header, first message page and the

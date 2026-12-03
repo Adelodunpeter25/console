@@ -354,7 +354,7 @@ impl ConsoleDesktopApp {
     /// Fetch the chat's stored suggestions, for a chat just opened or a
     /// notification stream that reconnected and may have missed the push.
     pub(crate) fn load_suggestions(&mut self, session_id: String, cx: &mut Context<Self>) {
-        let client = self.client.clone();
+        let client = self.client_for_session(&session_id);
         cx.spawn(async move |entity, cx| {
             if let Ok(items) = client.sessions.get_suggestions(&session_id).await {
                 let _ = cx.update(|cx| {

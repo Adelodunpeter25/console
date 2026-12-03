@@ -49,7 +49,7 @@ impl ConsoleDesktopApp {
         if let Some(ref view) = self.computer_view {
             return view.clone();
         }
-        let client = self.client.clone();
+        let client = self.client_for_desk();
         let view = cx.new(|cx| console_ui::ComputerViewer::new(client, window, cx));
         self.computer_view = Some(view.clone());
         view
