@@ -34,12 +34,19 @@ const (
 // emits in field-number order, encoding/json sorted map keys), which is
 // irrelevant to object parsers but recorded here for fixture authors.
 type ProjectInfo struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	Path          string                 `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
-	CreatedAt     int64                  `protobuf:"varint,4,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	UpdatedAt     int64                  `protobuf:"varint,5,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Id        string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name      string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Path      string                 `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
+	CreatedAt int64                  `protobuf:"varint,4,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	UpdatedAt int64                  `protobuf:"varint,5,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	// Joins one repository across servers: the same origin remote gives the same
+	// key on every server ("remote:host/owner/repo"), so a client can show a
+	// project that lives on two servers as one group. A project with no remote
+	// gets a key that names its own server and folder, so it never joins another.
+	// Empty from a server that predates the field; clients then keep one group
+	// per server project.
+	ProjectKey    string `protobuf:"bytes,6,opt,name=project_key,json=projectKey,proto3" json:"project_key,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -107,6 +114,13 @@ func (x *ProjectInfo) GetUpdatedAt() int64 {
 		return x.UpdatedAt
 	}
 	return 0
+}
+
+func (x *ProjectInfo) GetProjectKey() string {
+	if x != nil {
+		return x.ProjectKey
+	}
+	return ""
 }
 
 type CreateProjectRequest struct {
@@ -333,7 +347,7 @@ var File_console_v1_project_proto protoreflect.FileDescriptor
 const file_console_v1_project_proto_rawDesc = "" +
 	"\n" +
 	"\x18console/v1/project.proto\x12\n" +
-	"console.v1\"\x83\x01\n" +
+	"console.v1\"\xa4\x01\n" +
 	"\vProjectInfo\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
@@ -341,7 +355,9 @@ const file_console_v1_project_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x18\x04 \x01(\x03R\tcreatedAt\x12\x1d\n" +
 	"\n" +
-	"updated_at\x18\x05 \x01(\x03R\tupdatedAt\"*\n" +
+	"updated_at\x18\x05 \x01(\x03R\tupdatedAt\x12\x1f\n" +
+	"\vproject_key\x18\x06 \x01(\tR\n" +
+	"projectKey\"*\n" +
 	"\x14CreateProjectRequest\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\"G\n" +
 	"\x12InitProjectRequest\x12\x12\n" +

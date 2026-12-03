@@ -45,7 +45,10 @@ func (s *ProjectService) Create(opts CreateProjectOptions) (types.ProjectInfo, e
 func scanProject(row interface{ Scan(...any) error }) (types.ProjectInfo, error) {
 	var p types.ProjectInfo
 	err := row.Scan(&p.ID, &p.Name, &p.Path, &p.CreatedAt, &p.UpdatedAt)
-	return p, err
+	if err != nil {
+		return p, err
+	}
+	return withProjectKey(p), nil
 }
 
 func (s *ProjectService) Get(projectID string) (types.ProjectInfo, error) {
