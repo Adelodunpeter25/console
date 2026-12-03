@@ -28,49 +28,56 @@ const CELL: f32 = 12.0;
 pub fn transparency_grid() -> impl IntoElement {
     canvas(
         |_, _, _| (),
-        move |bounds: Bounds<Pixels>, _, window: &mut Window, _: &mut App| {
-            let origin_x = f32::from(bounds.origin.x);
-            let origin_y = f32::from(bounds.origin.y);
-            let width = f32::from(bounds.size.width);
-            let height = f32::from(bounds.size.height);
-            if width <= 0.0 || height <= 0.0 {
-                return;
-            }
-
-            let cols = (width / CELL).ceil() as i32;
-            let rows = (height / CELL).ceil() as i32;
-            // Base coat is the gray cell (via the element's own bg); only the
-            // light cells are painted, halving the quad count.
-            let light = rgb(0xf5f5f5);
-
-            for row in 0..rows {
-                for col in 0..cols {
-                    if (row + col) % 2 != 0 {
-                        continue;
-                    }
-                    let x = origin_x + col as f32 * CELL;
-                    let y = origin_y + row as f32 * CELL;
-                    // Clamp the trailing cells to the bounds so no quad
-                    // bleeds past the card (parents clip anyway, but a
-                    // non-clipped ancestor would show the overhang).
-                    let w = (x + CELL).min(origin_x + width) - x;
-                    let h = (y + CELL).min(origin_y + height) - y;
-                    if w <= 0.0 || h <= 0.0 {
-                        continue;
-                    }
-                    window.paint_quad(quad(
-                        Bounds::new(gpui::point(px(x), px(y)), gpui::size(px(w), px(h))),
-                        px(0.0),
-                        light,
-                        px(0.0),
-                        transparent_black(),
-                        BorderStyle::default(),
-                    ));
-                }
-            }
+        |bounds: Bounds<Pixels>, _, window: &mut Window, _: &mut App| {
+            paint_grid(bounds, window);
         },
     )
     .absolute()
     .inset_0()
     .bg(rgb(0xcccccc))
+}
+
+/// Paint the checkerboard into `bounds` directly, for callers that own their
+/// image's geometry (the zoomable viewer, which centers and scales the image
+/// itself rather than laying it out).
+pub fn paint_grid(bounds: Bounds<Pixels>, window: &mut Window) {
+    let origin_x = f32::from(bounds.origin.x);
+    let origin_y = f32::from(bounds.origin.y);
+    let width = f32::from(bounds.size.width);
+    let height = f32::from(bounds.size.height);
+    if width <= 0.0 || height <= 0.0 {
+        return;
+    }
+
+    let cols = (width / CELL).ceil() as i32;
+    let rows = (height / CELL).ceil() as i32;
+    // Base coat is the gray cell (via the element's own bg); only the
+    // light cells are painted, halving the quad count.
+    let light = rgb(0xf5f5f5);
+
+    for row in 0..rows {
+        for col in 0..cols {
+            if (row + col) % 2 != 0 {
+                continue;
+            }
+            let x = origin_x + col as f32 * CELL;
+            let y = origin_y + row as f32 * CELL;
+            // Clamp the trailing cells to the bounds so no quad
+            // bleeds past the card (parents clip anyway, but a
+            // non-clipped ancestor would show the overhang).
+            let w = (x + CELL).min(origin_x + width) - x;
+            let h = (y + CELL).min(origin_y + height) - y;
+            if w <= 0.0 || h <= 0.0 {
+                continue;
+            }
+            window.paint_quad(quad(
+                Bounds::new(gpui::point(px(x), px(y)), gpui::size(px(w), px(h))),
+                px(0.0),
+                light,
+                px(0.0),
+                transparent_black(),
+                BorderStyle::default(),
+            ));
+        }
+    }
 }

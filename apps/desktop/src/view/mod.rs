@@ -831,10 +831,24 @@ impl Render for ConsoleDesktopApp {
             .when_some(self.floating_composer_view(window, cx), |el, card| {
                 el.child(gpui::deferred(card))
             })
-            .when_some(self.zoomed_image.clone(), |el, image| {
+            .when_some(self.zoomed_image.clone(), |el, (image, state)| {
                 el.child(gpui::deferred(ImageViewerModal::new(
                     image,
                     "Image preview",
+                    state,
+                    {
+                        let entity = entity.clone();
+                        move |state, _w, cx| {
+                            if let Some(app) = entity.upgrade() {
+                                app.update(cx, |this, cx| {
+                                    if let Some((_, current)) = &mut this.zoomed_image {
+                                        *current = state;
+                                    }
+                                    cx.notify();
+                                });
+                            }
+                        }
+                    },
                     {
                         let entity = entity.clone();
                         move |_w, cx| {

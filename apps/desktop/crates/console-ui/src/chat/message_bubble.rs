@@ -536,7 +536,17 @@ impl RenderOnce for UserMessageBubble {
                                                         .border_color(theme.user_bubble_border)
                                                         .bg(theme.overlay)
                                                         .cursor_default()
-                                                        .child(img(image.clone()).size_full())
+                                                        // Letterbox rather than
+                                                        // fill, so a tall element
+                                                        // screenshot keeps its
+                                                        // whole shape in the tile.
+                                                        .child(
+                                                            img(image.clone())
+                                                                .size_full()
+                                                                .object_fit(
+                                                                    gpui::ObjectFit::Contain,
+                                                                ),
+                                                        )
                                                         .when_some(
                                                             on_preview,
                                                             |tile, on_preview| {
@@ -1018,14 +1028,18 @@ impl RenderOnce for AssistantMessageBubble {
                                 return div().into_any_element();
                             };
                             let on_preview = preview_handler.clone();
+                            // The tile is sized by the image's own aspect ratio.
+                            // Filling both axes of an auto-height box gave a tall
+                            // screenshot a short bounds, so the fit centered it
+                            // into a sliver and only its top edge showed.
                             div()
                                 .id(ElementId::Name(format!("assistant-image-{index}").into()))
-                                .max_w(px(400.0))
+                                .max_w(px(420.0))
                                 .rounded(px(8.0))
                                 .overflow_hidden()
                                 .border_1()
                                 .border_color(theme.border)
-                                .cursor_default()
+                                .cursor_pointer()
                                 .when_some(on_preview, |tile, on_preview| {
                                     let image = image.clone();
                                     tile.on_click(move |_, window, cx| {
@@ -1033,7 +1047,12 @@ impl RenderOnce for AssistantMessageBubble {
                                         cx.stop_propagation();
                                     })
                                 })
-                                .child(img(image).size_full())
+                                .child(
+                                    img(image)
+                                        .max_w(gpui::relative(1.0))
+                                        .max_h(px(480.0))
+                                        .object_fit(gpui::ObjectFit::ScaleDown),
+                                )
                                 .into_any_element()
                         }
                     }),

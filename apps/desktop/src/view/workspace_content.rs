@@ -637,7 +637,7 @@ impl ConsoleDesktopApp {
                         let img = zoom_img.clone();
                         if let Some(app) = entity.upgrade() {
                             app.update(cx, |this, cx| {
-                                this.zoomed_image = Some(img);
+                                this.zoomed_image = Some((img, Default::default()));
                                 cx.notify();
                             });
                         }
