@@ -135,6 +135,7 @@ impl ConsoleDesktopApp {
     ) {
         let fallback_client = self.client.clone();
         let active = self.active_env();
+        let boot_env_id = active.as_ref().map(|(id, _)| id.clone());
         let target_for_bootstrap = target;
 
         cx.spawn(async move |entity, cx| {
@@ -153,7 +154,9 @@ impl ConsoleDesktopApp {
                     cx.update(|cx| {
                         if let Some(app) = entity.upgrade() {
                             app.update(cx, |this, cx| {
-                                this.set_session_list(sessions, cx);
+                                if let Some(id) = &boot_env_id {
+                                    this.set_session_list(id, sessions, cx);
+                                }
                                 this.load_inactive_environment_sessions(cx);
                                 this.refresh_draft_session_ids(cx);
                                 if matches!(
@@ -326,14 +329,17 @@ impl ConsoleDesktopApp {
                     let project_path = cx.update(|cx| {
                         if let Some(app) = entity.upgrade() {
                             app.update(cx, |this, cx| {
-                                this.projects = Rc::from(projects);
+                                if let Some(id) = &boot_env_id {
+                                    this.projects_by_env
+                                        .insert(id.clone(), Rc::from(projects));
+                                }
                                 if this.selected_project_id.is_none() {
                                     // The workspace key, so a restored worktree chat
                                     // lands in its worktree's workspace.
                                     this.selected_project_id = this
                                         .selected_session_id
                                         .as_deref()
-                                        .and_then(|sid| this.sessions.iter().find(|s| s.id == sid))
+                                        .and_then(|sid| this.sessions_iter().find(|s| s.id == sid))
                                         .and_then(|session| this.workspace_key_for_header(session));
                                 }
                                 let active_id = this
@@ -415,6 +421,7 @@ impl ConsoleDesktopApp {
                         .upgrade()
                         .and_then(|app| app.read(cx).active_env())
                 });
+                let poll_env = active.clone();
                 let poll_client = match active {
                     Some((env_id, url)) => {
                         super::environments::client_for_env(&env_id, &url).await
@@ -425,7 +432,14 @@ impl ConsoleDesktopApp {
                     let _ = cx.update(|cx| {
                         if let Some(app) = entity.upgrade() {
                             app.update(cx, |this, cx| {
-                                this.set_session_list(sessions, cx);
+                                // Dropped if the active server changed while the request ran.
+                                let Some((env_id, url)) = poll_env else { return };
+                                if !this.is_env_active(&env_id)
+                                    || this.env_url(&env_id).as_deref() != Some(url.as_str())
+                                {
+                                    return;
+                                }
+                                this.set_session_list(&env_id, sessions, cx);
                                 this.refresh_draft_session_ids(cx);
                                 cx.notify();
                             });

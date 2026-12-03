@@ -20,7 +20,7 @@ impl ConsoleDesktopApp {
         match started_at {
             Some(t) => {
                 self.running_sessions.insert(session_id.to_string(), t);
-                super::types::rc_slice_update(&mut self.sessions, |sessions| {
+                self.update_sessions(|sessions| {
                     if let Some(session) = sessions.iter_mut().find(|s| s.id == session_id) {
                         session.status = "working".to_string();
                     }
@@ -28,7 +28,7 @@ impl ConsoleDesktopApp {
             }
             None => {
                 self.running_sessions.remove(session_id);
-                super::types::rc_slice_update(&mut self.sessions, |sessions| {
+                self.update_sessions(|sessions| {
                     if let Some(session) = sessions.iter_mut().find(|s| s.id == session_id)
                         && session.status == "working"
                     {

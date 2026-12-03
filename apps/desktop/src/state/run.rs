@@ -162,7 +162,7 @@ impl ConsoleDesktopApp {
             created_at: chrono::Utc::now().to_rfc3339(),
         };
         self.add_queued_prompt_for_session(&session_id, queued_item);
-        super::types::rc_slice_update(&mut self.sessions, |sessions| {
+        self.update_sessions(|sessions| {
             if let Some(session) = sessions.iter_mut().find(|s| s.id == session_id) {
                 session.settled_at = None;
             }
@@ -651,7 +651,7 @@ impl ConsoleDesktopApp {
         // id is resolved after creation inside the spawned run.
         let run_started_at = chrono::Utc::now().timestamp();
         let initial_run_token = if let Some(ref sid) = active_sid {
-            super::types::rc_slice_update(&mut self.sessions, |sessions| {
+            self.update_sessions(|sessions| {
                 if let Some(session) = sessions.iter_mut().find(|s| &s.id == sid) {
                     let count = session.message_count.unwrap_or(0);
                     session.message_count = Some(count + 1);
@@ -698,7 +698,7 @@ impl ConsoleDesktopApp {
                                         // transcript, so the chat it was
                                         // showing keeps its position.
                                         this.save_pane_scroll_position(&run_pane_id, cx);
-                                        super::types::rc_slice_edit(&mut this.sessions, |v| v.insert(0, new_session.clone()));
+                                        this.edit_active_sessions( |v| v.insert(0, new_session.clone()));
                                         this.switch_workspace_for_session(&sid, &run_pane_id, cx);
                                         let target_pane = this
                                             .active_pane_id
@@ -1332,7 +1332,7 @@ impl ConsoleDesktopApp {
                 }
             }
             AgentSessionEvent::SessionTitleUpdated { title } => {
-                super::types::rc_slice_update(&mut self.sessions, |sessions| {
+                self.update_sessions(|sessions| {
                     if let Some(session) = sessions
                         .iter_mut()
                         .find(|session| session.id == run_session_id)
@@ -1344,7 +1344,7 @@ impl ConsoleDesktopApp {
             }
             AgentSessionEvent::SessionApprovalModeUpdated { approval_mode } => {
                 let mode = console_core::ApprovalMode::from_value(&approval_mode);
-                super::types::rc_slice_update(&mut self.sessions, |sessions| {
+                self.update_sessions(|sessions| {
                     if let Some(session) = sessions
                         .iter_mut()
                         .find(|session| session.id == run_session_id)

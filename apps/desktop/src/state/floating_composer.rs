@@ -63,7 +63,7 @@ impl ConsoleDesktopApp {
         }
 
         let snapshot = FloatingSnapshot {
-            projects: self.projects.clone(),
+            projects: self.active_projects(),
             selected_project_id: project_id,
             github_repos: self.github_repos.clone(),
             github_repos_loading: self.github_repos_loading,
@@ -115,7 +115,7 @@ impl ConsoleDesktopApp {
         self.open_floating_composer(window, cx);
         if key == console_ui::layout::NO_PROJECT_KEY {
             self.floating_no_project_chosen(cx);
-        } else if self.projects.iter().any(|p| p.id == key) {
+        } else if self.projects_iter().any(|p| p.id == key) {
             self.floating_project_changed(key.to_owned(), cx);
         }
     }
@@ -183,7 +183,7 @@ impl ConsoleDesktopApp {
         let project_id = (!choices.project_id.is_empty()).then_some(choices.project_id);
         let project_exists = project_id
             .as_deref()
-            .is_some_and(|id| self.projects.iter().any(|p| p.id == id));
+            .is_some_and(|id| self.projects_iter().any(|p| p.id == id));
         if project_exists && let Some(id) = project_id {
             self.floating_project_changed(id, cx);
             self.floating_composer.branch = match choices.branch_mode.as_str() {
@@ -757,7 +757,7 @@ impl ConsoleDesktopApp {
     /// Refetch the branch list for `project_id`, storing it on the app and
     /// pushing it into the open card.
     fn refresh_branches_for_project(&mut self, project_id: &str, cx: &mut Context<Self>) {
-        let Some(project) = self.projects.iter().find(|p| p.id == project_id) else {
+        let Some(project) = self.projects_iter().find(|p| p.id == project_id) else {
             return;
         };
         let path = project.path.clone();
@@ -1000,7 +1000,7 @@ impl ConsoleDesktopApp {
         if self.active_pane_id.as_deref() == Some(pane_id) {
             self.selected_session_id = Some(new_session.id.clone());
         }
-        super::types::rc_slice_edit(&mut self.sessions, |v| v.insert(0, new_session.clone()));
+        self.edit_active_sessions( |v| v.insert(0, new_session.clone()));
         self.switch_workspace_for_session(&new_session.id, pane_id, cx);
         let target_pane = self
             .active_pane_id

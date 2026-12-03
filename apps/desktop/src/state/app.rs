@@ -279,7 +279,7 @@ impl ConsoleDesktopApp {
                     app.update(cx, |this, cx| {
                         let session_cwd = this
                             .active_session_for_pane("pane-main")
-                            .and_then(|sid| this.sessions.iter().find(|s| s.id == sid))
+                            .and_then(|sid| this.sessions_iter().find(|s| s.id == sid))
                             .map(|s| s.cwd.clone())
                             .filter(|cwd| !cwd.is_empty());
                         let target_cwd = session_cwd.or_else(|| {
@@ -532,7 +532,6 @@ impl ConsoleDesktopApp {
         let mut app = Self {
             client,
             transport: console_core::services::Transport,
-            sessions: Rc::from([]),
             selected_session_id: None,
             session_rename_id: None,
             session_rename_input,
@@ -565,7 +564,6 @@ impl ConsoleDesktopApp {
             subagents_menu,
             shells_menu,
             automations_menu,
-            projects: Rc::from([]),
             selected_project_id: initial_selected_project_id,
             branches: Rc::from([]),
             branch_loaded: false,

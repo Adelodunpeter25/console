@@ -10,7 +10,7 @@ impl ConsoleDesktopApp {
     pub fn draft_summaries(&self) -> Vec<DraftSummary> {
         let mut summaries = Vec::new();
         for session_id in &self.sidebar_draft_ids {
-            let Some(session) = self.sessions.iter().find(|s| &s.id == session_id) else {
+            let Some(session) = self.sessions_iter().find(|s| &s.id == session_id) else {
                 continue;
             };
             let updated_at = self

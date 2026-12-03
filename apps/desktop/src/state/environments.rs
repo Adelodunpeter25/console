@@ -389,9 +389,7 @@ impl ConsoleDesktopApp {
 
     fn park_current_desk(&mut self, env_id: &str, cx: &mut Context<Self>) {
         let desk = super::types::ServerDesk {
-            sessions: std::mem::replace(&mut self.sessions, std::rc::Rc::from([])),
             selected_session_id: self.selected_session_id.take(),
-            projects: std::mem::replace(&mut self.projects, std::rc::Rc::from([])),
             selected_project_id: self.selected_project_id.take(),
             github_repos: self.github_repos.take(),
             github_repos_loaded: std::mem::replace(&mut self.github_repos_loaded, false),
@@ -482,9 +480,7 @@ impl ConsoleDesktopApp {
     }
 
     fn restore_parked_desk(&mut self, desk: super::types::ServerDesk, cx: &mut Context<Self>) {
-        self.sessions = desk.sessions;
         self.selected_session_id = desk.selected_session_id;
-        self.projects = desk.projects;
         self.selected_project_id = desk.selected_project_id;
         self.github_repos = desk.github_repos;
         self.github_repos_loaded = desk.github_repos_loaded;
@@ -608,12 +604,6 @@ impl ConsoleDesktopApp {
             self.restore_parked_desk(desk, cx);
         } else {
             self.active_pane_id = Some("pane-main".to_string());
-            if let Some(cached_sessions) = self.sessions_by_env.get(&env_id).cloned() {
-                self.sessions = cached_sessions;
-            }
-            if let Some(cached_projects) = self.projects_by_env.get(&env_id).cloned() {
-                self.projects = cached_projects;
-            }
         }
         cx.notify();
 
@@ -797,7 +787,11 @@ impl ConsoleDesktopApp {
 
     /// The inactive server a chat lives on, or None when it is on the active one.
     pub(crate) fn inactive_env_for_session(&self, session_id: &str) -> Option<String> {
-        if self.sessions.iter().any(|s| s.id == session_id) {
+        if self
+            .active_sessions()
+            .iter()
+            .any(|s| s.id == session_id)
+        {
             return None;
         }
         self.sessions_by_env
@@ -918,7 +912,7 @@ impl ConsoleDesktopApp {
     }
 
     pub fn env_id_for_session(&self, session_id: &str) -> Option<String> {
-        if self.sessions.iter().any(|s| s.id == session_id)
+        if self.active_sessions().iter().any(|s| s.id == session_id)
             && let Some(active) = &self.active_env_id
         {
             return Some(active.clone());
@@ -957,82 +951,35 @@ impl ConsoleDesktopApp {
         std::rc::Rc<[console_core::ProjectInfo]>,
         std::collections::HashMap<String, console_ui::layout::sidebar::SessionRowMeta>,
     ) {
-        let multi = self.environments.len() > 1;
-        let meta_for = |_: &console_core::SessionHeader, host: Option<&str>| {
-            console_ui::layout::sidebar::SessionRowMeta {
-                host: host.map(str::to_string),
-            }
-        };
-
-        if !multi {
-            let meta = self
-                .sessions
-                .iter()
-                .map(|s| (s.id.clone(), meta_for(s, None)))
-                .collect();
-            return (self.sessions.clone(), self.projects.clone(), meta);
-        }
-
-        let mut merged_sessions = Vec::new();
-        let mut merged_projects = Vec::new();
-        let mut seen_sessions = std::collections::HashSet::new();
-        let mut seen_projects = std::collections::HashSet::new();
-        let mut row_meta = std::collections::HashMap::new();
-
-        // The live lists are emptied while a server switch loads, so fall back
-        // to the cached copy to keep the sidebar from blinking out.
-        let sessions_of = |env_id: &str| {
-            if self.active_env_id.as_deref() == Some(env_id) && !self.sessions.is_empty() {
-                Some(&self.sessions)
-            } else {
-                self.sessions_by_env.get(env_id)
-            }
-        };
-        // Order follows the server list and never changes with the active
-        // server; the active server only wins when two report the same chat.
-        let active_ids: std::collections::HashSet<&str> = self
-            .active_env_id
-            .as_deref()
-            .and_then(|id| sessions_of(id))
-            .map(|s| s.iter().map(|s| s.id.as_str()).collect())
-            .unwrap_or_default();
-
-        for env in &self.environments {
-            if let Some(filter) = self.sidebar_env_filter.as_deref()
-                && env.id != filter
-            {
-                continue;
-            }
-            let is_active = self.active_env_id.as_deref() == Some(env.id.as_str());
-            if let Some(sessions) = sessions_of(&env.id) {
-                for s in sessions.iter() {
-                    if !is_active && active_ids.contains(s.id.as_str()) {
-                        continue;
-                    }
-                    if seen_sessions.insert(s.id.clone()) {
-                        merged_sessions.push(s.clone());
-                        row_meta.insert(s.id.clone(), meta_for(s, Some(&env.name)));
-                    }
-                }
-            }
-            let projects = if is_active && !self.projects.is_empty() {
-                Some(&self.projects)
-            } else {
-                self.projects_by_env.get(&env.id)
-            };
-            if let Some(projects) = projects {
-                for p in projects.iter() {
-                    if seen_projects.insert(p.id.clone()) {
-                        merged_projects.push(p.clone());
-                    }
-                }
-            }
-        }
-
+        let empty: std::rc::Rc<[console_core::SessionHeader]> = std::rc::Rc::from([]);
+        let empty_projects: std::rc::Rc<[console_core::ProjectInfo]> = std::rc::Rc::from([]);
+        let lists: Vec<console_core::ServerLists> = self
+            .environments
+            .iter()
+            .map(|env| console_core::ServerLists {
+                id: &env.id,
+                name: &env.name,
+                sessions: self.sessions_by_env.get(&env.id).unwrap_or(&empty),
+                projects: self.projects_by_env.get(&env.id).unwrap_or(&empty_projects),
+            })
+            .collect();
+        let merged = console_core::merge_server_lists(&lists, self.sidebar_env_filter.as_deref());
+        let meta = merged
+            .sessions
+            .iter()
+            .map(|s| {
+                (
+                    s.id.clone(),
+                    console_ui::layout::sidebar::SessionRowMeta {
+                        host: merged.host_by_session.get(&s.id).cloned(),
+                    },
+                )
+            })
+            .collect();
         (
-            std::rc::Rc::from(merged_sessions),
-            std::rc::Rc::from(merged_projects),
-            row_meta,
+            std::rc::Rc::from(merged.sessions),
+            std::rc::Rc::from(merged.projects),
+            meta,
         )
     }
 }

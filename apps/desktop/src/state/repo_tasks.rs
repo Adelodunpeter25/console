@@ -158,8 +158,8 @@ impl ConsoleDesktopApp {
                         this.repo_task_cloning = None;
                         match result {
                             Ok(project) => {
-                                if !this.projects.iter().any(|p| p.id == project.id) {
-                                    super::types::rc_slice_edit(&mut this.projects, |v| {
+                                if !this.projects_iter().any(|p| p.id == project.id) {
+                                    this.edit_active_projects( |v| {
                                         v.push(project.clone())
                                     });
                                 }
@@ -199,11 +199,11 @@ impl ConsoleDesktopApp {
     /// this only mirrors them, then `select_and_open_session` handles the
     /// workspace switch (it reads the session's project).
     pub fn adopt_repo_task(&mut self, task: console_core::types::RepoTask, cx: &mut Context<Self>) {
-        if !self.projects.iter().any(|p| p.id == task.project.id) {
-            super::types::rc_slice_edit(&mut self.projects, |v| v.push(task.project.clone()));
+        if !self.projects_iter().any(|p| p.id == task.project.id) {
+            self.edit_active_projects( |v| v.push(task.project.clone()));
         }
-        if !self.sessions.iter().any(|s| s.id == task.session.id) {
-            super::types::rc_slice_edit(&mut self.sessions, |v| v.push(task.session.clone()));
+        if !self.sessions_iter().any(|s| s.id == task.session.id) {
+            self.edit_active_sessions( |v| v.push(task.session.clone()));
         }
         crate::window::broadcast_settings_refresh(cx);
         self.select_and_open_session(task.session.id, cx);

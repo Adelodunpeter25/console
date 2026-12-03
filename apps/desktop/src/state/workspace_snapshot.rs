@@ -64,7 +64,7 @@ impl ConsoleDesktopApp {
         let session_id = self.active_session_for_pane(pane_id);
         let header = session_id
             .as_deref()
-            .and_then(|sid| self.sessions.iter().find(|s| s.id == sid));
+            .and_then(|sid| self.sessions_iter().find(|s| s.id == sid));
         let provider = header
             .map(|s| s.provider.clone())
             .unwrap_or_else(|| "claude".to_string());

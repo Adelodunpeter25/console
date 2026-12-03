@@ -351,12 +351,10 @@ impl ConsoleDesktopApp {
     /// worktree is only recognised as a worktree chat once its project's
     /// folder is known, and sweeping earlier would discard live workspaces.
     pub(crate) fn sweep_dead_workspaces(&mut self, cx: &mut Context<Self>) {
-        if self.projects.is_empty() {
+        if self.projects_iter().next().is_none() {
             return;
         }
-        let live: std::collections::HashSet<String> = self
-            .sessions
-            .iter()
+        let live: std::collections::HashSet<String> = self.sessions_iter()
             // A settled chat is filed away, and its workspace with it.
             .filter(|session| session.settled_at.is_none())
             .filter_map(|session| self.workspace_key_for_header(session))
@@ -688,9 +686,7 @@ impl ConsoleDesktopApp {
             super::macos_notifications::clear_for_session(sid);
             self.selected_session_id = Some(sid.to_string());
             // The pane's workspace key: the project, or project + worktree.
-            let key = self
-                .sessions
-                .iter()
+            let key = self.sessions_iter()
                 .find(|s| s.id == sid)
                 .and_then(|session| self.workspace_key_for_header(session));
             if let Some(key) = key
@@ -813,7 +809,7 @@ impl ConsoleDesktopApp {
         let key = self
             .selected_session_id
             .as_deref()
-            .and_then(|session_id| self.sessions.iter().find(|s| s.id == session_id))
+            .and_then(|session_id| self.sessions_iter().find(|s| s.id == session_id))
             .and_then(|session| self.workspace_key_for_header(session));
         if let Some(key) = key
             && let Some(state) = self.workspace_pane_states.get_mut(pane_id)

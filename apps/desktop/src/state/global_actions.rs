@@ -358,8 +358,7 @@ impl ConsoleDesktopApp {
     }
 
     /// Every chat the app knows about, tagged with its server's name when the
-    /// app has more than one server. The active server's live list wins over
-    /// its cached copy, and a chat reported by two servers is listed once.
+    /// app has more than one server. A chat reported by two servers is listed once.
     fn palette_chats(&self) -> Vec<(Option<String>, SessionHeader)> {
         let multi = self.environments.len() > 1;
         let name_of = |env_id: &str| {
@@ -374,17 +373,7 @@ impl ConsoleDesktopApp {
         };
         let mut seen = std::collections::HashSet::new();
         let mut out = Vec::new();
-        if let Some(active) = self.active_env_id.as_deref() {
-            for session in self.sessions.iter() {
-                if seen.insert(session.id.clone()) {
-                    out.push((name_of(active), session.clone()));
-                }
-            }
-        }
         for env in &self.environments {
-            if self.active_env_id.as_deref() == Some(env.id.as_str()) {
-                continue;
-            }
             if let Some(list) = self.sessions_by_env.get(&env.id) {
                 for session in list.iter() {
                     if seen.insert(session.id.clone()) {
@@ -540,11 +529,10 @@ impl ConsoleDesktopApp {
         }
         desk_rows(
             &desks,
-            &self.sessions,
+            &self.active_sessions(),
             |session| self.workspace_key_for_header(session),
             |session| {
-                self.projects
-                    .iter()
+                self.projects_iter()
                     .find(|project| project.matches_session(session))
                     .map(|project| project.name.clone())
                     .unwrap_or_else(|| "No Project".to_string())

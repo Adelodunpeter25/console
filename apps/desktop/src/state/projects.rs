@@ -16,7 +16,7 @@ impl ConsoleDesktopApp {
     pub(crate) fn selected_project_for_pane(&self, pane_id: &str) -> Option<ProjectInfo> {
         let key = self.pane_workspace_key(pane_id)?;
         let (project_id, worktree) = console_core::split_workspace_key(&key);
-        let mut project = self.projects.iter().find(|p| p.id == project_id)?.clone();
+        let mut project = self.projects_iter().find(|p| p.id == project_id)?.clone();
         if let Some(path) = worktree {
             project.path = path.to_owned();
         }
@@ -36,9 +36,7 @@ impl ConsoleDesktopApp {
     pub(crate) fn workspace_path_for_key(&self, key: &str) -> Option<String> {
         match console_core::split_workspace_key(key) {
             (_, Some(path)) => Some(path.to_owned()),
-            (project_id, None) => self
-                .projects
-                .iter()
+            (project_id, None) => self.projects_iter()
                 .find(|p| p.id == project_id)
                 .map(|p| p.path.clone()),
         }
@@ -54,10 +52,10 @@ impl ConsoleDesktopApp {
         let project = session
             .project_id
             .as_deref()
-            .and_then(|id| self.projects.iter().find(|p| p.id == id))
+            .and_then(|id| self.projects_iter().find(|p| p.id == id))
             .or_else(|| {
                 (!session.cwd.is_empty())
-                    .then(|| self.projects.iter().find(|p| p.path == session.cwd))
+                    .then(|| self.projects_iter().find(|p| p.path == session.cwd))
                     .flatten()
             });
         match project {
@@ -197,7 +195,7 @@ impl ConsoleDesktopApp {
         // Use the pre-move session id: after the workspace switch the old
         // pane id may no longer exist in the active tree.
         if let Some(sid) = session_id.clone() {
-            super::types::rc_slice_update(&mut self.sessions, |sessions| {
+            self.update_sessions(|sessions| {
                 if let Some(session) = sessions.iter_mut().find(|s| s.id == sid) {
                     session.project_id = Some(project.id.clone());
                     session.cwd = project.path.clone();
@@ -366,7 +364,7 @@ impl ConsoleDesktopApp {
         self.pending_project_override
             .insert(session_id.clone(), None);
 
-        super::types::rc_slice_update(&mut self.sessions, |sessions| {
+        self.update_sessions(|sessions| {
             if let Some(session) = sessions.iter_mut().find(|s| s.id == session_id) {
                 session.project_id = None;
             }
@@ -446,8 +444,8 @@ impl ConsoleDesktopApp {
             Ok(project) => cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
-                        if !this.projects.iter().any(|p| p.id == project.id) {
-                            super::types::rc_slice_edit(&mut this.projects, |v| {
+                        if !this.projects_iter().any(|p| p.id == project.id) {
+                            this.edit_active_projects( |v| {
                                 v.push(project.clone())
                             });
                         }
@@ -480,8 +478,8 @@ impl ConsoleDesktopApp {
             .active_pane_id
             .clone()
             .unwrap_or_else(|| "pane-main".to_string());
-        if !self.projects.iter().any(|p| p.id == project.id) {
-            super::types::rc_slice_edit(&mut self.projects, |v| v.push(project.clone()));
+        if !self.projects_iter().any(|p| p.id == project.id) {
+            self.edit_active_projects( |v| v.push(project.clone()));
         }
         self.select_project_for_pane(pane_id, project.id, cx);
         crate::window::broadcast_settings_refresh(cx);
@@ -499,7 +497,7 @@ impl ConsoleDesktopApp {
         // worktree, not the project's main checkout.
         let session_cwd = self
             .active_session_for_pane(&pane_id)
-            .and_then(|sid| self.sessions.iter().find(|s| s.id == sid))
+            .and_then(|sid| self.sessions_iter().find(|s| s.id == sid))
             .map(|s| s.cwd.clone())
             .filter(|cwd| !cwd.is_empty());
         let Some(path) = session_cwd.or_else(|| {
@@ -615,7 +613,7 @@ impl ConsoleDesktopApp {
                                 if this.active_pane_id.as_deref() == Some(pane_id.as_str()) {
                                     this.selected_session_id = Some(new_session.id.clone());
                                 }
-                                super::types::rc_slice_edit(&mut this.sessions, |v| {
+                                this.edit_active_sessions( |v| {
                                     v.insert(0, new_session.clone())
                                 });
                                 this.open_chat_tab_in_pane(
@@ -738,13 +736,21 @@ impl ConsoleDesktopApp {
     }
 
     pub fn load_projects(&mut self, cx: &mut Context<Self>) {
+        let Some((env_id, url)) = self.active_env() else {
+            return;
+        };
         let client = self.client.clone();
         cx.spawn(async move |entity, cx| {
             if let Ok(projects) = client.projects.list().await {
                 cx.update(|cx| {
                     if let Some(app) = entity.upgrade() {
                         app.update(cx, |this, cx| {
-                            this.projects = Rc::from(projects);
+                            if !this.is_env_active(&env_id)
+                                || this.env_url(&env_id).as_deref() != Some(url.as_str())
+                            {
+                                return;
+                            }
+                            this.projects_by_env.insert(env_id, Rc::from(projects));
                             cx.notify();
                         });
                     }
@@ -755,7 +761,7 @@ impl ConsoleDesktopApp {
     }
 
     pub fn remove_project(&mut self, project_id: String, cx: &mut Context<Self>) {
-        super::types::rc_slice_edit(&mut self.projects, |v| v.retain(|p| p.id != project_id));
+        self.edit_active_projects( |v| v.retain(|p| p.id != project_id));
         if self
             .selected_project_id
             .as_deref()

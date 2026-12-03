@@ -187,8 +187,8 @@ impl ConsoleDesktopApp {
                     return;
                 }
                 if is_active {
-                    if self.sessions.iter().any(|s| s.id == session_id) {
-                        super::types::rc_slice_edit(&mut self.sessions, |v| {
+                    if self.sessions_iter().any(|s| s.id == session_id) {
+                        self.edit_active_sessions( |v| {
                             v.retain(|s| s.id != session_id)
                         });
                         self.close_session_chat_tabs(&session_id, cx);

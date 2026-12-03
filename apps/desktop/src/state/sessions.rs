@@ -22,6 +22,7 @@ impl ConsoleDesktopApp {
     /// never drift from what the sidebar shows.
     pub(crate) fn set_session_list(
         &mut self,
+        env_id: &str,
         sessions: Vec<SessionHeader>,
         cx: &mut Context<Self>,
     ) {
@@ -37,10 +38,8 @@ impl ConsoleDesktopApp {
             active.as_deref(),
             self.is_window_active,
         );
-        self.sessions = Rc::from(sessions);
-        if let Some(env_id) = self.active_env_id.clone() {
-            self.sessions_by_env.insert(env_id, self.sessions.clone());
-        }
+        self.sessions_by_env
+            .insert(env_id.to_string(), Rc::from(sessions));
         self.refresh_dock_badge();
         if read_active && let Some(active) = active {
             // The refresh this triggers returns the chat read, so it ends there.
@@ -52,36 +51,44 @@ impl ConsoleDesktopApp {
     /// local edit that changes a chat's unread or settled state, so the badge
     /// follows an optimistic change at once instead of at the next refresh.
     pub(crate) fn refresh_dock_badge(&self) {
-        // Every server counts, not just the active one: a chat that needs you on
-        // another server is still a chat that needs you.
-        let others: usize = self
+        // Every server counts: a chat that needs you on another server is
+        // still a chat that needs you.
+        let total: usize = self
             .sessions_by_env
-            .iter()
-            .filter(|(env_id, _)| !self.is_env_active(env_id))
-            .map(|(_, sessions)| console_core::types::notification::badge_count(sessions))
+            .values()
+            .map(|sessions| console_core::types::notification::badge_count(sessions))
             .sum();
-        super::macos_notifications::set_dock_badge(
-            console_core::types::notification::badge_count(&self.sessions) + others,
-        );
+        super::macos_notifications::set_dock_badge(total);
     }
 
+    /// Reload the active server's chats. The answer is applied only while that
+    /// server is still active at the same address: a switch mid-request would
+    /// otherwise store one server's list under another.
     pub fn load_sessions(&mut self, cx: &mut Context<Self>) {
+        let Some((env_id, url)) = self.active_env() else {
+            return;
+        };
         let client = self.client.clone();
         // Chats known when the request left: one created while it was in
         // flight is missing from a response that raced it.
         let known_at_request: HashSet<String> =
-            self.sessions.iter().map(|s| s.id.clone()).collect();
+            self.sessions_iter().map(|s| s.id.clone()).collect();
         cx.spawn(
             async move |entity, cx| match client.sessions.list(None, None).await {
                 Ok(sessions) => {
                     cx.update(|cx| {
                         if let Some(app) = entity.upgrade() {
                             app.update(cx, |this, cx| {
+                                if !this.is_env_active(&env_id)
+                                    || this.env_url(&env_id).as_deref() != Some(url.as_str())
+                                {
+                                    return;
+                                }
                                 let created_meanwhile = this
-                                    .sessions
+                                    .active_sessions()
                                     .iter()
                                     .any(|s| !known_at_request.contains(&s.id));
-                                this.set_session_list(sessions, cx);
+                                this.set_session_list(&env_id, sessions, cx);
                                 this.load_inactive_environment_sessions(cx);
                                 // Chats that no longer exist cannot be
                                 // restored to, so their remembered positions
@@ -121,10 +128,7 @@ impl ConsoleDesktopApp {
         cx: &mut Context<Self>,
     ) {
         let Some(title) = self
-            .sessions
-            .iter()
-            .chain(self.sessions_by_env.values().flat_map(|list| list.iter()))
-            .find(|session| session.id == session_id)
+            .find_session(&session_id)
             .map(|session| session.display_title().to_string())
         else {
             return;
@@ -175,9 +179,7 @@ impl ConsoleDesktopApp {
             cx.notify();
             return;
         }
-        let Some(current_title) = self
-            .sessions
-            .iter()
+        let Some(current_title) = self.sessions_iter()
             .find(|session| session.id == session_id)
             .map(|session| session.title.as_str())
         else {
@@ -187,7 +189,7 @@ impl ConsoleDesktopApp {
             cx.notify();
             return;
         }
-        super::types::rc_slice_update(&mut self.sessions, |sessions| {
+        self.update_sessions(|sessions| {
             if let Some(session) = sessions.iter_mut().find(|session| session.id == session_id) {
                 session.title = title.clone();
             }
@@ -331,15 +333,13 @@ impl ConsoleDesktopApp {
         server_sessions: Vec<SessionHeader>,
         cx: &mut Context<Self>,
     ) {
-        let existing_ids: HashSet<String> = self.sessions.iter().map(|s| s.id.clone()).collect();
+        let existing_ids: HashSet<String> = self.sessions_iter().map(|s| s.id.clone()).collect();
         let new_sessions: Vec<SessionHeader> = server_sessions
             .into_iter()
             .filter(|s| !existing_ids.contains(&s.id))
             .collect();
         if !new_sessions.is_empty() {
-            let mut all = self.sessions.to_vec();
-            all.extend(new_sessions);
-            self.sessions = Rc::from(all);
+            self.edit_active_sessions(|all| all.extend(new_sessions));
         }
         cx.notify();
     }
@@ -349,16 +349,14 @@ impl ConsoleDesktopApp {
             self.remote_session_action(env_id, session_id, RemoteSessionAction::TogglePin, cx);
             return;
         }
-        let Some(current) = self
-            .sessions
-            .iter()
+        let Some(current) = self.sessions_iter()
             .find(|session| session.id == session_id)
             .map(|session| session.pinned_at.is_some())
         else {
             return;
         };
         let pinned = !current;
-        super::types::rc_slice_update(&mut self.sessions, |sessions| {
+        self.update_sessions(|sessions| {
             if let Some(session) = sessions.iter_mut().find(|session| session.id == session_id) {
                 session.pinned_at = if pinned {
                     Some(chrono::Utc::now().timestamp_millis())
@@ -397,7 +395,7 @@ impl ConsoleDesktopApp {
                     cx.update(|cx| {
                         if let Some(app) = entity.upgrade() {
                             app.update(cx, |this, cx| {
-                                super::types::rc_slice_update(&mut this.sessions, |sessions| {
+                                this.update_sessions(|sessions| {
                                     if let Some(session) =
                                         sessions.iter_mut().find(|session| session.id == session_id)
                                     {
@@ -469,9 +467,7 @@ impl ConsoleDesktopApp {
         let Some(session_id) = self.focused_session_id() else {
             return;
         };
-        let settled = self
-            .sessions
-            .iter()
+        let settled = self.sessions_iter()
             .find(|session| session.id == session_id)
             .is_some_and(|session| session.settled_at.is_some());
         self.set_settled(session_id, !settled, cx);
@@ -488,7 +484,7 @@ impl ConsoleDesktopApp {
             self.forget_session_caches(&env_id, &id);
         }
         let del_id = id.clone();
-        super::types::rc_slice_edit(&mut self.sessions, |v| v.retain(|s| s.id != id));
+        self.edit_all_sessions(|v| v.retain(|s| s.id != id));
         self.refresh_dock_badge();
         // The chat is gone, so its remembered position is too.
         self.forget_transcript_scroll_position(&id, cx);
@@ -554,9 +550,7 @@ impl ConsoleDesktopApp {
         };
 
         if self.is_session_running(&session_id) {
-            let session_title = self
-                .sessions
-                .iter()
+            let session_title = self.sessions_iter()
                 .find(|s| s.id == session_id)
                 .map(|s| s.title.clone())
                 .unwrap_or_else(|| "Untitled".to_string());
@@ -584,15 +578,13 @@ impl ConsoleDesktopApp {
             self.remote_session_action(env_id, session_id, RemoteSessionAction::Settle(settled), cx);
             return;
         }
-        let Some(previous) = self
-            .sessions
-            .iter()
+        let Some(previous) = self.sessions_iter()
             .find(|session| session.id == session_id)
             .map(|session| (session.settled_at, session.pinned_at))
         else {
             return;
         };
-        super::types::rc_slice_update(&mut self.sessions, |sessions| {
+        self.update_sessions(|sessions| {
             if let Some(session) = sessions.iter_mut().find(|session| session.id == session_id) {
                 session.settled_at = if settled {
                     Some(chrono::Utc::now().timestamp_millis())
@@ -635,7 +627,7 @@ impl ConsoleDesktopApp {
                             app.update(cx, |this, cx| {
                                 // Roll the optimistic mark back before
                                 // showing the server's refusal.
-                                super::types::rc_slice_update(&mut this.sessions, |sessions| {
+                                this.update_sessions(|sessions| {
                                     if let Some(session) =
                                         sessions.iter_mut().find(|session| session.id == session_id)
                                     {
@@ -693,7 +685,7 @@ impl ConsoleDesktopApp {
             cx.notify();
         }
 
-        let thinking_changed = super::types::rc_slice_update(&mut self.sessions, |sessions| {
+        let thinking_changed = self.update_sessions(|sessions| {
             if let Some(session) = sessions.iter_mut().find(|session| session.id == session_id) {
                 if let Some(prov) = payload.provider.as_deref().filter(|p| !p.is_empty()) {
                     session.provider = prov.to_string();
@@ -710,7 +702,9 @@ impl ConsoleDesktopApp {
                 }
             }
             false
-        });
+        })
+        .into_iter()
+        .any(|changed| changed);
         if thinking_changed {
             cx.notify();
         }
@@ -871,7 +865,7 @@ impl ConsoleDesktopApp {
         }
 
         let (found_session, renamed) =
-            super::types::rc_slice_update(&mut self.sessions, |sessions| {
+            self.update_sessions(|sessions| {
                 if let Some(session) = sessions.iter_mut().find(|session| session.id == header.id) {
                     session.cwd = header.cwd.clone();
                     session.project_id = header.project_id.clone();
@@ -889,7 +883,9 @@ impl ConsoleDesktopApp {
                 } else {
                     (false, false)
                 }
-            });
+            })
+            .into_iter()
+            .fold((false, false), |acc, r| (acc.0 || r.0, acc.1 || r.1));
         if found_session {
             if renamed {
                 console_ui::workspace::ops::rename_tabs(
@@ -1004,17 +1000,17 @@ impl ConsoleDesktopApp {
             }
             return;
         }
-        let resolved = self
-            .projects
-            .iter()
+        let resolved: Option<ProjectInfo> = self
+            .projects_iter()
             .find(|project| project.path == header.cwd)
             .or_else(|| {
                 header
                     .project_id
                     .as_deref()
-                    .and_then(|id| self.projects.iter().find(|project| project.id == id))
-            });
-        let target_id = resolved.map(|project| {
+                    .and_then(|id| self.projects_iter().find(|project| project.id == id))
+            })
+            .cloned();
+        let target_id = resolved.as_ref().map(|project| {
             match console_core::session_checkout_path(header, Some(&project.path)) {
                 Some(path) => console_core::worktree_workspace_key(&project.id, path),
                 None => console_core::session_workspace_key(&project.id, &header.id),
@@ -1041,7 +1037,7 @@ impl ConsoleDesktopApp {
             state.branch_is_git_repository = false;
         }
         self.selected_project_id = target_id;
-        let Some(project) = resolved.cloned() else {
+        let Some(project) = resolved else {
             cx.notify();
             return;
         };
@@ -1058,19 +1054,18 @@ impl ConsoleDesktopApp {
         // (cleared to No project) resolves to no project immediately.
         if let Some(override_project) = self.pending_project_override.get(session_id) {
             let pid = override_project.as_ref()?;
-            if let Some(p) = self.projects.iter().find(|p| &p.id == pid) {
+            if let Some(p) = self.projects_iter().find(|p| &p.id == pid) {
                 return Some(p.clone());
             }
             // Project gone (deleted?): fall through to normal order.
         }
-        let target_session = self.sessions.iter().find(|s| s.id == session_id)?;
+        let target_session = self.sessions_iter().find(|s| s.id == session_id)?;
         if let Some(pid) = &target_session.project_id
-            && let Some(p) = self.projects.iter().find(|p| &p.id == pid)
+            && let Some(p) = self.projects_iter().find(|p| &p.id == pid)
         {
             return Some(p.clone());
         }
-        self.projects
-            .iter()
+        self.projects_iter()
             .find(|p| !target_session.cwd.is_empty() && p.path == target_session.cwd)
             .cloned()
     }
@@ -1081,7 +1076,7 @@ impl ConsoleDesktopApp {
     /// does for `target_project_for_session`.
     pub(crate) fn target_workspace_for_session(&self, session_id: &str) -> Option<String> {
         let project = self.target_project_for_session(session_id)?;
-        let session = self.sessions.iter().find(|s| s.id == session_id)?;
+        let session = self.sessions_iter().find(|s| s.id == session_id)?;
         // One chat, one desk: even a footer-project override opens the chat
         // into its own workspace rooted at the picked project's folder.
         Some(
@@ -1106,7 +1101,7 @@ impl ConsoleDesktopApp {
             return;
         }
         self.pending_project_override.remove(session_id);
-        super::types::rc_slice_update(&mut self.sessions, |sessions| {
+        self.update_sessions(|sessions| {
             if let Some(session) = sessions.iter_mut().find(|session| session.id == session_id) {
                 session.project_id = header.project_id.clone();
                 session.cwd = header.cwd.clone();
@@ -1157,7 +1152,7 @@ impl ConsoleDesktopApp {
         active_pane_id: &str,
         cx: &mut Context<Self>,
     ) -> bool {
-        let target_session = self.sessions.iter().find(|s| s.id == id).cloned();
+        let target_session = self.sessions_iter().find(|s| s.id == id).cloned();
         let target_project = self.target_project_for_session(id);
         // The workspace key: the project id, or project + worktree path.
         let target_project_id = self.target_workspace_for_session(id);
@@ -1311,7 +1306,7 @@ impl ConsoleDesktopApp {
             }
         }
 
-        let target_session = self.sessions.iter().find(|s| s.id == id).cloned();
+        let target_session = self.sessions_iter().find(|s| s.id == id).cloned();
         let is_different_project = self.switch_workspace_for_session(&id, &active_pane_id, cx);
 
         self.selected_session_id = Some(id.clone());
@@ -1360,8 +1355,9 @@ impl ConsoleDesktopApp {
     /// Visible sidebar session ids top-to-bottom, mirroring the sidebar
     /// render: collapsed project groups are skipped.
     pub fn visible_session_ids(&self) -> Vec<String> {
-        let timestamp = |index: usize| self.sessions[index].sort_timestamp();
-        let is_live_pinned = |index: usize| self.sessions[index].pinned_at.is_some();
+        let (sessions, projects, _) = self.merged_sidebar_data();
+        let timestamp = |index: usize| sessions[index].sort_timestamp();
+        let is_live_pinned = |index: usize| sessions[index].pinned_at.is_some();
         let is_searching =
             self.sidebar_search_active && !self.sidebar_search_query.trim().is_empty();
         if is_searching {
@@ -1372,23 +1368,23 @@ impl ConsoleDesktopApp {
                     || s.title.to_lowercase().contains(&query_lower)
             };
             let mut ids = Vec::new();
-            for (index, session) in self.sessions.iter().enumerate() {
+            for (index, session) in sessions.iter().enumerate() {
                 if is_live_pinned(index) && matches_query(session) {
                     ids.push(session.id.clone());
                 }
             }
             let grouped = group_indices_by_project(
-                self.sessions.len(),
+                sessions.len(),
                 |index| {
-                    let session = &self.sessions[index];
-                    self.projects
+                    let session = &sessions[index];
+                    projects
                         .iter()
                         .find(|project| project.matches_session(session))
                         .map(|project| project.id.clone())
                 },
                 timestamp,
                 |id| {
-                    self.projects
+                    projects
                         .iter()
                         .find(|project| project.id == id)
                         .map(|project| project.created_at)
@@ -1397,13 +1393,13 @@ impl ConsoleDesktopApp {
             );
             for (_, positions) in grouped {
                 for idx in positions {
-                    let session = &self.sessions[idx];
+                    let session = &sessions[idx];
                     if !is_live_pinned(idx) && matches_query(session) {
                         ids.push(session.id.clone());
                     }
                 }
             }
-            for session in self.sessions.iter() {
+            for session in sessions.iter() {
                 if session.settled_at.is_some()
                     && matches_query(session)
                     && !ids.contains(&session.id)
@@ -1415,7 +1411,7 @@ impl ConsoleDesktopApp {
         }
         let mut ids = Vec::new();
         if !self.pinned_collapsed && !self.workspaces_collapsed {
-            for (index, session) in self.sessions.iter().enumerate() {
+            for (index, session) in sessions.iter().enumerate() {
                 // Settled chats are hidden from the sidebar, so they take no
                 // slot in the cmd+1-9 mapping either.
                 if is_live_pinned(index) && session.settled_at.is_none() {
@@ -1424,17 +1420,17 @@ impl ConsoleDesktopApp {
             }
         }
         let grouped = group_indices_by_project(
-            self.sessions.len(),
+            sessions.len(),
             |index| {
-                let session = &self.sessions[index];
-                self.projects
+                let session = &sessions[index];
+                projects
                     .iter()
                     .find(|project| project.matches_session(session))
                     .map(|project| project.id.clone())
             },
             timestamp,
             |id| {
-                self.projects
+                projects
                     .iter()
                     .find(|project| project.id == id)
                     .map(|project| project.created_at)
@@ -1450,7 +1446,7 @@ impl ConsoleDesktopApp {
                 continue;
             }
             for idx in positions {
-                let session = &self.sessions[idx];
+                let session = &sessions[idx];
                 if !is_live_pinned(idx) && session.settled_at.is_none() {
                     ids.push(session.id.clone());
                 }
@@ -1460,8 +1456,7 @@ impl ConsoleDesktopApp {
     }
 
     fn project_id_for_session(&self, session: &SessionHeader) -> Option<&str> {
-        self.projects
-            .iter()
+        self.projects_iter()
             .find(|project| project.matches_session(session))
             .map(|project| project.id.as_str())
     }
@@ -1473,14 +1468,12 @@ impl ConsoleDesktopApp {
         let active_project = self
             .selected_session_id
             .as_deref()
-            .and_then(|id| self.sessions.iter().find(|s| s.id == id))
+            .and_then(|id| self.find_session(id))
             .map(|session| self.project_id_for_session(session));
         let mut ids = self.visible_session_ids();
         if let Some(active_project) = active_project {
             ids.retain(|id| {
-                self.sessions
-                    .iter()
-                    .find(|s| &s.id == id)
+                self.find_session(id)
                     .is_some_and(|s| self.project_id_for_session(s) == active_project)
             });
         }
@@ -1527,7 +1520,7 @@ impl ConsoleDesktopApp {
                         if let Some(app) = entity.upgrade() {
                             app.update(cx, |this, cx| {
                                 let new_id = header.id.clone();
-                                super::types::rc_slice_edit(&mut this.sessions, |v| {
+                                this.edit_active_sessions( |v| {
                                     v.insert(0, header)
                                 });
                                 this.active_pane_id = Some(pane_id.clone());
@@ -1577,16 +1570,14 @@ impl ConsoleDesktopApp {
     /// costs no request. Best-effort: a failed report only means the dot
     /// clears on the next refresh instead.
     pub(crate) fn report_session_read(&mut self, session_id: &str, cx: &mut Context<Self>) {
-        let needs_report = self
-            .sessions
-            .iter()
+        let needs_report = self.sessions_iter()
             .find(|session| session.id == session_id)
             .is_some_and(console_core::types::notification::needs_read_report);
         if !needs_report {
             return;
         }
         let is_running = self.running_sessions.contains_key(session_id);
-        super::types::rc_slice_update(&mut self.sessions, |sessions| {
+        self.update_sessions(|sessions| {
             if let Some(session) = sessions.iter_mut().find(|session| session.id == session_id) {
                 session.unread = false;
                 if session.status == "needs_attention" && !is_running {
@@ -1644,7 +1635,7 @@ impl ConsoleDesktopApp {
     /// Like [`Self::report_session_read`] but always calls the server: the
     /// local header may not know yet that the run just made the chat unread.
     fn force_session_read(&mut self, session_id: &str, cx: &mut Context<Self>) {
-        super::types::rc_slice_update(&mut self.sessions, |sessions| {
+        self.update_sessions(|sessions| {
             if let Some(session) = sessions.iter_mut().find(|session| session.id == session_id) {
                 session.unread = false;
             }
@@ -1676,9 +1667,7 @@ impl ConsoleDesktopApp {
             self.remote_session_action(env_id, session_id, RemoteSessionAction::ToggleRead, cx);
             return;
         }
-        let unread = self
-            .sessions
-            .iter()
+        let unread = self.sessions_iter()
             .find(|session| session.id == session_id)
             .is_some_and(|session| session.unread);
         if unread {
@@ -1692,9 +1681,7 @@ impl ConsoleDesktopApp {
     /// dot appears at once; a server refusal (a running or settled chat)
     /// rolls it back and shows the reason.
     pub(crate) fn mark_session_unread(&mut self, session_id: String, cx: &mut Context<Self>) {
-        let Some(already_unread) = self
-            .sessions
-            .iter()
+        let Some(already_unread) = self.sessions_iter()
             .find(|session| session.id == session_id)
             .map(|session| session.unread)
         else {
@@ -1703,7 +1690,7 @@ impl ConsoleDesktopApp {
         if already_unread {
             return;
         }
-        super::types::rc_slice_update(&mut self.sessions, |sessions| {
+        self.update_sessions(|sessions| {
             if let Some(session) = sessions.iter_mut().find(|session| session.id == session_id) {
                 session.unread = true;
             }
@@ -1719,7 +1706,7 @@ impl ConsoleDesktopApp {
                 cx.update(|cx| {
                     if let Some(app) = entity.upgrade() {
                         app.update(cx, |this, cx| {
-                            super::types::rc_slice_update(&mut this.sessions, |sessions| {
+                            this.update_sessions(|sessions| {
                                 if let Some(session) =
                                     sessions.iter_mut().find(|session| session.id == session_id)
                                 {

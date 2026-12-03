@@ -1188,7 +1188,7 @@ impl Render for SettingsWindow {
                 };
 
                 ProjectsPage {
-                    projects: app.projects.clone(),
+                    projects: app.active_projects(),
                     on_add_project,
                     on_remove_project,
                 }

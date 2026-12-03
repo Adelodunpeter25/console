@@ -138,9 +138,7 @@ pub struct InMemoryDraft {
 /// Per-server workspace and session state parked when switching to another
 /// server, so returning restores tabs, splits, terminals, and caches intact.
 pub struct ServerDesk {
-    pub sessions: Rc<[SessionHeader]>,
     pub selected_session_id: Option<String>,
-    pub projects: Rc<[ProjectInfo]>,
     pub selected_project_id: Option<String>,
     pub github_repos: Option<Rc<[console_core::types::GithubRepo]>>,
     pub github_repos_loaded: bool,
@@ -223,10 +221,6 @@ pub struct ConsoleDesktopApp {
     /// Streaming plumbing shared by every surface (start/attach run, watch
     /// streams, terminal spawn). See [`console_core::services::Transport`].
     pub transport: console_core::services::Transport,
-    /// Shared session history for the sidebar/titlebar. `Rc` so per-frame
-    /// renders clone a refcount, not the vector; mutations go through
-    /// `Rc::make_mut`.
-    pub sessions: Rc<[SessionHeader]>,
     pub selected_session_id: Option<String>,
     /// Session currently being renamed inline in the sidebar.
     pub(crate) session_rename_id: Option<String>,
@@ -283,9 +277,6 @@ pub struct ConsoleDesktopApp {
     pub shells_menu: ContextMenuHandle,
     /// Anchors the automations & webhooks popover to this pane's pill.
     pub automations_menu: ContextMenuHandle,
-    /// Shared with the sidebar and footer; cloned per frame as a refcount
-    /// bump.
-    pub projects: Rc<[ProjectInfo]>,
     pub selected_project_id: Option<String>,
     pub branches: Rc<[GitBranchInfo]>,
     pub branch_loaded: bool,

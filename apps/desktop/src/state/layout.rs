@@ -157,7 +157,7 @@ impl ConsoleDesktopApp {
             });
             let proj_info = proj_id_opt.as_ref().and_then(|key| {
                 let pid = console_core::project_id_of_workspace_key(key);
-                self.projects.iter().find(|p| p.id == pid)
+                self.projects_iter().find(|p| p.id == pid)
             });
             // A worktree workspace's folder is its worktree, not the project's.
             let cwd = proj_id_opt
@@ -228,7 +228,7 @@ impl ConsoleDesktopApp {
         });
         let cur_proj = self.selected_project_id.as_ref().and_then(|key| {
             let pid = console_core::project_id_of_workspace_key(key);
-            self.projects.iter().find(|p| p.id == pid)
+            self.projects_iter().find(|p| p.id == pid)
         });
         let cur_cwd = self
             .selected_project_id
@@ -583,9 +583,7 @@ impl ConsoleDesktopApp {
             None => {
                 self.active_pane_id =
                     saved_pane.or_else(|| self.workspace_root.first_leaf().map(|l| l.id.clone()));
-                let title = self
-                    .sessions
-                    .iter()
+                let title = self.sessions_iter()
                     .find(|s| s.id == session_id)
                     .map(|s| console_core::SessionHeaderExt::display_title(s).to_string())
                     .unwrap_or_else(|| "Chat".to_string());

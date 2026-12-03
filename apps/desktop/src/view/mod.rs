@@ -275,15 +275,13 @@ impl Render for ConsoleDesktopApp {
                         .as_deref()
                         .map(console_core::project_id_of_workspace_key)
                         .and_then(|pid| {
-                            self.projects
-                                .iter()
+                            self.projects_iter()
                                 .find(|p| p.id == pid)
                                 .map(|p| p.name.clone())
                         })
                         .or_else(|| {
                             self.pane_real_project_id(active_pane_id).and_then(|pid| {
-                                self.projects
-                                    .iter()
+                                self.projects_iter()
                                     .find(|p| p.id == pid)
                                     .map(|p| p.name.clone())
                             })
@@ -291,10 +289,9 @@ impl Render for ConsoleDesktopApp {
                         .or_else(|| {
                             self.selected_session_id
                                 .as_deref()
-                                .and_then(|sid| self.sessions.iter().find(|s| s.id == sid))
+                                .and_then(|sid| self.sessions_iter().find(|s| s.id == sid))
                                 .and_then(|session| {
-                                    self.projects
-                                        .iter()
+                                    self.projects_iter()
                                         .find(|p| p.matches_session(session))
                                         .map(|p| p.name.clone())
                                         .or_else(|| {
@@ -320,10 +317,9 @@ impl Render for ConsoleDesktopApp {
                 Some(console_core::WorkspaceTabConfig::Chat {
                     session_id, title, ..
                 }) => {
-                    let session = self.sessions.iter().find(|s| &s.id == session_id);
+                    let session = self.sessions_iter().find(|s| &s.id == session_id);
                     let folder = session.and_then(|s| {
-                        self.projects
-                            .iter()
+                        self.projects_iter()
                             .find(|p| p.matches_session(s))
                             .map(|p| p.name.clone())
                             .or_else(|| {
