@@ -56,6 +56,7 @@ fun TurnChangeChip(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textDecoration = if (isDeleted) TextDecoration.LineThrough else null,
+            modifier = Modifier.weight(1f, fill = false),
         )
         if (change.additions > 0 || change.deletions > 0) {
             Spacer(modifier = Modifier.size(6.dp))
