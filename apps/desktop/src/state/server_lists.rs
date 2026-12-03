@@ -22,6 +22,15 @@ impl ConsoleDesktopApp {
         self.sessions_iter().find(|s| s.id == id)
     }
 
+    /// Qualify a desk key with the server that owns the chat, so two servers
+    /// can never share a desk. A chat no list holds yet stays unqualified.
+    pub(crate) fn qualify_desk_key(&self, session_id: &str, key: String) -> String {
+        match self.env_id_for_session(session_id) {
+            Some(server) => console_core::server_workspace_key(&server, &key),
+            None => key,
+        }
+    }
+
     /// The chats of the server the app's client is bound to.
     pub(crate) fn active_sessions(&self) -> Rc<[SessionHeader]> {
         self.active_env_id

@@ -1011,10 +1011,13 @@ impl ConsoleDesktopApp {
             })
             .cloned();
         let target_id = resolved.as_ref().map(|project| {
-            match console_core::session_checkout_path(header, Some(&project.path)) {
-                Some(path) => console_core::worktree_workspace_key(&project.id, path),
-                None => console_core::session_workspace_key(&project.id, &header.id),
-            }
+            self.qualify_desk_key(
+                &header.id,
+                match console_core::session_checkout_path(header, Some(&project.path)) {
+                    Some(path) => console_core::worktree_workspace_key(&project.id, path),
+                    None => console_core::session_workspace_key(&project.id, &header.id),
+                },
+            )
         });
         // Same project (worktree or not): the pane's workspace already fits
         // this chat. Switching workspaces is `switch_workspace_for_session`'s
@@ -1079,12 +1082,13 @@ impl ConsoleDesktopApp {
         let session = self.sessions_iter().find(|s| s.id == session_id)?;
         // One chat, one desk: even a footer-project override opens the chat
         // into its own workspace rooted at the picked project's folder.
-        Some(
+        Some(self.qualify_desk_key(
+            session_id,
             match console_core::session_checkout_path(session, Some(&project.path)) {
                 Some(path) => console_core::worktree_workspace_key(&project.id, path),
                 None => console_core::session_workspace_key(&project.id, session_id),
             },
-        )
+        ))
     }
 
     /// Reconcile a folder-change confirmation from the server: adopt the

@@ -59,15 +59,17 @@ impl ConsoleDesktopApp {
                     .flatten()
             });
         match project {
-            Some(project) => Some(
+            Some(project) => Some(self.qualify_desk_key(
+                &session.id,
                 match console_core::session_checkout_path(session, Some(&project.path)) {
                     Some(path) => console_core::worktree_workspace_key(&project.id, path),
                     // One chat, one desk: plain chats each get their own
                     // workspace too.
                     None => console_core::session_workspace_key(&project.id, &session.id),
                 },
-            ),
-            None => console_core::workspace_key_for_session(session, None),
+            )),
+            None => console_core::workspace_key_for_session(session, None)
+                .map(|key| self.qualify_desk_key(&session.id, key)),
         }
     }
 

@@ -91,7 +91,7 @@ Stages A to F are desktop only. Stage G also touches the server and proto. Each 
 - `merged_sidebar_data` becomes a pure function over the keyed maps, with unit tests (order follows the server list, filter, a repeated id keeps one copy).
 - The Dock badge is a sum over every server's list with no "others" special case.
 - Per-server load state (loading, error) replaces the single flag.
-- **Desk keys get the server prefix** and `workspace.json` is migrated on read (see "Decision: desk keys carry the server"). It is done here so every later stage already works on server-qualified keys.
+- **Desk keys get the server prefix** (see "Decision: desk keys carry the server"). No migration of old data. It is done here so every later stage already works on server-qualified keys.
 
 ### Stage B: every call names its server
 
@@ -132,7 +132,7 @@ Stages A to F are desktop only. Stage G also touches the server and proto. Each 
 - Delete `active_env_id`, `is_env_active`, `active_env()`, `active_environment_url`, and the "Set as active" actions and active markers in the Servers page and the sidebar.
 - `bootstrap.rs` startup load and the poll loop over every saved server instead of "the active one".
 - `onboarding_env_id` and `maybe_show_onboarding` check per server; the first-run panel shows when no server is saved.
-- Persistence: stop writing the active id; ignore a saved one on read (a test with old data, as on Android).
+- Persistence: stop writing the active id. No compatibility with old saved data (desktop keeps none).
 - `keybindings.rs` and `view/mod.rs` read the server of the focused chat instead.
 
 ## Decision: desk keys carry the server (do in Stage A, before E)
@@ -140,7 +140,7 @@ Stages A to F are desktop only. Stage G also touches the server and proto. Each 
 Paseo keys every workspace as `${serverId}:${workspaceId}`. Desktop keys `project_workspace_roots` by the bare project id (plus chat id or worktree path, see `workspace_key_test.rs`). Project ids are random per server, so a collision is very unlikely, but the id is opaque, `Create` accepts a caller-supplied id, and a key that does not name its server is exactly the kind of hidden "active server" this plan removes. So:
 
 - Every desk key gets the server id as a prefix. `session_workspace_key`, `worktree_workspace_key`, `split_workspace_key`, `project_id_of_workspace_key` and the other helpers in `console-core` learn it, with tests in `workspace_key_test.rs`.
-- `workspace.json` is migrated once on read: an unprefixed key gets the id of the server that owns that project (found in the cached project lists, else the first server) and is rewritten prefixed. A key whose owner cannot be found is kept under the first server rather than dropped. Needs a test with an old file.
+- **No migration.** Desktop does not keep backward compatibility: an old `workspace.json` with unprefixed keys is simply not matched and its desks start empty.
 - Tab configs keep their `project_id`; the server comes from the desk key, not from each tab.
 
 ### Stage G: one group for the same project across servers (optional)
@@ -151,12 +151,11 @@ Needs the server first, then the desktop. This is the only stage that changes `a
 - **Desktop:** `merged_sidebar_data` and the sidebar group by project key instead of project id: one header, chats from every server under it, sorted together by activity. A key counts only if unique within its server, otherwise that project stays a per-server group (Paseo's rule). The header keeps showing which servers hold the project.
 - **A project's actions go to the chat's own server.** New chat from a group header uses the composer's server chip (the group has several), starting on the server of the group's most recent chat.
 - **Android** reads the same field in `mergeServerLists` afterwards; separate commit.
-- An old server that does not send the key keeps today's behaviour (one group per server project). That is the compatibility rule, so Stage G can ship per server.
+- A server that does not send the key keeps one group per server project (nothing to join on).
 
 ## Check before Stage E (not read yet)
 
 These decide the cost:
-- **What does `persistence/workspace.rs` / `workspace_state.rs` write exactly?** Not read. The migration above depends on it.
 - **The no-project desk** (`__default__`, key `None`): which server does a terminal opened with no chat use? Proposed: the server last used on that desk, else the selector's starting value. Needs a decision.
 - **Terminals and browser webviews on a hidden desk:** do they keep draining output? This decides whether Stage E changes anything for them.
 - **Secondary windows:** each is its own app today with its own active server. Check that none of the new keyed maps assume one window.
@@ -170,7 +169,7 @@ These decide the cost:
 
 ## Verification
 
-- **Tests** (dedicated `tests/` files, never inline `#[cfg(test)]`): the merged sidebar list over per-server maps; a stale `load(server)` response is dropped when the address changed; a session action reaches the owning server's client and closes tabs on any server; a run ending while another server's desk is on screen clears the running mark and the Dock badge; new-chat server starting rule and the pick reset; old persisted data with an active id loads; keyed settings data survives changing the selector. Remove or rewrite `tests/workspace/parked_unload_test.rs`, per the decision above.
+- **Tests** (dedicated `tests/` files, never inline `#[cfg(test)]`): the merged sidebar list over per-server maps; a stale `load(server)` response is dropped when the address changed; a session action reaches the owning server's client and closes tabs on any server; a run ending while another server's desk is on screen clears the running mark and the Dock badge; new-chat server starting rule and the pick reset; keyed settings data survives changing the selector. Remove or rewrite `tests/workspace/parked_unload_test.rs`, per the decision above.
 - **Stage G tests:** the same repo on two servers is one group with chats from both; a repo with no remote never merges; two projects with the same key on one server stay separate; an old server with no key falls back to per-server groups; remote URL forms normalise to one key.
 - **Manual, two servers:**
   - Add the same repo on both servers. One group in the sidebar, chats from both, each row naming its server.
