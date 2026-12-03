@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -93,9 +94,12 @@ fun CommitPickerSheet(
         // than leaving a half-list under the field. Paging a list that is
         // already on screen must not: it keeps its rows and appends below.
         if (loading) {
+            // A fixed tall block, not the leftover space: LoadingState centres
+            // its spinner inside whatever box it is given, so a box that hugs
+            // the search field would pin the spinner right under it.
             LoadingState(
                 caption = if (query.isBlank()) "Loading commits…" else "Searching…",
-                modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp),
             )
             return@BaseSheet
         }
