@@ -39,6 +39,7 @@ class SessionRepository(
     private val appState: AppStateHolder,
     private val chats: ChatStateHolder,
     private val chatRepo: ChatRepository,
+    private val router: ChatServerRouter,
     private val environmentsState: EnvironmentsStateHolder? = null,
     private val connections: ServerConnections? = null,
     /** Called once a session is gone for good, so chat state (and its draft) can be dropped. */
@@ -85,16 +86,7 @@ class SessionRepository(
         }
     }
 
-    fun envIdForSession(sessionId: String): String? {
-        val state = projectState.state.value
-        val activeId = environmentsState?.state?.value?.activeId
-        if (activeId != null && state.sessions.any { it.id == sessionId }) {
-            return activeId
-        }
-        return state.sessionsByEnv.entries.firstOrNull { (_, list) ->
-            list.any { it.id == sessionId }
-        }?.key
-    }
+    fun envIdForSession(sessionId: String): String? = router.serverIdFor(sessionId)
 
     fun loadSessions() {
         scope.launch {
@@ -316,7 +308,7 @@ class SessionRepository(
             repeat(300) {
                 delay(1000)
                 val detail = try {
-                    withContext(Dispatchers.IO) { api.getSession(sessionId, 1, null) }
+                    withContext(Dispatchers.IO) { router.apiFor(sessionId).getSession(sessionId, 1, null) }
                 } catch (_: Exception) {
                     return@repeat
                 }
@@ -345,7 +337,7 @@ class SessionRepository(
     fun retryWorktreeLaunch(sessionId: String) {
         scope.launch {
             try {
-                withContext(Dispatchers.IO) { api.retryWorktreeLaunch(sessionId) }
+                withContext(Dispatchers.IO) { router.apiFor(sessionId).retryWorktreeLaunch(sessionId) }
                 watchWorktreeLaunch(sessionId)
             } catch (e: Exception) {
                 // Keep the failed header; the banner stays and can retry again.
@@ -402,7 +394,7 @@ class SessionRepository(
 
     suspend fun updateSession(id: String, dto: UpdateSessionDto): SessionHeader = withContext(Dispatchers.IO) {
         if (com.console.mobile.core.chat.isNewChatId(id)) return@withContext updateNewChat(id, dto)
-        val updated = api.updateSession(id, dto)
+        val updated = router.apiFor(id).updateSession(id, dto)
         withContext(Dispatchers.Main.immediate) {
             projectState.patchSession(id, updated)
         }
@@ -415,7 +407,7 @@ class SessionRepository(
      * local mark is only applied after the call succeeds.
      */
     suspend fun settleSession(id: String, settled: Boolean) = withContext(Dispatchers.IO) {
-        if (settled) api.settleSession(id) else api.unsettleSession(id)
+        if (settled) router.apiFor(id).settleSession(id) else router.apiFor(id).unsettleSession(id)
         withContext(Dispatchers.Main.immediate) {
             projectState.state.value.sessions.firstOrNull { it.id == id }?.let { header ->
                 val patch = if (settled) {
@@ -446,7 +438,7 @@ class SessionRepository(
         val settled = if (header.status == "needs_attention") "done" else header.status
         projectState.patchSession(id, header.copy(unread = false, status = settled))
         try {
-            withContext(Dispatchers.IO) { api.markSessionRead(id) }
+            withContext(Dispatchers.IO) { router.apiFor(id).markSessionRead(id) }
             if (force) loadSessions()
         } catch (e: Exception) {
             android.util.Log.d("ProjectRepository", "markSessionRead($id) failed", e)
@@ -463,7 +455,7 @@ class SessionRepository(
         if (header.unread) return
         projectState.patchSession(id, header.copy(unread = true))
         try {
-            withContext(Dispatchers.IO) { api.markSessionUnread(id) }
+            withContext(Dispatchers.IO) { router.apiFor(id).markSessionUnread(id) }
         } catch (e: Exception) {
             projectState.state.value.sessions.firstOrNull { it.id == id }?.let {
                 projectState.patchSession(id, it.copy(unread = false))
@@ -474,7 +466,7 @@ class SessionRepository(
 
     suspend fun deleteSession(id: String) = withContext(Dispatchers.IO) {
         try {
-            api.deleteSession(id)
+            router.apiFor(id).deleteSession(id)
         } catch (e: com.console.mobile.data.api.ApiException) {
             // Already gone server-side (deleted from the desktop): the local row
             // and its draft are all that's left, and those still need clearing.
@@ -501,7 +493,7 @@ class SessionRepository(
     }
 
     suspend fun restoreSession(id: String) = withContext(Dispatchers.IO) {
-        api.restoreSession(id)
+        router.apiFor(id).restoreSession(id)
         withContext(Dispatchers.Main.immediate) {
             val restored = projectState.state.value.deletedSessions.firstOrNull { it.id == id }
             projectState.removeDeleted(id)
@@ -512,7 +504,7 @@ class SessionRepository(
     }
 
     suspend fun permanentlyDeleteSession(id: String) = withContext(Dispatchers.IO) {
-        api.permanentlyDeleteSession(id)
+        router.apiFor(id).permanentlyDeleteSession(id)
         withContext(Dispatchers.Main.immediate) {
             projectState.removeDeleted(id)
             onSessionGone(id)
@@ -521,7 +513,7 @@ class SessionRepository(
 
     /** Fork a session through messageId; the new idle session is prepended like a fresh chat. */
     suspend fun forkSession(id: String, messageId: String): SessionHeader = withContext(Dispatchers.IO) {
-        val forked = api.forkSession(id, messageId)
+        val forked = router.apiFor(id).forkSession(id, messageId)
         withContext(Dispatchers.Main.immediate) {
             projectState.prependSession(forked)
             sessions.setStatus(forked.id, com.console.mobile.data.model.SessionStatus.fromValue(forked.status))
@@ -546,7 +538,7 @@ class SessionRepository(
      */
     suspend fun loadDetail(sessionId: String, limit: Int = FIRST_PAGE): SessionHeader? {
         return try {
-            val detail: SessionDetailResponse = withContext(Dispatchers.IO) { api.getSession(sessionId, limit, null) }
+            val detail: SessionDetailResponse = withContext(Dispatchers.IO) { router.apiFor(sessionId).getSession(sessionId, limit, null) }
             applyDetail(sessionId, detail)
             chatRepo.loadQueuedPrompt(sessionId)
             detail.header
@@ -565,7 +557,7 @@ class SessionRepository(
      */
     suspend fun loadBootstrap(sessionId: String): SessionHeader? {
         return try {
-            val b = withContext(Dispatchers.IO) { api.getSessionBootstrap(sessionId) }
+            val b = withContext(Dispatchers.IO) { router.apiFor(sessionId).getSessionBootstrap(sessionId) }
             applyDetail(sessionId, b.detail)
             chatRepo.applyBootstrap(sessionId, b)
             sessions.setSessionChanges(sessionId, b.changes)
@@ -598,7 +590,7 @@ class SessionRepository(
         chatRepo.setLoadingOlder(sessionId, true)
         scope.launch {
             try {
-                val detail = withContext(Dispatchers.IO) { api.getSession(sessionId, limit, before) }
+                val detail = withContext(Dispatchers.IO) { router.apiFor(sessionId).getSession(sessionId, limit, before) }
                 chatRepo.prependTurns(sessionId, detail.turns)
                 chatRepo.setPagination(sessionId, detail.hasMore, detail.nextCursor)
             } catch (e: Exception) {
@@ -625,7 +617,7 @@ class SessionRepository(
     suspend fun ensurePrompts(sessionId: String, latestUserId: String?) {
         if (_promptLists.value[sessionId]?.forLatestUserId == latestUserId) return
         try {
-            val prompts = withContext(Dispatchers.IO) { api.getSessionPrompts(sessionId) }
+            val prompts = withContext(Dispatchers.IO) { router.apiFor(sessionId).getSessionPrompts(sessionId) }
             _promptLists.update { it + (sessionId to PromptList(prompts, latestUserId)) }
         } catch (e: Exception) {
             android.util.Log.w("SessionRepository", "ensurePrompts($sessionId) failed", e)
@@ -651,7 +643,7 @@ class SessionRepository(
             }
             chatRepo.setLoadingOlder(sessionId, true)
             try {
-                val detail = withContext(Dispatchers.IO) { api.getSession(sessionId, OLDER_PAGE, before) }
+                val detail = withContext(Dispatchers.IO) { router.apiFor(sessionId).getSession(sessionId, OLDER_PAGE, before) }
                 chatRepo.prependTurns(sessionId, detail.turns)
                 chatRepo.setPagination(sessionId, detail.hasMore, detail.nextCursor)
             } catch (e: Exception) {
@@ -668,7 +660,7 @@ class SessionRepository(
     fun loadSessionChanges(sessionId: String) {
         scope.launch {
             try {
-                val changes = withContext(Dispatchers.IO) { api.getChanges(sessionId) }
+                val changes = withContext(Dispatchers.IO) { router.apiFor(sessionId).getChanges(sessionId) }
                 sessions.setSessionChanges(sessionId, changes)
             } catch (_: Exception) {
             }
@@ -680,7 +672,7 @@ class SessionRepository(
         scope.launch {
             sessions.patchReviewed(sessionId, path, turnIndex, reviewed)
             try {
-                withContext(Dispatchers.IO) { api.markChangeReviewed(sessionId, path, turnIndex, reviewed) }
+                withContext(Dispatchers.IO) { router.apiFor(sessionId).markChangeReviewed(sessionId, path, turnIndex, reviewed) }
             } catch (_: Exception) {
                 sessions.patchReviewed(sessionId, path, turnIndex, !reviewed)
             }
@@ -690,7 +682,7 @@ class SessionRepository(
     suspend fun loadChangeDiff(sessionId: String, path: String, turnIndex: Int): String? =
         withContext(Dispatchers.IO) {
             try {
-                api.getChangeDiff(sessionId, path, turnIndex)
+                router.apiFor(sessionId).getChangeDiff(sessionId, path, turnIndex)
             } catch (_: Exception) {
                 null
             }
@@ -698,7 +690,7 @@ class SessionRepository(
 
     /** Turn a message-less session into a worktree session; the header carries the new cwd/branch. */
     suspend fun attachWorktree(sessionId: String): SessionHeader {
-        val header = withContext(Dispatchers.IO) { api.attachWorktree(sessionId, null, null) }
+        val header = withContext(Dispatchers.IO) { router.apiFor(sessionId).attachWorktree(sessionId, null, null) }
         applyHeader(sessionId, header)
         return header
     }
@@ -708,7 +700,7 @@ class SessionRepository(
         if (com.console.mobile.core.chat.isNewChatId(sessionId)) return
         scope.launch {
             try {
-                val detail = withContext(Dispatchers.IO) { api.getSession(sessionId, 1, null) }
+                val detail = withContext(Dispatchers.IO) { router.apiFor(sessionId).getSession(sessionId, 1, null) }
                 applyHeader(sessionId, detail.header)
             } catch (_: Exception) {
             }

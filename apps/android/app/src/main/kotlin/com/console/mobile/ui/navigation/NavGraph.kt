@@ -130,13 +130,6 @@ fun AppNavGraph() {
     // on a cold start. ChatScreen loads the session detail on entry itself.
     LaunchedEffect(pendingOpen) {
         val id = AppContainer.consumePendingOpenFromNotification() ?: return@LaunchedEffect
-        // The banner may be for a chat on a server that is not the active one.
-        val targetEnv = AppContainer.sessionRepository.envIdForSession(id)
-        if (targetEnv != null && targetEnv != AppContainer.environmentsStateHolder.state.value.activeId) {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                AppContainer.environmentsRepository.activateEnvironment(targetEnv)
-            }
-        }
         AppContainer.appStateHolder.openChatSession(id)
         navController.navigate(RouteChat) { launchSingleTop = true }
     }

@@ -433,21 +433,10 @@ fun HomeScreen(
                                             hasWebhook = session.id in webhookSessionIds,
                                             hostLabel = if (multiEnv) hostEnv?.name else null,
                                             onClick = {
-                                                val targetEnvId = hostEnv?.id
-                                                if (targetEnvId != null && targetEnvId != environmentsState.activeId) {
-                                                    scope.launch {
-                                                        withContext(Dispatchers.IO) {
-                                                            AppContainer.environmentsRepository.activateEnvironment(targetEnvId)
-                                                        }
-                                                        AppContainer.sessionRepository.loadDetail(session.id)
-                                                        AppContainer.appStateHolder.openChatSession(session.id)
-                                                        onOpenChat(session.id)
-                                                    }
-                                                } else {
-                                                    scope.launch { AppContainer.sessionRepository.loadDetail(session.id) }
-                                                    AppContainer.appStateHolder.openChatSession(session.id)
-                                                    onOpenChat(session.id)
-                                                }
+                                                // The chat's calls go to its own server, so there is
+                                                // nothing to switch, and ChatScreen loads it on entry.
+                                                AppContainer.appStateHolder.openChatSession(session.id)
+                                                onOpenChat(session.id)
                                             },
                                             onLongPress = { activeSession = session },
                                         )

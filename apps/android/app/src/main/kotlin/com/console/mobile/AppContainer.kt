@@ -9,6 +9,7 @@ import com.console.mobile.data.api.ConsoleApiClient
 import com.console.mobile.data.api.HttpTransport
 import com.console.mobile.data.api.OkHttpConsoleApi
 import com.console.mobile.data.api.ServerConnections
+import com.console.mobile.data.repo.ChatServerRouter
 import com.console.mobile.data.local.PreferencesStore
 import com.console.mobile.data.local.TokenStore
 import com.console.mobile.data.repo.AuthRepository
@@ -307,21 +308,30 @@ object AppContainer {
             httpClient = httpClient,
         )
 
+        serverConnections = ServerConnections(
+            callClient = httpCallClient,
+            tokenFor = { url -> tokenStore.tokenFor(url) },
+        )
+        val chatServerRouter = ChatServerRouter(
+            connections = serverConnections,
+            environmentsState = environmentsStateHolder,
+            projectState = projectStateHolder,
+            fallbackApi = consoleApi,
+            fallbackClient = consoleApiClient,
+        )
         chatRepository = ChatRepository(
             api = consoleApi,
             apiClient = consoleApiClient,
+            router = chatServerRouter,
             streamClient = streamClient,
             chats = chatStateHolder,
             sessions = sessionStateHolder,
             projectState = projectStateHolder,
             providerRepo = providerRepository,
         )
-        serverConnections = ServerConnections(
-            callClient = httpCallClient,
-            tokenFor = { url -> tokenStore.tokenFor(url) },
-        )
         sessionRepository = SessionRepository(
             api = consoleApi,
+            router = chatServerRouter,
             projectState = projectStateHolder,
             sessions = sessionStateHolder,
             appState = appStateHolder,
