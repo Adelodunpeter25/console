@@ -1303,6 +1303,9 @@ impl ConsoleDesktopApp {
         }
 
         let target_session = self.sessions_iter().find(|s| s.id == id).cloned();
+        if let Some(server) = self.env_id_for_session(&id) {
+            self.last_chat_server_id = Some(server);
+        }
         let is_different_project = self.switch_workspace_for_session(&id, &active_pane_id, cx);
 
         self.selected_session_id = Some(id.clone());

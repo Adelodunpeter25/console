@@ -5,7 +5,8 @@
 
 use console_core::SlashCommandInfo;
 use console_ui::common::{
-    AutocompleteItem, AutocompleteView, BranchChoice, PendingPaste, resolve_pending_pastes,
+    AutocompleteItem, AutocompleteView, BranchChoice, PendingPaste, ServerScopedPicks,
+    resolve_pending_pastes,
 };
 
 fn pending(id: usize, lines: usize, text: &str) -> PendingPaste {
@@ -245,4 +246,26 @@ fn branch_menu_section_offers_no_remote_branches() {
         !labels.iter().any(|label| label.starts_with("origin/")),
         "remote rows must not be checkout targets: {labels:?}"
     );
+}
+
+fn project(id: &str) -> console_core::ProjectInfo {
+    console_core::ProjectInfo {
+        id: id.into(),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn a_new_server_starts_on_its_first_project_with_nothing_else_picked() {
+    let picks = ServerScopedPicks::for_server(&[project("p1"), project("p2")]);
+    assert_eq!(picks.selected_project_id.as_deref(), Some("p1"));
+    assert_eq!(picks.branch, BranchChoice::Project);
+    assert_eq!(picks.worktree_base, None);
+    assert_eq!(picks.selected_model, None);
+    assert_eq!(picks.thinking_level, None);
+}
+
+#[test]
+fn a_server_with_no_projects_selects_none() {
+    assert_eq!(ServerScopedPicks::for_server(&[]).selected_project_id, None);
 }

@@ -26,6 +26,7 @@ use console_ui::common::{
 };
 use gpui::{App, Context, ExternalPaths, Window};
 
+use super::types::rc_slice_edit;
 use super::ConsoleDesktopApp;
 use super::autocomplete::FLOATING_AUTOCOMPLETE_KEY;
 
@@ -62,8 +63,24 @@ impl ConsoleDesktopApp {
             self.branches = Rc::from([]);
         }
 
+        // A project the pane already sits in decides the server; otherwise the
+        // starting rule picks one (filter, last chat, local, first).
+        let server_id = project_id
+            .as_deref()
+            .and_then(|id| {
+                self.projects_by_env
+                    .iter()
+                    .find(|(_, list)| list.iter().any(|p| p.id == id))
+                    .map(|(server, _)| server.clone())
+            })
+            .or_else(|| self.starting_server_id());
+        let projects = server_id
+            .as_ref()
+            .and_then(|id| self.projects_by_env.get(id).cloned())
+            .unwrap_or_else(|| Rc::from([]));
         let snapshot = FloatingSnapshot {
-            projects: self.active_projects(),
+            server_id,
+            projects,
             selected_project_id: project_id,
             github_repos: self.github_repos.clone(),
             github_repos_loading: self.github_repos_loading,
@@ -335,6 +352,25 @@ impl ConsoleDesktopApp {
         }
     }
 
+    /// Pick a server in the card. Its projects replace the list and the picks
+    /// that only exist on the previous server are dropped.
+    pub fn floating_server_changed(&mut self, server_id: String, cx: &mut Context<Self>) {
+        if self.floating_composer.server_id.as_deref() == Some(server_id.as_str()) {
+            return;
+        }
+        let projects = self
+            .projects_by_env
+            .get(&server_id)
+            .cloned()
+            .unwrap_or_else(|| Rc::from([]));
+        self.floating_composer.choose_server(server_id, projects);
+        self.branches = Rc::from([]);
+        if let Some(project_id) = self.floating_composer.selected_project_id.clone() {
+            self.refresh_branches_for_project(&project_id, cx);
+        }
+        cx.notify();
+    }
+
     /// Pick a project in the card: refetch its branches and clear any
     /// existing-branch choice that no longer applies.
     pub fn floating_project_changed(&mut self, project_id: String, cx: &mut Context<Self>) {
@@ -462,6 +498,7 @@ impl ConsoleDesktopApp {
         // The clone runs in app state, not the card's, so feed the name in
         // each frame — the card's "Cloning <name>…" line then tracks it live.
         data.repo_cloning = self.repo_task_cloning.clone();
+        data.servers = self.environment_rows();
         let entity = cx.entity().downgrade();
         let card = &self.floating_composer;
         let model_menu = ModelDropdownMenu::new(
@@ -510,6 +547,7 @@ impl ConsoleDesktopApp {
         let card = &self.floating_composer;
         let view = FloatingComposerView::new(
             card.input.clone(),
+            card.server_menu.clone(),
             card.project_menu.clone(),
             card.branch_menu.clone(),
             card.worktree_base_menu.clone(),
@@ -537,6 +575,17 @@ impl ConsoleDesktopApp {
                         } else {
                             this.close_floating_composer(cx);
                         }
+                    });
+                }
+            }
+        })
+        .on_choose_server({
+            let entity = entity.clone();
+            move |id: String, window: &mut Window, cx: &mut App| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        this.floating_composer.server_menu.close(window, cx);
+                        this.floating_server_changed(id, cx);
                     });
                 }
             }
@@ -798,7 +847,13 @@ impl ConsoleDesktopApp {
         // prompt lands in the fallback (main) transcript, which that pane never
         // renders.
         let window_handle = cx.active_window();
-        let client = self.client.clone();
+        // The chat is created on the card's server, whichever server the focused
+        // pane belongs to.
+        let create_server = submit.server_id.clone();
+        let client = match create_server.as_deref() {
+            Some(id) => self.client_for_server(id),
+            None => self.client_for_desk(),
+        };
         // The card's choice, not the pane's: the mode is picked in the card
         // precisely so a launch doesn't inherit whatever the focused pane
         // happened to be set to.
@@ -930,6 +985,7 @@ impl ConsoleDesktopApp {
                             this.clear_draft_for_session(Some(FLOATING_KEY), cx);
                             this.open_floating_session(
                                 &pane_id,
+                                create_server.as_deref(),
                                 &new_session,
                                 card_model.clone(),
                                 card_thinking,
@@ -987,6 +1043,7 @@ impl ConsoleDesktopApp {
     fn open_floating_session(
         &mut self,
         pane_id: &str,
+        server_id: Option<&str>,
         new_session: &SessionHeader,
         card_model: Option<SelectedModel>,
         card_thinking: Option<ThinkingLevel>,
@@ -1000,7 +1057,21 @@ impl ConsoleDesktopApp {
         if self.active_pane_id.as_deref() == Some(pane_id) {
             self.selected_session_id = Some(new_session.id.clone());
         }
-        self.edit_active_sessions( |v| v.insert(0, new_session.clone()));
+        // Listed under the server that created it, so its desk key, client and
+        // sidebar row all name that server from the first frame.
+        if let Some(server) = server_id {
+            self.session_env_hint
+                .insert(new_session.id.clone(), server.to_string());
+            rc_slice_edit(
+                self.sessions_by_env
+                    .entry(server.to_string())
+                    .or_insert_with(|| Rc::from([])),
+                |v| v.insert(0, new_session.clone()),
+            );
+            self.last_chat_server_id = Some(server.to_string());
+        } else {
+            self.edit_active_sessions(|v| v.insert(0, new_session.clone()));
+        }
         self.switch_workspace_for_session(&new_session.id, pane_id, cx);
         let target_pane = self
             .active_pane_id
@@ -1073,7 +1144,11 @@ impl ConsoleDesktopApp {
         window_handle: Option<gpui::AnyWindowHandle>,
         cx: &mut Context<Self>,
     ) {
-        let client = self.client_for_pane(&pane_id);
+        let create_server = submit.server_id.clone();
+        let client = match create_server.as_deref() {
+            Some(id) => self.client_for_server(id),
+            None => self.client_for_pane(&pane_id),
+        };
         let optimistic_user_msg = AgentMessage::User {
             id: None,
             content: prompt.clone(),
@@ -1116,6 +1191,7 @@ impl ConsoleDesktopApp {
                             this.clear_draft_for_session(Some(FLOATING_KEY), cx);
                             this.open_floating_session(
                                 &pane_id,
+                                create_server.as_deref(),
                                 &new_session,
                                 card_model,
                                 card_thinking,
