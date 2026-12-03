@@ -53,6 +53,7 @@ internal fun ChatTranscript(
             val isLastTurn = index == turns.lastIndex
             turn.userMessage?.let { userMsg ->
                 MessageBubbleItem(
+                    sessionId = sessionId,
                     item = userMsg,
                     fileChanges = emptyList(),
                     onOpenChange = onOpenChange,
@@ -89,6 +90,7 @@ internal fun ChatTranscript(
             turn.responses.forEachIndexed { respIdx, resp ->
                 val isLastResp = respIdx == turn.responses.lastIndex
                 MessageBubbleItem(
+                    sessionId = sessionId,
                     item = resp,
                     fileChanges = if (isLastResp) changesForTurn else emptyList(),
                     onOpenChange = onOpenChange,

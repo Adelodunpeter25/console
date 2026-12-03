@@ -41,6 +41,7 @@ import com.console.mobile.core.util.parseFileMentions
 import com.console.mobile.core.util.formatSelectorLabel
 import com.console.mobile.data.model.BrowserAnnotation
 import com.console.mobile.data.model.ImagePart
+import com.console.mobile.data.repo.SessionImageLoader
 import com.console.mobile.ui.components.ImagePreviewDialog
 import com.console.mobile.ui.components.attachmentBytes
 import com.console.mobile.ui.theme.NewTheme
@@ -55,6 +56,7 @@ private const val JUST_SENT_WINDOW_MS = 2_000L
 /** Right-aligned user message: attachments, mention text, 4-line fold, copy. */
 @Composable
 fun UserBubble(
+    sessionId: String,
     content: String,
     createdAt: Long?,
     attachments: List<ImagePart> = emptyList(),
@@ -122,23 +124,14 @@ fun UserBubble(
                         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
                     ) {
                         attachments.forEach { att ->
-                            val bytes = remember(att) { attachmentBytes(att.data) }
-                            if (bytes != null) {
-                                AsyncImage(
-                                    model = bytes,
-                                    contentDescription = "Attachment",
-                                    modifier = Modifier
-                                        .size(80.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .clickable { preview = bytes },
-                                    contentScale = ContentScale.Crop,
-                                )
-                            }
+                            LazyImageThumbnail(
+                                sessionId = sessionId,
+                                data = att.data,
+                                contentDescription = "Attachment",
+                                onLoaded = { preview = it },
+                            )
                         }
                         annotations.forEach { ann ->
-                            val shotBytes = remember(ann.screenshotBase64) {
-                                ann.screenshotBase64?.let { attachmentBytes(it) }
-                            }
                             val label = remember(ann) {
                                 when {
                                     ann.componentName != null && ann.sourceLocation != null -> "<${ann.componentName} />  •  ${ann.sourceLocation}"
@@ -147,17 +140,27 @@ fun UserBubble(
                                     else -> formatSelectorLabel(ann.selector)
                                 }
                             }
-                            if (shotBytes != null) {
-                                AsyncImage(
-                                    model = shotBytes,
+                            val shot = ann.screenshotBase64
+                            if (shot != null && SessionImageLoader.refOf(shot) != null) {
+                                LazyImageThumbnail(
+                                    sessionId = sessionId,
+                                    data = shot,
                                     contentDescription = label,
-                                    modifier = Modifier
-                                        .size(80.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .clickable { preview = shotBytes },
-                                    contentScale = ContentScale.Crop,
+                                    onLoaded = { preview = it },
                                 )
                             } else {
+                                val shotBytes = remember(shot) { shot?.let { attachmentBytes(it) } }
+                                if (shotBytes != null) {
+                                    AsyncImage(
+                                        model = shotBytes,
+                                        contentDescription = label,
+                                        modifier = Modifier
+                                            .size(80.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .clickable { preview = shotBytes },
+                                        contentScale = ContentScale.Crop,
+                                    )
+                                } else {
                                 androidx.compose.foundation.layout.Box(
                                     modifier = Modifier
                                         .size(80.dp)
@@ -174,6 +177,7 @@ fun UserBubble(
                                         maxLines = 3,
                                         overflow = TextOverflow.Ellipsis,
                                     )
+                                }
                                 }
                             }
                         }
@@ -242,5 +246,52 @@ fun UserBubble(
     val current = preview
     if (current != null) {
         ImagePreviewDialog(image = current, onDismiss = { preview = null })
+    }
+}
+
+/** Loads an attachment thumbnail when the row is composed, then shows it. */
+@Composable
+private fun LazyImageThumbnail(
+    sessionId: String,
+    data: String,
+    contentDescription: String,
+    onLoaded: (ByteArray) -> Unit,
+) {
+    var bytes by remember(data) { mutableStateOf<ByteArray?>(null) }
+    var failed by remember(data) { mutableStateOf(false) }
+    LaunchedEffect(sessionId, data) {
+        val loaded = SessionImageLoader.load(sessionId, data)
+        bytes = loaded
+        failed = loaded == null
+    }
+    val loaded = bytes
+    if (loaded != null) {
+        AsyncImage(
+            model = loaded,
+            contentDescription = contentDescription,
+            modifier = Modifier
+                .size(80.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .clickable { onLoaded(loaded) },
+            contentScale = ContentScale.Crop,
+        )
+    } else {
+        androidx.compose.foundation.layout.Box(
+            modifier = Modifier
+                .size(80.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(NewTheme.Raised)
+                .padding(6.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = if (failed) "Image unavailable" else "Image",
+                color = NewTheme.OnUserBubble.copy(alpha = 0.8f),
+                fontSize = 10.5.sp,
+                lineHeight = 14.sp,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
