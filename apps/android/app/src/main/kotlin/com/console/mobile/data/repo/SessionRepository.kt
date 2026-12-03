@@ -23,6 +23,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -121,39 +123,35 @@ class SessionRepository(
         }
     }
 
+    /**
+     * Every server's deleted chats, merged. Each chat is noted as belonging to
+     * the server that listed it, since a deleted chat is in no server's normal
+     * list and restoring or purging it has to reach the right server.
+     */
     fun loadDeletedSessions() {
         scope.launch {
             projectState.patchDeletedLoading(true)
             try {
-                val list = withContext(Dispatchers.IO) { api.getSessions(onlyDeleted = true) }
-                projectState.setDeleted(list)
+                val envs = environmentsState?.state?.value?.environments.orEmpty()
+                val lists = withContext(Dispatchers.IO) {
+                    envs.map { env ->
+                        async {
+                            val api = router.apiForServer(env.id) ?: return@async emptyList<SessionHeader>()
+                            // One server being down must not hide the others' deleted chats.
+                            val list = try { api.getSessions(onlyDeleted = true) } catch (_: Exception) { emptyList() }
+                            list.onEach { router.noteOwner(it.id, env.id) }
+                        }
+                    }.awaitAll()
+                }
+                projectState.setDeleted(lists.flatten().distinctBy { it.id })
             } catch (e: Exception) {
                 projectState.patchDeletedLoading(false)
             }
         }
     }
 
-    suspend fun createSession(
-        cwd: String? = null,
-        projectId: String? = null,
-        title: String? = "New Chat",
-    ): SessionHeader = withContext(Dispatchers.IO) {
-        val created = api.createSession(
-            CreateSessionDto(
-                cwd = cwd,
-                projectId = projectId,
-                title = title,
-            ),
-        )
-        withContext(Dispatchers.Main.immediate) {
-            router.serverForNewChat()?.let { projectState.prependSession(it, created) }
-            sessions.setStatus(created.id, com.console.mobile.data.model.SessionStatus.fromValue(created.status))
-        }
-        created
-    }
-
     /** Open a new chat locally; nothing reaches the server until [commitNewChat]. */
-    fun startNewChat(projectId: String?, cwd: String?): String {
+    fun startNewChat(serverId: String?, projectId: String?, cwd: String?): String {
         val id = com.console.mobile.core.chat.newChatId()
         sessions.setView(
             id,
@@ -161,10 +159,23 @@ class SessionRepository(
                 sessionCwd = cwd,
                 approvalMode = ApprovalMode.PlanMode.value,
                 projectId = projectId,
+                serverId = serverId,
             ),
         )
         chatRepo.loadDraft(id)
         return id
+    }
+
+    /**
+     * Change the server a new chat will be created on. What was picked on the
+     * old server (project, branch, worktree, model) does not exist on the new one,
+     * so it is replaced by the new server's first project and no model.
+     */
+    fun setNewChatServer(id: String, serverId: String) {
+        if (!com.console.mobile.core.chat.isNewChatId(id)) return
+        val first = projectState.state.value.projectsOf(serverId).firstOrNull()
+        sessions.setView(id, sessions.getView(id).onServer(serverId, first))
+        chatRepo.scheduleDraftPush(id)
     }
 
     fun discardNewChat(id: String) {
@@ -187,6 +198,10 @@ class SessionRepository(
      */
     suspend fun commitNewChat(draftId: String): CommitResult {
         val view = sessions.getView(draftId)
+        // The server this chat was created on is fixed from here on: it is the
+        // draft's own pick, never whichever server happens to be first.
+        val serverId = view.serverId ?: router.serverForNewChat() ?: error("No server is saved")
+        val api = router.apiForServer(serverId) ?: error("That server is no longer saved.")
         val draft = chats.get(draftId)
         val prompt = draft.input.trim()
         if (view.worktreePending && prompt.isNotEmpty()) {
@@ -216,7 +231,7 @@ class SessionRepository(
                 )
             }
             withContext(Dispatchers.Main.immediate) {
-                router.serverForNewChat()?.let { projectState.prependSession(it, created.copy(message_count = 1)) }
+                projectState.prependSession(serverId, created.copy(message_count = 1))
                 applyHeader(created.id, created)
                 if (created.thinking_level.isNullOrBlank() && view.thinkingLevel != null) {
                     sessions.setView(created.id, sessions.getView(created.id).copy(thinkingLevel = view.thinkingLevel))
@@ -276,7 +291,7 @@ class SessionRepository(
         }
         withContext(Dispatchers.Main.immediate) {
             // The prompt is about to be sent, so the row reads "Generating title…" like desktop.
-            router.serverForNewChat()?.let { projectState.prependSession(it, created.copy(message_count = 1)) }
+            projectState.prependSession(serverId, created.copy(message_count = 1))
             applyHeader(created.id, created)
             if (created.thinking_level.isNullOrBlank() && view.thinkingLevel != null) {
                 sessions.setView(created.id, sessions.getView(created.id).copy(thinkingLevel = view.thinkingLevel))

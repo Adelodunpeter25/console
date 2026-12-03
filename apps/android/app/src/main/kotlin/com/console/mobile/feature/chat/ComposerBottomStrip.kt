@@ -88,8 +88,7 @@ fun ModelChip(sessionId: String, modifier: Modifier = Modifier) {
     val provider = view?.sessionProvider
     // A chat's model list is its own server's: the server that lists the chat, or
     // the one a brand-new chat is going to.
-    val chatServer = AppContainer.chatServerRouter.serverIdFor(sessionId)
-        ?: com.console.mobile.data.repo.newChatServerId(AppContainer.environmentsStateHolder.state.value)
+    val chatServer = AppContainer.chatServerRouter.serverOrDefault(sessionId)
 
     PickerChip(
         icon = TablerIcons.Outline.Robot,
@@ -127,8 +126,7 @@ fun ModelChip(sessionId: String, modifier: Modifier = Modifier) {
 @Composable
 fun ThinkingChip(sessionId: String, running: Boolean, modifier: Modifier = Modifier) {
     val sessionViews by AppContainer.sessionStateHolder.views.collectAsStateWithLifecycle()
-    val chatServer = AppContainer.chatServerRouter.serverIdFor(sessionId)
-        ?: com.console.mobile.data.repo.newChatServerId(AppContainer.environmentsStateHolder.state.value)
+    val chatServer = AppContainer.chatServerRouter.serverOrDefault(sessionId)
     val providerState by AppContainer.providerStateHolder.slices.collectFor(chatServer)
     val scope = rememberCoroutineScope()
     val view = sessionViews[sessionId]

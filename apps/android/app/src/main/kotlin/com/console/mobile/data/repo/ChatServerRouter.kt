@@ -32,9 +32,47 @@ fun findSessionHeader(
 ): SessionHeader? =
     sessionsByServer.values.firstNotNullOfOrNull { list -> list.firstOrNull { it.id == sessionId } }
 
-/** The server a brand-new chat goes to for now: the saved selection, else the first server. */
+/**
+ * Last resort for a chat id nobody lists and no draft names: the first saved
+ * server. A new chat never gets here; it carries the server picked in the
+ * composer (see [startingServerFor]).
+ */
 fun newChatServerId(state: com.console.mobile.data.store.EnvironmentsState): String? =
-    state.activeId ?: state.environments.firstOrNull()?.id
+    state.environments.firstOrNull()?.id
+
+/**
+ * The server a new chat's dropdown starts on: the server of Home's filter if one
+ * is set, else the server of the chat opened last, else the first saved server.
+ * It is shown as the dropdown's value, so it is a starting choice, not a hidden
+ * default. A candidate that is no longer saved is skipped.
+ */
+fun startingServerFor(
+    filterServer: String?,
+    lastChatServer: String?,
+    saved: List<String>,
+): String? = listOf(filterServer, lastChatServer).firstOrNull { it != null && it in saved } ?: saved.firstOrNull()
+
+/**
+ * A new chat after its server was changed in the dropdown. The old server's
+ * project, branch, worktree and model picks do not exist on the new one, so they
+ * are dropped; the new server's first project is picked like Home does.
+ */
+fun com.console.mobile.data.store.SessionViewState.onServer(
+    serverId: String,
+    firstProject: console.v1.ProjectInfo?,
+): com.console.mobile.data.store.SessionViewState =
+    if (serverId == this.serverId) this else copy(
+        serverId = serverId,
+        sessionCwd = firstProject?.path,
+        projectId = firstProject?.id,
+        projectCleared = false,
+        worktreePending = false,
+        worktreeBase = null,
+        worktreeBranch = null,
+        sessionModelId = null,
+        sessionProvider = null,
+        thinkingLevel = null,
+    )
 
 /** The home list: every server's chats and projects, merged. */
 data class MergedLists(
@@ -88,6 +126,8 @@ class ChatServerRouter(
     private val projectState: ProjectStateHolder,
     private val fallbackApi: ConsoleApi,
     private val fallbackClient: ConsoleApiClient,
+    /** The server a new chat was given in the composer's dropdown. */
+    private val draftServer: (String) -> String? = { null },
 ) {
     private val announcedBy = java.util.concurrent.ConcurrentHashMap<String, String>()
 
@@ -100,8 +140,12 @@ class ChatServerRouter(
         sessionId,
         environmentsState.state.value.environments.map { it.id },
         projectState.state.value.sessionsByServer,
-        hint = announcedBy[sessionId],
+        hint = announcedBy[sessionId] ?: draftServer(sessionId),
     )
+
+    /** The chat's server, else the one a new chat falls back to when it has none yet. */
+    fun serverOrDefault(sessionId: String?): String? =
+        sessionId?.let { serverIdFor(it) } ?: serverForNewChat()
 
     private fun connectionFor(sessionId: String): ServerConnection? {
         val id = serverIdFor(sessionId) ?: return null
@@ -109,10 +153,7 @@ class ChatServerRouter(
         return connections.upsert(env)
     }
 
-    /**
-     * The server a brand-new chat goes to. Until the composer has its own
-     * server dropdown this is the saved selection, else the first server.
-     */
+    /** The fallback server for a chat that has no owner and no draft (see [newChatServerId]). */
     fun serverForNewChat(): String? = newChatServerId(environmentsState.state.value)
 
     /** A server's own api, by server id. */

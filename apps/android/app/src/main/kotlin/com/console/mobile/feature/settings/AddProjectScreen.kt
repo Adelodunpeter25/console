@@ -69,11 +69,11 @@ import com.console.mobile.ui.components.common.new.PageHeaderHeight
  * The footer pins "Use this folder" for whatever is currently open.
  */
 @Composable
-fun AddProjectScreen(onBack: () -> Unit, onAdded: () -> Unit) {
+fun AddProjectScreen(serverId: String?, onBack: () -> Unit, onAdded: () -> Unit) {
     val scope = rememberCoroutineScope()
-    // The folder is picked on, and the project added to, one server: until the
-    // composer's server dropdown lands, the one a new chat is going to.
-    val serverId = com.console.mobile.data.repo.newChatServerId(AppContainer.environmentsStateHolder.state.value)
+    // The folder is picked on, and the project added to, the server the caller named.
+    // The first-run panel names none, so it gets the first saved server.
+    val serverId = serverId ?: AppContainer.settingsServers.defaultId()
     var currentPath by remember { mutableStateOf<String?>(null) }
     var parentPath by remember { mutableStateOf<String?>(null) }
     var dirs by remember { mutableStateOf<List<console.v1.FsTreeEntry>>(emptyList()) }

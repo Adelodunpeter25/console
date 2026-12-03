@@ -97,6 +97,29 @@ object AppContainer {
     lateinit var chatServerRouter: ChatServerRouter
         private set
 
+    /** The server of the chat opened last, remembered so a new chat's dropdown can start on it. */
+    @Volatile private var lastChatServerId: String? = null
+
+    fun noteChatOpened(sessionId: String) {
+        if (com.console.mobile.core.chat.isNewChatId(sessionId)) return
+        chatServerRouter.serverIdFor(sessionId)?.let { lastChatServerId = it }
+    }
+
+    /** Where a new chat's dropdown starts: Home's filter, else the last chat's server, else the first. */
+    fun startingServerId(): String? = com.console.mobile.data.repo.startingServerFor(
+        filterServer = projectStateHolder.state.value.envFilter,
+        lastChatServer = lastChatServerId,
+        saved = environmentsStateHolder.state.value.environments.map { it.id },
+    )
+
+    /** Open a new chat on [serverId] (the starting server when null), in that server's first project. */
+    fun startNewChat(serverId: String? = null, projectId: String? = null): String {
+        val server = serverId ?: startingServerId()
+        val projects = projectStateHolder.state.value.projectsOf(server)
+        val proj = projectId?.let { id -> projects.firstOrNull { it.id == id } } ?: projects.firstOrNull()
+        return sessionRepository.startNewChat(server, proj?.id, proj?.path)
+    }
+
     /** What a server's chats and pages read at once: providers, usage, auth and speech-to-text status. */
     fun loadServerSettings(serverId: String) {
         providerRepository.loadProviders(serverId)
@@ -302,6 +325,7 @@ object AppContainer {
             projectState = projectStateHolder,
             fallbackApi = consoleApi,
             fallbackClient = consoleApiClient,
+            draftServer = { id -> sessionStateHolder.getView(id).serverId },
         )
         projectRepository = ProjectRepository(
             router = chatServerRouter,

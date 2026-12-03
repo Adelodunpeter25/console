@@ -233,9 +233,9 @@ fun HomeScreen(
     }
 
     fun startChat(projectId: String?) {
-        val proj = projectId?.let { id -> allProjects.firstOrNull { it.id == id } }
-            ?: allProjects.firstOrNull()
-        val id = AppContainer.sessionRepository.startNewChat(proj?.id, proj?.path)
+        // A project belongs to one server, so choosing it also chooses the server.
+        val owner = projectId?.let { id -> projectState.projectsByServer.entries.firstOrNull { (_, l) -> l.any { it.id == id } }?.key }
+        val id = AppContainer.startNewChat(owner, projectId)
         AppContainer.appStateHolder.openChatSession(id)
         onOpenChat(id)
     }

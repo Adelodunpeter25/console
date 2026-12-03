@@ -147,8 +147,7 @@ fun FilesScreen(onBack: () -> Unit) {
     // project tab is opened from a chat, so it goes stale once the chat moves projects.
     val sessionView = appState.selectedSessionId?.let { sessionViews[it] }
     // The files are the chat's server's, so every call below goes to that server.
-    val serverId = AppContainer.chatServerRouter.serverIdFor(appState.selectedSessionId.orEmpty())
-        ?: com.console.mobile.data.repo.newChatServerId(AppContainer.environmentsStateHolder.state.value)
+    val serverId = AppContainer.chatServerRouter.serverOrDefault(appState.selectedSessionId.orEmpty())
     val serverProjects = projectState.projectsForChat(appState.selectedSessionId, serverId)
     val fsApi = remember(serverId) { serverId?.let { AppContainer.settingsServers.api(it) } }
     val project = projectForSession(serverProjects, sessionView?.projectId, sessionView?.sessionCwd)

@@ -86,8 +86,7 @@ fun HtmlPreviewWebView(
     val chatId = com.console.mobile.feature.chat.visual.LocalChatSessionId.current
         ?: AppContainer.appStateHolder.state.value.selectedSessionId
     val pageUrl = remember(path, chatId) {
-        val serverId = chatId?.let { AppContainer.chatServerRouter.serverIdFor(it) }
-            ?: com.console.mobile.data.repo.newChatServerId(AppContainer.environmentsStateHolder.state.value)
+        val serverId = AppContainer.chatServerRouter.serverOrDefault(chatId)
         val api = serverId?.let { AppContainer.settingsServers.api(it) }
             ?: error("No server is saved")
         api.fsHtmlUrl(path, theme = "dark")

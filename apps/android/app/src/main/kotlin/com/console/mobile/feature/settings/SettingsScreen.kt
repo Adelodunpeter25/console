@@ -77,7 +77,7 @@ enum class SettingsSection { Servers, Providers, Models, Integrations, Projects,
 @Composable
 fun SettingsScreen(
     onBackToHome: () -> Unit,
-    onAddProject: () -> Unit,
+    onAddProject: (String?) -> Unit,
     startSection: SettingsSection? = null,
     openedFromSetup: Boolean = false,
 ) {

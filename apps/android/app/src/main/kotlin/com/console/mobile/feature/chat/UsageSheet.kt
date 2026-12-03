@@ -51,8 +51,7 @@ import com.console.mobile.ui.components.common.new.Note
 @Composable
 fun UsageSheet(sessionId: String, onDismiss: () -> Unit) {
     val chatSessions by AppContainer.chatStateHolder.sessions.collectAsStateWithLifecycle()
-    val chatServer = AppContainer.chatServerRouter.serverIdFor(sessionId)
-        ?: com.console.mobile.data.repo.newChatServerId(AppContainer.environmentsStateHolder.state.value)
+    val chatServer = AppContainer.chatServerRouter.serverOrDefault(sessionId)
     val usage by AppContainer.usageStateHolder.slices.collectFor(chatServer)
     val sessionViews by AppContainer.sessionStateHolder.views.collectAsStateWithLifecycle()
 

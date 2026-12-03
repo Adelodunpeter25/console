@@ -64,8 +64,10 @@ import androidx.compose.foundation.layout.Box
  * List with remove; "Add Folder" opens the full-screen folder picker.
  */
 @Composable
-fun ProjectsSettings(onBack: () -> Unit, onAddProject: () -> Unit) {
+fun ProjectsSettings(onBack: () -> Unit, onAddProject: (String?) -> Unit) {
     val projectState by AppContainer.projectStateHolder.state.collectAsStateWithLifecycle()
+    val envState by AppContainer.environmentsStateHolder.state.collectAsStateWithLifecycle()
+    val shownServerId = com.console.mobile.data.store.settingsServerId(AppContainer.settingsSelection, envState)
     var busyId by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val allProjects = remember(projectState.projectsByServer) { projectState.allProjects }
@@ -125,7 +127,7 @@ fun ProjectsSettings(onBack: () -> Unit, onAddProject: () -> Unit) {
             title = "Projects",
             blurred = true,
             onBack = onBack,
-            actions = { AddButton("Add folder", onAddProject) },
+            actions = { AddButton("Add folder") { onAddProject(shownServerId) } },
             modifier = Modifier.align(Alignment.TopCenter),
         )
     }

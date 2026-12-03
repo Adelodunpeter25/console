@@ -25,6 +25,9 @@ data class SessionViewState(
     // A new chat where "No project" was picked on purpose, so it reads as that
     // instead of as a chat that has no folder yet.
     val projectCleared: Boolean = false,
+    // The server a new chat will be created on, chosen in the composer's dropdown.
+    // Null for a chat that already lives on a server (its server is where it is listed).
+    val serverId: String? = null,
 )
 
 val EMPTY_SESSION_VIEW = SessionViewState()

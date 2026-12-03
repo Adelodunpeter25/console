@@ -78,7 +78,7 @@ fun ChangesScreen(onBack: () -> Unit) {
 
     val sessionId = appState.selectedSessionId
     val sessionCwd = sessionId?.let { sessionViews[it]?.sessionCwd }
-    val serverProjects = projectState.projectsForChat(sessionId, com.console.mobile.data.repo.newChatServerId(AppContainer.environmentsStateHolder.state.value))
+    val serverProjects = projectState.projectsForChat(sessionId, AppContainer.chatServerRouter.serverOrDefault(sessionId))
     val project = projectForSession(serverProjects, sessionId?.let { sessionViews[it]?.projectId }, sessionCwd)
         ?: serverProjects.firstOrNull { it.id == appState.selectedProjectId } ?: serverProjects.firstOrNull()
     val repoPath = sessionCwd ?: project?.path

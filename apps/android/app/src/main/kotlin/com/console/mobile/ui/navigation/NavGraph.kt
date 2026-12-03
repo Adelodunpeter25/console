@@ -241,7 +241,7 @@ fun AppNavGraph() {
                                 else -> {}
                             }
                         },
-                        onAddProject = { navController.navigate(RouteAddProject) },
+                        onAddProject = { serverId -> navController.navigate(RouteAddProject(serverId)) },
                         onConnectGithub = { navController.navigate(RouteSettingsProviders) },
                         onOpenPorts = { navController.navigate(RoutePorts) { launchSingleTop = true } },
                         onOpenUrl = { url -> navController.navigate(RouteBrowser(url)) { launchSingleTop = true } },
@@ -351,7 +351,7 @@ fun AppNavGraph() {
                             popUpTo(RouteHome)
                         }
                     },
-                    onAddProject = { navController.navigate(RouteAddProject) },
+                    onAddProject = { serverId -> navController.navigate(RouteAddProject(serverId)) },
                 )
             }
             composable<RouteUsage> {
@@ -362,7 +362,7 @@ fun AppNavGraph() {
             composable<RouteSettingsFromSetup> {
                 SettingsScreen(
                     onBackToHome = { navController.popBackStack() },
-                    onAddProject = { navController.navigate(RouteAddProject) },
+                    onAddProject = { serverId -> navController.navigate(RouteAddProject(serverId)) },
                     startSection = com.console.mobile.feature.settings.SettingsSection.Providers,
                     openedFromSetup = true,
                 )
@@ -372,12 +372,13 @@ fun AppNavGraph() {
             composable<RouteSettingsProviders> {
                 SettingsScreen(
                     onBackToHome = { navController.popBackStack() },
-                    onAddProject = { navController.navigate(RouteAddProject) },
+                    onAddProject = { serverId -> navController.navigate(RouteAddProject(serverId)) },
                     startSection = com.console.mobile.feature.settings.SettingsSection.Providers,
                 )
             }
-            composable<RouteAddProject> {
+            composable<RouteAddProject> { entry ->
                 AddProjectScreen(
+                    serverId = entry.toRoute<RouteAddProject>().serverId,
                     onBack = { navController.popBackStack() },
                     onAdded = { navController.popBackStack() },
                 )
@@ -395,7 +396,7 @@ fun AppNavGraph() {
                         // destination returns to this panel, which is what
                         // pressing back should do.
                         when (step) {
-                            SetupStep.AddProject -> navController.navigate(RouteAddProject)
+                            SetupStep.AddProject -> navController.navigate(RouteAddProject())
                             // Lands directly on the Providers section rather
                             // than the Settings landing list: going to Settings
                             // and hunting for Providers was the "dead end".
@@ -448,9 +449,7 @@ fun AppNavGraph() {
                     }
                 },
                 onNewChat = {
-                    val newChatServer = com.console.mobile.data.repo.newChatServerId(AppContainer.environmentsStateHolder.state.value)
-                    val proj = AppContainer.projectStateHolder.state.value.projectsOf(newChatServer).firstOrNull()
-                    val id = AppContainer.sessionRepository.startNewChat(proj?.id, proj?.path)
+                    val id = AppContainer.startNewChat()
                     AppContainer.appStateHolder.openChatSession(id)
                     navController.navigate(RouteChat) { launchSingleTop = true }
                 },

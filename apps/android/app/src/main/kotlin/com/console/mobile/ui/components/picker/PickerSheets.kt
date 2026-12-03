@@ -93,6 +93,39 @@ import io.github.lyxnx.compose.ui.tablericons.outline.Refresh
  * they live with the other shared UI rather than inside a feature.
  */
 
+/**
+ * Which server a new chat is created on. The server is the first choice: the
+ * projects and branches offered after it are that server's.
+ */
+@Composable
+fun ServerPickerSheet(
+    servers: List<com.console.mobile.data.store.Environment>,
+    selectedId: String?,
+    onDismiss: () -> Unit,
+    onSelect: (com.console.mobile.data.store.Environment) -> Unit,
+) {
+    BaseSheet(onDismiss = onDismiss, title = "Server") {
+        SectionCard {
+            servers.forEachIndexed { index, env ->
+                OptionRow(
+                    title = env.name,
+                    subtitle = com.console.mobile.core.util.urlHostPort(env.url),
+                    selected = env.id == selectedId,
+                    leading = {
+                        Icon(
+                            com.console.mobile.ui.components.common.new.ServerIconVector,
+                            contentDescription = null,
+                            tint = NewTheme.TextSecondary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    },
+                ) { onSelect(env) }
+                if (index < servers.lastIndex) SectionDivider()
+            }
+        }
+    }
+}
+
 @Composable
 fun ProjectPickerSheet(
     serverId: String?,

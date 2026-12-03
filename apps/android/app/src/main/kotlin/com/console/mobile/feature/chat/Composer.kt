@@ -93,7 +93,7 @@ fun Composer(
     onChange: (String) -> Unit,
     running: Boolean,
     projectLocked: Boolean,
-    onAddProject: () -> Unit,
+    onAddProject: (String?) -> Unit,
     onConnectGithub: () -> Unit = {},
     topBanner: (@Composable () -> Unit)? = null,
     onSend: () -> Unit,
@@ -105,12 +105,11 @@ fun Composer(
     val sessionViews by AppContainer.sessionStateHolder.views.collectAsStateWithLifecycle()
     val projectState by AppContainer.projectStateHolder.state.collectAsStateWithLifecycle()
     val sessionCwd = sessionViews[sessionId]?.sessionCwd
-    val projectRoot = projectState.projectsForChat(sessionId, com.console.mobile.data.repo.newChatServerId(AppContainer.environmentsStateHolder.state.value)).firstOrNull { p -> sessionCwd != null && (p.path == sessionCwd || sessionCwd.startsWith(p.path + "/")) }?.path ?: sessionCwd
+    val projectRoot = projectState.projectsForChat(sessionId, AppContainer.chatServerRouter.serverOrDefault(sessionId)).firstOrNull { p -> sessionCwd != null && (p.path == sessionCwd || sessionCwd.startsWith(p.path + "/")) }?.path ?: sessionCwd
     // Speech-to-text dictation. Enabled only when the server has a
     // credential; the status loads at app start, never only from Providers.
     // The chat's own server decides: its speech-to-text credential is the one that counts.
-    val chatServer = AppContainer.chatServerRouter.serverIdFor(sessionId)
-        ?: com.console.mobile.data.repo.newChatServerId(AppContainer.environmentsStateHolder.state.value)
+    val chatServer = AppContainer.chatServerRouter.serverOrDefault(sessionId)
     val authState by AppContainer.authStateHolder.slices.collectFor(chatServer)
     androidx.compose.runtime.LaunchedEffect(authState.sttStatus, chatServer) {
         val id = chatServer

@@ -66,7 +66,7 @@ import kotlinx.coroutines.launch
 fun ChatScreen(
     onBackToHome: () -> Unit,
     onOpenTab: (MobileTab) -> Unit,
-    onAddProject: () -> Unit,
+    onAddProject: (String?) -> Unit,
     onConnectGithub: () -> Unit = {},
     onOpenPorts: () -> Unit,
     onOpenUrl: (String) -> Unit,
@@ -99,6 +99,9 @@ fun ChatScreen(
     }
 
     BackHandler { leave() }
+
+    // The chat opened last is where the next new chat's server dropdown starts.
+    LaunchedEffect(sessionId) { sessionId?.let { AppContainer.noteChatOpened(it) } }
 
     if (sessionId == null) {
         Column(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
@@ -262,7 +265,7 @@ fun ChatScreen(
     // Run scripts: the chat's project (worktree chats keep their own checkout
     // via cwd).
     var scriptsSheet by remember { mutableStateOf(false) }
-    val chatProjects = projectState.projectsForChat(sessionId, com.console.mobile.data.repo.newChatServerId(AppContainer.environmentsStateHolder.state.value))
+    val chatProjects = projectState.projectsForChat(sessionId, AppContainer.chatServerRouter.serverOrDefault(sessionId))
     val scriptProject = projectForSession(chatProjects, view?.projectId, cwd)
 
     // Prompt list for the pill's sheet: the server's full list, cached per chat
