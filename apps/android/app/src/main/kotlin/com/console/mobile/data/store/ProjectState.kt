@@ -17,6 +17,8 @@ data class ProjectState(
     val sessionsByEnv: Map<String, List<SessionHeader>> = emptyMap(),
     val projectsByEnv: Map<String, List<ProjectInfo>> = emptyMap(),
     val envFilter: String? = null,
+    // Servers whose last list load failed, so a down server reads as down and not as empty.
+    val envErrors: Set<String> = emptySet(),
     val projectFilter: String? = null,
     // Set when a load fails, so screens can tell "backend unreachable" apart from
     // "genuinely empty". Without this both rendered as the same empty state.
@@ -86,9 +88,13 @@ class ProjectStateHolder(initial: ProjectState = ProjectState()) {
             it.copy(
                 sessionsByEnv = it.sessionsByEnv - envId,
                 projectsByEnv = it.projectsByEnv - envId,
+                envErrors = it.envErrors - envId,
                 envFilter = if (it.envFilter == envId) null else it.envFilter,
             )
         }
+    }
+    fun setEnvError(envId: String, failed: Boolean) {
+        _state.update { it.copy(envErrors = if (failed) it.envErrors + envId else it.envErrors - envId) }
     }
     fun setEnvFilter(envId: String?) { _state.update { it.copy(envFilter = envId) } }
     fun setProjectFilter(projectId: String?) { _state.update { it.copy(projectFilter = projectId) } }

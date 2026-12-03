@@ -376,6 +376,21 @@ fun HomeScreen(
                                 }
                             }
                         }
+                        if (multiEnv) {
+                            val unreachable = environmentsState.environments.filter {
+                                it.id in projectState.envErrors && it.id != environmentsState.activeId
+                            }
+                            if (unreachable.isNotEmpty()) {
+                                item(key = "env-errors") {
+                                    Text(
+                                        "Can't reach " + unreachable.joinToString { it.name },
+                                        color = NewTheme.Warning,
+                                        fontSize = 13.sp,
+                                        modifier = Modifier.padding(bottom = 8.dp),
+                                    )
+                                }
+                            }
+                        }
                         if (sections.isEmpty()) {
                             item(key = "filter-empty") {
                                 EmptyView(

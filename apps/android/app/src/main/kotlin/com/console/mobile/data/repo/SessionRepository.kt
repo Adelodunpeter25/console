@@ -81,10 +81,13 @@ class SessionRepository(
                     }
                     projectState.setEnvSessions(env.id, envSessions)
                     projectState.setEnvProjects(env.id, envProjects)
+                    projectState.setEnvError(env.id, false)
                     envSessions.forEach { h ->
                         sessions.setStatus(h.id, com.console.mobile.data.model.SessionStatus.fromValue(h.status))
                     }
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    projectState.setEnvError(env.id, true)
                 }
             }
         }
