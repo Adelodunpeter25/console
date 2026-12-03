@@ -596,6 +596,9 @@ impl ConsoleDesktopApp {
         }
         cx.notify();
 
+        let worktree_server = self
+            .pane_real_project_id(&pane_id)
+            .and_then(|id| self.server_id_for_project(&id));
         let client = self.client_for_pane(&pane_id);
         cx.spawn(async move |entity, cx| {
             let result = client
@@ -627,9 +630,7 @@ impl ConsoleDesktopApp {
                                 if this.active_pane_id.as_deref() == Some(pane_id.as_str()) {
                                     this.selected_session_id = Some(new_session.id.clone());
                                 }
-                                this.edit_active_sessions( |v| {
-                                    v.insert(0, new_session.clone())
-                                });
+                                this.add_session_to_server(worktree_server.as_deref(), new_session.clone());
                                 this.open_chat_tab_in_pane(
                                     &pane_id,
                                     new_session.id.clone(),

@@ -921,7 +921,7 @@ impl Render for SettingsWindow {
                     Rc::new(move |env_id: String, _w: &mut Window, cx: &mut App| {
                         if let Some(app) = app_handle.upgrade() {
                             app.update(cx, |app_state, cx| {
-                                app_state.activate_environment(env_id, cx);
+                                app_state.select_settings_server(env_id, cx);
                             });
                         }
                     })

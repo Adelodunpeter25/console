@@ -29,7 +29,6 @@ fn kbd(mac: &'static str, other: &'static str) -> &'static str {
 /// for jumping between work that is already open.
 fn command_palette_entries(
     entity: WeakEntity<ConsoleDesktopApp>,
-    environments: &[super::environments::Environment],
     sessions: &[(Option<String>, SessionHeader)],
 ) -> Vec<PaletteEntry> {
     let mut entries = vec![
@@ -153,27 +152,6 @@ fn command_palette_entries(
 
     for entry in &mut entries {
         entry.section = Some("Commands".into());
-    }
-
-    for environment in environments {
-        let environment_id = environment.id.clone();
-        let entity = entity.clone();
-        let label = format!("Switch Server: {}", environment.name);
-        entries.push(
-            PaletteEntry::new(
-                format!("environment-{}", environment_id),
-                label,
-                move |_window, cx| {
-                    if let Some(app) = entity.upgrade() {
-                        app.update(cx, |this, cx| {
-                            this.activate_environment(environment_id.clone(), cx)
-                        });
-                    }
-                },
-            )
-            .icon(IconName::Server)
-            .section("Servers"),
-        );
     }
 
     // Expose every settings page under the dedicated "Settings" section.
@@ -390,7 +368,6 @@ impl ConsoleDesktopApp {
     /// closures; async modes replace them via their own wrappers.
     pub fn toggle_command_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let entity = cx.entity().downgrade();
-        let environments = self.environments.clone();
         let sessions = self.palette_chats();
         self.palette_search_task = None;
         self.command_palette.update(cx, |palette, cx| {
@@ -415,7 +392,7 @@ impl ConsoleDesktopApp {
                 cx,
             );
             palette.set_entries(
-                command_palette_entries(entity, &environments, &sessions),
+                command_palette_entries(entity, &sessions),
                 cx,
             );
             palette.toggle(window, cx);
@@ -463,11 +440,10 @@ impl ConsoleDesktopApp {
                             this.merge_sidebar_search_results(&id, results, cx);
                         }
                         let entity = cx.entity().downgrade();
-                        let environments = this.environments.clone();
                         let sessions = this.palette_chats();
                         this.command_palette.update(cx, |palette, cx| {
                             palette.set_entries(
-                                command_palette_entries(entity, &environments, &sessions),
+                                command_palette_entries(entity, &sessions),
                                 cx,
                             );
                         });

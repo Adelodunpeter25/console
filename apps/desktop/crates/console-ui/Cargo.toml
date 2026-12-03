@@ -82,10 +82,6 @@ name = "reveal_selected_test"
 path = "tests/sidebar/reveal_selected_test.rs"
 
 [[test]]
-name = "parked_unload_test"
-path = "tests/workspace/parked_unload_test.rs"
-
-[[test]]
 name = "scroll_persistence_test"
 path = "tests/sidebar/scroll_persistence_test.rs"
 

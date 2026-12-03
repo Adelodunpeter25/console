@@ -17,13 +17,6 @@ pub(crate) struct SessionPaginationState {
 }
 
 impl ConsoleDesktopApp {
-    /// Forget pagination state for a session whose chat was switched out.
-    /// Called from environments.rs alongside the scroll-position clearing.
-    pub(crate) fn clear_transcript_pagination(&mut self) {
-        self.transcript_pagination.clear();
-        self.pagination_in_flight.clear();
-    }
-
     /// Look up the pagination state for the session a pane currently shows.
     /// Falls back to `None` if no state exists (e.g. nothing has been loaded
     /// yet, or the session was cleared on branch switch).

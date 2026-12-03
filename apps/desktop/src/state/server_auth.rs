@@ -198,7 +198,8 @@ impl ConsoleDesktopApp {
                 }
             }
         };
-        self.activate_environment(env_id, cx);
+        // Settings now shows the server that was just paired.
+        self.select_settings_server(env_id, cx);
     }
 
     /// Drop the device credential from the transport and from disk.

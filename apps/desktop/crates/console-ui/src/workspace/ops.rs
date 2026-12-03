@@ -186,20 +186,6 @@ pub fn is_workspace_empty(root: &WorkspaceNode) -> bool {
 /// Remove a pane and collapse its parent split into the remaining sibling.
 /// The final pane is never removed, so the workspace always has a host for a
 /// new chat.
-/// The servers parked for longer than `ttl`, whose browser pages can be
-/// unloaded. `parked_since` holds when each server was last switched away from.
-pub fn expired_parked(
-    parked_since: &HashMap<String, std::time::Instant>,
-    now: std::time::Instant,
-    ttl: std::time::Duration,
-) -> Vec<String> {
-    parked_since
-        .iter()
-        .filter(|(_, since)| now.saturating_duration_since(**since) >= ttl)
-        .map(|(env_id, _)| env_id.clone())
-        .collect()
-}
-
 /// The pane currently zoomed, if any. Zoom only means something when there are
 /// other panes to hide, so a lone pane is never reported as zoomed.
 pub fn zoomed_leaf<'a>(

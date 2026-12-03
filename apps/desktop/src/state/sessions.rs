@@ -100,9 +100,6 @@ impl ConsoleDesktopApp {
                                 if !created_meanwhile {
                                     this.sweep_dead_workspaces(cx);
                                 }
-                                if let Some(pending_id) = this.pending_open_session_id.take() {
-                                    this.select_and_open_session(pending_id, cx);
-                                }
                                 cx.notify();
                             });
                         }
@@ -1511,6 +1508,9 @@ impl ConsoleDesktopApp {
         let Some(session_id) = self.active_session_for_pane(&pane_id) else {
             return;
         };
+        let fork_server = self
+            .active_session_for_pane(&pane_id)
+            .and_then(|id| self.env_id_for_session(&id));
         let client = self.client_for_pane(&pane_id);
         cx.spawn(async move |entity, cx| {
             match client.sessions.fork(&session_id, &message_id).await {
@@ -1519,9 +1519,7 @@ impl ConsoleDesktopApp {
                         if let Some(app) = entity.upgrade() {
                             app.update(cx, |this, cx| {
                                 let new_id = header.id.clone();
-                                this.edit_active_sessions( |v| {
-                                    v.insert(0, header)
-                                });
+                                this.add_session_to_server(fork_server.as_deref(), header);
                                 this.active_pane_id = Some(pane_id.clone());
                                 this.select_and_open_session(new_id, cx);
                             });

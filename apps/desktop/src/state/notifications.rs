@@ -93,11 +93,8 @@ impl ConsoleDesktopApp {
                         let _ = cx.update(|cx| {
                             if let Some(app) = entity.upgrade() {
                                 app.update(cx, |this, cx| {
-                                    if this.is_env_active(&env_id) {
-                                        this.reload_open_suggestions(cx);
-                                    } else {
-                                        this.load_environment_sessions(env_id.clone(), cx);
-                                    }
+                                    this.reload_open_suggestions(cx);
+                                    this.load_environment_sessions(env_id.clone(), cx);
                                 });
                             }
                         });
@@ -124,24 +121,20 @@ impl ConsoleDesktopApp {
         })
     }
 
-    /// One event from one server's stream. Signals that act on an open chat
-    /// only apply to the active server, whose chats are the ones open here.
+    /// One event from one server's stream. Every server's chats are held the
+    /// same way, so an event acts on its chat whichever server sent it.
     fn handle_notification_event(
         &mut self,
         env_id: &str,
         event: NotificationEvent,
         cx: &mut Context<Self>,
     ) {
-        let is_active = self.is_env_active(env_id);
         let session_id = event.session_id.clone();
         match event.kind.as_str() {
             "resumed" => {
                 // An idle session woke itself for finished background work. Its
                 // old run stream has ended, so re-attach to the new run. Wait
                 // briefly so the old run's sessionEnd lands first.
-                if !is_active {
-                    return;
-                }
                 let wake_message = event.body.clone();
                 let resumed_at = chrono::Utc::now().timestamp();
                 cx.spawn(async move |entity, cx| {
@@ -166,19 +159,13 @@ impl ConsoleDesktopApp {
             "suggestions" => {
                 // Chips for the chat that just finished. Dropped if the chat
                 // started working again before they arrived.
-                if is_active {
-                    self.set_suggestions(&session_id, event.items.clone(), cx);
-                }
+                self.set_suggestions(&session_id, event.items.clone(), cx);
             }
             "read_state" => {
                 // Another device (or this one) read or unread a chat. Refresh
                 // that server's headers so the dot and the Dock badge follow
                 // without waiting for the poll. Cheap: one list request.
-                if is_active {
-                    self.load_sessions(cx);
-                } else {
-                    self.load_environment_sessions(env_id.to_string(), cx);
-                }
+                self.load_environment_sessions(env_id.to_string(), cx);
             }
             "session_deleted" => {
                 // The chat was deleted (here, on another device, or by the
@@ -186,17 +173,13 @@ impl ConsoleDesktopApp {
                 if session_id.is_empty() {
                     return;
                 }
-                if is_active {
-                    if self.sessions_iter().any(|s| s.id == session_id) {
-                        self.edit_active_sessions( |v| {
-                            v.retain(|s| s.id != session_id)
-                        });
-                        self.close_session_chat_tabs(&session_id, cx);
-                    }
-                    self.wake_records.remove(&session_id);
-                } else if let Some(list) = self.sessions_by_env.get_mut(env_id) {
-                    super::types::rc_slice_edit(list, |v| v.retain(|s| s.id != session_id));
+                // The same for every server: the row goes, and so do the chat's tabs
+                // wherever its desk is.
+                if self.sessions_iter().any(|s| s.id == session_id) {
+                    self.edit_all_sessions(|v| v.retain(|s| s.id != session_id));
+                    self.close_session_chat_tabs(&session_id, cx);
                 }
+                self.wake_records.remove(&session_id);
                 self.forget_session_caches(env_id, &session_id);
                 self.refresh_dock_badge();
                 cx.notify();
@@ -204,18 +187,17 @@ impl ConsoleDesktopApp {
             "background_work" => {
                 // Background shell status changed: refresh the session's work
                 // list so the shell pill updates immediately.
-                if is_active && !session_id.is_empty() {
+                if !session_id.is_empty() {
                     self.load_background_work(session_id.clone(), cx);
                 }
             }
-            _ => self.show_session_banner(env_id, is_active, event, cx),
+            _ => self.show_session_banner(env_id, event, cx),
         }
     }
 
     fn show_session_banner(
         &mut self,
         env_id: &str,
-        is_active: bool,
         event: NotificationEvent,
         cx: &mut Context<Self>,
     ) {
@@ -227,15 +209,12 @@ impl ConsoleDesktopApp {
         // not listed yet, and a chat that just finished should show up there.
         self.session_env_hint
             .insert(session_id.clone(), env_id.to_string());
-        if !is_active {
-            self.load_environment_sessions(env_id.to_string(), cx);
-        }
+        self.load_environment_sessions(env_id.to_string(), cx);
         // Suppress the banner when the user is already viewing this session and
-        // the window is active: silent in-app update, matching mobile. A chat on
-        // another server cannot be the one in front of the user. If the window
-        // is in the background, notify even for the active tab. The same
-        // identifier replaces the previous banner instead of stacking.
-        let viewing = if is_active && self.is_window_active {
+        // the window is active: silent in-app update, matching mobile. If the
+        // window is in the background, notify even for the chat on screen. The
+        // same identifier replaces the previous banner instead of stacking.
+        let viewing = if self.is_window_active {
             self.active_pane_id
                 .as_deref()
                 .and_then(|pane| self.active_session_for_pane(pane))

@@ -478,9 +478,8 @@ impl ConsoleDesktopApp {
         let Some(session_id) = self.selected_session_id.clone() else {
             return;
         };
-        // Resolved now: by the time the request runs the active server may have
-        // changed, and the layout belongs to the server the chat lives on.
-        let Some(env_id) = self.active_env_id.clone() else {
+        // Resolved now: the layout belongs to the server the chat lives on.
+        let Some(env_id) = self.env_id_for_session(&session_id) else {
             return;
         };
         let Some(url) = self.env_url(&env_id) else {
@@ -602,7 +601,7 @@ impl ConsoleDesktopApp {
     }
 
     pub(crate) fn restore_session_layout(&mut self, session_id: &str, cx: &mut Context<Self>) {
-        let Some(env_id) = self.active_env_id.clone() else {
+        let Some(env_id) = self.env_id_for_session(session_id) else {
             return;
         };
         let Some(url) = self.env_url(&env_id) else {
@@ -625,8 +624,8 @@ impl ConsoleDesktopApp {
                         app.update(cx, |this, cx| {
                             this.session_layouts_cache
                                 .insert((env_id.clone(), sid.clone()), persisted.clone());
-                            // Another server may have become active meanwhile.
-                            if this.is_env_active(&env_id) {
+                            // Applied only while the chat is still the one on screen.
+                            if this.selected_session_id.as_deref() == Some(sid.as_str()) {
                                 this.apply_persisted_session_layout(&sid, persisted, true, cx);
                             }
                         });

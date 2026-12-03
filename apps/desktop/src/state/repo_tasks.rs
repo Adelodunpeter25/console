@@ -159,9 +159,10 @@ impl ConsoleDesktopApp {
                         match result {
                             Ok(project) => {
                                 if !this.projects_iter().any(|p| p.id == project.id) {
-                                    this.edit_active_projects( |v| {
-                                        v.push(project.clone())
-                                    });
+                                    match this.add_project_server_id() {
+                                        Some(id) => this.add_project_to_server(&id, project.clone()),
+                                        None => this.edit_active_projects(|v| v.push(project.clone())),
+                                    }
                                 }
                                 // The card paints its own copy of the list.
                                 if !this
@@ -199,11 +200,15 @@ impl ConsoleDesktopApp {
     /// this only mirrors them, then `select_and_open_session` handles the
     /// workspace switch (it reads the session's project).
     pub fn adopt_repo_task(&mut self, task: console_core::types::RepoTask, cx: &mut Context<Self>) {
+        let server = self.starting_server_id();
         if !self.projects_iter().any(|p| p.id == task.project.id) {
-            self.edit_active_projects( |v| v.push(task.project.clone()));
+            match server.as_deref() {
+                Some(id) => self.add_project_to_server(id, task.project.clone()),
+                None => self.edit_active_projects(|v| v.push(task.project.clone())),
+            }
         }
         if !self.sessions_iter().any(|s| s.id == task.session.id) {
-            self.edit_active_sessions( |v| v.push(task.session.clone()));
+            self.add_session_to_server(server.as_deref(), task.session.clone());
         }
         crate::window::broadcast_settings_refresh(cx);
         self.select_and_open_session(task.session.id, cx);
