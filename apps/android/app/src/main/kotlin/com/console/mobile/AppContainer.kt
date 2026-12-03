@@ -107,7 +107,8 @@ object AppContainer {
     }
 
     /** Which server the Settings pages are showing (a picker's choice, nothing more). */
-    val settingsSelection = com.console.mobile.data.store.SettingsSelectionHolder()
+    lateinit var settingsSelection: com.console.mobile.data.store.SettingsSelectionHolder
+        private set
 
     /** Resolves a server id to its api for the settings-like repositories. */
     lateinit var settingsServers: SettingsServers
@@ -256,6 +257,10 @@ object AppContainer {
 
         preferencesStore = PreferencesStore(app)
         tokenStore = TokenStore(app)
+        settingsSelection = com.console.mobile.data.store.SettingsSelectionHolder(
+            initial = preferencesStore.settingsServerId,
+            persist = { preferencesStore.settingsServerId = it },
+        )
 
         consoleApiClient = ConsoleApiClient(
             httpCallClient = httpCallClient,

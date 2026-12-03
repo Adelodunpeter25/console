@@ -37,7 +37,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.AlertTriangle
 import io.github.lyxnx.compose.ui.tablericons.outline.Plus
-import io.github.lyxnx.compose.ui.tablericons.outline.Server
+import com.console.mobile.ui.components.common.new.ServerIconVector
 import com.console.mobile.AppContainer
 import com.console.mobile.data.store.collectFor
 import com.console.mobile.feature.settings.mcp.McpEditorForm
@@ -156,7 +156,7 @@ private fun McpEmptyState(onAdd: () -> Unit) {
     EmptyView(
         title = "No MCP servers configured",
         description = "Add local stdio commands or remote HTTP servers to equip the harness with dynamic tools.",
-        icon = TablerIcons.Outline.Server, iconTint = NewTheme.TextMuted,
+        icon = ServerIconVector, iconTint = NewTheme.TextMuted,
         action = {
             ActionButton(text = "Add your first MCP server", onClick = onAdd, kind = ActionButtonKind.Primary)
         },

@@ -10,13 +10,21 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Which server the Settings pages are showing. It is only what the picker on
- * those pages last chose: it is not where chats go and it gates nothing. When
- * it names a server that is no longer saved, the first saved server is used.
+ * those pages last chose: it is not where chats go and it gates nothing. It is
+ * remembered across launches through [persist], and when it names a server that
+ * is no longer saved the first saved server is used.
  */
-class SettingsSelectionHolder {
-    private val _selected = MutableStateFlow<String?>(null)
+class SettingsSelectionHolder(
+    initial: String? = null,
+    private val persist: (String?) -> Unit = {},
+) {
+    private val _selected = MutableStateFlow(initial)
     val selected: StateFlow<String?> = _selected.asStateFlow()
-    fun select(serverId: String?) { _selected.value = serverId }
+
+    fun select(serverId: String?) {
+        _selected.value = serverId
+        persist(serverId)
+    }
 }
 
 /** The server the Settings pages show right now, or null when no server is saved. */

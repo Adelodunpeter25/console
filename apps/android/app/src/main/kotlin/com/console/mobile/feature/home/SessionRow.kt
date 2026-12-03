@@ -43,7 +43,7 @@ import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.Bolt
 import io.github.lyxnx.compose.ui.tablericons.outline.Calendar
 import io.github.lyxnx.compose.ui.tablericons.outline.Pencil
-import io.github.lyxnx.compose.ui.tablericons.outline.Server
+import com.console.mobile.ui.components.common.new.ServerIconVector
 import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -169,7 +169,7 @@ internal fun SessionRow(
                             horizontalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
                             Icon(
-                                TablerIcons.Outline.Server,
+                                ServerIconVector,
                                 contentDescription = hostLabel,
                                 tint = NewTheme.TextSecondary,
                                 modifier = Modifier.size(12.dp),

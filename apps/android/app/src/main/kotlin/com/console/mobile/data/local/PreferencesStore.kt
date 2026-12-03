@@ -85,6 +85,18 @@ class PreferencesStore(context: Context) {
         prefs.edit().putBoolean(KEY_ONBOARDING_SEEN, true).apply()
     }
 
+    /**
+     * The server the Settings pages last showed. It is only a starting point for
+     * those pages: it is not where chats go, and it gates nothing. A saved id
+     * that names a server which is no longer saved is ignored by the picker.
+     */
+    var settingsServerId: String?
+        get() = prefs.getString(KEY_SETTINGS_SERVER, null)
+        set(value) {
+            if (value != null) prefs.edit().putString(KEY_SETTINGS_SERVER, value).apply()
+            else prefs.edit().remove(KEY_SETTINGS_SERVER).apply()
+        }
+
     /** Home section keys the user collapsed. Settled is collapsed until the
      * user first toggles something. */
     fun loadCollapsedSections(): Set<String> =
@@ -116,5 +128,6 @@ class PreferencesStore(context: Context) {
         const val KEY_ONBOARDING_DISMISSED = "onboarding_dismissed"
         const val KEY_ONBOARDING_SEEN = "onboarding_seen"
         const val KEY_COLLAPSED_SECTIONS = "home_collapsed_sections"
+        const val KEY_SETTINGS_SERVER = "settings_server_id"
     }
 }

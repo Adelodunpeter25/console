@@ -29,7 +29,7 @@ import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.ArrowNarrowLeft
 import io.github.lyxnx.compose.ui.tablericons.outline.Check
 import io.github.lyxnx.compose.ui.tablericons.outline.Plus
-import io.github.lyxnx.compose.ui.tablericons.outline.Server
+import com.console.mobile.ui.components.common.new.ServerIconVector
 import com.console.mobile.AppContainer
 import com.console.mobile.core.util.normalizeBackendUrl
 import com.console.mobile.core.util.urlHostPort
@@ -86,7 +86,7 @@ fun EnvironmentSwitcher(modifier: Modifier = Modifier) {
     }
 
     HeaderIconButton(
-        icon = TablerIcons.Outline.Server,
+        icon = ServerIconVector,
         contentDescription = "Switch environment",
         onClick = {
             creating = false

@@ -88,7 +88,7 @@ import io.github.lyxnx.compose.ui.tablericons.outline.Check
 import io.github.lyxnx.compose.ui.tablericons.outline.ChevronDown
 import io.github.lyxnx.compose.ui.tablericons.outline.Folder
 import io.github.lyxnx.compose.ui.tablericons.outline.Search
-import io.github.lyxnx.compose.ui.tablericons.outline.Server
+import com.console.mobile.ui.components.common.new.ServerIconVector
 import io.github.lyxnx.compose.ui.tablericons.outline.X
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.drop
@@ -322,7 +322,7 @@ fun HomeScreen(
                                             environmentsState.environments.firstOrNull { it.id == id }?.name
                                         } ?: "All environments"
                                         FilterDropdownChip(
-                                            icon = TablerIcons.Outline.Server,
+                                            icon = ServerIconVector,
                                             label = envLabel,
                                             active = projectState.envFilter != null,
                                             onClick = { envPickerOpen = true },
