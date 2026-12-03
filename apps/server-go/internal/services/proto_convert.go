@@ -29,6 +29,31 @@ func GitSummaryToProto(s types.GitStatusSummary) *consolev1.GitStatusSummary {
 	return out
 }
 
+// GitCommitsToProto converts a commit history page to the canonical wire type.
+func GitCommitsToProto(c types.GitCommits) *consolev1.GitCommitsResponse {
+	out := &consolev1.GitCommitsResponse{IsGitRepository: c.IsGitRepository}
+	for _, commit := range c.Commits {
+		out.Commits = append(out.Commits, &consolev1.GitCommit{
+			Sha:      commit.SHA,
+			ShortSha: commit.ShortSHA,
+			Subject:  commit.Subject,
+			Author:   commit.Author,
+			Date:     commit.Date,
+		})
+	}
+	return out
+}
+
+// GitCommitFilesToProto converts a commit's file list to the canonical wire
+// type, reusing the same entry shape the working-tree status uses.
+func GitCommitFilesToProto(files []types.GitFileEntry) *consolev1.GitCommitFilesResponse {
+	out := &consolev1.GitCommitFilesResponse{}
+	for _, f := range files {
+		out.Files = append(out.Files, gitFileEntryToProto(f))
+	}
+	return out
+}
+
 // clientPortToProto converts a registry row to the canonical wire type.
 func clientPortToProto(p types.ClientPort) *consolev1.ForwardedPort {
 	out := &consolev1.ForwardedPort{Port: int32(p.Port), Url: p.URL}

@@ -29,3 +29,20 @@ type GitBranchesResponse struct {
 	Branches        []GitBranchInfo `json:"branches"`
 	IsGitRepository bool            `json:"isGitRepository"`
 }
+
+// GitCommit is one row of "git log": the picker's list, newest first.
+type GitCommit struct {
+	SHA      string `json:"sha"`
+	ShortSHA string `json:"shortSha"`
+	Subject  string `json:"subject"`
+	Author   string `json:"author"`
+	Date     string `json:"date"`
+}
+
+type GitCommits struct {
+	Commits []GitCommit
+	// IsGitRepository is false for a plain directory, and also for a repo
+	// whose HEAD is unborn — "git log" fails there exactly like it does
+	// outside a repo, and the picker shows the same empty state for both.
+	IsGitRepository bool
+}

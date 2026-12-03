@@ -187,7 +187,7 @@ func parseNumstat(out string, m map[string][2]int64) {
 // GetDiff returns the unified diff for the repo or a single file.
 func (s *GitService) GetDiff(repoPath string, filePath string) (string, error) {
 	cwd := repoPath
-	target := ""
+	args := []string{"diff", "HEAD"}
 	if filePath != "" {
 		abs, _ := filepath.Abs(filePath)
 		if repoPath == "" {
@@ -197,9 +197,12 @@ func (s *GitService) GetDiff(repoPath string, filePath string) (string, error) {
 				cwd = filepath.Dir(abs)
 			}
 		}
-		target = " -- \"" + abs + "\""
+		// A separate argv element: "HEAD -- \"<path>\"" as one string is not
+		// a revision, so git refused it and the caller silently fell through to
+		// the whole-tree diff below.
+		args = append(args, "--", abs)
 	}
-	if out, err := RunGit(cwd, "diff", "HEAD"+strings.TrimPrefix(target, " --")); err == nil && out != "" {
+	if out, err := RunGit(cwd, args...); err == nil && out != "" {
 		return out, nil
 	}
 	out, err := RunGit(cwd, "diff")

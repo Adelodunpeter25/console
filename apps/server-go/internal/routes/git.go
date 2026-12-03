@@ -11,6 +11,7 @@ package routes
 import (
 	"fmt"
 	"github.com/MoeForge/moego/json"
+	"strconv"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -104,21 +105,69 @@ func RegisterGitRoutes(app *fiber.App, git *gitsvc.GitService, watch *fs.FsWatch
 		})
 	})
 
-	// GET /api/git/diff
+	// GET /api/git/diff — working-tree, or one commit's patch when commit is set.
+	// The repo comes from 'repoPath' (or 'cwd'); 'path' is always the file.
 	h.Get("/diff", func(c *fiber.Ctx) error {
 		repoPath := c.Query("repoPath")
 		if repoPath == "" {
 			repoPath = c.Query("cwd")
 		}
 		filePath := c.Query("path")
+		commit := c.Query("commit")
 		if repoPath == "" && filePath == "" {
 			return fail(c, fmt.Errorf("Query parameter 'repoPath' (or 'path') is required."))
+		}
+		if commit != "" {
+			if repoPath == "" {
+				return fail(c, fmt.Errorf("Query parameter 'repoPath' is required with 'commit'."))
+			}
+			diff, err := git.GetCommitDiff(repoPath, commit, filePath)
+			if err != nil {
+				return fail(c, err)
+			}
+			return okProto(c, &consolev1.GitDiffResponse{
+				Path: filePath, Diff: diff, CommitSha: proto.String(commit),
+			})
 		}
 		diff, err := git.GetDiff(repoPath, filePath)
 		if err != nil {
 			return fail(c, err)
 		}
 		return okProto(c, &consolev1.GitDiffResponse{Path: filePath, Diff: diff})
+	})
+
+	// GET /api/git/log — recent commits for the picker, newest first.
+	h.Get("/log", func(c *fiber.Ctx) error {
+		repoPath := c.Query("path")
+		if repoPath == "" {
+			return fail(c, fmt.Errorf("Query parameter 'path' is required."))
+		}
+		limit := 0
+		if raw := c.Query("limit"); raw != "" {
+			parsed, err := strconv.Atoi(raw)
+			if err != nil {
+				return fail(c, fmt.Errorf("Query parameter 'limit' must be a number."))
+			}
+			limit = parsed
+		}
+		return okProto(c, services.GitCommitsToProto(git.ListCommits(repoPath, limit)))
+	})
+
+	// GET /api/git/commit-files — the files one commit touched.
+	h.Get("/commit-files", func(c *fiber.Ctx) error {
+		repoPath := c.Query("path")
+		if repoPath == "" {
+			return fail(c, fmt.Errorf("Query parameter 'path' is required."))
+		}
+		commit := c.Query("commit")
+		if commit == "" {
+			return fail(c, fmt.Errorf("Query parameter 'commit' is required."))
+		}
+		files, err := git.GetCommitFiles(repoPath, commit)
+		if err != nil {
+			return fail(c, err)
+		}
+		return okProto(c, services.GitCommitFilesToProto(files))
 	})
 
 	// GET /api/git/branches
