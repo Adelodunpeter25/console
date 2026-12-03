@@ -68,7 +68,7 @@ fun ComputerScreen(
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
 ) {
-    val server = com.console.mobile.ui.components.common.new.rememberServerChoice()
+    val server = com.console.mobile.ui.components.common.new.rememberChatServer()
     val serverId = server.serverId
     var streamStatus by remember { mutableStateOf("idle") }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
@@ -97,15 +97,6 @@ fun ComputerScreen(
             title = "Computer",
             subtitle = server.name,
             onBack = onBack,
-            actions = {
-                if (server.canChange) {
-                    com.console.mobile.ui.components.common.new.HeaderIconButton(
-                        icon = com.console.mobile.ui.components.common.new.ServerIconVector,
-                        contentDescription = "Switch server",
-                        onClick = server.open,
-                    )
-                }
-            },
         )
 
         Box(

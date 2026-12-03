@@ -93,7 +93,7 @@ fun DevicesScreen(
     onBack: (() -> Unit)? = null,
 ) {
     val repo = AppContainer.deviceRepository
-    val server = com.console.mobile.ui.components.common.new.rememberServerChoice()
+    val server = com.console.mobile.ui.components.common.new.rememberChatServer()
     val serverId = server.serverId
     val devices by repo.devices.collectAsStateWithLifecycle()
     val isLoading by repo.isLoading.collectAsStateWithLifecycle()
@@ -165,13 +165,6 @@ fun DevicesScreen(
             subtitle = server.name,
             onBack = onBack,
             actions = {
-                if (server.canChange) {
-                    HeaderIconButton(
-                        icon = com.console.mobile.ui.components.common.new.ServerIconVector,
-                        contentDescription = "Switch server",
-                        onClick = server.open,
-                    )
-                }
                 // The one device control worth having: on a booted device, send
                 // it to its home screen. Everything else lives on the device.
                 val booted = selectedDevice?.isBooted == true

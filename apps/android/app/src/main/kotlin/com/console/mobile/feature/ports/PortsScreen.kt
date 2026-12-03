@@ -72,10 +72,9 @@ fun PortsScreen(
     onBack: (() -> Unit)? = null,
 ) {
     val repo = AppContainer.portsRepository
-    // Ports belong to one server: the chat it was opened from, else the Settings pick.
-    val appState by AppContainer.appStateHolder.state.collectAsStateWithLifecycle()
-    val server = com.console.mobile.ui.components.common.new.rememberServerChoice()
-    val serverId = AppContainer.chatServerRouter.serverIdFor(appState.selectedSessionId.orEmpty()) ?: server.serverId
+    // Ports belong to one server: the chat they were opened from.
+    val chatServer = com.console.mobile.ui.components.common.new.rememberChatServer()
+    val serverId = chatServer.serverId
     val ports by remember(serverId) { repo.portsOf(serverId.orEmpty()) }.collectAsStateWithLifecycle(emptyList())
     val locals by remember(serverId) { repo.localsOf(serverId.orEmpty()) }.collectAsStateWithLifecycle(emptyList())
     val isLoading by repo.isLoading.collectAsStateWithLifecycle()
@@ -120,6 +119,7 @@ fun PortsScreen(
     ) {
         PageHeader(
             title = "Ports",
+            subtitle = chatServer.name,
             onBack = onBack,
             actions = {
                 IconButton(
