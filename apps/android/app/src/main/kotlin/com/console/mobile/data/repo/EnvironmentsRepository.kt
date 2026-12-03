@@ -28,6 +28,8 @@ class EnvironmentsRepository(
     private val usageState: UsageStateHolder,
     private val terminalState: TerminalStateHolder,
     private val onBackendUrlChanged: (String?) -> Unit = {},
+    /** Chats whose server went away, so their runs and local state can be dropped. */
+    private val onChatsGone: (List<String>) -> Unit = {},
 ) {
     init {
         val (persistedEnvs, persistedActiveId) = preferencesStore.loadEnvironments()
@@ -49,6 +51,7 @@ class EnvironmentsRepository(
 
         if (previousUrl != null && previousUrl != url) {
             resetServerState()
+            projectState.clearActiveServer()
         }
 
         val env = Environment(
@@ -119,7 +122,11 @@ class EnvironmentsRepository(
         val isDifferent = previousUrl != null && previousUrl != target.url
 
         if (isDifferent) {
+            // Other servers' chats stay as they are: they are keyed by chat id
+            // and their calls go to their own server, so only what belongs to
+            // the active server is swapped.
             resetServerState()
+            projectState.switchActiveServer(id)
         }
 
         environmentsState.set(current.copy(activeId = id))
@@ -133,8 +140,13 @@ class EnvironmentsRepository(
         val nextEnvs = current.environments.filter { it.id != id }
         val nextActiveId = if (wasActive) nextEnvs.firstOrNull()?.id else current.activeId
 
+        forgetChatsOf(id)
+        appState.state.value.selectedSessionId
+            ?.takeIf { selected -> selected in goneChatIds(id) }
+            ?.let { appState.clearSelections() }
         if (wasActive) {
             resetServerState()
+            if (nextActiveId != null) projectState.switchActiveServer(nextActiveId) else projectState.clearActiveServer()
         }
 
         projectState.removeEnv(id)
@@ -159,7 +171,11 @@ class EnvironmentsRepository(
         val urlChanged = isActive && newUrl != old.url
 
         if (urlChanged) {
+            // A new address may be a different machine, so what was held for the old one goes.
+            forgetChatsOf(id)
             resetServerState()
+            projectState.removeEnv(id)
+            projectState.clearActiveServer()
         }
 
         val updated = current.environments.map {
@@ -173,6 +189,10 @@ class EnvironmentsRepository(
     }
 
     fun deactivate() {
+        onChatsGone(chatState.sessions.value.keys.toList())
+        chatState.clearAll()
+        sessionState.clearAll()
+        appState.clearSelections()
         resetServerState()
         projectState.clear()
         preferencesStore.saveEnvironments(emptyList(), null)
@@ -181,16 +201,30 @@ class EnvironmentsRepository(
         applyActive(null)
     }
 
+    /** Drop what is held for the server being left: its providers, auth, files, usage and terminals. */
     fun resetServerState() {
-        chatState.clearAll()
-        sessionState.clearAll()
-        projectState.clearActiveServer()
+        sessionState.removeNewChatViews()
         providerState.clear()
         authState.patch { it.copy(status = null, projectIds = emptyMap(), error = null, sttStatus = null) }
         fsState.patch { it.copy(treesByPath = emptyMap(), fileContentsByPath = emptyMap(), busyPaths = emptySet(), error = null) }
         usageState.invalidate()
         terminalState.clear()
-        appState.clearSelections()
+    }
+
+    private fun goneChatIds(envId: String): Set<String> {
+        val state = projectState.state.value
+        return buildSet {
+            addAll(state.sessionsByEnv[envId].orEmpty().map { it.id })
+            if (environmentsState.state.value.activeId == envId) addAll(state.sessions.map { it.id })
+        }
+    }
+
+    /** Forget the chats a server owns: stop their runs and drop their local state. */
+    private fun forgetChatsOf(envId: String) {
+        val ids = goneChatIds(envId).toList()
+        if (ids.isEmpty()) return
+        onChatsGone(ids)
+        ids.forEach { sessionState.remove(it) }
     }
 
     private fun applyActive(url: String?) {

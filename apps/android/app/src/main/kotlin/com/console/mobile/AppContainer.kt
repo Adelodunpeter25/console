@@ -400,6 +400,7 @@ object AppContainer {
             fsState = fsStateHolder,
             usageState = usageStateHolder,
             terminalState = terminalStateHolder,
+            onChatsGone = { ids -> ids.forEach { chatRepository.discard(it) } },
             onBackendUrlChanged = {
                 // Tunnels are bound to the server they were opened against, so
                 // they do not survive a switch; the next refresh rebuilds them

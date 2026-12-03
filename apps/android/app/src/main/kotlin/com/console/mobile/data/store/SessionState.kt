@@ -49,6 +49,21 @@ class SessionStateHolder {
     fun clearStatus(id: String) { _statuses.value = _statuses.value - id }
     fun clearAll() { _statuses.value = emptyMap(); _views.value = emptyMap(); _sessionChanges.value = emptyMap() }
 
+    /** Forget everything held for one chat, when its server goes away. */
+    fun remove(id: String) {
+        _statuses.value = _statuses.value - id
+        _views.value = _views.value - id
+        _sessionChanges.value = _sessionChanges.value - id
+    }
+
+    /**
+     * New chats pick a project from the active server, so their picks mean
+     * nothing on another server. The composer text is kept elsewhere.
+     */
+    fun removeNewChatViews() {
+        _views.value = _views.value.filterKeys { !com.console.mobile.core.chat.isNewChatId(it) }
+    }
+
     fun setSessionChanges(id: String, changes: List<SessionFileChange>) {
         _sessionChanges.value = _sessionChanges.value + (id to changes)
     }

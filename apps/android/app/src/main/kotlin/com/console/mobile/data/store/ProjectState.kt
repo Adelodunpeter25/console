@@ -98,6 +98,20 @@ class ProjectStateHolder(initial: ProjectState = ProjectState()) {
     }
     fun setEnvFilter(envId: String?) { _state.update { it.copy(envFilter = envId) } }
     fun setProjectFilter(projectId: String?) { _state.update { it.copy(projectFilter = projectId) } }
+    /** Show a server's cached lists at once; the refresh that follows only updates them. */
+    fun switchActiveServer(envId: String) {
+        _state.update {
+            it.copy(
+                projects = it.projectsByEnv[envId].orEmpty(),
+                sessions = it.sessionsByEnv[envId].orEmpty(),
+                loading = false,
+                sessionsLoading = false,
+                deletedSessions = emptyList(),
+                deletedLoading = false,
+                error = null,
+            )
+        }
+    }
     fun clearActiveServer() {
         _state.update {
             it.copy(
