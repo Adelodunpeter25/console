@@ -250,6 +250,7 @@ pub enum AgentSessionEvent {
     },
     Compaction {
         summary: String,
+        #[serde(rename = "originalMessageCount")]
         original_message_count: usize,
     },
     BrowserAction {

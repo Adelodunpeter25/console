@@ -33,3 +33,7 @@ path = "tests/server_auth_test.rs"
 [[test]]
 name = "message_convert_test"
 path = "tests/types/message_convert_test.rs"
+
+[[test]]
+name = "compaction_event_test"
+path = "tests/compaction_event_test.rs"

@@ -212,7 +212,11 @@ func (s *Service) compactionHooks(sessionID string, model types.Model, systemPro
 			checkpoint.Set(history, result.CompactedMessages)
 			s.persistCheckpoint(sessionID, checkpoint)
 			s.invalidateContextCache(sessionID)
-			label := formatCompactionLabel(result.TokensBefore, result.TokensAfter)
+			// Label with the payload estimate so the timeline matches the Context
+			// meter (which counts system prompt + tools too), not just messages.
+			before := compaction.EstimatePayloadTokens(working, systemPrompt, defs).Tokens
+			after := compaction.EstimatePayloadTokens(result.CompactedMessages, systemPrompt, defs).Tokens
+			label := formatCompactionLabel(before, after)
 			if s.sessions != nil {
 				_ = s.sessions.AppendMessage(sessionID, userMessageRecord(loop.UserMessage{
 					Role:      loop.RoleUser,

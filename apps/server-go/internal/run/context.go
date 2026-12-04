@@ -53,7 +53,12 @@ func (s *Service) ContextUsage(ctx context.Context, sessionID string) (loop.Cont
 	if err != nil {
 		return loop.ContextSnapshot{}, err
 	}
-	if compacted, ok := s.checkpoint(sessionID).Apply(history); ok {
+	// Materialize so the estimate sees what the provider gets and shares the
+	// checkpoint's representation (PreTurn runs on materialized history).
+	// Resolve — not Apply — because a read-only meter must never drop the
+	// checkpoint: doing so re-compacted the full history every turn.
+	history = loop.MaterializeHistory(history)
+	if compacted, ok := s.checkpoint(sessionID).Resolve(history); ok {
 		history = compacted
 	}
 	defs := tools.NewRegistry(tools.DefaultTools()...).Definitions()
