@@ -23,6 +23,9 @@ import com.console.mobile.core.util.getFileName
 import com.console.mobile.SharedNative
 import com.console.mobile.ui.components.FileIcon
 import com.console.mobile.ui.components.common.new.BaseSheet
+import com.console.mobile.ui.components.common.new.InlineEmptyState
+import io.github.lyxnx.compose.ui.tablericons.TablerIcons
+import io.github.lyxnx.compose.ui.tablericons.outline.FileDiff
 import com.console.mobile.ui.components.common.new.LoadingState
 import com.console.mobile.ui.components.common.new.SectionCard
 import com.console.mobile.ui.theme.NewTheme
@@ -83,7 +86,11 @@ fun ChatDiffSheet(
                 )
             }
             else -> {
-                Text("No diff available for this file.", color = NewTheme.TextMuted, fontSize = 13.sp, modifier = Modifier.padding(16.dp))
+                InlineEmptyState(
+                    title = "No diff for this file",
+                    description = "It changed on disk but nothing was recorded to show.",
+                    icon = TablerIcons.Outline.FileDiff,
+                )
             }
         }
     }

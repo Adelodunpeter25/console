@@ -41,7 +41,10 @@ import com.console.mobile.ui.theme.color
 import console.v1.UsageLimit
 import com.console.mobile.ui.components.common.new.MeterBar
 import com.console.mobile.ui.components.common.new.BaseSheet
+import com.console.mobile.ui.components.common.new.InlineEmptyState
 import com.console.mobile.ui.components.common.new.Note
+import io.github.lyxnx.compose.ui.tablericons.TablerIcons
+import io.github.lyxnx.compose.ui.tablericons.outline.ChartBar
 
 /**
  * The desktop usage popover as a sheet: context occupancy first, then the
@@ -96,8 +99,16 @@ fun UsageSheet(sessionId: String, onDismiss: () -> Unit) {
         )
         when {
             loading && report == null -> Note("Loading usage data…")
-            report == null -> Note("No quota limits reported for this provider.")
-            report.limits.isEmpty() -> Note("No active rate limit windows.")
+            report == null -> InlineEmptyState(
+                title = "No quota limits",
+                description = "This provider does not report any.",
+                icon = TablerIcons.Outline.ChartBar,
+            )
+            report.limits.isEmpty() -> InlineEmptyState(
+                title = "No active rate limits",
+                description = "No rate limit windows are in effect.",
+                icon = TablerIcons.Outline.ChartBar,
+            )
             else -> report.limits.forEachIndexed { i, limit ->
                 if (i > 0) Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp).height(1.dp).background(NewTheme.Divider))
                 LimitRow(limit)

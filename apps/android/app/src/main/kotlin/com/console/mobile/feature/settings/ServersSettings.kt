@@ -69,7 +69,9 @@ import java.util.concurrent.TimeUnit
 import com.console.mobile.ui.components.common.new.HeaderIconButton
 import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.ActionButtonKind
+import com.console.mobile.ui.components.common.new.InlineEmptyState
 import com.console.mobile.ui.components.common.new.Note
+import io.github.lyxnx.compose.ui.tablericons.outline.Server
 import com.console.mobile.ui.components.common.new.SectionCard
 import com.console.mobile.ui.components.common.new.ServerCard
 import com.console.mobile.ui.components.common.new.SectionDivider
@@ -212,7 +214,11 @@ fun ServersSettings(onBack: () -> Unit) {
                 // the same thing twice.
                 SectionCard {
                     if (envState.environments.isEmpty()) {
-                        Note("No servers yet. Add one to get started.")
+                        InlineEmptyState(
+                            title = "No servers yet",
+                            description = "Add one to get started.",
+                            icon = TablerIcons.Outline.Server,
+                        )
                     } else {
                         envState.environments.forEachIndexed { index, env ->
                             val probe = probes[env.id]

@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
+import io.github.lyxnx.compose.ui.tablericons.outline.ChartBar
 import io.github.lyxnx.compose.ui.tablericons.outline.AlertTriangle
 import io.github.lyxnx.compose.ui.tablericons.outline.Check
 import io.github.lyxnx.compose.ui.tablericons.outline.Circle
@@ -54,6 +55,7 @@ import dev.chrisbanes.haze.hazeSource
 import com.console.mobile.ui.theme.color
 import console.v1.UsageLimit
 import console.v1.UsageReport
+import com.console.mobile.ui.components.common.new.InlineEmptyState
 import com.console.mobile.ui.components.common.new.Note
 import com.console.mobile.ui.components.common.new.Section
 import com.console.mobile.ui.components.common.new.SectionDivider
@@ -203,7 +205,11 @@ private fun UsageProviderCard(
             }
             report.limits.isEmpty() -> {
                 SectionDivider()
-                Note("No limits reported.")
+                InlineEmptyState(
+                    title = "No limits reported",
+                    description = "This provider does not publish any.",
+                    icon = TablerIcons.Outline.ChartBar,
+                )
             }
             else -> report.limits.forEach { limit ->
                 SectionDivider()

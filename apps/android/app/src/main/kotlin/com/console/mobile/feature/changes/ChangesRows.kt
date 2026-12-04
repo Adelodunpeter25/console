@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.ChevronDown
+import io.github.lyxnx.compose.ui.tablericons.outline.FileDiff
 import io.github.lyxnx.compose.ui.tablericons.outline.ChevronRight
 import com.console.mobile.AppContainer
 import com.console.mobile.SharedNative
@@ -39,6 +40,7 @@ import com.console.mobile.feature.chat.DiffSummaryBadge
 import com.console.mobile.feature.chat.DiffView
 import com.console.mobile.ui.components.FileIcon
 import com.console.mobile.ui.components.common.new.Banner
+import com.console.mobile.ui.components.common.new.InlineEmptyState
 import com.console.mobile.ui.components.common.new.Note
 import com.console.mobile.ui.components.common.new.SkeletonBlock
 import com.console.mobile.ui.theme.NewTheme
@@ -165,7 +167,11 @@ private fun DiffBodyShell(loading: Boolean, error: String?, body: String?, path:
         when {
             loading -> Text("Loading diff…", color = NewTheme.TextMuted, fontSize = 13.sp, modifier = Modifier.padding(16.dp))
             error != null -> Banner(error)
-            body.isNullOrEmpty() -> Note("No diff available for this file.")
+            body.isNullOrEmpty() -> InlineEmptyState(
+                title = "No diff for this file",
+                description = "Git reported no patch, which happens to binary and renamed files.",
+                icon = TablerIcons.Outline.FileDiff,
+            )
             else -> {
                 val diff = remember(body) { SharedNative.parseDiff(body) }
                 DiffView(

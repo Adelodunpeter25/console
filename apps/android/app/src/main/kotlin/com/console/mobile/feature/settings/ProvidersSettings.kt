@@ -60,7 +60,10 @@ import kotlinx.coroutines.launch
 import com.console.mobile.ui.components.common.new.BaseSheet
 import com.console.mobile.ui.components.common.new.OptionRow
 import com.console.mobile.ui.components.common.new.ActionRow
+import com.console.mobile.ui.components.common.new.InlineEmptyState
 import com.console.mobile.ui.components.common.new.Note
+import io.github.lyxnx.compose.ui.tablericons.outline.Key
+import io.github.lyxnx.compose.ui.tablericons.outline.UserCircle
 import com.console.mobile.ui.components.common.new.Section
 import com.console.mobile.ui.components.common.new.SectionCard
 import com.console.mobile.ui.components.common.new.SectionDivider
@@ -153,7 +156,13 @@ fun ProvidersSettings(onBack: () -> Unit) {
             } else {
                 val providers = providerState.providers.filter { it.auth_method != "none" }
                 Section("Providers") {
-                    if (providers.isEmpty()) Note("No providers available.")
+                    if (providers.isEmpty()) {
+                        InlineEmptyState(
+                            title = "No providers available",
+                            description = "This server reported none to sign in to.",
+                            icon = TablerIcons.Outline.Key,
+                        )
+                    }
                     providers.forEachIndexed { i, p ->
                         // A pasted API key is not a login: there is no browser
                         // trip and no session to renew, so it gets a field
@@ -235,7 +244,11 @@ fun ProvidersSettings(onBack: () -> Unit) {
             // account" action with a Plus.
             SectionCard {
                 if (accounts.isEmpty()) {
-                    Note("No accounts yet — sign in below.")
+                    InlineEmptyState(
+                        title = "No accounts yet",
+                        description = "Sign in below to add one.",
+                        icon = TablerIcons.Outline.UserCircle,
+                    )
                 } else {
                     accounts.forEachIndexed { i, acc ->
                         AccountSheetRow(

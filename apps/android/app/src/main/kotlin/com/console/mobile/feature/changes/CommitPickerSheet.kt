@@ -32,7 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.console.mobile.ui.components.common.new.BaseSheet
-import com.console.mobile.ui.components.common.new.EmptyState
+import com.console.mobile.ui.components.common.new.InlineEmptyState
 import com.console.mobile.ui.components.common.new.LoadingState
 import com.console.mobile.ui.components.common.new.SearchInput
 import com.console.mobile.ui.theme.ConsoleMonoFamily
@@ -41,6 +41,7 @@ import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.Check
 import io.github.lyxnx.compose.ui.tablericons.outline.GitBranch
 import io.github.lyxnx.compose.ui.tablericons.outline.GitCommit
+import io.github.lyxnx.compose.ui.tablericons.outline.Search
 import console.v1.GitCommit
 
 /**
@@ -108,8 +109,9 @@ fun CommitPickerSheet(
         // body the way a load does and centres in it, rather than leaving the
         // search field stranded above a list that never comes.
         if (commits.isEmpty() && query.isNotBlank()) {
-            EmptyState(
-                caption = "No commits match \"$query\"",
+            InlineEmptyState(
+                title = "No commits match \"$query\"",
+                icon = TablerIcons.Outline.Search,
                 modifier = Modifier.heightIn(min = 240.dp),
             )
             return@BaseSheet
@@ -139,7 +141,7 @@ fun CommitPickerSheet(
             // replace the list.
             if (commits.isEmpty()) {
                 item(key = "no-commits") {
-                    EmptyState(caption = "No commits yet")
+                    InlineEmptyState(title = "No commits yet", icon = TablerIcons.Outline.GitCommit)
                 }
             }
             items(commits, key = { it.sha }) { commit ->

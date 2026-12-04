@@ -81,9 +81,11 @@ import io.github.lyxnx.compose.ui.tablericons.outline.FileDiff
 import io.github.lyxnx.compose.ui.tablericons.outline.GridDots
 import io.github.lyxnx.compose.ui.tablericons.outline.PlayerStop
 import io.github.lyxnx.compose.ui.tablericons.outline.Robot
+import io.github.lyxnx.compose.ui.tablericons.outline.Clock
 import io.github.lyxnx.compose.ui.tablericons.outline.Terminal2
 import console.v1.SubagentInfo
 import com.console.mobile.ui.components.common.new.BaseSheet
+import com.console.mobile.ui.components.common.new.InlineEmptyState
 import com.console.mobile.ui.components.common.new.Note
 import com.console.mobile.ui.components.common.new.OptionRow
 import com.console.mobile.ui.components.common.new.SectionCard
@@ -502,7 +504,13 @@ fun BackgroundShellSheet(
     if (current == null) {
         BaseSheet(onDismiss = onDismiss, title = "Shells running (${works.size})") {
             if (works.isEmpty()) {
-                SectionCard { Note("No background shells are running.") }
+                SectionCard {
+                    InlineEmptyState(
+                        title = "No shells running",
+                        description = "Long-running commands appear here.",
+                        icon = TablerIcons.Outline.Terminal2,
+                    )
+                }
             } else {
                 SectionCard {
                     works.forEachIndexed { index, work ->
@@ -665,7 +673,13 @@ fun AutomationsBottomSheet(
     val total = automations.size + webhooks.size
     BaseSheet(onDismiss = onDismiss, title = "Automations & Webhooks ($total)") {
         if (total == 0) {
-            SectionCard { Note("No active automations or webhooks on this chat.") }
+            SectionCard {
+                InlineEmptyState(
+                    title = "Nothing scheduled",
+                    description = "Automations and webhooks for this chat appear here.",
+                    icon = TablerIcons.Outline.Clock,
+                )
+            }
         } else {
             SectionCard {
                 automations.forEachIndexed { index, auto ->
