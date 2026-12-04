@@ -1343,7 +1343,6 @@ dependencies = [
  "anyhow",
  "iroh",
  "log",
- "reqwest 0.12.28",
  "tokio",
 ]
 

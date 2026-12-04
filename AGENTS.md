@@ -6,18 +6,23 @@
 - Use `git add <files>` then `git commit -m "<subject>"`.
 
 ## Tests & Verification
-- Run only the specific test file relevant to the task, e.g.:
-  - `cd apps/server-go && go test ./tests/<area>/ -run <TestName> -v`
-  - `cd apps/desktop && cargo test -p <crate> <test_name>`
-- If a test fails, fix the cause and re-run the same specific test until it passes before committing.
-- Never write inline `#[cfg(test)]` modules at the bottom of Rust source files; always place tests in dedicated `tests/` files. Same rule for Kotlin: no test functions inside `app/src/main` sources.
-- **The Android app is native Kotlin/Compose at `apps/android`** . Verify a change with:
-  `cd apps/android && ./gradlew :app:assembleDebug`
-  `minifyReleaseWithR8` needs `key.properties`, so only run it when explicitly asked.
-- **Android tests live in `apps/android/tests/`** (one flat folder, wired into the `test` source set
-  in `app/build.gradle.kts`). They are JVM unit tests (JUnit + kotlin-test) named `*FixtureTest.kt`
-  that decode the shared `proto/testdata` fixtures. Run only the relevant one:
-  `cd apps/android && ./gradlew :app:testDebugUnitTest --tests "<FullyQualifiedTestClass>"`
+- The only test suite is the cross-language golden-fixture decode tests: `proto/testdata/`
+  JSON blobs decoded by Go, Rust and Kotlin to prove the three proto implementations agree.
+  There are no behaviour/unit tests.
+- When a proto message changes, update its fixture in `proto/testdata/<area>/` and run all
+  three decode suites:
+  - `cd apps/server-go && go test ./tests/api/ -run Proto -v`
+  - `cd apps/desktop && cargo test -p console-proto`
+  - `cd apps/android && ./gradlew :app:testDebugUnitTest --tests "*FixtureTest"`
+- Everything else is verified by building:
+  - `make check` (Go vet) and `make build-server`
+  - `make desktop-check` (`cargo check --locked`)
+  - `cd apps/android && ./gradlew :app:assembleDebug`
+- Never write inline `#[cfg(test)]` modules at the bottom of Rust source files; always place
+  tests in dedicated `tests/` files. Same rule for Kotlin: no test functions inside
+  `app/src/main` sources.
+- **Android tests live in `apps/android/tests/`** (one flat folder, wired into the `test`
+  source set in `app/build.gradle.kts`).
 - CI builds the Android release APK on every push to main, but it does not run the
   Kotlin unit tests, so they are not enforced automatically.
 

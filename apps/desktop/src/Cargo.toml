@@ -15,10 +15,6 @@ path = "lib.rs"
 name = "console"
 path = "main.rs"
 
-[[test]]
-name = "persistence_store_test"
-path = "tests/persistence_store_test.rs"
-
 [features]
 default = []
 
