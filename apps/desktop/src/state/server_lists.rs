@@ -40,15 +40,18 @@ impl ConsoleDesktopApp {
     /// The client a draft is stored through. A chat's draft lives on its own
     /// server. The floating composer's draft belongs to no chat yet, so it lives
     /// on the starting server (the one a new chat starts on), the same on every
-    /// device.
-    pub(crate) fn client_for_draft_key(&self, key: &str) -> console_core::ConsoleClient {
+    /// device. Returns `None` for a chat not on any known server: writing its
+    /// draft through the front server would leave a tombstone there that keeps
+    /// re-adding a pencil after the chat is cleared.
+    pub(crate) fn client_for_draft_key(&self, key: &str) -> Option<console_core::ConsoleClient> {
         if key == super::floating_composer::FLOATING_KEY {
-            return match self.starting_server_id() {
+            return Some(match self.starting_server_id() {
                 Some(id) => self.client_for_server(&id),
                 None => self.client.clone(),
-            };
+            });
         }
-        self.client_for_session(key)
+        self.env_id_for_session(key)
+            .and_then(|id| console_core::connections::shared().get(&id))
     }
 
     /// The client of the server that owns a chat. A chat no list holds yet

@@ -836,6 +836,28 @@ impl ConsoleDesktopApp {
             .is_some_and(|s| s.updated_at > s.created_at)
     }
 
+    /// The pane whose transcript is on screen for the selected chat. The
+    /// active pane can be a file or terminal tab, and after desk namespacing
+    /// its id no longer matches the chat leaf, so a cite must target the pane
+    /// that actually owns the visible composer.
+    pub(crate) fn visible_chat_pane_id(&self) -> Option<String> {
+        let session_id = self.selected_session_id.as_deref()?;
+        self.workspace_root
+            .leaves()
+            .into_iter()
+            .find(|leaf| {
+                leaf.active_tab_id.as_deref() == Some(format!("chat:{session_id}").as_str())
+                    || leaf.tabs.iter().any(|tab| {
+                        matches!(
+                            tab,
+                            console_core::WorkspaceTabConfig::Chat { session_id: id, .. }
+                                if id == session_id
+                        )
+                    })
+            })
+            .map(|leaf| leaf.id.clone())
+    }
+
     pub(crate) fn active_session_for_pane(&self, pane_id: &str) -> Option<String> {
         let leaf = self
             .workspace_root

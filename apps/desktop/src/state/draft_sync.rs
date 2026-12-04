@@ -32,7 +32,8 @@ impl ConsoleDesktopApp {
                 app.update(cx, |this, _| {
                     this.drafts_push_pending.remove(&session_id);
                     let draft = this.build_server_draft(&session_id)?;
-                    Some((this.client_for_draft_key(&session_id), draft))
+                    let client = this.client_for_draft_key(&session_id)?;
+                    Some((client, draft))
                 })
             });
             let Some((client, draft)) = prepared else {
@@ -221,7 +222,9 @@ impl ConsoleDesktopApp {
 
     /// Fetch the synced floating composer draft from the server.
     pub(crate) fn pull_floating_draft(&mut self, cx: &mut Context<Self>) {
-        let client = self.client_for_draft_key(FLOATING_KEY);
+        let Some(client) = self.client_for_draft_key(FLOATING_KEY) else {
+            return;
+        };
         cx.spawn(async move |entity, cx| {
             let Ok(Some(remote)) = client.drafts.get(FLOATING_KEY).await else {
                 return;
@@ -238,6 +241,10 @@ impl ConsoleDesktopApp {
     /// Fetch the chats that have non-empty drafts, from every server, so the
     /// sidebar pencil shows for a chat on any of them. A server that does not
     /// answer is skipped and keeps its last marks out of this round only.
+    ///
+    /// Only ids for chats this device knows are kept: a draft left behind by
+    /// a deleted chat on another device must not put a pencil on a row that
+    /// has no draft.
     pub(crate) fn refresh_draft_session_ids(&mut self, cx: &mut Context<Self>) {
         let clients: Vec<console_core::ConsoleClient> = self
             .environments
@@ -254,6 +261,7 @@ impl ConsoleDesktopApp {
             cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
+                        all.retain(|id| this.find_session(id).is_some());
                         if this.sidebar_draft_ids != all {
                             this.sidebar_draft_ids = all;
                             cx.notify();

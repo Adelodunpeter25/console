@@ -145,8 +145,8 @@ pub(crate) fn wire_cite_for_active_pane(
         if let Some(app) = entity.upgrade() {
             app.update(cx, |this, cx| {
                 let pane_id = this
-                    .active_pane_id
-                    .clone()
+                    .visible_chat_pane_id()
+                    .or_else(|| this.active_pane_id.clone())
                     .unwrap_or_else(|| "pane-main".to_string());
                 this.cite_quote_into_composer(&pane_id, &quote, window, cx);
             });
