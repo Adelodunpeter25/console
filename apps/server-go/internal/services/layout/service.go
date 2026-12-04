@@ -2,6 +2,7 @@ package layout
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -49,6 +50,16 @@ func (s *Service) Put(sessionID string, version int, layoutJSON string) (*Sessio
 	}
 	if layoutJSON == "" {
 		return nil, fmt.Errorf("layoutJson is required")
+	}
+	// One chat's tab tree is a few KB. The cap keeps a runaway client from
+	// filling the database, and the check keeps a corrupt write from becoming
+	// the layout every device then restores.
+	const maxLayoutBytes = 256 * 1024
+	if len(layoutJSON) > maxLayoutBytes {
+		return nil, fmt.Errorf("layoutJson exceeds %d bytes", maxLayoutBytes)
+	}
+	if !json.Valid([]byte(layoutJSON)) {
+		return nil, fmt.Errorf("layoutJson must be valid JSON")
 	}
 	if version <= 0 {
 		version = 1
