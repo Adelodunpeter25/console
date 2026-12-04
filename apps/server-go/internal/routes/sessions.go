@@ -299,10 +299,14 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 			}
 		}
 		page := &consolev1.SessionMessagesPage{
-			Header:     sessionHeaderToProto(result.Header),
 			Turns:      result.Turns,
 			HasMore:    result.HasMore,
 			NextCursor: result.NextCursor,
+		}
+		// The first page refreshes the header; older pages only prepend turns,
+		// so sending the same header on every scroll step is pure overhead.
+		if before == 0 {
+			page.Header = sessionHeaderToProto(result.Header)
 		}
 		if wantsBinary(c) {
 			raw, err := proto.Marshal(page)
@@ -313,17 +317,21 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 			return c.Send(raw)
 		}
 
-		// JSON: proto header and turns, hasMore flag, numeric-or-null cursor.
-		headerRaw, err := protoMarshal.Marshal(page.Header)
-		if err != nil {
-			return sessionError(c, fiber.StatusInternalServerError, "encode failed")
+		// JSON: proto header on the first page, turns, hasMore flag and cursor.
+		var header json.RawMessage
+		if page.Header != nil {
+			raw, err := protoMarshal.Marshal(page.Header)
+			if err != nil {
+				return sessionError(c, fiber.StatusInternalServerError, "encode failed")
+			}
+			header = raw
 		}
 		turnsData, err := marshalProtoList(page.Turns)
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, "encode failed")
 		}
 		return c.JSON(fiber.Map{"success": true, "data": fiber.Map{
-			"hasMore": result.HasMore, "header": json.RawMessage(headerRaw),
+			"hasMore": result.HasMore, "header": header,
 			"turns": turnsData, "nextCursor": result.NextCursor,
 		}})
 	})

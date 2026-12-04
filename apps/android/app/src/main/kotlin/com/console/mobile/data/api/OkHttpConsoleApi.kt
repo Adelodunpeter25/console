@@ -172,14 +172,22 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         val (contentType, bytes) = http.getRaw("/api/sessions/${enc(id)}", "application/x-protobuf", params)
         if (contentType.startsWith("application/x-protobuf")) {
             val page = console.v1.SessionMessagesPage.ADAPTER.decode(bytes.toByteString())
+            val header = page.header_ ?: if (before != null) {
+                console.v1.SessionHeader()
+            } else {
+                throw ApiException("Failed to load session")
+            }
             return SessionDetailResponse(
-                header = page.header_ ?: throw ApiException("Failed to load session"),
+                header = header,
                 turns = page.turns.map { it.toUi() },
                 hasMore = page.has_more,
                 nextCursor = page.next_cursor,
             )
         }
-        return decodeSessionDetail(http.unwrap(bytes.toString(Charsets.UTF_8), JsonObject.serializer(), "load session"))
+        return decodeSessionDetail(
+            http.unwrap(bytes.toString(Charsets.UTF_8), JsonObject.serializer(), "load session"),
+            allowMissingHeader = before != null,
+        )
     }
 
     override suspend fun getSessionImage(sessionId: String, ref: String): ByteArray =
@@ -200,9 +208,10 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
             ?: throw ApiException("Failed to decode tool result")
     }
 
-    private fun decodeSessionDetail(obj: JsonObject): SessionDetailResponse {
+    private fun decodeSessionDetail(obj: JsonObject, allowMissingHeader: Boolean = false): SessionDetailResponse {
         val header = obj["header"]?.let { sessionAdapter.fromJson(it.toString()) }
-            ?: throw ApiException("Failed to load session")
+            ?: if (allowMissingHeader) console.v1.SessionHeader()
+            else throw ApiException("Failed to load session")
         val turns = obj["turns"]?.jsonArray?.mapNotNull { item ->
             runCatching { turnMoshi.fromJson(item.toString())?.toUi() }.getOrNull()
         } ?: emptyList()
