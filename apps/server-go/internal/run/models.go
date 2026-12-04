@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"fmt"
 	settings "github.com/Adelodunpeter25/console/apps/server-go/internal/services/settings"
 	"log/slog"
 	"strings"
@@ -176,7 +177,7 @@ func (s *Service) roleRef(role string) string {
 // compactionHooks builds the per-turn context management hooks: payload
 // threshold checks with structural summaries, smol-model narratives when
 // configured, and emergency recovery on context overflow.
-func (s *Service) compactionHooks(sessionID string, model types.Model, systemPrompt string, defs []tools.Definition, pins *accountPins) *loop.CompactionHooks {
+func (s *Service) compactionHooks(sessionID string, model types.Model, systemPrompt string, defs []tools.Definition, pins *accountPins, hub *Hub) *loop.CompactionHooks {
 	options := compaction.Options{}
 	emergencyChars := compaction.EmergencyChars
 	return &loop.CompactionHooks{
@@ -210,6 +211,24 @@ func (s *Service) compactionHooks(sessionID string, model types.Model, systemPro
 			s.prompts.forget(sessionID)
 			checkpoint.Set(history, result.CompactedMessages)
 			s.persistCheckpoint(sessionID, checkpoint)
+			s.invalidateContextCache(sessionID)
+			label := formatCompactionLabel(result.TokensBefore, result.TokensAfter)
+			if s.sessions != nil {
+				_ = s.sessions.AppendMessage(sessionID, userMessageRecord(loop.UserMessage{
+					Role:      loop.RoleUser,
+					Synthetic: true,
+					Source:    "compaction",
+					WakeLabel: label,
+				}))
+			}
+			if hub != nil {
+				hub.Broadcast(loop.Event{
+					Kind:                 loop.EventCompaction,
+					Text:                 label,
+					OriginalMessageCount: result.OriginalCount,
+				})
+				s.broadcastContextUsage(ctx, sessionID, hub)
+			}
 			slog.Info("compaction applied", "session", sessionID, "reused", reused,
 				"tokensBefore", result.TokensBefore, "tokensAfter", result.TokensAfter,
 				"messagesBefore", len(working), "messagesAfter", len(result.CompactedMessages),
@@ -223,6 +242,20 @@ func (s *Service) compactionHooks(sessionID string, model types.Model, systemPro
 			return compaction.CompactHistory(shaken, options).CompactedMessages
 		},
 	}
+}
+
+func formatCompactionLabel(before, after int) string {
+	return "Context compacted · " + formatCompactTokens(before) + " → " + formatCompactTokens(after) + " tokens"
+}
+
+func formatCompactTokens(n int) string {
+	if n >= 1_000_000 {
+		return strings.TrimSuffix(fmt.Sprintf("%.1f", float64(n)/1_000_000), ".0") + "M"
+	}
+	if n >= 1_000 {
+		return fmt.Sprintf("%dk", (n+500)/1_000)
+	}
+	return fmt.Sprintf("%d", n)
 }
 
 // summarizeCompaction produces an smol-model narrative summary when a smol

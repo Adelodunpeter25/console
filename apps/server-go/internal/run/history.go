@@ -16,13 +16,23 @@ import (
 
 const interruptedToolText = "Tool execution was interrupted (server stopped or restarted)."
 
+func isCompactionMarker(m any) bool {
+	switch u := m.(type) {
+	case loop.UserMessage:
+		return u.Synthetic && u.Source == "compaction"
+	case *loop.UserMessage:
+		return u != nil && u.Synthetic && u.Source == "compaction"
+	}
+	return false
+}
+
 func DecodeHistory(stored []json.RawMessage) []any {
 	out := make([]any, 0, len(stored))
 	for _, raw := range stored {
 		if len(raw) == 0 {
 			continue
 		}
-		if msg, err := loop.MessageFromProtoBytes(raw); err == nil {
+		if msg, err := loop.MessageFromProtoBytes(raw); err == nil && !isCompactionMarker(msg) {
 			out = append(out, msg)
 		}
 	}
@@ -39,7 +49,7 @@ func (s *Service) LoadHistory(sessionID string) ([]any, error) {
 	out := make([]any, 0, len(splits))
 	for _, row := range splits {
 		if row.Content != "" {
-			if msg, err := loop.MessageFromProtoBytes([]byte(row.Content)); err == nil {
+			if msg, err := loop.MessageFromProtoBytes([]byte(row.Content)); err == nil && !isCompactionMarker(msg) {
 				out = append(out, msg)
 			}
 			continue
@@ -47,7 +57,7 @@ func (s *Service) LoadHistory(sessionID string) ([]any, error) {
 		if row.Skeleton == "" {
 			continue
 		}
-		if msg, err := loop.MessageFromSplit([]byte(row.Skeleton), row.Parts); err == nil {
+		if msg, err := loop.MessageFromSplit([]byte(row.Skeleton), row.Parts); err == nil && !isCompactionMarker(msg) {
 			out = append(out, msg)
 		}
 	}

@@ -665,7 +665,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	// The run's pinned account: every provider turn (this turn, explicit
 	// compaction summaries, title generation) authenticates as it.
 	agent.AccountID = pins.forProvider(providerID)
-	agent.Compaction = s.compactionHooks(sessionID, model, prompt.SystemPrompt, agent.ToolDefs(), pins)
+	agent.Compaction = s.compactionHooks(sessionID, model, prompt.SystemPrompt, agent.ToolDefs(), pins, hub)
 	agent.StripImages = stripImages
 
 	if dto.Synthetic {

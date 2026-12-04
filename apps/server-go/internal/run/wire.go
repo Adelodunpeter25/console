@@ -417,6 +417,12 @@ func WireFrame(e loop.Event) (string, any, bool) {
 		return "backgroundWorkContinue", map[string]any{
 			"type": "backgroundWorkContinue", "message": e.Text, "work": work,
 		}, false
+	case loop.EventCompaction:
+		return "compaction", map[string]any{
+			"type":                 "compaction",
+			"summary":              e.Text,
+			"originalMessageCount": e.OriginalMessageCount,
+		}, false
 	case loop.EventError:
 		raw, err := wireProtoMarshal.Marshal(&consolev1.ErrorPayload{Message: e.Text})
 		if err != nil {

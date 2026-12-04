@@ -1153,14 +1153,17 @@ impl ConsoleDesktopApp {
                 }
             }
             AgentSessionEvent::Compaction { summary, .. } => {
-                self.set_agent_notice_for_session(
-                    run_session_id,
-                    Some(if summary.trim().is_empty() {
-                        "Conversation context was compacted.".to_string()
-                    } else {
-                        format!("Context compacted: {}", summary)
-                    }),
-                );
+                let label = if summary.trim().is_empty() {
+                    "Context compacted".to_string()
+                } else {
+                    summary
+                };
+                if pane_shows_run {
+                    let at = chrono::Utc::now().timestamp();
+                    self.transcript_for_pane(run_pane_id).update(cx, |t, cx| {
+                        t.push_run_boundary(label, at, cx);
+                    });
+                }
             }
             AgentSessionEvent::TurnStart { prompt, source } => {
                 self.set_agent_notice_for_session(run_session_id, None);

@@ -333,6 +333,30 @@ fun applyChatEvent(session: ChatSessionState, event: AgentSessionEvent): ChatSes
             }
             session.copy(subagents = updatedList)
         }
+        "compaction" -> {
+            val now = System.currentTimeMillis()
+            val settled = updateLatestRun(commitStreamingBuffer(session)) { run ->
+                if (run.status != RunStatus.Working) run
+                else run.copy(
+                    status = RunStatus.Completed,
+                    events = finalizePendingToolCalls(run.events),
+                    elapsedMs = if (run.startedAt != null) now - run.startedAt else run.elapsedMs,
+                )
+            }
+            val label = event.summary?.takeIf { it.isNotBlank() } ?: "Context compacted"
+            val compactionTurn = TranscriptTurn(
+                id = newMessageId(),
+                createdAt = now,
+                wakeLabel = label,
+                run = RunActivityState(
+                    runId = newMessageId(),
+                    startedAt = now,
+                    status = RunStatus.Working,
+                    dividerLabel = label,
+                ),
+            )
+            settled.copy(turns = settled.turns + compactionTurn)
+        }
         "backgroundWorkContinue" -> {
             val items = event.works
             var updated = session.backgroundWork

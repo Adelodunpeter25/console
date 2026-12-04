@@ -53,6 +53,9 @@ func (s *Service) ContextUsage(ctx context.Context, sessionID string) (loop.Cont
 	if err != nil {
 		return loop.ContextSnapshot{}, err
 	}
+	if compacted, ok := s.checkpoint(sessionID).Apply(history); ok {
+		history = compacted
+	}
 	defs := tools.NewRegistry(tools.DefaultTools()...).Definitions()
 	est := compaction.EstimatePayloadTokens(history, prompt.SystemPrompt, defs)
 
@@ -75,6 +78,16 @@ func (s *Service) ContextUsage(ctx context.Context, sessionID string) (loop.Cont
 	s.ctxCache.entries[sessionID] = contextCacheEntry{messageCount: header.MessageCount, snapshot: snap}
 	s.ctxCache.mu.Unlock()
 	return snap, nil
+}
+
+// invalidateContextCache drops the cached snapshot so the next ContextUsage
+// call recomputes (used after compaction changes the effective history).
+func (s *Service) invalidateContextCache(sessionID string) {
+	s.ctxCache.mu.Lock()
+	if s.ctxCache.entries != nil {
+		delete(s.ctxCache.entries, sessionID)
+	}
+	s.ctxCache.mu.Unlock()
 }
 
 // broadcastContextUsage recomputes (or reuses) the snapshot and pushes it to

@@ -126,6 +126,8 @@ const (
 	// EventContextUpdate carries a ContextSnapshot after each turn so the
 	// footer ring moves live without polling.
 	EventContextUpdate EventKind = "contextUpdate"
+	// EventCompaction announces that conversation history was compacted.
+	EventCompaction EventKind = "compaction"
 )
 
 type Event struct {
@@ -170,6 +172,8 @@ type Event struct {
 	// Context accompanies EventContextUpdate with the session's
 	// context-window snapshot; serialized by the SSE layer only.
 	Context *ContextSnapshot `json:"context,omitempty"`
+	// OriginalMessageCount accompanies EventCompaction.
+	OriginalMessageCount int `json:"-"`
 }
 
 // streamOf is a thin alias over the generic stream for loop events.
