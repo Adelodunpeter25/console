@@ -62,8 +62,12 @@ impl ConsoleDesktopApp {
             active.as_deref(),
             self.is_window_active,
         );
+        let titles_changed = self.sync_session_titles_in_panes(&sessions);
         self.sessions_by_env
             .insert(env_id.to_string(), Rc::from(sessions));
+        if titles_changed {
+            self.persist_workspaces();
+        }
         self.refresh_dock_badge();
         if read_active && let Some(active) = active {
             // The refresh this triggers returns the chat read, so it ends there.

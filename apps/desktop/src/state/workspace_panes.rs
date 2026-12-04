@@ -60,6 +60,7 @@ impl ConsoleDesktopApp {
         if tab_id.starts_with("chat:") {
             self.park_workspace_if_chatless(cx);
         }
+        self.save_current_session_layout(cx);
 
         let next_session = self.active_session_for_pane(pane_id);
         let transcript = self.transcript_for_pane(pane_id);

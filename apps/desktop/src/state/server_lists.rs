@@ -28,6 +28,12 @@ impl ConsoleDesktopApp {
     pub(crate) fn desk_server_id(&self) -> Option<String> {
         self.workspace_chat()
             .and_then(|(_, session_id)| self.env_id_for_session(session_id))
+            .or_else(|| {
+                self.selected_project_id
+                    .as_deref()
+                    .and_then(console_core::server_id_of_workspace_key)
+                    .map(str::to_owned)
+            })
             .or_else(|| self.starting_server_id())
     }
 

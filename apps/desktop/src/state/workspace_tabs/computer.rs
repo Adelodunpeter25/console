@@ -22,6 +22,7 @@ impl ConsoleDesktopApp {
         workspace_ops::open_tab(&mut self.workspace_root, &pane_id, tab);
         self.active_pane_id = Some(pane_id);
         self.persist_workspaces();
+        self.save_current_session_layout(cx);
         self.sync_workspace_webviews(cx);
         cx.notify();
     }
