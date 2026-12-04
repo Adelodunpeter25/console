@@ -663,14 +663,14 @@ pub fn desk_rows(
             Some(DeskRow {
                 key: key.clone(),
                 session_id: session.id.clone(),
-                title: crate::types::session::SessionListItemExt::display_title(session).to_string(),
+                title: crate::types::session::SessionHeaderExt::display_title(session).to_string(),
                 project_name: project_name_of(session),
                 branch: session
                     .worktree
                     .as_ref()
                     .map(|worktree| worktree.branch.clone())
                     .filter(|branch| !branch.is_empty()),
-                provider: session.provider.clone(),
+                provider: String::new(),
                 last_active_at_ms: *last_active,
             })
         })

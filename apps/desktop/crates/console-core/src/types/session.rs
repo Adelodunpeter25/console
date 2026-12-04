@@ -20,24 +20,22 @@ use serde::{Deserialize, Serialize};
 // status and thinking level stay plain strings, matched literally.
 pub use console_proto::{SessionHeader, SessionListItem, SessionWorktree};
 
-impl From<&SessionHeader> for SessionListItem {
-    fn from(h: &SessionHeader) -> Self {
-        Self {
-            id: h.id.clone(),
-            title: h.title.clone(),
-            cwd: h.cwd.clone(),
-            project_id: h.project_id.clone(),
-            created_at: h.created_at,
-            updated_at: h.updated_at,
-            status: h.status.clone(),
-            deleted_at: h.deleted_at,
-            worktree: h.worktree.clone(),
-            pinned_at: h.pinned_at,
-            settled_at: h.settled_at,
-            unread: h.unread,
-            launch_state: h.launch_state.clone(),
-            title_pending: h.title_pending,
-        }
+pub fn session_list_item_from_header(h: &SessionHeader) -> SessionListItem {
+    SessionListItem {
+        id: h.id.clone(),
+        title: h.title.clone(),
+        cwd: h.cwd.clone(),
+        project_id: h.project_id.clone(),
+        created_at: h.created_at,
+        updated_at: h.updated_at,
+        status: h.status.clone(),
+        deleted_at: h.deleted_at,
+        worktree: h.worktree.clone(),
+        pinned_at: h.pinned_at,
+        settled_at: h.settled_at,
+        unread: h.unread,
+        launch_state: h.launch_state.clone(),
+        title_pending: h.title_pending,
     }
 }
 

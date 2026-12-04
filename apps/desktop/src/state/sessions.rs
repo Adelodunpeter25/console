@@ -811,7 +811,7 @@ impl ConsoleDesktopApp {
             self.update_sessions(|sessions| {
                 if let Some(session) = sessions.iter_mut().find(|session| session.id == header.id) {
                     let renamed = !header.title.trim().is_empty() && session.title != header.title;
-                    *session = header.into();
+                    *session = console_core::types::session::session_list_item_from_header(header);
                     (true, renamed)
                 } else {
                     (false, false)
