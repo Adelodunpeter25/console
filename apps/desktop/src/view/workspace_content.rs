@@ -1142,14 +1142,24 @@ impl ConsoleDesktopApp {
         }
         let list_state = list_state.clone();
 
+        let selected_commit = commit
+            .as_ref()
+            .and_then(|sha| commits.iter().find(|c| &c.sha == sha));
         let commit_label = match &commit {
             None => "Working tree".to_string(),
-            Some(sha) => commits
-                .iter()
-                .find(|c| &c.sha == sha)
+            Some(sha) => selected_commit
                 .map(|c| c.subject.clone())
                 .unwrap_or_else(|| sha.chars().take(7).collect()),
         };
+        // When it was committed, next to the chip. The working tree has no
+        // single time, so it gets none rather than a misleading "now".
+        let commit_time = selected_commit.map(|c| {
+            format!(
+                "{} · {}",
+                console_ui::utils::format_commit_time_ago(&c.date),
+                c.author
+            )
+        });
         let search_input = self.changes_review_search.clone();
         let menu = self.changes_review_menu.clone();
         // The picker's rows are virtualised, so the scroll position has to
@@ -1174,6 +1184,7 @@ impl ConsoleDesktopApp {
             rows,
             commit,
             commit_label,
+            commit_time,
             commits,
             search_input,
             menu,
