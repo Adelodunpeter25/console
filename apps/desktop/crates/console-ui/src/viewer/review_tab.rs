@@ -67,6 +67,9 @@ pub struct ReviewTab {
     commit: Option<String>,
     /// What the chip shows: the commit subject, or "Working tree".
     commit_label: String,
+    /// When the selected commit was made, for the header. Absent for the
+    /// working tree, which has no single time.
+    commit_time: Option<String>,
     commits: Rc<[GitCommit]>,
     /// The app-owned search field, so focus and text survive the per-frame
     /// rebuild the same way the model picker's does.
@@ -95,6 +98,7 @@ impl ReviewTab {
         rows: Rc<[ChangesRow]>,
         commit: Option<String>,
         commit_label: String,
+        commit_time: Option<String>,
         commits: Rc<[GitCommit]>,
         search: Entity<ComposerInput>,
         menu: ContextMenuHandle,
@@ -111,6 +115,7 @@ impl ReviewTab {
             rows,
             commit,
             commit_label,
+            commit_time,
             commits,
             search,
             menu,
@@ -196,6 +201,21 @@ impl RenderOnce for ReviewTab {
                                         .font_family(MONO_FAMILY)
                                         .text_color(theme.danger)
                                         .child(format!("-{total_deletions}")),
+                                )
+                            })
+                            // When it was committed, pushed to the far right:
+                            // the counts are what you scan, so they keep the
+                            // near side and stay where they are between commits.
+                            .when_some(self.commit_time.clone(), |el, when| {
+                                el.child(
+                                    div().flex_1().min_w_0().flex().justify_end().child(
+                                        div()
+                                            .min_w_0()
+                                            .truncate()
+                                            .text_size(px(11.0))
+                                            .text_color(theme.text_tertiary)
+                                            .child(when),
+                                    ),
                                 )
                             }),
                     ),
@@ -395,7 +415,7 @@ fn picker_panel(
     // Capacity is known up front, so appending never reallocates. The subtitle
     // is built here rather than in the row: it is the same string for every
     // frame a row stays on screen.
-    let mut entries: Vec<(Option<String>, String, String, bool)> =
+    let mut entries: Vec<(Option<String>, String, String, bool, Option<String>)> =
         Vec::with_capacity(commits.len() + usize::from(!searching));
     if !searching {
         entries.push((
@@ -403,6 +423,7 @@ fn picker_panel(
             "Working tree".to_string(),
             "Uncommitted changes".to_string(),
             selected_sha.is_none(),
+            None,
         ));
     }
     for commit in commits.iter() {
@@ -411,6 +432,10 @@ fn picker_panel(
             commit.subject.clone(),
             format!("{} · {}", commit.short_sha, commit.author),
             selected_sha == Some(commit.sha.as_str()),
+            // Relative here, exact time on hover via the chip: a picker row is
+            // for choosing, so "3h ago" orders the candidates while the exact
+            // stamp would crowd out the subject.
+            Some(crate::utils::format_commit_time_ago(&commit.date)),
         ));
     }
 
@@ -542,7 +567,8 @@ fn picker_panel(
                 .when(!empty, |el| {
                     el.child(
                         list(list_state.clone(), move |ix, _window, _cx| {
-                            let Some((sha, subject, subtitle, selected)) = entries.get(ix) else {
+                            let Some((sha, subject, subtitle, selected, when)) = entries.get(ix)
+                            else {
                                 return div().into_any_element();
                             };
                             let mut row = div()
@@ -587,7 +613,20 @@ fn picker_panel(
                                                 .text_color(theme.text_tertiary)
                                                 .child(subtitle.clone()),
                                         ),
-                                );
+                                )
+                                // How long ago, hard against the right edge and
+                                // never shrinking: it is the one column that
+                                // lines up down the whole list.
+                                .when_some(when.clone(), |el, when| {
+                                    el.child(
+                                        div()
+                                            .flex_none()
+                                            .whitespace_nowrap()
+                                            .text_size(px(10.5))
+                                            .text_color(theme.text_ghost)
+                                            .child(when),
+                                    )
+                                });
                             if *selected {
                                 row = row.bg(theme.overlay);
                             }

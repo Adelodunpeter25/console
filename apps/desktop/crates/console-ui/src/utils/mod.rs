@@ -13,4 +13,7 @@ pub use path::{
 };
 pub use session_groups::{ProjectSectionKey, group_indices_by_project, partition_settled};
 pub use throughput::format_tokens_per_second;
-pub use time::{format_message_time, format_time_ago, format_working_elapsed};
+pub use time::{
+    format_commit_time_ago, format_commit_timestamp, format_message_time, format_time_ago,
+    format_working_elapsed,
+};

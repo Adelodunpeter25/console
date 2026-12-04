@@ -50,6 +50,27 @@ pub fn format_working_elapsed(seconds: u64) -> String {
     }
 }
 
+/// Compact "how long ago" for a git commit, whose date is an RFC 3339 string
+/// (`git log --date=iso-strict`) rather than a Unix timestamp. Falls back to the
+/// string as sent when it cannot be parsed, so a server that changes format
+/// shows something rather than nothing.
+pub fn format_commit_time_ago(iso: &str) -> String {
+    match chrono::DateTime::parse_from_rfc3339(iso) {
+        Ok(dt) => format_time_ago(dt.timestamp()),
+        Err(_) => iso.to_string(),
+    }
+}
+
+/// The commit's own timestamp, in the reader's local time: "12 Aug 2026, 14:03".
+/// The relative label answers "how long ago"; this answers "when".
+pub fn format_commit_timestamp(iso: &str) -> Option<String> {
+    chrono::DateTime::parse_from_rfc3339(iso).ok().map(|dt| {
+        dt.with_timezone(&chrono::Local)
+            .format("%d %b %Y, %H:%M")
+            .to_string()
+    })
+}
+
 /// Compact "how long ago" for the sidebar and other history lists: "just now",
 /// "5m ago", "3h ago", "2d ago", and a bare date like "Aug 12" for anything
 /// older than a week. The result is a complete phrase — callers use it verbatim.
