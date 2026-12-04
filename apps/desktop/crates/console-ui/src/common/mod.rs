@@ -28,7 +28,7 @@ pub mod usage_meter;
 pub mod usage_panel;
 pub mod workspace_footer;
 
-pub use attachment::attachment_image;
+pub use attachment::{attachment_dimensions, attachment_image};
 pub use autocomplete::{
     AUTOCOMPLETE_CONTEXT, AutocompleteConfirm, AutocompleteContentKey, AutocompleteDismiss,
     AutocompleteItem, AutocompleteKind, AutocompleteNext, AutocompletePlacement,

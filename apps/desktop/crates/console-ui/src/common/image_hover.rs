@@ -87,7 +87,8 @@ impl ImageChipHover {
                 image
             }
         };
-        Some(image_hover_card(image, rect, theme))
+        let dims = crate::common::attachment_dimensions(attachment);
+        Some(image_hover_card(image, dims, rect, theme))
     }
 }
 
@@ -106,9 +107,39 @@ pub(crate) fn dismiss_on_scroll(window: &mut Window, state: Entity<ImageChipHove
 /// everything, including an expanded inline webview.
 pub(crate) fn image_hover_card(
     image: Arc<gpui::Image>,
+    dims: Option<(u32, u32)>,
     chip: gpui::Bounds<gpui::Pixels>,
     theme: Theme,
 ) -> AnyElement {
+    const MAX_W: f32 = 320.0;
+    const MAX_H: f32 = 240.0;
+    // Size the tile to the picture's aspect ratio so the card border hugs the
+    // image. `max_w`/`max_h` alone leave the layout box shorter than the
+    // painted image, which `overflow_hidden` then crops.
+    let sized = dims.and_then(|(w, h)| {
+        if w == 0 || h == 0 {
+            return None;
+        }
+        let (lw, lh) = (w as f32, h as f32);
+        let scale = (MAX_W / lw).min(MAX_H / lh).min(1.0);
+        Some((lw * scale, lh * scale))
+    });
+    let picture = match sized {
+        Some((w, h)) => div()
+            .rounded(px(7.0))
+            .overflow_hidden()
+            .w(px(w))
+            .h(px(h))
+            .child(img(image).size_full().object_fit(gpui::ObjectFit::Contain)),
+        // Unknown size (a fetched ref): use a fixed box with Contain so the
+        // picture is letterboxed rather than cropped.
+        None => div()
+            .rounded(px(7.0))
+            .overflow_hidden()
+            .w(px(MAX_W))
+            .h(px(MAX_H))
+            .child(img(image).size_full().object_fit(gpui::ObjectFit::Contain)),
+    };
     let card = div()
         .id("image-chip-hover-card")
         .p(px(4.0))
@@ -117,14 +148,7 @@ pub(crate) fn image_hover_card(
         .border_1()
         .border_color(theme.border_strong)
         .shadow_lg()
-        .child(
-            div().rounded(px(7.0)).overflow_hidden().child(
-                img(image)
-                    .max_w(px(320.0))
-                    .max_h(px(240.0))
-                    .object_fit(gpui::ObjectFit::ScaleDown),
-            ),
-        );
+        .child(picture);
     FloatingSurface::new(
         card.into_any_element(),
         chip,
