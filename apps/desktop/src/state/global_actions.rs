@@ -4,7 +4,7 @@
 //! `keybindings::init_handlers`), so they run regardless of keyboard focus.
 
 use console_core::{
-    DeskRow, ProjectInfoExt, SessionListItem, SessionHeaderExt, desk_last_active_ms, desk_rows,
+    DeskRow, ProjectInfoExt, SessionHeaderExt, SessionListItem, desk_last_active_ms, desk_rows,
 };
 use console_ui::workspace::ops as workspace_ops;
 use console_ui::{IconName, MenuAlign, PaletteEntry, toggle_dropdown, toggle_popover};
@@ -269,11 +269,7 @@ fn command_palette_entries(
         .section("Chats")
         .keywords(server.clone())
         .detail(detail);
-        entry = if session.provider.is_empty() {
-            entry.icon(IconName::ChatRoundLine)
-        } else {
-            entry.provider_icon(session.provider.clone())
-        };
+        entry = entry.icon(IconName::ChatRoundLine);
         entries.push(entry);
     }
 

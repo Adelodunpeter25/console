@@ -18,6 +18,30 @@ use super::types::rc_slice_edit;
 use super::user_prompt_history;
 
 impl ConsoleDesktopApp {
+    /// The provider recorded on a chat tab for `session_id`. Slim session rows
+    /// no longer carry it, so the open tab is the source of truth.
+    pub(crate) fn provider_for_session(&self, session_id: &str) -> Option<String> {
+        let find = |root: &console_core::WorkspaceNode| {
+            root.leaves().into_iter().find_map(|leaf| {
+                leaf.tabs.iter().find_map(|tab| match tab {
+                    console_core::WorkspaceTabConfig::Chat {
+                        session_id: id,
+                        provider,
+                        ..
+                    } if id == session_id && provider.as_deref().is_some_and(|p| !p.is_empty()) => {
+                        provider.clone()
+                    }
+                    _ => None,
+                })
+            })
+        };
+        find(&self.workspace_root).or_else(|| {
+            self.project_workspace_roots
+                .values()
+                .find_map(|root| find(root))
+        })
+    }
+
     /// Store a fresh session list and bring the Dock badge in line with it.
     /// Every place that replaces the list goes through here, so the badge can
     /// never drift from what the sidebar shows.
@@ -628,27 +652,7 @@ impl ConsoleDesktopApp {
             cx.notify();
         }
 
-        let thinking_changed = self.update_sessions(|sessions| {
-            if let Some(session) = sessions.iter_mut().find(|session| session.id == session_id) {
-                if let Some(prov) = payload.provider.as_deref().filter(|p| !p.is_empty()) {
-                    session.provider = prov.to_string();
-                }
-                if let Some(ref mid) = payload.model_id {
-                    session.model_id = mid.clone();
-                }
-                if payload.thinking_level.is_some() {
-                    session.thinking_level = payload
-                        .thinking_level
-                        .as_ref()
-                        .map(|t| t.as_str().to_string());
-                    return true;
-                }
-            }
-            false
-        })
-        .into_iter()
-        .any(|changed| changed);
-        if thinking_changed {
+        if payload.thinking_level.is_some() {
             cx.notify();
         }
 
@@ -952,7 +956,10 @@ impl ConsoleDesktopApp {
         let target_id = resolved.as_ref().map(|project| {
             self.qualify_desk_key(
                 &header.id,
-                match console_core::session_checkout_path(header, Some(&project.path)) {
+                match console_core::session_checkout_path(
+                    &console_core::types::session::session_list_item_from_header(header),
+                    Some(&project.path),
+                ) {
                     Some(path) => console_core::worktree_workspace_key(&project.id, path),
                     None => console_core::session_workspace_key(&project.id, &header.id),
                 },
@@ -1473,7 +1480,12 @@ impl ConsoleDesktopApp {
                         if let Some(app) = entity.upgrade() {
                             app.update(cx, |this, cx| {
                                 let new_id = header.id.clone();
-                                this.add_session_to_server(fork_server.as_deref(), header);
+                                this.add_session_to_server(
+                                    fork_server.as_deref(),
+                                    console_core::types::session::session_list_item_from_header(
+                                        &header,
+                                    ),
+                                );
                                 this.active_pane_id = Some(pane_id.clone());
                                 this.select_and_open_session(new_id, cx);
                             });

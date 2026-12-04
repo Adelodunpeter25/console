@@ -649,17 +649,6 @@ impl ConsoleDesktopApp {
             return explicit;
         }
 
-        // Check active session header
-        if let Some(session_id) = self.active_session_for_pane(pane_id)
-            && let Some(session) = self.sessions_iter().find(|s| s.id == session_id)
-            && let Some(level) = session
-                .thinking_level
-                .as_deref()
-                .and_then(ThinkingLevel::from_str)
-        {
-            return Some(level);
-        }
-
         // Default based on active model
         let supported = self.supported_thinking_levels_for_pane(pane_id);
         if supported.is_empty() {
@@ -839,13 +828,12 @@ impl ConsoleDesktopApp {
         let Some(session_id) = self.active_session_for_pane(pane_id) else {
             return false;
         };
-        // Use the server-reported count from the session header. The backend
-        // guard (session.service.ts) is the real safety net; this UI lock just
-        // reflects reality so the user doesn't try and fail.
+        // Slim rows carry no message count. A chat that has run has an
+        // updated_at later than its creation; the backend guard in
+        // session.service.ts is the real safety net for the project lock.
         self.sessions_iter()
             .find(|s| s.id == session_id)
-            .and_then(|s| s.message_count)
-            .is_some_and(|count| count > 0)
+            .is_some_and(|s| s.updated_at > s.created_at)
     }
 
     pub(crate) fn active_session_for_pane(&self, pane_id: &str) -> Option<String> {
@@ -957,7 +945,7 @@ impl ConsoleDesktopApp {
         let project_id = known_project_id
             .clone()
             .unwrap_or_else(|| self.pane_workspace_key(pane_id));
-        let provider = known_session.map(|s| s.provider.clone());
+        let provider = self.provider_for_session(&session_id);
         if known_project_id.is_some()
             && let Some(state) = self.workspace_pane_states.get_mut(pane_id)
         {

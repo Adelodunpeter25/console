@@ -43,12 +43,7 @@ impl ConsoleDesktopApp {
 
     /// Fetch usage data for the given provider (identified by session).
     pub fn maybe_fetch_usage(&mut self, session_id: &str, cx: &mut gpui::Context<Self>) {
-        // Extract provider from session
-        let provider = self.sessions_iter()
-            .find(|s| s.id == session_id)
-            .map(|s| s.provider.clone());
-
-        let Some(provider) = provider else {
+        let Some(provider) = self.provider_for_session(session_id) else {
             return;
         };
 

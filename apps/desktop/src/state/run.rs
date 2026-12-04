@@ -655,8 +655,6 @@ impl ConsoleDesktopApp {
             let sid = &active_sid;
             self.update_sessions(|sessions| {
                 if let Some(session) = sessions.iter_mut().find(|s| &s.id == sid) {
-                    let count = session.message_count.unwrap_or(0);
-                    session.message_count = Some(count + 1);
                     session.settled_at = None;
                 }
             });
@@ -1270,14 +1268,6 @@ impl ConsoleDesktopApp {
             }
             AgentSessionEvent::SessionApprovalModeUpdated { approval_mode } => {
                 let mode = console_core::ApprovalMode::from_value(&approval_mode);
-                self.update_sessions(|sessions| {
-                    if let Some(session) = sessions
-                        .iter_mut()
-                        .find(|session| session.id == run_session_id)
-                    {
-                        session.approval_mode = mode.value().to_string();
-                    }
-                });
                 self.set_pane_approval_mode(run_pane_id, mode);
                 let pane_ids: Vec<String> = self.workspace_pane_states.keys().cloned().collect();
                 for pane_id in pane_ids {

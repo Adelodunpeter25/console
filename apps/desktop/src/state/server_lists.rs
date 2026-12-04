@@ -4,7 +4,7 @@
 
 use std::rc::Rc;
 
-use console_core::{ProjectInfo, ProjectInfoExt, SessionListItem, SessionListItemExt};
+use console_core::{ProjectInfo, ProjectInfoExt, SessionHeaderExt, SessionListItem};
 
 use super::ConsoleDesktopApp;
 use super::types::{rc_slice_edit, rc_slice_update};
@@ -110,7 +110,11 @@ impl ConsoleDesktopApp {
 
     /// List a chat under the server that created it, so its client, desk key and
     /// sidebar row name that server from the first frame.
-    pub(crate) fn add_session_to_server(&mut self, server_id: Option<&str>, session: SessionListItem) {
+    pub(crate) fn add_session_to_server(
+        &mut self,
+        server_id: Option<&str>,
+        session: SessionListItem,
+    ) {
         match server_id {
             Some(id) => {
                 self.session_env_hint

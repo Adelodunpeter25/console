@@ -1065,7 +1065,10 @@ impl ConsoleDesktopApp {
         if self.active_pane_id.as_deref() == Some(pane_id) {
             self.selected_session_id = Some(new_session.id.clone());
         }
-        self.add_session_to_server(server_id, new_session.clone());
+        self.add_session_to_server(
+            server_id,
+            console_core::types::session::session_list_item_from_header(new_session),
+        );
         self.switch_workspace_for_session(&new_session.id, pane_id, cx);
         let target_pane = self
             .active_pane_id

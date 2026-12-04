@@ -65,8 +65,13 @@ impl ConsoleDesktopApp {
         let header = session_id
             .as_deref()
             .and_then(|sid| self.sessions_iter().find(|s| s.id == sid));
-        let provider = header
-            .map(|s| s.provider.clone())
+        let provider = session_id
+            .as_deref()
+            .and_then(|sid| self.provider_for_session(sid))
+            .or_else(|| {
+                self.pane_selected_model(pane_id)
+                    .map(|model| model.provider)
+            })
             .unwrap_or_else(|| "claude".to_string());
 
         let todos: Rc<[TodoItem]> = Rc::from(self.todo_items_for_pane(pane_id));
