@@ -2,15 +2,6 @@ package com.console.mobile.data.model
 
 import kotlinx.serialization.Serializable
 
-// TodoItem moved to the shared protobuf schema (console.v1 from
-// proto/console/v1): ids narrow to int32 and stay JSON numbers.
-
-object TodoStatus {
-    const val PENDING = "pending"
-    const val IN_PROGRESS = "in_progress"
-    const val COMPLETED = "completed"
-}
-
 // NotificationEvent moved to the shared protobuf schema
 // (console.v1.NotificationEvent from proto/console/v1): the SSE stream has
 // no envelope, so the frame decodes straight off the wire.

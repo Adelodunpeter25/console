@@ -206,7 +206,6 @@ data class SessionDetailResponse(
 data class SessionBootstrapResponse(
     val detail: SessionDetailResponse,
     val changes: List<console.v1.SessionFileChange> = emptyList(),
-    val todos: List<console.v1.TodoItem> = emptyList(),
     val suggestions: List<String> = emptyList(),
     val queuedPrompts: List<console.v1.QueuedPrompt> = emptyList(),
     val backgroundWork: List<BackgroundWork> = emptyList(),

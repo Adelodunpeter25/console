@@ -38,7 +38,6 @@ import console.v1.SessionFileChange
 import console.v1.SessionHeader
 import console.v1.SessionSettleResponse
 import console.v1.SubagentInfo
-import console.v1.TodoItem
 import console.v1.UsageReport
 
 fun getRunStreamPath(sessionId: String, since: Long? = null): String {
@@ -79,7 +78,6 @@ interface ConsoleApi {
     suspend fun permanentlyDeleteSession(id: String)
     /** POST /api/sessions/:id/fork — duplicate history through messageId into a new idle session. */
     suspend fun forkSession(id: String, messageId: String): SessionHeader
-    suspend fun getTodos(id: String): List<TodoItem>
     /** GET /api/sessions/:id/suggestions — follow-up prompts kept until the next run starts. */
     suspend fun getSuggestions(id: String): List<String>
     suspend fun getSubagents(id: String): List<SubagentInfo>

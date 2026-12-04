@@ -60,7 +60,7 @@ import kotlinx.coroutines.launch
 /**
  * Port of screens/chat/chat-screen.tsx.
  * Header (title + files/changes/terminal shortcuts) → message list with run
- * activity + streaming footer → interaction panel or composer → todo sheet.
+ * activity + streaming footer → interaction panel or composer.
  */
 @Composable
 fun ChatScreen(
@@ -121,7 +121,6 @@ fun ChatScreen(
     // initial skeleton is replaced.
     var sessionDetailLoaded by remember(sessionId) { mutableStateOf(false) }
     var loadingMessages by remember(sessionId) { mutableStateOf(true) }
-    var todoSheet by remember { mutableStateOf(false) }
     var subagentPanelOpen by remember(sessionId) { mutableStateOf(false) }
     var selectedSubagentId by remember(sessionId) { mutableStateOf<String?>(null) }
     var shellSheet by remember { mutableStateOf(false) }
@@ -164,7 +163,7 @@ fun ChatScreen(
         }
     }
 
-    // Load detail + hydrate todos/subagents/changes on entry; attach to server run if working.
+    // Load detail + hydrate subagents/changes on entry; attach to server run if working.
     LaunchedEffect(sessionId) {
         if (isNewChat) {
             sessionDetailLoaded = true
@@ -178,7 +177,6 @@ fun ChatScreen(
                 // Older server without the endpoint, or a failed fetch: the per-panel calls.
                 val detail = async { AppContainer.sessionRepository.loadDetail(sessionId) }
                 launch { AppContainer.chatRepository.loadDraft(sessionId) }
-                launch { AppContainer.chatRepository.loadTodos(sessionId) }
                 launch { AppContainer.chatRepository.loadSuggestions(sessionId) }
                 launch { AppContainer.chatRepository.loadBackgroundWork(sessionId) }
                 launch { AppContainer.sessionRepository.loadSessionChanges(sessionId) }
@@ -228,9 +226,6 @@ fun ChatScreen(
     val hasPending = chat.pendingQuestions.isNotEmpty()
     val hasMessages = turns.isNotEmpty()
 
-    val todos = chat.todoItems
-    val (todoDone, todoTotal) = todoCounts(todos)
-    val hasActiveTodos = todos.any { it.status != "completed" && it.status != "done" && it.status != "complete" }
     val subagents = chat.subagents
     val liveShells = runningBackgroundShells(chat.backgroundWork)
     val hasLiveShells = liveShells.isNotEmpty()
@@ -412,16 +407,12 @@ fun ChatScreen(
                     })
                 }
                 ComposerPills(
-                    completedTasks = todoDone,
-                    totalTasks = todoTotal,
-                    showTasks = hasActiveTodos,
                     subagents = subagents,
                     shellCount = liveShells.size,
                     automationCount = sessionAutomations.size,
                     webhookCount = sessionWebhooks.size,
                     hasActiveAutomationOrWebhook = sessionAutomations.any { it.status == "active" } || sessionWebhooks.any { it.status == "active" },
                     changes = changeTotals,
-                    onTasks = { todoSheet = true },
                     onSubagents = { subagentPanelOpen = !subagentPanelOpen },
                     onShells = { shellSheet = true },
                     onAutomations = { automationsSheet = true },
@@ -519,9 +510,6 @@ fun ChatScreen(
             },
             onDismiss = { promptsSheet = false },
         )
-    }
-    if (todoSheet) {
-        TodoBottomSheet(items = todos, completed = todoDone, total = todoTotal, onDismiss = { todoSheet = false })
     }
     val sheetSubagent = subagents.firstOrNull { it.subagent_id == selectedSubagentId }
     if (sheetSubagent != null) {

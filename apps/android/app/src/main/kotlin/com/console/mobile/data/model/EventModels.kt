@@ -112,14 +112,14 @@ data class AgentSessionEvent(
     val turnId: String? = null,
     // Per-token delta: raw until consumed below; the payload is
     // console.v1.ModelStreamPart, decoded with Moshi in ChatEvents
-    // (same nested-proto pattern as todo items).
+    // (the same nested-proto pattern used for live tool payloads).
     val part: JsonElement? = null,
     // Turn-close snapshot: raw until consumed below; the payload is
     // console.v1.AgentAssistantMessage, decoded with Moshi in ChatEvents.
     val turn: JsonElement? = null,
     // Live tool payloads: raw until consumed below; the payloads are
     // console.v1.ToolCall/ToolResult (args/content as JSON bytes),
-    // decoded with Moshi in ChatEvents like todo items.
+    // decoded with Moshi in ChatEvents.
     val calls: List<JsonElement>? = null,
     val request: JsonElement? = null,
     val requestId: String? = null,
@@ -128,10 +128,6 @@ data class AgentSessionEvent(
     val context: JsonElement? = null,
     val result: JsonElement? = null,
     val results: List<JsonElement>? = null,
-    // Wire TodoItems arrive here as raw JSON (Phase 4 will schema the
-    // event frames); decoded with Moshi in ChatEvents.
-    val items: List<JsonElement>? = null,
-    val action: String? = null,
     // backgroundWorkContinue label ("Bash tool completed, continuing agent").
     val message: String? = null,
     val summary: String? = null,

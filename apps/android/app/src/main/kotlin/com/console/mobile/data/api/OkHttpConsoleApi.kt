@@ -68,7 +68,6 @@ import com.console.mobile.data.model.SessionDetailResponse
 import console.v1.SessionFileChange
 import console.v1.SessionHeader
 import console.v1.SubagentInfo
-import console.v1.TodoItem
 import com.console.mobile.data.model.UpdateSessionDto
 import java.net.URLEncoder
 import kotlinx.serialization.builtins.ListSerializer
@@ -112,7 +111,6 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
     private val subagentAdapter by lazy { wireMoshi.adapter(SubagentInfo::class.java) }
     private val turnMoshi by lazy { wireMoshi.adapter(console.v1.TranscriptTurn::class.java) }
     private val toolResultMoshi by lazy { wireMoshi.adapter(console.v1.ToolResult::class.java) }
-    private val todoAdapter by lazy { wireMoshi.adapter(TodoItem::class.java) }
     private val gitDiffAdapter by lazy { wireMoshi.adapter(GitDiffResponse::class.java) }
     private val gitStatusAdapter by lazy { wireMoshi.adapter(GitStatusSummary::class.java) }
     private val gitBranchesAdapter by lazy { wireMoshi.adapter(GitBranchesResponse::class.java) }
@@ -228,7 +226,6 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
                     nextCursor = wire.next_cursor,
                 ),
                 changes = wire.changes,
-                todos = wire.todos,
                 suggestions = wire.suggestions,
                 queuedPrompts = wire.queued_prompts,
                 backgroundWork = wire.background_work.map { it.toUi() },
@@ -243,7 +240,6 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         return SessionBootstrapResponse(
             detail = decodeSessionDetail(obj),
             changes = list("changes") { sessionChangeAdapter.fromJson(it.toString()) },
-            todos = list("todos") { todoAdapter.fromJson(it.toString()) },
             suggestions = list("suggestions") { it.jsonPrimitive.content },
             queuedPrompts = list("queuedPrompts") { queuedPromptAdapter.fromJson(it.toString()) },
             backgroundWork = list("backgroundWork") {
@@ -337,16 +333,6 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         val element = http.unwrap(raw, JsonElement.serializer(), "fork session")
         return sessionAdapter.fromJson(element.toString())
             ?: throw ApiException("Failed to fork session")
-    }
-
-    override suspend fun getTodos(id: String): List<TodoItem> {
-        val raw = http.get("/api/sessions/${enc(id)}/todos")
-        val element = http.unwrap(raw, JsonElement.serializer(), "get session todos")
-        val array = element as? JsonArray ?: throw ApiException("Failed to get session todos")
-        return array.map { item ->
-            todoAdapter.fromJson(item.toString())
-                ?: throw ApiException("Failed to get session todos")
-        }
     }
 
     override suspend fun getSuggestions(id: String): List<String> {

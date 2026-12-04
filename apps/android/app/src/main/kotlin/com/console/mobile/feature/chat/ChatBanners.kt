@@ -54,7 +54,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -74,32 +73,23 @@ import io.github.lyxnx.compose.ui.tablericons.outline.ArrowLeft
 import io.github.lyxnx.compose.ui.tablericons.outline.ArrowUp
 import io.github.lyxnx.compose.ui.tablericons.outline.Bolt
 import io.github.lyxnx.compose.ui.tablericons.outline.Calendar
-import io.github.lyxnx.compose.ui.tablericons.outline.Check
 import io.github.lyxnx.compose.ui.tablericons.outline.Edit
 import io.github.lyxnx.compose.ui.tablericons.outline.PlayerPause
 import io.github.lyxnx.compose.ui.tablericons.outline.PlayerPlay
 import io.github.lyxnx.compose.ui.tablericons.outline.X
 import io.github.lyxnx.compose.ui.tablericons.outline.FileDiff
 import io.github.lyxnx.compose.ui.tablericons.outline.GridDots
-import io.github.lyxnx.compose.ui.tablericons.outline.ListCheck
 import io.github.lyxnx.compose.ui.tablericons.outline.PlayerStop
 import io.github.lyxnx.compose.ui.tablericons.outline.Robot
 import io.github.lyxnx.compose.ui.tablericons.outline.Terminal2
 import console.v1.SubagentInfo
-import console.v1.TodoItem
 import com.console.mobile.ui.components.common.new.BaseSheet
 import com.console.mobile.ui.components.common.new.Note
 import com.console.mobile.ui.components.common.new.OptionRow
 import com.console.mobile.ui.components.common.new.SectionCard
 import com.console.mobile.ui.components.common.new.SectionDivider
-import com.console.mobile.ui.components.common.new.TintPill
 import com.console.mobile.ui.theme.ConsoleMonoFamily
 import com.console.mobile.ui.theme.NewTheme
-
-fun todoCounts(items: List<TodoItem>): Pair<Int, Int> {
-    val done = items.count { it.status == "completed" || it.status == "done" || it.status == "complete" }
-    return done to items.size
-}
 
 /**
  * The instant worktree launch's state banner, above the composer:
@@ -171,23 +161,19 @@ fun WorktreeLaunchBanner(
 }
 
 /**
- * The counts floating above the composer: one compact pill each for tasks,
- * subagents and shells. Tasks and shells open their sheet; subagents toggle
- * the floating panel above the pill. The icon takes the accent while that
+ * The counts floating above the composer: one compact pill each for
+ * subagents and shells. Shells open their sheet; subagents toggle the
+ * floating panel above the pill. The icon takes the accent while that
  * kind of work is still running.
  */
 @Composable
 fun ComposerPills(
-    completedTasks: Int,
-    totalTasks: Int,
-    showTasks: Boolean,
     subagents: List<SubagentInfo>,
     shellCount: Int,
     automationCount: Int = 0,
     webhookCount: Int = 0,
     hasActiveAutomationOrWebhook: Boolean = false,
     changes: ChangeTotals,
-    onTasks: () -> Unit,
     onSubagents: () -> Unit,
     onShells: () -> Unit,
     onAutomations: () -> Unit = {},
@@ -197,7 +183,7 @@ fun ComposerPills(
     onEditSuggestion: (String) -> Unit = {},
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    if (!showTasks && subagents.isEmpty() && shellCount == 0 && automationCount == 0 && webhookCount == 0 && changes.files == 0 && suggestions.isEmpty() && trailing == null) return
+    if (subagents.isEmpty() && shellCount == 0 && automationCount == 0 && webhookCount == 0 && changes.files == 0 && suggestions.isEmpty() && trailing == null) return
     val scroll = rememberScrollState()
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp).padding(bottom = 8.dp),
@@ -211,14 +197,6 @@ fun ComposerPills(
         ) {
             if (changes.files > 0) {
                 ChangesPill(changes = changes, onClick = onChanges)
-            }
-            if (showTasks) {
-                ContextPill(
-                    icon = TablerIcons.Outline.ListCheck,
-                    text = "$completedTasks/$totalTasks tasks",
-                    running = false,
-                    onClick = onTasks,
-                )
             }
             if (subagents.isNotEmpty()) {
                 ContextPill(
@@ -421,42 +399,6 @@ private fun ContextPill(icon: ImageVector, text: String, running: Boolean, onCli
             text, color = NewTheme.TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium,
             maxLines = 1, modifier = Modifier.padding(start = 7.dp),
         )
-    }
-}
-
-@Composable
-fun TodoBottomSheet(items: List<TodoItem>, completed: Int, total: Int, onDismiss: () -> Unit) {
-    BaseSheet(onDismiss = onDismiss, title = "Tasks ($completed/$total)") {
-        SectionCard {
-            items.forEachIndexed { index, item ->
-                val done = item.status == "completed" || item.status == "done" || item.status == "complete"
-                val inProgress = item.status == "in_progress"
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    // Status marker: filled check when done, accent dot while running, empty ring otherwise.
-                    Box(
-                        modifier = Modifier.size(22.dp).clip(CircleShape)
-                            .background(if (done) NewTheme.Success.copy(alpha = 0.18f) else if (inProgress) NewTheme.Accent.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.06f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (done) Icon(TablerIcons.Outline.Check, contentDescription = null, tint = NewTheme.Success, modifier = Modifier.size(13.dp))
-                        else if (inProgress) Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(NewTheme.Accent))
-                    }
-                    Text(
-                        item.content, fontSize = 16.sp, lineHeight = 22.sp,
-                        color = if (done) NewTheme.TextMuted else NewTheme.TextPrimary,
-                        fontWeight = if (inProgress) FontWeight.Medium else FontWeight.Normal,
-                        textDecoration = if (done) TextDecoration.LineThrough else null,
-                        modifier = Modifier.weight(1f).padding(start = 14.dp),
-                    )
-                    if (inProgress) TintPill("In progress", NewTheme.Accent, Modifier.padding(start = 8.dp))
-                    else if (done) TintPill("Done", NewTheme.Success, Modifier.padding(start = 8.dp))
-                }
-                if (index < items.lastIndex) SectionDivider(startInset = 54.dp)
-            }
-        }
     }
 }
 

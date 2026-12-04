@@ -5,8 +5,6 @@ import com.squareup.wire.WireJsonAdapterFactory
 import console.v1.SubagentActivityEvent
 import console.v1.SubagentEndEvent
 import console.v1.SubagentStartEvent
-import console.v1.TodoItem
-import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -14,10 +12,10 @@ import org.junit.Test
 import java.io.File
 
 /**
- * Golden-fixture tests for the todo update + subagent frame migration (Phase
- * 4, fifth slice). Fixtures live in proto/testdata/event and are shared by
- * Go, Rust, and Kotlin. The subagent payloads stay flattened under the
- * frame's type tag (no nested payload object).
+ * Golden-fixture tests for the subagent frame migration (Phase 4, fifth
+ * slice). Fixtures live in proto/testdata/event and are shared by Go, Rust,
+ * and Kotlin. The subagent payloads stay flattened under the frame's type
+ * tag (no nested payload object).
  */
 class EventSubagentsFixtureTest {
     private val moshi: Moshi = Moshi.Builder()
@@ -26,19 +24,6 @@ class EventSubagentsFixtureTest {
 
     private fun fixture(name: String): String =
         File("../../../proto/testdata/event/$name").readText().trim()
-
-    @Test
-    fun decodesGoldenTodoUpdateFrame() {
-        val frame = Json.parseToJsonElement(fixture("todo_update.json"))
-        val itemsField = frame.let { it as kotlinx.serialization.json.JsonObject }.getValue("items")
-        val items = moshi.adapter<List<TodoItem>>(
-            com.squareup.moshi.Types.newParameterizedType(List::class.java, TodoItem::class.java),
-        ).fromJson(itemsField.toString())!!
-        assertEquals(1, items.size)
-        assertEquals(1, items[0].id)
-        assertEquals("a", items[0].content)
-        assertEquals("pending", items[0].status)
-    }
 
     @Test
     fun decodesGoldenSubagentStartFrame() {

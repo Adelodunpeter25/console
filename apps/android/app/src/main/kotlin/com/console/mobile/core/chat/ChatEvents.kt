@@ -16,13 +16,11 @@ import console.v1.ContextSnapshot
 import console.v1.ModelStreamPart
 import console.v1.SubagentActivityItem
 import console.v1.SubagentInfo
-import console.v1.TodoItem
 import console.v1.ToolCall as WireToolCall
 import console.v1.ToolResult as WireToolResult
 import okio.ByteString.Companion.encodeUtf8
 import java.util.UUID
 
-private val todoJson = Moshi.Builder().add(WireJsonAdapterFactory()).build().adapter(TodoItem::class.java)
 private val partJson = Moshi.Builder().add(WireJsonAdapterFactory()).build().adapter(ModelStreamPart::class.java)
 private val wireMoshi = Moshi.Builder().add(WireJsonAdapterFactory()).build()
 private val toolCallJson = wireMoshi.adapter(WireToolCall::class.java)
@@ -237,7 +235,6 @@ fun applyChatEvent(session: ChatSessionState, event: AgentSessionEvent): ChatSes
             commitStreamingBuffer(finalized.copy(running = false, activeToolCalls = emptyList()))
         }
         "askQuestion" -> session
-        "todoUpdate" -> session.copy(todoItems = event.items?.mapNotNull { runCatching { todoJson.fromJson(it.toString()) }.getOrNull() } ?: emptyList())
         "contextUpdate" -> {
             val snap = event.context?.let { runCatching { contextJson.fromJson(it.toString()) }.getOrNull() }
             if (snap == null) session else session.copy(context = snap)
@@ -431,7 +428,6 @@ fun toChatSnapshot(session: ChatSessionState): ChatSnapshot {
         liveToolResults = live,
         pendingQuestion = session.pendingQuestions.lastOrNull(),
         pendingQuestions = session.pendingQuestions,
-        todoItems = session.todoItems,
         subagents = session.subagents,
         backgroundWork = session.backgroundWork,
         running = session.running,

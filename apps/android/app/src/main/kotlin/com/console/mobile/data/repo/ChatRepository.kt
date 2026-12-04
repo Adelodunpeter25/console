@@ -28,7 +28,6 @@ import com.squareup.moshi.Moshi
 import com.squareup.wire.WireJsonAdapterFactory
 import console.v1.SubagentInfo
 import com.console.mobile.data.model.TextPart
-import console.v1.TodoItem
 import com.console.mobile.data.model.UserMessage
 import com.console.mobile.data.model.encodeBase64
 import com.console.mobile.data.store.ChatStateHolder
@@ -188,12 +187,11 @@ class ChatRepository(
     /**
      * Fold a bootstrap response's side panels into chat state with the same
      * rules the individual loaders use: the server is authoritative for
-     * todos, suggestions, background work and the queue, and a draft only
+     * suggestions, background work and the queue, and a draft only
      * wins when it is newer than the local one. Messages and changes are
      * applied by [SessionRepository].
      */
     fun applyBootstrap(sessionId: String, b: com.console.mobile.data.model.SessionBootstrapResponse) {
-        setTodoItems(sessionId, b.todos)
         setSuggestions(sessionId, if (chats.get(sessionId).running) emptyList() else b.suggestions)
         val bootstrapQuestions = b.pendingQuestions
             .filter { it.request_id.isNotBlank() && it.question.isNotBlank() }
@@ -308,27 +306,8 @@ class ChatRepository(
         }
     }
 
-    fun setTodoItems(sessionId: String, items: List<TodoItem>) {
-        chats.update(sessionId) { it.copy(todoItems = items) }
-    }
-
     fun setSubagents(sessionId: String, subagents: List<SubagentInfo>) {
         chats.update(sessionId) { it.copy(subagents = subagents) }
-    }
-
-    /** Refresh the server-backed task list whenever a chat is opened. */
-    fun loadTodos(sessionId: String) {
-        scope.launch {
-            try {
-                // An in-memory chat state survives navigation, so a non-empty list
-                // is not evidence that it is still current. The server response is
-                // authoritative here, including an empty response after tasks are
-                // completed or removed.
-                val todos = withContext(Dispatchers.IO) { apiFor(sessionId).getTodos(sessionId) }
-                setTodoItems(sessionId, todos)
-            } catch (_: Exception) {
-            }
-        }
     }
 
     fun setSuggestions(sessionId: String, items: List<String>) {

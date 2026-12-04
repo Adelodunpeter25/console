@@ -445,7 +445,7 @@ Label every line: **keep / rewrite / delete / move**. Planned changes:
 | "Today is X. Working directory is Y." | **deleted (2026-11-13)** | Repeated the workstation block. The workstation block itself now holds only session-stable facts: **date and git branch were removed too** (2026-11-13) — they went stale in the cached prompt over multi-day sessions, and the model can run `date` / `git branch` when a task needs them. No midnight cache invalidation needed. |
 | Skills header sentence | keep | Tells the model the skill lookup exists. |
 | Approval-mode text (`approvalModeInstructions`) | **done (2026-11-13)** | Full-access lecturing ("freedom is not a license…") removed; plan-mode text compressed, still names writePlan/docs/plan. |
-| Tool descriptions (`jsonschema` tags) | **done (2026-11-13)** — bash, bashJob and editFile tightened; bash's false-timeout line replaced with the real promotion behavior. Everything else was already tight; `todo` stays as expanded in 31158ec9. |
+| Tool descriptions (`jsonschema` tags) | **done (2026-11-13)** — bash, bashJob and editFile tightened; bash's false-timeout line replaced with the real promotion behavior. Everything else was already tight; `todo` stays as expanded in 31158ec9. (The `todo` tool was later removed entirely.) |
 
 Also audit `SYSTEM.md` handling and the subagent preamble in the same pass.
 **Measure:** static tokens per request, success, turns.
@@ -513,8 +513,8 @@ The Factory article reinforces several principles for this plan:
 - Before compacting, save the full history to
   `<session-dir>/history-<n>.jsonl`, and put the path at the end of the
   summary ("Full earlier history: <path>. grep it for details.").
-- Carry the todo list and the unfinished steps forward word for word
-  (from the todo tool's state), not paraphrased.
+- Carry the unfinished steps forward word for word, not paraphrased.
+  (Historical: this originally read the `todo` tool's state, since removed.)
 - Keep the summary prompt short. Try the current prompt against a
   one-liner, and measure summary size and success after compaction on the
   multi-step tasks (force compaction with a low threshold in bench).

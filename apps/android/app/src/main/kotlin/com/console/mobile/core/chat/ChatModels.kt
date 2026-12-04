@@ -10,7 +10,6 @@ import com.console.mobile.data.model.ToolResult
 import com.console.mobile.data.model.UserMessage
 import console.v1.ContextSnapshot
 import console.v1.SubagentInfo
-import console.v1.TodoItem
 import kotlinx.serialization.Serializable
 
 data class PendingQuestion(val request: AskQuestionRequest)
@@ -56,7 +55,6 @@ data class ChatSessionState(
     val streamingThinking: String = "",
     val pendingQuestions: List<PendingQuestion> = emptyList(),
     val activeToolCalls: List<ToolCall> = emptyList(),
-    val todoItems: List<TodoItem> = emptyList(),
     val subagents: List<SubagentInfo> = emptyList(),
     val backgroundWork: List<BackgroundWork> = emptyList(),
     val queuedPrompt: console.v1.QueuedPrompt? = null,
@@ -80,7 +78,6 @@ data class ChatSnapshot(
     val liveToolResults: List<ToolResult> = emptyList(),
     val pendingQuestion: PendingQuestion? = null,
     val pendingQuestions: List<PendingQuestion> = emptyList(),
-    val todoItems: List<TodoItem> = emptyList(),
     val subagents: List<SubagentInfo> = emptyList(),
     val backgroundWork: List<BackgroundWork> = emptyList(),
     val running: Boolean = false,
