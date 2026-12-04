@@ -127,6 +127,7 @@ func TestSessionHeaderRoutes(t *testing.T) {
 			req = httptest.NewRequest(method, target, strings.NewReader(body))
 			req.Header.Set("Content-Type", "application/json")
 		}
+		req.Header.Set("Accept", "application/json")
 		resp, err := app.Test(req, 10000)
 		if err != nil {
 			t.Fatal(err)
@@ -173,6 +174,7 @@ func TestSessionHeaderRoutes(t *testing.T) {
 
 	// Detail mixes the proto header with raw messages.
 	req := httptest.NewRequest("GET", "/api/sessions/"+id, nil)
+	req.Header.Set("Accept", "application/json")
 	resp, err := app.Test(req, 10000)
 	if err != nil {
 		t.Fatal(err)

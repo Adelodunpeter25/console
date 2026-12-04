@@ -32,6 +32,7 @@ func settleRoutesApp(t *testing.T) (*fiber.App, *run.Service, *services.SessionS
 func settleCall(t *testing.T, app *fiber.App, method, target string) (int, map[string]any, string) {
 	t.Helper()
 	req := httptest.NewRequest(method, target, nil)
+	req.Header.Set("Accept", "application/json")
 	resp, err := app.Test(req, 10000)
 	if err != nil {
 		t.Fatal(err)

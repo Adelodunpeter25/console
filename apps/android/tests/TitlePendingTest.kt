@@ -8,12 +8,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TitlePendingTest {
-    private fun pending(title: String, messageCount: Int): Boolean =
+    private fun pending(title: String, titlePending: Boolean): Boolean =
         isSessionTitlePending(
             SessionHeader(
                 id = "s1",
                 title = title,
-                message_count = messageCount,
+                title_pending = titlePending,
                 status = "done",
             ),
         )
@@ -30,17 +30,17 @@ class TitlePendingTest {
 
     @Test
     fun freshEmptySessionIsNotPending() {
-        assertFalse(pending("New Chat", 0))
+        assertFalse(pending("New Chat", false))
     }
 
     @Test
     fun pendingAfterFirstPrompt() {
-        assertTrue(pending("New Session", 1))
-        assertTrue(pending("New Chat", 2))
+        assertTrue(pending("New Session", true))
+        assertTrue(pending("New Chat", true))
     }
 
     @Test
     fun generatedTitleIsNotPending() {
-        assertFalse(pending("Fix flaky spec", 1))
+        assertFalse(pending("Fix flaky spec", true))
     }
 }

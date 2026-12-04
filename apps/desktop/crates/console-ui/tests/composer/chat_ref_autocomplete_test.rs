@@ -26,6 +26,7 @@ fn header(id: &str, title: &str) -> SessionHeader {
         launch_state: None,
         launch_error: None,
         worktree: None,
+        title_pending: false,
     }
 }
 

@@ -249,7 +249,7 @@ fun ChatScreen(
         val header = com.console.mobile.data.repo.findSessionHeader(sessionId, projectState.sessionsByServer)
         when {
             isNewChat -> "New chat"
-            header != null && header.message_count != 0 && com.console.mobile.core.chat.isGenericTitle(header.title) -> titleFallback
+            header != null && header.title_pending -> titleFallback
             else -> header?.title?.ifBlank { "Chat" } ?: "Chat"
         }
     }

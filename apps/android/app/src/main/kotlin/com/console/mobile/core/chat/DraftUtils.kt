@@ -247,8 +247,8 @@ fun sessionBranch(worktreeBranch: String?, projectId: String?, projectBranches: 
 }
 
 /**
- * Placeholder titles the server's autotitle treats as unset. Mirrors
- * `titles.IsGenericTitle` in the server; keep the two lists in step.
+ * Placeholder titles the server's autotitle treats as unset. Kept for
+ * display fallbacks; pending state itself comes from the server.
  */
 fun isGenericTitle(title: String): Boolean = title.trim() in setOf(
     "",
@@ -264,5 +264,4 @@ fun isGenericTitle(title: String): Boolean = title.trim() in setOf(
  * sent, so the server is generating a real one: rows show a loading label
  * until `sessionTitleUpdated` renames them.
  */
-fun isSessionTitlePending(session: SessionHeader): Boolean =
-    (session.message_count ?: 0) > 0 && isGenericTitle(session.title)
+fun isSessionTitlePending(session: SessionHeader): Boolean = session.title_pending

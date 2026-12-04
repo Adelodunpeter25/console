@@ -58,6 +58,9 @@ message SessionHeader {
   // "provisioning" | "failed"; absent once ready.
   optional string launch_state = 18;
   optional string launch_error = 19;
+  // Server-computed placeholder-title state: a generic title with at least one
+  // message. Clients show the title-generation label without re-deriving it.
+  bool title_pending = 20;
 }
 
 message SessionDeleteResponse {

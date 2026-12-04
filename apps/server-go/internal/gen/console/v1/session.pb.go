@@ -178,8 +178,11 @@ type SessionHeader struct {
 	Unread bool `protobuf:"varint,17,opt,name=unread,proto3" json:"unread,omitempty"`
 	// Worktree launch in progress or failed (with-worktree endpoint).
 	// "provisioning" | "failed"; absent once ready.
-	LaunchState   *string `protobuf:"bytes,18,opt,name=launch_state,json=launchState,proto3,oneof" json:"launch_state,omitempty"`
-	LaunchError   *string `protobuf:"bytes,19,opt,name=launch_error,json=launchError,proto3,oneof" json:"launch_error,omitempty"`
+	LaunchState *string `protobuf:"bytes,18,opt,name=launch_state,json=launchState,proto3,oneof" json:"launch_state,omitempty"`
+	LaunchError *string `protobuf:"bytes,19,opt,name=launch_error,json=launchError,proto3,oneof" json:"launch_error,omitempty"`
+	// Server-computed placeholder-title state: a generic title with at least one
+	// message. Clients show the title-generation label without re-deriving it.
+	TitlePending  bool `protobuf:"varint,20,opt,name=title_pending,json=titlePending,proto3" json:"title_pending,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -345,6 +348,13 @@ func (x *SessionHeader) GetLaunchError() string {
 		return *x.LaunchError
 	}
 	return ""
+}
+
+func (x *SessionHeader) GetTitlePending() bool {
+	if x != nil {
+		return x.TitlePending
+	}
+	return false
 }
 
 type SessionDeleteResponse struct {
@@ -1689,7 +1699,7 @@ const file_console_v1_session_proto_rawDesc = "" +
 	"\x0fSessionWorktree\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x16\n" +
 	"\x06branch\x18\x02 \x01(\tR\x06branch\x12\x12\n" +
-	"\x04repo\x18\x03 \x01(\tR\x04repo\"\x80\x06\n" +
+	"\x04repo\x18\x03 \x01(\tR\x04repo\"\xa5\x06\n" +
 	"\rSessionHeader\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x10\n" +
@@ -1715,7 +1725,8 @@ const file_console_v1_session_proto_rawDesc = "" +
 	"settled_at\x18\x10 \x01(\x03H\x05R\tsettledAt\x88\x01\x01\x12\x16\n" +
 	"\x06unread\x18\x11 \x01(\bR\x06unread\x12&\n" +
 	"\flaunch_state\x18\x12 \x01(\tH\x06R\vlaunchState\x88\x01\x01\x12&\n" +
-	"\flaunch_error\x18\x13 \x01(\tH\aR\vlaunchError\x88\x01\x01B\r\n" +
+	"\flaunch_error\x18\x13 \x01(\tH\aR\vlaunchError\x88\x01\x01\x12#\n" +
+	"\rtitle_pending\x18\x14 \x01(\bR\ftitlePendingB\r\n" +
 	"\v_project_idB\x11\n" +
 	"\x0f_thinking_levelB\x10\n" +
 	"\x0e_message_countB\r\n" +

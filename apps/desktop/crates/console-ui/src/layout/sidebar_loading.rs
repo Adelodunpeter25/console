@@ -125,8 +125,8 @@ pub fn status_indicator(state: SidebarLoadingState, theme: Theme) -> Option<AnyE
     }
 }
 
-/// Placeholder titles the server's autotitle treats as unset. Mirrors
-/// `titles.IsGenericTitle` in the server; keep the two lists in step.
+/// Placeholder titles the server's autotitle treats as unset. Kept for
+/// display fallbacks; pending state itself comes from the server.
 pub fn is_generic_title(title: &str) -> bool {
     matches!(
         title.trim(),
@@ -143,8 +143,7 @@ pub fn title_is_pending(
     loading_state: Option<SidebarLoadingState>,
 ) -> bool {
     let is_active = loading_state.is_some();
-    let has_messages = session.message_count.unwrap_or(0) >= 1;
-    is_generic_title(session.display_title()) && (is_active || has_messages)
+    session.title_pending || (is_active && is_generic_title(session.display_title()))
 }
 
 /// Render the live elapsed label for a working row. Waiting rows deliberately

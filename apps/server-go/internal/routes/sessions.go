@@ -11,6 +11,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/titles"
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/run"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services"
@@ -84,8 +85,9 @@ func sessionHeaderToProto(h types.SessionHeader) *consolev1.SessionHeader {
 		Id: h.ID, Title: h.Title, Cwd: h.Cwd,
 		ModelId: h.ModelID, Provider: h.Provider, ApprovalMode: h.ApprovalMode,
 		CreatedAt: h.CreatedAt, UpdatedAt: h.UpdatedAt,
-		MessageCount: func() *int32 { v := int32(h.MessageCount); return &v }(),
-		Status:       h.Status,
+		MessageCount:  func() *int32 { v := int32(h.MessageCount); return &v }(),
+		Status:        h.Status,
+		TitlePending:  titles.IsGenericTitle(h.Title) && h.MessageCount > 0,
 	}
 	if h.ProjectID != nil {
 		out.ProjectId = h.ProjectID
