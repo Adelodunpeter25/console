@@ -1,4 +1,4 @@
-// Todo update + subagent lifecycle frames migration coverage. The subagent
+// Subagent lifecycle frame migration coverage. The subagent
 // payloads are flattened under the frame's type tag (no nested object),
 // which subagentFrame splices into the envelope; this test pins that shape
 // alongside the raw proto payloads.
@@ -60,31 +60,6 @@ func flatten(t *testing.T, kind string, msg proto.Message) string {
 	}
 	b.WriteByte('}')
 	return b.String()
-}
-
-func TestTodoUpdateFrameMatchesFixture(t *testing.T) {
-	items := []*consolev1.TodoItem{{Id: 1, Content: "a", Status: "pending"}}
-	elements := make([]json.RawMessage, 0, len(items))
-	for _, item := range items {
-		raw, err := protojson.Marshal(item)
-		if err != nil {
-			t.Fatal(err)
-		}
-		elements = append(elements, raw)
-	}
-	data, err := json.Marshal(elements)
-	if err != nil {
-		t.Fatal(err)
-	}
-	encoded, err := json.Marshal(map[string]any{
-		"type": "todoUpdate", "items": json.RawMessage(data), "action": "set",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.TrimSpace(string(encoded)) != frameFixture(t, "todo_update.json") {
-		t.Fatalf("todoUpdate drifted:\n got %s\nwant %s", encoded, frameFixture(t, "todo_update.json"))
-	}
 }
 
 func TestSubagentFramesMatchFixtures(t *testing.T) {

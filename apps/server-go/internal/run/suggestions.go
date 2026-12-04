@@ -23,7 +23,6 @@ const (
 	suggestionTimeout    = 15 * time.Second
 	maxSuggestionTurns   = 3
 	maxToolDigestEntries = 8
-	maxOpenTodos         = 5
 )
 
 // SuggestionsNotification carries the chips for one chat.
@@ -99,17 +98,6 @@ func (s *Service) generateSuggestions(ctx context.Context, sessionID, providerID
 	in, ok := suggestionInput(history)
 	if !ok {
 		return nil
-	}
-	if todos, err := s.sessions.GetSessionTodos(sessionID); err == nil {
-		for _, todo := range todos {
-			if todo.Status == "completed" {
-				continue
-			}
-			in.OpenTodos = append(in.OpenTodos, fmt.Sprintf("[%s] %s", todo.Status, truncateRunes(todo.Content, 100)))
-			if len(in.OpenTodos) == maxOpenTodos {
-				break
-			}
-		}
 	}
 	model := roles.ResolveRoleModel(roles.Smol, s.resolveModel(ctx, providerID, modelID), ref)
 	provider, err := s.Lookup(model.Provider)

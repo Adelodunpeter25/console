@@ -121,21 +121,6 @@ const bootstrapScript = `
         return typeof res === "object" ? JSON.stringify(res) : String(res);
     };
 
-    // Todo list helper
-    globalThis.todo = async function(op, arg) {
-        const input = { op: String(op) };
-        if (typeof arg === "number") {
-            input.index = arg;
-        } else if (Array.isArray(arg)) {
-            input.tasks = arg;
-        } else if (typeof arg === "string") {
-            input.tasks = [arg];
-        } else if (typeof arg === "object" && arg !== null) {
-            Object.assign(input, arg);
-        }
-        return await bridge.call({ tool: "todo", input: input });
-    };
-
     // batchWrite(files, [options]): files is [{path, content}, ...].
     globalThis.batchWrite = async function(files, options) {
         const input = Object.assign({ files: files }, options || {});

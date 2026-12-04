@@ -389,18 +389,6 @@ func WireFrame(e loop.Event) (string, any, bool) {
 			return "", nil, true
 		}
 		return "browserAction", map[string]any{"type": "browserAction", "request": json.RawMessage(raw)}, false
-	case loop.EventTodoUpdate:
-		items := make([]*consolev1.TodoItem, 0, len(e.Items))
-		for _, item := range e.Items {
-			items = append(items, &consolev1.TodoItem{
-				Id: int32(item.ID), Content: item.Content, Status: item.Status,
-			})
-		}
-		data, err := marshalProtoList(items)
-		if err != nil {
-			return "", nil, true
-		}
-		return "todoUpdate", map[string]any{"type": "todoUpdate", "items": data, "action": e.Action}, false
 	case loop.EventSubagentStart, loop.EventSubagentActivity, loop.EventSubagentEnd:
 		return SubagentFrame(e)
 	case loop.EventBackgroundWork:

@@ -33,7 +33,6 @@ type Turn struct {
 type Input struct {
 	Turns      []Turn
 	ToolDigest string
-	OpenTodos  []string
 }
 
 // Parse extracts up to MaxItems usable suggestions from model output.
@@ -80,9 +79,6 @@ func Generate(ctx context.Context, provider loop.Provider, model, thinkingLevel 
 	}
 	if in.ToolDigest != "" {
 		prompt.WriteString("\n\nWork done: " + in.ToolDigest)
-	}
-	if len(in.OpenTodos) > 0 {
-		prompt.WriteString("\n\nOpen tasks:\n- " + strings.Join(in.OpenTodos, "\n- "))
 	}
 	events := stream.New[loop.Event]()
 	req := loop.TurnRequest{

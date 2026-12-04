@@ -68,8 +68,6 @@ func builtinLabel(name string) string {
 		return "Ask Question"
 	case "askMany":
 		return "Ask Questions"
-	case "todo":
-		return "Todo"
 	case "memory":
 		return "Memory"
 	case "readChat":
@@ -301,8 +299,6 @@ func ToolIconKey(name string) string {
 		return "globe"
 	case "render", "preview":
 		return "chart"
-	case "todo":
-		return "list"
 	case "memory", "readChat":
 		// Cross-session recall: reading another chat is the same kind
 		// of act as recalling a stored memory.

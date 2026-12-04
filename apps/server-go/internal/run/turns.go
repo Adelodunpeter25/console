@@ -22,7 +22,6 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/mcp"
-	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 )
 
 // setStatus persists the indexed session status that session lists and the
@@ -87,17 +86,8 @@ func (s *Service) execute(ctx context.Context, sessionID, runID string, first Pr
 		}
 		next, hasNext := s.nextTurn(currentCtx, turnErr, sessionID, hub)
 		if !hasNext {
-			// Terminal frame: sessionEnd always
-			// closes the wire stream, on done and on abort alike. A finished
-			// (all-completed) todo list is cleared first so the next run
-			// starts fresh, with an empty todoUpdate so the card clears too.
-			if todos, err := s.sessions.GetSessionTodos(sessionID); err == nil && len(todos) > 0 {
-				if err := s.sessions.ClearCompletedTodos(sessionID); err == nil {
-					if cleared, err := s.sessions.GetSessionTodos(sessionID); err == nil && len(cleared) == 0 {
-						hub.Broadcast(loop.Event{Kind: loop.EventTodoUpdate, Items: []types.TodoItem{}, Action: "updated"})
-					}
-				}
-			}
+			// Terminal frame: sessionEnd always closes the wire stream, on
+			// done and on abort alike.
 			aborted := currentCtx.Err() != nil
 			if aborted {
 				// Abort/steer is a user action, not a failure: settle done
@@ -436,17 +426,12 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	guard := permissions.NewGuard(header.Cwd)
 
 	askHandler := s.decisions.AskHandlerFor(sessionID, hub)
-	onTodoUpdate := func(items []types.TodoItem, action string) {
-		hub.Broadcast(loop.Event{Kind: loop.EventTodoUpdate, Items: items, Action: action})
-	}
 	// Bound before the tool list: requestFullAccess closes over both.
 	var registry *tools.Registry
 	var executor *loop.Executor
 	toolList := make([]tools.Tool, 0, len(tools.DefaultTools())+1)
 	for _, t := range tools.DefaultTools() {
 		switch t.Name() {
-		case "todo":
-			toolList = append(toolList, tools.NewTodoToolWithUpdate(sessionID, s.sessions, onTodoUpdate))
 		case "ask":
 			toolList = append(toolList, tools.NewAskTool(askHandler))
 		case "askMany":
@@ -624,7 +609,6 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	agent := loop.New(provider, executor, s.sessions)
 	agent.Usage = usage
 	agent.UserMessageID = turn.UserMessageID
-	agent.TodoReminders = mode != permissions.PlanMode
 	agent.ToolDefs = func() []tools.Definition {
 		var defs []tools.Definition
 		for _, def := range registry.Definitions() {

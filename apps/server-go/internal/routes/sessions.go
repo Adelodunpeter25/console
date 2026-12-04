@@ -713,25 +713,6 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 		return c.JSON(fiber.Map{"success": true, "data": data})
 	})
 
-	// GET /api/sessions/:id/todos — persisted todos for a session.
-	h.Get("/:id/todos", func(c *fiber.Ctx) error {
-		todos, err := sessions.GetSessionTodos(c.Params("id"))
-		if err != nil {
-			return sessionError(c, fiber.StatusInternalServerError, err.Error())
-		}
-		items := make([]*consolev1.TodoItem, 0, len(todos))
-		for _, item := range todos {
-			items = append(items, &consolev1.TodoItem{
-				Id: int32(item.ID), Content: item.Content, Status: item.Status,
-			})
-		}
-		data, err := marshalProtoList(items)
-		if err != nil {
-			return sessionError(c, fiber.StatusInternalServerError, "encode failed")
-		}
-		return c.JSON(fiber.Map{"success": true, "data": data})
-	})
-
 	// GET /api/sessions/:id/suggestions — the latest follow-up prompts, kept
 	// until the next run starts. Empty when there are none.
 	h.Get("/:id/suggestions", func(c *fiber.Ctx) error {

@@ -78,17 +78,6 @@ func RegisterBootstrapRoutes(app *fiber.App, sessions *services.SessionService, 
 			row.DiffText = nil
 		}
 
-		todos, err := sessions.GetSessionTodos(id)
-		if err != nil {
-			return sessionError(c, fiber.StatusInternalServerError, err.Error())
-		}
-		todoItems := make([]*consolev1.TodoItem, 0, len(todos))
-		for _, item := range todos {
-			todoItems = append(todoItems, &consolev1.TodoItem{
-				Id: int32(item.ID), Content: item.Content, Status: item.Status,
-			})
-		}
-
 		suggestions, err := sessions.GetSessionSuggestions(id)
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, err.Error())
@@ -123,7 +112,7 @@ func RegisterBootstrapRoutes(app *fiber.App, sessions *services.SessionService, 
 			}
 			body := &consolev1.SessionBootstrapResponse{
 				Header: header, Turns: result.Turns, HasMore: result.HasMore,
-				NextCursor: result.NextCursor, Changes: changeRows, Todos: todoItems,
+				NextCursor: result.NextCursor, Changes: changeRows,
 				Suggestions: suggestions, QueuedPrompts: queued, BackgroundWork: rows,
 				Draft: stored, PendingQuestions: pendingQuestions,
 			}
@@ -142,10 +131,6 @@ func RegisterBootstrapRoutes(app *fiber.App, sessions *services.SessionService, 
 			return sessionError(c, fiber.StatusInternalServerError, "encode failed")
 		}
 		changesData, err := marshalProtoList(changeRows)
-		if err != nil {
-			return sessionError(c, fiber.StatusInternalServerError, "encode failed")
-		}
-		todosData, err := marshalProtoList(todoItems)
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, "encode failed")
 		}
@@ -180,7 +165,6 @@ func RegisterBootstrapRoutes(app *fiber.App, sessions *services.SessionService, 
 			"hasMore":          result.HasMore,
 			"nextCursor":       result.NextCursor,
 			"changes":          changesData,
-			"todos":            todosData,
 			"suggestions":      suggestions,
 			"queuedPrompts":    queuedPrompts,
 			"backgroundWork":   work,

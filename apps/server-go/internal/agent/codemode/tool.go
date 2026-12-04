@@ -18,7 +18,7 @@ type codeResetInput struct{}
 func NewCodeTool(rt *Runtime) tools.Tool {
 	return tools.NewTool(
 		"code",
-		"Execute JavaScript in the session REPL to orchestrate file operations, shell commands, searches, and tools. Built-ins include $`cmd`, file, write, edit, glob, grep, list, fetch, webSearch, todo, ask, browser, console, mcp, tools, store, spawnContext — call help({query}) to search their docs or describe({name}) for one.",
+		"Execute JavaScript in the session REPL to orchestrate file operations, shell commands, searches, and tools. Built-ins include $`cmd`, file, write, edit, glob, grep, list, fetch, webSearch, ask, browser, console, mcp, tools, store, spawnContext — call help({query}) to search their docs or describe({name}) for one.",
 		tools.TierRead,
 		func(ctx context.Context, in codeInput) (any, error) {
 			timeout := time.Duration(in.TimeoutMs) * time.Millisecond
@@ -54,7 +54,7 @@ Direct tools are replaced by asynchronous JavaScript functions inside the script
 PLAN MODE: if the user asks for changes, call await requestFullAccess("short reason") inside code FIRST — before any write attempt.
 
 - Reading: file(path) is formatted for display (header + line numbers); to modify a file use fileRaw(path) or edit(), never write(p, await file(p)).
-- Builtins ($` + "`cmd`" + `, file, write, edit, glob, grep, list, fetch, webSearch, todo, ask, askMany, browser, console, mcp, tools, store, load, log, render, renderPreview, readChat, readSkill, writePlan, requestFullAccess, spawnContext): call help({query: "shell"}) to search or help() to list all; describe({name: "edit"}) for full docs on one.
+- Builtins ($` + "`cmd`" + `, file, write, edit, glob, grep, list, fetch, webSearch, ask, askMany, browser, console, mcp, tools, store, load, log, render, renderPreview, readChat, readSkill, writePlan, requestFullAccess, spawnContext): call help({query: "shell"}) to search or help() to list all; describe({name: "edit"}) for full docs on one.
 - Harness tools: listTools(), searchTools(query), describeTool(name), tools.<name>(input).
 - MCP servers: mcp.servers(), mcp.tools({id}), mcp.call({id, tool, args}). Do NOT use fetch/webSearch for configured MCP services.
 - Subagents: spawnContext({prompt, role}).

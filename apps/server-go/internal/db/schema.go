@@ -276,13 +276,6 @@ func InitSessionDB(db *sql.DB, path string) error {
 		CREATE INDEX IF NOT EXISTS idx_session_file_changes_turn
 			ON session_file_changes (turn_index, updated_at DESC);
 
-		CREATE TABLE IF NOT EXISTS session_todos (
-			id INTEGER PRIMARY KEY,
-			content TEXT NOT NULL,
-			status TEXT NOT NULL,
-			updated_at INTEGER NOT NULL
-		);
-
 		CREATE TABLE IF NOT EXISTS session_suggestions (
 			id INTEGER PRIMARY KEY CHECK (id = 1),
 			items TEXT NOT NULL,
@@ -328,6 +321,11 @@ func InitSessionDB(db *sql.DB, path string) error {
 		);
 	`)
 	if err != nil {
+		return err
+	}
+	// The session task list was removed; drop the table on databases that
+	// still carry it. Harmless when it is already gone.
+	if _, err := db.Exec(`DROP TABLE IF EXISTS session_todos`); err != nil {
 		return err
 	}
 

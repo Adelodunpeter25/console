@@ -448,23 +448,6 @@ func (s *SessionService) ReplaceMessages(sessionID string, messages []types.Agen
 	return s.inner.ReplaceMessages(sessionID, messages)
 }
 
-// Todo operations
-func (s *SessionService) SaveSessionTodos(sessionID string, items []types.TodoItem) error {
-	return s.inner.SaveSessionTodos(sessionID, items)
-}
-
-func (s *SessionService) GetSessionTodos(sessionID string) ([]types.TodoItem, error) {
-	return s.inner.GetSessionTodos(sessionID)
-}
-
-func (s *SessionService) ClearSessionTodos(sessionID string) error {
-	return s.inner.ClearSessionTodos(sessionID)
-}
-
-func (s *SessionService) ClearCompletedTodos(sessionID string) error {
-	return s.inner.ClearCompletedTodos(sessionID)
-}
-
 // Suggestion operations
 func (s *SessionService) SaveSessionSuggestions(sessionID string, items []string) error {
 	return s.inner.SaveSessionSuggestions(sessionID, items)

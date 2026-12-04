@@ -2,7 +2,7 @@
 //
 // A fork is a pure logical copy: new id, same cwd/project/model, same
 // worktree path (shared, never provisioned), messages through messageID
-// inclusive, file changes for those turns, and the current todo list.
+// inclusive and the file changes for those turns.
 // Subagents, queued prompts, and run state are never copied.
 package session
 
@@ -113,32 +113,6 @@ func (s *Service) Fork(sourceID, messageID string) (types.SessionHeader, error) 
 		copied = append(copied, forkMessage{id: m.id, role: m.role, content: bodies[i], createdAt: m.createdAt})
 	}
 
-	// Current todos snapshot (no history table, so the whole list carries).
-	todoRows, err := srcConn.Query(
-		`SELECT id, content, status FROM session_todos ORDER BY id ASC`)
-	if err != nil {
-		return types.SessionHeader{}, err
-	}
-	type todoRow struct {
-		id      int
-		content string
-		status  string
-	}
-	todos := make([]todoRow, 0)
-	for todoRows.Next() {
-		var tr todoRow
-		if err := todoRows.Scan(&tr.id, &tr.content, &tr.status); err != nil {
-			todoRows.Close()
-			return types.SessionHeader{}, err
-		}
-		todos = append(todos, tr)
-	}
-	if err := todoRows.Err(); err != nil {
-		todoRows.Close()
-		return types.SessionHeader{}, err
-	}
-	todoRows.Close()
-
 	// File changes for the copied turns: modern rows join on the copied
 	// user message ids (one turn per user message, changes recorded under
 	// that turn's user message id); legacy rows with no user message id
@@ -232,15 +206,6 @@ func (s *Service) Fork(sourceID, messageID string) (types.SessionHeader, error) 
 		// Re-split from the source's rebuilt JSON rather than copying parts,
 		// so a fork is built by exactly the same code as any other message.
 		if _, err := insertMessage(tx, s.imagesFor(newID, srcProject), false, withContent, m.id, m.role, m.content, m.createdAt); err != nil {
-			tx.Rollback()
-			cleanupGlobal()
-			return types.SessionHeader{}, err
-		}
-	}
-	for _, tr := range todos {
-		if _, err := tx.Exec(
-			`INSERT INTO session_todos (id, content, status, updated_at) VALUES (?, ?, ?, ?)`,
-			tr.id, tr.content, tr.status, now); err != nil {
 			tx.Rollback()
 			cleanupGlobal()
 			return types.SessionHeader{}, err

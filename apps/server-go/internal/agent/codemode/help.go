@@ -48,9 +48,6 @@ var builtinCatalog = []builtinDoc{
 	{name: "ask", group: "user", signature: "ask(question, [options], [isMultiSelect]) | ask({question, options, isMultiSelect, skippable})", doc: "Ask the user a clarifying question; returns their answer. Pass skippable:false for a required question."},
 	{name: "askMany", group: "user", signature: "askMany(questions)", doc: "Ask the user multiple questions in sequence."},
 
-	// Session task list
-	{name: "todo", group: "session", signature: "todo(op, [arg])", doc: "Manage the session task list, e.g. todo('view'), todo('start', 1), todo('done', 1)."},
-
 	// Artifacts and context
 	{name: "render", group: "artifacts", signature: "render({html|path, title?, height?})", doc: "Publish an interactive HTML page inline in the chat."},
 	{name: "renderPreview", group: "artifacts", signature: "renderPreview({html|path, appearance?, click?, type?})", doc: "Verify an HTML page in the desktop browser and return a screenshot + console errors."},

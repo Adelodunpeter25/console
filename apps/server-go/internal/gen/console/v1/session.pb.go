@@ -21,71 +21,6 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// Sessions (Phase 3, first slice: todos). Session headers, messages, and
-// content parts follow in later slices of this file.
-//
-// Todo statuses stay plain strings — pending, in_progress, completed —
-// matched literally on all three sides; no enum, no trimming needed.
-type TodoItem struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            int32                  `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
-	Content       string                 `protobuf:"bytes,2,opt,name=content,proto3" json:"content,omitempty"`
-	Status        string                 `protobuf:"bytes,3,opt,name=status,proto3" json:"status,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *TodoItem) Reset() {
-	*x = TodoItem{}
-	mi := &file_console_v1_session_proto_msgTypes[0]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *TodoItem) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*TodoItem) ProtoMessage() {}
-
-func (x *TodoItem) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_session_proto_msgTypes[0]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use TodoItem.ProtoReflect.Descriptor instead.
-func (*TodoItem) Descriptor() ([]byte, []int) {
-	return file_console_v1_session_proto_rawDescGZIP(), []int{0}
-}
-
-func (x *TodoItem) GetId() int32 {
-	if x != nil {
-		return x.Id
-	}
-	return 0
-}
-
-func (x *TodoItem) GetContent() string {
-	if x != nil {
-		return x.Content
-	}
-	return ""
-}
-
-func (x *TodoItem) GetStatus() string {
-	if x != nil {
-		return x.Status
-	}
-	return ""
-}
-
 // Session headers (Phase 3, second slice). Requests stay hand-parsed:
 // create/update distinguish omitted from explicit null (scratchpad), which
 // no proto field can express. The GET /:id detail envelope is mixed until
@@ -106,7 +41,7 @@ type SessionWorktree struct {
 
 func (x *SessionWorktree) Reset() {
 	*x = SessionWorktree{}
-	mi := &file_console_v1_session_proto_msgTypes[1]
+	mi := &file_console_v1_session_proto_msgTypes[0]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -118,7 +53,7 @@ func (x *SessionWorktree) String() string {
 func (*SessionWorktree) ProtoMessage() {}
 
 func (x *SessionWorktree) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_session_proto_msgTypes[1]
+	mi := &file_console_v1_session_proto_msgTypes[0]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -131,7 +66,7 @@ func (x *SessionWorktree) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionWorktree.ProtoReflect.Descriptor instead.
 func (*SessionWorktree) Descriptor() ([]byte, []int) {
-	return file_console_v1_session_proto_rawDescGZIP(), []int{1}
+	return file_console_v1_session_proto_rawDescGZIP(), []int{0}
 }
 
 func (x *SessionWorktree) GetPath() string {
@@ -189,7 +124,7 @@ type SessionHeader struct {
 
 func (x *SessionHeader) Reset() {
 	*x = SessionHeader{}
-	mi := &file_console_v1_session_proto_msgTypes[2]
+	mi := &file_console_v1_session_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -201,7 +136,7 @@ func (x *SessionHeader) String() string {
 func (*SessionHeader) ProtoMessage() {}
 
 func (x *SessionHeader) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_session_proto_msgTypes[2]
+	mi := &file_console_v1_session_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -214,7 +149,7 @@ func (x *SessionHeader) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionHeader.ProtoReflect.Descriptor instead.
 func (*SessionHeader) Descriptor() ([]byte, []int) {
-	return file_console_v1_session_proto_rawDescGZIP(), []int{2}
+	return file_console_v1_session_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *SessionHeader) GetId() string {
@@ -381,7 +316,7 @@ type SessionListItem struct {
 
 func (x *SessionListItem) Reset() {
 	*x = SessionListItem{}
-	mi := &file_console_v1_session_proto_msgTypes[3]
+	mi := &file_console_v1_session_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -393,7 +328,7 @@ func (x *SessionListItem) String() string {
 func (*SessionListItem) ProtoMessage() {}
 
 func (x *SessionListItem) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_session_proto_msgTypes[3]
+	mi := &file_console_v1_session_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -406,7 +341,7 @@ func (x *SessionListItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionListItem.ProtoReflect.Descriptor instead.
 func (*SessionListItem) Descriptor() ([]byte, []int) {
-	return file_console_v1_session_proto_rawDescGZIP(), []int{3}
+	return file_console_v1_session_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *SessionListItem) GetId() string {
@@ -517,7 +452,7 @@ type SessionDeleteResponse struct {
 
 func (x *SessionDeleteResponse) Reset() {
 	*x = SessionDeleteResponse{}
-	mi := &file_console_v1_session_proto_msgTypes[4]
+	mi := &file_console_v1_session_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -529,7 +464,7 @@ func (x *SessionDeleteResponse) String() string {
 func (*SessionDeleteResponse) ProtoMessage() {}
 
 func (x *SessionDeleteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_session_proto_msgTypes[4]
+	mi := &file_console_v1_session_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -542,7 +477,7 @@ func (x *SessionDeleteResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionDeleteResponse.ProtoReflect.Descriptor instead.
 func (*SessionDeleteResponse) Descriptor() ([]byte, []int) {
-	return file_console_v1_session_proto_rawDescGZIP(), []int{4}
+	return file_console_v1_session_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *SessionDeleteResponse) GetId() string {
@@ -569,7 +504,7 @@ type SessionRestoreResponse struct {
 
 func (x *SessionRestoreResponse) Reset() {
 	*x = SessionRestoreResponse{}
-	mi := &file_console_v1_session_proto_msgTypes[5]
+	mi := &file_console_v1_session_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -581,7 +516,7 @@ func (x *SessionRestoreResponse) String() string {
 func (*SessionRestoreResponse) ProtoMessage() {}
 
 func (x *SessionRestoreResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_session_proto_msgTypes[5]
+	mi := &file_console_v1_session_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -594,7 +529,7 @@ func (x *SessionRestoreResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionRestoreResponse.ProtoReflect.Descriptor instead.
 func (*SessionRestoreResponse) Descriptor() ([]byte, []int) {
-	return file_console_v1_session_proto_rawDescGZIP(), []int{5}
+	return file_console_v1_session_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *SessionRestoreResponse) GetId() string {
@@ -621,7 +556,7 @@ type SessionSettleResponse struct {
 
 func (x *SessionSettleResponse) Reset() {
 	*x = SessionSettleResponse{}
-	mi := &file_console_v1_session_proto_msgTypes[6]
+	mi := &file_console_v1_session_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -633,7 +568,7 @@ func (x *SessionSettleResponse) String() string {
 func (*SessionSettleResponse) ProtoMessage() {}
 
 func (x *SessionSettleResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_session_proto_msgTypes[6]
+	mi := &file_console_v1_session_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -646,7 +581,7 @@ func (x *SessionSettleResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionSettleResponse.ProtoReflect.Descriptor instead.
 func (*SessionSettleResponse) Descriptor() ([]byte, []int) {
-	return file_console_v1_session_proto_rawDescGZIP(), []int{6}
+	return file_console_v1_session_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *SessionSettleResponse) GetId() string {
@@ -673,7 +608,7 @@ type SessionPermanentDeleteResponse struct {
 
 func (x *SessionPermanentDeleteResponse) Reset() {
 	*x = SessionPermanentDeleteResponse{}
-	mi := &file_console_v1_session_proto_msgTypes[7]
+	mi := &file_console_v1_session_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -685,7 +620,7 @@ func (x *SessionPermanentDeleteResponse) String() string {
 func (*SessionPermanentDeleteResponse) ProtoMessage() {}
 
 func (x *SessionPermanentDeleteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_session_proto_msgTypes[7]
+	mi := &file_console_v1_session_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -698,7 +633,7 @@ func (x *SessionPermanentDeleteResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionPermanentDeleteResponse.ProtoReflect.Descriptor instead.
 func (*SessionPermanentDeleteResponse) Descriptor() ([]byte, []int) {
-	return file_console_v1_session_proto_rawDescGZIP(), []int{7}
+	return file_console_v1_session_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *SessionPermanentDeleteResponse) GetId() string {
@@ -738,7 +673,7 @@ type SessionFileChange struct {
 
 func (x *SessionFileChange) Reset() {
 	*x = SessionFileChange{}
-	mi := &file_console_v1_session_proto_msgTypes[8]
+	mi := &file_console_v1_session_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -750,7 +685,7 @@ func (x *SessionFileChange) String() string {
 func (*SessionFileChange) ProtoMessage() {}
 
 func (x *SessionFileChange) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_session_proto_msgTypes[8]
+	mi := &file_console_v1_session_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -763,7 +698,7 @@ func (x *SessionFileChange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionFileChange.ProtoReflect.Descriptor instead.
 func (*SessionFileChange) Descriptor() ([]byte, []int) {
-	return file_console_v1_session_proto_rawDescGZIP(), []int{8}
+	return file_console_v1_session_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *SessionFileChange) GetPath() string {
@@ -838,7 +773,7 @@ type SessionFileChangeDiff struct {
 
 func (x *SessionFileChangeDiff) Reset() {
 	*x = SessionFileChangeDiff{}
-	mi := &file_console_v1_session_proto_msgTypes[9]
+	mi := &file_console_v1_session_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -850,7 +785,7 @@ func (x *SessionFileChangeDiff) String() string {
 func (*SessionFileChangeDiff) ProtoMessage() {}
 
 func (x *SessionFileChangeDiff) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_session_proto_msgTypes[9]
+	mi := &file_console_v1_session_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -863,7 +798,7 @@ func (x *SessionFileChangeDiff) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionFileChangeDiff.ProtoReflect.Descriptor instead.
 func (*SessionFileChangeDiff) Descriptor() ([]byte, []int) {
-	return file_console_v1_session_proto_rawDescGZIP(), []int{9}
+	return file_console_v1_session_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *SessionFileChangeDiff) GetDiffText() string {
@@ -895,7 +830,7 @@ type SubagentActivityItem struct {
 
 func (x *SubagentActivityItem) Reset() {
 	*x = SubagentActivityItem{}
-	mi := &file_console_v1_session_proto_msgTypes[10]
+	mi := &file_console_v1_session_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -907,7 +842,7 @@ func (x *SubagentActivityItem) String() string {
 func (*SubagentActivityItem) ProtoMessage() {}
 
 func (x *SubagentActivityItem) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_session_proto_msgTypes[10]
+	mi := &file_console_v1_session_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -920,7 +855,7 @@ func (x *SubagentActivityItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubagentActivityItem.ProtoReflect.Descriptor instead.
 func (*SubagentActivityItem) Descriptor() ([]byte, []int) {
-	return file_console_v1_session_proto_rawDescGZIP(), []int{10}
+	return file_console_v1_session_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *SubagentActivityItem) GetTurnIndex() int32 {
@@ -992,7 +927,7 @@ type SubagentInfo struct {
 
 func (x *SubagentInfo) Reset() {
 	*x = SubagentInfo{}
-	mi := &file_console_v1_session_proto_msgTypes[11]
+	mi := &file_console_v1_session_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1004,7 +939,7 @@ func (x *SubagentInfo) String() string {
 func (*SubagentInfo) ProtoMessage() {}
 
 func (x *SubagentInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_session_proto_msgTypes[11]
+	mi := &file_console_v1_session_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1017,7 +952,7 @@ func (x *SubagentInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubagentInfo.ProtoReflect.Descriptor instead.
 func (*SubagentInfo) Descriptor() ([]byte, []int) {
-	return file_console_v1_session_proto_rawDescGZIP(), []int{11}
+	return file_console_v1_session_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *SubagentInfo) GetSubagentId() string {
@@ -1138,7 +1073,7 @@ type QueuedPrompt struct {
 
 func (x *QueuedPrompt) Reset() {
 	*x = QueuedPrompt{}
-	mi := &file_console_v1_session_proto_msgTypes[12]
+	mi := &file_console_v1_session_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1150,7 +1085,7 @@ func (x *QueuedPrompt) String() string {
 func (*QueuedPrompt) ProtoMessage() {}
 
 func (x *QueuedPrompt) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_session_proto_msgTypes[12]
+	mi := &file_console_v1_session_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1163,7 +1098,7 @@ func (x *QueuedPrompt) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QueuedPrompt.ProtoReflect.Descriptor instead.
 func (*QueuedPrompt) Descriptor() ([]byte, []int) {
-	return file_console_v1_session_proto_rawDescGZIP(), []int{12}
+	return file_console_v1_session_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *QueuedPrompt) GetId() string {
@@ -1262,7 +1197,7 @@ type SubagentStartEvent struct {
 
 func (x *SubagentStartEvent) Reset() {
 	*x = SubagentStartEvent{}
-	mi := &file_console_v1_session_proto_msgTypes[13]
+	mi := &file_console_v1_session_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1274,7 +1209,7 @@ func (x *SubagentStartEvent) String() string {
 func (*SubagentStartEvent) ProtoMessage() {}
 
 func (x *SubagentStartEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_session_proto_msgTypes[13]
+	mi := &file_console_v1_session_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1287,7 +1222,7 @@ func (x *SubagentStartEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubagentStartEvent.ProtoReflect.Descriptor instead.
 func (*SubagentStartEvent) Descriptor() ([]byte, []int) {
-	return file_console_v1_session_proto_rawDescGZIP(), []int{13}
+	return file_console_v1_session_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *SubagentStartEvent) GetSubagentId() string {
@@ -1347,7 +1282,7 @@ type SubagentActivityEvent struct {
 
 func (x *SubagentActivityEvent) Reset() {
 	*x = SubagentActivityEvent{}
-	mi := &file_console_v1_session_proto_msgTypes[14]
+	mi := &file_console_v1_session_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1359,7 +1294,7 @@ func (x *SubagentActivityEvent) String() string {
 func (*SubagentActivityEvent) ProtoMessage() {}
 
 func (x *SubagentActivityEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_session_proto_msgTypes[14]
+	mi := &file_console_v1_session_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1372,7 +1307,7 @@ func (x *SubagentActivityEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubagentActivityEvent.ProtoReflect.Descriptor instead.
 func (*SubagentActivityEvent) Descriptor() ([]byte, []int) {
-	return file_console_v1_session_proto_rawDescGZIP(), []int{14}
+	return file_console_v1_session_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *SubagentActivityEvent) GetSubagentId() string {
@@ -1437,7 +1372,7 @@ type SubagentEndEvent struct {
 
 func (x *SubagentEndEvent) Reset() {
 	*x = SubagentEndEvent{}
-	mi := &file_console_v1_session_proto_msgTypes[15]
+	mi := &file_console_v1_session_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1449,7 +1384,7 @@ func (x *SubagentEndEvent) String() string {
 func (*SubagentEndEvent) ProtoMessage() {}
 
 func (x *SubagentEndEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_session_proto_msgTypes[15]
+	mi := &file_console_v1_session_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1462,7 +1397,7 @@ func (x *SubagentEndEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubagentEndEvent.ProtoReflect.Descriptor instead.
 func (*SubagentEndEvent) Descriptor() ([]byte, []int) {
-	return file_console_v1_session_proto_rawDescGZIP(), []int{15}
+	return file_console_v1_session_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *SubagentEndEvent) GetSubagentId() string {
@@ -1516,7 +1451,7 @@ type SessionMessagesPage struct {
 
 func (x *SessionMessagesPage) Reset() {
 	*x = SessionMessagesPage{}
-	mi := &file_console_v1_session_proto_msgTypes[16]
+	mi := &file_console_v1_session_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1528,7 +1463,7 @@ func (x *SessionMessagesPage) String() string {
 func (*SessionMessagesPage) ProtoMessage() {}
 
 func (x *SessionMessagesPage) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_session_proto_msgTypes[16]
+	mi := &file_console_v1_session_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1541,7 +1476,7 @@ func (x *SessionMessagesPage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionMessagesPage.ProtoReflect.Descriptor instead.
 func (*SessionMessagesPage) Descriptor() ([]byte, []int) {
-	return file_console_v1_session_proto_rawDescGZIP(), []int{16}
+	return file_console_v1_session_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *SessionMessagesPage) GetHeader() *SessionHeader {
@@ -1594,7 +1529,7 @@ type BackgroundWork struct {
 
 func (x *BackgroundWork) Reset() {
 	*x = BackgroundWork{}
-	mi := &file_console_v1_session_proto_msgTypes[17]
+	mi := &file_console_v1_session_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1606,7 +1541,7 @@ func (x *BackgroundWork) String() string {
 func (*BackgroundWork) ProtoMessage() {}
 
 func (x *BackgroundWork) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_session_proto_msgTypes[17]
+	mi := &file_console_v1_session_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1619,7 +1554,7 @@ func (x *BackgroundWork) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BackgroundWork.ProtoReflect.Descriptor instead.
 func (*BackgroundWork) Descriptor() ([]byte, []int) {
-	return file_console_v1_session_proto_rawDescGZIP(), []int{17}
+	return file_console_v1_session_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *BackgroundWork) GetId() string {
@@ -1718,7 +1653,6 @@ type SessionBootstrapResponse struct {
 	HasMore          bool                   `protobuf:"varint,3,opt,name=has_more,json=hasMore,proto3" json:"has_more,omitempty"`
 	NextCursor       *int64                 `protobuf:"varint,4,opt,name=next_cursor,json=nextCursor,proto3,oneof" json:"next_cursor,omitempty"`
 	Changes          []*SessionFileChange   `protobuf:"bytes,5,rep,name=changes,proto3" json:"changes,omitempty"`
-	Todos            []*TodoItem            `protobuf:"bytes,6,rep,name=todos,proto3" json:"todos,omitempty"`
 	Suggestions      []string               `protobuf:"bytes,7,rep,name=suggestions,proto3" json:"suggestions,omitempty"`
 	QueuedPrompts    []*QueuedPrompt        `protobuf:"bytes,8,rep,name=queued_prompts,json=queuedPrompts,proto3" json:"queued_prompts,omitempty"`
 	BackgroundWork   []*BackgroundWork      `protobuf:"bytes,9,rep,name=background_work,json=backgroundWork,proto3" json:"background_work,omitempty"`
@@ -1731,7 +1665,7 @@ type SessionBootstrapResponse struct {
 
 func (x *SessionBootstrapResponse) Reset() {
 	*x = SessionBootstrapResponse{}
-	mi := &file_console_v1_session_proto_msgTypes[18]
+	mi := &file_console_v1_session_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1743,7 +1677,7 @@ func (x *SessionBootstrapResponse) String() string {
 func (*SessionBootstrapResponse) ProtoMessage() {}
 
 func (x *SessionBootstrapResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_session_proto_msgTypes[18]
+	mi := &file_console_v1_session_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1756,7 +1690,7 @@ func (x *SessionBootstrapResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionBootstrapResponse.ProtoReflect.Descriptor instead.
 func (*SessionBootstrapResponse) Descriptor() ([]byte, []int) {
-	return file_console_v1_session_proto_rawDescGZIP(), []int{18}
+	return file_console_v1_session_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *SessionBootstrapResponse) GetHeader() *SessionHeader {
@@ -1783,13 +1717,6 @@ func (x *SessionBootstrapResponse) GetNextCursor() int64 {
 func (x *SessionBootstrapResponse) GetChanges() []*SessionFileChange {
 	if x != nil {
 		return x.Changes
-	}
-	return nil
-}
-
-func (x *SessionBootstrapResponse) GetTodos() []*TodoItem {
-	if x != nil {
-		return x.Todos
 	}
 	return nil
 }
@@ -1841,11 +1768,7 @@ var File_console_v1_session_proto protoreflect.FileDescriptor
 const file_console_v1_session_proto_rawDesc = "" +
 	"\n" +
 	"\x18console/v1/session.proto\x12\n" +
-	"console.v1\x1a\x16console/v1/draft.proto\x1a\x16console/v1/event.proto\x1a\x18console/v1/message.proto\"L\n" +
-	"\bTodoItem\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\x05R\x02id\x12\x18\n" +
-	"\acontent\x18\x02 \x01(\tR\acontent\x12\x16\n" +
-	"\x06status\x18\x03 \x01(\tR\x06status\"Q\n" +
+	"console.v1\x1a\x16console/v1/draft.proto\x1a\x16console/v1/event.proto\x1a\x18console/v1/message.proto\"Q\n" +
 	"\x0fSessionWorktree\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x16\n" +
 	"\x06branch\x18\x02 \x01(\tR\x06branch\x12\x12\n" +
@@ -2065,14 +1988,13 @@ const file_console_v1_session_proto_rawDesc = "" +
 	"\f_finished_atB\n" +
 	"\n" +
 	"\b_summaryB\b\n" +
-	"\x06_error\"\x8a\x05\n" +
+	"\x06_error\"\xeb\x04\n" +
 	"\x18SessionBootstrapResponse\x121\n" +
 	"\x06header\x18\x01 \x01(\v2\x19.console.v1.SessionHeaderR\x06header\x12\x19\n" +
 	"\bhas_more\x18\x03 \x01(\bR\ahasMore\x12$\n" +
 	"\vnext_cursor\x18\x04 \x01(\x03H\x00R\n" +
 	"nextCursor\x88\x01\x01\x127\n" +
-	"\achanges\x18\x05 \x03(\v2\x1d.console.v1.SessionFileChangeR\achanges\x12*\n" +
-	"\x05todos\x18\x06 \x03(\v2\x14.console.v1.TodoItemR\x05todos\x12 \n" +
+	"\achanges\x18\x05 \x03(\v2\x1d.console.v1.SessionFileChangeR\achanges\x12 \n" +
 	"\vsuggestions\x18\a \x03(\tR\vsuggestions\x12?\n" +
 	"\x0equeued_prompts\x18\b \x03(\v2\x18.console.v1.QueuedPromptR\rqueuedPrompts\x12C\n" +
 	"\x0fbackground_work\x18\t \x03(\v2\x1a.console.v1.BackgroundWorkR\x0ebackgroundWork\x120\n" +
@@ -2081,7 +2003,7 @@ const file_console_v1_session_proto_rawDesc = "" +
 	"\x11pending_questions\x18\f \x03(\v2\x1e.console.v1.AskQuestionRequestR\x10pendingQuestions\x120\n" +
 	"\x05turns\x18\r \x03(\v2\x1a.console.v1.TranscriptTurnR\x05turnsB\x0e\n" +
 	"\f_next_cursorB\b\n" +
-	"\x06_draftJ\x04\b\x02\x10\x03J\x04\b\v\x10\fR\bmessagesR\fwake_recordsBUZSgithub.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1;consolev1b\x06proto3"
+	"\x06_draftJ\x04\b\x02\x10\x03J\x04\b\x06\x10\aJ\x04\b\v\x10\fR\bmessagesR\fwake_recordsR\x05todosBUZSgithub.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1;consolev1b\x06proto3"
 
 var (
 	file_console_v1_session_proto_rawDescOnce sync.Once
@@ -2095,56 +2017,54 @@ func file_console_v1_session_proto_rawDescGZIP() []byte {
 	return file_console_v1_session_proto_rawDescData
 }
 
-var file_console_v1_session_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
+var file_console_v1_session_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
 var file_console_v1_session_proto_goTypes = []any{
-	(*TodoItem)(nil),                       // 0: console.v1.TodoItem
-	(*SessionWorktree)(nil),                // 1: console.v1.SessionWorktree
-	(*SessionHeader)(nil),                  // 2: console.v1.SessionHeader
-	(*SessionListItem)(nil),                // 3: console.v1.SessionListItem
-	(*SessionDeleteResponse)(nil),          // 4: console.v1.SessionDeleteResponse
-	(*SessionRestoreResponse)(nil),         // 5: console.v1.SessionRestoreResponse
-	(*SessionSettleResponse)(nil),          // 6: console.v1.SessionSettleResponse
-	(*SessionPermanentDeleteResponse)(nil), // 7: console.v1.SessionPermanentDeleteResponse
-	(*SessionFileChange)(nil),              // 8: console.v1.SessionFileChange
-	(*SessionFileChangeDiff)(nil),          // 9: console.v1.SessionFileChangeDiff
-	(*SubagentActivityItem)(nil),           // 10: console.v1.SubagentActivityItem
-	(*SubagentInfo)(nil),                   // 11: console.v1.SubagentInfo
-	(*QueuedPrompt)(nil),                   // 12: console.v1.QueuedPrompt
-	(*SubagentStartEvent)(nil),             // 13: console.v1.SubagentStartEvent
-	(*SubagentActivityEvent)(nil),          // 14: console.v1.SubagentActivityEvent
-	(*SubagentEndEvent)(nil),               // 15: console.v1.SubagentEndEvent
-	(*SessionMessagesPage)(nil),            // 16: console.v1.SessionMessagesPage
-	(*BackgroundWork)(nil),                 // 17: console.v1.BackgroundWork
-	(*SessionBootstrapResponse)(nil),       // 18: console.v1.SessionBootstrapResponse
-	nil,                                    // 19: console.v1.BackgroundWork.MetadataEntry
-	(*ImageAttachment)(nil),                // 20: console.v1.ImageAttachment
-	(*BrowserAnnotation)(nil),              // 21: console.v1.BrowserAnnotation
-	(*TranscriptTurn)(nil),                 // 22: console.v1.TranscriptTurn
-	(*ChatDraft)(nil),                      // 23: console.v1.ChatDraft
-	(*AskQuestionRequest)(nil),             // 24: console.v1.AskQuestionRequest
+	(*SessionWorktree)(nil),                // 0: console.v1.SessionWorktree
+	(*SessionHeader)(nil),                  // 1: console.v1.SessionHeader
+	(*SessionListItem)(nil),                // 2: console.v1.SessionListItem
+	(*SessionDeleteResponse)(nil),          // 3: console.v1.SessionDeleteResponse
+	(*SessionRestoreResponse)(nil),         // 4: console.v1.SessionRestoreResponse
+	(*SessionSettleResponse)(nil),          // 5: console.v1.SessionSettleResponse
+	(*SessionPermanentDeleteResponse)(nil), // 6: console.v1.SessionPermanentDeleteResponse
+	(*SessionFileChange)(nil),              // 7: console.v1.SessionFileChange
+	(*SessionFileChangeDiff)(nil),          // 8: console.v1.SessionFileChangeDiff
+	(*SubagentActivityItem)(nil),           // 9: console.v1.SubagentActivityItem
+	(*SubagentInfo)(nil),                   // 10: console.v1.SubagentInfo
+	(*QueuedPrompt)(nil),                   // 11: console.v1.QueuedPrompt
+	(*SubagentStartEvent)(nil),             // 12: console.v1.SubagentStartEvent
+	(*SubagentActivityEvent)(nil),          // 13: console.v1.SubagentActivityEvent
+	(*SubagentEndEvent)(nil),               // 14: console.v1.SubagentEndEvent
+	(*SessionMessagesPage)(nil),            // 15: console.v1.SessionMessagesPage
+	(*BackgroundWork)(nil),                 // 16: console.v1.BackgroundWork
+	(*SessionBootstrapResponse)(nil),       // 17: console.v1.SessionBootstrapResponse
+	nil,                                    // 18: console.v1.BackgroundWork.MetadataEntry
+	(*ImageAttachment)(nil),                // 19: console.v1.ImageAttachment
+	(*BrowserAnnotation)(nil),              // 20: console.v1.BrowserAnnotation
+	(*TranscriptTurn)(nil),                 // 21: console.v1.TranscriptTurn
+	(*ChatDraft)(nil),                      // 22: console.v1.ChatDraft
+	(*AskQuestionRequest)(nil),             // 23: console.v1.AskQuestionRequest
 }
 var file_console_v1_session_proto_depIdxs = []int32{
-	1,  // 0: console.v1.SessionHeader.worktree:type_name -> console.v1.SessionWorktree
-	1,  // 1: console.v1.SessionListItem.worktree:type_name -> console.v1.SessionWorktree
-	10, // 2: console.v1.SubagentInfo.activities:type_name -> console.v1.SubagentActivityItem
-	20, // 3: console.v1.QueuedPrompt.attachments:type_name -> console.v1.ImageAttachment
-	21, // 4: console.v1.QueuedPrompt.annotations:type_name -> console.v1.BrowserAnnotation
-	2,  // 5: console.v1.SessionMessagesPage.header:type_name -> console.v1.SessionHeader
-	22, // 6: console.v1.SessionMessagesPage.turns:type_name -> console.v1.TranscriptTurn
-	19, // 7: console.v1.BackgroundWork.metadata:type_name -> console.v1.BackgroundWork.MetadataEntry
-	2,  // 8: console.v1.SessionBootstrapResponse.header:type_name -> console.v1.SessionHeader
-	8,  // 9: console.v1.SessionBootstrapResponse.changes:type_name -> console.v1.SessionFileChange
-	0,  // 10: console.v1.SessionBootstrapResponse.todos:type_name -> console.v1.TodoItem
-	12, // 11: console.v1.SessionBootstrapResponse.queued_prompts:type_name -> console.v1.QueuedPrompt
-	17, // 12: console.v1.SessionBootstrapResponse.background_work:type_name -> console.v1.BackgroundWork
-	23, // 13: console.v1.SessionBootstrapResponse.draft:type_name -> console.v1.ChatDraft
-	24, // 14: console.v1.SessionBootstrapResponse.pending_questions:type_name -> console.v1.AskQuestionRequest
-	22, // 15: console.v1.SessionBootstrapResponse.turns:type_name -> console.v1.TranscriptTurn
-	16, // [16:16] is the sub-list for method output_type
-	16, // [16:16] is the sub-list for method input_type
-	16, // [16:16] is the sub-list for extension type_name
-	16, // [16:16] is the sub-list for extension extendee
-	0,  // [0:16] is the sub-list for field type_name
+	0,  // 0: console.v1.SessionHeader.worktree:type_name -> console.v1.SessionWorktree
+	0,  // 1: console.v1.SessionListItem.worktree:type_name -> console.v1.SessionWorktree
+	9,  // 2: console.v1.SubagentInfo.activities:type_name -> console.v1.SubagentActivityItem
+	19, // 3: console.v1.QueuedPrompt.attachments:type_name -> console.v1.ImageAttachment
+	20, // 4: console.v1.QueuedPrompt.annotations:type_name -> console.v1.BrowserAnnotation
+	1,  // 5: console.v1.SessionMessagesPage.header:type_name -> console.v1.SessionHeader
+	21, // 6: console.v1.SessionMessagesPage.turns:type_name -> console.v1.TranscriptTurn
+	18, // 7: console.v1.BackgroundWork.metadata:type_name -> console.v1.BackgroundWork.MetadataEntry
+	1,  // 8: console.v1.SessionBootstrapResponse.header:type_name -> console.v1.SessionHeader
+	7,  // 9: console.v1.SessionBootstrapResponse.changes:type_name -> console.v1.SessionFileChange
+	11, // 10: console.v1.SessionBootstrapResponse.queued_prompts:type_name -> console.v1.QueuedPrompt
+	16, // 11: console.v1.SessionBootstrapResponse.background_work:type_name -> console.v1.BackgroundWork
+	22, // 12: console.v1.SessionBootstrapResponse.draft:type_name -> console.v1.ChatDraft
+	23, // 13: console.v1.SessionBootstrapResponse.pending_questions:type_name -> console.v1.AskQuestionRequest
+	21, // 14: console.v1.SessionBootstrapResponse.turns:type_name -> console.v1.TranscriptTurn
+	15, // [15:15] is the sub-list for method output_type
+	15, // [15:15] is the sub-list for method input_type
+	15, // [15:15] is the sub-list for extension type_name
+	15, // [15:15] is the sub-list for extension extendee
+	0,  // [0:15] is the sub-list for field type_name
 }
 
 func init() { file_console_v1_session_proto_init() }
@@ -2155,9 +2075,10 @@ func file_console_v1_session_proto_init() {
 	file_console_v1_draft_proto_init()
 	file_console_v1_event_proto_init()
 	file_console_v1_message_proto_init()
+	file_console_v1_session_proto_msgTypes[1].OneofWrappers = []any{}
 	file_console_v1_session_proto_msgTypes[2].OneofWrappers = []any{}
-	file_console_v1_session_proto_msgTypes[3].OneofWrappers = []any{}
-	file_console_v1_session_proto_msgTypes[8].OneofWrappers = []any{}
+	file_console_v1_session_proto_msgTypes[7].OneofWrappers = []any{}
+	file_console_v1_session_proto_msgTypes[9].OneofWrappers = []any{}
 	file_console_v1_session_proto_msgTypes[10].OneofWrappers = []any{}
 	file_console_v1_session_proto_msgTypes[11].OneofWrappers = []any{}
 	file_console_v1_session_proto_msgTypes[12].OneofWrappers = []any{}
@@ -2166,14 +2087,13 @@ func file_console_v1_session_proto_init() {
 	file_console_v1_session_proto_msgTypes[15].OneofWrappers = []any{}
 	file_console_v1_session_proto_msgTypes[16].OneofWrappers = []any{}
 	file_console_v1_session_proto_msgTypes[17].OneofWrappers = []any{}
-	file_console_v1_session_proto_msgTypes[18].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_console_v1_session_proto_rawDesc), len(file_console_v1_session_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   20,
+			NumMessages:   19,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

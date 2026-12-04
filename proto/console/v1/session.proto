@@ -8,17 +8,6 @@ import "console/v1/draft.proto";
 import "console/v1/event.proto";
 import "console/v1/message.proto";
 
-// Sessions (Phase 3, first slice: todos). Session headers, messages, and
-// content parts follow in later slices of this file.
-//
-// Todo statuses stay plain strings — pending, in_progress, completed —
-// matched literally on all three sides; no enum, no trimming needed.
-message TodoItem {
-  int32 id = 1;
-  string content = 2;
-  string status = 3;
-}
-
 // Session headers (Phase 3, second slice). Requests stay hand-parsed:
 // create/update distinguish omitted from explicit null (scratchpad), which
 // no proto field can express. The GET /:id detail envelope is mixed until
@@ -258,13 +247,12 @@ message BackgroundWork {
 // Served when the client sends `Accept: application/x-protobuf`; the JSON
 // envelope remains the default for clients that do not opt in.
 message SessionBootstrapResponse {
-  reserved 2, 11;
-  reserved "messages", "wake_records";
+  reserved 2, 6, 11;
+  reserved "messages", "wake_records", "todos";
   SessionHeader header = 1;
   bool has_more = 3;
   optional int64 next_cursor = 4;
   repeated SessionFileChange changes = 5;
-  repeated TodoItem todos = 6;
   repeated string suggestions = 7;
   repeated QueuedPrompt queued_prompts = 8;
   repeated BackgroundWork background_work = 9;
