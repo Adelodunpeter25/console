@@ -1084,15 +1084,27 @@ impl Render for SettingsWindow {
                         do_save_on_clear(cx);
                     });
                 let self_entity = cx.entity().downgrade();
+                let app_for_tab = self.app.clone();
                 let on_tab: Rc<
                     dyn Fn(usize, console_ui::PickerTab, &mut Window, &mut App) + 'static,
                 > = Rc::new(move |idx, tab, _window, cx| {
                     if let Some(settings) = self_entity.upgrade() {
                         settings.update(cx, |this, cx| {
                             if idx < 2 {
-                                this.model_tabs[idx] = tab;
+                                this.model_tabs[idx] = tab.clone();
                                 cx.notify();
                             }
+                        });
+                    }
+                    // Fetch the tab's live models the way the composer and
+                    // mobile pickers do. A provider with no static catalog
+                    // list (opencode) otherwise stays empty when the startup
+                    // pre-warm missed it. Idempotent and safe on error.
+                    if let console_ui::PickerTab::Provider(provider) = &tab
+                        && let Some(app) = app_for_tab.upgrade()
+                    {
+                        app.update(cx, |app_state, cx| {
+                            app_state.load_models_for_provider(provider, cx);
                         });
                     }
                 });

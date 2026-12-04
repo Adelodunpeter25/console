@@ -23,7 +23,16 @@ impl ConsoleDesktopApp {
                             if !this.settings_still_shows(&server) {
                                 return;
                             }
+                            let names: Vec<String> =
+                                providers.iter().map(|p| p.name.clone()).collect();
                             this.providers = Rc::from(providers);
+                            // Pre-warm live models like bootstrap and the mobile
+                            // picker do, so a provider with no static list
+                            // (opencode) populates without waiting for a tab
+                            // switch. Idempotent and error-tolerant.
+                            for name in names {
+                                this.load_models_for_provider(&name, cx);
+                            }
                             cx.notify();
                         });
                     }
