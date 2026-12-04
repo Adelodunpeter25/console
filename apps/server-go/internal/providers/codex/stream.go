@@ -337,10 +337,10 @@ func BuildRequestBody(modelID, systemPrompt string, messages []any, toolDefs []t
 		body["tools"] = ConvertTools(toolDefs)
 	}
 	if retention != loop.CacheNone {
+		// The ChatGPT backend rejects prompt_cache_retention ("Unsupported
+		// parameter") for the Codex Responses endpoint; the cache key alone
+		// is accepted and still shares the prompt prefix.
 		body["prompt_cache_key"] = promptCacheKey
-		if retention == loop.CacheLong {
-			body["prompt_cache_retention"] = "24h"
-		}
 	}
 	if thinkingLevel != "" {
 		body["reasoning"] = map[string]any{"effort": thinkingLevel}
