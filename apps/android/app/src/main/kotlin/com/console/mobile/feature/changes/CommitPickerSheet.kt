@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.console.mobile.ui.components.common.new.BaseSheet
+import com.console.mobile.ui.components.common.new.EmptyState
 import com.console.mobile.ui.components.common.new.LoadingState
 import com.console.mobile.ui.components.common.new.SearchInput
 import com.console.mobile.ui.theme.ConsoleMonoFamily
@@ -103,9 +104,16 @@ fun CommitPickerSheet(
             )
             return@BaseSheet
         }
-        // Nothing renders above the list. A counter ("50+ commits") and the
-        // "No commits yet" line both described the list rather than the
-        // commits, and an empty list already reads as empty.
+        // A search with no hits leaves nothing to list, so it owns the sheet
+        // body the way a load does and centres in it, rather than leaving the
+        // search field stranded above a list that never comes.
+        if (commits.isEmpty() && query.isNotBlank()) {
+            EmptyState(
+                caption = "No commits match \"$query\"",
+                modifier = Modifier.heightIn(min = 240.dp),
+            )
+            return@BaseSheet
+        }
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
@@ -124,6 +132,14 @@ fun CommitPickerSheet(
                 }
                 item(key = "divider") {
                     HorizontalDivider(color = NewTheme.Divider, modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp))
+                }
+            }
+            // A repo whose HEAD has no commits still has a working tree to
+            // compare against, so this is a note under the row, not a reason to
+            // replace the list.
+            if (commits.isEmpty()) {
+                item(key = "no-commits") {
+                    EmptyState(caption = "No commits yet")
                 }
             }
             items(commits, key = { it.sha }) { commit ->

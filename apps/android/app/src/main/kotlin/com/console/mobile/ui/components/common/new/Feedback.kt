@@ -43,6 +43,22 @@ fun LoadingState(caption: String? = null, modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * Centered caption for a surface with nothing to show, sitting where its content
+ * would have been. The counterpart to [LoadingState]: a load and an empty result
+ * both own the space, so they centre in it the same way.
+ */
+@Composable
+fun EmptyState(caption: String, modifier: Modifier = Modifier) {
+    Box(modifier = modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
+        Text(
+            caption,
+            color = NewTheme.TextMuted,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
+}
+
 /** A tinted notice (errors by default) that sits in the page, outside any [Section]. */
 @Composable
 fun Banner(text: String, tint: Color = NewTheme.Danger, modifier: Modifier = Modifier) {
