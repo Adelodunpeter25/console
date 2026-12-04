@@ -377,7 +377,7 @@ impl RenderOnce for SidebarSessionItem {
             && let Some(bounds) = probe_bounds.get()
         {
             let hover_mgr_card = hover_mgr;
-            let model_name = None;
+            let model_name: Option<gpui::SharedString> = None;
 
             let (branch, is_worktree) = if let Some(ref wt) = session.worktree
                 && !wt.branch.is_empty()
