@@ -1134,6 +1134,14 @@ impl ConsoleDesktopApp {
         };
         let search_input = self.changes_review_search.clone();
         let menu = self.changes_review_menu.clone();
+        // The picker's rows are virtualised, so the scroll position has to
+        // outlive the per-frame rebuild — that is also what lets the list
+        // re-render as it scrolls, which is how paging is detected.
+        let commit_list_state = self
+            .changes_review_commit_list
+            .entry(checkout_key.clone())
+            .or_insert_with(|| gpui::ListState::new(0, gpui::ListAlignment::Top, px(0.0)))
+            .clone();
 
         let loading = !self.changes_review_commits.contains_key(&checkout_key);
         let has_more = self
@@ -1159,6 +1167,7 @@ impl ConsoleDesktopApp {
             on_load_more,
         )
         .list_state(list_state)
+        .commit_list_state(commit_list_state)
         .into_any_element()
     }
 

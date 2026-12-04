@@ -268,13 +268,22 @@ impl ConsoleDesktopApp {
         cx: &mut Context<Self>,
     ) {
         let key = self.changes_review_checkout_key(server_id, &repo_path);
+        // Scroll paging can ask again every frame it redraws, so a page already
+        // on its way must not be asked for twice: the second answer would carry
+        // the same rows, and a search would restart from the top.
+        if !self.changes_review_paging.insert(key.clone()) {
+            return;
+        }
         let searching = !query.trim().is_empty();
         let before = if searching {
             None
         } else {
             match self.changes_review_more.get(&key) {
                 // Known end of history: nothing to append.
-                Some((_, false)) => return,
+                Some((_, false)) => {
+                    self.changes_review_paging.remove(&key);
+                    return;
+                }
                 Some((cursor, true)) => cursor.clone(),
                 None => None,
             }
@@ -318,8 +327,11 @@ impl ConsoleDesktopApp {
                             this.changes_review_commits
                                 .insert(key.clone(), std::rc::Rc::from(merged));
                             this.changes_review_more
-                                .insert(key, (page.next_cursor.clone(), page.has_more));
+                                .insert(key.clone(), (page.next_cursor.clone(), page.has_more));
                         }
+                        // Cleared whether the page arrived or not: a failed
+                        // fetch must not leave paging stuck shut.
+                        this.changes_review_paging.remove(&key);
                         cx.notify();
                     });
                 }

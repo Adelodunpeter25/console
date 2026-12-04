@@ -230,10 +230,6 @@ pub struct ContextMenuHandle {
     /// The trigger's bounds as of the last frame, so a dropdown can align under
     /// it. Recorded by a zero-cost canvas inside the trigger.
     trigger_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
-    /// Whether a scroll-driven list has already asked for its next page and is
-    /// waiting for it. Held here so a per-frame rebuild of the list cannot ask
-    /// twice for the same page.
-    page_armed: Rc<Cell<bool>>,
     /// Notified with the new open state whenever the menu toggles, in order.
     /// The composer's caret preservation is one of these; a site can add its
     /// own on top.
@@ -248,7 +244,6 @@ impl ContextMenuHandle {
             trigger_focus: cx.focus_handle(),
             focus: cx.focus_handle(),
             scroll: ScrollHandle::default(),
-            page_armed: Rc::new(Cell::new(true)),
             trigger_bounds: Rc::new(Cell::new(None)),
             on_toggle: Rc::from([]),
         }
@@ -296,17 +291,6 @@ impl ContextMenuHandle {
     /// the highlighted row in view — the same handle `MenuCard` uses.
     pub fn scroll_handle(&self) -> ScrollHandle {
         self.scroll.clone()
-    }
-
-    /// Arm the next scroll-paged load. Called when the list is scrolled away
-    /// from its end, so reaching the end again asks again.
-    pub fn set_page_armed(&self, armed: bool) {
-        self.page_armed.set(armed);
-    }
-
-    /// Take the right to ask for a page, if this list has not already asked.
-    pub fn take_page_armed(&self) -> bool {
-        self.page_armed.replace(false)
     }
 
     pub fn scroll_to_item(&self, index: usize) {

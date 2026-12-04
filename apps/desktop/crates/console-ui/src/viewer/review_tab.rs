@@ -11,8 +11,7 @@ use console_core::types::{ChangesRow, GitCommit};
 use editor_ui::DiffCommentTarget;
 use gpui::{
     AnyElement, App, Entity, FontWeight, InteractiveElement, IntoElement, ListState, ParentElement,
-    RenderOnce, StatefulInteractiveElement, Styled, Window, canvas, div, list,
-    prelude::FluentBuilder, px,
+    RenderOnce, StatefulInteractiveElement, Styled, Window, div, list, prelude::FluentBuilder, px,
 };
 
 use crate::primitives::{ContextMenuHandle, MenuAlign};
@@ -34,8 +33,10 @@ const REVIEW_ROW_HEIGHT: f32 = 34.0;
 const PICKER_LIST_MAX_HEIGHT: f32 = 260.0;
 /// Width of the commit panel, matched to the chip it hangs under.
 const PICKER_PANEL_WIDTH: f32 = 340.0;
-/// How far from the end (in pixels) the list asks for the next page.
-const PICKER_PAGE_THRESHOLD: f32 = 48.0;
+/// How many rows from the end of the loaded history the list asks for the next
+/// page. Rows, not pixels: the list is virtualised, so only the top index is
+/// known here.
+const PICKER_PAGE_ROWS: usize = 4;
 
 pub type ReviewCommentTargetHandler = Rc<dyn Fn(String, DiffCommentTarget) + 'static>;
 pub type ReviewSyncCommentsHandler = Rc<
@@ -67,9 +68,12 @@ pub struct ReviewTab {
     /// The app-owned search field, so focus and text survive the per-frame
     /// rebuild the same way the model picker's does.
     search: Entity<ComposerInput>,
-    /// The picker's open state and scroll position, held by the app so both
-    /// survive the per-frame rebuild of this view.
+    /// The picker's open state, held by the app so it survives the per-frame
+    /// rebuild of this view.
     menu: ContextMenuHandle,
+    /// The picker's row list. Virtualised, and re-rendered on scroll, which is
+    /// how the paging check gets to run at all.
+    commit_list_state: ListState,
     /// False once history has run out, so the list stops asking for pages.
     has_more: bool,
     loading: bool,
@@ -116,11 +120,17 @@ impl ReviewTab {
             on_pick_commit,
             on_load_more,
             list_state: None,
+            commit_list_state: ListState::new(0, gpui::ListAlignment::Top, px(0.0)),
         }
     }
 
     pub fn list_state(mut self, list_state: ListState) -> Self {
         self.list_state = Some(list_state);
+        self
+    }
+
+    pub fn commit_list_state(mut self, state: ListState) -> Self {
+        self.commit_list_state = state;
         self
     }
 }
@@ -323,6 +333,7 @@ impl ReviewTab {
             let loading = self.loading;
             let has_more = self.has_more;
             let on_load_more = self.on_load_more.clone();
+            let commit_list_state = self.commit_list_state.clone();
             move |handle: &ContextMenuHandle, _window: &mut Window, cx: &mut App| {
                 let query = search.read(cx).content().to_owned();
                 picker_panel(
@@ -335,7 +346,9 @@ impl ReviewTab {
                     has_more,
                     &on_pick,
                     &on_load_more,
+                    &commit_list_state,
                     Theme::current(cx),
+                    cx,
                 )
             }
         };
@@ -348,10 +361,12 @@ impl ReviewTab {
 /// The working tree sits first and is hidden while a query is active: it is a
 /// source, not a commit, so filtering it away would be confusing.
 ///
-/// Paging follows the scroll position rather than a "Load more" button: when
-/// the last page's rows are on screen the list asks for the next one, and the
-/// new rows land below the ones already read. The probe reads the shared scroll
-/// handle, so a rebuild mid-page cannot re-ask.
+/// The rows are a virtualised [list], not a column of divs, for two reasons: a
+/// long history costs nothing to keep around, and a list re-renders as it
+/// scrolls — which is the only way the paging check below ever runs. A plain
+/// `overflow_y_scroll` div never notifies on scroll, so the "load more" check
+/// sat in a paint callback that only fired when something else forced a
+/// rebuild, and the end of the list was never actually detected.
 #[allow(clippy::too_many_arguments)]
 fn picker_panel(
     handle: &ContextMenuHandle,
@@ -363,11 +378,18 @@ fn picker_panel(
     has_more: bool,
     on_pick: &ReviewPickCommitHandler,
     on_load_more: &ReviewLoadMoreHandler,
+    list_state: &ListState,
     theme: Theme,
+    cx: &mut App,
 ) -> AnyElement {
     let q = query.trim().to_lowercase();
-    let mut entries: Vec<(Option<String>, String, String, bool)> = Vec::new();
-    if q.is_empty() {
+    let searching = !q.is_empty();
+    // Capacity is known up front, so appending never reallocates. The subtitle
+    // is built here rather than in the row: it is the same string for every
+    // frame a row stays on screen, and building it per frame was the cost.
+    let mut entries: Vec<(Option<String>, String, String, bool)> =
+        Vec::with_capacity(commits.len() + usize::from(!searching));
+    if !searching {
         entries.push((
             None,
             "Working tree".to_string(),
@@ -376,7 +398,10 @@ fn picker_panel(
         ));
     }
     for commit in commits.iter() {
-        if !q.is_empty()
+        // Lowercased only when there is something to match against: the
+        // unfiltered list is the common case and pays nothing for a search it
+        // is not doing.
+        if searching
             && !commit.subject.to_lowercase().contains(&q)
             && !commit.author.to_lowercase().contains(&q)
             && !commit.short_sha.starts_with(&q)
@@ -391,8 +416,34 @@ fn picker_panel(
         ));
     }
 
+    // The end of the loaded history is on screen, so ask for the next page.
+    // Deferred a frame, like the transcript's auto-load: this runs during
+    // render, and the page it starts replaces the list being rendered. Asking
+    // again before the page lands is harmless — `fetch_more` refuses while the
+    // same checkout already has a page in flight.
+    if has_more && !loading {
+        let top = list_state.logical_scroll_top();
+        let end_on_screen = top.item_ix + PICKER_PAGE_ROWS >= entries.len();
+        if end_on_screen {
+            let on_load_more = on_load_more.clone();
+            cx.spawn(async move |cx| {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(16))
+                    .await;
+                cx.update(|cx| on_load_more(searching, cx));
+            })
+            .detach();
+        }
+    }
+
     let empty = entries.is_empty();
-    let searching = !q.is_empty();
+    // The list needs its row count before it renders, and a page that lands
+    // changes it. Resetting also drops the stale per-row measurements, which is
+    // what makes the appended rows appear instead of the old height lingering.
+    if list_state.item_count() != entries.len() {
+        list_state.reset(entries.len());
+    }
+    let entries = Rc::new(entries);
     let on_pick = on_pick.clone();
     let close = handle.clone();
 
@@ -427,60 +478,8 @@ fn picker_panel(
             div()
                 .id("commit-picker-list")
                 .h(px(PICKER_LIST_MAX_HEIGHT))
-                .overflow_y_scroll()
-                .track_scroll(&handle.scroll_handle())
                 .flex()
                 .flex_col()
-                .gap_y(px(2.0))
-                .children(entries.into_iter().enumerate().map(
-                    |(ix, (sha, subject, subtitle, selected))| {
-                        let mut row = div()
-                            .id(gpui::ElementId::Name(format!("commit-opt-{ix}").into()))
-                            .flex()
-                            .items_center()
-                            .gap(px(8.0))
-                            .px(px(8.0))
-                            .py(px(6.0))
-                            .rounded(px(6.0))
-                            .cursor_pointer()
-                            .hover(|s| s.bg(theme.overlay))
-                            .child(div().w(px(12.0)).flex_none().when(selected, |el| {
-                                el.child(app_icon(IconName::Check, 11.0, theme.accent))
-                            }))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .flex()
-                                    .flex_col()
-                                    .child(
-                                        div()
-                                            .overflow_hidden()
-                                            .whitespace_nowrap()
-                                            .text_ellipsis()
-                                            .text_size(px(12.0))
-                                            .text_color(theme.text)
-                                            .child(subject),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(px(10.5))
-                                            .text_color(theme.text_tertiary)
-                                            .child(subtitle),
-                                    ),
-                            );
-                        if selected {
-                            row = row.bg(theme.overlay);
-                        }
-                        let on_pick = on_pick.clone();
-                        let close = close.clone();
-                        row.on_click(move |_, window, cx| {
-                            on_pick(sha.clone(), window, cx);
-                            close.close(window, cx);
-                        })
-                        .into_any_element()
-                    },
-                ))
                 .when(loading, |el| {
                     el.child(
                         div()
@@ -507,61 +506,64 @@ fn picker_panel(
                             }),
                     )
                 })
-                .child(paging_probe(
-                    handle,
-                    has_more,
-                    searching,
-                    on_load_more.clone(),
-                )),
+                .when(!empty, |el| {
+                    el.child(
+                        list(list_state.clone(), move |ix, _window, _cx| {
+                            let Some((sha, subject, subtitle, selected)) = entries.get(ix) else {
+                                return div().into_any_element();
+                            };
+                            let mut row = div()
+                                .id(gpui::ElementId::Name(format!("commit-opt-{ix}").into()))
+                                .flex()
+                                .items_center()
+                                .gap(px(8.0))
+                                .px(px(8.0))
+                                .rounded(px(6.0))
+                                .cursor_pointer()
+                                .hover(|s| s.bg(theme.overlay))
+                                .child(div().w(px(12.0)).flex_none().when(*selected, |el| {
+                                    el.child(app_icon(IconName::Check, 11.0, theme.accent))
+                                }))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .flex()
+                                        .flex_col()
+                                        .child(
+                                            div()
+                                                .min_w_0()
+                                                .truncate()
+                                                .text_size(px(12.0))
+                                                .text_color(theme.text)
+                                                .child(subject.clone()),
+                                        )
+                                        .child(
+                                            div()
+                                                .min_w_0()
+                                                .truncate()
+                                                .text_size(px(10.5))
+                                                .text_color(theme.text_tertiary)
+                                                .child(subtitle.clone()),
+                                        ),
+                                );
+                            if *selected {
+                                row = row.bg(theme.overlay);
+                            }
+                            let on_pick = on_pick.clone();
+                            let close = close.clone();
+                            let sha = sha.clone();
+                            row.on_click(move |_, window, cx| {
+                                on_pick(sha.clone(), window, cx);
+                                close.close(window, cx);
+                            })
+                            .into_any_element()
+                        })
+                        .size_full(),
+                    )
+                }),
         )
         .into_any_element()
-}
-
-/// Ask for the next page once the end of the loaded history is on screen.
-///
-/// This paints nothing: it is a zero-size child whose paint step reads the
-/// list's shared scroll handle, which is the only place the live offset is
-/// known. The handle also holds the armed flag, so a rebuild mid-page cannot
-/// ask twice — it re-arms only when the scroll has moved away from the end.
-fn paging_probe(
-    handle: &ContextMenuHandle,
-    has_more: bool,
-    searching: bool,
-    on_load_more: ReviewLoadMoreHandler,
-) -> AnyElement {
-    if !has_more {
-        return div().into_any_element();
-    }
-    let scroll = handle.scroll_handle();
-    let handle = handle.clone();
-    canvas(
-        move |bounds, _window, cx| {
-            let max = scroll.max_offset().y;
-            let near_end = max - scroll.offset().y <= px(PICKER_PAGE_THRESHOLD);
-            if !near_end {
-                handle.set_page_armed(true);
-                return bounds;
-            }
-            if !handle.take_page_armed() {
-                return bounds;
-            }
-            let on_load_more = on_load_more.clone();
-            cx.spawn(async move |cx| {
-                // Deferred a frame: this runs while painting, and the page
-                // changes the list being painted.
-                cx.background_executor()
-                    .timer(std::time::Duration::from_millis(16))
-                    .await;
-                cx.update(|cx| on_load_more(searching, cx));
-            })
-            .detach();
-            bounds
-        },
-        |_, _, _, _| {},
-    )
-    .absolute()
-    .size(px(0.0))
-    .into_any_element()
 }
 
 #[allow(clippy::too_many_arguments)]

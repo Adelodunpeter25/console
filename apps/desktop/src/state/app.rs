@@ -655,6 +655,8 @@ impl ConsoleDesktopApp {
             changes_review_diffs: std::collections::HashMap::new(),
             changes_review_commits: std::collections::HashMap::new(),
             changes_review_more: std::collections::HashMap::new(),
+            changes_review_paging: std::collections::HashSet::new(),
+            changes_review_commit_list: std::collections::HashMap::new(),
             changes_review_menu: console_ui::primitives::ContextMenuHandle::new(cx),
             changes_review_commit_watch: None,
             file_tree_data: std::collections::HashMap::new(),
