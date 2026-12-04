@@ -8,11 +8,15 @@ use std::time::Duration;
 impl ConsoleDesktopApp {
     pub fn refresh_auth_status(&mut self, cx: &mut Context<Self>) {
         let client = self.client_for_selected_server();
+        let server = self.settings_server_id();
         cx.spawn(async move |entity, cx| {
             if let Ok(status) = client.auth.status().await {
                 let _ = cx.update(|cx| {
                     if let Some(app) = entity.upgrade() {
                         app.update(cx, |this, cx| {
+                            if !this.settings_still_shows(&server) {
+                                return;
+                            }
                             this.auth_status = Some(status);
                             cx.notify();
                         });

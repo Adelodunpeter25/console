@@ -23,11 +23,15 @@ impl ConsoleDesktopApp {
     /// unreachable backend indistinguishable from a disconnected account.
     pub fn refresh_stt_status(&mut self, cx: &mut Context<Self>) {
         let client = self.client_for_selected_server();
+        let server = self.settings_server_id();
         cx.spawn(async move |entity, cx| {
             let result = client.stt.status().await;
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
+                        if !this.settings_still_shows(&server) {
+                            return;
+                        }
                         match result {
                             Ok(status) => {
                                 this.stt_status = Some(status);

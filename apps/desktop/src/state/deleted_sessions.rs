@@ -2,19 +2,37 @@ use super::ConsoleDesktopApp;
 use gpui::Context;
 
 impl ConsoleDesktopApp {
+    /// Every server's deleted chats, merged. Each chat's owner is remembered so
+    /// restoring or deleting it for good reaches the right server. One server
+    /// being down does not hide the others' chats.
     pub fn refresh_deleted_sessions(&mut self, cx: &mut Context<Self>) {
-        let client = self.client_for_desk();
+        let servers: Vec<(String, console_core::ConsoleClient)> = self
+            .environments
+            .iter()
+            .map(|env| (env.id.clone(), self.client_for_server(&env.id)))
+            .collect();
         cx.spawn(async move |entity, cx| {
-            if let Ok(list) = client.sessions.list_deleted(None).await {
-                let _ = cx.update(|cx| {
-                    if let Some(app) = entity.upgrade() {
-                        app.update(cx, |this, cx| {
-                            this.deleted_sessions = list;
-                            cx.notify();
-                        });
+            let mut merged = Vec::new();
+            let mut owners = Vec::new();
+            for (server_id, client) in servers {
+                if let Ok(list) = client.sessions.list_deleted(None).await {
+                    for session in list {
+                        owners.push((session.id.clone(), server_id.clone()));
+                        merged.push(session);
                     }
-                });
+                }
             }
+            let _ = cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        for (session_id, server_id) in owners {
+                            this.session_env_hint.insert(session_id, server_id);
+                        }
+                        this.deleted_sessions = merged;
+                        cx.notify();
+                    });
+                }
+            });
         })
         .detach();
     }

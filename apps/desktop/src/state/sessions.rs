@@ -423,6 +423,10 @@ impl ConsoleDesktopApp {
     /// Delete a session: tear down its open tabs, cleanup in-memory state,
     /// select the next appropriate session, and notify the backend to soft-delete.
     pub(crate) fn delete_session(&mut self, id: String, cx: &mut Context<Self>) {
+        // The owning server is read first: once the chat leaves the lists and its
+        // hint is dropped below, nothing says which server holds it, and the
+        // delete would go to the wrong one.
+        let client = self.client_for_session(&id);
         if let Some(env_id) = self.env_id_for_session(&id) {
             self.forget_session_caches(&env_id, &id);
         }
@@ -470,7 +474,6 @@ impl ConsoleDesktopApp {
         self.refresh_file_tree(cx);
         cx.notify();
 
-        let client = self.client_for_session(&id);
         cx.spawn(async move |entity, cx| {
             if let Err(error) = client.sessions.delete(&del_id).await {
                 let message = format!("Unable to delete the session: {error}");

@@ -14,11 +14,15 @@ use super::app::ConsoleDesktopApp;
 impl ConsoleDesktopApp {
     pub fn load_providers(&mut self, cx: &mut gpui::Context<Self>) {
         let client = self.client_for_selected_server();
+        let server = self.settings_server_id();
         cx.spawn(async move |entity, cx| {
             if let Ok(providers) = client.providers.list().await {
                 cx.update(|cx| {
                     if let Some(app) = entity.upgrade() {
                         app.update(cx, |this, cx| {
+                            if !this.settings_still_shows(&server) {
+                                return;
+                            }
                             this.providers = Rc::from(providers);
                             cx.notify();
                         });
@@ -47,6 +51,7 @@ impl ConsoleDesktopApp {
         }
         self.loading_models.insert(provider_id.to_string());
         let client = self.client_for_selected_server();
+        let server = self.settings_server_id();
         let provider_id = provider_id.to_string();
         let entity = cx.entity().downgrade();
         cx.spawn(async move |_entity, cx| {
@@ -54,6 +59,9 @@ impl ConsoleDesktopApp {
             cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
+                        if !this.settings_still_shows(&server) {
+                            return;
+                        }
                         this.loading_models.remove(&provider_id);
                         match result {
                             // An empty list means "not logged in yet" or a

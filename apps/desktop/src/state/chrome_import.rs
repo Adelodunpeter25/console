@@ -16,12 +16,16 @@ impl ConsoleDesktopApp {
         self.chrome_profiles_loading = true;
         cx.notify();
 
+        let server = self.settings_server_id();
         let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
             let profiles = client.chrome.profiles().await;
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
+                        if !this.settings_still_shows(&server) {
+                            return;
+                        }
                         this.chrome_profiles_loading = false;
                         match profiles {
                             Ok(list) => {

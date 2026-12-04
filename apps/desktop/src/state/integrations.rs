@@ -26,11 +26,15 @@ impl ConsoleDesktopApp {
         cx.notify();
 
         let client = self.client_for_selected_server();
+        let server = self.settings_server_id();
         cx.spawn(async move |entity, cx| {
             let result = client.integrations.list().await;
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
+                        if !this.settings_still_shows(&server) {
+                            return;
+                        }
                         this.integrations_loading = false;
                         match result {
                             Ok(rows) => {
