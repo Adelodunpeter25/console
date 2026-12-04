@@ -55,7 +55,9 @@ impl ConsoleDesktopApp {
                                         let changed = this
                                             .forwarded_ports_by_server
                                             .get(&server_id)
-                                            .is_none_or(|current| current.as_ref() != mapped.as_slice());
+                                            .is_none_or(|current| {
+                                                current.as_ref() != mapped.as_slice()
+                                            });
                                         if changed {
                                             this.forwarded_ports_by_server
                                                 .insert(server_id.clone(), Rc::from(mapped));

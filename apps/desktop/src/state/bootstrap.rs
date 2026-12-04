@@ -143,9 +143,10 @@ impl ConsoleDesktopApp {
                     .map(|leaf| leaf.id.clone())
                     .collect();
                 for pane_id in pane_ids {
-                    self.ensure_transcript_for_pane(&pane_id, cx).update(cx, |t, cx| {
-                        t.set_loading(true, cx);
-                    });
+                    self.ensure_transcript_for_pane(&pane_id, cx)
+                        .update(cx, |t, cx| {
+                            t.set_loading(true, cx);
+                        });
                 }
             }
             crate::window::WindowLaunchTarget::Session(_) => {
@@ -153,9 +154,10 @@ impl ConsoleDesktopApp {
                     .active_pane_id
                     .clone()
                     .unwrap_or_else(|| "pane-main".to_string());
-                self.ensure_transcript_for_pane(&pane_id, cx).update(cx, |t, cx| {
-                    t.set_loading(true, cx);
-                });
+                self.ensure_transcript_for_pane(&pane_id, cx)
+                    .update(cx, |t, cx| {
+                        t.set_loading(true, cx);
+                    });
             }
             crate::window::WindowLaunchTarget::Fresh { .. } => {}
         }
@@ -173,9 +175,7 @@ impl ConsoleDesktopApp {
             // built with: that one points at the default address until the
             // server list is applied.
             let client_clone = match active {
-                Some((env_id, url)) => {
-                    super::environments::client_for_env(&env_id, &url).await
-                }
+                Some((env_id, url)) => super::environments::client_for_env(&env_id, &url).await,
                 None => fallback_client,
             };
             // 1. Fetch the session list for the sidebar.
@@ -205,9 +205,12 @@ impl ConsoleDesktopApp {
                                         }
                                     }
                                     for pane_id in empty_panes {
-                                        this.ensure_transcript_for_pane(&pane_id, cx).update(cx, |t, cx| {
-                                            t.set_loading(false, cx);
-                                        });
+                                        this.ensure_transcript_for_pane(&pane_id, cx).update(
+                                            cx,
+                                            |t, cx| {
+                                                t.set_loading(false, cx);
+                                            },
+                                        );
                                         this.restore_draft_for_pane(&pane_id, None, cx);
                                     }
                                     for (pane_id, session_id) in to_load {
@@ -252,9 +255,12 @@ impl ConsoleDesktopApp {
                                     .map(|leaf| leaf.id.clone())
                                     .collect();
                                 for pane_id in pane_ids {
-                                    this.ensure_transcript_for_pane(&pane_id, cx).update(cx, |t, cx| {
-                                        t.set_loading(false, cx);
-                                    });
+                                    this.ensure_transcript_for_pane(&pane_id, cx).update(
+                                        cx,
+                                        |t, cx| {
+                                            t.set_loading(false, cx);
+                                        },
+                                    );
                                 }
                                 this.set_error(message, cx);
                             });
@@ -376,8 +382,7 @@ impl ConsoleDesktopApp {
                         if let Some(app) = entity.upgrade() {
                             app.update(cx, |this, cx| {
                                 if let Some(id) = &boot_env_id {
-                                    this.projects_by_env
-                                        .insert(id.clone(), Rc::from(projects));
+                                    this.projects_by_env.insert(id.clone(), Rc::from(projects));
                                 }
                                 if this.selected_project_id.is_none() {
                                     // The workspace key, so a restored worktree chat

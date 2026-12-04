@@ -113,7 +113,8 @@ impl ConsoleDesktopApp {
     /// ones a returning user is least likely to want back, and their
     /// positions are the cheapest to lose.
     pub(crate) fn prune_transcript_scroll_positions(&mut self, cx: &mut Context<Self>) {
-        let live: std::collections::HashSet<String> = self.sessions_iter()
+        let live: std::collections::HashSet<String> = self
+            .sessions_iter()
             .map(|session| session.id.clone())
             .collect();
         let before = self.transcript_scroll_positions.len();
@@ -124,7 +125,8 @@ impl ConsoleDesktopApp {
                 .transcript_scroll_positions
                 .keys()
                 .map(|session_id| {
-                    let recency = self.sessions_iter()
+                    let recency = self
+                        .sessions_iter()
                         .find(|session| &session.id == session_id)
                         .map(|session| session.updated_at)
                         .unwrap_or(i64::MIN);

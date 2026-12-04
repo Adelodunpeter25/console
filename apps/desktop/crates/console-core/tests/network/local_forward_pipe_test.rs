@@ -164,7 +164,9 @@ async fn browser_http_survives_real_manager_forward() {
                     Err(_) => return,
                 };
                 let target = tunnel_target(&path.lock().expect("path lock").clone());
-                if let Some(port) = target { bridge(ws, port).await }
+                if let Some(port) = target {
+                    bridge(ws, port).await
+                }
             });
         }
     });
@@ -222,11 +224,13 @@ async fn browser_http_survives_real_manager_forward() {
         .await
         .expect("browser connects for half-close test");
     half_closed
-        .write_all(b"GET /half HTTP/1.1
+        .write_all(
+            b"GET /half HTTP/1.1
 Host: localhost
 Connection: close
 
-")
+",
+        )
         .await
         .expect("send half-close request");
     half_closed.shutdown().await.expect("shutdown write half");

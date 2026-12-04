@@ -81,7 +81,8 @@ impl ConsoleDesktopApp {
                 session_id,
                 project_id,
                 ..
-            } => self.sessions_iter()
+            } => self
+                .sessions_iter()
                 .find(|s| &s.id == session_id)
                 // The chat's workspace key (project, or project + worktree).
                 .and_then(|s| self.workspace_key_for_header(s))

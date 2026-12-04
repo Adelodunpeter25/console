@@ -90,7 +90,10 @@ mod linux_imp {
         if rc != 0 {
             let err = std::io::Error::last_os_error();
             if err.raw_os_error() == Some(libc::EWOULDBLOCK) {
-                log::info!("Console is already running (lock held at {})", path.display());
+                log::info!(
+                    "Console is already running (lock held at {})",
+                    path.display()
+                );
                 return None;
             }
             log::warn!(

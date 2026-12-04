@@ -410,7 +410,6 @@ impl ConsoleDesktopApp {
                         })
                     };
 
-                    
                     cx.new(|cx| {
                         let mut browser =
                             FileBrowser::new(client.clone(), on_choose, on_cancel, window, cx);

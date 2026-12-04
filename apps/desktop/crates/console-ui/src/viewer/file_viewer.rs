@@ -158,33 +158,35 @@ impl RenderOnce for FileViewer {
         positioned.sort_by(|a, b| a.0.end_line.cmp(&b.0.end_line));
 
         let mut prev_bottom: Option<gpui::Pixels> = None;
-        let overlays = positioned.into_iter().filter_map(|(comment, anchor, raw_top)| {
-            let top = match prev_bottom {
-                Some(bottom) => raw_top.max(bottom + px(6.0)),
-                None => raw_top,
-            };
-            prev_bottom = Some(top + px(FILE_COMMENT_CARD_ESTIMATE));
+        let overlays = positioned
+            .into_iter()
+            .filter_map(|(comment, anchor, raw_top)| {
+                let top = match prev_bottom {
+                    Some(bottom) => raw_top.max(bottom + px(6.0)),
+                    None => raw_top,
+                };
+                prev_bottom = Some(top + px(FILE_COMMENT_CARD_ESTIMATE));
 
-            // Cards ride scrolling: once the range they hang under has
-            // scrolled out of view (above, or below the fold) the card is
-            // dropped instead of being pinned to the viewport edge.
-            if anchor.viewport_height > px(0.0) {
-                if top < px(-FILE_COMMENT_CARD_HIDE_ABOVE) || top >= anchor.viewport_height {
+                // Cards ride scrolling: once the range they hang under has
+                // scrolled out of view (above, or below the fold) the card is
+                // dropped instead of being pinned to the viewport edge.
+                if anchor.viewport_height > px(0.0) {
+                    if top < px(-FILE_COMMENT_CARD_HIDE_ABOVE) || top >= anchor.viewport_height {
+                        return None;
+                    }
+                } else if top < px(-FILE_COMMENT_CARD_HIDE_ABOVE) {
                     return None;
                 }
-            } else if top < px(-FILE_COMMENT_CARD_HIDE_ABOVE) {
-                return None;
-            }
-            Some(
-                div()
-                    .absolute()
-                    .top(top)
-                    .left(anchor.content_x)
-                    .right(px(24.0))
-                    .max_w(px(640.0))
-                    .child(comment.element),
-            )
-        });
+                Some(
+                    div()
+                        .absolute()
+                        .top(top)
+                        .left(anchor.content_x)
+                        .right(px(24.0))
+                        .max_w(px(640.0))
+                        .child(comment.element),
+                )
+            });
 
         let body = div()
             .relative()

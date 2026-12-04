@@ -250,5 +250,3 @@ pub fn dismiss_onboarding() {
 pub fn save_environments(state: PersistedEnvironmentsState) {
     update_document(|document| document.environments = Some(state));
 }
-
-

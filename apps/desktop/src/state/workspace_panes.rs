@@ -348,7 +348,8 @@ impl ConsoleDesktopApp {
         if self.projects_iter().next().is_none() {
             return;
         }
-        let live: std::collections::HashSet<String> = self.sessions_iter()
+        let live: std::collections::HashSet<String> = self
+            .sessions_iter()
             // A settled chat is filed away, and its workspace with it.
             .filter(|session| session.settled_at.is_none())
             .filter_map(|session| self.workspace_key_for_header(session))
@@ -651,7 +652,8 @@ impl ConsoleDesktopApp {
             super::macos_notifications::clear_for_session(sid);
             self.selected_session_id = Some(sid.to_string());
             // The pane's workspace key: the project, or project + worktree.
-            let key = self.sessions_iter()
+            let key = self
+                .sessions_iter()
                 .find(|s| s.id == sid)
                 .and_then(|session| self.workspace_key_for_header(session));
             if let Some(key) = key
@@ -688,10 +690,11 @@ impl ConsoleDesktopApp {
                 if let Some(prev_sid) = prev_sid.as_deref() {
                     self.save_transcript_scroll_position_for_pane(pane_id, prev_sid, cx);
                 }
-                self.ensure_transcript_for_pane(pane_id, cx).update(cx, |t, cx| {
-                    t.set_turns(Vec::new(), cx);
-                    t.clear_session_changes(cx);
-                });
+                self.ensure_transcript_for_pane(pane_id, cx)
+                    .update(cx, |t, cx| {
+                        t.set_turns(Vec::new(), cx);
+                        t.clear_session_changes(cx);
+                    });
             }
             self.load_session_messages_for_pane(pane_id.to_string(), sid.to_string(), cx);
         } else if let Some(terminal_id) = tab_id.strip_prefix("term:") {
@@ -1005,7 +1008,11 @@ impl ConsoleDesktopApp {
     /// A pane a tab was just moved out of, left with no tabs, is closed so its
     /// sibling takes the space instead of an empty pane staying behind.
     /// Returns whether the pane was removed. The last pane is never removed.
-    fn collapse_emptied_source_pane(&mut self, source_pane_id: &str, cx: &mut Context<Self>) -> bool {
+    fn collapse_emptied_source_pane(
+        &mut self,
+        source_pane_id: &str,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let emptied = self
             .workspace_root
             .leaves()

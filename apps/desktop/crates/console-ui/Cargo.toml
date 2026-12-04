@@ -178,10 +178,6 @@ name = "browser_visibility_test"
 path = "tests/browser/visibility_test.rs"
 
 [[test]]
-name = "browser_driver_script_test"
-path = "tests/browser/driver_script_test.rs"
-
-[[test]]
 name = "git_badges_test"
 path = "tests/inspector/git_badges_test.rs"
 

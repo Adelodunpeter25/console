@@ -571,7 +571,9 @@ impl Element for InputElement {
                         let image = hovered
                             .and_then(|index| input.mentions.get(index))
                             .and_then(|m| m.image_number());
-                        input.image_hover.update(cx, |hover, cx| hover.hover(image, cx));
+                        input
+                            .image_hover
+                            .update(cx, |hover, cx| hover.hover(image, cx));
                     });
                 }
             }

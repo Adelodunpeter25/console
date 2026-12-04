@@ -129,7 +129,9 @@ impl ServerConnections {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// Register a server, or update one already known. An unchanged address
@@ -147,7 +149,8 @@ impl ServerConnections {
             }
         }
         // Built outside the lock: resolving an iroh address can take a moment.
-        let client = ConsoleClient::with_http(Some(url.to_string()), token.clone(), self.http.clone());
+        let client =
+            ConsoleClient::with_http(Some(url.to_string()), token.clone(), self.http.clone());
         client.set_base_url(url).await;
 
         let mut state = self.lock();
@@ -171,7 +174,10 @@ impl ServerConnections {
 
     /// The client for a server, if it is registered.
     pub fn get(&self, id: &str) -> Option<ConsoleClient> {
-        self.lock().entries.get(id).map(|entry| entry.client.clone())
+        self.lock()
+            .entries
+            .get(id)
+            .map(|entry| entry.client.clone())
     }
 
     pub fn url(&self, id: &str) -> Option<String> {
@@ -211,8 +217,9 @@ impl ServerConnections {
         self.set_status(id, ServerStatus::Probing);
         let status = match crate::utils::probe_backend(&url, timeout).await {
             Ok(()) => ServerStatus::Online,
-            Err(error) => status_after_failure(classify_failure(&error))
-                .unwrap_or(ServerStatus::Offline),
+            Err(error) => {
+                status_after_failure(classify_failure(&error)).unwrap_or(ServerStatus::Offline)
+            }
         };
         self.set_status(id, status);
         status

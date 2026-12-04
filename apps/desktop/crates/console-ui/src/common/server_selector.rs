@@ -48,30 +48,24 @@ pub fn server_selector(
         )
         .child(app_icon(IconName::ChevronDown, 11.0, theme.text_tertiary));
 
-    dropdown_menu(
-        trigger,
-        id,
-        &handle,
-        MenuAlign::BelowLeft,
-        move |_| {
-            servers
-                .iter()
-                .map(|server| {
-                    let server_id = server.id.clone();
-                    let on_select = on_select.clone();
-                    let label = if server.probe_state == ProbeState::Failed {
-                        format!("{} (unreachable)", server.name)
-                    } else {
-                        server.name.clone()
-                    };
-                    MenuItem::new(label, move |window, cx| {
-                        (on_select)(server_id.clone(), window, cx);
-                    })
-                    .icon(IconName::Server.path())
-                    .selected(selected.as_deref() == Some(server.id.as_str()))
+    dropdown_menu(trigger, id, &handle, MenuAlign::BelowLeft, move |_| {
+        servers
+            .iter()
+            .map(|server| {
+                let server_id = server.id.clone();
+                let on_select = on_select.clone();
+                let label = if server.probe_state == ProbeState::Failed {
+                    format!("{} (unreachable)", server.name)
+                } else {
+                    server.name.clone()
+                };
+                MenuItem::new(label, move |window, cx| {
+                    (on_select)(server_id.clone(), window, cx);
                 })
-                .collect()
-        },
-    )
+                .icon(IconName::Server.path())
+                .selected(selected.as_deref() == Some(server.id.as_str()))
+            })
+            .collect()
+    })
     .into_any_element()
 }

@@ -1,11 +1,9 @@
 //! The tab right-click menu: which entries a tab gets, and which pane counts as
 //! the center.
 
-use console_core::{
-    LeafPaneNode, SplitDirection, WorkspaceNode, WorkspaceTabConfig, split_node,
-};
-use console_ui::workspace::WorkspaceTabMenuAction as Action;
+use console_core::{LeafPaneNode, SplitDirection, WorkspaceNode, WorkspaceTabConfig, split_node};
 use console_ui::tab_menu_actions;
+use console_ui::workspace::WorkspaceTabMenuAction as Action;
 use console_ui::workspace::ops::{chat_pane_id, zoomed_leaf};
 use std::collections::HashSet;
 
@@ -118,7 +116,10 @@ fn two_panes() -> WorkspaceNode {
 fn a_zoomed_pane_is_the_one_that_fills_the_workspace() {
     let root = two_panes();
     let zoomed: HashSet<String> = ["right".to_string()].into();
-    assert_eq!(zoomed_leaf(&root, &zoomed).map(|l| l.id.as_str()), Some("right"));
+    assert_eq!(
+        zoomed_leaf(&root, &zoomed).map(|l| l.id.as_str()),
+        Some("right")
+    );
 }
 
 #[test]

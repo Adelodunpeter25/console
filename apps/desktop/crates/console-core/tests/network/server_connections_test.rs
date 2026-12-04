@@ -118,7 +118,11 @@ async fn a_401_marks_the_server_unauthorized_not_offline() {
 
     let connections = ServerConnections::new();
     connections
-        .upsert("paired-elsewhere", &format!("http://127.0.0.1:{port}"), None)
+        .upsert(
+            "paired-elsewhere",
+            &format!("http://127.0.0.1:{port}"),
+            None,
+        )
         .await;
     // probe_backend counts a 401 as "the server is there".
     let status = connections
@@ -183,7 +187,9 @@ async fn an_api_error_body_keeps_the_servers_own_message() {
 #[test]
 fn failures_are_sorted_by_what_the_caller_can_do() {
     assert_eq!(
-        classify_failure(&anyhow::anyhow!("Could not reach the server. Is it running?")),
+        classify_failure(&anyhow::anyhow!(
+            "Could not reach the server. Is it running?"
+        )),
         FailureKind::Unreachable
     );
     assert_eq!(

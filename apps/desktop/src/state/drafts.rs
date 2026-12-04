@@ -2,7 +2,6 @@ use console_core::SessionHeaderExt;
 use console_ui::{ComposerMention, DraftSummary};
 use gpui::Context;
 
-
 use crate::state::app::ConsoleDesktopApp;
 use crate::state::types::{InMemoryDraft, InMemoryDraftMention};
 

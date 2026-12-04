@@ -7,8 +7,7 @@ use std::rc::Rc;
 
 use console_core::{
     ApprovalMode, ProjectInfo, ProjectInfoExt, SelectedModel, SessionHeader, SessionHeaderExt,
-    SessionListItem,
-    UpdateSessionDto,
+    SessionListItem, UpdateSessionDto,
 };
 use console_ui::utils::group_indices_by_project;
 use gpui::{Context, Window};
@@ -138,7 +137,8 @@ impl ConsoleDesktopApp {
             cx.notify();
             return;
         }
-        let Some(current_title) = self.sessions_iter()
+        let Some(current_title) = self
+            .sessions_iter()
             .find(|session| session.id == session_id)
             .map(|session| session.title.as_str())
         else {
@@ -321,7 +321,8 @@ impl ConsoleDesktopApp {
     }
 
     pub(crate) fn toggle_pin_session(&mut self, session_id: String, cx: &mut Context<Self>) {
-        let Some(current) = self.sessions_iter()
+        let Some(current) = self
+            .sessions_iter()
             .find(|session| session.id == session_id)
             .map(|session| session.pinned_at.is_some())
         else {
@@ -439,7 +440,8 @@ impl ConsoleDesktopApp {
         let Some(session_id) = self.focused_session_id() else {
             return;
         };
-        let settled = self.sessions_iter()
+        let settled = self
+            .sessions_iter()
             .find(|session| session.id == session_id)
             .is_some_and(|session| session.settled_at.is_some());
         self.set_settled(session_id, !settled, cx);
@@ -521,7 +523,8 @@ impl ConsoleDesktopApp {
         };
 
         if self.is_session_running(&session_id) {
-            let session_title = self.sessions_iter()
+            let session_title = self
+                .sessions_iter()
                 .find(|s| s.id == session_id)
                 .map(|s| s.title.clone())
                 .unwrap_or_else(|| "Untitled".to_string());
@@ -545,7 +548,8 @@ impl ConsoleDesktopApp {
     }
 
     fn set_settled(&mut self, session_id: String, settled: bool, cx: &mut Context<Self>) {
-        let Some(previous) = self.sessions_iter()
+        let Some(previous) = self
+            .sessions_iter()
             .find(|session| session.id == session_id)
             .map(|session| (session.settled_at, session.pinned_at))
         else {
@@ -811,8 +815,8 @@ impl ConsoleDesktopApp {
             self.set_pane_thinking_level(pane_id, Some(level));
         }
 
-        let (found_session, renamed) =
-            self.update_sessions(|sessions| {
+        let (found_session, renamed) = self
+            .update_sessions(|sessions| {
                 if let Some(session) = sessions.iter_mut().find(|session| session.id == header.id) {
                     let renamed = !header.title.trim().is_empty() && session.title != header.title;
                     *session = console_core::types::session::session_list_item_from_header(header);
@@ -1296,10 +1300,11 @@ impl ConsoleDesktopApp {
             .clone()
             .unwrap_or_else(|| active_pane_id.clone());
         self.restore_draft_for_pane(&restore_pane, Some(&id), cx);
-        self.ensure_transcript_for_pane(&restore_pane, cx).update(cx, |t, cx| {
-            t.set_turns(Vec::new(), cx);
-            t.clear_session_changes(cx);
-        });
+        self.ensure_transcript_for_pane(&restore_pane, cx)
+            .update(cx, |t, cx| {
+                t.set_turns(Vec::new(), cx);
+                t.clear_session_changes(cx);
+            });
         self.restore_session_layout(&id, cx);
         self.load_session_messages(id, cx);
         cx.notify();
@@ -1407,7 +1412,6 @@ impl ConsoleDesktopApp {
         }
         ids
     }
-
 
     /// Browser-tab style jump within the active session's project (or within
     /// "No project"): 0..7 go to nth visible session, index 8 goes to the
@@ -1533,7 +1537,8 @@ impl ConsoleDesktopApp {
     /// costs no request. Best-effort: a failed report only means the dot
     /// clears on the next refresh instead.
     pub(crate) fn report_session_read(&mut self, session_id: &str, cx: &mut Context<Self>) {
-        let needs_report = self.sessions_iter()
+        let needs_report = self
+            .sessions_iter()
             .find(|session| session.id == session_id)
             .is_some_and(console_core::types::notification::needs_read_report);
         if !needs_report {
@@ -1626,7 +1631,8 @@ impl ConsoleDesktopApp {
     /// The row menu's read-state entry: clears an unread chat, or brings the
     /// dot back on a read one.
     pub(crate) fn toggle_session_read(&mut self, session_id: String, cx: &mut Context<Self>) {
-        let unread = self.sessions_iter()
+        let unread = self
+            .sessions_iter()
             .find(|session| session.id == session_id)
             .is_some_and(|session| session.unread);
         if unread {
@@ -1640,7 +1646,8 @@ impl ConsoleDesktopApp {
     /// dot appears at once; a server refusal (a running or settled chat)
     /// rolls it back and shows the reason.
     pub(crate) fn mark_session_unread(&mut self, session_id: String, cx: &mut Context<Self>) {
-        let Some(already_unread) = self.sessions_iter()
+        let Some(already_unread) = self
+            .sessions_iter()
             .find(|session| session.id == session_id)
             .map(|session| session.unread)
         else {
@@ -1693,9 +1700,10 @@ impl ConsoleDesktopApp {
         cx: &mut Context<Self>,
     ) {
         self.report_session_read(&session_id, cx);
-        self.ensure_transcript_for_pane(&pane_id, cx).update(cx, |t, cx| {
-            t.set_loading(true, cx);
-        });
+        self.ensure_transcript_for_pane(&pane_id, cx)
+            .update(cx, |t, cx| {
+                t.set_loading(true, cx);
+            });
         let client = self.client_for_session(&session_id);
         let saved_position = self.transcript_scroll_positions.get(&session_id).cloned();
         cx.spawn(async move |entity, cx| {
@@ -1840,9 +1848,12 @@ impl ConsoleDesktopApp {
                                 if this.active_session_for_pane(&pane_id).as_deref()
                                     == Some(session_id.as_str())
                                 {
-                                    this.ensure_transcript_for_pane(&pane_id, cx).update(cx, |t, cx| {
-                                        t.set_loading(false, cx);
-                                    });
+                                    this.ensure_transcript_for_pane(&pane_id, cx).update(
+                                        cx,
+                                        |t, cx| {
+                                            t.set_loading(false, cx);
+                                        },
+                                    );
                                 }
                                 this.set_error_for_session(&session_id, message, cx)
                             });

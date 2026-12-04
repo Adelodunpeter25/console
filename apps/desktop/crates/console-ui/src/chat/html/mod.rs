@@ -12,8 +12,9 @@ use std::sync::{Arc, LazyLock, Mutex};
 
 use console_core::{ConsoleClient, HtmlArtifact};
 use gpui::{
-    App, DispatchPhase, ElementId, HitboxBehavior, MouseDownEvent, ImageFormat, InteractiveElement, IntoElement, MouseButton,
-    ObjectFit, ParentElement, RenderOnce, Styled, Window, canvas, div, img, prelude::*, px,
+    App, DispatchPhase, ElementId, HitboxBehavior, ImageFormat, InteractiveElement, IntoElement,
+    MouseButton, MouseDownEvent, ObjectFit, ParentElement, RenderOnce, Styled, Window, canvas, div,
+    img, prelude::*, px,
 };
 
 use crate::browser::host::{HostCallbacks, HostContent, SystemWebviewHost as WebviewHost};

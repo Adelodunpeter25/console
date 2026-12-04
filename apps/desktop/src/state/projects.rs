@@ -37,7 +37,8 @@ impl ConsoleDesktopApp {
     pub(crate) fn workspace_path_for_key(&self, key: &str) -> Option<String> {
         match console_core::split_workspace_key(key) {
             (_, Some(path)) => Some(path.to_owned()),
-            (project_id, None) => self.projects_iter()
+            (project_id, None) => self
+                .projects_iter()
                 .find(|p| p.id == project_id)
                 .map(|p| p.path.clone()),
         }
@@ -496,10 +497,10 @@ impl ConsoleDesktopApp {
             match self.add_project_server_id() {
                 Some(id) => self.add_project_to_server(&id, project.clone()),
                 None => {
-                if let Some(id) = self.starting_server_id() {
-                    self.add_project_to_server(&id, project.clone());
+                    if let Some(id) = self.starting_server_id() {
+                        self.add_project_to_server(&id, project.clone());
+                    }
                 }
-            }
             }
         }
         self.select_project_for_pane(pane_id, project.id, cx);

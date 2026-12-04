@@ -5,9 +5,7 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use console_core::{
-    AgentMessage, AgentSessionEvent, ImageAttachment, RunPromptDto,
-};
+use console_core::{AgentMessage, AgentSessionEvent, ImageAttachment, RunPromptDto};
 use futures_util::StreamExt;
 use gpui::Context;
 

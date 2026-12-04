@@ -55,9 +55,7 @@ impl ConsoleDesktopApp {
     /// Load the next older page for the session shown in `pane_id`.
     /// Prepends messages and keeps scroll position stable.
     pub fn load_older_messages_for_pane(&mut self, pane_id: String, cx: &mut Context<Self>) {
-        let Some(session_id) = self
-            .active_session_for_pane(&pane_id)
-        else {
+        let Some(session_id) = self.active_session_for_pane(&pane_id) else {
             return;
         };
         if self.pagination_in_flight.contains(&session_id) {
@@ -139,9 +137,7 @@ impl ConsoleDesktopApp {
     /// Fetch the full prompt list (every user prompt, including ones not paged
     /// in yet) for the session shown in `pane_id` and hand it to the popup.
     pub fn load_prompts_for_pane(&mut self, pane_id: String, cx: &mut Context<Self>) {
-        let Some(session_id) = self
-            .active_session_for_pane(&pane_id)
-        else {
+        let Some(session_id) = self.active_session_for_pane(&pane_id) else {
             return;
         };
         let client = self.client_for_pane(&pane_id);
@@ -175,9 +171,7 @@ impl ConsoleDesktopApp {
         from_end: usize,
         cx: &mut Context<Self>,
     ) {
-        let Some(session_id) = self
-            .active_session_for_pane(&pane_id)
-        else {
+        let Some(session_id) = self.active_session_for_pane(&pane_id) else {
             return;
         };
         let transcript = self.transcript_for_pane(&pane_id);

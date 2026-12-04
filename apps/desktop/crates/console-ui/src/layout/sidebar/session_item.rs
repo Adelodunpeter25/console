@@ -1,7 +1,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use console_core::{ProjectInfo, ProjectInfoExt, SessionListItem, SessionHeaderExt};
+use console_core::{ProjectInfo, ProjectInfoExt, SessionHeaderExt, SessionListItem};
 use gpui::{
     App, AppContext, Bounds, ElementId, Entity, InteractiveElement, IntoElement, ParentElement,
     Pixels, Point, RenderOnce, StatefulInteractiveElement, Styled, Window, actions, anchored,
@@ -9,7 +9,7 @@ use gpui::{
 };
 
 use super::item_row::{
-    SessionRowMeta, ROW_GAP, STATUS_SLOT, draft_badge, row_container, scheduled_badge, status_slot,
+    ROW_GAP, STATUS_SLOT, SessionRowMeta, draft_badge, row_container, scheduled_badge, status_slot,
     title_label,
 };
 use super::session_card::{
@@ -91,7 +91,11 @@ fn server_line(text: &str, theme: Theme) -> gpui::Div {
         .gap_x(px(4.0))
         .text_size(px(11.5))
         .text_color(theme.text_ghost)
-        .child(div().flex_none().child(app_icon(IconName::Server, 11.0, theme.text_ghost)))
+        .child(
+            div()
+                .flex_none()
+                .child(app_icon(IconName::Server, 11.0, theme.text_ghost)),
+        )
         .child(div().flex_none().child(text.to_string()))
 }
 
@@ -369,7 +373,9 @@ impl RenderOnce for SidebarSessionItem {
                                 ))
                             }),
                     )
-                    .when_some(host_label, |col, label| col.child(server_line(label, theme))),
+                    .when_some(host_label, |col, label| {
+                        col.child(server_line(label, theme))
+                    }),
             );
 
         if is_card_active

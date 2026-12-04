@@ -2,9 +2,7 @@
 //! the move empties the source leaf, and closing it lets its sibling take the
 //! whole space.
 
-use console_core::{
-    LeafPaneNode, SplitDirection, WorkspaceNode, WorkspaceTabConfig, split_node,
-};
+use console_core::{LeafPaneNode, SplitDirection, WorkspaceNode, WorkspaceTabConfig, split_node};
 use console_ui::workspace::ops::{close_pane, move_tab_to_pane, move_tab_to_split};
 
 fn chat(id: &str) -> WorkspaceTabConfig {

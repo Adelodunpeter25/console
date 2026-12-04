@@ -130,7 +130,8 @@ impl DraftService {
             Ok(())
         } else {
             Err(anyhow!(
-                body.error.unwrap_or_else(|| "Failed to delete draft".into())
+                body.error
+                    .unwrap_or_else(|| "Failed to delete draft".into())
             ))
         }
     }

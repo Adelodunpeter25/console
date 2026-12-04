@@ -542,7 +542,12 @@ impl ToolCalls {
                             } else {
                                 format!("Result omitted ({} bytes)", result.omitted_size)
                             };
-                            return element.child(self.section(&call_id, "Result", placeholder, theme));
+                            return element.child(self.section(
+                                &call_id,
+                                "Result",
+                                placeholder,
+                                theme,
+                            ));
                         }
                         let raw = Self::formatted_result(&result);
                         if !result.calls.is_empty() {

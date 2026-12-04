@@ -3,9 +3,9 @@ use crate::persistence::store::{
     PersistedEnvironment, PersistedEnvironmentsState, save_environments,
 };
 use console_ui::settings::{EnvironmentRow, ProbeState};
+use futures::future::Either;
 use gpui::Context;
 use serde::{Deserialize, Serialize};
-use futures::future::Either;
 use std::time::Duration;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -108,8 +108,8 @@ impl ConsoleDesktopApp {
             }
         }
         // A saved server that was removed since is simply not used.
-        self.last_chat_server_id = saved_last_chat
-            .filter(|id| self.environments.iter().any(|e| &e.id == id));
+        self.last_chat_server_id =
+            saved_last_chat.filter(|id| self.environments.iter().any(|e| &e.id == id));
         if mutated {
             self.save_persisted_environments();
         }
@@ -352,7 +352,8 @@ impl ConsoleDesktopApp {
         self.sessions_by_env.remove(&env_id);
         self.projects_by_env.remove(&env_id);
         self.session_env_hint.retain(|_, hinted| hinted != &env_id);
-        self.session_layouts_cache.retain(|(env, _), _| env != &env_id);
+        self.session_layouts_cache
+            .retain(|(env, _), _| env != &env_id);
         self.sync_notification_streams(cx);
         self.sync_server_streams(cx);
         if self.sidebar_env_filter.as_deref() == Some(&env_id) {
@@ -533,11 +534,7 @@ impl ConsoleDesktopApp {
 
     /// Open a chat from any server. Nothing is switched, parked or reloaded: the
     /// chat's server comes from the chat, and its desk opens as for any chat.
-    pub fn open_session_across_environments(
-        &mut self,
-        session_id: String,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn open_session_across_environments(&mut self, session_id: String, cx: &mut Context<Self>) {
         self.select_and_open_session(session_id, cx);
     }
 

@@ -77,9 +77,7 @@ pub fn merge_server_lists(servers: &[ServerLists<'_>], filter: Option<&str>) -> 
 /// (server id, project id) -> the id of the project it joins, for projects that
 /// share a usable key. The first project seen with a key is the one the rest
 /// join, and maps to itself.
-fn canonical_projects<'a>(
-    servers: &[&ServerLists<'a>],
-) -> HashMap<(&'a str, &'a str), &'a str> {
+fn canonical_projects<'a>(servers: &[&ServerLists<'a>]) -> HashMap<(&'a str, &'a str), &'a str> {
     let mut uses_in_server: HashMap<(&str, &str), usize> = HashMap::new();
     for server in servers {
         for project in server.projects {

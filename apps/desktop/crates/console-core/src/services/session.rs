@@ -80,11 +80,7 @@ impl SessionService {
             .await
             .context("Failed to parse sessions response")?;
         if body.success {
-            Ok(body
-                .data
-                .unwrap_or_default()
-                .into_iter()
-                .collect())
+            Ok(body.data.unwrap_or_default().into_iter().collect())
         } else {
             Err(anyhow!(
                 body.error
@@ -798,11 +794,7 @@ impl SessionService {
             .await
             .context("Failed to parse deleted sessions response")?;
         if body.success {
-            Ok(body
-                .data
-                .unwrap_or_default()
-                .into_iter()
-                .collect())
+            Ok(body.data.unwrap_or_default().into_iter().collect())
         } else {
             Err(anyhow!(body.error.unwrap_or_else(|| {
                 "Failed to list deleted sessions".into()
@@ -1030,9 +1022,11 @@ impl SessionService {
             .context("Failed to parse save session layout response")?;
         match (body.success, body.data.and_then(|d| d.layout)) {
             (true, Some(layout)) => Ok(layout),
-            _ => Err(anyhow!(body.error.unwrap_or_else(|| {
-                "Failed to save session layout".into()
-            }))),
+            _ => {
+                Err(anyhow!(body.error.unwrap_or_else(|| {
+                    "Failed to save session layout".into()
+                })))
+            }
         }
     }
 }

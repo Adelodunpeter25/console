@@ -200,10 +200,7 @@ impl FloatingComposerView {
         self
     }
 
-    pub fn on_choose_server(
-        mut self,
-        f: impl Fn(String, &mut Window, &mut App) + 'static,
-    ) -> Self {
+    pub fn on_choose_server(mut self, f: impl Fn(String, &mut Window, &mut App) + 'static) -> Self {
         self.on_choose_server = Rc::new(f);
         self
     }

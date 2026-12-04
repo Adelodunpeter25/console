@@ -179,7 +179,12 @@ fn session_image_key(session_id: &str, ref_id: &str) -> String {
 /// hover renderers. A miss returns `None`; callers kick off the fetch with
 /// `session_image_state` from a render pass that has `App`.
 pub fn cached_session_image(session_id: &str, ref_id: &str) -> Option<Arc<gpui::Image>> {
-    match REGISTRY.lock().ok()?.states.get(&session_image_key(session_id, ref_id))? {
+    match REGISTRY
+        .lock()
+        .ok()?
+        .states
+        .get(&session_image_key(session_id, ref_id))?
+    {
         WorkspaceImageState::Ready { image, .. } => Some(image.clone()),
         _ => None,
     }

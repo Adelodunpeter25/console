@@ -11,9 +11,9 @@ use gpui::{
 use crate::primitives::file_icon;
 use crate::primitives::file_icons::file_icon_for_name;
 use crate::primitives::tooltip::Tooltip;
-use crate::primitives::{tab_context_menu, tab_menu_actions};
 use crate::primitives::{ContextMenuHandle, MenuAlign, MenuItem, dropdown_menu};
 use crate::primitives::{IconName, app_icon, provider_app_icon};
+use crate::primitives::{tab_context_menu, tab_menu_actions};
 use crate::theme::{TABBAR_HEIGHT, Theme};
 
 use super::{WorkspaceDrag, WorkspaceDragPreview, WorkspaceTabMenuAction};

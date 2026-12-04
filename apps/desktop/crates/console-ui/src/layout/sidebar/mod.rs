@@ -7,10 +7,10 @@ pub use group_header::{
     pinned_group_header, project_header, search_results_group_header, settled_group_header,
     workspaces_label,
 };
+pub use item_row::SessionRowMeta;
 pub use session_card::{
     SidebarHoverManager, dismiss_card, on_card_hover, on_row_hover, render_session_card_content,
 };
-pub use item_row::SessionRowMeta;
 pub use session_item::{
     CancelSessionRename, CommitSessionRename, SidebarSessionItem, init_session_rename_keybindings,
     render_sidebar_session_item,
@@ -40,7 +40,7 @@ pub fn init_sidebar_search_keybindings(cx: &mut App) {
     )]);
 }
 
-use console_core::{ProjectInfo, ProjectInfoExt, SessionListItem, SessionHeaderExt};
+use console_core::{ProjectInfo, ProjectInfoExt, SessionHeaderExt, SessionListItem};
 use gpui::{
     Animation, AnimationExt, App, Entity, InteractiveElement, IntoElement, ListOffset, ListState,
     MouseButton, ParentElement, RenderOnce, SpringAnimation, SpringConfig,
@@ -1010,44 +1010,42 @@ impl RenderOnce for SidebarView {
                         )
                         .child(app_icon(IconName::ChevronDown, 11.0, theme.text_tertiary));
 
-                    el.child(
-                        div().pb(px(4.0)).flex().items_center().child(dropdown_menu(
-                            trigger,
-                            "sidebar-env-filter-menu",
-                            &filter_menu,
-                            MenuAlign::BelowLeft,
-                            move |_| {
-                                let mut items = Vec::new();
-                                let on_all = on_select_filter.clone();
+                    el.child(div().pb(px(4.0)).flex().items_center().child(dropdown_menu(
+                        trigger,
+                        "sidebar-env-filter-menu",
+                        &filter_menu,
+                        MenuAlign::BelowLeft,
+                        move |_| {
+                            let mut items = Vec::new();
+                            let on_all = on_select_filter.clone();
+                            items.push(
+                                MenuItem::new("All environments", move |window, cx| {
+                                    (on_all)(None, window, cx);
+                                })
+                                .icon(IconName::Server.path())
+                                .selected(current_filter.is_none()),
+                            );
+                            items.push(MenuItem::Separator);
+                            for env in &envs_for_menu {
+                                let env_id = env.id.clone();
+                                let on_one = on_select_filter.clone();
+                                let selected = current_filter.as_deref() == Some(&env.id);
+                                let label = if env.probe_state == ProbeState::Failed {
+                                    format!("{} (unreachable)", env.name)
+                                } else {
+                                    env.name.clone()
+                                };
                                 items.push(
-                                    MenuItem::new("All environments", move |window, cx| {
-                                        (on_all)(None, window, cx);
+                                    MenuItem::new(label, move |window, cx| {
+                                        (on_one)(Some(env_id.clone()), window, cx);
                                     })
                                     .icon(IconName::Server.path())
-                                    .selected(current_filter.is_none()),
+                                    .selected(selected),
                                 );
-                                items.push(MenuItem::Separator);
-                                for env in &envs_for_menu {
-                                    let env_id = env.id.clone();
-                                    let on_one = on_select_filter.clone();
-                                    let selected = current_filter.as_deref() == Some(&env.id);
-                                    let label = if env.probe_state == ProbeState::Failed {
-                                        format!("{} (unreachable)", env.name)
-                                    } else {
-                                        env.name.clone()
-                                    };
-                                    items.push(
-                                        MenuItem::new(label, move |window, cx| {
-                                            (on_one)(Some(env_id.clone()), window, cx);
-                                        })
-                                        .icon(IconName::Server.path())
-                                        .selected(selected),
-                                    );
-                                }
-                                items
-                            },
-                        )),
-                    )
+                            }
+                            items
+                        },
+                    )))
                 } else {
                     el
                 }

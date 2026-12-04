@@ -199,7 +199,8 @@ fn an_unrecognised_status_does_not_break_the_list() {
     let envelope = r#"{"success": true, "data": [
             {"id":"ok","label":"Ok","transport":"http","status":"connected"},
             {"id":"odd","label":"Odd","transport":"http","status":"warming_up"}
-        ]}"#.to_string();
+        ]}"#
+    .to_string();
     let body: ApiResponse<Vec<McpServerConfig>> =
         serde_json::from_str(&envelope).expect("decode list");
     let list = body.data.expect("data");

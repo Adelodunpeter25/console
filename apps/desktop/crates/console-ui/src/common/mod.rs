@@ -21,8 +21,8 @@ pub mod picker_menus;
 pub(crate) mod pill_popovers;
 pub mod project_browse_palette;
 pub mod queued_prompt_card;
-pub mod server_selector;
 pub mod quick_open_palette;
+pub mod server_selector;
 pub mod stripe;
 pub mod usage_meter;
 pub mod usage_panel;
@@ -42,7 +42,6 @@ pub use composer_pills::{
 };
 pub(crate) use composer_view::plan_mode_stripes;
 pub use composer_view::{ComposerAnnotation, ComposerComment, ComposerView};
-pub use server_selector::server_selector;
 pub use copy_button::{copy_button, copy_button_with_action};
 pub use error_banner::{BannerAction, error_banner};
 pub use file_browser::FileBrowser;
@@ -73,6 +72,7 @@ pub use picker_menus::{
 pub use project_browse_palette::ProjectBrowsePalette;
 pub use queued_prompt_card::{queued_prompt_card, queued_prompt_row, queued_prompts_stack};
 pub use quick_open_palette::QuickOpenPalette;
+pub use server_selector::server_selector;
 pub use stripe::centered_stripe;
 pub use usage_meter::UsageMeter;
 pub use usage_panel::UsagePanel;

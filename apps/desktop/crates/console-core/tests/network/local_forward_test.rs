@@ -128,7 +128,9 @@ async fn backend_classification_uses_the_parsed_host() {
 async fn iroh_tunneled_backend_is_not_treated_as_local() {
     let transport = HttpTransport::new(None);
     transport
-        .set_base_url("console-iroh://3d0588738abdeaf19cf855742d96e0ebbd0aadc13b4021415ab45bc880c2b19f")
+        .set_base_url(
+            "console-iroh://3d0588738abdeaf19cf855742d96e0ebbd0aadc13b4021415ab45bc880c2b19f",
+        )
         .await;
     assert!(transport.is_tunneled().await);
     assert!(transport.base_url().await.starts_with("http://127.0.0.1:"));

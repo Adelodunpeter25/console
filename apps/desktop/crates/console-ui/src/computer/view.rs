@@ -208,7 +208,8 @@ impl ComputerViewer {
                     self.last_shared_clipboard = Some(text.to_string());
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.to_string()));
                     if let Some(host) = &self.host {
-                        let escaped = text.replace('\\', "\\\\")
+                        let escaped = text
+                            .replace('\\', "\\\\")
                             .replace('\'', "\\'")
                             .replace('\n', "\\n")
                             .replace('\r', "\\r");

@@ -135,8 +135,7 @@ impl WorkspacePane {
     /// center), and double-click to zoom.
     pub fn with_tab_menu(
         mut self,
-        handler: impl Fn(String, String, super::WorkspaceTabMenuAction, &mut Window, &mut App)
-        + 'static,
+        handler: impl Fn(String, String, super::WorkspaceTabMenuAction, &mut Window, &mut App) + 'static,
     ) -> Self {
         self.on_tab_menu = Some(Rc::new(handler));
         self

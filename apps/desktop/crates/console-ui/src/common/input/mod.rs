@@ -1821,7 +1821,11 @@ impl ComposerInput {
     }
 
     /// The picture card shown above a hovered `[Image N]` chip.
-    fn image_hover_card(&mut self, cx: &mut Context<Self>, theme: Theme) -> Option<gpui::AnyElement> {
+    fn image_hover_card(
+        &mut self,
+        cx: &mut Context<Self>,
+        theme: Theme,
+    ) -> Option<gpui::AnyElement> {
         if self.mode != FieldMode::Composer {
             return None;
         }

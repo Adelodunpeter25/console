@@ -128,7 +128,8 @@ impl ConsoleDesktopApp {
             }
             if !self.automation_streams.contains_key(&id) {
                 let task = self.spawn_automation_stream(id.clone(), url.clone(), cx);
-                self.automation_streams.insert(id.clone(), (url.clone(), task));
+                self.automation_streams
+                    .insert(id.clone(), (url.clone(), task));
             }
             if !self.webhook_streams.contains_key(&id) {
                 let task = self.spawn_webhook_stream(id.clone(), url.clone(), cx);

@@ -5,7 +5,9 @@
 
 use std::rc::Rc;
 
-use gpui::{AnyElement, App, ElementId, InteractiveElement, IntoElement, ParentElement, Styled, Window};
+use gpui::{
+    AnyElement, App, ElementId, InteractiveElement, IntoElement, ParentElement, Styled, Window,
+};
 
 use crate::primitives::IconName;
 use crate::primitives::menu::{ContextMenuHandle, MenuItem, context_menu};

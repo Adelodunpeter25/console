@@ -180,7 +180,8 @@ impl TranscriptView {
         }
         self.close_working_runs(self.streaming_started_at);
         if self.is_streaming {
-            self.streaming_started_at = Some(created_at.unwrap_or_else(|| chrono::Utc::now().timestamp()));
+            self.streaming_started_at =
+                Some(created_at.unwrap_or_else(|| chrono::Utc::now().timestamp()));
         }
         self.live.clear();
         self.pending_results.clear();

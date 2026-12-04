@@ -5,7 +5,7 @@
 //! the merge here gives rows one source of truth for Working/Waiting display
 //! without coupling the sidebar layout to run orchestration.
 
-use console_core::{SessionListItem, SessionHeaderExt};
+use console_core::{SessionHeaderExt, SessionListItem};
 use gpui::{AnyElement, IntoElement, SharedString};
 
 use crate::primitives::{IconName, app_icon};

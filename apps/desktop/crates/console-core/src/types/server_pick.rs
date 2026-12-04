@@ -25,7 +25,12 @@ pub fn starting_server<'a>(
     usable(picked)
         .or_else(|| usable(filter))
         .or_else(|| usable(last_chat))
-        .or_else(|| servers.iter().find(|s| s.online && s.is_local).map(|s| s.id))
+        .or_else(|| {
+            servers
+                .iter()
+                .find(|s| s.online && s.is_local)
+                .map(|s| s.id)
+        })
         .or_else(|| servers.iter().find(|s| s.online).map(|s| s.id))
         .or_else(|| servers.first().map(|s| s.id))
 }

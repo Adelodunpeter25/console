@@ -1568,9 +1568,10 @@ impl Render for SettingsWindow {
                     // closes the settings and gives the workspace back.
                 }
             }))
-            .child(SettingsShell::new(active_tab, on_select_tab, content).server_selector(
-                server_selector_element,
-            ))
+            .child(
+                SettingsShell::new(active_tab, on_select_tab, content)
+                    .server_selector(server_selector_element),
+            )
             // The modals sit above the whole window, not inside the
             // scrolling content, so they read as dialogs.
             .when(show_server_modal, |el| el.child(server_modal))

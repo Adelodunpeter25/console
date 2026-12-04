@@ -442,7 +442,9 @@ pub fn session_workspace_key(project_id: &str, session_id: &str) -> String {
 
 /// The chat session behind a session-scoped workspace key.
 pub fn session_id_of_workspace_key(key: &str) -> Option<&str> {
-    strip_server_prefix(key).split_once(SESSION_KEY_SEP).map(|(_, id)| id)
+    strip_server_prefix(key)
+        .split_once(SESSION_KEY_SEP)
+        .map(|(_, id)| id)
 }
 
 /// Separator between a server id and the rest of a workspace key. A desk

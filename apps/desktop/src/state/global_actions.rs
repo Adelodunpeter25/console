@@ -387,10 +387,7 @@ impl ConsoleDesktopApp {
                 },
                 cx,
             );
-            palette.set_entries(
-                command_palette_entries(entity, &sessions),
-                cx,
-            );
+            palette.set_entries(command_palette_entries(entity, &sessions), cx);
             palette.toggle(window, cx);
         });
         cx.notify();
@@ -438,10 +435,7 @@ impl ConsoleDesktopApp {
                         let entity = cx.entity().downgrade();
                         let sessions = this.palette_chats();
                         this.command_palette.update(cx, |palette, cx| {
-                            palette.set_entries(
-                                command_palette_entries(entity, &sessions),
-                                cx,
-                            );
+                            palette.set_entries(command_palette_entries(entity, &sessions), cx);
                         });
                     });
                 }

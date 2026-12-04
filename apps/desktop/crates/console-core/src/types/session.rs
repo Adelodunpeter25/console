@@ -72,7 +72,6 @@ impl SessionHeaderExt for SessionHeader {
     }
 }
 
-
 impl SessionHeaderExt for SessionListItem {
     fn display_title(&self) -> &str {
         let trimmed = self.title.trim();

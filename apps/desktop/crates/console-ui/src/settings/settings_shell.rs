@@ -132,7 +132,10 @@ impl RenderOnce for SettingsShell {
                                             .child("Settings"),
                                     ),
                             )
-                            .children(self.server_selector.map(|selector| div().px(px(8.0)).child(selector)))
+                            .children(
+                                self.server_selector
+                                    .map(|selector| div().px(px(8.0)).child(selector)),
+                            )
                             // Navigation Groups
                             .child(div().flex().flex_col().gap(px(12.0)).children(
                                 SETTINGS_GROUPS.iter().map(|group| {

@@ -27,24 +27,18 @@ fn skeleton_turn(
         .flex()
         .flex_col()
         .gap(px(16.0))
+        .child(div().w_full().flex().justify_end().child(skeleton_bar(
+            px(user_width).into(),
+            38.0,
+            14.0,
+            user_color,
+        )))
         .child(
-            div()
-                .w_full()
-                .flex()
-                .justify_end()
-                .child(skeleton_bar(px(user_width).into(), 38.0, 14.0, user_color)),
-        )
-        .child(
-            div()
-                .w_full()
-                .flex()
-                .flex_col()
-                .gap(px(10.0))
-                .children(
-                    assistant_widths
-                        .iter()
-                        .map(|&w| skeleton_bar(relative(w).into(), 14.0, 6.0, assistant_color)),
-                ),
+            div().w_full().flex().flex_col().gap(px(10.0)).children(
+                assistant_widths
+                    .iter()
+                    .map(|&w| skeleton_bar(relative(w).into(), 14.0, 6.0, assistant_color)),
+            ),
         )
         .into_any_element()
 }

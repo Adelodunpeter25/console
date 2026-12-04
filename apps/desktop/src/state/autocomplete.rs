@@ -131,11 +131,7 @@ impl ConsoleDesktopApp {
             false
         };
 
-        let file_key = (
-            session_key,
-            trigger.query.clone(),
-            project_root.clone(),
-        );
+        let file_key = (session_key, trigger.query.clone(), project_root.clone());
         let load_files = if trigger.kind == console_ui::AutocompleteKind::File
             && state.file_key.as_ref() != Some(&file_key)
         {

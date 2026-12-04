@@ -485,8 +485,7 @@ impl ConsoleDesktopApp {
         let Some(url) = self.env_url(&env_id) else {
             return;
         };
-        let clean_root =
-            clean_root_for_workspace(&self.workspace_root, &self.selected_project_id);
+        let clean_root = clean_root_for_workspace(&self.workspace_root, &self.selected_project_id);
         let pane_id = self
             .active_pane_id
             .clone()
@@ -519,7 +518,11 @@ impl ConsoleDesktopApp {
         let save_env = env_id.clone();
         cx.spawn(async move |_, _| {
             let client = super::environments::client_for_env(&save_env, &url).await;
-            if let Err(err) = client.sessions.put_layout(&session_id, 1, &layout_json).await {
+            if let Err(err) = client
+                .sessions
+                .put_layout(&session_id, 1, &layout_json)
+                .await
+            {
                 log::warn!("Failed to save session layout for {session_id}: {err}");
                 console_core::connections::shared().note_failure(&save_env, &err);
             }
@@ -582,7 +585,8 @@ impl ConsoleDesktopApp {
             None => {
                 self.active_pane_id =
                     saved_pane.or_else(|| self.workspace_root.first_leaf().map(|l| l.id.clone()));
-                let title = self.sessions_iter()
+                let title = self
+                    .sessions_iter()
                     .find(|s| s.id == session_id)
                     .map(|s| console_core::SessionHeaderExt::display_title(s).to_string())
                     .unwrap_or_else(|| "Chat".to_string());

@@ -158,17 +158,13 @@ impl RenderOnce for ServersPage {
                                         .flex_col()
                                         .gap(px(2.0))
                                         .child(
-                                            div()
-                                                .flex()
-                                                .items_center()
-                                                .gap(px(8.0))
-                                                .child(
-                                                    div()
-                                                        .text_size(px(13.5))
-                                                        .font_weight(gpui::FontWeight::MEDIUM)
-                                                        .text_color(theme.text)
-                                                        .child(env.name),
-                                                )
+                                            div().flex().items_center().gap(px(8.0)).child(
+                                                div()
+                                                    .text_size(px(13.5))
+                                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                                    .text_color(theme.text)
+                                                    .child(env.name),
+                                            ),
                                         )
                                         .child(
                                             div()
@@ -255,31 +251,27 @@ impl RenderOnce for ServersPage {
                                     let env_id_remove = env_id_for_remove.clone();
                                     let on_rem_click = on_rem.clone();
                                     div()
-                                            .id(ElementId::from(format!(
-                                                "btn-remove-{}",
-                                                env_id_remove
-                                            )))
-                                            .px(px(6.0))
-                                            .py(px(4.0))
-                                            .rounded(px(5.0))
-                                            .cursor_pointer()
-                                            .hover(|s| s.bg(theme.overlay_strong))
-                                            .on_mouse_down(
-                                                MouseButton::Left,
-                                                move |_event, window, cx| {
-                                                    cx.stop_propagation();
-                                                    (on_rem_click)(
-                                                        env_id_remove.clone(),
-                                                        window,
-                                                        cx,
-                                                    );
-                                                },
-                                            )
-                                            .child(app_icon(
-                                                IconName::TrashBinMinimalistic,
-                                                13.0,
-                                                theme.text_ghost,
-                                            ))
+                                        .id(ElementId::from(format!(
+                                            "btn-remove-{}",
+                                            env_id_remove
+                                        )))
+                                        .px(px(6.0))
+                                        .py(px(4.0))
+                                        .rounded(px(5.0))
+                                        .cursor_pointer()
+                                        .hover(|s| s.bg(theme.overlay_strong))
+                                        .on_mouse_down(
+                                            MouseButton::Left,
+                                            move |_event, window, cx| {
+                                                cx.stop_propagation();
+                                                (on_rem_click)(env_id_remove.clone(), window, cx);
+                                            },
+                                        )
+                                        .child(app_icon(
+                                            IconName::TrashBinMinimalistic,
+                                            13.0,
+                                            theme.text_ghost,
+                                        ))
                                 }),
                         )
                 }),

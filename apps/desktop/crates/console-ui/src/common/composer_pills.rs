@@ -569,7 +569,9 @@ fn suggestion_pill(
         .max_w(px(SUGGESTION_COLLAPSED_WIDTH))
         .child(
             canvas(
-                move |chip: Bounds<Pixels>, _, cx| bounds.update(cx, |cell, _| cell.set(Some(chip))),
+                move |chip: Bounds<Pixels>, _, cx| {
+                    bounds.update(cx, |cell, _| cell.set(Some(chip)))
+                },
                 |_, _, _, _| (),
             )
             .absolute()

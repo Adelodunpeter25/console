@@ -1924,7 +1924,8 @@ impl ConsoleDesktopApp {
         let Some(session_id) = self.active_session_for_pane(pane_id) else {
             return;
         };
-        let title = self.sessions_iter()
+        let title = self
+            .sessions_iter()
             .find(|session| session.id == session_id)
             .map(|session| session.display_title().to_string())
             .unwrap_or_else(|| "Chat".to_string());
