@@ -19,8 +19,12 @@ import (
 const (
 	commitLogDefaultLimit = 50
 	commitLogMaxLimit     = 200
-	// commitSearchMaxQuery bounds the --grep pattern a client can send.
+	// commitSearchMaxQuery bounds the query a client can send.
 	commitSearchMaxQuery = 200
+	// commitSearchMaxScan bounds how many commits one search reads. Matching
+	// cannot stop the walk early the way an unfiltered page can, so this keeps
+	// a search over a very large repository from walking all of it.
+	commitSearchMaxScan = 20000
 )
 
 // ListCommits returns one page of HEAD's history, newest first.
@@ -28,7 +32,25 @@ const (
 // Paging is by sha cursor rather than offset: resuming from 'before' costs the
 // same wherever you are in history, where an offset re-walks and discards
 // everything above it (measured 8.6ms for page 1 against 23.6ms for page 101
-// on a 4k-commit repo). query filters by commit message with git's own --grep.
+// on a 4k-commit repo).
+//
+// query is matched against the subject, the author and the full sha, as one
+// case-insensitive substring. It is deliberately NOT pushed into git:
+//
+//   - git cannot express it. --grep matches the message and --author the
+//     author, and they combine with AND; git refuses --or alongside --author
+//     outright, so "subject or author" is not a single git invocation.
+//   - Matching in git costs two processes and is slower, not faster. Measured
+//     on 4,208 commits, a query matching nothing (the worst case, since nothing
+//     can end the walk early): --grep 26ms, --author 27ms, one full walk whose
+//     output is filtered here 31ms. The 5ms buys one process, one rule, and the
+//     sha and author matches git cannot do at all.
+//   - git's own matching is not what the picker shows. --grep searches the
+//     whole message body, including trailers the list never displays, so a row
+//     could appear with nothing on it matching the query.
+//
+// Filtering on the tidy format the parser already needs also keeps the cursor
+// semantics honest: the walk is identical whether a query is set or not.
 //
 // A missing repo and a repo with an unborn HEAD both read as "no commits"
 // rather than an error: git log fails identically in both, and the picker
@@ -58,15 +80,28 @@ func (s *GitService) ListCommits(repoPath string, limit int, before, query strin
 	return out
 }
 
+// readCommits walks one page of history and filters it.
+//
+// Without a query it stops as soon as it has a page plus its probe row, so the
+// common case costs one short walk. With a query the walk cannot stop early —
+// a match may be anywhere — so it reads the whole history and returns the first
+// page of matches, bounded by commitSearchMaxScan to keep a hostile query off
+// an enormous repository. Measured on 4,208 commits: 3ms unfiltered, 31ms per
+// full walk when searching.
 func readCommits(repoPath string, limit int, before, query string) types.GitCommits {
-	// One extra row tells us whether another page exists without a second call
-	// (or a rev-list --count, which is a full walk).
+	needle := strings.ToLower(query)
+	maxCount := limit + 1
+	if needle != "" {
+		// One extra row tells us whether another page exists without a second
+		// call (or a rev-list --count, which is a full walk). A search reads
+		// the whole history and filters, so it must not stop at one page.
+		maxCount = 0
+	}
 	args := []string{"--no-pager", "log",
-		"--max-count=" + strconv.Itoa(limit+1),
 		"--date=iso-strict",
 		"--format=%H%x1f%ad%x1f%an%x1f%s"}
-	if query != "" {
-		args = append(args, "--grep="+query, "--regexp-ignore-case", "--fixed-strings")
+	if maxCount > 0 {
+		args = append(args, "--max-count="+strconv.Itoa(maxCount))
 	}
 	if before != "" {
 		// --skip=1 <sha>, not <sha>^: a caret takes only the first parent of a
@@ -80,7 +115,9 @@ func readCommits(repoPath string, limit int, before, query string) types.GitComm
 	if err != nil {
 		return types.GitCommits{Commits: []types.GitCommit{}, IsGitRepository: isGitRepo(repoPath)}
 	}
+	// Room for the probe row on top of a page of matches.
 	commits := make([]types.GitCommit, 0, limit+1)
+	scanned := 0
 	for _, line := range strings.Split(out, "\n") {
 		if strings.TrimSpace(line) == "" {
 			continue
@@ -91,13 +128,30 @@ func readCommits(repoPath string, limit int, before, query string) types.GitComm
 		if len(f) < 4 {
 			continue
 		}
-		commits = append(commits, types.GitCommit{
+		commit := types.GitCommit{
 			SHA:      f[0],
 			ShortSHA: shortenSHA(f[0]),
 			Date:     f[1],
 			Author:   f[2],
 			Subject:  f[3],
-		})
+		}
+		if needle != "" {
+			// The bound counts rows examined, not rows matched: a query that
+			// matches nothing must still stop, since walking history is the cost
+			// being bounded.
+			scanned++
+			if !commitMatches(commit, needle) {
+				if scanned >= commitSearchMaxScan {
+					break
+				}
+				continue
+			}
+		}
+		commits = append(commits, commit)
+		if len(commits) > limit {
+			// Enough for this page plus proof of another; the walk stops here.
+			break
+		}
 	}
 	next := ""
 	hasMore := len(commits) > limit
@@ -107,6 +161,23 @@ func readCommits(repoPath string, limit int, before, query string) types.GitComm
 		next = commits[limit-1].SHA
 	}
 	return types.GitCommits{Commits: commits, IsGitRepository: true, NextCursor: next, HasMore: hasMore}
+}
+
+// commitMatches reports whether one commit matches a lowercased needle.
+//
+// Subject, author and sha: the three things a row shows, so anything visible in
+// the list is findable and nothing invisible matches. The clients no longer
+// filter, so this is the single definition of what a query means.
+func commitMatches(commit types.GitCommit, needle string) bool {
+	if strings.Contains(strings.ToLower(commit.Subject), needle) {
+		return true
+	}
+	if strings.Contains(strings.ToLower(commit.Author), needle) {
+		return true
+	}
+	// A full sha is matched by prefix, so typing the first characters of the
+	// sha a user copied out of a terminal finds it.
+	return strings.HasPrefix(strings.ToLower(commit.SHA), needle)
 }
 
 // shortenSHA renders git's default 7-character abbreviation from a full SHA.

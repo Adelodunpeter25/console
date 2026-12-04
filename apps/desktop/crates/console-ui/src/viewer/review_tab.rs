@@ -335,6 +335,8 @@ impl ReviewTab {
             let on_load_more = self.on_load_more.clone();
             let commit_list_state = self.commit_list_state.clone();
             move |handle: &ContextMenuHandle, _window: &mut Window, cx: &mut App| {
+                // The typed text, not the applied query: it decides whether the
+                // working tree row shows and which empty state to draw.
                 let query = search.read(cx).content().to_owned();
                 picker_panel(
                     handle,
@@ -382,11 +384,14 @@ fn picker_panel(
     theme: Theme,
     cx: &mut App,
 ) -> AnyElement {
-    let q = query.trim().to_lowercase();
-    let searching = !q.is_empty();
+    // No filtering here. The rows arrive already matched by the server, which
+    // is the only place that can see the whole history — matching locally would
+    // only ever say "not in the pages loaded so far", and would disagree with
+    // the server about what a query means.
+    let searching = !query.trim().is_empty();
     // Capacity is known up front, so appending never reallocates. The subtitle
     // is built here rather than in the row: it is the same string for every
-    // frame a row stays on screen, and building it per frame was the cost.
+    // frame a row stays on screen.
     let mut entries: Vec<(Option<String>, String, String, bool)> =
         Vec::with_capacity(commits.len() + usize::from(!searching));
     if !searching {
@@ -398,16 +403,6 @@ fn picker_panel(
         ));
     }
     for commit in commits.iter() {
-        // Lowercased only when there is something to match against: the
-        // unfiltered list is the common case and pays nothing for a search it
-        // is not doing.
-        if searching
-            && !commit.subject.to_lowercase().contains(&q)
-            && !commit.author.to_lowercase().contains(&q)
-            && !commit.short_sha.starts_with(&q)
-        {
-            continue;
-        }
         entries.push((
             Some(commit.sha.clone()),
             commit.subject.clone(),

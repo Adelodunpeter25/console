@@ -398,6 +398,11 @@ pub struct ConsoleDesktopApp {
     /// The live history stream, one per watched checkout. Dropping the task
     /// cancels its SSE loop, so switching repository swaps the stream.
     pub(crate) changes_review_commit_watch: Option<(String, gpui::Task<()>)>,
+    /// The query the picker is showing results for, applied once typing pauses.
+    pub(crate) changes_review_query: String,
+    /// Bumped per keystroke so a debounce timer superseded by a later one stays
+    /// silent instead of overwriting the newer query.
+    pub(crate) changes_review_search_seq: u64,
     /// The commit picker's row list per checkout. Virtualised, and kept across
     /// rebuilds so the scroll position (which decides paging) survives.
     pub(crate) changes_review_commit_list: std::collections::HashMap<String, gpui::ListState>,

@@ -897,11 +897,34 @@ impl ConsoleDesktopApp {
         // one stream slot, so rendering another checkout's tab drops this one's,
         // and only a render can bring it back. Re-claiming costs nothing when
         // this checkout already holds the slot.
+        // The query is part of the history key: a search is a different list
+        // from the unfiltered history, with its own cursor. The live stream only
+        // maintains the unfiltered head, so a search is fetched, not watched.
+        let query = self.changes_review_query.clone();
+        let history_key = Self::changes_review_history_key(&checkout_key, &query);
         if !repo_path.is_empty() {
-            if !self.changes_review_commits.contains_key(&checkout_key) {
-                self.fetch_changes_review_commits(server_id.as_deref(), repo_path.clone(), cx);
+            if query.is_empty() {
+                if !self.changes_review_commits.contains_key(&history_key) {
+                    self.fetch_changes_review_commits(
+                        server_id.as_deref(),
+                        repo_path.clone(),
+                        String::new(),
+                        cx,
+                    );
+                }
+                self.ensure_changes_review_commit_watch(
+                    server_id.as_deref(),
+                    repo_path.clone(),
+                    cx,
+                );
+            } else if !self.changes_review_commits.contains_key(&history_key) {
+                self.fetch_changes_review_commits(
+                    server_id.as_deref(),
+                    repo_path.clone(),
+                    query.clone(),
+                    cx,
+                );
             }
-            self.ensure_changes_review_commit_watch(server_id.as_deref(), repo_path.clone(), cx);
         }
 
         let base_rows = self
@@ -917,12 +940,9 @@ impl ConsoleDesktopApp {
         let expanded_for_sigs = expanded.clone();
         let commits = self
             .changes_review_commits
-            .get(&checkout_key)
+            .get(&history_key)
             .cloned()
             .unwrap_or_else(|| Rc::from([]));
-        // Read from the app-owned input: the picker's text is one field shared
-        // by whichever tab is on screen, like the model picker's.
-        let query = self.changes_review_search.read(cx).content().to_owned();
 
         let entity = cx.entity().downgrade();
         let tab_id_for_collapse = tab_id.clone();
@@ -1018,18 +1038,16 @@ impl ConsoleDesktopApp {
         let on_load_more: console_ui::viewer::review_tab::ReviewLoadMoreHandler = {
             let entity = entity.clone();
             let repo_path = repo_path.clone();
-            let query = query.clone();
             let server_id = server_id.clone();
-            Rc::new(move |searching: bool, cx: &mut gpui::App| {
+            Rc::new(move |_searching: bool, cx: &mut gpui::App| {
                 if let Some(app) = entity.upgrade() {
                     let repo_path = repo_path.clone();
-                    let query = if searching {
-                        query.clone()
-                    } else {
-                        String::new()
-                    };
                     let server_id = server_id.clone();
                     app.update(cx, |this, cx| {
+                        // The query comes from state, not from the frame that
+                        // asked: the list on screen belongs to whatever query
+                        // was applied when its rows were fetched.
+                        let query = this.changes_review_query.clone();
                         this.fetch_more_changes_review_commits(
                             server_id.as_deref(),
                             repo_path.clone(),
@@ -1143,10 +1161,12 @@ impl ConsoleDesktopApp {
             .or_insert_with(|| gpui::ListState::new(0, gpui::ListAlignment::Top, px(0.0)))
             .clone();
 
-        let loading = !self.changes_review_commits.contains_key(&checkout_key);
+        // Loading and paging follow the list actually on screen: a search is
+        // being fetched if its key is absent, and its cursor is its own.
+        let loading = !self.changes_review_commits.contains_key(&history_key);
         let has_more = self
             .changes_review_more
-            .get(&checkout_key)
+            .get(&history_key)
             .map(|(_, more)| *more)
             .unwrap_or(false);
 
