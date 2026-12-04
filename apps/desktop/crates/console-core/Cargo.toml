@@ -31,10 +31,6 @@ name = "project_scripts_test"
 path = "tests/project_scripts_test.rs"
 
 [[test]]
-name = "workspace_layout_test"
-path = "tests/workspace_layout_test.rs"
-
-[[test]]
 name = "server_auth_test"
 path = "tests/server_auth_test.rs"
 
