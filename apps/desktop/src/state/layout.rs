@@ -20,6 +20,10 @@ const WINDOW_SAVE_DEBOUNCE: Duration = Duration::from_millis(500);
 const WORKSPACES_SAVE_DEBOUNCE: Duration = Duration::from_millis(500);
 /// Minimum spacing between sends of a chat's layout to its server.
 const SESSION_LAYOUT_PUSH_DEBOUNCE: Duration = Duration::from_millis(500);
+/// The shape of a saved layout this build writes and understands. Raise it when
+/// a change would make an older build misread a layout; that build then leaves
+/// the layout alone instead of showing a half-understood one.
+const SESSION_LAYOUT_VERSION: u32 = 1;
 /// Minimum spacing between render-loop window-bounds polls. The render path
 /// has no OS move/resize callback in this gpui version, so each frame would
 /// otherwise call `window.window_bounds()`; this keeps the poll to ~4Hz while
@@ -466,7 +470,9 @@ impl ConsoleDesktopApp {
         self.session_layouts_pending.borrow_mut().insert(key.clone());
         cx.spawn(async move |entity, cx| {
             let client = super::environments::client_for_env(&key.0, &url).await;
-            match client.sessions.put_layout(&key.1, 1, &layout_json).await {
+            match client
+                .sessions
+                .put_layout(&key.1, SESSION_LAYOUT_VERSION, &layout_json).await {
                 Ok(_) => {
                     let _ = cx.update(|cx| {
                         if let Some(app) = entity.upgrade() {
@@ -640,6 +646,10 @@ impl ConsoleDesktopApp {
                     let local_newer = this.session_layouts_pending.borrow().contains(&key);
                     if !local_newer
                         && let Ok(Some(layout)) = fetched
+                        // A newer build wrote this one. Reading it with an older
+                        // idea of the shape could drop or move tabs, so it stays
+                        // untouched and this device keeps its own.
+                        && layout.version <= SESSION_LAYOUT_VERSION
                         && let Ok(persisted) =
                             serde_json::from_str::<persistence::PersistedWorkspace>(
                                 &layout.layout_json,

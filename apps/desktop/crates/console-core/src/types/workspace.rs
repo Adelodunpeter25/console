@@ -289,8 +289,51 @@ impl WorkspaceTabConfig {
 #[serde(rename_all = "camelCase")]
 pub struct LeafPaneNode {
     pub id: String,
+    #[serde(deserialize_with = "known_tabs")]
     pub tabs: Vec<WorkspaceTabConfig>,
     pub active_tab_id: Option<String>,
+}
+
+/// Reads a leaf's tabs, skipping any whose type this build does not know.
+///
+/// A layout is shared between devices, so a newer build can save a tab type an
+/// older one has never heard of. Failing on it would throw away the whole
+/// layout; dropping just that tab keeps every other tab the layout holds. A
+/// known tab that is malformed still fails, since that is damage, not newness.
+fn known_tabs<'de, D>(deserializer: D) -> Result<Vec<WorkspaceTabConfig>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = Vec::<serde_json::Value>::deserialize(deserializer)?;
+    let mut tabs = Vec::with_capacity(raw.len());
+    for value in raw {
+        let known = value
+            .get("type")
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(is_known_tab_type);
+        if known {
+            tabs.push(serde_json::from_value(value).map_err(serde::de::Error::custom)?);
+        }
+    }
+    Ok(tabs)
+}
+
+/// The `type` values [`WorkspaceTabConfig`] defines. Kept next to the enum so a
+/// new variant is added to both.
+fn is_known_tab_type(kind: &str) -> bool {
+    matches!(
+        kind,
+        "chat"
+            | "terminal"
+            | "file"
+            | "diff"
+            | "browser"
+            | "changesReview"
+            | "fileTree"
+            | "device"
+            | "computer"
+            | "settings"
+    )
 }
 
 /// A split between two panes, with proportional sizes in percent.
