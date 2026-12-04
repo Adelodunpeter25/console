@@ -86,6 +86,11 @@ pub enum WorkspaceTabConfig {
         session_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         commit: Option<String>,
+        /// The server the chat runs on, so the tab reads git through the server
+        /// that owns the checkout. Two servers can hold a chat with the same id.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(rename = "serverId")]
+        server_id: Option<String>,
         title: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         project_id: Option<String>,
@@ -149,9 +154,13 @@ impl WorkspaceTabConfig {
             // different view, and reusing the id would leave the tab showing
             // the previous selection's files.
             Self::ChangesReview {
-                session_id, commit, ..
+                session_id,
+                commit,
+                server_id,
+                ..
             } => format!(
-                "changesReview:{session_id}:{}",
+                "changesReview:{}:{session_id}:{}",
+                server_id.as_deref().unwrap_or(""),
                 commit.as_deref().unwrap_or("worktree")
             ),
             Self::FileTree { .. } => "files".to_string(),

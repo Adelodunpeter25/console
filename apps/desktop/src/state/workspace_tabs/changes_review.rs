@@ -36,9 +36,11 @@ impl ConsoleDesktopApp {
             None => "Working tree".to_string(),
             Some(sha) => sha.chars().take(7).collect::<String>(),
         };
+        let server_id = self.changes_review_server_id(&session_id);
         let tab = WorkspaceTabConfig::ChangesReview {
             session_id,
             commit,
+            server_id,
             title: format!("Changes: {label}"),
             project_id: self.pane_workspace_key(&pane_id),
             last_active_at_ms: Some(chrono::Utc::now().timestamp_millis()),
@@ -56,15 +58,51 @@ impl ConsoleDesktopApp {
         cx.notify();
     }
 
+    /// The server a review tab belongs to: the server its chat runs on.
+    ///
+    /// A Changes tab only ever opens from a chat, so the chat decides the
+    /// server — there is no case where this needs a fallback to the front
+    /// server. `None` only while the chat is on no known server yet (just
+    /// created), which the caller treats as the default server.
+    pub(crate) fn changes_review_server_id(&self, session_id: &str) -> Option<String> {
+        self.env_id_for_session(session_id)
+    }
+
+    /// The client for a review tab's server.
+    ///
+    /// Taken as the resolved id rather than looked up again, so the client and
+    /// the cache key always come from the same server.
+    fn changes_review_client(&self, server_id: Option<&str>) -> console_core::ConsoleClient {
+        server_id
+            .map(|id| self.client_for_server(id))
+            .unwrap_or_else(|| self.client.clone())
+    }
+
+    /// Key for a checkout's shared history: server id + checkout path.
+    ///
+    /// Two servers can serve the same path (a clone on each), so a checkout is
+    /// identified by server *and* path — keyed on the path alone, one server's
+    /// commits would show up under the other's tab.
+    pub(crate) fn changes_review_checkout_key(
+        &self,
+        server_id: Option<&str>,
+        repo_path: &str,
+    ) -> String {
+        // A newline cannot appear in a path, so it separates the two parts
+        // without a path ever colliding with a server id.
+        format!("{}\n{repo_path}", server_id.unwrap_or("local"))
+    }
+
     /// Fetch the file list for a review tab: the working tree, or one commit.
     pub(crate) fn fetch_changes_review_data(
         &mut self,
         tab_id: &str,
+        server_id: Option<&str>,
         repo_path: String,
         commit: Option<String>,
         cx: &mut Context<Self>,
     ) {
-        let client = self.client.clone();
+        let client = self.changes_review_client(server_id);
         let tab_id = tab_id.to_string();
         cx.spawn(async move |entity, cx| {
             let files = match &commit {
@@ -105,11 +143,12 @@ impl ConsoleDesktopApp {
     /// opened in three panes costs one fetch.
     pub(crate) fn fetch_changes_review_commits(
         &mut self,
+        server_id: Option<&str>,
         repo_path: String,
         cx: &mut Context<Self>,
     ) {
-        let client = self.client.clone();
-        let key = repo_path.clone();
+        let client = self.changes_review_client(server_id);
+        let key = self.changes_review_checkout_key(server_id, &repo_path);
         cx.spawn(async move |entity, cx| {
             let page = client
                 .git
@@ -140,6 +179,7 @@ impl ConsoleDesktopApp {
     pub(crate) fn fetch_changes_review_diff(
         &mut self,
         tab_id: &str,
+        server_id: Option<&str>,
         repo_path: String,
         commit: Option<String>,
         path: String,
@@ -152,7 +192,7 @@ impl ConsoleDesktopApp {
         // Claimed before the fetch, so a re-render during the round-trip does
         // not spawn a second call for the same file.
         self.changes_review_diffs.insert(key.clone(), String::new());
-        let client = self.client.clone();
+        let client = self.changes_review_client(server_id);
         cx.spawn(async move |entity, cx| {
             let diff = client
                 .git
@@ -183,23 +223,24 @@ impl ConsoleDesktopApp {
     /// the two, and a search is a different list, not a continuation.
     pub(crate) fn fetch_more_changes_review_commits(
         &mut self,
+        server_id: Option<&str>,
         repo_path: String,
         query: String,
         cx: &mut Context<Self>,
     ) {
+        let key = self.changes_review_checkout_key(server_id, &repo_path);
         let searching = !query.trim().is_empty();
         let before = if searching {
             None
         } else {
-            match self.changes_review_more.get(&repo_path) {
+            match self.changes_review_more.get(&key) {
                 // Known end of history: nothing to append.
                 Some((_, false)) => return,
                 Some((cursor, true)) => cursor.clone(),
                 None => None,
             }
         };
-        let client = self.client.clone();
-        let key = repo_path.clone();
+        let client = self.changes_review_client(server_id);
         cx.spawn(async move |entity, cx| {
             let page = client
                 .git
@@ -255,19 +296,22 @@ impl ConsoleDesktopApp {
     /// for the same frames.
     pub(crate) fn ensure_changes_review_commit_watch(
         &mut self,
+        server_id: Option<&str>,
         repo_path: String,
         cx: &mut Context<Self>,
     ) {
+        let key = self.changes_review_checkout_key(server_id, &repo_path);
         if let Some((watched, _)) = &self.changes_review_commit_watch
-            && watched == &repo_path
+            && watched == &key
         {
             return;
         }
         self.changes_review_commit_watch = None;
 
-        let client = self.client.clone();
+        let client = self.changes_review_client(server_id);
         let transport = self.transport;
         let watch_path = repo_path.clone();
+        let headline = key.clone();
         let task = cx.spawn(async move |entity, cx| {
             use futures_util::StreamExt;
             let Ok(mut stream) = transport.watch_git_commits(&client, &watch_path).await else {
@@ -275,7 +319,7 @@ impl ConsoleDesktopApp {
                 return;
             };
             while let Some(Ok(page)) = stream.next().await {
-                let key = watch_path.clone();
+                let key = headline.clone();
                 cx.update(|cx| {
                     if let Some(app) = entity.upgrade() {
                         app.update(cx, |this, cx| {
@@ -317,7 +361,7 @@ impl ConsoleDesktopApp {
                 });
             }
         });
-        self.changes_review_commit_watch = Some((repo_path, task));
+        self.changes_review_commit_watch = Some((key, task));
     }
 
     /// Drop the commit history of checkouts no open review tab reads.
@@ -336,7 +380,8 @@ impl ConsoleDesktopApp {
                     if let WorkspaceTabConfig::ChangesReview { session_id, .. } = tab
                         && let Some(path) = self.session_cwd(session_id, None, &leaf.id)
                     {
-                        live.insert(path);
+                        let server_id = self.changes_review_server_id(session_id);
+                        live.insert(self.changes_review_checkout_key(server_id.as_deref(), &path));
                     }
                 }
             }
