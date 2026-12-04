@@ -135,6 +135,6 @@ impl ConsoleDesktopApp {
         let Some(session_id) = self.workspace_chat().map(|(_, session)| session.to_owned()) else {
             return;
         };
-        self.open_changes_review_tab(session_id, console_core::types::ChangesScope::AllTurns, cx);
+        self.open_changes_review_tab(session_id, cx);
     }
 }

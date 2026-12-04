@@ -147,6 +147,9 @@ pub struct ConsoleDesktopApp {
     pub sidebar_search_active: bool,
     pub sidebar_search_query: String,
     pub(crate) sidebar_search_input: Entity<ComposerInput>,
+    /// Search field in the Changes commit picker. App-owned so focus and text
+    /// survive the per-frame rebuild of the review tab.
+    pub(crate) changes_review_search: Entity<ComposerInput>,
     pub(crate) sidebar_search_task: Option<gpui::Task<()>>,
     pub(crate) palette_search_task: Option<gpui::Task<()>>,
     /// The workspace pane tree (tabs, splits). Starts as a single leaf.
@@ -367,12 +370,28 @@ pub struct ConsoleDesktopApp {
     pub(crate) webhook_streams: std::collections::HashMap<String, (String, gpui::Task<()>)>,
     /// Trailing-debounce latch so bursts of fs events fetch the tree once.
     pub(crate) fs_tree_fetch_pending: bool,
-    /// Fetched change list for each open "View all" review tab, keyed by the
-    /// tab id (`changesReview:<sessionId>:<Scope>`). Populated once on open;
-    /// `diffText` per row is already included by the `GET /changes` response
-    /// with a resolved scope, so no per-file follow-up fetch is needed.
+    /// Fetched file list for each open "View all" review tab, keyed by the tab
+    /// id (`changesReview:<sessionId>:<commit|worktree>`). Git supplies the rows
+    /// (status numstat, or `git show --numstat` for a commit); diffs are fetched
+    /// per file on expand, so nothing is carried eagerly.
     pub(crate) changes_review_data:
-        std::collections::HashMap<String, Rc<[console_core::types::SessionFileChange]>>,
+        std::collections::HashMap<String, Rc<[console_core::types::ChangesRow]>>,
+    /// Raw patch per expanded row, keyed by `<tab id>|<path>`. Fetched on
+    /// expand rather than with the file list, so opening the tab costs one
+    /// request regardless of how many files changed.
+    pub(crate) changes_review_diffs: std::collections::HashMap<String, String>,
+    /// Commit history per repository, newest page first. Shared by every review
+    /// tab reading that checkout.
+    pub(crate) changes_review_commits:
+        std::collections::HashMap<String, Rc<[console_core::types::GitCommit]>>,
+    /// The cursor to resume each repository history from, and whether more
+    /// exists. Absent cursor with `has_more` false means the end of history.
+    pub(crate) changes_review_more: std::collections::HashMap<String, (Option<String>, bool)>,
+    /// Whether each tab's commit picker is open (local UI state, not persisted).
+    pub(crate) changes_review_picker_open: std::collections::HashMap<String, bool>,
+    /// The live history stream, one per watched checkout. Dropping the task
+    /// cancels its SSE loop, so switching repository swaps the stream.
+    pub(crate) changes_review_commit_watch: Option<(String, gpui::Task<()>)>,
     /// Paths expanded in a given review tab (local UI state, not persisted).
     /// Every file starts collapsed by default.
     pub(crate) changes_review_expanded:

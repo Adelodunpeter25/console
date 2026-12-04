@@ -608,11 +608,22 @@ impl ConsoleDesktopApp {
                 if !still_referenced {
                     self.changes_review_data.remove(&tab_id);
                     self.changes_review_expanded.remove(&tab_id);
+                    // Patches are keyed by tab id + path, so they need the
+                    // prefix sweep rather than a single remove.
+                    let prefix = format!("{tab_id}|");
+                    self.changes_review_diffs
+                        .retain(|key, _| !key.starts_with(&prefix));
+                    // Whether the sheet is open is per tab, so it goes with it;
+                    // a recreated tab would otherwise open already expanded.
+                    self.changes_review_picker_open.remove(&tab_id);
                     self.viewer_list_states
                         .remove(&format!("changes-review:{}", tab_id));
                 }
             }
         }
+        // History is keyed by checkout, not by tab, so it is swept by liveness
+        // here rather than in the arm above.
+        self.trim_changes_review_commits();
     }
 
     /// Activate a tab in a pane.

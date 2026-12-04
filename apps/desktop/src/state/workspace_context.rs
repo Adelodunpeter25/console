@@ -14,7 +14,7 @@ impl ConsoleDesktopApp {
     /// the worktree path, not the project root. Anything that needs a git
     /// status/diff target for a session must come through here rather than
     /// reading `project.path` directly, or worktree changes render empty.
-    fn session_cwd(
+    pub(crate) fn session_cwd(
         &self,
         session_id: &str,
         project_id: Option<&str>,

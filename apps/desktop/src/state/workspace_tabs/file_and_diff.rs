@@ -597,7 +597,10 @@ impl ConsoleDesktopApp {
                 diff_raw = text;
             }
             if diff_raw.trim().is_empty()
-                && let Ok(resp) = client.git.get_diff(cwd.as_deref(), Some(&file_path)).await
+                && let Ok(resp) = client
+                    .git
+                    .get_diff(cwd.as_deref(), Some(&file_path), None)
+                    .await
             {
                 diff_raw = resp.diff;
             }
