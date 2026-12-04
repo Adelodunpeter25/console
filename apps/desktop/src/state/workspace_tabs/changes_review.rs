@@ -1,29 +1,47 @@
-//! "View all" session changes review tab: opening, fetching, and toggling
-//! per-file reviewed state.
+//! "View all" changes review tab: which commit it shows, the file list for
+//! that selection, and the commit picker that drives it.
+//!
+//! Git is the only source. The recorded per-session diff is gone: with
+//! code-mode active the agent writes through the JavaScript REPL, so that diff
+//! no longer reflects what actually changed, and keeping both invited the
+//! wrong one.
 
 use console_core::WorkspaceTabConfig;
-use console_core::types::ChangesScope;
+use console_core::types::{COMMIT_PAGE_SIZE, GitCommit, git_change_rows};
 use console_ui::workspace::ops as workspace_ops;
 use gpui::Context;
 
 use crate::state::app::ConsoleDesktopApp;
 
 impl ConsoleDesktopApp {
-    /// Open (or focus, if already open) the review tab for the given session
-    /// and scope in the right-hand split beside the chat.
-    pub fn open_changes_review_tab(
+    /// Open (or focus) the review tab for a session, on the working tree.
+    pub fn open_changes_review_tab(&mut self, session_id: String, cx: &mut Context<Self>) {
+        self.set_changes_review_commit(session_id, None, cx);
+    }
+
+    /// Switch a review tab to a commit, or back to the working tree with `None`.
+    ///
+    /// The commit is part of the tab id, so this opens a distinct tab rather
+    /// than mutating the open one. Reusing a single tab would mean selecting a
+    /// commit silently replaced what the tab was showing, and two commits side
+    /// by side is a real thing to want.
+    pub fn set_changes_review_commit(
         &mut self,
         session_id: String,
-        scope: ChangesScope,
+        commit: Option<String>,
         cx: &mut Context<Self>,
     ) {
         let pane_id = self.target_subtab_pane_id();
-
-        let title = format!("Changes: {}", scope.label());
+        let label = match &commit {
+            None => "Working tree".to_string(),
+            Some(sha) => sha.chars().take(7).collect::<String>(),
+        };
+        let server_id = self.changes_review_server_id(&session_id);
         let tab = WorkspaceTabConfig::ChangesReview {
-            session_id: session_id.clone(),
-            scope,
-            title,
+            session_id,
+            commit,
+            server_id,
+            title: format!("Changes: {label}"),
             project_id: self.pane_workspace_key(&pane_id),
             last_active_at_ms: Some(chrono::Utc::now().timestamp_millis()),
         };
@@ -35,43 +53,358 @@ impl ConsoleDesktopApp {
         self.persist_workspaces();
 
         self.changes_review_data
-            .entry(tab_id.clone())
+            .entry(tab_id)
             .or_insert_with(|| std::rc::Rc::from([]));
-        self.fetch_changes_review_data(&tab_id, session_id, cx);
         cx.notify();
     }
 
-    /// Fetch the full (all-turns) change list for a review tab.
+    /// The server a review tab belongs to: the server its chat runs on.
+    ///
+    /// A Changes tab only ever opens from a chat, so the chat decides the
+    /// server — there is no case where this needs a fallback to the front
+    /// server. `None` only while the chat is on no known server yet (just
+    /// created), which the caller treats as the default server.
+    pub(crate) fn changes_review_server_id(&self, session_id: &str) -> Option<String> {
+        self.env_id_for_session(session_id)
+    }
+
+    /// The client for a review tab's server.
+    ///
+    /// Taken as the resolved id rather than looked up again, so the client and
+    /// the cache key always come from the same server.
+    fn changes_review_client(&self, server_id: Option<&str>) -> console_core::ConsoleClient {
+        server_id
+            .map(|id| self.client_for_server(id))
+            .unwrap_or_else(|| self.client.clone())
+    }
+
+    /// Key for a checkout's shared history: server id + checkout path.
+    ///
+    /// Two servers can serve the same path (a clone on each), so a checkout is
+    /// identified by server *and* path — keyed on the path alone, one server's
+    /// commits would show up under the other's tab.
+    pub(crate) fn changes_review_checkout_key(
+        &self,
+        server_id: Option<&str>,
+        repo_path: &str,
+    ) -> String {
+        // A newline cannot appear in a path, so it separates the two parts
+        // without a path ever colliding with a server id.
+        format!("{}\n{repo_path}", server_id.unwrap_or("local"))
+    }
+
+    /// Fetch the file list for a review tab: the working tree, or one commit.
     pub(crate) fn fetch_changes_review_data(
         &mut self,
         tab_id: &str,
-        session_id: String,
+        server_id: Option<&str>,
+        repo_path: String,
+        commit: Option<String>,
         cx: &mut Context<Self>,
     ) {
-        let client = self.client_for_session(&session_id);
+        let client = self.changes_review_client(server_id);
         let tab_id = tab_id.to_string();
         cx.spawn(async move |entity, cx| {
-            match client.sessions.get_changes(&session_id, None).await {
-                Ok(changes) => {
-                    cx.update(|cx| {
-                        if let Some(app) = entity.upgrade() {
-                            app.update(cx, |this, cx| {
-                                this.changes_review_data
-                                    .insert(tab_id.clone(), std::rc::Rc::from(changes));
-                                cx.notify();
-                            });
-                        }
+            let files = match &commit {
+                None => client
+                    .git
+                    .get_status(Some(&repo_path))
+                    .await
+                    .map(|summary| summary.files),
+                Some(sha) => client
+                    .git
+                    .commit_files(&repo_path, sha)
+                    .await
+                    .map(|response| response.files),
+            };
+            let rows = match files {
+                Ok(files) => git_change_rows(&files, Some(&repo_path)),
+                Err(err) => {
+                    log::warn!("Failed to fetch changes review data: {err}");
+                    Vec::new()
+                }
+            };
+            cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        this.changes_review_data
+                            .insert(tab_id.clone(), std::rc::Rc::from(rows));
+                        cx.notify();
                     });
                 }
-                Err(err) => {
-                    log::warn!("Failed to fetch changes review data: {}", err);
-                }
-            }
+            });
         })
         .detach();
     }
 
-    /// Toggle a file's local expand/collapse state within a review tab.
+    /// Load the first page of history for a repository.
+    ///
+    /// Every tab reading the same checkout shares this one list, so a picker
+    /// opened in three panes costs one fetch.
+    pub(crate) fn fetch_changes_review_commits(
+        &mut self,
+        server_id: Option<&str>,
+        repo_path: String,
+        cx: &mut Context<Self>,
+    ) {
+        let client = self.changes_review_client(server_id);
+        let key = self.changes_review_checkout_key(server_id, &repo_path);
+        cx.spawn(async move |entity, cx| {
+            let page = client
+                .git
+                .log(&repo_path, COMMIT_PAGE_SIZE, None, None)
+                .await;
+            cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        if let Ok(page) = page {
+                            this.changes_review_commits
+                                .insert(key.clone(), std::rc::Rc::from(page.commits.clone()));
+                            this.changes_review_more
+                                .insert(key, (page.next_cursor.clone(), page.has_more));
+                        }
+                        cx.notify();
+                    });
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Fetch one row's patch, for an expanded row in a review tab.
+    ///
+    /// Rows carry only git's file list, so the patch is asked for on expand and
+    /// cached per tab + path. `commit` selects the commit's patch; without it
+    /// the call resolves to the working tree.
+    pub(crate) fn fetch_changes_review_diff(
+        &mut self,
+        tab_id: &str,
+        server_id: Option<&str>,
+        repo_path: String,
+        commit: Option<String>,
+        path: String,
+        cx: &mut Context<Self>,
+    ) {
+        let key = Self::changes_review_diff_key(tab_id, &path);
+        if self.changes_review_diffs.contains_key(&key) {
+            return;
+        }
+        // Claimed before the fetch, so a re-render during the round-trip does
+        // not spawn a second call for the same file.
+        self.changes_review_diffs.insert(key.clone(), String::new());
+        let client = self.changes_review_client(server_id);
+        cx.spawn(async move |entity, cx| {
+            let diff = client
+                .git
+                .get_diff(Some(&repo_path), Some(&path), commit.as_deref())
+                .await
+                .map(|resp| resp.diff)
+                .unwrap_or_default();
+            cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        this.changes_review_diffs.insert(key, diff);
+                        cx.notify();
+                    });
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn changes_review_diff_key(tab_id: &str, path: &str) -> String {
+        format!("{tab_id}|{path}")
+    }
+
+    /// Fetch the next page of history for a repository.
+    ///
+    /// A query reloads from the top with the filter applied instead of
+    /// appending: a filtered list resumed from an unfiltered cursor would mix
+    /// the two, and a search is a different list, not a continuation.
+    pub(crate) fn fetch_more_changes_review_commits(
+        &mut self,
+        server_id: Option<&str>,
+        repo_path: String,
+        query: String,
+        cx: &mut Context<Self>,
+    ) {
+        let key = self.changes_review_checkout_key(server_id, &repo_path);
+        let searching = !query.trim().is_empty();
+        let before = if searching {
+            None
+        } else {
+            match self.changes_review_more.get(&key) {
+                // Known end of history: nothing to append.
+                Some((_, false)) => return,
+                Some((cursor, true)) => cursor.clone(),
+                None => None,
+            }
+        };
+        let client = self.changes_review_client(server_id);
+        cx.spawn(async move |entity, cx| {
+            let page = client
+                .git
+                .log(
+                    &repo_path,
+                    COMMIT_PAGE_SIZE,
+                    before.as_deref(),
+                    searching.then_some(query.as_str()),
+                )
+                .await;
+            cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        if let Ok(page) = page {
+                            let merged: Vec<GitCommit> = if searching {
+                                page.commits.clone()
+                            } else {
+                                // Merge by sha: the live stream only ever sends
+                                // the head, so a page can overlap what we hold.
+                                let existing: Vec<GitCommit> = this
+                                    .changes_review_commits
+                                    .get(&key)
+                                    .map(|rows| rows.as_ref().to_vec())
+                                    .unwrap_or_default();
+                                let seen: std::collections::HashSet<String> =
+                                    existing.iter().map(|c| c.sha.clone()).collect();
+                                let mut all = existing;
+                                all.extend(
+                                    page.commits
+                                        .iter()
+                                        .filter(|c| !seen.contains(&c.sha))
+                                        .cloned(),
+                                );
+                                all
+                            };
+                            this.changes_review_commits
+                                .insert(key.clone(), std::rc::Rc::from(merged));
+                            this.changes_review_more
+                                .insert(key, (page.next_cursor.clone(), page.has_more));
+                        }
+                        cx.notify();
+                    });
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Follow the head of history for a repository over SSE.
+    ///
+    /// One stream per checkout, not one per tab: the payload is identical for
+    /// every tab reading it, and per-tab streams would multiply subscriptions
+    /// for the same frames.
+    pub(crate) fn ensure_changes_review_commit_watch(
+        &mut self,
+        server_id: Option<&str>,
+        repo_path: String,
+        cx: &mut Context<Self>,
+    ) {
+        let key = self.changes_review_checkout_key(server_id, &repo_path);
+        if let Some((watched, _)) = &self.changes_review_commit_watch
+            && watched == &key
+        {
+            return;
+        }
+        self.changes_review_commit_watch = None;
+
+        let client = self.changes_review_client(server_id);
+        let transport = self.transport;
+        let watch_path = repo_path.clone();
+        let headline = key.clone();
+        let task = cx.spawn(async move |entity, cx| {
+            use futures_util::StreamExt;
+            let Ok(mut stream) = transport.watch_git_commits(&client, &watch_path).await else {
+                log::warn!("Failed to connect to git log watch");
+                return;
+            };
+            while let Some(Ok(page)) = stream.next().await {
+                let key = headline.clone();
+                cx.update(|cx| {
+                    if let Some(app) = entity.upgrade() {
+                        app.update(cx, |this, cx| {
+                            let existing: Vec<GitCommit> = this
+                                .changes_review_commits
+                                .get(&key)
+                                .map(|rows| rows.as_ref().to_vec())
+                                .unwrap_or_default();
+                            let seen: std::collections::HashSet<&str> =
+                                existing.iter().map(|c| c.sha.as_str()).collect();
+                            // A frame replaces the head and keeps whatever
+                            // deeper pages are loaded. A rebase or reset shows
+                            // up as no overlap with the head at all, in which
+                            // case the pushed page is the whole truth.
+                            let overlaps =
+                                page.commits.iter().any(|c| seen.contains(c.sha.as_str()));
+                            let merged: Vec<GitCommit> = if existing.is_empty() || !overlaps {
+                                page.commits.clone()
+                            } else {
+                                let mut head: Vec<GitCommit> = page
+                                    .commits
+                                    .iter()
+                                    .filter(|c| !seen.contains(c.sha.as_str()))
+                                    .cloned()
+                                    .collect();
+                                head.extend(existing.iter().cloned());
+                                head
+                            };
+                            let first_page = existing.is_empty();
+                            this.changes_review_commits
+                                .insert(key.clone(), std::rc::Rc::from(merged));
+                            if first_page {
+                                this.changes_review_more
+                                    .insert(key, (page.next_cursor.clone(), page.has_more));
+                            }
+                            cx.notify();
+                        });
+                    }
+                });
+            }
+        });
+        self.changes_review_commit_watch = Some((key, task));
+    }
+
+    /// Drop the commit history of checkouts no open review tab reads.
+    ///
+    /// History is keyed by repository path because every tab on that checkout
+    /// shares it, but that means closing a tab evicts nothing by itself. It is
+    /// swept by liveness instead: the rows and cursor go when the last tab on
+    /// the checkout closes, and the history stream is dropped so its SSE loop
+    /// stops. Otherwise every checkout visited in a session keeps its page of
+    /// commits (and a live stream) until the app quits.
+    pub(crate) fn trim_changes_review_commits(&mut self) {
+        let mut live: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut collect = |root: &console_core::WorkspaceNode| {
+            for leaf in root.leaves() {
+                for tab in &leaf.tabs {
+                    if let WorkspaceTabConfig::ChangesReview { session_id, .. } = tab
+                        && let Some(path) = self.session_cwd(session_id, None, &leaf.id)
+                    {
+                        let server_id = self.changes_review_server_id(session_id);
+                        live.insert(self.changes_review_checkout_key(server_id.as_deref(), &path));
+                    }
+                }
+            }
+        };
+        collect(&self.workspace_root);
+        for root in self.project_workspace_roots.values() {
+            collect(root);
+        }
+
+        self.changes_review_commits
+            .retain(|path, _| live.contains(path));
+        self.changes_review_more
+            .retain(|path, _| live.contains(path));
+        if let Some((watched, _)) = &self.changes_review_commit_watch
+            && !live.contains(watched)
+        {
+            // Assignment, not a read: replacing the option drops the task, and
+            // dropping the task is what stops the stream.
+            self.changes_review_commit_watch = None;
+        }
+    }
+
+    /// Toggle a file row expanded within a review tab.
     pub fn toggle_changes_review_expanded(
         &mut self,
         tab_id: &str,
@@ -85,6 +418,16 @@ impl ConsoleDesktopApp {
         if !set.remove(path) {
             set.insert(path.to_string());
         }
+        cx.notify();
+    }
+
+    /// Whether a review tab's picker is open (local UI state, per tab).
+    pub fn toggle_changes_review_picker(&mut self, tab_id: &str, cx: &mut Context<Self>) {
+        let open = self
+            .changes_review_picker_open
+            .entry(tab_id.to_string())
+            .or_insert(false);
+        *open = !*open;
         cx.notify();
     }
 }

@@ -111,17 +111,14 @@ fun AddProjectScreen(serverId: String?, onBack: () -> Unit, onAdded: () -> Unit)
         Box(modifier = Modifier.fillMaxSize().hazeSource(state = hazeState)) {
             when {
                 loading -> LoadingState("Browsing…", Modifier.fillMaxSize().padding(top = PageHeaderHeight))
-                error != null -> Box(
-                    modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight).padding(24.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(TablerIcons.Outline.AlertTriangle, contentDescription = null, tint = NewTheme.Danger, modifier = Modifier.size(32.dp))
-                        Text("Couldn't list that folder", color = NewTheme.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
-                        Text(error ?: "Browse failed.", color = NewTheme.TextMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
-                        ActionButton(text = "Retry", onClick = { browse(currentPath) }, modifier = Modifier.padding(top = 16.dp))
-                    }
-                }
+                error != null -> EmptyView(
+                    title = "Couldn't list that folder",
+                    description = error ?: "Browse failed.",
+                    icon = TablerIcons.Outline.AlertTriangle,
+                    iconTint = NewTheme.Danger,
+                    action = { ActionButton(text = "Retry", onClick = { browse(currentPath) }) },
+                    modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight),
+                )
                 else -> Column(
                     modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                         .padding(horizontal = 16.dp).padding(top = PageHeaderHeight, bottom = footerHeightDp + 16.dp),

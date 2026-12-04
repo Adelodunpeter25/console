@@ -74,15 +74,23 @@ pub enum WorkspaceTabConfig {
         #[serde(rename = "lastActiveAtMs")]
         last_active_at_ms: Option<i64>,
     },
-    /// The "View all" session changes review tab (§6 of
-    /// `docs/session-changes-turn-diff-plan.md`): every changed file in the
-    /// given scope, stacked in one scrollable column with per-file
-    /// mark-as-reviewed state.
+    /// The "View all" changes review tab: every file the working tree or a
+    /// chosen commit changed, stacked in one scrollable column.
+    ///
+    /// `commit` is the selected sha, absent for the working tree. It replaced
+    /// the old turn scope: git is the only source now, so "this turn /
+    /// previous turn" no longer describes anything the tab can show.
     #[serde(rename = "changesReview")]
     ChangesReview {
         #[serde(rename = "sessionId")]
         session_id: String,
-        scope: super::ChangesScope,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        commit: Option<String>,
+        /// The server the chat runs on, so the tab reads git through the server
+        /// that owns the checkout. Two servers can hold a chat with the same id.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(rename = "serverId")]
+        server_id: Option<String>,
         title: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         project_id: Option<String>,
@@ -142,9 +150,19 @@ impl WorkspaceTabConfig {
             Self::File { path, .. } => format!("file:{path}"),
             Self::Diff { path, .. } => format!("diff:{path}"),
             Self::Browser { browser_id, .. } => format!("browser:{browser_id}"),
+            // The commit is part of the identity: switching commit is a
+            // different view, and reusing the id would leave the tab showing
+            // the previous selection's files.
             Self::ChangesReview {
-                session_id, scope, ..
-            } => format!("changesReview:{session_id}:{scope:?}"),
+                session_id,
+                commit,
+                server_id,
+                ..
+            } => format!(
+                "changesReview:{}:{session_id}:{}",
+                server_id.as_deref().unwrap_or(""),
+                commit.as_deref().unwrap_or("worktree")
+            ),
             Self::FileTree { .. } => "files".to_string(),
             Self::Device { .. } => "device".to_string(),
             Self::Computer { .. } => "computer".to_string(),

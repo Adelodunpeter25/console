@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.console.mobile.ui.components.common.new.BaseSheet
+import com.console.mobile.ui.components.common.new.InlineEmptyState
 import com.console.mobile.ui.components.common.new.LoadingState
 import com.console.mobile.ui.components.common.new.SearchInput
 import com.console.mobile.ui.theme.ConsoleMonoFamily
@@ -40,6 +41,7 @@ import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.Check
 import io.github.lyxnx.compose.ui.tablericons.outline.GitBranch
 import io.github.lyxnx.compose.ui.tablericons.outline.GitCommit
+import io.github.lyxnx.compose.ui.tablericons.outline.Search
 import console.v1.GitCommit
 
 /**
@@ -103,17 +105,17 @@ fun CommitPickerSheet(
             )
             return@BaseSheet
         }
-        Text(
-            when {
-                commits.isEmpty() && query.isNotBlank() -> "No commits match \"$query\""
-                commits.isEmpty() -> "No commits yet"
-                hasMore -> "${commits.size}+ commits"
-                else -> if (commits.size == 1) "1 commit" else "${commits.size} commits"
-            },
-            color = NewTheme.TextMuted,
-            fontSize = 12.sp,
-            modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
-        )
+        // A search with no hits leaves nothing to list, so it owns the sheet
+        // body the way a load does and centres in it, rather than leaving the
+        // search field stranded above a list that never comes.
+        if (commits.isEmpty() && query.isNotBlank()) {
+            InlineEmptyState(
+                title = "No commits match \"$query\"",
+                icon = TablerIcons.Outline.Search,
+                modifier = Modifier.heightIn(min = 240.dp),
+            )
+            return@BaseSheet
+        }
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
@@ -132,6 +134,14 @@ fun CommitPickerSheet(
                 }
                 item(key = "divider") {
                     HorizontalDivider(color = NewTheme.Divider, modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp))
+                }
+            }
+            // A repo whose HEAD has no commits still has a working tree to
+            // compare against, so this is a note under the row, not a reason to
+            // replace the list.
+            if (commits.isEmpty()) {
+                item(key = "no-commits") {
+                    InlineEmptyState(title = "No commits yet", icon = TablerIcons.Outline.GitCommit)
                 }
             }
             items(commits, key = { it.sha }) { commit ->

@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
+import io.github.lyxnx.compose.ui.tablericons.outline.BrandGithub
 import io.github.lyxnx.compose.ui.tablericons.filled.Star
 import io.github.lyxnx.compose.ui.tablericons.outline.Check
 import io.github.lyxnx.compose.ui.tablericons.outline.Brain
@@ -82,10 +83,12 @@ import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.ActionButtonKind
 import com.console.mobile.ui.components.common.new.ActionRow
 import com.console.mobile.ui.components.common.new.Banner
+import com.console.mobile.ui.components.common.new.InlineEmptyState
 import com.console.mobile.ui.components.common.new.Note
 import com.console.mobile.ui.components.common.new.Section
 import com.console.mobile.ui.components.common.new.SectionCard
 import io.github.lyxnx.compose.ui.tablericons.outline.BrandGithub
+import io.github.lyxnx.compose.ui.tablericons.outline.GitBranch
 import io.github.lyxnx.compose.ui.tablericons.outline.Refresh
 
 /**
@@ -233,7 +236,11 @@ private fun GithubPickerSection(
                 ActionRow(icon = TablerIcons.Outline.Refresh, title = "Retry") { load() }
             }
             repos == null -> ActionRow(icon = TablerIcons.Outline.BrandGithub, title = "Connect GitHub…") { onConnectGithub() }
-            repos?.isEmpty() == true -> Note("No repositories found")
+            repos?.isEmpty() == true -> InlineEmptyState(
+                title = "No repositories found",
+                description = "Nothing on this GitHub account matches.",
+                icon = TablerIcons.Outline.BrandGithub,
+            )
             else -> {
                 repos?.take(20)?.forEach { repo ->
                     val label = repo.fullName.ifBlank { repo.name }
@@ -560,7 +567,11 @@ fun BranchPickerSheet(
             }
             when {
                 loading && branches == null -> LoadingState()
-                branches.isNullOrEmpty() -> Text("No branches found", color = NewTheme.TextSecondary, fontSize = 14.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                branches.isNullOrEmpty() -> InlineEmptyState(
+                    title = "No branches found",
+                    description = "This repository has no branches to switch to.",
+                    icon = TablerIcons.Outline.GitBranch,
+                )
                 else -> LazyColumn(
                     modifier = Modifier.fillMaxWidth().weight(1f, fill = false)
                         .clip(RoundedCornerShape(NewTheme.CardRadius)).background(NewTheme.Card),

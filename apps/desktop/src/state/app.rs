@@ -192,6 +192,13 @@ impl ConsoleDesktopApp {
                 .search_field()
                 .placeholder("Search models...")
         });
+        // Search field in the Changes commit picker. App-owned so focus and text
+        // survive the per-frame rebuild of the review tab.
+        let changes_review_search = cx.new(|cx| {
+            ComposerInput::new(window, cx)
+                .search_field()
+                .placeholder("Search commits...")
+        });
         let entity = cx.entity().downgrade();
         {
             let transcript_entity = entity.clone();
@@ -504,6 +511,15 @@ impl ConsoleDesktopApp {
                     _ => {}
                 },
             ),
+            // The commit picker filters the loaded history client-side, so a
+            // keystroke only needs a repaint of the review tab.
+            cx.subscribe(
+                &changes_review_search,
+                |_this, _input, event: &ComposerEvent, cx| match event {
+                    ComposerEvent::Edited => cx.notify(),
+                    _ => {}
+                },
+            ),
             cx.subscribe(
                 &sidebar_search_input,
                 |this, _input, event: &ComposerEvent, cx| match event {
@@ -537,6 +553,7 @@ impl ConsoleDesktopApp {
             sidebar_search_active: false,
             sidebar_search_query: String::new(),
             sidebar_search_input,
+            changes_review_search,
             sidebar_search_task: None,
             palette_search_task: None,
             workspace_root: initial_root,
@@ -635,6 +652,11 @@ impl ConsoleDesktopApp {
             webhook_streams: std::collections::HashMap::new(),
             fs_tree_fetch_pending: false,
             changes_review_data: std::collections::HashMap::new(),
+            changes_review_diffs: std::collections::HashMap::new(),
+            changes_review_commits: std::collections::HashMap::new(),
+            changes_review_more: std::collections::HashMap::new(),
+            changes_review_picker_open: std::collections::HashMap::new(),
+            changes_review_commit_watch: None,
             file_tree_data: std::collections::HashMap::new(),
             file_tree_expanded: std::collections::HashMap::new(),
             file_tree_scrolls: std::collections::HashMap::new(),

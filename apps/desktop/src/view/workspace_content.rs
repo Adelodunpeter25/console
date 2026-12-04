@@ -1,4 +1,3 @@
-use console_core::types::ChangesScope;
 use console_core::{SelectedModel, SessionHeaderExt, UpdateSessionDto};
 use console_ui::workspace::EmptyChatState;
 use console_ui::{
@@ -113,15 +112,19 @@ impl ConsoleDesktopApp {
             return self.render_diff_tab(pane_id, path, window, cx);
         }
 
-        // Changes review tab: every changed file in the tab's scope, stacked
-        // with per-file mark-as-reviewed state.
+        // Changes review tab: every changed file in the working tree or the
+        // tab's commit, stacked with per-file mark-as-reviewed state.
         if let Some(console_core::WorkspaceTabConfig::ChangesReview {
-            session_id, scope, ..
+            session_id,
+            commit,
+            server_id,
+            ..
         }) = active_tab
         {
             return self.render_changes_review_tab(
                 session_id.clone(),
-                *scope,
+                server_id.clone(),
+                commit.clone(),
                 active_tab.map(|tab| tab.id()).unwrap_or_default(),
                 pane_id,
                 window,
@@ -843,25 +846,61 @@ impl ConsoleDesktopApp {
             .into_any_element()
     }
 
-    /// Changes review tab: every changed file in the tab's scope, stacked
-    /// with per-file mark-as-reviewed state.
+    /// Changes review tab: every file the working tree or the chosen commit
+    /// changed, stacked with per-file mark-as-reviewed state.
     fn render_changes_review_tab(
         &mut self,
         session_id: String,
-        scope: ChangesScope,
+        server_id: Option<String>,
+        commit: Option<String>,
         tab_id: String,
         pane_id: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         self.ensure_workspace_pane_state(pane_id, window, cx);
-        // A tab restored from disk has no data yet; fetch it once.
+        // A tab restored from an older layout carries no server, so recover it
+        // from the chat — the same lookup the tab was created with.
+        let server_id = server_id.or_else(|| self.changes_review_server_id(&session_id));
+
+        // The pane's transcript knows which checkout the chat it shows is on.
+        // Resolving by session id alone searches every server's session list,
+        // which is how a per-file diff used to load from the wrong checkout.
+        let repo_path = self
+            .transcript_for_pane(pane_id)
+            .read(cx)
+            .session_cwd()
+            .or_else(|| self.session_cwd(&session_id, None, pane_id))
+            .unwrap_or_default();
+
+        // The checkout is identified by its server and its path: two servers can
+        // serve the same path (a clone on each), and their history must not mix.
+        let checkout_key = self.changes_review_checkout_key(server_id.as_deref(), &repo_path);
+
         if !self.changes_review_data.contains_key(&tab_id) {
             self.changes_review_data
                 .insert(tab_id.clone(), Rc::from([]));
-            self.fetch_changes_review_data(&tab_id, session_id, cx);
+            self.fetch_changes_review_data(
+                &tab_id,
+                server_id.as_deref(),
+                repo_path.clone(),
+                commit.clone(),
+                cx,
+            );
         }
-        let changes = self
+        // History and its live head: shared by every tab reading this checkout.
+        // The watcher is claimed on every render, not just the first: there is
+        // one stream slot, so rendering another checkout's tab drops this one's,
+        // and only a render can bring it back. Re-claiming costs nothing when
+        // this checkout already holds the slot.
+        if !repo_path.is_empty() {
+            if !self.changes_review_commits.contains_key(&checkout_key) {
+                self.fetch_changes_review_commits(server_id.as_deref(), repo_path.clone(), cx);
+            }
+            self.ensure_changes_review_commit_watch(server_id.as_deref(), repo_path.clone(), cx);
+        }
+
+        let base_rows = self
             .changes_review_data
             .get(&tab_id)
             .cloned()
@@ -871,6 +910,20 @@ impl ConsoleDesktopApp {
             .get(&tab_id)
             .cloned()
             .unwrap_or_default();
+        let expanded_for_sigs = expanded.clone();
+        let commits = self
+            .changes_review_commits
+            .get(&checkout_key)
+            .cloned()
+            .unwrap_or_else(|| Rc::from([]));
+        // Read from the app-owned input: the picker's text is one field shared
+        // by whichever tab is on screen, like the model picker's.
+        let query = self.changes_review_search.read(cx).content().to_owned();
+        let picker_open = self
+            .changes_review_picker_open
+            .get(&tab_id)
+            .copied()
+            .unwrap_or(false);
 
         let entity = cx.entity().downgrade();
         let tab_id_for_collapse = tab_id.clone();
@@ -878,13 +931,33 @@ impl ConsoleDesktopApp {
         let on_toggle_collapsed: Rc<dyn Fn(String, &mut Window, &mut gpui::App)> = {
             let entity = entity.clone();
             let tab_id = tab_id_for_collapse;
+            let repo_path = repo_path.clone();
+            let commit = commit.clone();
+            let server_id = server_id.clone();
             Rc::new(
                 move |path: String, _window: &mut Window, cx: &mut gpui::App| {
-                    if let Some(app) = entity.upgrade() {
-                        app.update(cx, |this, cx| {
-                            this.toggle_changes_review_expanded(&tab_id, &path, cx);
-                        });
-                    }
+                    let Some(app) = entity.upgrade() else {
+                        return;
+                    };
+                    app.update(cx, |this, cx| {
+                        // Expanding is the first moment the patch is known to be
+                        // wanted, so that is when it is fetched.
+                        let expanding = !this
+                            .changes_review_expanded
+                            .get(&tab_id)
+                            .is_some_and(|set| set.contains(&path));
+                        if expanding && !repo_path.is_empty() {
+                            this.fetch_changes_review_diff(
+                                &tab_id,
+                                server_id.as_deref(),
+                                repo_path.clone(),
+                                commit.clone(),
+                                path.clone(),
+                                cx,
+                            );
+                        }
+                        this.toggle_changes_review_expanded(&tab_id, &path, cx);
+                    });
                 },
             )
         };
@@ -901,7 +974,7 @@ impl ConsoleDesktopApp {
             })
         };
         let sync_comments: console_ui::viewer::review_tab::ReviewSyncCommentsHandler = {
-            let entity = entity;
+            let entity = entity.clone();
             let pane_id = pane_id_for_review;
             Rc::new(
                 move |path: String,
@@ -925,12 +998,76 @@ impl ConsoleDesktopApp {
                 },
             )
         };
-        let scoped_paths: Vec<String> =
-            console_core::types::filter_changes_for_scope(&changes, scope)
-                .into_iter()
-                .map(|c| c.path)
-                .collect();
-        let count = scoped_paths.len();
+        // Picking a commit opens that commit's review tab: the selection is part
+        // of the tab identity, so the working-tree tab keeps its own rows.
+        let on_pick_commit: console_ui::viewer::review_tab::ReviewPickCommitHandler = {
+            let entity = entity.clone();
+            let session_id = session_id.clone();
+            Rc::new(
+                move |sha: Option<String>, _window: &mut Window, cx: &mut gpui::App| {
+                    if let Some(app) = entity.upgrade() {
+                        app.update(cx, |this, cx| {
+                            this.set_changes_review_commit(session_id.clone(), sha, cx);
+                        });
+                    }
+                },
+            )
+        };
+        let on_toggle_picker: console_ui::viewer::review_tab::ReviewToggleHandler = {
+            let entity = entity.clone();
+            let tab_id = tab_id.clone();
+            Rc::new(move |_window: &mut Window, cx: &mut gpui::App| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        this.toggle_changes_review_picker(&tab_id, cx);
+                    });
+                }
+            })
+        };
+        let on_load_more: console_ui::viewer::review_tab::ReviewToggleHandler = {
+            let entity = entity.clone();
+            let repo_path = repo_path.clone();
+            let query = query.clone();
+            let server_id = server_id.clone();
+            Rc::new(move |_window: &mut Window, cx: &mut gpui::App| {
+                if let Some(app) = entity.upgrade() {
+                    let repo_path = repo_path.clone();
+                    let query = query.clone();
+                    let server_id = server_id.clone();
+                    app.update(cx, |this, cx| {
+                        this.fetch_more_changes_review_commits(
+                            server_id.as_deref(),
+                            repo_path.clone(),
+                            query.clone(),
+                            cx,
+                        );
+                    });
+                }
+            })
+        };
+
+        // Rows carry the file list only; a patch is attached once expanded and
+        // fetched, and an unfetched row keeps an empty patch so its header still
+        // renders (collapsed, or in-flight).
+        let rows: Rc<[console_core::types::ChangesRow]> = if self.changes_review_diffs.is_empty() {
+            base_rows
+        } else {
+            base_rows
+                .iter()
+                .map(|row| {
+                    let mut row = row.clone();
+                    row.diff_text = self
+                        .changes_review_diffs
+                        .get(&format!("{tab_id}|{}", row.path))
+                        .filter(|text| !text.trim().is_empty())
+                        .cloned();
+                    row
+                })
+                .collect::<Vec<_>>()
+                .into()
+        };
+
+        let count = rows.len();
         let row_sigs: Vec<u64> = {
             use std::hash::{Hash, Hasher};
             let target_session = self.comment_target_session_key(pane_id);
@@ -939,12 +1076,11 @@ impl ConsoleDesktopApp {
                 .get(pane_id)
                 .map(|p| p.file_comments.as_slice())
                 .unwrap_or(&[]);
-            scoped_paths
-                .iter()
-                .map(|path| {
+            rows.iter()
+                .map(|row| {
                     let mut hasher = std::collections::hash_map::DefaultHasher::new();
-                    expanded.contains(path).hash(&mut hasher);
-                    for c in comments.iter().filter(|c| &c.path == path) {
+                    expanded_for_sigs.contains(&row.path).hash(&mut hasher);
+                    for c in comments.iter().filter(|c| c.path == row.path) {
                         c.id.hash(&mut hasher);
                         (c.state as u8).hash(&mut hasher);
                         c.is_staged_for(&target_session).hash(&mut hasher);
@@ -984,17 +1120,39 @@ impl ConsoleDesktopApp {
         }
         let list_state = list_state.clone();
 
+        let commit_label = match &commit {
+            None => "Working tree".to_string(),
+            Some(sha) => commits
+                .iter()
+                .find(|c| &c.sha == sha)
+                .map(|c| c.subject.clone())
+                .unwrap_or_else(|| sha.chars().take(7).collect()),
+        };
+        let search_input = self.changes_review_search.clone();
+
+        let loading = !self.changes_review_commits.contains_key(&checkout_key);
+
         console_ui::ReviewTab::new(
-            scope,
-            changes,
+            rows,
+            commit,
+            commit_label,
+            commits,
+            query,
+            loading,
             expanded,
             on_toggle_collapsed,
             on_comment_target,
             sync_comments,
+            on_pick_commit,
+            on_toggle_picker,
+            on_load_more,
         )
         .list_state(list_state)
+        .picker_open(picker_open)
+        .search(search_input)
         .into_any_element()
     }
+
     /// The chat tab: transcript, status pills, banners, and the docked
     /// composer + workspace footer. All state derivation lives in
     /// `state::workspace_snapshot` (`ConsoleDesktopApp::pane_chat_snapshot`);
@@ -1035,11 +1193,7 @@ impl ConsoleDesktopApp {
                     Rc::new(move |_window, cx| {
                         if let Some(app) = entity.upgrade() {
                             app.update(cx, |this, cx| {
-                                this.open_changes_review_tab(
-                                    session_id.clone(),
-                                    ChangesScope::AllTurns,
-                                    cx,
-                                );
+                                this.open_changes_review_tab(session_id.clone(), cx);
                             });
                         }
                     });

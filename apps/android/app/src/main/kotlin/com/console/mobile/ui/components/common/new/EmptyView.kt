@@ -59,3 +59,32 @@ fun EmptyView(
         }
     }
 }
+
+/**
+ * Compact counterpart to [EmptyView] for a surface too small for it: a sheet
+ * body, a card, a list that ends early. Same icon-then-text shape and the same
+ * [iconTint] meaning, with the page padding dropped, so a small empty slot
+ * still looks like the rest of the app rather than like a stray line of text.
+ */
+@Composable
+fun InlineEmptyState(
+    title: String,
+    modifier: Modifier = Modifier,
+    description: String? = null,
+    icon: ImageVector? = null,
+    iconTint: Color = NewTheme.TextMuted,
+) {
+    Column(
+        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.padding(bottom = 8.dp).size(20.dp))
+        }
+        Text(title, color = NewTheme.TextSecondary, fontSize = 13.sp, textAlign = TextAlign.Center)
+        if (description != null) {
+            Text(description, color = NewTheme.TextMuted, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 3.dp))
+        }
+    }
+}

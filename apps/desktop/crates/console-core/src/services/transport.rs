@@ -7,7 +7,9 @@ use crate::ConsoleClient;
 use crate::services::terminal::{TerminalHandle, TerminalService};
 use crate::types::events::AgentSessionEvent;
 use crate::types::terminal::{TerminalSize, TerminalSpawnParams};
-use crate::types::{ForwardedPort, FsChangeEvent, GitStatusSummary, RunPromptDto};
+use crate::types::{
+    ForwardedPort, FsChangeEvent, GitCommitsResponse, GitStatusSummary, RunPromptDto,
+};
 use anyhow::Result;
 use futures_util::Stream;
 use std::pin::Pin;
@@ -62,6 +64,14 @@ impl Transport {
         path: &str,
     ) -> Result<Pin<Box<dyn Stream<Item = Result<GitStatusSummary>> + Send>>> {
         client.git.watch_status(path).await
+    }
+
+    pub async fn watch_git_commits(
+        &self,
+        client: &ConsoleClient,
+        path: &str,
+    ) -> Result<Pin<Box<dyn Stream<Item = Result<GitCommitsResponse>> + Send>>> {
+        client.git.watch_commits(path).await
     }
 
     pub async fn watch_ports(

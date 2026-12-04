@@ -83,10 +83,55 @@ impl GitService {
         Ok(Box::pin(stream))
     }
 
+    /// Live commit history via GET /api/git/log/watch SSE.
+    ///
+    /// The server pushes page 1 on subscribe and again on every commit, so the
+    /// picker never needs a refresh. Later pages and searches stay one-shot
+    /// reads: the stream announces "the top changed", it does not page.
+    pub async fn watch_commits(
+        &self,
+        path: &str,
+    ) -> Result<
+        std::pin::Pin<Box<dyn futures_util::Stream<Item = Result<GitCommitsResponse>> + Send>>,
+    > {
+        use eventsource_stream::Eventsource;
+        use futures_util::StreamExt;
+
+        let url = format!(
+            "{}/api/git/log/watch?path={}&limit={}",
+            self.transport.url("").await,
+            urlencoding::encode(path),
+            crate::types::COMMIT_PAGE_SIZE
+        );
+        let resp = self
+            .transport
+            .client()
+            .get(&url)
+            .headers(self.transport.build_headers().await)
+            .send()
+            .await
+            .context("Failed to connect to git log watch SSE stream")?;
+
+        let stream = resp.bytes_stream().eventsource().filter_map(|item| async {
+            match item {
+                Ok(event) if event.event == "gitCommits" => {
+                    serde_json::from_str::<GitCommitsResponse>(&event.data)
+                        .ok()
+                        .map(Ok)
+                }
+                _ => None,
+            }
+        });
+
+        Ok(Box::pin(stream))
+    }
+
+    /// The working-tree diff, or one commit patch when `commit` is set.
     pub async fn get_diff(
         &self,
         repo_path: Option<&str>,
         file_path: Option<&str>,
+        commit: Option<&str>,
     ) -> Result<GitDiffResponse> {
         let mut url = self.transport.url("/api/git/diff").await;
         let mut params = Vec::new();
@@ -95,6 +140,11 @@ impl GitService {
         }
         if let Some(f) = file_path {
             params.push(format!("path={}", urlencoding::encode(f)));
+        }
+        // The server resolves a commit against a repo; without one it would
+        // silently fall back to the working tree and show the wrong patch.
+        if let Some(c) = commit.filter(|c| !c.is_empty() && repo_path.is_some()) {
+            params.push(format!("commit={}", urlencoding::encode(c)));
         }
         if !params.is_empty() {
             url.push('?');
@@ -121,6 +171,89 @@ impl GitService {
             Err(anyhow!(
                 body.error
                     .unwrap_or_else(|| "Failed to get git diff".into())
+            ))
+        }
+    }
+
+    /// One page of HEAD history, newest first.
+    ///
+    /// `before` is the sha to resume from (the server explains why it is a sha
+    /// and not an offset); `query` filters by commit message. Absent values are
+    /// simply omitted, so the tip read and a search share one call.
+    pub async fn log(
+        &self,
+        repo_path: &str,
+        limit: usize,
+        before: Option<&str>,
+        query: Option<&str>,
+    ) -> Result<GitCommitsResponse> {
+        let mut params = vec![
+            format!("path={}", urlencoding::encode(repo_path)),
+            format!("limit={limit}"),
+        ];
+        if let Some(before) = before {
+            params.push(format!("before={}", urlencoding::encode(before)));
+        }
+        if let Some(query) = query.filter(|q| !q.trim().is_empty()) {
+            params.push(format!("q={}", urlencoding::encode(query)));
+        }
+        let url = format!(
+            "{}/api/git/log?{}",
+            self.transport.url("").await,
+            params.join("&")
+        );
+        let resp = self
+            .transport
+            .client()
+            .get(&url)
+            .headers(self.transport.build_headers().await)
+            .send()
+            .await
+            .context("Failed to list git commits")?;
+        let body: ApiResponse<GitCommitsResponse> = self
+            .transport
+            .decode_json(resp)
+            .await
+            .context("Failed to parse git commits response")?;
+        if body.success {
+            body.data
+                .ok_or_else(|| anyhow!("Git commits data is missing"))
+        } else {
+            Err(anyhow!(
+                body.error
+                    .unwrap_or_else(|| "Failed to list git commits".into())
+            ))
+        }
+    }
+
+    /// The files one commit touched, with numstat counts.
+    pub async fn commit_files(&self, repo_path: &str, sha: &str) -> Result<GitCommitFilesResponse> {
+        let url = format!(
+            "{}/api/git/commit-files?path={}&commit={}",
+            self.transport.url("").await,
+            urlencoding::encode(repo_path),
+            urlencoding::encode(sha)
+        );
+        let resp = self
+            .transport
+            .client()
+            .get(&url)
+            .headers(self.transport.build_headers().await)
+            .send()
+            .await
+            .context("Failed to list commit files")?;
+        let body: ApiResponse<GitCommitFilesResponse> = self
+            .transport
+            .decode_json(resp)
+            .await
+            .context("Failed to parse commit files response")?;
+        if body.success {
+            body.data
+                .ok_or_else(|| anyhow!("Commit files data is missing"))
+        } else {
+            Err(anyhow!(
+                body.error
+                    .unwrap_or_else(|| "Failed to list commit files".into())
             ))
         }
     }

@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
+import io.github.lyxnx.compose.ui.tablericons.outline.Puzzle
 import io.github.lyxnx.compose.ui.tablericons.outline.Refresh
 import com.console.mobile.AppContainer
 import com.console.mobile.data.store.collectFor
@@ -40,6 +41,7 @@ import dev.chrisbanes.haze.hazeSource
 import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.ActionButtonKind
 import com.console.mobile.ui.components.common.new.Banner
+import com.console.mobile.ui.components.common.new.InlineEmptyState
 import com.console.mobile.ui.components.common.new.Note
 import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.components.common.new.Section
@@ -89,7 +91,11 @@ fun IntegrationsSettings(onBack: () -> Unit) {
                     Text("Helper tools the server uses on your behalf. Status is checked live on the server — install anything missing and the row updates when it finishes.", color = NewTheme.TextSecondary, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 12.dp).padding(top = 8.dp))
                     integrationsState.error?.let { Banner(it, modifier = Modifier.padding(horizontal = 16.dp).padding(top = 12.dp)) }
                     if (integrationsState.integrations.isEmpty() && !isLoading) {
-                        Note("No integrations reported.")
+                        InlineEmptyState(
+                            title = "No integrations",
+                            description = "This server reported no helper tools.",
+                            icon = TablerIcons.Outline.Puzzle,
+                        )
                     }
                     integrationsState.integrations.forEach { IntegrationCard(serverId, it, integrationsState.loading) }
                 }
