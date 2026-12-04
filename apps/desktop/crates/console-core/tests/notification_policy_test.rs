@@ -90,8 +90,8 @@ fn test_dock_badge_label() {
     assert_eq!(dock_badge_label(12).as_deref(), Some("12"));
 }
 
-fn session(status: &str, unread: bool) -> console_core::SessionHeader {
-    console_core::SessionHeader {
+fn session(status: &str, unread: bool) -> console_core::SessionListItem {
+    console_core::SessionListItem {
         status: status.to_string(),
         unread,
         ..Default::default()
@@ -146,8 +146,8 @@ fn a_read_chat_needs_no_report() {
     assert!(!needs_read_report(&session("working", false)));
 }
 
-fn named(id: &str, status: &str, unread: bool) -> console_core::SessionHeader {
-    console_core::SessionHeader {
+fn named(id: &str, status: &str, unread: bool) -> console_core::SessionListItem {
+    console_core::SessionListItem {
         id: id.to_string(),
         status: status.to_string(),
         unread,

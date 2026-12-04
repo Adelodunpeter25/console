@@ -1,7 +1,7 @@
-use console_core::{ProjectInfo, ServerLists, SessionHeader, merge_server_lists};
+use console_core::{ProjectInfo, ServerLists, SessionListItem, merge_server_lists};
 
-fn chat(id: &str) -> SessionHeader {
-    SessionHeader {
+fn chat(id: &str) -> SessionListItem {
+    SessionListItem {
         id: id.into(),
         ..Default::default()
     }
@@ -73,8 +73,8 @@ fn keyed(id: &str, key: &str, path: &str) -> ProjectInfo {
     }
 }
 
-fn chat_in(id: &str, project: &str) -> SessionHeader {
-    SessionHeader {
+fn chat_in(id: &str, project: &str) -> SessionListItem {
+    SessionListItem {
         id: id.into(),
         project_id: Some(project.into()),
         ..Default::default()
@@ -126,7 +126,7 @@ fn a_chat_found_by_folder_joins_too() {
         vec![keyed("pa", "remote:x/y", "/a")],
         vec![keyed("pb", "remote:x/y", "/b")],
     );
-    let by_folder = SessionHeader {
+    let by_folder = SessionListItem {
         id: "b1".into(),
         cwd: "/b".into(),
         project_id: None,
