@@ -203,7 +203,7 @@ private fun CommitRow(
                 modifier = Modifier.size(14.dp),
             )
         }
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 if (sha != null) {
                     Text(
@@ -219,7 +219,10 @@ private fun CommitRow(
                     fontSize = if (sha == null) 14.sp else 13.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
+                    // weight, not weight(fill = false): the title must give up
+                    // width to the row so it ellipsises inside the card instead
+                    // of pushing the row wider than the sheet.
+                    modifier = Modifier.weight(1f),
                 )
             }
             if (subtitle.isNotBlank()) {

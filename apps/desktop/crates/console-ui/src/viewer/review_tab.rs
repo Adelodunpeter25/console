@@ -33,6 +33,9 @@ const REVIEW_ROW_HEIGHT: f32 = 34.0;
 const PICKER_LIST_MAX_HEIGHT: f32 = 260.0;
 /// Width of the commit panel, matched to the chip it hangs under.
 const PICKER_PANEL_WIDTH: f32 = 340.0;
+/// Height of one commit row: a 12px subject over a 10.5px subtitle, plus the
+/// vertical padding. Fixed so the rows line up and the list measures once.
+const PICKER_ROW_HEIGHT: f32 = 46.0;
 /// How many rows from the end of the loaded history the list asks for the next
 /// page. Rows, not pixels: the list is virtualised, so only the top index is
 /// known here.
@@ -444,7 +447,12 @@ fn picker_panel(
 
     div()
         .id("commit-picker-panel")
+        // A fixed width with clipping: the panel is anchored under the chip, so
+        // it must not be stretched by its rows. Overflow was what made a long
+        // subject paint outside the rounded card.
         .w(px(PICKER_PANEL_WIDTH))
+        .min_w_0()
+        .overflow_hidden()
         .rounded(px(9.0))
         .border_1()
         .border_color(theme.border)
@@ -467,12 +475,42 @@ fn picker_panel(
                 .items_center()
                 .gap(px(6.0))
                 .child(app_icon(IconName::Search, 13.0, theme.text_ghost))
-                .child(div().flex_1().min_w_0().child(search.clone())),
+                .child(div().flex_1().min_w_0().child(search.clone()))
+                // Clear the query, and with it the search: the rows fall back
+                // to the unfiltered history. Only drawn when there is text to
+                // clear, so the row does not carry a dead control.
+                .when(searching, |el| {
+                    let search = search.clone();
+                    el.child(
+                        div()
+                            .id("commit-search-clear")
+                            .flex_none()
+                            .size(px(16.0))
+                            .rounded_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .hover(|s| s.bg(theme.overlay))
+                            .child(app_icon(IconName::X, 10.0, theme.text_tertiary))
+                            .on_click(move |_, window, cx| {
+                                let search = search.clone();
+                                search.update(cx, |input, cx| input.clear(cx));
+                                let focus = search.read(cx).focus_handle.clone();
+                                window.focus(&focus, cx);
+                            }),
+                    )
+                }),
         )
         .child(
             div()
                 .id("commit-picker-list")
                 .h(px(PICKER_LIST_MAX_HEIGHT))
+                // Bounded in both axes: the list must fit the panel, not be
+                // widened by the widest row it holds.
+                .w_full()
+                .min_w_0()
+                .overflow_hidden()
                 .flex()
                 .flex_col()
                 .when(loading, |el| {
@@ -509,6 +547,14 @@ fn picker_panel(
                             };
                             let mut row = div()
                                 .id(gpui::ElementId::Name(format!("commit-opt-{ix}").into()))
+                                // Full width, not content width: a list sizes
+                                // its rows to their content by default, so a
+                                // long subject made the row wider than the panel
+                                // and it spilled out instead of truncating.
+                                .w_full()
+                                .min_w_0()
+                                .h(px(PICKER_ROW_HEIGHT))
+                                .flex_none()
                                 .flex()
                                 .items_center()
                                 .gap(px(8.0))
