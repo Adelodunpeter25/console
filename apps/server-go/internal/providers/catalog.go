@@ -38,6 +38,11 @@ func ListProvidersWithContext(ctx context.Context) []types.ProviderEntry {
 			if devin.CredentialExists() {
 				entries[i].Models = devin.CachedModels(ctx)
 			}
+		case "opencode":
+			// Go's lineup is account-scoped and only known from discovery.
+			// Serve the cached list so the provider entry carries models like
+			// the others; a cold cache refreshes here.
+			entries[i].Models = OpenCodeCachedModels(ctx)
 		}
 	}
 	return entries
@@ -130,7 +135,21 @@ func ClaudeModels(ctx context.Context) []types.Model {
 func OpenCodeModels(ctx context.Context) ([]types.Model, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	return opencode.FetchModels(ctx, nil, "")
+	return opencode.CachedModels(ctx)
+}
+
+// OpenCodeCachedModels is OpenCodeModels for the provider catalog, where a
+// discovery failure must not fail the whole /api/providers call. Empty when
+// no key is configured or the fetch fails with nothing cached.
+func OpenCodeCachedModels(ctx context.Context) []types.Model {
+	models, _ := OpenCodeModels(ctx)
+	return models
+}
+
+// InvalidateOpenCodeModels drops the OpenCode model cache after a credential
+// change, so the next catalog or models read refetches for the new key.
+func InvalidateOpenCodeModels() {
+	opencode.InvalidateModelCache()
 }
 
 // SortModelsByFavorites moves favorited models first (stable).

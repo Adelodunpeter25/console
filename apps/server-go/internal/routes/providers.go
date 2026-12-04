@@ -158,6 +158,9 @@ func RegisterProviderCredentialRoutes(app *fiber.App) {
 			}
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": err.Error()})
 		}
+		if id == "opencode" {
+			providers.InvalidateOpenCodeModels()
+		}
 		return respondProviderCredential(c, id, false)
 	})
 
@@ -168,6 +171,9 @@ func RegisterProviderCredentialRoutes(app *fiber.App) {
 		}
 		if err := apikeys.Clear(id); err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": err.Error()})
+		}
+		if id == "opencode" {
+			providers.InvalidateOpenCodeModels()
 		}
 		return respondProviderCredential(c, id, true)
 	})
