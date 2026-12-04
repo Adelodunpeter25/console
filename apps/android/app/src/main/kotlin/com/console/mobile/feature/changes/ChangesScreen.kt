@@ -127,10 +127,16 @@ fun ChangesScreen(onBack: () -> Unit) {
                     AppContainer.gitRepository.getCommits(repo, sessionId, serverId, before = cursor, query = searchQuery)
                 }
                 if (page != null) {
+                    // The list being paged is whichever one is on screen: a
+                    // search has its own rows and its own cursor, and appending
+                    // matches to the unfiltered history would mix two lists and
+                    // show rows the search never returned.
+                    val current = if (searchQuery.isBlank()) commits else searchResults
                     // Merge by sha: the stream only ever sends the head, so a
                     // page can overlap what we already hold.
-                    val seen = commits.mapTo(HashSet()) { it.sha }
-                    commits = commits + page.commits.filter { seen.add(it.sha) }
+                    val seen = current.mapTo(HashSet()) { it.sha }
+                    val merged = current + page.commits.filter { seen.add(it.sha) }
+                    if (searchQuery.isBlank()) commits = merged else searchResults = merged
                     nextCursor = page.next_cursor
                     hasMore = page.has_more
                 }
@@ -306,7 +312,9 @@ fun ChangesScreen(onBack: () -> Unit) {
             commits = pickerCommits,
             selectedSha = selectedSha,
             loading = searching || (loading && pickerCommits.isEmpty()),
-            hasMore = hasMore && searchQuery.isBlank(),
+            // A search pages like any other list: the server walks history and
+            // returns the next page of matches, so there is nothing to suppress.
+            hasMore = hasMore,
             loadingMore = loadingMore,
             query = searchQuery,
             onQueryChange = { searchQuery = it },

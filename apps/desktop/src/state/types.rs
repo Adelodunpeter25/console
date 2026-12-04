@@ -387,11 +387,25 @@ pub struct ConsoleDesktopApp {
     /// The cursor to resume each repository history from, and whether more
     /// exists. Absent cursor with `has_more` false means the end of history.
     pub(crate) changes_review_more: std::collections::HashMap<String, (Option<String>, bool)>,
-    /// Whether each tab's commit picker is open (local UI state, not persisted).
-    pub(crate) changes_review_picker_open: std::collections::HashMap<String, bool>,
+    /// Checkouts with a history page in flight. A scroll-driven list asks again
+    /// every frame it redraws, so this is what stops the same page being
+    /// requested repeatedly.
+    pub(crate) changes_review_paging: std::collections::HashSet<String>,
+    /// The commit picker's open state and scroll position. One per app: only one
+    /// picker can be on screen, and holding it here is what survives the
+    /// per-frame rebuild of the review tab.
+    pub(crate) changes_review_menu: console_ui::primitives::ContextMenuHandle,
     /// The live history stream, one per watched checkout. Dropping the task
     /// cancels its SSE loop, so switching repository swaps the stream.
     pub(crate) changes_review_commit_watch: Option<(String, gpui::Task<()>)>,
+    /// The query the picker is showing results for, applied once typing pauses.
+    pub(crate) changes_review_query: String,
+    /// Bumped per keystroke so a debounce timer superseded by a later one stays
+    /// silent instead of overwriting the newer query.
+    pub(crate) changes_review_search_seq: u64,
+    /// The commit picker's row list per checkout. Virtualised, and kept across
+    /// rebuilds so the scroll position (which decides paging) survives.
+    pub(crate) changes_review_commit_list: std::collections::HashMap<String, gpui::ListState>,
     /// Paths expanded in a given review tab (local UI state, not persisted).
     /// Every file starts collapsed by default.
     pub(crate) changes_review_expanded:

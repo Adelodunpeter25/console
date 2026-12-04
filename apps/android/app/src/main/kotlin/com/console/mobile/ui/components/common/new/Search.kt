@@ -18,6 +18,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -67,8 +69,17 @@ fun SearchInput(
             },
         )
         if (value.isNotBlank()) {
+            val focus = LocalFocusManager.current
+            val keyboard = LocalSoftwareKeyboardController.current
             Box(
-                modifier = Modifier.size(24.dp).clip(CircleShape).clickable(onClickLabel = "Clear") { onValueChange("") },
+                modifier = Modifier.size(24.dp).clip(CircleShape).clickable(onClickLabel = "Clear") {
+                    onValueChange("")
+                    // Closing the keyboard is part of clearing: leaving it up
+                    // over an empty field suggests more typing is expected,
+                    // and the results are already back to the unfiltered list.
+                    focus.clearFocus(force = true)
+                    keyboard?.hide()
+                },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(TablerIcons.Outline.X, contentDescription = null, tint = NewTheme.TextSecondary, modifier = Modifier.size(14.dp))

@@ -24,3 +24,16 @@ pub fn attachment_image(attachment: &ImageAttachment) -> Option<Arc<gpui::Image>
         .ok()?;
     (!bytes.is_empty()).then(|| Arc::new(gpui::Image::from_bytes(format, bytes)))
 }
+
+/// Intrinsic pixel size of an inline attachment, for callers that must size a
+/// container to the picture's aspect ratio. `None` when the payload is a
+/// fetched ref (its dimensions live in the image cache) or undecodable.
+pub fn attachment_dimensions(attachment: &ImageAttachment) -> Option<(u32, u32)> {
+    if session_image_ref(&attachment.data).is_some() {
+        return None;
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(&attachment.data)
+        .ok()?;
+    crate::image_dimensions(&bytes)
+}

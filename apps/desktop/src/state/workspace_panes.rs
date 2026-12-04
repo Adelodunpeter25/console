@@ -606,18 +606,18 @@ impl ConsoleDesktopApp {
                     .flat_map(|leaf| leaf.tabs.iter())
                     .any(|open_tab| open_tab.id() == tab_id);
                 if !still_referenced {
-                    self.changes_review_data.remove(&tab_id);
-                    self.changes_review_expanded.remove(&tab_id);
-                    // Patches are keyed by tab id + path, so they need the
-                    // prefix sweep rather than a single remove.
+                    // Rows and patches are keyed by tab id + selection, so both
+                    // need the prefix sweep rather than a single remove.
                     let prefix = format!("{tab_id}|");
+                    self.changes_review_data
+                        .retain(|key, _| !key.starts_with(&prefix));
                     self.changes_review_diffs
                         .retain(|key, _| !key.starts_with(&prefix));
-                    // Whether the sheet is open is per tab, so it goes with it;
-                    // a recreated tab would otherwise open already expanded.
-                    self.changes_review_picker_open.remove(&tab_id);
+                    self.changes_review_expanded.remove(&tab_id);
+                    // List state is keyed by tab id + selection too.
+                    let list_prefix = format!("changes-review:{tab_id}:");
                     self.viewer_list_states
-                        .remove(&format!("changes-review:{}", tab_id));
+                        .retain(|key, _| !key.starts_with(&list_prefix));
                 }
             }
         }

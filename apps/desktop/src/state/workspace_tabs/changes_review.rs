@@ -13,6 +13,10 @@ use gpui::Context;
 
 use crate::state::app::ConsoleDesktopApp;
 
+/// How long typing must pause before the picker searches. Long enough that a
+/// typed word costs one request, short enough not to feel laggy.
+const SEARCH_DEBOUNCE_MS: u64 = 220;
+
 impl ConsoleDesktopApp {
     /// Open (or focus) the review tab for a session, on the working tree.
     pub fn open_changes_review_tab(&mut self, session_id: String, cx: &mut Context<Self>) {
@@ -21,10 +25,10 @@ impl ConsoleDesktopApp {
 
     /// Switch a review tab to a commit, or back to the working tree with `None`.
     ///
-    /// The commit is part of the tab id, so this opens a distinct tab rather
-    /// than mutating the open one. Reusing a single tab would mean selecting a
-    /// commit silently replaced what the tab was showing, and two commits side
-    /// by side is a real thing to want.
+    /// The tab is per chat, so this rewrites the open tab rather than opening a
+    /// second one: the commit is a filter the tab holds, and picking another
+    /// should replace what it shows. The tab id ignores the commit for exactly
+    /// this reason.
     pub fn set_changes_review_commit(
         &mut self,
         session_id: String,
@@ -32,30 +36,49 @@ impl ConsoleDesktopApp {
         cx: &mut Context<Self>,
     ) {
         let pane_id = self.target_subtab_pane_id();
-        let label = match &commit {
-            None => "Working tree".to_string(),
-            Some(sha) => sha.chars().take(7).collect::<String>(),
-        };
-        let server_id = self.changes_review_server_id(&session_id);
         let tab = WorkspaceTabConfig::ChangesReview {
+            server_id: self.changes_review_server_id(&session_id),
+            title: self.changes_review_title(commit.as_deref()),
             session_id,
             commit,
-            server_id,
-            title: format!("Changes: {label}"),
             project_id: self.pane_workspace_key(&pane_id),
             last_active_at_ms: Some(chrono::Utc::now().timestamp_millis()),
         };
         let tab_id = tab.id();
+        // Replaced in place rather than opened. The tab id deliberately ignores
+        // the commit, so `open_tab` would find the existing tab, treat it as
+        // already open and keep the old selection: picking a commit did nothing.
+        let leaf = workspace_ops::active_leaf(&mut self.workspace_root, Some(&pane_id));
+        match leaf.tabs.iter_mut().find(|t| t.id() == tab_id) {
+            Some(existing) => {
+                let last_active = tab.last_active_at_ms();
+                *existing = tab;
+                existing.set_last_active_at_ms(last_active);
+            }
+            None => leaf.tabs.push(tab),
+        }
+        leaf.active_tab_id = Some(tab_id);
 
-        workspace_ops::open_tab(&mut self.workspace_root, &pane_id, tab);
         self.active_pane_id = Some(pane_id);
         self.sync_workspace_webviews(cx);
         self.persist_workspaces();
-
-        self.changes_review_data
-            .entry(tab_id)
-            .or_insert_with(|| std::rc::Rc::from([]));
         cx.notify();
+    }
+
+    /// The title a review tab shows for a selection: the commit's subject when
+    /// one is picked, else the working tree.
+    pub(crate) fn changes_review_title(&self, commit: Option<&str>) -> String {
+        let label = match commit {
+            None => "Working tree".to_string(),
+            Some(sha) => self
+                .changes_review_commits
+                .values()
+                .flat_map(|commits| commits.iter())
+                .find(|c| c.sha == sha)
+                .map(|c| c.subject.clone())
+                .unwrap_or_else(|| sha.chars().take(7).collect()),
+        };
+        format!("Changes: {label}")
     }
 
     /// The server a review tab belongs to: the server its chat runs on.
@@ -76,6 +99,13 @@ impl ConsoleDesktopApp {
         server_id
             .map(|id| self.client_for_server(id))
             .unwrap_or_else(|| self.client.clone())
+    }
+
+    /// Key for one list of history: the checkout plus the query it was fetched
+    /// with. Empty query is the unfiltered list, which is the one the live
+    /// stream maintains and the one a picker shows before anything is typed.
+    pub(crate) fn changes_review_history_key(checkout_key: &str, query: &str) -> String {
+        format!("{checkout_key}\x00{}", query.trim())
     }
 
     /// Key for a checkout's shared history: server id + checkout path.
@@ -103,7 +133,7 @@ impl ConsoleDesktopApp {
         cx: &mut Context<Self>,
     ) {
         let client = self.changes_review_client(server_id);
-        let tab_id = tab_id.to_string();
+        let key = Self::changes_review_rows_key(tab_id, commit.as_deref());
         cx.spawn(async move |entity, cx| {
             let files = match &commit {
                 None => client
@@ -128,13 +158,55 @@ impl ConsoleDesktopApp {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
                         this.changes_review_data
-                            .insert(tab_id.clone(), std::rc::Rc::from(rows));
+                            .insert(key, std::rc::Rc::from(rows));
                         cx.notify();
                     });
                 }
             });
         })
         .detach();
+    }
+
+    /// Debounce a keystroke in the picker's search into one server query.
+    ///
+    /// Each keystroke restarts the wait, so a burst of typing costs one request
+    /// when it stops rather than one per character. A search is a different
+    /// list from the unfiltered history, so its rows start empty and page one
+    /// of the matches replaces them.
+    pub(crate) fn schedule_changes_review_search(&mut self, cx: &mut Context<Self>) {
+        // Bumped per keystroke: a timer that wakes up after a later keystroke
+        // has superseded it stays silent.
+        self.changes_review_search_seq += 1;
+        let seq = self.changes_review_search_seq;
+        let query = self.changes_review_search.read(cx).content().to_owned();
+        cx.spawn(async move |entity, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(SEARCH_DEBOUNCE_MS))
+                .await;
+            cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        // A later keystroke owns the query now.
+                        if this.changes_review_search_seq != seq {
+                            return;
+                        }
+                        this.apply_changes_review_search(query, cx);
+                    });
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Point the picker's history at the server's matches for `query`.
+    ///
+    /// The query decides the cache key, so a search and the unfiltered list are
+    /// separate entries: switching back to an empty query shows the rows the
+    /// live stream was maintaining all along, and page two of a search resumes
+    /// from its own cursor.
+    fn apply_changes_review_search(&mut self, query: String, cx: &mut Context<Self>) {
+        self.changes_review_query = query.trim().to_string();
+        cx.notify();
     }
 
     /// Load the first page of history for a repository.
@@ -145,14 +217,22 @@ impl ConsoleDesktopApp {
         &mut self,
         server_id: Option<&str>,
         repo_path: String,
+        query: String,
         cx: &mut Context<Self>,
     ) {
         let client = self.changes_review_client(server_id);
-        let key = self.changes_review_checkout_key(server_id, &repo_path);
+        let checkout_key = self.changes_review_checkout_key(server_id, &repo_path);
+        let key = Self::changes_review_history_key(&checkout_key, &query);
+        let searching = !query.trim().is_empty();
         cx.spawn(async move |entity, cx| {
             let page = client
                 .git
-                .log(&repo_path, COMMIT_PAGE_SIZE, None, None)
+                .log(
+                    &repo_path,
+                    COMMIT_PAGE_SIZE,
+                    None,
+                    searching.then_some(query.as_str()),
+                )
                 .await;
             cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
@@ -185,7 +265,7 @@ impl ConsoleDesktopApp {
         path: String,
         cx: &mut Context<Self>,
     ) {
-        let key = Self::changes_review_diff_key(tab_id, &path);
+        let key = Self::changes_review_diff_key(tab_id, commit.as_deref(), &path);
         if self.changes_review_diffs.contains_key(&key) {
             return;
         }
@@ -212,15 +292,37 @@ impl ConsoleDesktopApp {
         .detach();
     }
 
-    fn changes_review_diff_key(tab_id: &str, path: &str) -> String {
-        format!("{tab_id}|{path}")
+    /// Cache key for one tab's rows: the tab id plus its selection. The tab id
+    /// no longer carries the commit, so this is what keeps a commit's file list
+    /// from being read back for the working tree after a switch.
+    pub(crate) fn changes_review_rows_key(tab_id: &str, commit: Option<&str>) -> String {
+        format!("{tab_id}|{}", commit.unwrap_or("worktree"))
     }
 
-    /// Fetch the next page of history for a repository.
+    pub(crate) fn changes_review_diff_key(
+        tab_id: &str,
+        commit: Option<&str>,
+        path: &str,
+    ) -> String {
+        format!("{tab_id}|{}|{path}", commit.unwrap_or("worktree"))
+    }
+
+    /// The patch cache key, for the renderer to look a fetched patch up with.
+    pub(crate) fn changes_review_diff_lookup(
+        tab_id: &str,
+        commit: Option<&str>,
+        path: &str,
+    ) -> String {
+        Self::changes_review_diff_key(tab_id, commit, path)
+    }
+
+    /// Fetch the next page of history for a repository, filtered by `query`.
     ///
-    /// A query reloads from the top with the filter applied instead of
-    /// appending: a filtered list resumed from an unfiltered cursor would mix
-    /// the two, and a search is a different list, not a continuation.
+    /// A search is paged like any list. The server walks history and returns
+    /// the first page of matches with its own cursor, so page two of a search
+    /// resumes from the last matching sha — there is nothing special about
+    /// appending to a filtered list, and treating it as "reload from the top"
+    /// would refetch page one on every scroll.
     pub(crate) fn fetch_more_changes_review_commits(
         &mut self,
         server_id: Option<&str>,
@@ -228,18 +330,23 @@ impl ConsoleDesktopApp {
         query: String,
         cx: &mut Context<Self>,
     ) {
-        let key = self.changes_review_checkout_key(server_id, &repo_path);
-        let searching = !query.trim().is_empty();
-        let before = if searching {
-            None
-        } else {
-            match self.changes_review_more.get(&key) {
-                // Known end of history: nothing to append.
-                Some((_, false)) => return,
-                Some((cursor, true)) => cursor.clone(),
-                None => None,
+        let checkout_key = self.changes_review_checkout_key(server_id, &repo_path);
+        let key = Self::changes_review_history_key(&checkout_key, &query);
+        // Scroll paging can ask again every frame it redraws, so a page already
+        // on its way must not be asked for twice.
+        if !self.changes_review_paging.insert(key.clone()) {
+            return;
+        }
+        let before = match self.changes_review_more.get(&key) {
+            // Known end of history: nothing to append.
+            Some((_, false)) => {
+                self.changes_review_paging.remove(&key);
+                return;
             }
+            Some((cursor, true)) => cursor.clone(),
+            None => None,
         };
+        let searching = !query.trim().is_empty();
         let client = self.changes_review_client(server_id);
         cx.spawn(async move |entity, cx| {
             let page = client
@@ -255,32 +362,36 @@ impl ConsoleDesktopApp {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
                         if let Ok(page) = page {
-                            let merged: Vec<GitCommit> = if searching {
-                                page.commits.clone()
+                            // A search starts a list of its own: the rows on
+                            // screen are the unfiltered ones and appending to
+                            // them would mix two different lists together.
+                            let base: Vec<GitCommit> = if searching {
+                                Vec::new()
                             } else {
-                                // Merge by sha: the live stream only ever sends
-                                // the head, so a page can overlap what we hold.
-                                let existing: Vec<GitCommit> = this
-                                    .changes_review_commits
+                                this.changes_review_commits
                                     .get(&key)
                                     .map(|rows| rows.as_ref().to_vec())
-                                    .unwrap_or_default();
-                                let seen: std::collections::HashSet<String> =
-                                    existing.iter().map(|c| c.sha.clone()).collect();
-                                let mut all = existing;
-                                all.extend(
-                                    page.commits
-                                        .iter()
-                                        .filter(|c| !seen.contains(&c.sha))
-                                        .cloned(),
-                                );
-                                all
+                                    .unwrap_or_default()
                             };
+                            // Merge by sha: the live stream only ever sends the
+                            // head, so a page can overlap what we hold.
+                            let seen: std::collections::HashSet<String> =
+                                base.iter().map(|c| c.sha.clone()).collect();
+                            let mut merged = base;
+                            merged.extend(
+                                page.commits
+                                    .iter()
+                                    .filter(|c| !seen.contains(&c.sha))
+                                    .cloned(),
+                            );
                             this.changes_review_commits
                                 .insert(key.clone(), std::rc::Rc::from(merged));
                             this.changes_review_more
-                                .insert(key, (page.next_cursor.clone(), page.has_more));
+                                .insert(key.clone(), (page.next_cursor.clone(), page.has_more));
                         }
+                        // Cleared whether the page arrived or not: a failed
+                        // fetch must not leave paging stuck shut.
+                        this.changes_review_paging.remove(&key);
                         cx.notify();
                     });
                 }
@@ -418,16 +529,6 @@ impl ConsoleDesktopApp {
         if !set.remove(path) {
             set.insert(path.to_string());
         }
-        cx.notify();
-    }
-
-    /// Whether a review tab's picker is open (local UI state, per tab).
-    pub fn toggle_changes_review_picker(&mut self, tab_id: &str, cx: &mut Context<Self>) {
-        let open = self
-            .changes_review_picker_open
-            .entry(tab_id.to_string())
-            .or_insert(false);
-        *open = !*open;
         cx.notify();
     }
 }

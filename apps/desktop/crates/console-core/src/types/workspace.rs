@@ -150,18 +150,16 @@ impl WorkspaceTabConfig {
             Self::File { path, .. } => format!("file:{path}"),
             Self::Diff { path, .. } => format!("diff:{path}"),
             Self::Browser { browser_id, .. } => format!("browser:{browser_id}"),
-            // The commit is part of the identity: switching commit is a
-            // different view, and reusing the id would leave the tab showing
-            // the previous selection's files.
+            // One tab per chat, not per selection: the commit is a filter the
+            // tab holds, so switching it updates the tab in place. Keying on the
+            // commit would open a second tab per pick.
             Self::ChangesReview {
                 session_id,
-                commit,
                 server_id,
                 ..
             } => format!(
-                "changesReview:{}:{session_id}:{}",
-                server_id.as_deref().unwrap_or(""),
-                commit.as_deref().unwrap_or("worktree")
+                "changesReview:{}:{session_id}",
+                server_id.as_deref().unwrap_or("")
             ),
             Self::FileTree { .. } => "files".to_string(),
             Self::Device { .. } => "device".to_string(),

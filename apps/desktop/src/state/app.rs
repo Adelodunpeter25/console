@@ -511,13 +511,14 @@ impl ConsoleDesktopApp {
                     _ => {}
                 },
             ),
-            // The commit picker filters the loaded history client-side, so a
-            // keystroke only needs a repaint of the review tab.
+            // The commit picker searches on the server, so typing debounces
+            // into one query instead of one request per keystroke.
             cx.subscribe(
                 &changes_review_search,
-                |_this, _input, event: &ComposerEvent, cx| match event {
-                    ComposerEvent::Edited => cx.notify(),
-                    _ => {}
+                |this, _input, event: &ComposerEvent, cx| {
+                    if let ComposerEvent::Edited = event {
+                        this.schedule_changes_review_search(cx);
+                    }
                 },
             ),
             cx.subscribe(
@@ -655,7 +656,11 @@ impl ConsoleDesktopApp {
             changes_review_diffs: std::collections::HashMap::new(),
             changes_review_commits: std::collections::HashMap::new(),
             changes_review_more: std::collections::HashMap::new(),
-            changes_review_picker_open: std::collections::HashMap::new(),
+            changes_review_paging: std::collections::HashSet::new(),
+            changes_review_commit_list: std::collections::HashMap::new(),
+            changes_review_query: String::new(),
+            changes_review_search_seq: 0,
+            changes_review_menu: console_ui::primitives::ContextMenuHandle::new(cx),
             changes_review_commit_watch: None,
             file_tree_data: std::collections::HashMap::new(),
             file_tree_expanded: std::collections::HashMap::new(),

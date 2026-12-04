@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -95,6 +96,7 @@ internal fun SourceBar(
             }
         }
         Row(
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -106,6 +108,20 @@ internal fun SourceBar(
                 maxLines = 1,
             )
             DiffSummaryBadge(addedCount = additions, removedCount = deletions, showZeroes = true)
+            // When it was committed, pushed to the far end so the counts keep
+            // the near side and stay put as the selection changes. The working
+            // tree has no single commit time, so it shows nothing rather than a
+            // misleading "now".
+            Spacer(modifier = Modifier.weight(1f))
+            commit?.date?.takeIf { it.isNotBlank() && selectedSha != null }?.let { date ->
+                Text(
+                    formatCommitDate(date),
+                    color = NewTheme.TextMuted,
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
