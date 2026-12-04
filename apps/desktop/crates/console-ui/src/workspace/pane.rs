@@ -319,53 +319,57 @@ fn render_leaf(
         // middle row splits left, adds a tab, or splits right. Deferred so the
         // highlight paints on the overlay surface: a webview in the pane sits
         // on its own native surface above the base one and would hide it.
-        .child(deferred(
-            div()
-                .id(ElementId::Name(
-                    format!("workspace-drop-overlay-{}", leaf.id).into(),
-                ))
-                .absolute()
-                .inset_0()
-                .flex()
-                .flex_col()
-                .child(drop_zone(
-                    leaf.id.clone(),
-                    WorkspaceDropAction::SplitTop,
-                    &on_drop,
-                    Theme::current(cx),
-                ))
-                .child(
-                    div()
-                        .flex_1()
-                        .w_full()
-                        .min_h_0()
-                        .flex()
-                        .child(drop_zone(
-                            leaf.id.clone(),
-                            WorkspaceDropAction::SplitLeft,
-                            &on_drop,
-                            Theme::current(cx),
-                        ))
-                        .child(drop_zone(
-                            leaf.id.clone(),
-                            WorkspaceDropAction::AddTab,
-                            &on_drop,
-                            Theme::current(cx),
-                        ))
-                        .child(drop_zone(
-                            leaf.id.clone(),
-                            WorkspaceDropAction::SplitRight,
-                            &on_drop,
-                            Theme::current(cx),
-                        )),
-                )
-                .child(drop_zone(
-                    leaf.id.clone(),
-                    WorkspaceDropAction::SplitBottom,
-                    &on_drop,
-                    Theme::current(cx),
-                )),
-        ))
+        // Only mounted while a tab drag is active; otherwise its hitboxes sit
+        // on the overlay surface and intercept clicks meant for native webviews.
+        .when(cx.has_active_drag(), |el| {
+            el.child(deferred(
+                div()
+                    .id(ElementId::Name(
+                        format!("workspace-drop-overlay-{}", leaf.id).into(),
+                    ))
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .flex_col()
+                    .child(drop_zone(
+                        leaf.id.clone(),
+                        WorkspaceDropAction::SplitTop,
+                        &on_drop,
+                        Theme::current(cx),
+                    ))
+                    .child(
+                        div()
+                            .flex_1()
+                            .w_full()
+                            .min_h_0()
+                            .flex()
+                            .child(drop_zone(
+                                leaf.id.clone(),
+                                WorkspaceDropAction::SplitLeft,
+                                &on_drop,
+                                Theme::current(cx),
+                            ))
+                            .child(drop_zone(
+                                leaf.id.clone(),
+                                WorkspaceDropAction::AddTab,
+                                &on_drop,
+                                Theme::current(cx),
+                            ))
+                            .child(drop_zone(
+                                leaf.id.clone(),
+                                WorkspaceDropAction::SplitRight,
+                                &on_drop,
+                                Theme::current(cx),
+                            )),
+                    )
+                    .child(drop_zone(
+                        leaf.id.clone(),
+                        WorkspaceDropAction::SplitBottom,
+                        &on_drop,
+                        Theme::current(cx),
+                    )),
+            ))
+        })
         .into_any_element()
 }
 
