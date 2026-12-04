@@ -544,11 +544,11 @@ impl ConsoleDesktopApp {
     pub fn merged_sidebar_data(
         &self,
     ) -> (
-        std::rc::Rc<[console_core::SessionHeader]>,
+        std::rc::Rc<[console_core::SessionListItem]>,
         std::rc::Rc<[console_core::ProjectInfo]>,
         std::collections::HashMap<String, console_ui::layout::sidebar::SessionRowMeta>,
     ) {
-        let empty: std::rc::Rc<[console_core::SessionHeader]> = std::rc::Rc::from([]);
+        let empty: std::rc::Rc<[console_core::SessionListItem]> = std::rc::Rc::from([]);
         let empty_projects: std::rc::Rc<[console_core::ProjectInfo]> = std::rc::Rc::from([]);
         let lists: Vec<console_core::ServerLists> = self
             .environments

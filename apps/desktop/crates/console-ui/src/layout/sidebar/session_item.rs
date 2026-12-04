@@ -1,7 +1,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use console_core::{ProjectInfo, ProjectInfoExt, SessionHeader, SessionHeaderExt};
+use console_core::{ProjectInfo, ProjectInfoExt, SessionListItem, SessionHeaderExt};
 use gpui::{
     App, AppContext, Bounds, ElementId, Entity, InteractiveElement, IntoElement, ParentElement,
     Pixels, Point, RenderOnce, StatefulInteractiveElement, Styled, Window, actions, anchored,
@@ -97,7 +97,7 @@ fn server_line(text: &str, theme: Theme) -> gpui::Div {
 
 #[derive(IntoElement)]
 pub struct SidebarSessionItem {
-    session: SessionHeader,
+    session: SessionListItem,
     is_active: bool,
     loading_state: Option<SidebarLoadingState>,
     has_draft: bool,
@@ -122,7 +122,7 @@ pub struct SidebarSessionItem {
 impl SidebarSessionItem {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
-        session: SessionHeader,
+        session: SessionListItem,
         is_active: bool,
         loading_state: Option<SidebarLoadingState>,
         has_draft: bool,
@@ -498,7 +498,7 @@ impl RenderOnce for SidebarSessionItem {
 
 #[allow(clippy::too_many_arguments)]
 pub fn render_sidebar_session_item(
-    session: SessionHeader,
+    session: SessionListItem,
     projects: &[ProjectInfo],
     selected_id: Option<&str>,
     running_started_at: Option<i64>,

@@ -3,19 +3,19 @@
 use std::collections::{HashMap, HashSet};
 
 use super::project::{ProjectInfo, ProjectInfoExt};
-use super::session::SessionHeader;
+use super::session::SessionListItem;
 
 /// One server's lists, borrowed.
 pub struct ServerLists<'a> {
     pub id: &'a str,
     pub name: &'a str,
-    pub sessions: &'a [SessionHeader],
+    pub sessions: &'a [SessionListItem],
     pub projects: &'a [ProjectInfo],
 }
 
 #[derive(Debug, Default)]
 pub struct MergedLists {
-    pub sessions: Vec<SessionHeader>,
+    pub sessions: Vec<SessionListItem>,
     pub projects: Vec<ProjectInfo>,
     /// Server name per chat id; empty when only one server is saved.
     pub host_by_session: HashMap<String, String>,

@@ -1,6 +1,6 @@
 use crate::primitives::icons::{IconName, app_icon};
 use crate::theme::Theme;
-use console_core::types::SessionHeader;
+use console_core::types::SessionListItem;
 use gpui::{
     App, ElementId, InteractiveElement, IntoElement, MouseButton, ParentElement, RenderOnce,
     Styled, Window, div, px,
@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 #[derive(IntoElement)]
 pub struct DeletedChatsPage {
-    pub deleted_sessions: Vec<SessionHeader>,
+    pub deleted_sessions: Vec<SessionListItem>,
     pub on_restore: Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
     pub on_permanent_delete: Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
 }

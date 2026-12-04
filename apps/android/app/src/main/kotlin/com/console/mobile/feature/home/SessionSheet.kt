@@ -22,7 +22,7 @@ import com.console.mobile.ui.components.common.new.SectionCard
 import com.console.mobile.ui.components.common.new.SectionDivider
 import com.console.mobile.ui.components.common.new.TextInput
 import com.console.mobile.ui.theme.NewTheme
-import console.v1.SessionHeader
+import console.v1.SessionListItem
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.filled.Pin
 import io.github.lyxnx.compose.ui.tablericons.outline.Check
@@ -44,7 +44,7 @@ internal enum class ReadAction { MarkRead, MarkUnread }
  * A read chat offers "Mark as unread", except while it is running or once settled:
  * the server refuses both, so the entry is hidden rather than offered and failed.
  */
-internal fun readAction(session: SessionHeader): ReadAction? = when {
+internal fun readAction(session: SessionListItem): ReadAction? = when {
     session.unread -> ReadAction.MarkRead
     (session.settled_at ?: 0L) <= 0 && session.status != "working" -> ReadAction.MarkUnread
     else -> null
@@ -54,7 +54,7 @@ internal fun readAction(session: SessionHeader): ReadAction? = when {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SessionActionsSheet(
-    session: SessionHeader,
+    session: SessionListItem,
     onDismiss: () -> Unit,
 ) {
     var renameOpen by remember(session.id) { mutableStateOf(false) }

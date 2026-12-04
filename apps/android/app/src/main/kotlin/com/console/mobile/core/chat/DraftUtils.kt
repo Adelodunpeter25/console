@@ -2,7 +2,7 @@ package com.console.mobile.core.chat
 
 import com.console.mobile.core.util.folderName
 import console.v1.ProjectInfo
-import console.v1.SessionHeader
+import console.v1.SessionListItem
 import com.console.mobile.data.model.SessionStatus
 
 /** Client-only id of a new chat that has no server session until its first send. */
@@ -50,32 +50,29 @@ fun createEphemeralDraftHeader(
     draft: ChatSessionState,
     projectId: String? = null,
     cwd: String? = null,
-): SessionHeader {
+): SessionListItem {
     val now = draft.draftUpdatedAt ?: System.currentTimeMillis()
     val cleanTitle = draftPreview(draft, 32).removePrefix("Draft: ").ifBlank { "Draft" }
-    return SessionHeader(
+    return SessionListItem(
         id = id,
         title = cleanTitle,
         cwd = cwd ?: "",
         project_id = projectId,
-        model_id = "",
-        provider = "",
         created_at = now,
         updated_at = now,
-        message_count = 0,
         status = "idle",
     )
 }
 
-fun isDraftHeader(session: SessionHeader, state: ChatSessionState?): Boolean {
+fun isDraftHeader(session: SessionListItem, state: ChatSessionState?): Boolean {
     if (state == null) return false
-    return (session.message_count ?: 0) == 0 && isDraftSession(state)
+    return session.title_pending.not() && isDraftSession(state) && session.status == "idle"
 }
 
 data class GroupedProjectSection(
     val projectId: String?,
     val projectName: String,
-    val data: List<SessionHeader>,
+    val data: List<SessionListItem>,
     val latestAt: Long,
 )
 
@@ -84,7 +81,7 @@ fun formatProjectTitle(name: String): String =
     name.trim().replaceFirstChar { it.uppercaseChar() }
 
 fun buildGroupedProjectSections(
-    sessions: List<SessionHeader>,
+    sessions: List<SessionListItem>,
     projects: List<ProjectInfo>,
     draftSessions: Map<String, ChatSessionState>,
     searchQuery: String = "",
@@ -144,7 +141,7 @@ fun buildGroupedProjectSections(
         .sortedByDescending { it.settled_at }
     val activeSessions = allSessions.filter { (it.settled_at ?: 0L) <= 0 }
 
-    data class ProjectGroup(val projectId: String?, val projectName: String, val createdAt: Long, val list: MutableList<SessionHeader>)
+    data class ProjectGroup(val projectId: String?, val projectName: String, val createdAt: Long, val list: MutableList<SessionListItem>)
 
     val pinnedSessions = activeSessions.filter { (it.pinned_at ?: 0L) > 0 }
         .sortedByDescending { it.pinned_at }
@@ -264,4 +261,4 @@ fun isGenericTitle(title: String): Boolean = title.trim() in setOf(
  * sent, so the server is generating a real one: rows show a loading label
  * until `sessionTitleUpdated` renames them.
  */
-fun isSessionTitlePending(session: SessionHeader): Boolean = session.title_pending
+fun isSessionTitlePending(session: SessionListItem): Boolean = session.title_pending

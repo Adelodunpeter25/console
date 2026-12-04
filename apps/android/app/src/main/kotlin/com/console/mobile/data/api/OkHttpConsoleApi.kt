@@ -152,7 +152,7 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
     private val serverDevicesAdapter by lazy { wireMoshi.adapter(console.v1.ServerDevicesResponse::class.java) }
     private fun enc(v: String): String = URLEncoder.encode(v, "UTF-8")
 
-    override suspend fun getSessions(cwd: String?, projectId: String?, onlyDeleted: Boolean, query: String?): List<SessionHeader> {
+    override suspend fun getSessions(cwd: String?, projectId: String?, onlyDeleted: Boolean, query: String?): List<console.v1.SessionListItem> {
         val params = mutableMapOf<String, String?>()
         if (cwd != null) params["cwd"] = cwd
         if (projectId != null) params["projectId"] = projectId
@@ -162,30 +162,8 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         val element = http.unwrap(raw, JsonElement.serializer(), "list sessions")
         val array = element as? JsonArray ?: throw ApiException("Failed to list sessions")
         return array.map { item ->
-            val row = sessionListItemAdapter.fromJson(item.toString())
+            sessionListItemAdapter.fromJson(item.toString())
                 ?: throw ApiException("Failed to list sessions")
-            SessionHeader(
-                id = row.id,
-                title = row.title,
-                cwd = row.cwd,
-                project_id = row.project_id,
-                model_id = "",
-                provider = "",
-                approval_mode = "",
-                thinking_level = null,
-                created_at = row.created_at,
-                updated_at = row.updated_at,
-                message_count = 0,
-                status = row.status,
-                deleted_at = row.deleted_at,
-                worktree = row.worktree,
-                pinned_at = row.pinned_at,
-                settled_at = row.settled_at,
-                unread = row.unread,
-                launch_state = row.launch_state,
-                launch_error = null,
-                title_pending = row.title_pending,
-            )
         }
     }
 

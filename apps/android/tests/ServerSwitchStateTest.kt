@@ -7,14 +7,14 @@ import com.console.mobile.data.store.ProjectStateHolder
 import com.console.mobile.data.store.SessionStateHolder
 import com.console.mobile.data.store.SessionViewState
 import console.v1.ProjectInfo
-import console.v1.SessionHeader
+import console.v1.SessionListItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Every server's lists sit side by side; nothing is swapped in or out. */
 class ServerSwitchStateTest {
-    private fun chat(id: String) = SessionHeader(id = id)
+    private fun chat(id: String) = SessionListItem(id = id)
 
     @Test
     fun eachServerKeepsItsOwnList() {

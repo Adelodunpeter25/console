@@ -4,7 +4,7 @@
 //! popup presentation. The desktop app owns the backend requests and keeps the
 //! results scoped to each workspace pane/session.
 
-use console_core::{FileSearchResult, SessionHeader, SlashCommandInfo};
+use console_core::{FileSearchResult, SessionListItem, SlashCommandInfo};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -72,7 +72,7 @@ pub struct AutocompleteTrigger {
 pub enum AutocompleteItem {
     Command(SlashCommandInfo),
     File(FileSearchResult),
-    Chat(Box<SessionHeader>),
+    Chat(Box<SessionListItem>),
 }
 
 /// Comparable identity of an [`AutocompleteView`]'s content. See
@@ -239,7 +239,7 @@ const MAX_AUTOCOMPLETE_ITEMS: usize = 80;
 pub fn filter_items(
     commands: &[SlashCommandInfo],
     files: &[FileSearchResult],
-    chats: &[SessionHeader],
+    chats: &[SessionListItem],
     trigger: &AutocompleteTrigger,
 ) -> Vec<AutocompleteItem> {
     let query = trigger.query.to_ascii_lowercase();
@@ -267,7 +267,7 @@ pub fn filter_items(
             out
         }
         AutocompleteKind::Chat => {
-            let mut scored: Vec<(u8, &SessionHeader)> = Vec::new();
+            let mut scored: Vec<(u8, &SessionListItem)> = Vec::new();
             for session in chats {
                 let slug = slugify_chat_title(&session.title);
                 let title = session.title.to_lowercase();

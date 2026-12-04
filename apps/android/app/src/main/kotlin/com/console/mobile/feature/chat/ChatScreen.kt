@@ -115,7 +115,7 @@ fun ChatScreen(
     // The instant worktree launch's live state rides on the header.
     val launchHeader = com.console.mobile.data.repo.findSessionHeader(sessionId, projectState.sessionsByServer)
     val worktreeLaunchState = launchHeader?.launch_state
-    val worktreeLaunchError = launchHeader?.launch_error
+    val worktreeLaunchError: String? = null
     // The session-detail request owns the initial transcript load. Auxiliary
     // requests may update the surrounding UI, but must not decide when the
     // initial skeleton is replaced.

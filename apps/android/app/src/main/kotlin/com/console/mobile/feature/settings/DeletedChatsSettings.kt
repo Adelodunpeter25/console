@@ -41,7 +41,7 @@ import io.github.lyxnx.compose.ui.tablericons.outline.Trash
 import com.console.mobile.AppContainer
 import com.console.mobile.core.util.folderName
 import com.console.mobile.core.util.formatRelativeTime
-import console.v1.SessionHeader
+import console.v1.SessionListItem
 import com.console.mobile.ui.components.ConfirmButton
 import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.components.common.new.ProvideHazeState
@@ -180,7 +180,7 @@ fun DeletedChatsSettings(onBack: () -> Unit) {
 }
 
 @Composable
-private fun DeletedRow(item: SessionHeader, busy: Boolean, onRestore: () -> Unit, onDelete: () -> Unit) {
+private fun DeletedRow(item: SessionListItem, busy: Boolean, onRestore: () -> Unit, onDelete: () -> Unit) {
     val ts = item.deleted_at ?: item.updated_at
     Row(
         modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),

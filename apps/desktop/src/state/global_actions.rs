@@ -4,7 +4,7 @@
 //! `keybindings::init_handlers`), so they run regardless of keyboard focus.
 
 use console_core::{
-    DeskRow, ProjectInfoExt, SessionHeader, SessionHeaderExt, desk_last_active_ms, desk_rows,
+    DeskRow, ProjectInfoExt, SessionListItem, SessionHeaderExt, desk_last_active_ms, desk_rows,
 };
 use console_ui::workspace::ops as workspace_ops;
 use console_ui::{IconName, MenuAlign, PaletteEntry, toggle_dropdown, toggle_popover};
@@ -29,7 +29,7 @@ fn kbd(mac: &'static str, other: &'static str) -> &'static str {
 /// for jumping between work that is already open.
 fn command_palette_entries(
     entity: WeakEntity<ConsoleDesktopApp>,
-    sessions: &[(Option<String>, SessionHeader)],
+    sessions: &[(Option<String>, SessionListItem)],
 ) -> Vec<PaletteEntry> {
     let mut entries = vec![
         PaletteEntry::new("new-chat", "New Chat", {
@@ -245,7 +245,7 @@ fn command_palette_entries(
     // Every chat across every project and every server, most recently modified
     // first. A chat on a server other than the active one shows that server's
     // name, and opening it goes through the same switch as the sidebar.
-    let mut recent: Vec<&(Option<String>, SessionHeader)> = sessions.iter().collect();
+    let mut recent: Vec<&(Option<String>, SessionListItem)> = sessions.iter().collect();
     recent.sort_by_key(|(_, session)| std::cmp::Reverse(session.updated_at));
     for (server, session) in recent {
         let session_id = session.id.clone();
@@ -337,7 +337,7 @@ impl ConsoleDesktopApp {
 
     /// Every chat the app knows about, tagged with its server's name when the
     /// app has more than one server. A chat reported by two servers is listed once.
-    fn palette_chats(&self) -> Vec<(Option<String>, SessionHeader)> {
+    fn palette_chats(&self) -> Vec<(Option<String>, SessionListItem)> {
         let multi = self.environments.len() > 1;
         let name_of = |env_id: &str| {
             multi

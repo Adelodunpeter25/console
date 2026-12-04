@@ -5,7 +5,7 @@
 //! the merge here gives rows one source of truth for Working/Waiting display
 //! without coupling the sidebar layout to run orchestration.
 
-use console_core::{SessionHeader, SessionHeaderExt};
+use console_core::{SessionListItem, SessionHeaderExt};
 use gpui::{AnyElement, IntoElement, SharedString};
 
 use crate::primitives::{IconName, app_icon};
@@ -26,7 +26,7 @@ pub enum SidebarLoadingState {
 /// permission or question response. Each row is resolved independently so
 /// multiple panes can each show their own running/waiting chat.
 pub fn session_loading_state(
-    session: &SessionHeader,
+    session: &SessionListItem,
     running_started_at: Option<i64>,
     is_waiting: bool,
 ) -> Option<SidebarLoadingState> {
@@ -71,7 +71,7 @@ pub enum RowStatus {
 /// server's `unread` flag is the only unread input, so the sidebar never
 /// re-derives it.
 pub fn row_status(
-    session: &SessionHeader,
+    session: &SessionListItem,
     loading_state: Option<SidebarLoadingState>,
 ) -> RowStatus {
     let running = matches!(loading_state, Some(SidebarLoadingState::Working { .. }))
@@ -100,7 +100,7 @@ pub fn row_status(
 /// shows its spinner) or once settled (it is filed away): the server refuses
 /// both, so the entry is hidden rather than offered and then failed.
 pub fn read_action(
-    session: &SessionHeader,
+    session: &SessionListItem,
     status: RowStatus,
 ) -> Option<crate::primitives::ReadAction> {
     use crate::primitives::ReadAction;
@@ -139,7 +139,7 @@ pub fn is_generic_title(title: &str) -> bool {
 /// label instead of the placeholder text. The same update that delivers the
 /// generated title clears the state, so no event link is needed.
 pub fn title_is_pending(
-    session: &SessionHeader,
+    session: &SessionListItem,
     loading_state: Option<SidebarLoadingState>,
 ) -> bool {
     let is_active = loading_state.is_some();

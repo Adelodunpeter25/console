@@ -6,7 +6,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use console_core::{FileSearchResult, SessionHeader, SlashCommandInfo};
+use console_core::{FileSearchResult, SessionListItem, SlashCommandInfo};
 use console_ui::{
     AutocompleteItem, AutocompleteTrigger, AutocompleteView, ComposerInput, detect_trigger,
     filter_items,
@@ -23,7 +23,7 @@ pub(crate) struct PaneAutocompleteState {
     files: Vec<FileSearchResult>,
     file_key: Option<(String, String, String)>,
     file_loading: bool,
-    chats: Vec<SessionHeader>,
+    chats: Vec<SessionListItem>,
     chat_key: Option<String>,
     trigger: Option<AutocompleteTrigger>,
     highlighted: usize,
@@ -412,10 +412,10 @@ impl ConsoleDesktopApp {
 /// the exact scope the server resolves `$` refs in (project first, cwd as
 /// the fallback). No current session falls back to the scope project's chats.
 fn chat_ref_candidates(
-    all: &[SessionHeader],
+    all: &[SessionListItem],
     current_id: Option<&str>,
     scope_project_id: Option<&str>,
-) -> Vec<SessionHeader> {
+) -> Vec<SessionListItem> {
     let Some(current) = current_id.and_then(|id| all.iter().find(|s| s.id == id)) else {
         // No session yet (floating composer, fresh pane): fall back to the
         // selected project's chats. Without a project to scope to there is

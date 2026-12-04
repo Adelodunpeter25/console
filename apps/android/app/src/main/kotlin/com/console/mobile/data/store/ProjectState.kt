@@ -1,7 +1,7 @@
 package com.console.mobile.data.store
 
 import console.v1.ProjectInfo
-import console.v1.SessionHeader
+import console.v1.SessionListItem
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -13,24 +13,24 @@ import kotlinx.coroutines.flow.update
  * projects asks for that chat's server, and the home list merges them all.
  */
 data class ProjectState(
-    val sessionsByServer: Map<String, List<SessionHeader>> = emptyMap(),
+    val sessionsByServer: Map<String, List<SessionListItem>> = emptyMap(),
     val projectsByServer: Map<String, List<ProjectInfo>> = emptyMap(),
     /** Servers whose chat list is being loaded right now. */
     val loadingServers: Set<String> = emptySet(),
     /** The last list-load failure per server, so a down server reads as down and not as empty. */
     val errorsByServer: Map<String, String> = emptyMap(),
-    val deletedSessions: List<SessionHeader> = emptyList(),
+    val deletedSessions: List<SessionListItem> = emptyList(),
     val deletedLoading: Boolean = false,
     val envFilter: String? = null,
     val projectFilter: String? = null,
 ) {
     /** Every server's chats, in the order the servers were loaded. */
-    val allSessions: List<SessionHeader> get() = sessionsByServer.values.flatten()
+    val allSessions: List<SessionListItem> get() = sessionsByServer.values.flatten()
 
     /** Every server's projects. Ids are unique, so a repeat is dropped. */
     val allProjects: List<ProjectInfo> get() = projectsByServer.values.flatten().distinctBy { it.id }
 
-    fun sessionsOf(serverId: String?): List<SessionHeader> = sessionsByServer[serverId].orEmpty()
+    fun sessionsOf(serverId: String?): List<SessionListItem> = sessionsByServer[serverId].orEmpty()
     fun projectsOf(serverId: String?): List<ProjectInfo> = projectsByServer[serverId].orEmpty()
 
     /** Servers whose last load failed. */
@@ -57,7 +57,7 @@ class ProjectStateHolder(initial: ProjectState = ProjectState()) {
 
     fun patchDeletedLoading(loading: Boolean) { _state.update { it.copy(deletedLoading = loading) } }
 
-    fun setServerSessions(serverId: String, sessions: List<SessionHeader>) {
+    fun setServerSessions(serverId: String, sessions: List<SessionListItem>) {
         _state.update { it.copy(sessionsByServer = it.sessionsByServer + (serverId to sessions)) }
     }
     fun setServerProjects(serverId: String, projects: List<ProjectInfo>) {
@@ -81,12 +81,12 @@ class ProjectStateHolder(initial: ProjectState = ProjectState()) {
     }
 
     /** A new chat goes to the top of its own server's list. */
-    fun prependSession(serverId: String, s: SessionHeader) {
+    fun prependSession(serverId: String, s: SessionListItem) {
         _state.update { it.copy(sessionsByServer = it.sessionsByServer + (serverId to (listOf(s) + it.sessionsOf(serverId)))) }
     }
 
     /** Search results join their server's list without repeating a chat it already has. */
-    fun mergeSessions(serverId: String, incoming: List<SessionHeader>) {
+    fun mergeSessions(serverId: String, incoming: List<SessionListItem>) {
         if (incoming.isEmpty()) return
         _state.update { current ->
             val existing = current.sessionsOf(serverId)
@@ -96,7 +96,7 @@ class ProjectStateHolder(initial: ProjectState = ProjectState()) {
         }
     }
 
-    fun patchSession(id: String, patch: SessionHeader) = editSession(id) { patch }
+    fun patchSession(id: String, patch: SessionListItem) = editSession(id) { patch }
 
     fun unsettleSession(id: String) = editSession(id) { if (it.settled_at != null) it.copy(settled_at = null) else it }
 
@@ -107,7 +107,7 @@ class ProjectStateHolder(initial: ProjectState = ProjectState()) {
     }
 
     /** Apply an edit to a chat wherever it is listed; a list without that chat is left as it was. */
-    private fun editSession(id: String, edit: (SessionHeader) -> SessionHeader) {
+    private fun editSession(id: String, edit: (SessionListItem) -> SessionListItem) {
         _state.update { s ->
             s.copy(
                 sessionsByServer = s.sessionsByServer.mapValues { (_, list) ->
@@ -117,7 +117,7 @@ class ProjectStateHolder(initial: ProjectState = ProjectState()) {
         }
     }
 
-    fun setDeleted(v: List<SessionHeader>) {
+    fun setDeleted(v: List<SessionListItem>) {
         _state.update { it.copy(deletedSessions = v, deletedLoading = false) }
     }
     fun removeDeleted(id: String) { _state.update { it.copy(deletedSessions = it.deletedSessions.filter { s -> s.id != id }) } }

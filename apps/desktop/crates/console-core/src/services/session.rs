@@ -21,31 +21,6 @@ struct SessionLayoutData {
 
 const PROTO_CONTENT_TYPE: &str = "application/x-protobuf";
 
-fn session_header_from_list_item(item: console_proto::SessionListItem) -> SessionHeader {
-    SessionHeader {
-        id: item.id,
-        title: item.title,
-        cwd: item.cwd,
-        project_id: item.project_id,
-        model_id: String::new(),
-        provider: String::new(),
-        approval_mode: String::new(),
-        thinking_level: None,
-        created_at: item.created_at,
-        updated_at: item.updated_at,
-        message_count: None,
-        status: item.status,
-        deleted_at: item.deleted_at,
-        worktree: item.worktree,
-        pinned_at: item.pinned_at,
-        settled_at: item.settled_at,
-        unread: item.unread,
-        launch_state: item.launch_state,
-        launch_error: None,
-        title_pending: item.title_pending,
-    }
-}
-
 #[derive(Clone)]
 pub struct SessionService {
     transport: HttpTransport,
@@ -60,11 +35,11 @@ impl SessionService {
         &self,
         cwd: Option<&str>,
         project_id: Option<&str>,
-    ) -> Result<Vec<SessionHeader>> {
+    ) -> Result<Vec<SessionListItem>> {
         self.list_filtered(cwd, project_id, None).await
     }
 
-    pub async fn search_by_title(&self, query: &str) -> Result<Vec<SessionHeader>> {
+    pub async fn search_by_title(&self, query: &str) -> Result<Vec<SessionListItem>> {
         self.list_filtered(None, None, Some(query)).await
     }
 
@@ -73,7 +48,7 @@ impl SessionService {
         cwd: Option<&str>,
         project_id: Option<&str>,
         query: Option<&str>,
-    ) -> Result<Vec<SessionHeader>> {
+    ) -> Result<Vec<SessionListItem>> {
         let mut url = self.transport.url("/api/sessions").await;
         let mut params = Vec::new();
         if let Some(c) = cwd {
@@ -99,7 +74,7 @@ impl SessionService {
             .await
             .context("Failed to list sessions")?;
 
-        let body: ApiResponse<Vec<console_proto::SessionListItem>> = self
+        let body: ApiResponse<Vec<SessionListItem>> = self
             .transport
             .decode_json(resp)
             .await
@@ -109,7 +84,6 @@ impl SessionService {
                 .data
                 .unwrap_or_default()
                 .into_iter()
-                .map(session_header_from_list_item)
                 .collect())
         } else {
             Err(anyhow!(
@@ -800,7 +774,7 @@ impl SessionService {
     }
 
     /// `GET /api/sessions?onlyDeleted=true` — soft-deleted sessions (trash).
-    pub async fn list_deleted(&self, project_id: Option<&str>) -> Result<Vec<SessionHeader>> {
+    pub async fn list_deleted(&self, project_id: Option<&str>) -> Result<Vec<SessionListItem>> {
         let mut url = self.transport.url("/api/sessions").await;
         let mut query = vec!["onlyDeleted=true".to_string()];
         if let Some(p) = project_id {
@@ -818,7 +792,7 @@ impl SessionService {
             .await
             .context("Failed to list deleted sessions")?;
 
-        let body: ApiResponse<Vec<console_proto::SessionListItem>> = self
+        let body: ApiResponse<Vec<SessionListItem>> = self
             .transport
             .decode_json(resp)
             .await
@@ -828,7 +802,6 @@ impl SessionService {
                 .data
                 .unwrap_or_default()
                 .into_iter()
-                .map(session_header_from_list_item)
                 .collect())
         } else {
             Err(anyhow!(body.error.unwrap_or_else(|| {

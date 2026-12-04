@@ -12,6 +12,8 @@ import com.console.mobile.data.model.CreateSessionDto
 import com.console.mobile.data.model.SessionDetailResponse
 import com.console.mobile.data.model.SessionPrompt
 import console.v1.SessionHeader
+import console.v1.SessionListItem
+import com.console.mobile.data.model.toList
 import com.console.mobile.data.store.ChatStateHolder
 import com.console.mobile.data.store.SessionStateHolder
 import com.console.mobile.data.store.SessionViewState
@@ -100,7 +102,7 @@ class SessionRepository(
     fun envIdForSession(sessionId: String): String? = router.serverIdFor(sessionId)
 
     /** A chat's header from whichever server's list has it. */
-    private fun headerOf(id: String): SessionHeader? =
+    private fun headerOf(id: String): SessionListItem? =
         findSessionHeader(id, projectState.state.value.sessionsByServer)
 
     suspend fun searchSessions(query: String) {
@@ -135,7 +137,7 @@ class SessionRepository(
                 val lists = withContext(Dispatchers.IO) {
                     envs.map { env ->
                         async {
-                            val api = router.apiForServer(env.id) ?: return@async emptyList<SessionHeader>()
+                            val api = router.apiForServer(env.id) ?: return@async emptyList<SessionListItem>()
                             // One server being down must not hide the others' deleted chats.
                             val list = try { api.getSessions(onlyDeleted = true) } catch (_: Exception) { emptyList() }
                             list.onEach { router.noteOwner(it.id, env.id) }
@@ -230,7 +232,7 @@ class SessionRepository(
                 )
             }
             withContext(Dispatchers.Main.immediate) {
-                projectState.prependSession(serverId, created.copy(message_count = 1))
+                projectState.prependSession(serverId, created.toList().copy(title_pending = true))
                 applyHeader(created.id, created)
                 if (created.thinking_level.isNullOrBlank() && view.thinkingLevel != null) {
                     sessions.setView(created.id, sessions.getView(created.id).copy(thinkingLevel = view.thinkingLevel))
@@ -290,7 +292,7 @@ class SessionRepository(
         }
         withContext(Dispatchers.Main.immediate) {
             // The prompt is about to be sent, so the row reads "Generating title…" like desktop.
-            projectState.prependSession(serverId, created.copy(message_count = 1))
+            projectState.prependSession(serverId, created.toList().copy(title_pending = true))
             applyHeader(created.id, created)
             if (created.thinking_level.isNullOrBlank() && view.thinkingLevel != null) {
                 sessions.setView(created.id, sessions.getView(created.id).copy(thinkingLevel = view.thinkingLevel))
@@ -358,7 +360,7 @@ class SessionRepository(
         }
     }
 
-    private fun updateNewChat(id: String, dto: UpdateSessionDto): SessionHeader {
+    private fun updateNewChat(id: String, dto: UpdateSessionDto): SessionListItem {
         val view = sessions.getView(id)
         val next = when {
             dto.clearProject -> view.copy(sessionCwd = null, projectId = null, projectCleared = true)
@@ -404,13 +406,13 @@ class SessionRepository(
 
 
 
-    suspend fun updateSession(id: String, dto: UpdateSessionDto): SessionHeader = withContext(Dispatchers.IO) {
+    suspend fun updateSession(id: String, dto: UpdateSessionDto): SessionListItem = withContext(Dispatchers.IO) {
         if (com.console.mobile.core.chat.isNewChatId(id)) return@withContext updateNewChat(id, dto)
         val updated = router.apiFor(id).updateSession(id, dto)
         withContext(Dispatchers.Main.immediate) {
-            projectState.patchSession(id, updated)
+            projectState.patchSession(id, updated.toList())
         }
-        updated
+        updated.toList()
     }
 
     /**
@@ -527,7 +529,7 @@ class SessionRepository(
     suspend fun forkSession(id: String, messageId: String): SessionHeader = withContext(Dispatchers.IO) {
         val forked = router.apiFor(id).forkSession(id, messageId)
         withContext(Dispatchers.Main.immediate) {
-            router.serverIdFor(id)?.let { projectState.prependSession(it, forked) }
+            router.serverIdFor(id)?.let { projectState.prependSession(it, forked.toList()) }
             sessions.setStatus(forked.id, com.console.mobile.data.model.SessionStatus.fromValue(forked.status))
         }
         forked
@@ -733,6 +735,6 @@ class SessionRepository(
             ),
         )
         sessions.setStatus(sessionId, com.console.mobile.data.model.SessionStatus.fromValue(header.status))
-        projectState.patchSession(sessionId, header)
+        projectState.patchSession(sessionId, header.toList())
     }
 }

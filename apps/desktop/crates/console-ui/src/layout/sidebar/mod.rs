@@ -40,7 +40,7 @@ pub fn init_sidebar_search_keybindings(cx: &mut App) {
     )]);
 }
 
-use console_core::{ProjectInfo, ProjectInfoExt, SessionHeader, SessionHeaderExt};
+use console_core::{ProjectInfo, ProjectInfoExt, SessionListItem, SessionHeaderExt};
 use gpui::{
     Animation, AnimationExt, App, Entity, InteractiveElement, IntoElement, ListOffset, ListState,
     MouseButton, ParentElement, RenderOnce, SpringAnimation, SpringConfig,
@@ -153,7 +153,7 @@ pub enum SidebarRowKey {
 }
 
 impl SidebarRow {
-    fn key(&self, sessions: &[SessionHeader]) -> SidebarRowKey {
+    fn key(&self, sessions: &[SessionListItem]) -> SidebarRowKey {
         match self {
             SidebarRow::Session(idx) => SidebarRowKey::Session(sessions[*idx].id.clone()),
             SidebarRow::ProjectHeader { key, .. } => SidebarRowKey::ProjectHeader(key.clone()),
@@ -248,7 +248,7 @@ pub struct SidebarView {
     pub visible: bool,
     pub width: f32,
     /// Shared with the app state; cloned per frame as a refcount bump.
-    pub sessions: Rc<[SessionHeader]>,
+    pub sessions: Rc<[SessionListItem]>,
     /// Known projects, used to resolve each session's project name. Shared
     /// with the app state; cloned per frame as a refcount bump.
     pub projects: Rc<[ProjectInfo]>,
@@ -320,7 +320,7 @@ impl SidebarView {
     pub fn new(
         visible: bool,
         width: f32,
-        sessions: Rc<[SessionHeader]>,
+        sessions: Rc<[SessionListItem]>,
         projects: Rc<[ProjectInfo]>,
         selected_session_id: Option<String>,
         collapsed_projects: Rc<HashSet<String>>,

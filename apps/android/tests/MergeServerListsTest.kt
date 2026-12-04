@@ -4,7 +4,7 @@ import com.console.mobile.data.repo.mergeServerLists
 import com.console.mobile.data.store.Environment
 import com.console.mobile.data.store.ProjectState
 import console.v1.ProjectInfo
-import console.v1.SessionHeader
+import console.v1.SessionListItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -13,7 +13,7 @@ import org.junit.Test
 class MergeServerListsTest {
     private val a = Environment("a", "Alpha", "http://a")
     private val b = Environment("b", "Beta", "http://b")
-    private fun chat(id: String, project: String? = null) = SessionHeader(id = id, project_id = project)
+    private fun chat(id: String, project: String? = null) = SessionListItem(id = id, project_id = project)
     private fun project(id: String) = ProjectInfo(id = id, name = id)
 
     private val sessions = mapOf("a" to listOf(chat("a1", "pa"), chat("a2")), "b" to listOf(chat("b1", "pb")))
@@ -151,7 +151,7 @@ class MergeServerListsTest {
 
     @Test
     fun aChatFoundByFolderJoinsToo() {
-        val byFolder = SessionHeader(id = "b1", cwd = "/b", project_id = null)
+        val byFolder = SessionListItem(id = "b1", cwd = "/b", project_id = null)
         val keyedProjects = mapOf(
             "a" to listOf(keyed("pa", "remote:x/y", "/a")),
             "b" to listOf(keyed("pb", "remote:x/y", "/b")),

@@ -7,6 +7,7 @@ import com.console.mobile.feature.home.showsUnreadDot
 import com.squareup.moshi.Moshi
 import com.squareup.wire.WireJsonAdapterFactory
 import console.v1.SessionHeader
+import console.v1.SessionListItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -25,15 +26,12 @@ class SessionUnreadFixtureTest {
         status: String = "done",
         unread: Boolean = false,
         settledAt: Long? = null,
-    ) = SessionHeader(
+    ) = SessionListItem(
         id = "s1",
         title = "Demo",
         cwd = "",
-        model_id = "",
-        provider = "",
         created_at = 1_000L,
         updated_at = 1_000L,
-        message_count = 1,
         status = status,
         settled_at = settledAt,
         unread = unread,

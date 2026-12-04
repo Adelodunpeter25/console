@@ -9,12 +9,12 @@
 pub use console_proto::ProjectInfo;
 
 pub trait ProjectInfoExt {
-    fn matches_session(&self, session: &crate::types::session::SessionHeader) -> bool;
+    fn matches_session(&self, session: &crate::types::session::SessionListItem) -> bool;
     fn matches_session_parts(&self, project_id: Option<&str>, cwd: &str) -> bool;
 }
 
 impl ProjectInfoExt for ProjectInfo {
-    fn matches_session(&self, session: &crate::types::session::SessionHeader) -> bool {
+    fn matches_session(&self, session: &crate::types::session::SessionListItem) -> bool {
         self.matches_session_parts(session.project_id.as_deref(), &session.cwd)
     }
 
@@ -64,5 +64,5 @@ pub struct RepoTask {
     #[serde(default)]
     pub project: ProjectInfo,
     #[serde(default)]
-    pub session: crate::types::session::SessionHeader,
+    pub session: crate::types::session::SessionListItem,
 }

@@ -573,7 +573,7 @@ fn trim_path(path: &str) -> &str {
 /// project folder (a chat started inside an existing worktree has no worktree
 /// record, only a `cwd`). `None` when the session just uses the project folder.
 pub fn session_checkout_path<'a>(
-    session: &'a crate::types::session::SessionHeader,
+    session: &'a crate::types::session::SessionListItem,
     project_path: Option<&str>,
 ) -> Option<&'a str> {
     if let Some(path) = session.worktree.as_ref().map(|w| w.path.as_str())
@@ -592,7 +592,7 @@ pub fn session_checkout_path<'a>(
 /// to tell a worktree chat from a plain one when the server sent no worktree
 /// record; pass `None` while projects are not loaded yet.
 pub fn workspace_key_for_session(
-    session: &crate::types::session::SessionHeader,
+    session: &crate::types::session::SessionListItem,
     project_path: Option<&str>,
 ) -> Option<String> {
     let project_id = session.project_id.as_deref()?;
@@ -649,9 +649,9 @@ pub fn desk_last_active_ms(root: &WorkspaceNode) -> i64 {
 /// (its chat was deleted) has nothing to name it by and is left out.
 pub fn desk_rows(
     desks: &[(Option<String>, i64)],
-    sessions: &[crate::types::session::SessionHeader],
-    key_of: impl Fn(&crate::types::session::SessionHeader) -> Option<String>,
-    project_name_of: impl Fn(&crate::types::session::SessionHeader) -> String,
+    sessions: &[crate::types::session::SessionListItem],
+    key_of: impl Fn(&crate::types::session::SessionListItem) -> Option<String>,
+    project_name_of: impl Fn(&crate::types::session::SessionListItem) -> String,
 ) -> Vec<DeskRow> {
     let mut rows: Vec<DeskRow> = desks
         .iter()
@@ -663,7 +663,7 @@ pub fn desk_rows(
             Some(DeskRow {
                 key: key.clone(),
                 session_id: session.id.clone(),
-                title: crate::types::session::SessionHeaderExt::display_title(session).to_string(),
+                title: crate::types::session::SessionListItemExt::display_title(session).to_string(),
                 project_name: project_name_of(session),
                 branch: session
                     .worktree

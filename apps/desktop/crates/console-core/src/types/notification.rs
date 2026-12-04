@@ -25,7 +25,7 @@ pub fn parse_session_id_from_ident(ident: &str) -> Option<String> {
 /// as needing attention (an errored run the user has now seen). A chat that is
 /// already read needs none, which is what keeps reopening a quiet chat, or
 /// returning to the window while on one, free of any request.
-pub fn needs_read_report(session: &crate::types::session::SessionHeader) -> bool {
+pub fn needs_read_report(session: &crate::types::session::SessionListItem) -> bool {
     session.unread || session.status == "needs_attention"
 }
 
@@ -42,7 +42,7 @@ pub fn needs_read_report(session: &crate::types::session::SessionHeader) -> bool
 /// "needs a report" here would report, refresh, see it again, and loop for as
 /// long as the question is open.
 pub fn fresh_list_needs_read(
-    fresh: &[crate::types::session::SessionHeader],
+    fresh: &[crate::types::session::SessionListItem],
     active_session_id: Option<&str>,
     window_active: bool,
 ) -> bool {
@@ -63,7 +63,7 @@ pub fn fresh_list_needs_read(
 /// opened). Read from the session headers, so it survives a restart and agrees
 /// with the sidebar. Settled chats are filed away and never count, and a
 /// running chat shows its spinner, not a badge.
-pub fn badge_count(sessions: &[crate::types::session::SessionHeader]) -> usize {
+pub fn badge_count(sessions: &[crate::types::session::SessionListItem]) -> usize {
     sessions
         .iter()
         .filter(|session| session.deleted_at.is_none() && session.settled_at.is_none())

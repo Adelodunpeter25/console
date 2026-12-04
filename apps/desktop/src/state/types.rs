@@ -5,7 +5,7 @@
 
 use console_core::{
     ApprovalMode, AskQuestionRequest, ConsoleClient, GitBranchInfo, ImageAttachment, Model,
-    ProjectInfo, ProviderCatalogEntry, QueuedPrompt, SelectedModel, SessionHeader, ThinkingLevel,
+    ProjectInfo, ProviderCatalogEntry, QueuedPrompt, SelectedModel, SessionListItem, ThinkingLevel,
     TodoItem, WorkspaceNode,
 };
 use console_ui::markdown::render::TranscriptSelection;
@@ -632,7 +632,7 @@ pub struct ConsoleDesktopApp {
     pub context_usage: std::collections::HashMap<String, console_core::types::ContextSnapshot>,
     pub environments: Vec<super::environments::Environment>,
     pub env_probes: std::collections::HashMap<String, console_ui::settings::ProbeState>,
-    pub sessions_by_env: std::collections::HashMap<String, Rc<[SessionHeader]>>,
+    pub sessions_by_env: std::collections::HashMap<String, Rc<[SessionListItem]>>,
     pub projects_by_env: std::collections::HashMap<String, Rc<[ProjectInfo]>>,
     pub sidebar_env_filter: Option<String>,
     /// The server a settings page or a new chat starts on. A starting value the
@@ -657,7 +657,7 @@ pub struct ConsoleDesktopApp {
     /// with the same id.
     pub session_layouts_cache:
         std::collections::HashMap<(String, String), crate::persistence::PersistedWorkspace>,
-    pub deleted_sessions: Vec<SessionHeader>,
+    pub deleted_sessions: Vec<SessionListItem>,
     /// The settings view. One per window, reused across openings, so a
     /// half-filled form keeps what was typed into it.
     pub settings_view: Option<gpui::Entity<crate::settings_window::SettingsWindow>>,

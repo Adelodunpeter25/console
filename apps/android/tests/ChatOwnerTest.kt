@@ -1,14 +1,14 @@
 package com.console.mobile
 
 import com.console.mobile.data.repo.owningServerId
-import console.v1.SessionHeader
+import console.v1.SessionListItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 /** Which server a chat's calls go to: the first saved server whose list has it. */
 class ChatOwnerTest {
-    private fun chat(id: String) = SessionHeader(id = id)
+    private fun chat(id: String) = SessionListItem(id = id)
     private val order = listOf("a", "b")
 
     @Test

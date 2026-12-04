@@ -18,7 +18,28 @@ use serde::{Deserialize, Serialize};
 // Canonical wire type from the shared protobuf schema
 // (proto/console/v1/session.proto). Timestamps encode as protojson strings;
 // status and thinking level stay plain strings, matched literally.
-pub use console_proto::{SessionHeader, SessionWorktree};
+pub use console_proto::{SessionHeader, SessionListItem, SessionWorktree};
+
+impl From<&SessionHeader> for SessionListItem {
+    fn from(h: &SessionHeader) -> Self {
+        Self {
+            id: h.id.clone(),
+            title: h.title.clone(),
+            cwd: h.cwd.clone(),
+            project_id: h.project_id.clone(),
+            created_at: h.created_at,
+            updated_at: h.updated_at,
+            status: h.status.clone(),
+            deleted_at: h.deleted_at,
+            worktree: h.worktree.clone(),
+            pinned_at: h.pinned_at,
+            settled_at: h.settled_at,
+            unread: h.unread,
+            launch_state: h.launch_state.clone(),
+            title_pending: h.title_pending,
+        }
+    }
+}
 
 // Run statuses were a snake_case enum; the wire is strings now. UI-domain
 // construction/comparison moved to plain strings with the server vocabulary
@@ -53,6 +74,25 @@ impl SessionHeaderExt for SessionHeader {
     }
 }
 
+
+impl SessionHeaderExt for SessionListItem {
+    fn display_title(&self) -> &str {
+        let trimmed = self.title.trim();
+        if let Some(first_line) = trimmed.lines().find(|l| !l.trim().is_empty()) {
+            first_line.trim()
+        } else {
+            trimmed
+        }
+    }
+
+    fn sort_timestamp(&self) -> i64 {
+        self.updated_at.max(self.created_at)
+    }
+
+    fn is_pinned(&self) -> bool {
+        self.pinned_at.is_some()
+    }
+}
 /// One user prompt from `GET /api/sessions/:id/prompts`. `id` matches the
 /// message id on loaded transcript messages.
 #[derive(Clone, Debug, Serialize, Deserialize)]

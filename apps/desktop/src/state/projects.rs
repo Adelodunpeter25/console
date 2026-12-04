@@ -48,7 +48,7 @@ impl ConsoleDesktopApp {
     /// back to what the header alone says while projects are still loading.
     pub(crate) fn workspace_key_for_header(
         &self,
-        session: &console_core::SessionHeader,
+        session: &console_core::SessionListItem,
     ) -> Option<String> {
         let project = session
             .project_id

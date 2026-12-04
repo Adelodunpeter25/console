@@ -7,6 +7,7 @@ use std::rc::Rc;
 
 use console_core::{
     ApprovalMode, ProjectInfo, ProjectInfoExt, SelectedModel, SessionHeader, SessionHeaderExt,
+    SessionListItem,
     UpdateSessionDto,
 };
 use console_ui::utils::group_indices_by_project;
@@ -23,7 +24,7 @@ impl ConsoleDesktopApp {
     pub(crate) fn set_session_list(
         &mut self,
         env_id: &str,
-        sessions: Vec<SessionHeader>,
+        sessions: Vec<SessionListItem>,
         cx: &mut Context<Self>,
     ) {
         // Decided on the fresh list, before it replaces the local one: the
@@ -276,11 +277,11 @@ impl ConsoleDesktopApp {
     pub fn merge_sidebar_search_results(
         &mut self,
         env_id: &str,
-        server_sessions: Vec<SessionHeader>,
+        server_sessions: Vec<SessionListItem>,
         cx: &mut Context<Self>,
     ) {
         let existing_ids: HashSet<String> = self.sessions_iter().map(|s| s.id.clone()).collect();
-        let new_sessions: Vec<SessionHeader> = server_sessions
+        let new_sessions: Vec<SessionListItem> = server_sessions
             .into_iter()
             .filter(|s| !existing_ids.contains(&s.id))
             .collect();
@@ -809,18 +810,8 @@ impl ConsoleDesktopApp {
         let (found_session, renamed) =
             self.update_sessions(|sessions| {
                 if let Some(session) = sessions.iter_mut().find(|session| session.id == header.id) {
-                    session.cwd = header.cwd.clone();
-                    session.project_id = header.project_id.clone();
-                    session.model_id = header.model_id.clone();
-                    session.provider = header.provider.clone();
-                    session.approval_mode = header.approval_mode.clone();
-                    session.thinking_level = header.thinking_level.clone();
-                    session.status = header.status.clone();
-                    session.updated_at = header.updated_at;
                     let renamed = !header.title.trim().is_empty() && session.title != header.title;
-                    if renamed {
-                        session.title = header.title.clone();
-                    }
+                    *session = header.into();
                     (true, renamed)
                 } else {
                     (false, false)
@@ -1317,7 +1308,7 @@ impl ConsoleDesktopApp {
             self.sidebar_search_active && !self.sidebar_search_query.trim().is_empty();
         if is_searching {
             let query_lower = self.sidebar_search_query.trim().to_lowercase();
-            let matches_query = |s: &SessionHeader| {
+            let matches_query = |s: &SessionListItem| {
                 query_lower.is_empty()
                     || s.display_title().to_lowercase().contains(&query_lower)
                     || s.title.to_lowercase().contains(&query_lower)
@@ -1409,6 +1400,7 @@ impl ConsoleDesktopApp {
         }
         ids
     }
+
 
     /// Browser-tab style jump within the active session's project (or within
     /// "No project"): 0..7 go to nth visible session, index 8 goes to the

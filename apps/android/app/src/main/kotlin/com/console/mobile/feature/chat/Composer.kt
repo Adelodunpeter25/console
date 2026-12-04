@@ -67,7 +67,7 @@ import com.console.mobile.core.util.parseFileMentions
 import com.console.mobile.core.util.slugifyChatTitle
 import io.github.lyxnx.compose.ui.tablericons.outline.Folder
 import console.v1.FileSearchResult
-import console.v1.SessionHeader
+import console.v1.SessionListItem
 import console.v1.SlashCommandInfo
 import com.console.mobile.ui.components.FileIcon
 import com.console.mobile.ui.components.common.new.BlurredBottomBar
@@ -247,7 +247,7 @@ fun Composer(
             slashCommands = AppContainer.assistRepository.listSlashCommands(sessionId, chatServer)
         }
     }
-    var chatRefSessions by remember(sessionId) { mutableStateOf<List<SessionHeader>>(emptyList()) }
+    var chatRefSessions by remember(sessionId) { mutableStateOf<List<SessionListItem>>(emptyList()) }
     LaunchedEffect(sessionId, trigger is ComposerTrigger.Chat) {
         if (chatRefSessions.isEmpty() || trigger is ComposerTrigger.Chat) {
             chatRefSessions = AppContainer.assistRepository.listChatRefs(
@@ -277,7 +277,7 @@ fun Composer(
         onChange(newText)
     }
 
-    fun applyChatSuggestion(session: SessionHeader, replaceFrom: Int) {
+    fun applyChatSuggestion(session: SessionListItem, replaceFrom: Int) {
         val slug = slugifyChatTitle(session.title).ifBlank { session.id }
         confirmedChatRefs = confirmedChatRefs + slug
         applySuggestion("\$$slug ", replaceFrom)

@@ -37,7 +37,7 @@ import com.console.mobile.core.chat.isSessionTitlePending
 import com.console.mobile.core.util.formatRelativeTime
 import io.github.lyxnx.compose.ui.tablericons.outline.Check
 import com.console.mobile.ui.theme.NewTheme
-import console.v1.SessionHeader
+import console.v1.SessionListItem
 import com.console.mobile.data.model.SessionStatus
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.Bolt
@@ -49,7 +49,7 @@ import kotlinx.coroutines.delay
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun SessionRow(
-    session: SessionHeader,
+    session: SessionListItem,
     projectName: String,
     branch: String?,
     status: SessionStatus?,
@@ -200,7 +200,7 @@ internal fun SessionRow(
  * Whether a row shows the unread dot: the server says the chat is unread, and
  * it is neither running nor waiting on the user, whose pills already say so.
  */
-internal fun showsUnreadDot(session: SessionHeader, status: SessionStatus?): Boolean =
+internal fun showsUnreadDot(session: SessionListItem, status: SessionStatus?): Boolean =
     session.unread && status != SessionStatus.Working && status != SessionStatus.NeedsAttention
 
 private fun shortRelative(ts: Long): String {

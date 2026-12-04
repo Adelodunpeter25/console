@@ -4,13 +4,13 @@
 
 use std::rc::Rc;
 
-use console_core::{ProjectInfo, ProjectInfoExt, SessionHeader, SessionHeaderExt};
+use console_core::{ProjectInfo, ProjectInfoExt, SessionListItem, SessionListItemExt};
 
 use super::ConsoleDesktopApp;
 use super::types::{rc_slice_edit, rc_slice_update};
 
 impl ConsoleDesktopApp {
-    pub(crate) fn sessions_iter(&self) -> impl Iterator<Item = &SessionHeader> {
+    pub(crate) fn sessions_iter(&self) -> impl Iterator<Item = &SessionListItem> {
         self.sessions_by_env.values().flat_map(|list| list.iter())
     }
 
@@ -18,7 +18,7 @@ impl ConsoleDesktopApp {
         self.projects_by_env.values().flat_map(|list| list.iter())
     }
 
-    pub(crate) fn find_session(&self, id: &str) -> Option<&SessionHeader> {
+    pub(crate) fn find_session(&self, id: &str) -> Option<&SessionListItem> {
         self.sessions_iter().find(|s| s.id == id)
     }
 
@@ -110,7 +110,7 @@ impl ConsoleDesktopApp {
 
     /// List a chat under the server that created it, so its client, desk key and
     /// sidebar row name that server from the first frame.
-    pub(crate) fn add_session_to_server(&mut self, server_id: Option<&str>, session: SessionHeader) {
+    pub(crate) fn add_session_to_server(&mut self, server_id: Option<&str>, session: SessionListItem) {
         match server_id {
             Some(id) => {
                 self.session_env_hint
@@ -246,9 +246,9 @@ impl ConsoleDesktopApp {
     }
 
     /// Every server's chats, in server order, a repeated id kept once.
-    pub(crate) fn all_sessions(&self) -> Rc<[SessionHeader]> {
+    pub(crate) fn all_sessions(&self) -> Rc<[SessionListItem]> {
         let mut seen = std::collections::HashSet::new();
-        let merged: Vec<SessionHeader> = self
+        let merged: Vec<SessionListItem> = self
             .environments
             .iter()
             .filter_map(|env| self.sessions_by_env.get(&env.id))
@@ -288,7 +288,7 @@ impl ConsoleDesktopApp {
     /// the others alone.
     pub(crate) fn update_sessions<R>(
         &mut self,
-        mut f: impl FnMut(&mut [SessionHeader]) -> R,
+        mut f: impl FnMut(&mut [SessionListItem]) -> R,
     ) -> Vec<R> {
         self.sessions_by_env
             .values_mut()
@@ -297,7 +297,7 @@ impl ConsoleDesktopApp {
     }
 
     /// Apply `f` to every server's list as a whole (for example, drop a chat by id).
-    pub(crate) fn edit_all_sessions(&mut self, mut f: impl FnMut(&mut Vec<SessionHeader>)) {
+    pub(crate) fn edit_all_sessions(&mut self, mut f: impl FnMut(&mut Vec<SessionListItem>)) {
         for list in self.sessions_by_env.values_mut() {
             rc_slice_edit(list, &mut f);
         }
@@ -307,7 +307,7 @@ impl ConsoleDesktopApp {
     pub(crate) fn edit_server_sessions(
         &mut self,
         server_id: &str,
-        f: impl FnOnce(&mut Vec<SessionHeader>),
+        f: impl FnOnce(&mut Vec<SessionListItem>),
     ) {
         rc_slice_edit(
             self.sessions_by_env

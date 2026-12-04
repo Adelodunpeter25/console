@@ -32,7 +32,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import console.v1.FileSearchResult
-import console.v1.SessionHeader
+import console.v1.SessionListItem
 import console.v1.SlashCommandInfo
 import com.console.mobile.ui.components.FileIcon
 import com.console.mobile.ui.theme.NewTheme
@@ -103,7 +103,7 @@ fun SlashCommandSuggestionRow(command: SlashCommandInfo, onClick: () -> Unit) {
 
 /** `$` chat-ref suggestion row — only the chat title shows; the `$slug` is injected but never displayed. */
 @Composable
-fun ChatRefSuggestionRow(session: SessionHeader, onClick: () -> Unit) {
+fun ChatRefSuggestionRow(session: SessionListItem, onClick: () -> Unit) {
     val title = session.title.takeIf { it.isNotBlank() } ?: session.id
     Row(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 6.dp),

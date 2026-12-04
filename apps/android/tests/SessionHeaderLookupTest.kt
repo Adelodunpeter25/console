@@ -2,15 +2,15 @@ package com.console.mobile
 
 import com.console.mobile.data.repo.findSessionHeader
 import com.console.mobile.data.store.ProjectStateHolder
-import console.v1.SessionHeader
+import console.v1.SessionListItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Test
 
 /** A chat on any server has a title, because the lookup reads every server's list. */
-class SessionHeaderLookupTest {
-    private fun chat(id: String, title: String) = SessionHeader(id = id, title = title)
+class SessionListItemLookupTest {
+    private fun chat(id: String, title: String) = SessionListItem(id = id, title = title)
 
     @Test
     fun aChatIsFoundOnWhicheverServerListsIt() {

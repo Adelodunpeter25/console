@@ -357,9 +357,8 @@ func (x *SessionHeader) GetTitlePending() bool {
 	return false
 }
 
-// Lightweight row returned by GET /api/sessions. Deliberately excludes
-// model/provider/approval/thinking settings and message count: those belong
-// to the full detail/bootstrap header and are fetched when a chat opens.
+// Lightweight row returned by GET /api/sessions. The detail/bootstrap
+// endpoints keep the full SessionHeader.
 type SessionListItem struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`

@@ -3,7 +3,7 @@ package com.console.mobile
 import com.console.mobile.core.notification.StreamPlan
 import com.console.mobile.core.notification.planStreams
 import com.console.mobile.data.repo.owningServerId
-import console.v1.SessionHeader
+import console.v1.SessionListItem
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -44,13 +44,13 @@ class NotificationStreamsTest {
 
     @Test
     fun aBannerNamesTheServerWhenNoListHasTheChatYet() {
-        val owner = owningServerId("c9", listOf("a", "b"), mapOf("a" to listOf(SessionHeader(id = "c1"))), hint = "b")
+        val owner = owningServerId("c9", listOf("a", "b"), mapOf("a" to listOf(SessionListItem(id = "c1"))), hint = "b")
         assertEquals("b", owner)
     }
 
     @Test
     fun aLoadedListBeatsTheBannersHint() {
-        val owner = owningServerId("c1", listOf("a", "b"), mapOf("a" to listOf(SessionHeader(id = "c1"))), hint = "b")
+        val owner = owningServerId("c1", listOf("a", "b"), mapOf("a" to listOf(SessionListItem(id = "c1"))), hint = "b")
         assertEquals("a", owner)
     }
 }

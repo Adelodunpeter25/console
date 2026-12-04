@@ -5,6 +5,7 @@ import com.squareup.moshi.Moshi
 import com.squareup.wire.WireJsonAdapterFactory
 import console.v1.ProjectInfo
 import console.v1.SessionHeader
+import console.v1.SessionListItem
 import console.v1.SessionSettleResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -34,17 +35,14 @@ class SessionSettleFixtureTest {
     }
 
     private fun header(id: String, settledAt: Long? = null, pinnedAt: Long? = null, projectId: String? = null) =
-        SessionHeader(
+        SessionListItem(
             id = id,
             title = id,
             cwd = "",
             project_id = projectId,
-            model_id = "",
-            provider = "",
             created_at = 1_000L,
             updated_at = 1_000L,
-            message_count = 1,
-            status = "done",
+                status = "done",
             pinned_at = pinnedAt,
             settled_at = settledAt,
         )

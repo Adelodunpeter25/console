@@ -6,7 +6,7 @@ import com.console.mobile.data.api.ServerConnection
 import com.console.mobile.data.api.ServerConnections
 import com.console.mobile.data.store.EnvironmentsStateHolder
 import com.console.mobile.data.store.ProjectStateHolder
-import console.v1.SessionHeader
+import console.v1.SessionListItem
 
 /**
  * The server a chat lives on: the first server, in saved order, whose list has
@@ -16,7 +16,7 @@ import console.v1.SessionHeader
 fun owningServerId(
     sessionId: String,
     serverOrder: List<String>,
-    sessionsByServer: Map<String, List<SessionHeader>>,
+    sessionsByServer: Map<String, List<SessionListItem>>,
     hint: String? = null,
 ): String? {
     val ordered = serverOrder.firstOrNull { id -> sessionsByServer[id]?.any { it.id == sessionId } == true }
@@ -28,8 +28,8 @@ fun owningServerId(
 /** A chat's header from whichever server's list has it. */
 fun findSessionHeader(
     sessionId: String,
-    sessionsByServer: Map<String, List<SessionHeader>>,
-): SessionHeader? =
+    sessionsByServer: Map<String, List<SessionListItem>>,
+): SessionListItem? =
     sessionsByServer.values.firstNotNullOfOrNull { list -> list.firstOrNull { it.id == sessionId } }
 
 /**
@@ -76,7 +76,7 @@ fun com.console.mobile.data.store.SessionViewState.onServer(
 
 /** The home list: every server's chats and projects, merged. */
 data class MergedLists(
-    val sessions: List<SessionHeader>,
+    val sessions: List<SessionListItem>,
     val projects: List<console.v1.ProjectInfo>,
     /** The server each chat came from, for its row's host label and its tap. */
     val serverOf: Map<String, com.console.mobile.data.store.Environment>,
@@ -96,14 +96,14 @@ data class MergedLists(
  */
 fun mergeServerLists(
     servers: List<com.console.mobile.data.store.Environment>,
-    sessionsByServer: Map<String, List<SessionHeader>>,
+    sessionsByServer: Map<String, List<SessionListItem>>,
     projectsByServer: Map<String, List<console.v1.ProjectInfo>>,
     envFilter: String?,
     projectFilter: String?,
 ): MergedLists {
     val visible = servers.filter { envFilter == null || it.id == envFilter }
     val joinedTo = joinedProjectIds(visible, projectsByServer)
-    val sessions = mutableListOf<SessionHeader>()
+    val sessions = mutableListOf<SessionListItem>()
     val projects = mutableListOf<console.v1.ProjectInfo>()
     val seenSessions = HashSet<String>()
     val seenProjects = HashSet<String>()

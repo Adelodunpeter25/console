@@ -2,7 +2,7 @@ package com.console.mobile.data.repo
 
 import com.console.mobile.core.chat.isNewChatId
 import console.v1.FileSearchResult
-import console.v1.SessionHeader
+import console.v1.SessionListItem
 import console.v1.SlashCommandInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -44,7 +44,7 @@ class AssistRepository(
         projectId: String? = null,
         cwd: String? = null,
         newChatServerId: String? = null,
-    ): List<SessionHeader> = withContext(Dispatchers.IO) {
+    ): List<SessionListItem> = withContext(Dispatchers.IO) {
         try {
             val api = apiFor(sessionId, newChatServerId) ?: return@withContext emptyList()
             val newChat = isNewChatId(sessionId)

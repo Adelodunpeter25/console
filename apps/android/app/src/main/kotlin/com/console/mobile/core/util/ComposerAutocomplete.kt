@@ -81,10 +81,10 @@ fun slugifyChatTitle(title: String): String {
  * matches the title slug, the title, or the session id prefix.
  */
 fun filterChatRefs(
-    sessions: List<console.v1.SessionHeader>,
+    sessions: List<console.v1.SessionListItem>,
     currentSessionId: String,
     query: String,
-): List<console.v1.SessionHeader> {
+): List<console.v1.SessionListItem> {
     val q = query.lowercase()
     return sessions
         .filter { it.id != currentSessionId }
@@ -95,7 +95,7 @@ fun filterChatRefs(
                 s.id.lowercase().startsWith(q)
         }
         .sortedWith(
-            compareByDescending<console.v1.SessionHeader> { s ->
+            compareByDescending<console.v1.SessionListItem> { s ->
                 val slug = slugifyChatTitle(s.title)
                 when {
                     q.isEmpty() -> 0

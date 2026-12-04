@@ -4,7 +4,7 @@ import com.console.mobile.core.util.ComposerTrigger
 import com.console.mobile.core.util.detectComposerTrigger
 import com.console.mobile.core.util.filterChatRefs
 import com.console.mobile.core.util.slugifyChatTitle
-import console.v1.SessionHeader
+import console.v1.SessionListItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -85,9 +85,9 @@ class ComposerTriggerTest {
     @Test
     fun chatRefFilterExcludesCurrentAndMatchesSlug() {
         val sessions = listOf(
-            SessionHeader(id = "current-1", title = "Current Chat", status = "idle"),
-            SessionHeader(id = "abc-123", title = "Fix Login Bug", status = "idle"),
-            SessionHeader(id = "xyz-999", title = "Other Work", status = "idle"),
+            SessionListItem(id = "current-1", title = "Current Chat", status = "idle"),
+            SessionListItem(id = "abc-123", title = "Fix Login Bug", status = "idle"),
+            SessionListItem(id = "xyz-999", title = "Other Work", status = "idle"),
         )
         assertEquals(listOf("abc-123"), filterChatRefs(sessions, "current-1", "fix").map { it.id })
         assertEquals(listOf("abc-123"), filterChatRefs(sessions, "current-1", "abc").map { it.id })

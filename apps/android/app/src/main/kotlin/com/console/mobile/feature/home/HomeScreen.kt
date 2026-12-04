@@ -73,7 +73,7 @@ import com.console.mobile.ui.components.common.new.PageHeaderRowHeight
 import androidx.compose.foundation.lazy.items
 import com.console.mobile.ui.components.common.new.hideKeyboardOnScroll
 import com.console.mobile.ui.theme.NewTheme
-import console.v1.SessionHeader
+import console.v1.SessionListItem
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.AlertTriangle
 import io.github.lyxnx.compose.ui.tablericons.outline.ArrowLeft
@@ -135,7 +135,7 @@ fun HomeScreen(
     var searchOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var refreshing by remember { mutableStateOf(false) }
-    var activeSession by remember { mutableStateOf<SessionHeader?>(null) }
+    var activeSession by remember { mutableStateOf<SessionListItem?>(null) }
     var envPickerOpen by remember { mutableStateOf(false) }
     var projectPickerOpen by remember { mutableStateOf(false) }
     val branches by AppContainer.gitRepository.projectBranches.collectAsStateWithLifecycle()
@@ -208,13 +208,13 @@ fun HomeScreen(
     }
     val isLoading = projectState.loadingServers.isNotEmpty() && allSections.isEmpty()
 
-    fun projectNameFor(s: SessionHeader): String {
+    fun projectNameFor(s: SessionListItem): String {
         val proj = mergedProjects.firstOrNull { p ->
             (p.path.isNotEmpty() && s.cwd.isNotEmpty() && (p.path == s.cwd || s.cwd.startsWith(p.path + "/"))) || p.id == s.project_id
         }
         return proj?.name ?: folderName(s.cwd).ifBlank { "General" }.let { formatProjectTitle(it) }
     }
-    fun branchFor(s: SessionHeader): String? {
+    fun branchFor(s: SessionListItem): String? {
         val proj = mergedProjects.firstOrNull { p ->
             (p.path.isNotEmpty() && s.cwd.isNotEmpty() && (p.path == s.cwd || s.cwd.startsWith(p.path + "/"))) || p.id == s.project_id
         }

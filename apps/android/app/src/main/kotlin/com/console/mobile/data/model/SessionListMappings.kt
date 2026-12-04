@@ -1,0 +1,22 @@
+package com.console.mobile.data.model
+
+import console.v1.SessionHeader
+import console.v1.SessionListItem
+
+/** Convert a freshly fetched full header into the cached list row shape. */
+fun SessionHeader.toList(): SessionListItem = SessionListItem(
+    id = id,
+    title = title,
+    cwd = cwd,
+    project_id = project_id,
+    created_at = created_at,
+    updated_at = updated_at,
+    status = status,
+    deleted_at = deleted_at,
+    worktree = worktree,
+    pinned_at = pinned_at,
+    settled_at = settled_at,
+    unread = unread,
+    launch_state = launch_state,
+    title_pending = title_pending,
+)

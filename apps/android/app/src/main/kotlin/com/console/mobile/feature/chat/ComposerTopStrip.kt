@@ -17,6 +17,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.console.mobile.AppContainer
 import com.console.mobile.core.chat.projectForSession
 import com.console.mobile.data.model.UpdateSessionDto
+import com.console.mobile.data.model.toList
 import com.console.mobile.ui.components.picker.BranchPickerSheet
 import com.console.mobile.ui.components.picker.PickerChip
 import com.console.mobile.ui.components.common.new.ServerIconVector
@@ -272,7 +273,7 @@ fun ComposerTopStrip(sessionId: String, running: Boolean, projectLocked: Boolean
                         val header = AppContainer.sessionRepository.attachWorktree(sessionId)
                         // The Home list reads its own copy of the header; without this it
                         // keeps showing the project's branch until the list reloads.
-                        AppContainer.projectStateHolder.patchSession(sessionId, header)
+                        AppContainer.projectStateHolder.patchSession(sessionId, header.toList())
                     } catch (_: Exception) {
                     }
                 }
