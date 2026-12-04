@@ -103,21 +103,9 @@ fun CommitPickerSheet(
             )
             return@BaseSheet
         }
-        // Empty states only. A "50+ commits" counter said how much was paged
-        // in, not anything about the commits, and the list itself answers it.
-        val emptyLabel = when {
-            commits.isEmpty() && query.isNotBlank() -> "No commits match \"$query\""
-            commits.isEmpty() -> "No commits yet"
-            else -> null
-        }
-        if (emptyLabel != null) {
-            Text(
-                emptyLabel,
-                color = NewTheme.TextMuted,
-                fontSize = 12.sp,
-                modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
-            )
-        }
+        // Nothing renders above the list. A counter ("50+ commits") and the
+        // "No commits yet" line both described the list rather than the
+        // commits, and an empty list already reads as empty.
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
