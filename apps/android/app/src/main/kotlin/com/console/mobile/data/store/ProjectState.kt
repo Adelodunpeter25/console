@@ -100,7 +100,7 @@ class ProjectStateHolder(initial: ProjectState = ProjectState()) {
 
     fun unsettleSession(id: String) = editSession(id) { if (it.settled_at != null) it.copy(settled_at = null) else it }
 
-    fun updateSessionTitle(id: String, title: String) = editSession(id) { it.copy(title = title) }
+    fun updateSessionTitle(id: String, title: String) = editSession(id) { it.copy(title = title, title_pending = false) }
 
     fun removeSession(id: String) {
         _state.update { s -> s.copy(sessionsByServer = s.sessionsByServer.mapValues { (_, list) -> if (list.any { it.id == id }) list.filter { c -> c.id != id } else list }) }
