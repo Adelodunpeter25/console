@@ -10,9 +10,12 @@ use std::rc::Rc;
 use console_core::types::{ChangesRow, GitCommit};
 use editor_ui::DiffCommentTarget;
 use gpui::{
-    App, Entity, FontWeight, InteractiveElement, IntoElement, ListState, ParentElement, RenderOnce,
-    StatefulInteractiveElement, Styled, Window, div, list, prelude::FluentBuilder, px,
+    AnyElement, App, Entity, FontWeight, InteractiveElement, IntoElement, ListState, ParentElement,
+    RenderOnce, StatefulInteractiveElement, Styled, Window, canvas, div, list,
+    prelude::FluentBuilder, px,
 };
+
+use crate::primitives::{ContextMenuHandle, MenuAlign};
 
 use crate::common::ComposerInput;
 use crate::markdown::render::MONO_FAMILY;
@@ -27,8 +30,12 @@ const REVIEW_FONT_SIZE: f32 = 11.0;
 const REVIEW_LINE_HEIGHT: f32 = 18.0;
 /// Height of a collapsed file row.
 const REVIEW_ROW_HEIGHT: f32 = 34.0;
-/// How tall the open commit list grows before it scrolls.
-const PICKER_LIST_MAX_HEIGHT: f32 = 220.0;
+/// How tall the open commit list is before it scrolls.
+const PICKER_LIST_MAX_HEIGHT: f32 = 260.0;
+/// Width of the commit panel, matched to the chip it hangs under.
+const PICKER_PANEL_WIDTH: f32 = 340.0;
+/// How far from the end (in pixels) the list asks for the next page.
+const PICKER_PAGE_THRESHOLD: f32 = 48.0;
 
 pub type ReviewCommentTargetHandler = Rc<dyn Fn(String, DiffCommentTarget) + 'static>;
 pub type ReviewSyncCommentsHandler = Rc<
@@ -43,7 +50,11 @@ pub type ReviewSyncCommentsHandler = Rc<
 >;
 /// Picking a commit: `None` means the working tree.
 pub type ReviewPickCommitHandler = Rc<dyn Fn(Option<String>, &mut Window, &mut App) + 'static>;
-pub type ReviewToggleHandler = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
+/// Asking for the next page of history, reported with whether a search is
+/// active so the caller can page a filtered list instead of appending. Takes no
+/// window: paging only starts a fetch, and a window is not available where the
+/// scroll position is read.
+pub type ReviewLoadMoreHandler = Rc<dyn Fn(bool, &mut App) + 'static>;
 
 #[derive(IntoElement)]
 pub struct ReviewTab {
@@ -53,19 +64,21 @@ pub struct ReviewTab {
     /// What the chip shows: the commit subject, or "Working tree".
     commit_label: String,
     commits: Rc<[GitCommit]>,
-    picker_open: bool,
-    query: String,
     /// The app-owned search field, so focus and text survive the per-frame
     /// rebuild the same way the model picker's does.
-    search: Option<Entity<ComposerInput>>,
+    search: Entity<ComposerInput>,
+    /// The picker's open state and scroll position, held by the app so both
+    /// survive the per-frame rebuild of this view.
+    menu: ContextMenuHandle,
+    /// False once history has run out, so the list stops asking for pages.
+    has_more: bool,
     loading: bool,
     expanded: std::collections::HashSet<String>,
     on_toggle_collapsed: Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
     on_comment_target: ReviewCommentTargetHandler,
     sync_comments: ReviewSyncCommentsHandler,
     on_pick_commit: ReviewPickCommitHandler,
-    on_toggle_picker: ReviewToggleHandler,
-    on_load_more: ReviewToggleHandler,
+    on_load_more: ReviewLoadMoreHandler,
     list_state: Option<ListState>,
 }
 
@@ -76,31 +89,31 @@ impl ReviewTab {
         commit: Option<String>,
         commit_label: String,
         commits: Rc<[GitCommit]>,
-        query: String,
+        search: Entity<ComposerInput>,
+        menu: ContextMenuHandle,
+        has_more: bool,
         loading: bool,
         expanded: std::collections::HashSet<String>,
         on_toggle_collapsed: Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
         on_comment_target: ReviewCommentTargetHandler,
         sync_comments: ReviewSyncCommentsHandler,
         on_pick_commit: ReviewPickCommitHandler,
-        on_toggle_picker: ReviewToggleHandler,
-        on_load_more: ReviewToggleHandler,
+        on_load_more: ReviewLoadMoreHandler,
     ) -> Self {
         Self {
             rows,
             commit,
             commit_label,
             commits,
-            picker_open: false,
-            query,
-            search: None,
+            search,
+            menu,
+            has_more,
             loading,
             expanded,
             on_toggle_collapsed,
             on_comment_target,
             sync_comments,
             on_pick_commit,
-            on_toggle_picker,
             on_load_more,
             list_state: None,
         }
@@ -108,16 +121,6 @@ impl ReviewTab {
 
     pub fn list_state(mut self, list_state: ListState) -> Self {
         self.list_state = Some(list_state);
-        self
-    }
-
-    pub fn picker_open(mut self, open: bool) -> Self {
-        self.picker_open = open;
-        self
-    }
-
-    pub fn search(mut self, search: Entity<ComposerInput>) -> Self {
-        self.search = Some(search);
         self
     }
 }
@@ -134,7 +137,6 @@ impl RenderOnce for ReviewTab {
         let on_toggle_collapsed = self.on_toggle_collapsed.clone();
         let on_comment_target = self.on_comment_target.clone();
         let sync_comments = self.sync_comments.clone();
-
         div()
             .size_full()
             .flex()
@@ -151,7 +153,6 @@ impl RenderOnce for ReviewTab {
                     .border_b_1()
                     .border_color(theme.sidebar_border)
                     .child(self.picker_chip(theme))
-                    .when(self.picker_open, |el| el.child(self.picker_list(theme)))
                     .child(
                         div()
                             .flex()
@@ -275,16 +276,17 @@ impl RenderOnce for ReviewTab {
 impl ReviewTab {
     /// The chip naming what is being compared, which opens the picker.
     ///
-    /// No chevron: the bordered field already reads as a control, and an arrow
-    /// on top of that only added noise.
+    /// A popover rather than a menu: the list carries its own search field, and
+    /// a menu cannot hold one (it takes focus for keyboard navigation). The
+    /// arrow is back because this opens a panel beneath the chip, which is what
+    /// the shape says.
     fn picker_chip(&self, theme: Theme) -> impl IntoElement {
-        let on_toggle = self.on_toggle_picker.clone();
         let icon = if self.commit.is_none() {
             IconName::FileDiff
         } else {
             IconName::GitCommitHorizontal
         };
-        div()
+        let trigger = div()
             .id("commit-picker-chip")
             .flex()
             .items_center()
@@ -297,160 +299,269 @@ impl ReviewTab {
             .px(px(10.0))
             .py(px(7.0))
             .cursor_pointer()
+            .hover(|s| s.border_color(theme.border_strong))
             .child(app_icon(icon, 14.0, theme.text_secondary))
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
                     .text_size(px(12.0))
                     .text_color(theme.text)
                     .child(self.commit_label.clone()),
             )
-            .on_click(move |_, window, cx| on_toggle(window, cx))
-    }
+            .child(app_icon(IconName::ChevronDown, 12.0, theme.text_tertiary));
 
-    /// The open commit list: the search field, then the filtered history.
-    ///
-    /// The working tree sits first and is hidden while a query is active: it is
-    /// a source, not a commit, so filtering it away would be confusing.
-    fn picker_list(&self, theme: Theme) -> impl IntoElement {
-        let q = self.query.trim().to_lowercase();
-        let mut entries: Vec<(Option<String>, String, String, bool)> = Vec::new();
-        if q.is_empty() {
-            entries.push((
-                None,
-                "Working tree".to_string(),
-                "Uncommitted changes".to_string(),
-                self.commit.is_none(),
-            ));
-        }
-        for commit in self.commits.iter() {
-            if !q.is_empty()
-                && !commit.subject.to_lowercase().contains(&q)
-                && !commit.author.to_lowercase().contains(&q)
-                && !commit.short_sha.starts_with(&q)
-            {
-                continue;
+        let menu = self.menu.clone();
+        let panel = {
+            let search = self.search.clone();
+            let commits = self.commits.clone();
+            let selected = self.commit.clone();
+            let on_pick = self.on_pick_commit.clone();
+            let loading = self.loading;
+            let has_more = self.has_more;
+            let on_load_more = self.on_load_more.clone();
+            move |handle: &ContextMenuHandle, _window: &mut Window, cx: &mut App| {
+                let query = search.read(cx).content().to_owned();
+                picker_panel(
+                    handle,
+                    &search,
+                    &commits,
+                    selected.as_deref(),
+                    &query,
+                    loading,
+                    has_more,
+                    &on_pick,
+                    &on_load_more,
+                    Theme::current(cx),
+                )
             }
-            entries.push((
-                Some(commit.sha.clone()),
-                commit.subject.clone(),
-                format!("{} · {}", commit.short_sha, commit.author),
-                self.commit.as_deref() == Some(commit.sha.as_str()),
-            ));
-        }
-
-        let on_pick = self.on_pick_commit.clone();
-        let on_load_more = self.on_load_more.clone();
-        let empty = entries.is_empty();
-
-        div()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .gap_y(px(4.0))
-            .child(
-                div()
-                    .flex_none()
-                    .h(px(30.0))
-                    .px(px(8.0))
-                    .rounded(px(7.0))
-                    .border_1()
-                    .border_color(theme.border_strong)
-                    .bg(theme.inset)
-                    .flex()
-                    .items_center()
-                    .gap(px(6.0))
-                    .child(app_icon(IconName::Search, 13.0, theme.text_ghost))
-                    .child(div().flex_1().min_w_0().children(self.search.clone())),
-            )
-            .child(
-                div()
-                    .id("commit-picker-list")
-                    .max_h(px(PICKER_LIST_MAX_HEIGHT))
-                    .overflow_y_scroll()
-                    .flex()
-                    .flex_col()
-                    .gap_y(px(2.0))
-                    .children(entries.into_iter().enumerate().map(
-                        |(ix, (sha, subject, subtitle, selected))| {
-                            let on_pick = on_pick.clone();
-                            let mut row = div()
-                                .id(gpui::ElementId::Name(format!("commit-opt-{ix}").into()))
-                                .flex()
-                                .items_center()
-                                .gap(px(8.0))
-                                .px(px(8.0))
-                                .py(px(6.0))
-                                .rounded(px(6.0))
-                                .cursor_pointer()
-                                .child(div().w(px(12.0)).flex_none().when(selected, |el| {
-                                    el.child(app_icon(IconName::Check, 11.0, theme.accent))
-                                }))
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .flex()
-                                        .flex_col()
-                                        .child(
-                                            div()
-                                                .text_size(px(12.0))
-                                                .text_color(theme.text)
-                                                .child(subject),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_size(px(10.5))
-                                                .text_color(theme.text_tertiary)
-                                                .child(subtitle),
-                                        ),
-                                );
-                            if selected {
-                                row = row.bg(theme.overlay);
-                            }
-                            row.on_click(move |_, window, cx| {
-                                on_pick(sha.clone(), window, cx);
-                            })
-                            .into_any_element()
-                        },
-                    ))
-                    .when(self.loading, |el| {
-                        el.child(
-                            div()
-                                .flex()
-                                .justify_center()
-                                .py(px(16.0))
-                                .text_size(px(11.0))
-                                .text_color(theme.text_tertiary)
-                                .child("Loading commits…"),
-                        )
-                    })
-                    .when(!self.loading && empty, |el| {
-                        el.child(
-                            div()
-                                .flex()
-                                .justify_center()
-                                .py(px(16.0))
-                                .text_size(px(11.0))
-                                .text_color(theme.text_tertiary)
-                                .child("No commits match"),
-                        )
-                    }),
-            )
-            .child(
-                div()
-                    .id("commit-picker-more")
-                    .flex()
-                    .justify_center()
-                    .py(px(6.0))
-                    .text_size(px(11.0))
-                    .text_color(theme.text_secondary)
-                    .cursor_pointer()
-                    .child("Load more commits")
-                    .on_click(move |_, window, cx| on_load_more(window, cx)),
-            )
+        };
+        crate::primitives::popover(trigger, &menu, MenuAlign::BelowLeft, panel)
     }
+}
+
+/// The open commit list: a search field, then the filtered history.
+///
+/// The working tree sits first and is hidden while a query is active: it is a
+/// source, not a commit, so filtering it away would be confusing.
+///
+/// Paging follows the scroll position rather than a "Load more" button: when
+/// the last page's rows are on screen the list asks for the next one, and the
+/// new rows land below the ones already read. The probe reads the shared scroll
+/// handle, so a rebuild mid-page cannot re-ask.
+#[allow(clippy::too_many_arguments)]
+fn picker_panel(
+    handle: &ContextMenuHandle,
+    search: &Entity<ComposerInput>,
+    commits: &Rc<[GitCommit]>,
+    selected_sha: Option<&str>,
+    query: &str,
+    loading: bool,
+    has_more: bool,
+    on_pick: &ReviewPickCommitHandler,
+    on_load_more: &ReviewLoadMoreHandler,
+    theme: Theme,
+) -> AnyElement {
+    let q = query.trim().to_lowercase();
+    let mut entries: Vec<(Option<String>, String, String, bool)> = Vec::new();
+    if q.is_empty() {
+        entries.push((
+            None,
+            "Working tree".to_string(),
+            "Uncommitted changes".to_string(),
+            selected_sha.is_none(),
+        ));
+    }
+    for commit in commits.iter() {
+        if !q.is_empty()
+            && !commit.subject.to_lowercase().contains(&q)
+            && !commit.author.to_lowercase().contains(&q)
+            && !commit.short_sha.starts_with(&q)
+        {
+            continue;
+        }
+        entries.push((
+            Some(commit.sha.clone()),
+            commit.subject.clone(),
+            format!("{} · {}", commit.short_sha, commit.author),
+            selected_sha == Some(commit.sha.as_str()),
+        ));
+    }
+
+    let empty = entries.is_empty();
+    let searching = !q.is_empty();
+    let on_pick = on_pick.clone();
+    let close = handle.clone();
+
+    div()
+        .id("commit-picker-panel")
+        .w(px(PICKER_PANEL_WIDTH))
+        .rounded(px(9.0))
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.surface)
+        .shadow_lg()
+        .p(px(6.0))
+        .flex()
+        .flex_col()
+        .gap_y(px(4.0))
+        .child(
+            div()
+                .flex_none()
+                .h(px(30.0))
+                .px(px(8.0))
+                .rounded(px(7.0))
+                .border_1()
+                .border_color(theme.border_strong)
+                .bg(theme.inset)
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .child(app_icon(IconName::Search, 13.0, theme.text_ghost))
+                .child(div().flex_1().min_w_0().child(search.clone())),
+        )
+        .child(
+            div()
+                .id("commit-picker-list")
+                .h(px(PICKER_LIST_MAX_HEIGHT))
+                .overflow_y_scroll()
+                .track_scroll(&handle.scroll_handle())
+                .flex()
+                .flex_col()
+                .gap_y(px(2.0))
+                .children(entries.into_iter().enumerate().map(
+                    |(ix, (sha, subject, subtitle, selected))| {
+                        let mut row = div()
+                            .id(gpui::ElementId::Name(format!("commit-opt-{ix}").into()))
+                            .flex()
+                            .items_center()
+                            .gap(px(8.0))
+                            .px(px(8.0))
+                            .py(px(6.0))
+                            .rounded(px(6.0))
+                            .cursor_pointer()
+                            .hover(|s| s.bg(theme.overlay))
+                            .child(div().w(px(12.0)).flex_none().when(selected, |el| {
+                                el.child(app_icon(IconName::Check, 11.0, theme.accent))
+                            }))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .child(
+                                        div()
+                                            .overflow_hidden()
+                                            .whitespace_nowrap()
+                                            .text_ellipsis()
+                                            .text_size(px(12.0))
+                                            .text_color(theme.text)
+                                            .child(subject),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(10.5))
+                                            .text_color(theme.text_tertiary)
+                                            .child(subtitle),
+                                    ),
+                            );
+                        if selected {
+                            row = row.bg(theme.overlay);
+                        }
+                        let on_pick = on_pick.clone();
+                        let close = close.clone();
+                        row.on_click(move |_, window, cx| {
+                            on_pick(sha.clone(), window, cx);
+                            close.close(window, cx);
+                        })
+                        .into_any_element()
+                    },
+                ))
+                .when(loading, |el| {
+                    el.child(
+                        div()
+                            .flex()
+                            .justify_center()
+                            .py(px(16.0))
+                            .text_size(px(11.0))
+                            .text_color(theme.text_tertiary)
+                            .child("Loading commits…"),
+                    )
+                })
+                .when(!loading && empty, |el| {
+                    el.child(
+                        div()
+                            .flex()
+                            .justify_center()
+                            .py(px(16.0))
+                            .text_size(px(11.0))
+                            .text_color(theme.text_tertiary)
+                            .child(if searching {
+                                "No commits match"
+                            } else {
+                                "No commits yet"
+                            }),
+                    )
+                })
+                .child(paging_probe(
+                    handle,
+                    has_more,
+                    searching,
+                    on_load_more.clone(),
+                )),
+        )
+        .into_any_element()
+}
+
+/// Ask for the next page once the end of the loaded history is on screen.
+///
+/// This paints nothing: it is a zero-size child whose paint step reads the
+/// list's shared scroll handle, which is the only place the live offset is
+/// known. The handle also holds the armed flag, so a rebuild mid-page cannot
+/// ask twice — it re-arms only when the scroll has moved away from the end.
+fn paging_probe(
+    handle: &ContextMenuHandle,
+    has_more: bool,
+    searching: bool,
+    on_load_more: ReviewLoadMoreHandler,
+) -> AnyElement {
+    if !has_more {
+        return div().into_any_element();
+    }
+    let scroll = handle.scroll_handle();
+    let handle = handle.clone();
+    canvas(
+        move |bounds, _window, cx| {
+            let max = scroll.max_offset().y;
+            let near_end = max - scroll.offset().y <= px(PICKER_PAGE_THRESHOLD);
+            if !near_end {
+                handle.set_page_armed(true);
+                return bounds;
+            }
+            if !handle.take_page_armed() {
+                return bounds;
+            }
+            let on_load_more = on_load_more.clone();
+            cx.spawn(async move |cx| {
+                // Deferred a frame: this runs while painting, and the page
+                // changes the list being painted.
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(16))
+                    .await;
+                cx.update(|cx| on_load_more(searching, cx));
+            })
+            .detach();
+            bounds
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .size(px(0.0))
+    .into_any_element()
 }
 
 #[allow(clippy::too_many_arguments)]

@@ -877,9 +877,13 @@ impl ConsoleDesktopApp {
         // serve the same path (a clone on each), and their history must not mix.
         let checkout_key = self.changes_review_checkout_key(server_id.as_deref(), &repo_path);
 
-        if !self.changes_review_data.contains_key(&tab_id) {
+        // Rows are held per selection, so switching commit fetches that
+        // commit's file list once and keeps it, while the working tree's rows
+        // stay cached for switching back.
+        let rows_key = ConsoleDesktopApp::changes_review_rows_key(&tab_id, commit.as_deref());
+        if !self.changes_review_data.contains_key(&rows_key) {
             self.changes_review_data
-                .insert(tab_id.clone(), Rc::from([]));
+                .insert(rows_key.clone(), Rc::from([]));
             self.fetch_changes_review_data(
                 &tab_id,
                 server_id.as_deref(),
@@ -902,7 +906,7 @@ impl ConsoleDesktopApp {
 
         let base_rows = self
             .changes_review_data
-            .get(&tab_id)
+            .get(&rows_key)
             .cloned()
             .unwrap_or_else(|| Rc::from([]));
         let expanded = self
@@ -919,11 +923,6 @@ impl ConsoleDesktopApp {
         // Read from the app-owned input: the picker's text is one field shared
         // by whichever tab is on screen, like the model picker's.
         let query = self.changes_review_search.read(cx).content().to_owned();
-        let picker_open = self
-            .changes_review_picker_open
-            .get(&tab_id)
-            .copied()
-            .unwrap_or(false);
 
         let entity = cx.entity().downgrade();
         let tab_id_for_collapse = tab_id.clone();
@@ -998,8 +997,8 @@ impl ConsoleDesktopApp {
                 },
             )
         };
-        // Picking a commit opens that commit's review tab: the selection is part
-        // of the tab identity, so the working-tree tab keeps its own rows.
+        // Picking a commit updates this tab in place: the commit is a filter the
+        // tab holds, not something that opens another tab.
         let on_pick_commit: console_ui::viewer::review_tab::ReviewPickCommitHandler = {
             let entity = entity.clone();
             let session_id = session_id.clone();
@@ -1013,32 +1012,28 @@ impl ConsoleDesktopApp {
                 },
             )
         };
-        let on_toggle_picker: console_ui::viewer::review_tab::ReviewToggleHandler = {
-            let entity = entity.clone();
-            let tab_id = tab_id.clone();
-            Rc::new(move |_window: &mut Window, cx: &mut gpui::App| {
-                if let Some(app) = entity.upgrade() {
-                    app.update(cx, |this, cx| {
-                        this.toggle_changes_review_picker(&tab_id, cx);
-                    });
-                }
-            })
-        };
-        let on_load_more: console_ui::viewer::review_tab::ReviewToggleHandler = {
+        // Scrolling to the end of the loaded history asks for the next page.
+        // The search flag travels with the request: a filtered list reloads
+        // from the top instead of appending to it.
+        let on_load_more: console_ui::viewer::review_tab::ReviewLoadMoreHandler = {
             let entity = entity.clone();
             let repo_path = repo_path.clone();
             let query = query.clone();
             let server_id = server_id.clone();
-            Rc::new(move |_window: &mut Window, cx: &mut gpui::App| {
+            Rc::new(move |searching: bool, cx: &mut gpui::App| {
                 if let Some(app) = entity.upgrade() {
                     let repo_path = repo_path.clone();
-                    let query = query.clone();
+                    let query = if searching {
+                        query.clone()
+                    } else {
+                        String::new()
+                    };
                     let server_id = server_id.clone();
                     app.update(cx, |this, cx| {
                         this.fetch_more_changes_review_commits(
                             server_id.as_deref(),
                             repo_path.clone(),
-                            query.clone(),
+                            query,
                             cx,
                         );
                     });
@@ -1058,7 +1053,11 @@ impl ConsoleDesktopApp {
                     let mut row = row.clone();
                     row.diff_text = self
                         .changes_review_diffs
-                        .get(&format!("{tab_id}|{}", row.path))
+                        .get(&ConsoleDesktopApp::changes_review_diff_lookup(
+                            &tab_id,
+                            commit.as_deref(),
+                            &row.path,
+                        ))
                         .filter(|text| !text.trim().is_empty())
                         .cloned();
                     row
@@ -1129,27 +1128,32 @@ impl ConsoleDesktopApp {
                 .unwrap_or_else(|| sha.chars().take(7).collect()),
         };
         let search_input = self.changes_review_search.clone();
+        let menu = self.changes_review_menu.clone();
 
         let loading = !self.changes_review_commits.contains_key(&checkout_key);
+        let has_more = self
+            .changes_review_more
+            .get(&checkout_key)
+            .map(|(_, more)| *more)
+            .unwrap_or(false);
 
         console_ui::ReviewTab::new(
             rows,
             commit,
             commit_label,
             commits,
-            query,
+            search_input,
+            menu,
+            has_more,
             loading,
             expanded,
             on_toggle_collapsed,
             on_comment_target,
             sync_comments,
             on_pick_commit,
-            on_toggle_picker,
             on_load_more,
         )
         .list_state(list_state)
-        .picker_open(picker_open)
-        .search(search_input)
         .into_any_element()
     }
 

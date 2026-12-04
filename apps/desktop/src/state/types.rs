@@ -387,8 +387,10 @@ pub struct ConsoleDesktopApp {
     /// The cursor to resume each repository history from, and whether more
     /// exists. Absent cursor with `has_more` false means the end of history.
     pub(crate) changes_review_more: std::collections::HashMap<String, (Option<String>, bool)>,
-    /// Whether each tab's commit picker is open (local UI state, not persisted).
-    pub(crate) changes_review_picker_open: std::collections::HashMap<String, bool>,
+    /// The commit picker's open state and scroll position. One per app: only one
+    /// picker can be on screen, and holding it here is what survives the
+    /// per-frame rebuild of the review tab.
+    pub(crate) changes_review_menu: console_ui::primitives::ContextMenuHandle,
     /// The live history stream, one per watched checkout. Dropping the task
     /// cancels its SSE loop, so switching repository swaps the stream.
     pub(crate) changes_review_commit_watch: Option<(String, gpui::Task<()>)>,

@@ -21,10 +21,10 @@ impl ConsoleDesktopApp {
 
     /// Switch a review tab to a commit, or back to the working tree with `None`.
     ///
-    /// The commit is part of the tab id, so this opens a distinct tab rather
-    /// than mutating the open one. Reusing a single tab would mean selecting a
-    /// commit silently replaced what the tab was showing, and two commits side
-    /// by side is a real thing to want.
+    /// The tab is per chat, so this rewrites the open tab rather than opening a
+    /// second one: the commit is a filter the tab holds, and picking another
+    /// should replace what it shows. The tab id ignores the commit for exactly
+    /// this reason.
     pub fn set_changes_review_commit(
         &mut self,
         session_id: String,
@@ -32,30 +32,35 @@ impl ConsoleDesktopApp {
         cx: &mut Context<Self>,
     ) {
         let pane_id = self.target_subtab_pane_id();
-        let label = match &commit {
-            None => "Working tree".to_string(),
-            Some(sha) => sha.chars().take(7).collect::<String>(),
-        };
-        let server_id = self.changes_review_server_id(&session_id);
         let tab = WorkspaceTabConfig::ChangesReview {
+            server_id: self.changes_review_server_id(&session_id),
+            title: self.changes_review_title(commit.as_deref()),
             session_id,
             commit,
-            server_id,
-            title: format!("Changes: {label}"),
             project_id: self.pane_workspace_key(&pane_id),
             last_active_at_ms: Some(chrono::Utc::now().timestamp_millis()),
         };
-        let tab_id = tab.id();
-
         workspace_ops::open_tab(&mut self.workspace_root, &pane_id, tab);
         self.active_pane_id = Some(pane_id);
         self.sync_workspace_webviews(cx);
         self.persist_workspaces();
-
-        self.changes_review_data
-            .entry(tab_id)
-            .or_insert_with(|| std::rc::Rc::from([]));
         cx.notify();
+    }
+
+    /// The title a review tab shows for a selection: the commit's subject when
+    /// one is picked, else the working tree.
+    pub(crate) fn changes_review_title(&self, commit: Option<&str>) -> String {
+        let label = match commit {
+            None => "Working tree".to_string(),
+            Some(sha) => self
+                .changes_review_commits
+                .values()
+                .flat_map(|commits| commits.iter())
+                .find(|c| c.sha == sha)
+                .map(|c| c.subject.clone())
+                .unwrap_or_else(|| sha.chars().take(7).collect()),
+        };
+        format!("Changes: {label}")
     }
 
     /// The server a review tab belongs to: the server its chat runs on.
@@ -103,7 +108,7 @@ impl ConsoleDesktopApp {
         cx: &mut Context<Self>,
     ) {
         let client = self.changes_review_client(server_id);
-        let tab_id = tab_id.to_string();
+        let key = Self::changes_review_rows_key(tab_id, commit.as_deref());
         cx.spawn(async move |entity, cx| {
             let files = match &commit {
                 None => client
@@ -128,7 +133,7 @@ impl ConsoleDesktopApp {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
                         this.changes_review_data
-                            .insert(tab_id.clone(), std::rc::Rc::from(rows));
+                            .insert(key, std::rc::Rc::from(rows));
                         cx.notify();
                     });
                 }
@@ -185,7 +190,7 @@ impl ConsoleDesktopApp {
         path: String,
         cx: &mut Context<Self>,
     ) {
-        let key = Self::changes_review_diff_key(tab_id, &path);
+        let key = Self::changes_review_diff_key(tab_id, commit.as_deref(), &path);
         if self.changes_review_diffs.contains_key(&key) {
             return;
         }
@@ -212,8 +217,28 @@ impl ConsoleDesktopApp {
         .detach();
     }
 
-    fn changes_review_diff_key(tab_id: &str, path: &str) -> String {
-        format!("{tab_id}|{path}")
+    /// Cache key for one tab's rows: the tab id plus its selection. The tab id
+    /// no longer carries the commit, so this is what keeps a commit's file list
+    /// from being read back for the working tree after a switch.
+    pub(crate) fn changes_review_rows_key(tab_id: &str, commit: Option<&str>) -> String {
+        format!("{tab_id}|{}", commit.unwrap_or("worktree"))
+    }
+
+    pub(crate) fn changes_review_diff_key(
+        tab_id: &str,
+        commit: Option<&str>,
+        path: &str,
+    ) -> String {
+        format!("{tab_id}|{}|{path}", commit.unwrap_or("worktree"))
+    }
+
+    /// The patch cache key, for the renderer to look a fetched patch up with.
+    pub(crate) fn changes_review_diff_lookup(
+        tab_id: &str,
+        commit: Option<&str>,
+        path: &str,
+    ) -> String {
+        Self::changes_review_diff_key(tab_id, commit, path)
     }
 
     /// Fetch the next page of history for a repository.
@@ -418,16 +443,6 @@ impl ConsoleDesktopApp {
         if !set.remove(path) {
             set.insert(path.to_string());
         }
-        cx.notify();
-    }
-
-    /// Whether a review tab's picker is open (local UI state, per tab).
-    pub fn toggle_changes_review_picker(&mut self, tab_id: &str, cx: &mut Context<Self>) {
-        let open = self
-            .changes_review_picker_open
-            .entry(tab_id.to_string())
-            .or_insert(false);
-        *open = !*open;
         cx.notify();
     }
 }
