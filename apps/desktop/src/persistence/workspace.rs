@@ -16,7 +16,7 @@ pub struct PersistedScriptTabs {
     pub active_script_id: Option<String>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PersistedWorkspace {
     pub id: String,

@@ -161,6 +161,21 @@ pub struct ConsoleDesktopApp {
     pub(crate) workspaces_dirty: std::cell::Cell<bool>,
     pub(crate) last_workspaces_persist: std::cell::Cell<Option<std::time::Instant>>,
     pub(crate) persisted_workspaces_bytes: std::cell::RefCell<Option<Vec<u8>>>,
+    /// The tab tree changed since the chat's layout last went to its server.
+    /// Set by `persist_workspaces`, flushed from the render loop.
+    pub(crate) session_layout_dirty: std::cell::Cell<bool>,
+    pub(crate) last_session_layout_push: std::cell::Cell<Option<std::time::Instant>>,
+    pub(crate) session_layout_timer_pending: std::cell::Cell<bool>,
+    /// Chats whose newest layout the server has not confirmed yet. While a chat
+    /// is in here, a server copy of it is older than what is on screen and must
+    /// not replace it.
+    pub(crate) session_layouts_pending:
+        std::cell::RefCell<std::collections::HashSet<(String, String)>>,
+    /// Chats whose saved layout is being fetched. Until it lands, what is on
+    /// screen is a blank starting tree, and sending that would replace the real
+    /// layout on the server before it was ever read.
+    pub(crate) session_layouts_restoring:
+        std::cell::RefCell<std::collections::HashSet<(String, String)>>,
     /// Sessions with a debounced server draft push in flight.
     pub(crate) drafts_push_pending: std::collections::HashSet<String>,
     /// User-picked folder per session awaiting server confirmation
