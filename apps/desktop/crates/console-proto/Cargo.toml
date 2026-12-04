@@ -117,10 +117,6 @@ name = "session_subagents_test"
 path = "tests/session_subagents_test.rs"
 
 [[test]]
-name = "session_todos_test"
-path = "tests/session_todos_test.rs"
-
-[[test]]
 name = "settings_json_test"
 path = "tests/settings_json_test.rs"
 

@@ -995,9 +995,6 @@ impl ConsoleDesktopApp {
                 }
                 self.refresh_file_tree(cx);
             }
-            AgentSessionEvent::TodoUpdate { items, .. } => {
-                self.set_todo_items_for_session(run_session_id, items);
-            }
             AgentSessionEvent::SubagentStart { event } => {
                 let console_core::SubagentStartEvent {
                     subagent_id,

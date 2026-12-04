@@ -1,6 +1,4 @@
-use console_proto::{
-    SubagentActivityEvent, SubagentEndEvent, SubagentInfo, SubagentStartEvent, TodoItem,
-};
+use console_proto::{SubagentActivityEvent, SubagentEndEvent, SubagentInfo, SubagentStartEvent};
 use std::path::PathBuf;
 
 fn fixture(name: &str) -> String {
@@ -11,25 +9,6 @@ fn fixture(name: &str) -> String {
             .join(name),
     )
     .unwrap_or_else(|e| panic!("read {name}: {e}"))
-}
-
-#[test]
-fn decodes_golden_todo_update_frame() {
-    #[derive(serde::Deserialize)]
-    struct Frame {
-        #[serde(rename = "type")]
-        kind: String,
-        items: Vec<TodoItem>,
-        action: String,
-    }
-    let frame: Frame =
-        serde_json::from_str(fixture("todo_update.json").trim()).expect("decode todoUpdate");
-    assert_eq!(frame.kind, "todoUpdate");
-    assert_eq!(frame.items.len(), 1);
-    assert_eq!(frame.items[0].id, 1);
-    assert_eq!(frame.items[0].content, "a");
-    assert_eq!(frame.items[0].status, "pending");
-    assert_eq!(frame.action, "set");
 }
 
 #[test]

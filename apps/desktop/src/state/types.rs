@@ -6,7 +6,7 @@
 use console_core::{
     ApprovalMode, AskQuestionRequest, ConsoleClient, GitBranchInfo, ImageAttachment, Model,
     ProjectInfo, ProviderCatalogEntry, QueuedPrompt, SelectedModel, SessionListItem, ThinkingLevel,
-    TodoItem, WorkspaceNode,
+    WorkspaceNode,
 };
 use console_ui::markdown::render::TranscriptSelection;
 use console_ui::terminal::TerminalView;
@@ -188,8 +188,6 @@ pub struct ConsoleDesktopApp {
     pub model_menu: ContextMenuHandle,
     pub thinking_menu: ContextMenuHandle,
     pub usage_menu: ContextMenuHandle,
-    /// Anchors the floating task list to this pane's tasks pill.
-    pub tasks_menu: ContextMenuHandle,
     /// Anchors the subagents popover to this pane's subagents pill.
     pub subagents_menu: ContextMenuHandle,
     /// Anchors the shells popover to this pane's shells pill.
@@ -240,8 +238,8 @@ pub struct ConsoleDesktopApp {
     pub(crate) history_draft_annotations:
         std::collections::HashMap<String, Rc<[console_core::BrowserElementAnnotation]>>,
     /// Run-derived interactive and display state. All of these are keyed by
-    /// session id (not pane id) so a run's question, todos,
-    /// and notices stay attached to the chat that owns the run. Switching a
+    /// session id (not pane id) so a run's question and notices stay attached
+    /// to the chat that owns the run. Switching a
     /// pane to another chat surfaces that chat's state instead of leaking the
     /// background run's state onto it.
     pub pending_questions: std::collections::HashMap<String, AskQuestionRequest>,
@@ -249,7 +247,6 @@ pub struct ConsoleDesktopApp {
     /// answer landed can still list the question and must not revive it.
     pub answered_question_ids: std::collections::HashSet<String>,
     pub question_selected: std::collections::HashMap<String, std::collections::HashSet<String>>,
-    pub todo_items: std::collections::HashMap<String, Vec<TodoItem>>,
     /// Staged next-turn prompt per session, persisted on the server and
     /// broadcast as `queueUpdated` via SSE.
     pub queued_prompts: std::collections::HashMap<String, Vec<QueuedPrompt>>,

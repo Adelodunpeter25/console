@@ -3,7 +3,7 @@ use console_core::{SelectedModel, SessionHeaderExt, UpdateSessionDto};
 use console_ui::workspace::EmptyChatState;
 use console_ui::{
     AutomationsPill, ComposerView, ModelDropdownMenu, PickerTab, QuestionInteractionCard,
-    ShellEntry, ShellsPill, SubagentsPill, SuggestionsPill, TasksPill, Theme, WorkspaceFooter,
+    ShellEntry, ShellsPill, SubagentsPill, SuggestionsPill, Theme, WorkspaceFooter,
     centered_stripe, composer_pills, error_banner, notice_banner, queued_prompts_stack,
 };
 use gpui::{
@@ -1046,12 +1046,6 @@ impl ConsoleDesktopApp {
                 handler
             });
 
-        let tasks = snapshot.todos_active.then(|| TasksPill {
-            completed: snapshot.todos_completed,
-            total: snapshot.todos.len(),
-            menu: self.pane_tasks_menu(pane_id),
-            items: snapshot.todos.clone(),
-        });
         let subagents_pill = (!snapshot.subagents.is_empty()).then(|| SubagentsPill {
             running: snapshot.subagents_running,
             menu: self.pane_subagents_menu(pane_id),
@@ -1143,7 +1137,6 @@ impl ConsoleDesktopApp {
         let pills_key = format!("composer-pills-{pane_id}");
         let composer_pills_row = composer_pills(
             &pills_key,
-            tasks,
             subagents_pill,
             shells_pill,
             automations_pill,

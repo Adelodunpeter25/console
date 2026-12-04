@@ -589,11 +589,6 @@ impl AskQuestionRequest {
     }
 }
 
-/// Canonical wire type from the shared protobuf schema
-/// (proto/console/v1/session.proto). Todo statuses stay plain strings
-/// (pending/in_progress/completed); ids narrow to i32 and stay JSON numbers.
-pub use console_proto::TodoItem;
-
 /// Canonical wire types from the shared protobuf schema
 /// (proto/console/v1/session.proto). Activity args cross as raw JSON bytes;
 /// counts narrow to i32 and stay JSON numbers; timestamps encode as strings.

@@ -1,5 +1,5 @@
 //! The floating row of status pills just above the composer: changed files,
-//! active tasks, running subagents, and background shells. The row is an
+//! running subagents, and background shells. The row is an
 //! overlay on the transcript's bottom edge, so chat scrolls behind it the way
 //! it does on mobile instead of the pills claiming their own band. Each pill
 //! is a compact left-aligned summary that opens the surface holding the full
@@ -8,7 +8,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use console_core::{Automation, SubagentInfo, TodoItem, WebhookSubscription};
+use console_core::{Automation, SubagentInfo, WebhookSubscription};
 use gpui::{
     Anchor, App, Bounds, Div, ElementId, Entity, FontWeight, ParentElement, Pixels, ScrollHandle,
     Stateful, StatefulInteractiveElement, Styled, Window, anchored, canvas, deferred, div,
@@ -16,9 +16,7 @@ use gpui::{
 };
 
 use crate::chat::change_chips::ChangesSummary;
-use crate::common::pill_popovers::{
-    automations_popover, shells_popover, subagents_popover, tasks_popover,
-};
+use crate::common::pill_popovers::{automations_popover, shells_popover, subagents_popover};
 use crate::primitives::menu::{ContextMenuHandle, MenuAlign, MenuItem, context_menu, popover};
 use crate::primitives::tooltip::Tooltip;
 use crate::primitives::{IconName, RingArc, app_icon, ring_chart, split_arcs};
@@ -49,15 +47,6 @@ pub struct SuggestionsPill {
     pub items: Vec<String>,
     pub on_pick: PickHandler,
     pub on_edit: PickHandler,
-}
-
-/// The active task list plus the menu handle that anchors its popover to the
-/// leading pill.
-pub struct TasksPill {
-    pub completed: usize,
-    pub total: usize,
-    pub menu: ContextMenuHandle,
-    pub items: Rc<[TodoItem]>,
 }
 
 /// The session's subagents plus the menu handle that anchors their popover.
@@ -95,11 +84,10 @@ pub struct AutomationsPill {
 ///
 /// `changes` carries the session's change totals plus the handler that opens
 /// the changes view. The subagents, shells, and automations pills open their
-/// own popovers, the way the tasks pill does.
+/// own popovers.
 #[allow(clippy::type_complexity)]
 pub fn composer_pills(
     key: &str,
-    tasks: Option<TasksPill>,
     subagents: Option<SubagentsPill>,
     shells: Option<ShellsPill>,
     automations: Option<AutomationsPill>,
@@ -110,8 +98,7 @@ pub fn composer_pills(
     window: &mut Window,
     cx: &mut App,
 ) -> Option<Div> {
-    if tasks.is_none()
-        && subagents.is_none()
+    if subagents.is_none()
         && shells.is_none()
         && automations.is_none()
         && changes.is_none()
@@ -143,23 +130,6 @@ pub fn composer_pills(
         ));
     }
 
-    if let Some(tasks) = tasks {
-        let trigger = pill(
-            format!("{key}-tasks"),
-            IconName::Checklist,
-            format!("{}/{} tasks", tasks.completed, tasks.total),
-            false,
-            None,
-            theme,
-        );
-        let items = tasks.items;
-        row = row.child(popover(
-            trigger,
-            &tasks.menu,
-            MenuAlign::AboveLeft,
-            move |_handle, _window, cx| tasks_popover(items.clone(), Theme::current(cx)),
-        ));
-    }
     if let Some(subagents) = subagents {
         let trigger = pill(
             format!("{key}-subagents"),

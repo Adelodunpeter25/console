@@ -483,7 +483,6 @@ impl ConsoleDesktopApp {
             for leaf in root.leaves() {
                 self.workspace_pane_states.remove(&leaf.id);
                 self.pending_transcripts.remove(&leaf.id);
-                self.todo_items.remove(&leaf.id);
                 self.browser_annotations.remove(&leaf.id);
             }
         }
@@ -870,7 +869,6 @@ impl ConsoleDesktopApp {
         self.carry_staged_comments(pane_id, cx);
         self.workspace_pane_states.remove(pane_id);
         self.pending_transcripts.remove(pane_id);
-        self.todo_items.remove(pane_id);
         if self.active_pane_id.as_deref() == Some(pane_id) {
             let next_pane_id = self.workspace_root.first_leaf().map(|leaf| leaf.id.clone());
             self.active_pane_id = next_pane_id.clone();
@@ -1025,7 +1023,6 @@ impl ConsoleDesktopApp {
         }
         self.carry_staged_comments(source_pane_id, cx);
         self.workspace_pane_states.remove(source_pane_id);
-        self.todo_items.remove(source_pane_id);
         true
     }
 

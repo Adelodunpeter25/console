@@ -479,7 +479,6 @@ impl ConsoleDesktopApp {
         self.running_sessions.remove(&id);
         self.pending_questions.remove(&id);
         self.question_selected.remove(&id);
-        self.todo_items.remove(&id);
         self.agent_notices.remove(&id);
         if self.selected_session_id.as_deref() == Some(&id) {
             self.selected_session_id = self
@@ -1816,10 +1815,9 @@ impl ConsoleDesktopApp {
                                     );
                                 }
 
-                                // The bootstrap carries the persisted checklist,
-                                // suggestions, queue, shells and draft alongside
-                                // the transcript, all under the stale guard above.
-                                this.set_todo_items_for_session(&session_id, bootstrap.todos);
+                                // The bootstrap carries suggestions, queue,
+                                // shells and draft alongside the transcript, all
+                                // under the stale guard above.
                                 this.set_suggestions(&session_id, bootstrap.suggestions, cx);
                                 this.apply_background_work(
                                     session_id.clone(),

@@ -1,145 +1,17 @@
-//! Popover content for the composer's pill row: the card the tasks,
-//! subagents, and shells pills open above themselves. The pills live in
+//! Popover content for the composer's pill row: the card the subagents,
+//! shells, and automations pills open above themselves. The pills live in
 //! `composer_pills`; this module only builds what shows inside the popover.
 
 use std::rc::Rc;
 
-use console_core::{Automation, SubagentInfo, TodoItem, WebhookSubscription};
+use console_core::{Automation, SubagentInfo, WebhookSubscription};
 use gpui::{AnyElement, ElementId, FontWeight, div, prelude::*, px};
 
 use crate::common::composer_pills::{ActionHandler, ShellEntry, StopHandler};
 use crate::primitives::{IconName, app_icon};
 use crate::theme::Theme;
 
-/// The floating task list that opens above the tasks pill: a compact card
-/// with one truncated title per row and a status marker, capped so a long
-/// checklist scrolls instead of covering the chat.
-pub(crate) fn tasks_popover(items: Rc<[TodoItem]>, theme: Theme) -> AnyElement {
-    let total = items.len();
-    let completed = items
-        .iter()
-        .filter(|item| {
-            matches!(
-                item.status.to_ascii_lowercase().as_str(),
-                "done" | "completed" | "complete"
-            )
-        })
-        .count();
-
-    div()
-        .id("composer-tasks-popover")
-        .w(px(300.0))
-        .max_h(px(340.0))
-        .rounded(px(12.0))
-        .bg(theme.raised)
-        .border_1()
-        .border_color(theme.border_strong)
-        .shadow_xl()
-        .overflow_hidden()
-        .flex()
-        .flex_col()
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .px(px(11.0))
-                .py(px(8.0))
-                .border_b_1()
-                .border_color(theme.border)
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(6.0))
-                        .child(app_icon(IconName::Checklist, 12.0, theme.text_secondary))
-                        .child(
-                            div()
-                                .text_size(px(10.5))
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(theme.text_secondary)
-                                .child("TASKS"),
-                        ),
-                )
-                .child(
-                    div()
-                        .text_size(px(10.5))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(theme.text_tertiary)
-                        .child(format!("{completed}/{total}")),
-                ),
-        )
-        .child(
-            div()
-                .id("composer-tasks-popover-scroll")
-                .max_h(px(300.0))
-                .overflow_y_scroll()
-                .on_scroll(|_, _, cx| cx.stop_propagation())
-                .p(px(5.0))
-                .flex()
-                .flex_col()
-                .gap(px(1.0))
-                .children(items.iter().enumerate().map(|(index, item)| {
-                    let status = item.status.to_ascii_lowercase();
-                    let done = matches!(status.as_str(), "done" | "completed" | "complete");
-                    let in_progress =
-                        matches!(status.as_str(), "in_progress" | "started" | "running");
-
-                    div()
-                        .id(format!("composer-task-row-{index}"))
-                        .w_full()
-                        .min_w_0()
-                        .flex()
-                        .items_center()
-                        .gap(px(8.0))
-                        .rounded(px(6.0))
-                        .px(px(6.0))
-                        .py(px(6.0))
-                        .hover(|style| style.bg(theme.overlay))
-                        .child(
-                            div()
-                                .size(px(15.0))
-                                .flex_none()
-                                .rounded_full()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .border_1()
-                                .when(done, |marker| {
-                                    marker
-                                        .bg(theme.success.opacity(0.16))
-                                        .border_color(theme.success)
-                                        .child(app_icon(IconName::Check, 9.0, theme.success))
-                                })
-                                .when(in_progress, |marker| {
-                                    marker
-                                        .bg(theme.accent.opacity(0.12))
-                                        .border_color(theme.accent)
-                                        .child(div().size(px(5.0)).rounded_full().bg(theme.accent))
-                                })
-                                .when(!done && !in_progress, |marker| {
-                                    marker.border_color(theme.border_strong)
-                                }),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .text_size(px(12.5))
-                                .text_color(if done {
-                                    theme.text_tertiary
-                                } else {
-                                    theme.text
-                                })
-                                .child(item.content.clone()),
-                        )
-                })),
-        )
-        .into_any_element()
-}
-
-/// Shared chrome for the pill popovers: the tasks card's width, radius, and
+/// Shared chrome for the pill popovers: the card's width, radius, and
 /// header row with an icon-labelled title on the left and a counter on the
 /// right.
 pub(crate) fn pill_popover_card(

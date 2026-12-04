@@ -1,4 +1,4 @@
-use super::agent::{ImageAttachment, QueuedPrompt, TodoItem};
+use super::agent::{ImageAttachment, QueuedPrompt};
 use super::model::ThinkingLevel;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -247,10 +247,6 @@ pub enum AgentSessionEvent {
     },
     ToolExecutionEnd {
         results: Vec<console_proto::ToolResult>,
-    },
-    TodoUpdate {
-        items: Vec<TodoItem>,
-        action: String,
     },
     Compaction {
         summary: String,

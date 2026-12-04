@@ -316,7 +316,6 @@ impl ConsoleDesktopApp {
         });
         let thinking_menu = ContextMenuHandle::new(cx);
 
-        let tasks_menu = ContextMenuHandle::new(cx);
         let subagents_menu = ContextMenuHandle::new(cx);
         let shells_menu = ContextMenuHandle::new(cx);
         let automations_menu = ContextMenuHandle::new(cx);
@@ -560,7 +559,6 @@ impl ConsoleDesktopApp {
             model_menu,
             thinking_menu,
             usage_menu,
-            tasks_menu,
             subagents_menu,
             shells_menu,
             automations_menu,
@@ -588,7 +586,6 @@ impl ConsoleDesktopApp {
             pending_questions: std::collections::HashMap::new(),
             answered_question_ids: std::collections::HashSet::new(),
             question_selected: std::collections::HashMap::new(),
-            todo_items: std::collections::HashMap::new(),
             queued_prompts: std::collections::HashMap::new(),
             suggestions: std::collections::HashMap::new(),
             pills_scrolls: std::collections::HashMap::new(),
@@ -819,7 +816,6 @@ impl ConsoleDesktopApp {
                 model_menu: app.model_menu.clone(),
                 thinking_menu: app.thinking_menu.clone(),
                 usage_menu: app.usage_menu.clone(),
-                tasks_menu: app.tasks_menu.clone(),
                 subagents_menu: app.subagents_menu.clone(),
                 shells_menu: app.shells_menu.clone(),
                 automations_menu: app.automations_menu.clone(),

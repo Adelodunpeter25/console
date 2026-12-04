@@ -1,6 +1,6 @@
 use console_core::types::git::GitBranchInfo;
 use console_core::{
-    ApprovalMode, SelectedModel, ThinkingLevel, TodoItem, UpdateSessionDto, WorkspaceTabConfig,
+    ApprovalMode, SelectedModel, ThinkingLevel, UpdateSessionDto, WorkspaceTabConfig,
 };
 use console_ui::chat::TranscriptView;
 use console_ui::input::{
@@ -119,7 +119,6 @@ impl ConsoleDesktopApp {
             }
         });
         let thinking_menu = ContextMenuHandle::new(cx);
-        let tasks_menu = ContextMenuHandle::new(cx);
         let subagents_menu = ContextMenuHandle::new(cx);
         let shells_menu = ContextMenuHandle::new(cx);
         let automations_menu = ContextMenuHandle::new(cx);
@@ -287,7 +286,6 @@ impl ConsoleDesktopApp {
                 model_menu,
                 thinking_menu,
                 usage_menu,
-                tasks_menu,
                 subagents_menu,
                 shells_menu,
                 automations_menu,
@@ -594,14 +592,6 @@ impl ConsoleDesktopApp {
             .unwrap_or_else(|| self.usage_menu.clone())
     }
 
-    /// The menu anchoring this pane's task popover to its tasks pill.
-    pub(crate) fn pane_tasks_menu(&self, pane_id: &str) -> ContextMenuHandle {
-        self.workspace_pane_states
-            .get(pane_id)
-            .map(|state| state.tasks_menu.clone())
-            .unwrap_or_else(|| self.tasks_menu.clone())
-    }
-
     /// The menu anchoring this pane's subagents popover to its pill.
     pub(crate) fn pane_subagents_menu(&self, pane_id: &str) -> ContextMenuHandle {
         self.workspace_pane_states
@@ -805,20 +795,6 @@ impl ConsoleDesktopApp {
             window.focus(&input.focus_handle(cx), cx);
         });
         cx.notify();
-    }
-
-    pub(crate) fn todo_items_for_pane(&self, pane_id: &str) -> Vec<TodoItem> {
-        self.active_session_for_pane(pane_id)
-            .and_then(|sid| self.todo_items.get(&sid).cloned())
-            .unwrap_or_default()
-    }
-
-    pub(crate) fn set_todo_items_for_session(&mut self, session_id: &str, items: Vec<TodoItem>) {
-        if items.is_empty() {
-            self.todo_items.remove(session_id);
-        } else {
-            self.todo_items.insert(session_id.to_string(), items);
-        }
     }
 
     /// Whether the active session for a pane has any messages — used to lock

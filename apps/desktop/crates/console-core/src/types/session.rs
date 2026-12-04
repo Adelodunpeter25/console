@@ -9,7 +9,7 @@ pub struct SessionPageOptions {
     pub before: Option<i64>,
 }
 
-use super::agent::{ImageAttachment, QueuedPrompt, TodoItem};
+use super::agent::{ImageAttachment, QueuedPrompt};
 use super::chat::Turn;
 use super::events::BackgroundWork;
 use super::model::ThinkingLevel;
@@ -135,7 +135,6 @@ pub struct SessionBootstrapResponse {
     #[serde(flatten)]
     pub detail: SessionDetailResponse,
     pub changes: Vec<SessionFileChange>,
-    pub todos: Vec<TodoItem>,
     pub suggestions: Vec<String>,
     pub queued_prompts: Vec<QueuedPrompt>,
     pub background_work: Vec<BackgroundWork>,
@@ -170,7 +169,6 @@ impl SessionBootstrapResponse {
                 next_cursor: p.next_cursor,
             },
             changes: p.changes,
-            todos: p.todos,
             suggestions: p.suggestions,
             queued_prompts: p.queued_prompts,
             background_work: p

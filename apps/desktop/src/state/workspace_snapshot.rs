@@ -3,15 +3,15 @@
 //!
 //! The view maps this struct to elements instead of digging into app fields —
 //! which also means the session header and the active session id are resolved
-//! once per frame instead of at every call site (todo count, footer provider,
-//! launch state each used to re-walk the session list).
+//! once per frame instead of at every call site (footer provider, launch
+//! state each used to re-walk the session list).
 
 use std::rc::Rc;
 
 use console_core::types::agent::AskQuestionRequest;
 use console_core::types::{ContextSnapshot, UsageReport};
 use console_core::{
-    Automation, BackgroundWork, QueuedPrompt, SubagentInfo, TodoItem, WebhookSubscription,
+    Automation, BackgroundWork, QueuedPrompt, SubagentInfo, WebhookSubscription,
 };
 use gpui::{Context, Window};
 
@@ -35,10 +35,6 @@ pub(crate) struct PaneChatSnapshot {
     pub launch_state: Option<String>,
     pub error: Option<PaneError>,
     pub notice: Option<String>,
-    pub todos: Rc<[TodoItem]>,
-    pub todos_completed: usize,
-    /// Unfinished todos exist, so the tasks pill shows.
-    pub todos_active: bool,
     pub subagents: Rc<[SubagentInfo]>,
     pub subagents_running: bool,
     pub shells: Vec<BackgroundWork>,
@@ -73,18 +69,6 @@ impl ConsoleDesktopApp {
                     .map(|model| model.provider)
             })
             .unwrap_or_else(|| "claude".to_string());
-
-        let todos: Rc<[TodoItem]> = Rc::from(self.todo_items_for_pane(pane_id));
-        let todos_completed = todos
-            .iter()
-            .filter(|item| {
-                matches!(
-                    item.status.to_ascii_lowercase().as_str(),
-                    "done" | "completed" | "complete"
-                )
-            })
-            .count();
-        let todos_active = !todos.is_empty() && todos_completed < todos.len();
 
         let subagents: Rc<[SubagentInfo]> = session_id
             .as_deref()
@@ -124,9 +108,6 @@ impl ConsoleDesktopApp {
                 persistent: error.persistent,
             }),
             notice: self.agent_notice_for_pane(pane_id),
-            todos,
-            todos_completed,
-            todos_active,
             subagents,
             subagents_running,
             shells,
@@ -145,7 +126,7 @@ impl ConsoleDesktopApp {
     }
 
     /// Drop pill popovers whose pills just disappeared: a popover for a
-    /// vanished tasks/subagents/shells pill could never close itself and
+    /// vanished subagents/shells pill could never close itself and
     /// would reopen stale on the next run. Pure state behavior — called from
     /// render but owns no element building.
     pub(crate) fn gc_pane_pill_menus(
@@ -155,9 +136,6 @@ impl ConsoleDesktopApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !snapshot.todos_active && self.pane_tasks_menu(pane_id).is_open() {
-            self.pane_tasks_menu(pane_id).close(window, cx);
-        }
         if snapshot.subagents.is_empty() && self.pane_subagents_menu(pane_id).is_open() {
             self.pane_subagents_menu(pane_id).close(window, cx);
         }
