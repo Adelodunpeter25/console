@@ -1,6 +1,6 @@
 # Realtime Event Bus
 
-Status: **proposed**.
+Status: **accepted**.
 
 ## Goal
 
@@ -63,6 +63,8 @@ shows up on desktop immediately, with no polling and no refetch on switch.
 - **Run token stream** (per-token rate, opened only for the run being viewed).
   The bus carries run status (started, completed, failed).
 - **Terminal and port tunnels:** WebSockets carrying raw bytes.
+- **fs watch and git status watch:** keyed by path and only needed while the
+  Files or Changes tab is open, so clients open them on demand.
 - **Per-run script output** (`scripts/runs/:runId/stream`): high-volume log
   output, same reasoning as run tokens.
 
@@ -72,14 +74,10 @@ Verify each against its callers before deleting.
 
 - `GET /api/notifications/stream` (`routes/misc.go`)
 - `GET .../ports/stream` (`routes/ports.go`)
-- `GET .../fs/watch` (`routes/fs.go`)
-- `GET .../git/status/watch` and the second git stream (`routes/git.go`)
 - `GET .../automations/stream` (`routes/automations.go`)
 - `GET .../webhooks/stream` (`routes/webhooks.go`)
 
-Open question: fs and git watches are keyed by path and may be too chatty or
-too path-specific for the global stream. Decide whether they emit
-"changed" events on the bus or stay as scoped streams.
+fs watch and git watch are not removed; see "What stays separate".
 
 ## Clients
 
