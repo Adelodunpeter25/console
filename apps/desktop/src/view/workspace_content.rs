@@ -1093,12 +1093,17 @@ impl ConsoleDesktopApp {
                 })
                 .collect()
         };
-        let list_key = format!("changes-review:{}", tab_id);
+        // Keyed by selection as well: the commit is a filter on one tab, so the
+        // cached rows and list state must not be reused across a switch.
+        let selection_suffix = commit.as_deref().unwrap_or("worktree");
+        let list_key = format!("changes-review:{tab_id}:{selection_suffix}");
         let list_state = self.viewer_list_states.entry(list_key).or_insert_with(|| {
             gpui::ListState::new(count, gpui::ListAlignment::Top, gpui::px(120.0))
         });
         let prev_sigs_state = window.use_keyed_state(
-            gpui::ElementId::Name(format!("changes-review-sigs:{}", tab_id).into()),
+            gpui::ElementId::Name(
+                format!("changes-review-sigs:{tab_id}:{selection_suffix}").into(),
+            ),
             cx,
             |_, _| Vec::<u64>::new(),
         );

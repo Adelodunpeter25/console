@@ -40,7 +40,21 @@ impl ConsoleDesktopApp {
             project_id: self.pane_workspace_key(&pane_id),
             last_active_at_ms: Some(chrono::Utc::now().timestamp_millis()),
         };
-        workspace_ops::open_tab(&mut self.workspace_root, &pane_id, tab);
+        let tab_id = tab.id();
+        // Replaced in place rather than opened. The tab id deliberately ignores
+        // the commit, so `open_tab` would find the existing tab, treat it as
+        // already open and keep the old selection: picking a commit did nothing.
+        let leaf = workspace_ops::active_leaf(&mut self.workspace_root, Some(&pane_id));
+        match leaf.tabs.iter_mut().find(|t| t.id() == tab_id) {
+            Some(existing) => {
+                let last_active = tab.last_active_at_ms();
+                *existing = tab;
+                existing.set_last_active_at_ms(last_active);
+            }
+            None => leaf.tabs.push(tab),
+        }
+        leaf.active_tab_id = Some(tab_id);
+
         self.active_pane_id = Some(pane_id);
         self.sync_workspace_webviews(cx);
         self.persist_workspaces();

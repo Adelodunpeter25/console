@@ -675,6 +675,9 @@ fn render_review_entry(
                         ))
                         .child(file_type_icon(&entry.path, 14.0))
                         .child(
+                            // The name truncates and the folder gives up its
+                            // space first: an absolute path is mostly directory,
+                            // so the file you are looking at has to survive.
                             div()
                                 .flex()
                                 .items_baseline()
@@ -683,7 +686,8 @@ fn render_review_entry(
                                 .flex_1()
                                 .child(
                                     div()
-                                        .flex_none()
+                                        .min_w_0()
+                                        .truncate()
                                         .text_size(px(12.0))
                                         .font_weight(FontWeight::MEDIUM)
                                         .text_color(theme.text)
@@ -692,9 +696,8 @@ fn render_review_entry(
                                 .when(!short_dir.is_empty(), |el| {
                                     el.child(
                                         div()
-                                            .truncate()
                                             .min_w_0()
-                                            .flex_1()
+                                            .truncate()
                                             .text_size(px(10.0))
                                             .font_family(MONO_FAMILY)
                                             .text_color(theme.text_tertiary)
