@@ -49,6 +49,8 @@ impl ConsoleDesktopApp {
         self.fetch_usage(cx);
         let server = self.settings_server_id();
         let client = self.client_for_selected_server();
+        let mcp_server = server.clone();
+        let mcp_client = client.clone();
         cx.spawn(async move |this, cx| {
             let Ok(settings) = client.settings.get().await else {
                 return;
@@ -64,7 +66,9 @@ impl ConsoleDesktopApp {
         .detach();
         // The MCP list and the Chrome profiles belong to the settings window.
         if let Some(view) = self.settings_view.clone() {
-            view.update(cx, |view, cx| view.reload_for_server_switch(cx));
+            view.update(cx, |view, cx| {
+                view.reload_for_server_switch(mcp_server, mcp_client, cx)
+            });
         }
         self.fetch_chrome_profiles(cx);
         cx.notify();

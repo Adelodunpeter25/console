@@ -99,6 +99,17 @@ impl McpTabState {
         };
         let server = app_entity.read(cx).settings_server_id();
         let client = app_entity.read(cx).client_for_selected_server();
+        self.fetch_mcp_servers_for(server, client, cx);
+    }
+
+    /// Fetch MCP servers using a pre-resolved server id and client so callers
+    /// inside an `app.update` closure never re-borrow `app`.
+    pub fn fetch_mcp_servers_for(
+        &mut self,
+        server: Option<String>,
+        client: console_core::ConsoleClient,
+        cx: &mut Context<SettingsWindow>,
+    ) {
         let app = self.app.clone();
         cx.spawn(async move |entity, cx| {
             let Ok(servers) = client.mcp.list_servers().await else {

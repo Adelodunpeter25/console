@@ -519,10 +519,15 @@ impl SettingsWindow {
     /// The settings server changed: drop the previous server's MCP list and
     /// read the new one's, so no edit or delete can reach a server the list
     /// does not belong to.
-    pub fn reload_for_server_switch(&mut self, cx: &mut Context<Self>) {
+    pub fn reload_for_server_switch(
+        &mut self,
+        server: Option<String>,
+        client: console_core::ConsoleClient,
+        cx: &mut Context<Self>,
+    ) {
         self.mcp.servers.clear();
         self.mcp.is_modal_open = false;
-        self.mcp.fetch_mcp_servers(cx);
+        self.mcp.fetch_mcp_servers_for(server, client, cx);
         cx.notify();
     }
 }
