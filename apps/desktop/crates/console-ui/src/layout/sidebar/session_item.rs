@@ -206,7 +206,7 @@ impl RenderOnce for SidebarSessionItem {
             console_core::WorkspaceTabConfig::Chat {
                 session_id: session.id.clone(),
                 title: display_title.clone(),
-                provider: Some(session.provider.clone()),
+                provider: None,
                 project_id: session.project_id.clone(),
                 last_active_at_ms: None,
             },
@@ -377,25 +377,7 @@ impl RenderOnce for SidebarSessionItem {
             && let Some(bounds) = probe_bounds.get()
         {
             let hover_mgr_card = hover_mgr;
-            let model_name = if !session.model_id.is_empty() {
-                let base = console_shared::format::format_model_name(&session.model_id);
-                let thinking = session
-                    .thinking_level
-                    .as_deref()
-                    .filter(|t| !t.is_empty())
-                    .or_else(|| match session.provider.to_ascii_lowercase().as_str() {
-                        "claude" => Some("low"),
-                        "antigravity" | "google" => Some("low"),
-                        _ => None,
-                    });
-                if let Some(thinking) = thinking {
-                    Some(format!("{base} ({thinking})"))
-                } else {
-                    Some(base)
-                }
-            } else {
-                None
-            };
+            let model_name = None;
 
             let (branch, is_worktree) = if let Some(ref wt) = session.worktree
                 && !wt.branch.is_empty()
