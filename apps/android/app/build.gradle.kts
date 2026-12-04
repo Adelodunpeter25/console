@@ -240,7 +240,6 @@ dependencies {
     testImplementation("org.jetbrains.kotlin:kotlin-test:2.4.20")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
     testImplementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
-    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
 }
 
 val copyDevicePlayer by tasks.registering(Copy::class) {

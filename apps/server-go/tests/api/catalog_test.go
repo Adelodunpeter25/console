@@ -87,7 +87,7 @@ func TestProviderCatalogProtoMatchesFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(decoded[1].Models) != 0 {
-		t.Fatalf("empty provider must decode to no models: %+v", decoded[1])
+		t.Fatalf("empty provider must decode to no models: %+v", &decoded[1])
 	}
 	if strings.Contains(string(encoded), `"name":"empty","displayName":"Empty","description":"no models","models"`) {
 		t.Fatalf("empty model list must omit the key: %s", encoded)

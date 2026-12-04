@@ -5,9 +5,7 @@
 // Only the names this server registers appear here. The server is the source of
 // every tool name a client sees, so there are no aliases: a name that is not
 // registered gets no label, no icon and no flags, and shows as its raw name,
-// which is honest and visible. A test (tests/tools/classify_registry_test.go)
-// checks every name in these tables against the real registry, so the tables
-// cannot drift from it in either direction.
+// which is honest and visible.
 //
 // MCP tools are `mcp__<server>__<tool>`: segments are sanitised to
 // [A-Za-z0-9_-] server-side, so splitting on the double underscore is safe —

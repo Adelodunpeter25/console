@@ -15,9 +15,6 @@ prost-build = { workspace = true }
 pbjson-build = { workspace = true }
 protoc-bin-vendored = { workspace = true }
 
-[[test]]
-name = "version_json_test"
-path = "tests/version_json_test.rs"
 
 [[test]]
 name = "assist_json_test"
@@ -28,64 +25,20 @@ name = "auth_json_test"
 path = "tests/auth_json_test.rs"
 
 [[test]]
+name = "catalog_test"
+path = "tests/catalog_test.rs"
+
+[[test]]
 name = "device_json_test"
 path = "tests/device_json_test.rs"
 
 [[test]]
-name = "favorites_json_test"
-path = "tests/favorites_json_test.rs"
-
-[[test]]
-name = "settings_json_test"
-path = "tests/settings_json_test.rs"
-
-[[test]]
-name = "project_json_test"
-path = "tests/project_json_test.rs"
-
-[[test]]
-name = "usage_json_test"
-path = "tests/usage_json_test.rs"
-
-[[test]]
-name = "ports_json_test"
-path = "tests/ports_json_test.rs"
-
-[[test]]
-name = "scripts_json_test"
-path = "tests/scripts_json_test.rs"
-
-[[test]]
-name = "terminal_json_test"
-path = "tests/terminal_json_test.rs"
-
-[[test]]
-name = "session_todos_test"
-path = "tests/session_todos_test.rs"
-
-[[test]]
-name = "session_subagents_test"
-path = "tests/session_subagents_test.rs"
-
-[[test]]
-name = "session_changes_test"
-path = "tests/session_changes_test.rs"
-
-[[test]]
-name = "session_queue_test"
-path = "tests/session_queue_test.rs"
+name = "draft_json_test"
+path = "tests/draft_json_test.rs"
 
 [[test]]
 name = "event_parts_test"
 path = "tests/event_parts_test.rs"
-
-[[test]]
-name = "event_tools_test"
-path = "tests/event_tools_test.rs"
-
-[[test]]
-name = "event_turn_test"
-path = "tests/event_turn_test.rs"
 
 [[test]]
 name = "event_requests_test"
@@ -96,16 +49,20 @@ name = "event_subagents_test"
 path = "tests/event_subagents_test.rs"
 
 [[test]]
-name = "notification_test"
-path = "tests/notification_test.rs"
+name = "event_tools_test"
+path = "tests/event_tools_test.rs"
 
 [[test]]
-name = "session_headers_test"
-path = "tests/session_headers_test.rs"
+name = "event_turn_test"
+path = "tests/event_turn_test.rs"
 
 [[test]]
-name = "message_json_test"
-path = "tests/message_json_test.rs"
+name = "favorites_json_test"
+path = "tests/favorites_json_test.rs"
+
+[[test]]
+name = "file_comment_json_test"
+path = "tests/file_comment_json_test.rs"
 
 [[test]]
 name = "fs_json_test"
@@ -116,13 +73,69 @@ name = "git_json_test"
 path = "tests/git_json_test.rs"
 
 [[test]]
-name = "catalog_test"
-path = "tests/catalog_test.rs"
+name = "integrations_json_test"
+path = "tests/integrations_json_test.rs"
 
 [[test]]
 name = "mcp_test"
 path = "tests/mcp_test.rs"
 
 [[test]]
-name = "integrations_json_test"
-path = "tests/integrations_json_test.rs"
+name = "message_json_test"
+path = "tests/message_json_test.rs"
+
+[[test]]
+name = "notification_test"
+path = "tests/notification_test.rs"
+
+[[test]]
+name = "ports_json_test"
+path = "tests/ports_json_test.rs"
+
+[[test]]
+name = "project_json_test"
+path = "tests/project_json_test.rs"
+
+[[test]]
+name = "scripts_json_test"
+path = "tests/scripts_json_test.rs"
+
+[[test]]
+name = "session_changes_test"
+path = "tests/session_changes_test.rs"
+
+[[test]]
+name = "session_headers_test"
+path = "tests/session_headers_test.rs"
+
+[[test]]
+name = "session_queue_test"
+path = "tests/session_queue_test.rs"
+
+[[test]]
+name = "session_subagents_test"
+path = "tests/session_subagents_test.rs"
+
+[[test]]
+name = "session_todos_test"
+path = "tests/session_todos_test.rs"
+
+[[test]]
+name = "settings_json_test"
+path = "tests/settings_json_test.rs"
+
+[[test]]
+name = "stt_json_test"
+path = "tests/stt_json_test.rs"
+
+[[test]]
+name = "terminal_json_test"
+path = "tests/terminal_json_test.rs"
+
+[[test]]
+name = "usage_json_test"
+path = "tests/usage_json_test.rs"
+
+[[test]]
+name = "version_json_test"
+path = "tests/version_json_test.rs"

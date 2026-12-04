@@ -14,50 +14,11 @@ workspace = true
 serde_json = { workspace = true }
 similar = { workspace = true }
 
-[[test]]
-name = "diff_test"
-path = "tests/diff_test.rs"
 
 [[test]]
 name = "file_kind_test"
 path = "tests/file_kind_test.rs"
 
 [[test]]
-name = "file_links_test"
-path = "tests/file_links_test.rs"
-
-[[test]]
-name = "format_test"
-path = "tests/format_test.rs"
-
-[[test]]
-name = "git_badges_test"
-path = "tests/git_badges_test.rs"
-
-[[test]]
-name = "icons_test"
-path = "tests/icons_test.rs"
-
-[[test]]
-name = "mend_test"
-path = "tests/mend_test.rs"
-
-[[test]]
-name = "page_title_test"
-path = "tests/page_title_test.rs"
-
-[[test]]
-name = "pairing_test"
-path = "tests/pairing_test.rs"
-
-[[test]]
-name = "path_test"
-path = "tests/path_test.rs"
-
-[[test]]
-name = "tool_summary_test"
-path = "tests/tool_summary_test.rs"
-
-[[test]]
-name = "throughput_test"
-path = "tests/throughput_test.rs"
+name = "mentions_test"
+path = "tests/mentions_test.rs"

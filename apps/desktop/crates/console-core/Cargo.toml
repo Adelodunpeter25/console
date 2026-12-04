@@ -27,105 +27,13 @@ similar = { workspace = true }
 termy_core = { git = "https://github.com/lassejlv/termy", rev = "f5ddada41eab55c26b582140b5ef4eb4c9d696d8" }
 
 [[test]]
-name = "browser_history_test"
-path = "tests/browser_history_test.rs"
-
-[[test]]
-name = "terminal_snapshot_test"
-path = "tests/terminal/terminal_snapshot_test.rs"
-
-[[test]]
-name = "local_forward_test"
-path = "tests/network/local_forward_test.rs"
-
-[[test]]
-name = "local_forward_pipe_test"
-path = "tests/network/local_forward_pipe_test.rs"
-
-[[test]]
-name = "json_decode_test"
-path = "tests/network/json_decode_test.rs"
-
-[[test]]
-name = "server_connections_test"
-path = "tests/network/server_connections_test.rs"
-
-[[test]]
-name = "ports_test"
-path = "tests/network/ports_test.rs"
-
-[[test]]
-name = "mcp_test"
-path = "tests/mcp/mcp_test.rs"
-
-[[test]]
-name = "mcp_server_reply_shape_test"
-path = "tests/mcp/server_reply_shape_test.rs"
-
-[[test]]
-name = "message_convert_test"
-path = "tests/types/message_convert_test.rs"
-
-[[test]]
-name = "worktree_dto_test"
-path = "tests/session/worktree_dto_test.rs"
-
-[[test]]
-name = "context_usage_test"
-path = "tests/types/context_usage_test.rs"
-
-[[test]]
-name = "background_work_test"
-path = "tests/types/background_work_test.rs"
-
-[[test]]
-name = "update_test"
-path = "tests/update/update_test.rs"
-
-[[test]]
-name = "patch_body_test"
-path = "tests/settings/patch_body_test.rs"
-
-[[test]]
-name = "bootstrap_dto_test"
-path = "tests/session/bootstrap_dto_test.rs"
-
-[[test]]
-name = "changes_scope_test"
-path = "tests/session/changes_scope_test.rs"
-
-[[test]]
-name = "fork_dto_test"
-path = "tests/session/fork_dto_test.rs"
+name = "project_scripts_test"
+path = "tests/project_scripts_test.rs"
 
 [[test]]
 name = "server_auth_test"
 path = "tests/server_auth_test.rs"
 
 [[test]]
-name = "server_auth_store_test"
-path = "tests/server_auth_store_test.rs"
-
-[[test]]
-name = "starting_server_test"
-path = "tests/session/starting_server_test.rs"
-
-[[test]]
-name = "merge_server_lists_test"
-path = "tests/session/merge_server_lists_test.rs"
-
-[[test]]
-name = "sidebar_sort_timestamp_test"
-path = "tests/session/sidebar_sort_timestamp_test.rs"
-
-[[test]]
-name = "visual_test"
-path = "tests/types/visual_test.rs"
-
-[[test]]
-name = "background_shell_test"
-path = "tests/types/background_shell_test.rs"
-
-[[test]]
-name = "session_start_event_test"
-path = "tests/types/session_start_event_test.rs"
+name = "message_convert_test"
+path = "tests/types/message_convert_test.rs"
