@@ -32,7 +32,7 @@ impl ConsoleDesktopApp {
                 app.update(cx, |this, _| {
                     this.drafts_push_pending.remove(&session_id);
                     let draft = this.build_server_draft(&session_id)?;
-                    Some((this.client_for_session(&session_id), draft))
+                    Some((this.client_for_draft_key(&session_id), draft))
                 })
             });
             let Some((client, draft)) = prepared else {
@@ -221,7 +221,7 @@ impl ConsoleDesktopApp {
 
     /// Fetch the synced floating composer draft from the server.
     pub(crate) fn pull_floating_draft(&mut self, cx: &mut Context<Self>) {
-        let client = self.client_for_desk();
+        let client = self.client_for_draft_key(FLOATING_KEY);
         cx.spawn(async move |entity, cx| {
             let Ok(Some(remote)) = client.drafts.get(FLOATING_KEY).await else {
                 return;
@@ -235,19 +235,29 @@ impl ConsoleDesktopApp {
         .detach();
     }
 
-    /// Fetch the list of session IDs that have non-empty drafts on the server
-    /// so the sidebar pencil icon reflects server state.
+    /// Fetch the chats that have non-empty drafts, from every server, so the
+    /// sidebar pencil shows for a chat on any of them. A server that does not
+    /// answer is skipped and keeps its last marks out of this round only.
     pub(crate) fn refresh_draft_session_ids(&mut self, cx: &mut Context<Self>) {
-        let client = self.client_for_desk();
+        let clients: Vec<console_core::ConsoleClient> = self
+            .environments
+            .iter()
+            .map(|env| self.client_for_server(&env.id))
+            .collect();
         cx.spawn(async move |entity, cx| {
-            let Ok(ids) = client.drafts.list().await else {
-                return;
-            };
+            let mut all = std::collections::HashSet::new();
+            for client in clients {
+                if let Ok(ids) = client.drafts.list().await {
+                    all.extend(ids);
+                }
+            }
             cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
-                        this.sidebar_draft_ids = ids.into_iter().collect();
-                        cx.notify();
+                        if this.sidebar_draft_ids != all {
+                            this.sidebar_draft_ids = all;
+                            cx.notify();
+                        }
                     });
                 }
             });

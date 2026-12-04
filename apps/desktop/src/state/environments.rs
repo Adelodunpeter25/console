@@ -404,6 +404,12 @@ impl ConsoleDesktopApp {
         let Some(url) = self.env_url(&env_id) else {
             return;
         };
+        // Already fetching this server's list: ask again once it lands, so the
+        // newest state is read, without a request per event in a burst.
+        if !self.session_reload_inflight.insert(env_id.clone()) {
+            self.session_reload_queued.insert(env_id);
+            return;
+        }
         // Chats known when the request left: one created while it was in
         // flight is missing from a response that raced it.
         let known_at_request: std::collections::HashSet<String> =
@@ -417,12 +423,20 @@ impl ConsoleDesktopApp {
                 futures::join!(client.sessions.list(None, None), client.projects.list())
             });
             let timeout = Box::pin(cx.background_executor().timer(Duration::from_secs(10)));
-            let Either::Left((fetched, _)) = futures::future::select(fetch, timeout).await else {
+            let fetched = match futures::future::select(fetch, timeout).await {
+                Either::Left((fetched, _)) => Some(fetched),
+                Either::Right(_) => None,
+            };
+            let Some((sessions_res, projects_res)) = fetched else {
                 log::warn!("Timed out loading sessions from environment {env_id}");
                 connections.set_status(&env_id, console_core::ServerStatus::Offline);
+                let _ = cx.update(|cx| {
+                    if let Some(app) = entity.upgrade() {
+                        app.update(cx, |this, cx| this.finish_session_reload(&env_id, cx));
+                    }
+                });
                 return;
             };
-            let (sessions_res, projects_res) = fetched;
             match &sessions_res {
                 Ok(_) => connections.set_status(&env_id, console_core::ServerStatus::Online),
                 Err(err) => {
@@ -435,34 +449,67 @@ impl ConsoleDesktopApp {
                     app.update(cx, |this, cx| {
                         // Removed or re-pointed while the request was in flight.
                         if this.env_url(&env_id).as_deref() != Some(url.as_str()) {
+                            this.finish_session_reload(&env_id, cx);
                             return;
                         }
+                        // Only a real change repaints: most answers repeat what
+                        // is already shown, and redrawing for those made the
+                        // whole window flicker whenever another server was busy.
+                        let probe_before = this.env_probes.get(&env_id).cloned();
                         this.sync_probe_state(&env_id);
-                        if let Ok(projects) = projects_res {
+                        let mut changed = this.env_probes.get(&env_id) != probe_before.as_ref();
+                        if let Ok(projects) = projects_res
+                            && this
+                                .projects_by_env
+                                .get(&env_id)
+                                .is_none_or(|current| current.as_ref() != projects.as_slice())
+                        {
                             this.projects_by_env
                                 .insert(env_id.clone(), std::rc::Rc::from(projects));
+                            changed = true;
                         }
                         if let Ok(sessions) = sessions_res {
                             let created_meanwhile = this
                                 .sessions_iter()
                                 .any(|s| !known_at_request.contains(&s.id));
+                            let same = this
+                                .sessions_by_env
+                                .get(&env_id)
+                                .is_some_and(|current| current.as_ref() == sessions.as_slice());
+                            // Always applied: it also reads the open chat when
+                            // the window has just come back to the front.
                             this.set_session_list(&env_id, sessions, cx);
-                            // Chats that no longer exist cannot be restored to,
-                            // so their remembered positions are dropped.
-                            this.prune_transcript_scroll_positions(cx);
-                            // A worktree whose chats are all gone loses its
-                            // workspace too, unless the response may predate a
-                            // chat just created (it would look dead).
-                            if !created_meanwhile {
-                                this.sweep_dead_workspaces(cx);
+                            if !same {
+                                changed = true;
+                                // Chats that no longer exist cannot be restored to,
+                                // so their remembered positions are dropped.
+                                this.prune_transcript_scroll_positions(cx);
+                                // A worktree whose chats are all gone loses its
+                                // workspace too, unless the response may predate a
+                                // chat just created (it would look dead).
+                                if !created_meanwhile {
+                                    this.sweep_dead_workspaces(cx);
+                                }
                             }
                         }
-                        cx.notify();
+                        if changed {
+                            cx.notify();
+                        }
+                        this.finish_session_reload(&env_id, cx);
                     });
                 }
             });
         })
         .detach();
+    }
+
+    /// A server's list fetch ended. If something asked for it again meanwhile,
+    /// fetch once more now.
+    fn finish_session_reload(&mut self, env_id: &str, cx: &mut Context<Self>) {
+        self.session_reload_inflight.remove(env_id);
+        if self.session_reload_queued.remove(env_id) {
+            self.load_environment_sessions(env_id.to_string(), cx);
+        }
     }
 
     /// Drop everything remembered about a chat that no longer exists.

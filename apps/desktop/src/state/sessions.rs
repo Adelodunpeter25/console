@@ -1410,27 +1410,30 @@ impl ConsoleDesktopApp {
         ids
     }
 
-    fn project_id_for_session(&self, session: &SessionHeader) -> Option<&str> {
-        self.projects_iter()
-            .find(|project| project.matches_session(session))
-            .map(|project| project.id.as_str())
-    }
-
     /// Browser-tab style jump within the active session's project (or within
     /// "No project"): 0..7 go to nth visible session, index 8 goes to the
     /// last one when there are more than nine. No-op when empty.
     pub fn select_session_by_visible_index(&mut self, index: usize, cx: &mut Context<Self>) {
-        let active_project = self
-            .selected_session_id
-            .as_deref()
-            .and_then(|id| self.find_session(id))
-            .map(|session| self.project_id_for_session(session));
+        // Grouped the way the sidebar groups: the merged lists, where the same
+        // repository on two servers is one project. Using each server's own
+        // project list here split that group in two and skipped the other
+        // server's chats.
+        let (merged_sessions, merged_projects, _) = self.merged_sidebar_data();
+        let project_of = |id: &str| -> Option<String> {
+            merged_sessions
+                .iter()
+                .find(|s| s.id == id)
+                .and_then(|session| {
+                    merged_projects
+                        .iter()
+                        .find(|project| project.matches_session(session))
+                        .map(|project| project.id.clone())
+                })
+        };
+        let active_project = self.selected_session_id.as_deref().map(project_of);
         let mut ids = self.visible_session_ids();
         if let Some(active_project) = active_project {
-            ids.retain(|id| {
-                self.find_session(id)
-                    .is_some_and(|s| self.project_id_for_session(s) == active_project)
-            });
+            ids.retain(|id| project_of(id) == active_project);
         }
         if ids.is_empty() {
             return;

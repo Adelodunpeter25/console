@@ -646,6 +646,11 @@ pub struct ConsoleDesktopApp {
     /// Which server a chat from a notification banner belongs to, for chats the
     /// sidebar has not listed yet.
     pub session_env_hint: std::collections::HashMap<String, String>,
+    /// Servers whose chat list is being fetched now, and those asked again while
+    /// it was: a burst of events from one server costs one request and one more,
+    /// not one each.
+    pub(crate) session_reload_inflight: std::collections::HashSet<String>,
+    pub(crate) session_reload_queued: std::collections::HashSet<String>,
     pub env_filter_menu: console_ui::primitives::ContextMenuHandle,
     pub settings_server_menu: console_ui::primitives::ContextMenuHandle,
     /// Saved layouts keyed by (server id, chat id): two servers can hold a chat
