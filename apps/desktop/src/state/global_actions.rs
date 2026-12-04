@@ -454,8 +454,11 @@ impl ConsoleDesktopApp {
         let root = self
             .selected_project_for_pane(&pane_id)
             .map(|project| project.path);
-        self.quick_open_palette
-            .update(cx, |palette, cx| palette.open(root, window, cx));
+        let client = self.client_for_pane(&pane_id);
+        self.quick_open_palette.update(cx, |palette, cx| {
+            palette.set_client(client);
+            palette.open(root, window, cx);
+        });
         cx.notify();
     }
 
@@ -479,14 +482,22 @@ impl ConsoleDesktopApp {
         if root.is_none() {
             return;
         }
-        self.global_search_panel
-            .update(cx, |panel, cx| panel.open(root, window, cx));
+        let client = self.client_for_pane(&pane_id);
+        self.global_search_panel.update(cx, |panel, cx| {
+            panel.set_client(client);
+            panel.open(root, window, cx);
+        });
         cx.notify();
     }
 
     /// ⌘O — open the remote directory browser palette to add a project.
     pub fn open_project_browse(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.close_settings(window, cx);
+        if let Some(server_id) = self.add_project_server_id() {
+            let client = self.client_for_server(&server_id);
+            self.project_browse_palette
+                .update(cx, |palette, _| palette.set_client(client));
+        }
         self.project_browse_palette
             .update(cx, |palette, cx| palette.open(window, cx));
         cx.notify();
