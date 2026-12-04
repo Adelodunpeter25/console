@@ -443,10 +443,18 @@ func (s *Service) StartRun(sessionID string, dto Prompt) (*Hub, error) {
 // Abort cancels the active run. The run goroutine owns hub/session
 // lifecycle, so the entry is removed when it settles — never here, or a
 // second run could start on a still-draining session. Stop ends this run
-// and its background bash jobs, but queued prompts survive: each starts as
-// its own run once the slot frees.
+// and its detached bash jobs and background/promoted subagents, but queued
+// prompts survive: each starts as its own run once the slot frees.
 func (s *Service) Abort(sessionID string) bool {
 	ar := s.cancelActive(sessionID, errRunAborted)
+	// Detached shells and background/promoted subagents outlive the run that
+	// started them, so cancel session-owned work even when no run is active.
+	if jobs := s.bashJobManager(); jobs != nil {
+		jobs.KillOwnedBy(sessionID)
+	}
+	if work := s.BackgroundWorkManager(); work != nil {
+		work.CancelOwnedBy(sessionID)
+	}
 	if ar == nil {
 		return false
 	}
@@ -457,12 +465,6 @@ func (s *Service) Abort(sessionID string) bool {
 	// run; a verdict of needs_attention was never right for a user stop.
 	s.setStatus(sessionID, "done")
 	s.decisions.RejectAllForSession(sessionID, "Run aborted")
-	if jobs := s.bashJobManager(); jobs != nil {
-		jobs.KillOwnedBy(sessionID)
-	}
-	if work := s.BackgroundWorkManager(); work != nil {
-		work.CancelOwnedBy(sessionID)
-	}
 	s.armAbortSettle(sessionID, ar)
 	slog.Info("run aborted", "session", sessionID)
 	return true

@@ -135,6 +135,14 @@ func (s *Service) NotifySessionDeleted(sessionID string) {
 	if s.browserManager != nil {
 		s.browserManager.DropSession(sessionID)
 	}
+	// Detached shells and background/promoted subagents must not outlive the
+	// session that owns them.
+	if jobs := s.bashJobManager(); jobs != nil {
+		jobs.KillOwnedBy(sessionID)
+	}
+	if work := s.BackgroundWorkManager(); work != nil {
+		work.CancelOwnedBy(sessionID)
+	}
 	if bus := s.notifier(); bus != nil {
 		bus.Push(SessionDeletedNotification(sessionID))
 	}

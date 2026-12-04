@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"github.com/MoeForge/moego/json"
 	"strings"
+	"time"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/permissions"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
@@ -144,7 +145,67 @@ func (t *subagentTool) ExecuteCall(ctx context.Context, call tools.ToolCall) (an
 	if in.Background {
 		return t.context.startBackground(ctx, call.ID, in.Prompt, displayName, role, model)
 	}
-	return t.context.run(ctx, call.ID, in.Prompt, displayName, role, model)
+	return t.context.runForeground(ctx, call.ID, in.Prompt, displayName, role, model)
+}
+
+// subagentForegroundTimeout is how long a foreground subagent may hold the
+// parent tool call open. Past it the run is promoted to background work
+// instead of blocking the parent turn, mirroring the bash tool's
+// foreground-to-background promotion.
+const subagentForegroundTimeout = 2 * time.Minute
+
+// runForeground runs a subagent while the parent waits, then promotes it to
+// background work once subagentForegroundTimeout elapses. The run is detached
+// from the parent's cancellation only after promotion; while waiting, the
+// parent's ctx is watched so aborting the run still stops the subagent.
+func (c *SubagentContext) runForeground(ctx context.Context, parentCallID, prompt, name, role, model string) (any, error) {
+	// Without background-work wiring there is nothing to promote to; run inline.
+	if c.BackgroundWork == nil || c.SessionID == "" {
+		return c.run(ctx, parentCallID, prompt, name, role, model)
+	}
+
+	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	type outcome struct {
+		result any
+		err    error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		result, err := c.run(runCtx, parentCallID, prompt, name, role, model)
+		done <- outcome{result: result, err: err}
+	}()
+
+	timer := time.NewTimer(subagentForegroundTimeout)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		cancel()
+		return nil, tools.NewToolError("Subagent [%s] cancelled by user abort.", name)
+	case out := <-done:
+		cancel()
+		return out.result, out.err
+	case <-timer.C:
+		work, err := c.BackgroundWork.Register(background.Options{
+			SessionID: c.SessionID, ParentRunID: c.ParentRunID, ParentCallID: parentCallID,
+			Kind:     background.KindSubagent,
+			Metadata: metadataWithModel(name, role, model),
+		})
+		if err != nil {
+			cancel()
+			return nil, tools.NewToolError("Subagent [%s] could not be moved to the background: %v", name, err)
+		}
+		if err := c.BackgroundWork.SetCancel(work.ID, cancel); err != nil {
+			cancel()
+			return nil, tools.NewToolError("Subagent [%s] could not be moved to the background: %v", name, err)
+		}
+		go func() {
+			out := <-done
+			c.completeBackground(work.ID, runCtx, out.result, out.err)
+		}()
+		return textResult(fmt.Sprintf(
+			"Subagent [%s] was still running after %s, so it was moved to the background instead of blocking.\nBackground work: %s\nThe result will be delivered when the parent is ready for a later turn.",
+			name, subagentForegroundTimeout, work.ID)), nil
+	}
 }
 
 func (c *SubagentContext) startBackground(ctx context.Context, parentCallID, prompt, name, role, model string) (any, error) {
@@ -166,25 +227,30 @@ func (c *SubagentContext) startBackground(ctx context.Context, parentCallID, pro
 	}
 	go func() {
 		result, runErr := c.run(childCtx, parentCallID, prompt, name, role, model)
-		status := background.StatusCompleted
-		summary := subagentSummary(result)
-		failure := ""
-		if runErr != nil {
-			if errors.Is(childCtx.Err(), context.Canceled) {
-				status = background.StatusCancelled
-				failure = "Subagent was cancelled"
-			} else {
-				status = background.StatusFailed
-				failure = runErr.Error()
-			}
-			summary = ""
-		}
-		// The nested runner emits detailed lifecycle events. The manager owns
-		// the durable, compact completion callback.
-		_, _ = c.BackgroundWork.Complete(work.ID, c.SessionID, status, summary, failure,
-			map[string]string{"subagent_id": work.ID})
+		c.completeBackground(work.ID, childCtx, result, runErr)
 	}()
 	return textResult(fmt.Sprintf("Started background subagent [%s].\nBackground work: %s\nThe result will be delivered when the parent is ready for a later turn.", name, work.ID)), nil
+}
+
+// completeBackground records a detached subagent run's terminal state. The
+// nested runner already emitted the detailed lifecycle events; the manager
+// owns the compact completion callback delivered to the parent.
+func (c *SubagentContext) completeBackground(workID string, ctx context.Context, result any, runErr error) {
+	status := background.StatusCompleted
+	summary := subagentSummary(result)
+	failure := ""
+	if runErr != nil {
+		if errors.Is(ctx.Err(), context.Canceled) {
+			status = background.StatusCancelled
+			failure = "Subagent was cancelled"
+		} else {
+			status = background.StatusFailed
+			failure = runErr.Error()
+		}
+		summary = ""
+	}
+	_, _ = c.BackgroundWork.Complete(workID, c.SessionID, status, summary, failure,
+		map[string]string{"subagent_id": workID})
 }
 
 // metadataWithModel returns the background-work metadata for a subagent,
