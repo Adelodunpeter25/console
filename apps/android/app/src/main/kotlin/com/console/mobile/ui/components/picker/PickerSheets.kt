@@ -50,6 +50,7 @@ import io.github.lyxnx.compose.ui.tablericons.filled.Star
 import io.github.lyxnx.compose.ui.tablericons.outline.Check
 import io.github.lyxnx.compose.ui.tablericons.outline.Brain
 import io.github.lyxnx.compose.ui.tablericons.outline.Star
+import io.github.lyxnx.compose.ui.tablericons.outline.X
 import com.console.mobile.AppContainer
 import com.console.mobile.data.store.collectFor
 import com.console.mobile.core.chat.thinkingLevelColorHex
@@ -267,6 +268,7 @@ fun ModelPickerSheet(
     selectedProvider: String?,
     onDismiss: () -> Unit,
     onSelect: (String, String?) -> Unit,
+    onClear: (() -> Unit)? = null,
 ) {
     val providerState by AppContainer.providerStateHolder.slices.collectFor(serverId)
     val scope = rememberCoroutineScope()
@@ -351,6 +353,27 @@ fun ModelPickerSheet(
             placeholder = "Search models…",
             modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
         )
+        if (onClear != null) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
+                    .clip(RoundedCornerShape(NewTheme.CardRadius)).background(NewTheme.Card),
+            ) {
+                OptionRow(
+                    title = "Not set",
+                    leading = {
+                        Icon(
+                            TablerIcons.Outline.X,
+                            contentDescription = null,
+                            tint = NewTheme.TextMuted,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    },
+                ) {
+                    onDismiss()
+                    onClear()
+                }
+            }
+        }
         val q = search.trim().lowercase()
         val activeLoading = activeProvider?.let { providerState.loadingModels[it] } == true || providerState.loadingProviders
         // The favourites tab resolves entries against every provider's model

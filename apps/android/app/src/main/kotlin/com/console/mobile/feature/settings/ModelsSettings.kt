@@ -161,6 +161,7 @@ fun ModelsSettings(onBack: () -> Unit) {
                 val provider = providerId ?: refProvider
                 setRef(activeSpec.role, if (provider != null) "$provider/$modelId" else modelId)
             },
+            onClear = { setRef(activeSpec.role, null) },
         )
     }
 }
