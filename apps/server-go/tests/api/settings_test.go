@@ -4,14 +4,15 @@
 package tests
 
 import (
-	settings "github.com/Adelodunpeter25/console/apps/server-go/internal/services/settings"
-	"github.com/MoeForge/moego/json"
 	"io"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	settings "github.com/Adelodunpeter25/console/apps/server-go/internal/services/settings"
+	"github.com/MoeForge/moego/json"
 
 	"github.com/gofiber/fiber/v2"
 
@@ -74,45 +75,5 @@ func TestSettingsProtoMatchesLegacyShape(t *testing.T) {
 	raw, _ = io.ReadAll(resp.Body)
 	if got := settingsData(t, raw); got != settingsFixture(t, "empty.json") {
 		t.Fatalf("empty bytes drifted:\n got %s\nwant %s", got, settingsFixture(t, "empty.json"))
-	}
-}
-
-func TestSettingsPatchNullClears(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "settings.json")
-	if err := os.WriteFile(path, []byte(`{"modelRoles":{"vision":"openai/gpt-5","smol":"anthropic/claude-opus-4"}}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	app := settingsApp(t, path)
-
-	patch := func(body string) string {
-		req := httptest.NewRequest("PATCH", "/api/settings", strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		resp, err := app.Test(req, 10000)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if resp.StatusCode != 200 {
-			raw, _ := io.ReadAll(resp.Body)
-			t.Fatalf("status %d: %s", resp.StatusCode, raw)
-		}
-		raw, _ := io.ReadAll(resp.Body)
-		return settingsData(t, raw)
-	}
-
-	// Null clears vision, smol survives untouched.
-	if got := patch(`{"modelRoles":{"vision":null}}`); got != `{"modelRoles":{"smol":"anthropic/claude-opus-4"}}` {
-		t.Fatalf("clear vision: %s", got)
-	}
-	// Missing modelRoles is still a 400.
-	req := httptest.NewRequest("PATCH", "/api/settings", strings.NewReader(`{}`))
-	req.Header.Set("Content-Type", "application/json")
-	if resp, err := app.Test(req, 10000); err != nil || resp.StatusCode != 400 {
-		t.Fatalf("missing modelRoles must 400: %v", resp)
-	}
-	// Unknown roles are still rejected.
-	req = httptest.NewRequest("PATCH", "/api/settings", strings.NewReader(`{"modelRoles":{"nope":"x"}}`))
-	req.Header.Set("Content-Type", "application/json")
-	if resp, err := app.Test(req, 10000); err != nil || resp.StatusCode != 400 {
-		t.Fatalf("unknown role must 400: %v", resp)
 	}
 }

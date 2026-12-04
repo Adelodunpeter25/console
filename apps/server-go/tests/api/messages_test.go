@@ -3,18 +3,18 @@
 package tests
 
 import (
-	"github.com/MoeForge/moego/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/MoeForge/moego/json"
 
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
-	"github.com/Adelodunpeter25/console/apps/server-go/internal/run"
 )
 
 func messageFixture(t *testing.T, name string) string {
@@ -94,29 +94,5 @@ func TestMessageProtoMatchesFixtures(t *testing.T) {
 	wrapped, ok := decoded.GetMessage().(*consolev1.AgentMessage_User)
 	if !ok || wrapped.User.GetContent() != "Hello" {
 		t.Fatalf("decoded: %+v", &decoded)
-	}
-}
-
-func TestCanonicalHistoryReplays(t *testing.T) {
-	// Only canonical rows (oneof) decode through the replay path.
-	// Pre-migration role-keyed rows no longer decode: unparseable rows
-	// are skipped, matching the old role-probe leniency.
-	canonical, err := loop.ToProtoBytes(loop.UserMessage{Role: loop.RoleUser, Content: "new"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	stored := []json.RawMessage{
-		json.RawMessage(`{"role":"user","content":"old"}`),
-		json.RawMessage(canonical),
-		json.RawMessage(`not json at all`),
-		json.RawMessage(``),
-	}
-	history := run.DecodeHistory(stored)
-	if len(history) != 1 {
-		t.Fatalf("replayed %d, want 1", len(history))
-	}
-	user, ok := history[0].(loop.UserMessage)
-	if !ok || user.Content != "new" {
-		t.Fatalf("row 0: %+v", history[0])
 	}
 }

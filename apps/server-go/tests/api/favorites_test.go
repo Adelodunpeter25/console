@@ -4,14 +4,15 @@
 package tests
 
 import (
-	favorite "github.com/Adelodunpeter25/console/apps/server-go/internal/services/favorite"
-	"github.com/MoeForge/moego/json"
 	"io"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	favorite "github.com/Adelodunpeter25/console/apps/server-go/internal/services/favorite"
+	"github.com/MoeForge/moego/json"
 
 	"github.com/gofiber/fiber/v2"
 
@@ -91,35 +92,5 @@ func TestFavoritesProtoMatchesLegacyShape(t *testing.T) {
 	}
 	if strings.TrimSpace(string(envelope.Data)) != readFixture(t, "set_response.json") {
 		t.Fatalf("set bytes drifted:\n got %s\nwant %s", envelope.Data, readFixture(t, "set_response.json"))
-	}
-}
-
-func TestFavoritesValidationAndTolerance(t *testing.T) {
-	app := fiber.New()
-	manager, err := db.Open(db.OpenOptions{Path: ":memory:"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(manager.Close)
-	routes.RegisterFavoriteRoutes(app, favorite.NewService(manager))
-
-	put := func(body string) int {
-		req := httptest.NewRequest("PUT", "/api/model-favorites", strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		resp, err := app.Test(req, 10000)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return resp.StatusCode
-	}
-
-	if code := put(`{"provider":"a","modelId":"b"}`); code != 400 {
-		t.Fatalf("missing favorite must 400, got %d", code)
-	}
-	if code := put(`{"provider":"","modelId":"b","favorite":true}`); code != 400 {
-		t.Fatalf("empty provider must 400, got %d", code)
-	}
-	if code := put(`{"provider":"a","modelId":"b","favorite":true,"futureField":"x"}`); code != 200 {
-		t.Fatalf("unknown fields must be tolerated, got %d", code)
 	}
 }

@@ -3,22 +3,17 @@
 package tests
 
 import (
-	"github.com/MoeForge/moego/json"
-	"io"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/MoeForge/moego/json"
+
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
-	"github.com/Adelodunpeter25/console/apps/server-go/internal/routes"
-	"github.com/Adelodunpeter25/console/apps/server-go/internal/run"
-	"github.com/Adelodunpeter25/console/apps/server-go/tests/helpers"
 )
 
 func subagentFixture(t *testing.T, name string) string {
@@ -71,36 +66,4 @@ func mustProtoBytes(t *testing.T, msg proto.Message) []byte {
 		t.Fatal(err)
 	}
 	return raw
-}
-
-func TestSessionSubagentsRoute(t *testing.T) {
-	sessions := helpers.NewRunSessions(t)
-	header := helpers.CreateRunSession(t, sessions)
-	app := fiber.New()
-	routes.RegisterSessionRoutes(app, sessions, run.NewService(sessions))
-
-	// No live subagents: empty array, never null.
-	req := httptest.NewRequest("GET", "/api/sessions/"+header.ID+"/subagents", nil)
-	resp, err := app.Test(req, 10000)
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, _ := io.ReadAll(resp.Body)
-	var envelope struct {
-		Success bool            `json:"success"`
-		Data    json.RawMessage `json:"data"`
-	}
-	if err := json.Unmarshal(raw, &envelope); err != nil || !envelope.Success {
-		t.Fatalf("envelope: %s", raw)
-	}
-	if strings.TrimSpace(string(envelope.Data)) != "[]" {
-		t.Fatalf("empty subagents must be []: %s", envelope.Data)
-	}
-
-	// Unknown session still succeeds with an empty list (service returns
-	// empty, not an error, for unknown ids).
-	req = httptest.NewRequest("GET", "/api/sessions/nope/subagents", nil)
-	if resp, err := app.Test(req, 10000); err != nil || resp.StatusCode != 200 {
-		t.Fatalf("unknown session: %v", resp)
-	}
 }

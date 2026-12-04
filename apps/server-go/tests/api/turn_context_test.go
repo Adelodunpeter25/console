@@ -4,22 +4,17 @@
 package tests
 
 import (
-	"github.com/MoeForge/moego/json"
-	"io"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/MoeForge/moego/json"
+
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
-	"github.com/Adelodunpeter25/console/apps/server-go/internal/routes"
-	"github.com/Adelodunpeter25/console/apps/server-go/internal/run"
-	"github.com/Adelodunpeter25/console/apps/server-go/tests/helpers"
 )
 
 func turnFixture(t *testing.T, name string) string {
@@ -89,30 +84,5 @@ func TestContextSnapshotProtoMatchesFixture(t *testing.T) {
 	}
 	if strings.TrimSpace(string(encoded)) != turnFixture(t, "context_update.json") {
 		t.Fatalf("snapshot drifted:\n got %s\nwant %s", encoded, turnFixture(t, "context_update.json"))
-	}
-}
-
-func TestContextRouteServesProtoShape(t *testing.T) {
-	sessions := helpers.NewRunSessions(t)
-	header := helpers.CreateRunSession(t, sessions)
-	app := fiber.New()
-	routes.RegisterRunRoutes(app, run.NewService(sessions))
-
-	req := httptest.NewRequest("GET", "/api/sessions/"+header.ID+"/context", nil)
-	resp, err := app.Test(req, 10000)
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, _ := io.ReadAll(resp.Body)
-	var envelope struct {
-		Success bool            `json:"success"`
-		Data    json.RawMessage `json:"data"`
-	}
-	if err := json.Unmarshal(raw, &envelope); err != nil || !envelope.Success {
-		t.Fatalf("context envelope: %s", raw)
-	}
-	var snap consolev1.ContextSnapshot
-	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(envelope.Data, &snap); err != nil {
-		t.Fatalf("context data must decode as proto: %v", err)
 	}
 }

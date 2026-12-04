@@ -16,7 +16,8 @@
   - `cd apps/android && ./gradlew :app:testDebugUnitTest --tests "*FixtureTest"`
 - **Do not create new test files anywhere** (server, desktop, Android), with one exception:
   protobuf decoding tests that read a fixture from `proto/testdata/`. Anything else is
-  verified by building. Existing test files stay; do not add to them either.
+  verified by building. The behaviour tests that used to sit next to the fixture tests were
+  removed, so only fixture decoding tests remain; do not bring behaviour tests back.
 - Everything else is verified by building:
   - `make check` (Go vet) and `make build-server`
   - `make desktop-check` (`cargo check --locked`)

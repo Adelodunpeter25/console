@@ -3,8 +3,6 @@
 package tests
 
 import (
-	gitsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/git"
-	"github.com/MoeForge/moego/json"
 	"io"
 	"net/http/httptest"
 	"os"
@@ -12,6 +10,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	gitsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/git"
+	"github.com/MoeForge/moego/json"
 
 	"github.com/gofiber/fiber/v2"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -221,4 +222,28 @@ func TestGitRoutesStatusAndCheckout(t *testing.T) {
 	if resp, err := app.Test(bad, 10000); err != nil || resp.StatusCode != 400 {
 		t.Fatalf("missing path must 400: %v", resp)
 	}
+}
+
+// gitRepo makes a repository with one committed file, for the route tests that
+// need a real checkout to produce a status or diff.
+func gitRepo(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	run := func(args ...string) {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %s", args, out)
+		}
+	}
+	run("init", "-b", "main")
+	run("config", "user.email", "t@t")
+	run("config", "user.name", "t")
+	if err := os.WriteFile(filepath.Join(dir, "tracked.txt"), []byte("one\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run("add", ".")
+	run("commit", "-m", "init")
+	return dir
 }

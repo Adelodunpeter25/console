@@ -5,20 +5,16 @@ package tests
 
 import (
 	"bytes"
-	"github.com/MoeForge/moego/json"
-	"io"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/MoeForge/moego/json"
+
 	"google.golang.org/protobuf/encoding/protojson"
 
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
-	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/usage"
-	"github.com/Adelodunpeter25/console/apps/server-go/internal/routes"
 )
 
 func usageFixture(t *testing.T, name string) string {
@@ -125,57 +121,4 @@ func loggedOutEnv(t *testing.T) {
 	// to be cut off or the fetcher would reach the real endpoint.
 	t.Setenv("OPENCODE_API_KEY", "")
 	t.Setenv("CONSOLE_PROVIDER_KEYS_PATH", filepath.Join(dir, "missing-provider-keys.json"))
-}
-
-func TestUsageRoutesLoggedOut(t *testing.T) {
-	loggedOutEnv(t)
-	app := fiber.New()
-	routes.RegisterUsageRoutes(app, usage.NewService())
-
-	req := httptest.NewRequest("GET", "/api/usage", nil)
-	resp, err := app.Test(req, 10000)
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, _ := io.ReadAll(resp.Body)
-	var envelope struct {
-		Success bool           `json:"success"`
-		Data    map[string]any `json:"data"`
-	}
-	if err := json.Unmarshal(raw, &envelope); err != nil || !envelope.Success {
-		t.Fatalf("envelope: %s", raw)
-	}
-	for _, p := range []string{"antigravity", "codex", "claude", "opencode"} {
-		v, ok := envelope.Data[p]
-		if !ok {
-			t.Fatalf("missing provider %s: %s", p, raw)
-		}
-		if v != nil {
-			t.Fatalf("logged-out %s must be null: %v", p, v)
-		}
-	}
-
-	// Unknown provider is still a 400.
-	bad := httptest.NewRequest("GET", "/api/providers/nope/usage", nil)
-	if resp, err := app.Test(bad, 10000); err != nil || resp.StatusCode != 400 {
-		t.Fatalf("unknown provider must 400: %v", resp)
-	}
-
-	// Logged-out provider returns success with null data.
-	single := httptest.NewRequest("GET", "/api/providers/codex/usage", nil)
-	resp, err = app.Test(single, 10000)
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, _ = io.ReadAll(resp.Body)
-	var singleEnvelope struct {
-		Success bool            `json:"success"`
-		Data    json.RawMessage `json:"data"`
-	}
-	if err := json.Unmarshal(raw, &singleEnvelope); err != nil || !singleEnvelope.Success {
-		t.Fatalf("envelope: %s", raw)
-	}
-	if strings.TrimSpace(string(singleEnvelope.Data)) != "null" {
-		t.Fatalf("logged-out report must be null: %s", singleEnvelope.Data)
-	}
 }

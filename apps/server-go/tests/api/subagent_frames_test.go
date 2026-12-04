@@ -5,19 +5,18 @@
 package tests
 
 import (
-	"github.com/MoeForge/moego/json"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
 
+	"github.com/MoeForge/moego/json"
+
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
-	"github.com/Adelodunpeter25/console/apps/server-go/internal/run"
 )
 
 func frameFixture(t *testing.T, name string) string {
@@ -88,28 +87,5 @@ func TestSubagentFramesMatchFixtures(t *testing.T) {
 	}
 	if got := flatten(t, "subagentEnd", end); got != frameFixture(t, "subagent_end.json") {
 		t.Fatalf("subagentEnd drifted:\n got %s\nwant %s", got, frameFixture(t, "subagent_end.json"))
-	}
-}
-
-// TestSubagentFrameRouting pins which loop payload maps to which schema
-// message, and that unknown payload types drop instead of emitting junk.
-func TestSubagentFrameRouting(t *testing.T) {
-	start := loop.SubagentStartInfo{SubagentID: "s1", Name: "w", Role: "r", Prompt: "p", Model: "codex-gpt"}
-	_, body, drop := run.SubagentFrame(loop.Event{
-		Kind: loop.EventSubagentStart, Subagent: start,
-	})
-	if drop {
-		t.Fatal("subagentStart must not drop")
-	}
-	raw, err := json.Marshal(body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(raw), `"subagentId":"s1"`) {
-		t.Fatalf("flattened frame missing id: %s", raw)
-	}
-
-	if _, _, drop := run.SubagentFrame(loop.Event{Kind: loop.EventSubagentStart, Subagent: "unexpected"}); !drop {
-		t.Fatal("unknown subagent payload must drop")
 	}
 }

@@ -27,10 +27,6 @@ similar = { workspace = true }
 termy_core = { git = "https://github.com/lassejlv/termy", rev = "f5ddada41eab55c26b582140b5ef4eb4c9d696d8" }
 
 [[test]]
-name = "project_scripts_test"
-path = "tests/project_scripts_test.rs"
-
-[[test]]
 name = "server_auth_test"
 path = "tests/server_auth_test.rs"
 

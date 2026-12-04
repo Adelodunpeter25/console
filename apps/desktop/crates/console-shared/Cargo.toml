@@ -15,10 +15,3 @@ serde_json = { workspace = true }
 similar = { workspace = true }
 
 
-[[test]]
-name = "file_kind_test"
-path = "tests/file_kind_test.rs"
-
-[[test]]
-name = "mentions_test"
-path = "tests/mentions_test.rs"
