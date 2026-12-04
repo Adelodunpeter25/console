@@ -103,6 +103,7 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
     private val projectAdapter by lazy { wireMoshi.adapter(ProjectInfo::class.java) }
     private val usageReportAdapter by lazy { wireMoshi.adapter(UsageReport::class.java) }
     private val sessionAdapter by lazy { wireMoshi.adapter(SessionHeader::class.java) }
+    private val sessionListItemAdapter by lazy { wireMoshi.adapter(console.v1.SessionListItem::class.java) }
     private val settleResponseAdapter by lazy { wireMoshi.adapter(SessionSettleResponse::class.java) }
     private val providerCatalogAdapter by lazy { wireMoshi.adapter(ProviderCatalogEntry::class.java) }
     private val providerModelsAdapter by lazy { wireMoshi.adapter(ProviderModelsResponse::class.java) }
@@ -161,8 +162,30 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         val element = http.unwrap(raw, JsonElement.serializer(), "list sessions")
         val array = element as? JsonArray ?: throw ApiException("Failed to list sessions")
         return array.map { item ->
-            sessionAdapter.fromJson(item.toString())
+            val row = sessionListItemAdapter.fromJson(item.toString())
                 ?: throw ApiException("Failed to list sessions")
+            SessionHeader(
+                id = row.id,
+                title = row.title,
+                cwd = row.cwd,
+                project_id = row.project_id,
+                model_id = "",
+                provider = "",
+                approval_mode = "",
+                thinking_level = null,
+                created_at = row.created_at,
+                updated_at = row.updated_at,
+                message_count = 0,
+                status = row.status,
+                deleted_at = row.deleted_at,
+                worktree = row.worktree,
+                pinned_at = row.pinned_at,
+                settled_at = row.settled_at,
+                unread = row.unread,
+                launch_state = row.launch_state,
+                launch_error = null,
+                title_pending = row.title_pending,
+            )
         }
     }
 

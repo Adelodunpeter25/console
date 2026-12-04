@@ -21,6 +21,31 @@ struct SessionLayoutData {
 
 const PROTO_CONTENT_TYPE: &str = "application/x-protobuf";
 
+fn session_header_from_list_item(item: console_proto::SessionListItem) -> SessionHeader {
+    SessionHeader {
+        id: item.id,
+        title: item.title,
+        cwd: item.cwd,
+        project_id: item.project_id,
+        model_id: String::new(),
+        provider: String::new(),
+        approval_mode: String::new(),
+        thinking_level: None,
+        created_at: item.created_at,
+        updated_at: item.updated_at,
+        message_count: None,
+        status: item.status,
+        deleted_at: item.deleted_at,
+        worktree: item.worktree,
+        pinned_at: item.pinned_at,
+        settled_at: item.settled_at,
+        unread: item.unread,
+        launch_state: item.launch_state,
+        launch_error: None,
+        title_pending: item.title_pending,
+    }
+}
+
 #[derive(Clone)]
 pub struct SessionService {
     transport: HttpTransport,
@@ -74,13 +99,18 @@ impl SessionService {
             .await
             .context("Failed to list sessions")?;
 
-        let body: ApiResponse<Vec<SessionHeader>> = self
+        let body: ApiResponse<Vec<console_proto::SessionListItem>> = self
             .transport
             .decode_json(resp)
             .await
             .context("Failed to parse sessions response")?;
         if body.success {
-            Ok(body.data.unwrap_or_default())
+            Ok(body
+                .data
+                .unwrap_or_default()
+                .into_iter()
+                .map(session_header_from_list_item)
+                .collect())
         } else {
             Err(anyhow!(
                 body.error
@@ -788,13 +818,18 @@ impl SessionService {
             .await
             .context("Failed to list deleted sessions")?;
 
-        let body: ApiResponse<Vec<SessionHeader>> = self
+        let body: ApiResponse<Vec<console_proto::SessionListItem>> = self
             .transport
             .decode_json(resp)
             .await
             .context("Failed to parse deleted sessions response")?;
         if body.success {
-            Ok(body.data.unwrap_or_default())
+            Ok(body
+                .data
+                .unwrap_or_default()
+                .into_iter()
+                .map(session_header_from_list_item)
+                .collect())
         } else {
             Err(anyhow!(body.error.unwrap_or_else(|| {
                 "Failed to list deleted sessions".into()

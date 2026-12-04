@@ -63,6 +63,26 @@ message SessionHeader {
   bool title_pending = 20;
 }
 
+// Lightweight row returned by GET /api/sessions. Deliberately excludes
+// model/provider/approval/thinking settings and message count: those belong
+// to the full detail/bootstrap header and are fetched when a chat opens.
+message SessionListItem {
+  string id = 1;
+  string title = 2;
+  string cwd = 3;
+  optional string project_id = 4;
+  int64 created_at = 5;
+  int64 updated_at = 6;
+  string status = 7;
+  optional int64 deleted_at = 8;
+  SessionWorktree worktree = 9;
+  optional int64 pinned_at = 10;
+  optional int64 settled_at = 11;
+  bool unread = 12;
+  optional string launch_state = 13;
+  bool title_pending = 14;
+}
+
 message SessionDeleteResponse {
   string id = 1;
   bool deleted = 2;

@@ -77,6 +77,40 @@ func sessionFileChangesToProto(list []types.SessionFileChange) []*consolev1.Sess
 	return out
 }
 
+// sessionListItemToProto is the slim shape used by the list endpoint. The
+// full header remains the detail/bootstrap contract.
+func sessionListItemToProto(h types.SessionHeader) *consolev1.SessionListItem {
+	out := &consolev1.SessionListItem{
+		Id: h.ID, Title: h.Title, Cwd: h.Cwd,
+		CreatedAt: h.CreatedAt, UpdatedAt: h.UpdatedAt,
+		Status: h.Status, Unread: h.Unread,
+		TitlePending: titles.IsGenericTitle(h.Title) && h.MessageCount > 0,
+	}
+	if h.ProjectID != nil {
+		out.ProjectId = h.ProjectID
+	}
+	if h.DeletedAt != nil {
+		out.DeletedAt = h.DeletedAt
+	}
+	if h.PinnedAt != nil {
+		out.PinnedAt = h.PinnedAt
+	}
+	if h.SettledAt != nil {
+		out.SettledAt = h.SettledAt
+	}
+	if h.Worktree != nil {
+		out.Worktree = &consolev1.SessionWorktree{
+			Path: h.Worktree.Path, Branch: h.Worktree.Branch, Repo: h.Worktree.Repo,
+		}
+	}
+	if launch := services.WorktreeLaunches.Get(h.ID); launch != nil &&
+		(h.Worktree == nil || launch.State != services.LaunchProvisioning) {
+		state := launch.State
+		out.LaunchState = &state
+	}
+	return out
+}
+
 // sessionHeaderToProto converts a service header to the canonical wire
 // type. Timestamps encode as protojson strings; messageCount is always
 // populated, preserving the old always-present number.
@@ -196,7 +230,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, err.Error())
 		}
-		headers := make([]*consolev1.SessionHeader, 0, len(list))
+		items := make([]*consolev1.SessionListItem, 0, len(list))
 		// Settle stale working state on read, mirroring the detail endpoint:
 		// without it an abort that skipped the terminal status write (or a
 		// crash mid-run) left the home list showing "working" forever.
@@ -207,9 +241,9 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 					list[i].Unread = session.IsUnread(list[i])
 				}
 			}
-			headers = append(headers, sessionHeaderToProto(list[i]))
+			items = append(items, sessionListItemToProto(list[i]))
 		}
-		data, err := marshalProtoList(headers)
+		data, err := marshalProtoList(items)
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, "encode failed")
 		}

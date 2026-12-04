@@ -41,6 +41,6 @@ class TitlePendingTest {
 
     @Test
     fun generatedTitleIsNotPending() {
-        assertFalse(pending("Fix flaky spec", true))
+        assertFalse(pending("Fix flaky spec", false))
     }
 }
