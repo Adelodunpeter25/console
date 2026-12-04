@@ -97,8 +97,27 @@ impl McpTabState {
         let Some(app_entity) = self.app.upgrade() else {
             return;
         };
+        let server = app_entity.read(cx).settings_server_id();
         let client = app_entity.read(cx).client_for_selected_server();
-        self.fetch_mcp_servers_with_client(client, cx);
+        let app = self.app.clone();
+        cx.spawn(async move |entity, cx| {
+            let Ok(servers) = client.mcp.list_servers().await else {
+                return;
+            };
+            let _ = cx.update(|cx| {
+                let still_shown = app
+                    .upgrade()
+                    .is_some_and(|app| app.read(cx).settings_still_shows(&server));
+                if !still_shown {
+                    return;
+                }
+                let _ = entity.update(cx, |window: &mut SettingsWindow, cx| {
+                    window.mcp.servers = servers;
+                    cx.notify();
+                });
+            });
+        })
+        .detach();
     }
 
     pub fn fetch_mcp_servers_with_client(

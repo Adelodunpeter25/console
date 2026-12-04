@@ -13,12 +13,16 @@ impl ConsoleDesktopApp {
         cx.notify();
 
         let client = self.client_for_selected_server();
+        let server = self.settings_server_id();
 
         cx.spawn(async move |entity, cx| {
             let res = client.usage.get_all().await;
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
+                        if !this.settings_still_shows(&server) {
+                            return;
+                        }
                         this.usage_loading = false;
                         match res {
                             Ok(reports) => {

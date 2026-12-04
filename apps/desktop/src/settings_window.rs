@@ -515,6 +515,16 @@ impl SettingsWindow {
     pub fn fetch_mcp_servers(&mut self, cx: &mut Context<Self>) {
         self.mcp.fetch_mcp_servers(cx);
     }
+
+    /// The settings server changed: drop the previous server's MCP list and
+    /// read the new one's, so no edit or delete can reach a server the list
+    /// does not belong to.
+    pub fn reload_for_server_switch(&mut self, cx: &mut Context<Self>) {
+        self.mcp.servers.clear();
+        self.mcp.is_modal_open = false;
+        self.mcp.fetch_mcp_servers(cx);
+        cx.notify();
+    }
 }
 
 impl Focusable for SettingsWindow {
@@ -539,7 +549,7 @@ impl Render for SettingsWindow {
             let rows = app.environment_rows();
             (rows.len() > 1).then(|| {
                 let theme = console_ui::Theme::current(cx);
-                let selected = app.starting_server_id();
+                let selected = app.settings_server_id();
                 let handle = app.settings_server_menu.clone();
                 let entity = self.app.clone();
                 console_ui::server_selector(

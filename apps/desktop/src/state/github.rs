@@ -21,11 +21,15 @@ impl ConsoleDesktopApp {
     /// renders under the row, where a form error would also appear.
     pub fn refresh_github_status(&mut self, cx: &mut Context<Self>) {
         let client = self.client_for_selected_server();
+        let server = self.settings_server_id();
         cx.spawn(async move |entity, cx| {
             let result = client.auth.github_status().await;
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
+                        if !this.settings_still_shows(&server) {
+                            return;
+                        }
                         match result {
                             Ok(status) => {
                                 this.github_status = Some(status);

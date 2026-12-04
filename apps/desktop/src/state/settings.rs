@@ -9,17 +9,18 @@ use gpui::{
 use std::rc::Rc;
 
 impl ConsoleDesktopApp {
-    /// Reload all server-backed settings-window data in this workspace.
-    /// The user picked a server for the settings pages. Nothing is cleared: each
-    /// page re-reads from the chosen server and shows what it has meanwhile.
+    /// The user picked a server for the settings pages. The data the pages hold
+    /// belongs to one server, so it is emptied and re-read from the chosen one;
+    /// a reply still in flight from the previous server is dropped when it lands
+    /// (`settings_still_shows`), and its busy flag is reset here so it cannot
+    /// block the new load.
     pub fn select_settings_server(&mut self, server_id: String, cx: &mut Context<Self>) {
         if self.selected_server_id.as_deref() == Some(server_id.as_str()) {
             return;
         }
         self.selected_server_id = Some(server_id);
-        // These fields hold one server's data, so they are emptied rather than
-        // left showing the previous server's under the new name. Holding each
-        // server's copy side by side is still open work.
+        // Emptied rather than left showing the previous server's under the new
+        // name. Holding each server's copy side by side is not done.
         self.providers = Rc::from([]);
         self.usage_reports = None;
         self.usage_last_fetched = None;
@@ -29,6 +30,15 @@ impl ConsoleDesktopApp {
         self.provider_credentials.clear();
         self.github_status = None;
         self.integrations.clear();
+        self.integrations_loading = false;
+        self.integrations_error = None;
+        self.github_error = None;
+        self.provider_credential_error = None;
+        self.stt_error = None;
+        self.chrome_profiles.clear();
+        self.chrome_selected_profile = None;
+        self.chrome_profiles_loading = false;
+        self.chrome_status = None;
         self.stt_status = None;
         self.refresh_auth_status(cx);
         self.refresh_stt_status(cx);
@@ -37,19 +47,31 @@ impl ConsoleDesktopApp {
         self.refresh_github_status(cx);
         self.load_providers(cx);
         self.fetch_usage(cx);
+        let server = self.settings_server_id();
         let client = self.client_for_selected_server();
         cx.spawn(async move |this, cx| {
             let Ok(settings) = client.settings.get().await else {
                 return;
             };
             cx.update(|cx| {
-                let _ = this.update(cx, |app, cx| app.apply_settings(settings, cx));
+                let _ = this.update(cx, |app, cx| {
+                    if app.settings_still_shows(&server) {
+                        app.apply_settings(settings, cx);
+                    }
+                });
             });
         })
         .detach();
+        // The MCP list and the Chrome profiles belong to the settings window.
+        if let Some(view) = self.settings_view.clone() {
+            view.update(cx, |view, cx| view.reload_for_server_switch(cx));
+        }
+        self.fetch_chrome_profiles(cx);
         cx.notify();
     }
 
+    /// Reload every server-backed page after a change that is not a pick, such
+    /// as a saved server being edited.
     pub fn refresh_settings(&mut self, cx: &mut Context<Self>) {
         if let Some(persisted) = crate::persistence::store::load_environments() {
             self.init_environments(Some(persisted), cx);

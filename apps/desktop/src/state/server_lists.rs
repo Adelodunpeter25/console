@@ -177,7 +177,7 @@ impl ConsoleDesktopApp {
         {
             return Some(id);
         }
-        self.starting_server_id()
+        self.settings_server_id()
     }
 
     /// Record a project under one server.
@@ -190,9 +190,26 @@ impl ConsoleDesktopApp {
         );
     }
 
+    /// True while the settings pages still show `server`. A loader started for one
+    /// server checks this before applying its reply, so a slow answer from a
+    /// server the user has since left cannot overwrite the new server's page.
+    pub(crate) fn settings_still_shows(&self, server: &Option<String>) -> bool {
+        &self.settings_server_id() == server
+    }
+
+    /// The server the settings pages show: the user's pick while it is still
+    /// saved, even when it is offline (the pages then say so instead of quietly
+    /// showing another server), else the starting server.
+    pub(crate) fn settings_server_id(&self) -> Option<String> {
+        self.selected_server_id
+            .clone()
+            .filter(|id| self.environments.iter().any(|env| &env.id == id))
+            .or_else(|| self.starting_server_id())
+    }
+
     /// The client of the server a settings page shows.
     pub(crate) fn client_for_selected_server(&self) -> console_core::ConsoleClient {
-        match self.starting_server_id() {
+        match self.settings_server_id() {
             Some(id) => self.client_for_server(&id),
             None => self.client.clone(),
         }
