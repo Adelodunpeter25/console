@@ -1,7 +1,7 @@
 // Session types shared across the server.
 package types
 
-import "encoding/json"
+import "github.com/MoeForge/moego/json"
 
 type SessionHeader struct {
 	ID            string  `json:"id"`

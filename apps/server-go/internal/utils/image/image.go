@@ -5,12 +5,12 @@ package imageutil
 import (
 	"bytes"
 	"fmt"
-	"github.com/MoeForge/moego/base64"
 	"image"
 	_ "image/gif"
 	"image/jpeg"
-	"image/png"
 
+	"github.com/MoeForge/moego/base64"
+	"github.com/MoeForge/moego/png"
 	"golang.org/x/image/draw"
 )
 

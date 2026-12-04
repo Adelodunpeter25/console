@@ -9,9 +9,9 @@ package tests
 import (
 	"bytes"
 	"image"
-	"image/png"
 	"testing"
 
+	"github.com/MoeForge/moego/png"
 	qrcode "github.com/skip2/go-qrcode"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/auth"

@@ -14,8 +14,9 @@ import (
 	"bytes"
 	"image"
 	"image/color"
-	"image/png"
 	"strings"
+
+	"github.com/MoeForge/moego/png"
 
 	qrcode "github.com/skip2/go-qrcode"
 )

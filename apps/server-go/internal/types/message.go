@@ -1,6 +1,6 @@
 package types
 
-import "encoding/json"
+import "github.com/MoeForge/moego/json"
 
 // AgentMessage loosely models a message union: identity + role on the struct,
 // the full original payload preserved in Data for the provider layer.

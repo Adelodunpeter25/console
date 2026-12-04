@@ -4,17 +4,18 @@ package tests
 
 import (
 	"bytes"
-	"github.com/MoeForge/moego/base64"
 	"image"
 	"image/color"
 	"image/draw"
 	"image/jpeg"
-	"image/png"
 	"math/rand"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/MoeForge/moego/base64"
+	"github.com/MoeForge/moego/png"
 
 	imageutil "github.com/Adelodunpeter25/console/apps/server-go/internal/utils/image"
 )

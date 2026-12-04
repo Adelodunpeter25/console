@@ -3,10 +3,10 @@ package browser
 import (
 	"context"
 	_ "embed"
-	"encoding/json"
 	"fmt"
 	"time"
 
+	"github.com/MoeForge/moego/json"
 	"github.com/chromedp/chromedp"
 )
 

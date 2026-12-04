@@ -2,12 +2,12 @@ package browser
 
 import (
 	"context"
-	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
 
+	"github.com/MoeForge/moego/base64"
+	"github.com/MoeForge/moego/json"
 	"github.com/chromedp/chromedp"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"

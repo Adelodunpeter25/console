@@ -3,10 +3,11 @@ package fs
 
 import (
 	"image"
-	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/MoeForge/moego/png"
 )
 
 func TestPreviewKindForPath(t *testing.T) {
