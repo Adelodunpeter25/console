@@ -1,0 +1,4 @@
+kind = "question"
+browser = true
+prompt = "Use only the browser tool. The fixture site is at $BENCH_BROWSER_URL. Open it in the browser with browser.open({url: $BENCH_BROWSER_URL}). Use browser.paginate to collect all item rows from the results table on page 1 and page 2 (follow the Next page link). Report the total item count and all five codes in your final answer. The codes include W-100 and O-500. Do not use bash to discover the URL."
+check = 'grep -qiE "5" "$BENCH_ANSWER" && grep -qiE "W-100" "$BENCH_ANSWER" && grep -qiE "O-500" "$BENCH_ANSWER"'

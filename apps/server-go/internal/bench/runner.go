@@ -15,6 +15,8 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/permissions"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/systemprompt"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/browser"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/browseruse"
 )
 
 // Options configures one bench invocation.
@@ -35,6 +37,8 @@ type Options struct {
 	Timeout time.Duration
 	// Log receives progress lines (default os.Stderr).
 	Log io.Writer
+	// BrowserFixtureURL is exported to browser task setup/check shells.
+	BrowserFixtureURL string
 	// OnProgress, when set, receives the results after every run so a
 	// crash or stop never loses finished work.
 	OnProgress func(*Results)
@@ -87,6 +91,31 @@ func Run(ctx context.Context, opts Options) (*Results, error) {
 	if err != nil {
 		return nil, err
 	}
+	needsBrowser := false
+	for _, task := range opts.Tasks {
+		if task.Browser {
+			needsBrowser = true
+		}
+	}
+	var fixture *FixtureServer
+	if needsBrowser {
+		var err error
+		fixture, err = StartFixtureServer()
+		if err != nil {
+			return nil, err
+		}
+		defer fixture.Close()
+		opts.BrowserFixtureURL = fixture.URL
+		if opts.Flags == nil {
+			opts.Flags = map[string]string{}
+		}
+		opts.Flags["browser"] = "true"
+	}
+	var browserMgr *browser.Manager
+	if needsBrowser {
+		browserMgr = browser.NewManagerWithDir("")
+		defer browserMgr.Close()
+	}
 	_, known := PriceFor(opts.Model)
 	results := &Results{
 		Provider: opts.ProviderID, Model: opts.Model, Commit: commit, Flags: opts.Flags,
@@ -102,7 +131,7 @@ func Run(ctx context.Context, opts Options) (*Results, error) {
 				fmt.Fprintf(opts.Log, "usage %.0f%%\n", used)
 			}
 			fmt.Fprintf(opts.Log, "[%s run %d] starting\n", task.ID, run)
-			result := runOne(ctx, opts, commit, task, run)
+			result := runOne(ctx, opts, commit, task, run, browserMgr)
 			fmt.Fprintf(opts.Log, "[%s run %d] success=%v turns=%d cost=$%.4f %s\n",
 				task.ID, run, result.Success, result.Usage.Total().Turns, result.CostUSD, result.Error)
 			results.Runs = append(results.Runs, result)
@@ -127,7 +156,7 @@ func isRateLimited(errText string) bool {
 	return strings.Contains(lower, "429") || strings.Contains(lower, "rate limit")
 }
 
-func runOne(parent context.Context, opts Options, commit string, task Task, run int) (result RunResult) {
+func runOne(parent context.Context, opts Options, commit string, task Task, run int, browserMgr *browser.Manager) (result RunResult) {
 	result = RunResult{Task: task.ID, Run: run, Sources: map[string]int{}}
 	start := time.Now()
 	defer func() { result.WallMs = time.Since(start).Milliseconds() }()
@@ -148,8 +177,12 @@ func runOne(parent context.Context, opts Options, commit string, task Task, run 
 	}
 	defer os.Chdir(prevWD)
 
+	envPrefix := ""
+	if task.Browser {
+		envPrefix = "export BENCH_BROWSER_URL=" + shellQuote(opts.BrowserFixtureURL) + "\n"
+	}
 	if task.Setup != "" {
-		if out, err := shell(parent, dir, task.Setup); err != nil {
+		if out, err := shell(parent, dir, envPrefix+task.Setup); err != nil {
 			result.Error = fmt.Sprintf("setup failed: %v: %s", err, tail(out))
 			return result
 		}
@@ -157,9 +190,19 @@ func runOne(parent context.Context, opts Options, commit string, task Task, run 
 
 	ctx, cancel := context.WithTimeout(parent, opts.Timeout)
 	defer cancel()
-	agent, toolDefs := buildAgent(opts, dir, task)
+	var browseruseMgr *browseruse.Manager
+	if task.Browser {
+		browseruseMgr = browseruse.NewManager()
+		defer browserMgr.DropSession("bench-" + task.ID)
+		defer browseruseMgr.DropSession("bench-" + task.ID)
+	}
+	agentPrompt := task.Prompt
+	if task.Browser {
+		agentPrompt = strings.ReplaceAll(agentPrompt, "$BENCH_BROWSER_URL", opts.BrowserFixtureURL)
+	}
+	agent, toolDefs := buildAgent(opts, dir, task, browserMgr, browseruseMgr)
 	agent.OnRequest = func(b loop.Breakdown) { addSources(result.Sources, b) }
-	events, err := agent.Run(ctx, "bench-"+task.ID, task.Prompt, toolDefs)
+	events, err := agent.Run(ctx, "bench-"+task.ID, agentPrompt, toolDefs)
 	answer := ""
 	if err == nil {
 		for {
@@ -188,7 +231,7 @@ func runOne(parent context.Context, opts Options, commit string, task Task, run 
 		result.Error = err.Error()
 		return result
 	}
-	out, checkErr := shell(parent, dir, "export BENCH_ANSWER="+answerPath+"\n"+task.Check)
+	out, checkErr := shell(parent, dir, envPrefix+"export BENCH_ANSWER="+answerPath+"\n"+task.Check)
 	result.Success = checkErr == nil
 	if !result.Success {
 		result.CheckOut = tail(out)
@@ -199,10 +242,13 @@ func runOne(parent context.Context, opts Options, commit string, task Task, run 
 
 // buildAgent mirrors the app's run setup (run/turns.go): same system
 // prompt builder and default tools, full-access mode, auto-answered asks.
-func buildAgent(opts Options, dir string, task Task) (*loop.Agent, []tools.Definition) {
+func buildAgent(opts Options, dir string, task Task, browserMgr *browser.Manager, browseruseMgr *browseruse.Manager) (*loop.Agent, []tools.Definition) {
 	prompt := systemprompt.BuildSystemPrompt(systemprompt.BuildOptions{
 		Cwd: dir, Model: opts.Model,
 	})
+	if task.Browser {
+		prompt.Setup += "\n\n## Browser task\nUse the `browser` tool (a JavaScript kernel with a preinstalled `browser` object) to complete this task. Open pages with `browser.open({url})`; use `browser.query`, `browser.content`, `browser.snapshot`, `browser.find`, `browser.waitFor`, `browser.click`, and `browser.paginate` as needed. `print()` shows intermediate values; the final expression is the answer. Put the final answer in your last response so it can be checked. The fixture site URL is in $BENCH_BROWSER_URL if the task mentions it."
+	}
 	ask := func(ctx context.Context, req tools.AskQuestionRequest) (tools.AskAnswer, error) {
 		return tools.AskAnswer{Text: "No preference. Use your best judgment and continue."}, nil
 	}
@@ -219,6 +265,13 @@ func buildAgent(opts Options, dir string, task Task) (*loop.Agent, []tools.Defin
 		}
 	}
 	toolList = append(toolList, tools.NewMemoryTool("", nil))
+	if task.Browser && browserMgr != nil && browseruseMgr != nil {
+		handler := browserMgr.HandlerFor("bench-" + task.ID)
+		toolList = append(toolList,
+			browseruse.NewBrowserTool(browseruseMgr, "bench-"+task.ID, handler),
+			browseruse.NewResetTool(browseruseMgr, "bench-"+task.ID, handler),
+		)
+	}
 	for i, t := range toolList {
 		if t.Name() == "subagent" {
 			toolList[i] = loop.NewSubagentTool(&loop.SubagentContext{

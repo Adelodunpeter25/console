@@ -1,0 +1,4 @@
+kind = "question"
+browser = true
+prompt = "Use only the browser and grep tools. The fixture site is at $BENCH_BROWSER_URL (a literal URL provided in this message). Open it in the browser with browser.open({url: $BENCH_BROWSER_URL}). Read the results table and report the price and code of the item named Gadget as exactly: G-200 and 25.00. Do not use bash to discover the URL."
+check = 'grep -qiE "G-200" "$BENCH_ANSWER" && grep -qiE "25\.00" "$BENCH_ANSWER"'

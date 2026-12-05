@@ -23,6 +23,8 @@ type Task struct {
 	Setup string `toml:"setup"`
 	// Check runs after the agent; exit 0 means success.
 	Check string `toml:"check"`
+	// Browser loads the browser-use tools and starts a headless browser for this task.
+	Browser bool `toml:"browser"`
 }
 
 // LoadTasks reads every *.toml in dir (sorted by file name). When only is
