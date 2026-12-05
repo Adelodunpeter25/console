@@ -57,14 +57,14 @@ pub fn turn_changes_for_turn(
     if !closes_user_turn {
         return None;
     }
-    let user_id = turns[..=turn_index]
+    let user = turns[..=turn_index]
         .iter()
         .rev()
-        .find_map(|t| match t.user.as_ref() {
-            Some(AgentMessage::User { id, .. }) => id.clone(),
-            _ => None,
-        })?;
-    turn_changes.get(&user_id).cloned()
+        .find_map(|t| t.user.as_ref())?;
+    let AgentMessage::User { id, .. } = user else {
+        return None;
+    };
+    turn_changes.get(id.as_ref()?).cloned()
 }
 
 /// Indices of turns whose rows carry turn file change chips.
