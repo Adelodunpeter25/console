@@ -253,9 +253,6 @@ pub enum AgentSessionEvent {
         #[serde(rename = "originalMessageCount")]
         original_message_count: usize,
     },
-    BrowserAction {
-        request: console_proto::BrowserActionRequest,
-    },
     TurnEnd {
         #[serde(rename = "turnId")]
         turn_id: String,

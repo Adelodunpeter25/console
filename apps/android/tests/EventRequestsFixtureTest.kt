@@ -3,11 +3,9 @@ package com.console.mobile
 import com.squareup.moshi.Moshi
 import com.squareup.wire.WireJsonAdapterFactory
 import console.v1.AskQuestionRequest
-import console.v1.BrowserActionRequest
 import console.v1.ErrorPayload
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -39,17 +37,6 @@ class EventRequestsFixtureTest {
         // Explicit false stays present — never confused with absent.
         assertEquals(false, req.skippable)
         assertEquals("b1", req.batch_id)
-    }
-
-    @Test
-    fun decodesGoldenBrowserFrame() {
-        val req = moshi.adapter(BrowserActionRequest::class.java).fromJson(payload("browser_action.json", "request"))!!
-        assertEquals("r1", req.request_id)
-        assertEquals("click", req.action)
-        assertEquals("#b", req.selector)
-        assertEquals(5000, req.timeout_ms)
-        assertNull(req.ref)
-        assertEquals(false, req.submit)
     }
 
     @Test

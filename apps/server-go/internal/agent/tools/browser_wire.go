@@ -1,14 +1,13 @@
-// Wire types for browser actions: the request the server sends and the
-// result the desktop client answers with. The `browser` tool that drives
-// them lives in internal/services/browseruse (the JS kernel); this file
-// carries only the bridge both sides of the wire share.
+// Wire types for browser actions: the request and result the server's
+// headless browser answers. The `browser` tool that drives them lives in
+// internal/services/browseruse (the JS kernel); the driver itself lives in
+// internal/services/browser.
 package tools
 
 import "context"
 
-// BrowserActionRequest is dispatched to the connected desktop client.
+// BrowserActionRequest is one low-level page action the browser manager runs.
 type BrowserActionRequest struct {
-	RequestID string `json:"requestId"`
 	Action    string `json:"action"`
 	URL       string `json:"url,omitempty"`
 	Script    string `json:"script,omitempty"`
@@ -27,7 +26,7 @@ type BrowserActionRequest struct {
 	NewTab bool `json:"newTab,omitempty"`
 }
 
-// BrowserActionResult is the result received from the desktop client.
+// BrowserActionResult is the outcome of one low-level page action.
 type BrowserActionResult struct {
 	Result string `json:"result,omitempty"`
 	Error  string `json:"error,omitempty"`
@@ -35,5 +34,5 @@ type BrowserActionResult struct {
 	ImageBase64 string `json:"imageBase64,omitempty"`
 }
 
-// BrowserHandler handles one browser action by delegating to the client.
+// BrowserHandler runs one low-level browser action.
 type BrowserHandler func(ctx context.Context, req BrowserActionRequest) (BrowserActionResult, error)

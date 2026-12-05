@@ -13,7 +13,7 @@ pub use console_proto::assistant_content_part::Part as ProtoPartEvent;
 pub use console_proto::{
     AgentAssistantMessage as ProtoAssistantMessage, AgentMessage as ProtoAgentMessage,
     AskQuestionRequest as ProtoAskQuestionRequest, AssistantContentPart as ProtoContentPart,
-    BrowserActionRequest as ProtoBrowserActionRequest, BrowserAnnotation as ProtoBrowserAnnotation,
+    BrowserAnnotation as ProtoBrowserAnnotation,
     BrowserAnnotationRect as ProtoBrowserAnnotationRect, ErrorPayload as ProtoErrorPayload,
     ImageAttachment as ProtoImageAttachment, ToolCall as ProtoToolCall,
     ToolResult as ProtoToolResult,
@@ -488,70 +488,6 @@ impl ToolResult {
             calls: msg.calls.clone(),
         }
     }
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BrowserActionRequest {
-    pub request_id: String,
-    pub action: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub url: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub script: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub selector: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tab_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub url_contains: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub text: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub timeout_ms: Option<u64>,
-    #[serde(default, rename = "ref", skip_serializing_if = "Option::is_none")]
-    pub element_ref: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub submit: Option<bool>,
-    /// Kernel only: navigate must open a fresh tab instead of reusing one
-    /// already on the URL, so the server's browser kernel can own and later
-    /// close what it opened.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub new_tab: Option<bool>,
-}
-
-impl BrowserActionRequest {
-    /// Decode from the canonical wire shape. Numeric/bool fields arrive
-    /// absent-as-default and map back to None, matching the old omitempty.
-    pub fn from_proto(msg: &ProtoBrowserActionRequest) -> Self {
-        let none_if_zero = |v: i32| if v == 0 { None } else { Some(v as u64) };
-        BrowserActionRequest {
-            request_id: msg.request_id.clone(),
-            action: msg.action.clone(),
-            url: msg.url.clone(),
-            script: msg.script.clone(),
-            selector: msg.selector.clone(),
-            tab_id: msg.tab_id.clone(),
-            url_contains: msg.url_contains.clone(),
-            text: msg.text.clone(),
-            timeout_ms: none_if_zero(msg.timeout_ms),
-            element_ref: msg.r#ref.clone(),
-            submit: if msg.submit { Some(true) } else { None },
-            new_tab: msg.new_tab.filter(|v| *v),
-        }
-    }
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BrowserActionResult {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub result: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub error: Option<String>,
-    /// Base64 PNG attached to the tool result (screenshot action).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub image_base64: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

@@ -1,6 +1,5 @@
-// Interactive request frames migration coverage: proto-built permission,
-// question, browser-action, and error payloads must match the shared golden
-// fixtures at full-frame level.
+// Interactive request frames migration coverage: proto-built question and
+// error payloads must match the shared golden fixtures at full-frame level.
 package tests
 
 import (
@@ -49,14 +48,6 @@ func TestRequestFramesProtoMatchFixtures(t *testing.T) {
 	}
 	if got := requestFrame(t, "askQuestion", "request", ask); got != requestFixture(t, "ask_question.json") {
 		t.Fatalf("ask drifted:\n got %s\nwant %s", got, requestFixture(t, "ask_question.json"))
-	}
-
-	selector := "#b"
-	browser := &consolev1.BrowserActionRequest{
-		RequestId: "r1", Action: "click", Selector: &selector, TimeoutMs: 5000,
-	}
-	if got := requestFrame(t, "browserAction", "request", browser); got != requestFixture(t, "browser_action.json") {
-		t.Fatalf("browser drifted:\n got %s\nwant %s", got, requestFixture(t, "browser_action.json"))
 	}
 
 	if got := requestFrame(t, "error", "error", &consolev1.ErrorPayload{Message: "boom"}); got != requestFixture(t, "error.json") {

@@ -77,8 +77,6 @@ const (
 	EventAskQuestion EventKind = "askQuestion"
 	// EventQuestionResolved announces that a pending question was answered.
 	EventQuestionResolved EventKind = "questionResolved"
-	// EventBrowserAction carries a BrowserActionRequest awaiting desktop client execution.
-	EventBrowserAction EventKind = "browserAction"
 	// EventQueueUpdated carries the queued prompts, next to run first.
 	EventQueueUpdated EventKind = "queueUpdated"
 	// EventSessionTitleUpdated carries a freshly generated title.
@@ -136,9 +134,8 @@ type Event struct {
 	StopReason StopReason                  `json:"stopReason,omitempty"`
 	Message    any                         `json:"message,omitempty"`
 	Usage      *TurnUsage                  `json:"usage,omitempty"`
-	Ask        *tools.AskQuestionRequest   `json:"ask,omitempty"`
-	Browser    *tools.BrowserActionRequest `json:"browser,omitempty"`
-	Queued     *types.QueuedPrompt         `json:"queuedPrompt,omitempty"`
+	Ask        *tools.AskQuestionRequest `json:"ask,omitempty"`
+	Queued     *types.QueuedPrompt       `json:"queuedPrompt,omitempty"`
 	// Drained marks an EventQueueUpdated with no Queued as "the staged prompt
 	// just started running", as opposed to it being cleared.
 	Drained bool `json:"drained,omitempty"`

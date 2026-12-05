@@ -58,23 +58,6 @@ message AskQuestionRequest {
   optional string batch_id = 6;
 }
 
-message BrowserActionRequest {
-  string request_id = 1;
-  string action = 2;
-  optional string url = 3;
-  optional string script = 4;
-  optional string selector = 5;
-  optional string tab_id = 6;
-  optional string url_contains = 7;
-  optional string text = 8;
-  int32 timeout_ms = 9;
-  optional string ref = 10;
-  bool submit = 11;
-  // Kernel only: navigate must open a fresh tab instead of reusing one
-  // already on the URL, so the kernel can own and later close what it opened.
-  optional bool new_tab = 12;
-}
-
 // The error frame carries one string; data was never populated server-side.
 message ErrorPayload {
   string message = 1;

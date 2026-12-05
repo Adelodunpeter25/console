@@ -1,4 +1,4 @@
-use console_proto::{AskQuestionRequest, BrowserActionRequest, ErrorPayload};
+use console_proto::{AskQuestionRequest, ErrorPayload};
 use std::path::PathBuf;
 
 fn fixture(name: &str) -> String {
@@ -27,19 +27,6 @@ fn decodes_golden_ask_frame() {
     // Explicit false stays present — never confused with absent.
     assert_eq!(req.skippable, Some(false));
     assert_eq!(req.batch_id.as_deref(), Some("b1"));
-}
-
-#[test]
-fn decodes_golden_browser_frame() {
-    let req: BrowserActionRequest = request_of("browser_action.json");
-    assert_eq!(req.request_id, "r1");
-    assert_eq!(req.action, "click");
-    assert_eq!(req.selector.as_deref(), Some("#b"));
-    assert_eq!(req.timeout_ms, 5000);
-    assert_eq!(req.r#ref, None);
-    assert!(!req.submit);
-    // The kernel's open flag: absent stays None, true arrives as Some.
-    assert_eq!(req.new_tab, None);
 }
 
 fn error_of(name: &str) -> ErrorPayload {

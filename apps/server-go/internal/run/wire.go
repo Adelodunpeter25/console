@@ -176,43 +176,6 @@ func AskToProto(q tools.AskQuestionRequest) *consolev1.AskQuestionRequest {
 	return out
 }
 
-// browserToProto converts a pending browser action. Zero timeout and false
-// submit stay absent, as omitempty did.
-func browserToProto(b tools.BrowserActionRequest) *consolev1.BrowserActionRequest {
-	out := &consolev1.BrowserActionRequest{RequestId: b.RequestID, Action: b.Action}
-	if b.URL != "" {
-		out.Url = &b.URL
-	}
-	if b.Script != "" {
-		out.Script = &b.Script
-	}
-	if b.Selector != "" {
-		out.Selector = &b.Selector
-	}
-	if b.TabID != "" {
-		out.TabId = &b.TabID
-	}
-	if b.URLContains != "" {
-		out.UrlContains = &b.URLContains
-	}
-	if b.Text != "" {
-		out.Text = &b.Text
-	}
-	if b.TimeoutMs != 0 {
-		out.TimeoutMs = int32(b.TimeoutMs)
-	}
-	if b.Ref != "" {
-		out.Ref = &b.Ref
-	}
-	if b.Submit {
-		out.Submit = true
-	}
-	if b.NewTab {
-		out.NewTab = &b.NewTab
-	}
-	return out
-}
-
 // Subagent lifecycle converters. Fields stay flattened under the frame's
 // type tag (no nested payload object), matching the old wire. Args re-encode
 // from their parsed form (encoding/json sorts map keys), and null args stay
@@ -380,15 +343,6 @@ func WireFrame(e loop.Event) (string, any, bool) {
 		return "askQuestion", map[string]any{"type": "askQuestion", "request": json.RawMessage(raw)}, false
 	case loop.EventQuestionResolved:
 		return "questionResolved", map[string]any{"type": "questionResolved", "requestId": e.Text}, false
-	case loop.EventBrowserAction:
-		if e.Browser == nil {
-			return "", nil, true
-		}
-		raw, err := wireProtoMarshal.Marshal(browserToProto(*e.Browser))
-		if err != nil {
-			return "", nil, true
-		}
-		return "browserAction", map[string]any{"type": "browserAction", "request": json.RawMessage(raw)}, false
 	case loop.EventSubagentStart, loop.EventSubagentActivity, loop.EventSubagentEnd:
 		return SubagentFrame(e)
 	case loop.EventBackgroundWork:

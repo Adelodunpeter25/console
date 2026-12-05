@@ -390,140 +390,6 @@ func (x *AskQuestionRequest) GetBatchId() string {
 	return ""
 }
 
-type BrowserActionRequest struct {
-	state       protoimpl.MessageState `protogen:"open.v1"`
-	RequestId   string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
-	Action      string                 `protobuf:"bytes,2,opt,name=action,proto3" json:"action,omitempty"`
-	Url         *string                `protobuf:"bytes,3,opt,name=url,proto3,oneof" json:"url,omitempty"`
-	Script      *string                `protobuf:"bytes,4,opt,name=script,proto3,oneof" json:"script,omitempty"`
-	Selector    *string                `protobuf:"bytes,5,opt,name=selector,proto3,oneof" json:"selector,omitempty"`
-	TabId       *string                `protobuf:"bytes,6,opt,name=tab_id,json=tabId,proto3,oneof" json:"tab_id,omitempty"`
-	UrlContains *string                `protobuf:"bytes,7,opt,name=url_contains,json=urlContains,proto3,oneof" json:"url_contains,omitempty"`
-	Text        *string                `protobuf:"bytes,8,opt,name=text,proto3,oneof" json:"text,omitempty"`
-	TimeoutMs   int32                  `protobuf:"varint,9,opt,name=timeout_ms,json=timeoutMs,proto3" json:"timeout_ms,omitempty"`
-	Ref         *string                `protobuf:"bytes,10,opt,name=ref,proto3,oneof" json:"ref,omitempty"`
-	Submit      bool                   `protobuf:"varint,11,opt,name=submit,proto3" json:"submit,omitempty"`
-	// Kernel only: navigate must open a fresh tab instead of reusing one
-	// already on the URL, so the kernel can own and later close what it opened.
-	NewTab        *bool `protobuf:"varint,12,opt,name=new_tab,json=newTab,proto3,oneof" json:"new_tab,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *BrowserActionRequest) Reset() {
-	*x = BrowserActionRequest{}
-	mi := &file_console_v1_event_proto_msgTypes[4]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *BrowserActionRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*BrowserActionRequest) ProtoMessage() {}
-
-func (x *BrowserActionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_event_proto_msgTypes[4]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use BrowserActionRequest.ProtoReflect.Descriptor instead.
-func (*BrowserActionRequest) Descriptor() ([]byte, []int) {
-	return file_console_v1_event_proto_rawDescGZIP(), []int{4}
-}
-
-func (x *BrowserActionRequest) GetRequestId() string {
-	if x != nil {
-		return x.RequestId
-	}
-	return ""
-}
-
-func (x *BrowserActionRequest) GetAction() string {
-	if x != nil {
-		return x.Action
-	}
-	return ""
-}
-
-func (x *BrowserActionRequest) GetUrl() string {
-	if x != nil && x.Url != nil {
-		return *x.Url
-	}
-	return ""
-}
-
-func (x *BrowserActionRequest) GetScript() string {
-	if x != nil && x.Script != nil {
-		return *x.Script
-	}
-	return ""
-}
-
-func (x *BrowserActionRequest) GetSelector() string {
-	if x != nil && x.Selector != nil {
-		return *x.Selector
-	}
-	return ""
-}
-
-func (x *BrowserActionRequest) GetTabId() string {
-	if x != nil && x.TabId != nil {
-		return *x.TabId
-	}
-	return ""
-}
-
-func (x *BrowserActionRequest) GetUrlContains() string {
-	if x != nil && x.UrlContains != nil {
-		return *x.UrlContains
-	}
-	return ""
-}
-
-func (x *BrowserActionRequest) GetText() string {
-	if x != nil && x.Text != nil {
-		return *x.Text
-	}
-	return ""
-}
-
-func (x *BrowserActionRequest) GetTimeoutMs() int32 {
-	if x != nil {
-		return x.TimeoutMs
-	}
-	return 0
-}
-
-func (x *BrowserActionRequest) GetRef() string {
-	if x != nil && x.Ref != nil {
-		return *x.Ref
-	}
-	return ""
-}
-
-func (x *BrowserActionRequest) GetSubmit() bool {
-	if x != nil {
-		return x.Submit
-	}
-	return false
-}
-
-func (x *BrowserActionRequest) GetNewTab() bool {
-	if x != nil && x.NewTab != nil {
-		return *x.NewTab
-	}
-	return false
-}
-
 // The error frame carries one string; data was never populated server-side.
 type ErrorPayload struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -534,7 +400,7 @@ type ErrorPayload struct {
 
 func (x *ErrorPayload) Reset() {
 	*x = ErrorPayload{}
-	mi := &file_console_v1_event_proto_msgTypes[5]
+	mi := &file_console_v1_event_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -546,7 +412,7 @@ func (x *ErrorPayload) String() string {
 func (*ErrorPayload) ProtoMessage() {}
 
 func (x *ErrorPayload) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_event_proto_msgTypes[5]
+	mi := &file_console_v1_event_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -559,7 +425,7 @@ func (x *ErrorPayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ErrorPayload.ProtoReflect.Descriptor instead.
 func (*ErrorPayload) Descriptor() ([]byte, []int) {
-	return file_console_v1_event_proto_rawDescGZIP(), []int{5}
+	return file_console_v1_event_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *ErrorPayload) GetMessage() string {
@@ -609,32 +475,7 @@ const file_console_v1_event_proto_rawDesc = "" +
 	"\bbatch_id\x18\x06 \x01(\tH\x01R\abatchId\x88\x01\x01B\f\n" +
 	"\n" +
 	"_skippableB\v\n" +
-	"\t_batch_id\"\xc4\x03\n" +
-	"\x14BrowserActionRequest\x12\x1d\n" +
-	"\n" +
-	"request_id\x18\x01 \x01(\tR\trequestId\x12\x16\n" +
-	"\x06action\x18\x02 \x01(\tR\x06action\x12\x15\n" +
-	"\x03url\x18\x03 \x01(\tH\x00R\x03url\x88\x01\x01\x12\x1b\n" +
-	"\x06script\x18\x04 \x01(\tH\x01R\x06script\x88\x01\x01\x12\x1f\n" +
-	"\bselector\x18\x05 \x01(\tH\x02R\bselector\x88\x01\x01\x12\x1a\n" +
-	"\x06tab_id\x18\x06 \x01(\tH\x03R\x05tabId\x88\x01\x01\x12&\n" +
-	"\furl_contains\x18\a \x01(\tH\x04R\vurlContains\x88\x01\x01\x12\x17\n" +
-	"\x04text\x18\b \x01(\tH\x05R\x04text\x88\x01\x01\x12\x1d\n" +
-	"\n" +
-	"timeout_ms\x18\t \x01(\x05R\ttimeoutMs\x12\x15\n" +
-	"\x03ref\x18\n" +
-	" \x01(\tH\x06R\x03ref\x88\x01\x01\x12\x16\n" +
-	"\x06submit\x18\v \x01(\bR\x06submit\x12\x1c\n" +
-	"\anew_tab\x18\f \x01(\bH\aR\x06newTab\x88\x01\x01B\x06\n" +
-	"\x04_urlB\t\n" +
-	"\a_scriptB\v\n" +
-	"\t_selectorB\t\n" +
-	"\a_tab_idB\x0f\n" +
-	"\r_url_containsB\a\n" +
-	"\x05_textB\x06\n" +
-	"\x04_refB\n" +
-	"\n" +
-	"\b_new_tab\"(\n" +
+	"\t_batch_id\"(\n" +
 	"\fErrorPayload\x12\x18\n" +
 	"\amessage\x18\x01 \x01(\tR\amessageBUZSgithub.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1;consolev1b\x06proto3"
 
@@ -650,14 +491,13 @@ func file_console_v1_event_proto_rawDescGZIP() []byte {
 	return file_console_v1_event_proto_rawDescData
 }
 
-var file_console_v1_event_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
+var file_console_v1_event_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
 var file_console_v1_event_proto_goTypes = []any{
-	(*ToolCallPreview)(nil),      // 0: console.v1.ToolCallPreview
-	(*ModelStreamPart)(nil),      // 1: console.v1.ModelStreamPart
-	(*ContextSnapshot)(nil),      // 2: console.v1.ContextSnapshot
-	(*AskQuestionRequest)(nil),   // 3: console.v1.AskQuestionRequest
-	(*BrowserActionRequest)(nil), // 4: console.v1.BrowserActionRequest
-	(*ErrorPayload)(nil),         // 5: console.v1.ErrorPayload
+	(*ToolCallPreview)(nil),    // 0: console.v1.ToolCallPreview
+	(*ModelStreamPart)(nil),    // 1: console.v1.ModelStreamPart
+	(*ContextSnapshot)(nil),    // 2: console.v1.ContextSnapshot
+	(*AskQuestionRequest)(nil), // 3: console.v1.AskQuestionRequest
+	(*ErrorPayload)(nil),       // 4: console.v1.ErrorPayload
 }
 var file_console_v1_event_proto_depIdxs = []int32{
 	0, // 0: console.v1.ModelStreamPart.tool_call:type_name -> console.v1.ToolCallPreview
@@ -680,14 +520,13 @@ func file_console_v1_event_proto_init() {
 		(*ModelStreamPart_ToolCall)(nil),
 	}
 	file_console_v1_event_proto_msgTypes[3].OneofWrappers = []any{}
-	file_console_v1_event_proto_msgTypes[4].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_console_v1_event_proto_rawDesc), len(file_console_v1_event_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   6,
+			NumMessages:   5,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
