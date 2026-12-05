@@ -15,6 +15,9 @@ use console_core::{
     AutomationEvent, BusEvent, BusFrame, NotificationEvent, ServerStatus, SessionDetailResponse,
     SessionHeader, SessionHeaderExt, SessionListItem, SessionPageOptions, WebhookEvent,
 };
+use console_shared::realtime::{
+    BUS_IDLE_TIMEOUT_MS, accept_version, is_own_origin, message_session_id, next_retry_delay_ms,
+};
 use futures_util::StreamExt;
 use futures_util::future::{Either, select};
 use gpui::{Context, Task};
@@ -22,11 +25,12 @@ use std::rc::Rc;
 
 use super::ConsoleDesktopApp;
 
+/// The desktop can afford a lazier first retry than the phone; the doubling
+/// and ceiling come from `console_shared::realtime`.
 const BUS_RECONNECT_BASE: Duration = Duration::from_secs(3);
-const BUS_RECONNECT_MAX: Duration = Duration::from_secs(30);
 /// The server pings every 15 s; three missed pings mean the connection is dead
 /// even though the socket still looks open.
-const BUS_IDLE_TIMEOUT: Duration = Duration::from_secs(45);
+const BUS_IDLE_TIMEOUT: Duration = Duration::from_millis(BUS_IDLE_TIMEOUT_MS);
 
 impl ConsoleDesktopApp {
     /// Keep one bus stream open per saved server. A stream starts as soon as
@@ -128,8 +132,7 @@ impl ConsoleDesktopApp {
                                     // Our own write already showed locally; skip
                                     // its echo but keep the cursor moving so a
                                     // reconnect does not replay it.
-                                    if device_id.as_deref().is_some()
-                                        && event.origin.as_deref() == device_id.as_deref()
+                                    if is_own_origin(event.origin.as_deref(), device_id.as_deref())
                                     {
                                         let _ = cx.update(|cx| {
                                             if let Some(app) = entity.upgrade() {
@@ -201,7 +204,7 @@ impl ConsoleDesktopApp {
                     }
                 });
                 cx.background_executor().timer(backoff).await;
-                backoff = (backoff * 2).min(BUS_RECONNECT_MAX);
+                backoff = Duration::from_millis(next_retry_delay_ms(backoff.as_millis() as u64));
             }
         })
     }
@@ -216,11 +219,7 @@ impl ConsoleDesktopApp {
 
     fn accept_bus_version(&mut self, env_id: &str, entity: &str, id: &str, version: i64) -> bool {
         let key = (env_id.to_string(), entity.to_string(), id.to_string());
-        if self
-            .bus_versions
-            .get(&key)
-            .is_some_and(|held| version <= *held)
-        {
+        if !accept_version(self.bus_versions.get(&key).copied(), version) {
             return false;
         }
         self.bus_versions.insert(key, version);
@@ -246,7 +245,7 @@ impl ConsoleDesktopApp {
                 // payload. Only an open chat is reloaded, and only while this
                 // client is not streaming it, so a burst collapses into one
                 // request and local streaming is never clobbered.
-                if let Some(session_id) = message_session_id(&event) {
+                if let Some(session_id) = event.data.as_deref().and_then(message_session_id) {
                     self.refresh_open_session_transcript(&session_id, cx);
                 }
             }
@@ -530,17 +529,4 @@ fn session_rank(session: &SessionListItem) -> (bool, i64, i64) {
         session.pinned_at.unwrap_or(0),
         session.sort_timestamp(),
     )
-}
-
-#[derive(serde::Deserialize)]
-struct MessagePayload {
-    #[serde(rename = "sessionId")]
-    session_id: String,
-}
-
-fn message_session_id(event: &BusEvent) -> Option<String> {
-    let data = event.data.as_deref()?;
-    serde_json::from_str::<MessagePayload>(data)
-        .ok()
-        .map(|payload| payload.session_id)
 }

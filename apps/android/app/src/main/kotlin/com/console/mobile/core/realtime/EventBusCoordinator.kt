@@ -1,6 +1,7 @@
 package com.console.mobile.core.realtime
 
 import android.os.SystemClock
+import com.console.mobile.SharedNative
 import com.console.mobile.core.notification.NotificationCoordinator
 import com.console.mobile.data.api.ApiException
 import com.console.mobile.data.api.ConsoleJson
@@ -38,20 +39,14 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 
-/** The server pings every 15 s; three missed pings mean the stream is dead. */
-private const val BUS_IDLE_TIMEOUT_SECONDS = 45L
-
-/** A drop becomes a confirmed outage only after this long with failures. */
-private const val RECONNECT_GRACE_MS = 50_000L
+/** The phone retries sooner than the desktop; the growth is shared policy. */
+private const val RECONNECT_BASE_MS = 1_000L
 
 /**
  * One server-wide event stream per saved server (`GET /api/events?since=`).
@@ -78,7 +73,7 @@ class EventBusCoordinator(
     // timeout so a silently dead connection reconnects instead of looking
     // online indefinitely.
     private val busClient = httpClient.newBuilder()
-        .readTimeout(BUS_IDLE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .readTimeout(SharedNative.busIdleTimeoutSeconds(), TimeUnit.SECONDS)
         .build()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val streams = mutableMapOf<String, Pair<String, Job>>()
@@ -153,7 +148,7 @@ class EventBusCoordinator(
     }
 
     private suspend fun runStream(serverId: String, url: String) {
-        var backoffMs = 1_000L
+        var backoffMs = RECONNECT_BASE_MS
         while (scope.isActive) {
             val connection = connections.get(serverId)
             if (connection == null) {
@@ -169,7 +164,7 @@ class EventBusCoordinator(
                 busFrames(connection, cursors.get(serverId)).collect { frame ->
                     when (frame) {
                         BusFrame.Connected -> {
-                            backoffMs = 1_000L
+                            backoffMs = RECONNECT_BASE_MS
                             reconnectStartedAt.remove(serverId)
                             reconnectFailures.remove(serverId)
                             connections.report(serverId, null)
@@ -181,7 +176,7 @@ class EventBusCoordinator(
                             cursors.note(serverId, event.seq)
                             // Our own write already showed locally; skip its
                             // echo but still advance the cursor.
-                            if (deviceId == null || event.origin != deviceId) {
+                            if (!SharedNative.isOwnOrigin(event.origin, deviceId)) {
                                 handle(serverId, event)
                             }
                         }
@@ -196,7 +191,7 @@ class EventBusCoordinator(
                         }
                     }
                 }
-                backoffMs = 1_000L
+                backoffMs = RECONNECT_BASE_MS
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -214,7 +209,7 @@ class EventBusCoordinator(
                 }
             }
             delay(backoffMs)
-            backoffMs = (backoffMs * 2).coerceAtMost(30_000L)
+            backoffMs = SharedNative.nextRetryDelayMs(backoffMs)
         }
     }
 
@@ -224,7 +219,7 @@ class EventBusCoordinator(
         val started = reconnectStartedAt.getOrPut(serverId) { now }
         val failures = (reconnectFailures[serverId] ?: 0) + 1
         reconnectFailures[serverId] = failures
-        if (failures >= 2 && now - started >= RECONNECT_GRACE_MS) {
+        if (SharedNative.confirmedOffline(failures, now - started)) {
             sessionRepository.markServerOffline(serverId)
         } else {
             sessionRepository.markServerReconnecting(serverId)
@@ -285,7 +280,7 @@ class EventBusCoordinator(
                 // Finalized message arrived; if that chat is open and this
                 // device is not streaming it, reload the turns so a prompt
                 // sent from another device appears.
-                messageSessionId(event)?.let { sessionRepository.refreshOpenChat(it) }
+                SharedNative.messageSessionId(event.data_)?.let { sessionRepository.refreshOpenChat(it) }
             }
             "project" -> {
                 if (acceptVersion(serverId, "project", id, event.version)) {
@@ -341,17 +336,9 @@ class EventBusCoordinator(
 
     private fun acceptVersion(serverId: String, entity: String, id: String, version: Long): Boolean {
         val key = Triple(serverId, entity, id)
-        val held = versions[key]
-        if (held != null && version <= held) return false
+        if (!SharedNative.acceptVersion(versions[key], version)) return false
         versions[key] = version
         return true
-    }
-
-    private fun messageSessionId(event: BusEvent): String? {
-        val data = event.data_ ?: return null
-        return runCatching {
-            ConsoleJson.parseToJsonElement(data).jsonObject["sessionId"]?.jsonPrimitive?.contentOrNull
-        }.getOrNull()
     }
 
     /**

@@ -10,6 +10,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use console_shared::realtime::confirmed_offline;
+
 use crate::client::ConsoleClient;
 use crate::utils::http_transport::HttpStatusError;
 
@@ -17,11 +19,6 @@ use crate::utils::http_transport::HttpStatusError;
 /// only as a connect timeout: SSE streams must stay open indefinitely, so no
 /// total-request timeout is set here.
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
-
-/// How long a server may stay unreachable, with failed attempts, before it is
-/// reported as offline. A single timeout is not proof the server is down.
-pub const RECONNECT_GRACE: Duration = Duration::from_secs(50);
-const RECONNECT_MIN_FAILURES: u32 = 2;
 
 /// What the manager last learned about a server.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -201,8 +198,10 @@ impl ServerConnections {
             return ServerStatus::Unknown;
         };
         if entry.status == ServerStatus::Reconnecting
-            && entry.failures >= RECONNECT_MIN_FAILURES
-            && entry.grace_started.elapsed() >= RECONNECT_GRACE
+            && confirmed_offline(
+                entry.failures,
+                entry.grace_started.elapsed().as_millis() as u64,
+            )
         {
             entry.status = ServerStatus::Offline;
         }
@@ -296,9 +295,10 @@ fn fail_once(entry: &mut Entry) {
         entry.failures = 0;
     }
     entry.failures = entry.failures.saturating_add(1);
-    entry.status = if entry.failures >= RECONNECT_MIN_FAILURES
-        && entry.grace_started.elapsed() >= RECONNECT_GRACE
-    {
+    entry.status = if confirmed_offline(
+        entry.failures,
+        entry.grace_started.elapsed().as_millis() as u64,
+    ) {
         ServerStatus::Offline
     } else {
         ServerStatus::Reconnecting

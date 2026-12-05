@@ -30,8 +30,8 @@ use console_shared::git_badges::{self, ChangedFile, GitBadge, GitBadgeRole};
 use console_shared::throughput;
 use console_shared::usage::UsageTone;
 use console_shared::{
-    cursors, format, host, icons, markdown, page_title, pairing, path, session_groups, time, tool,
-    update, usage,
+    cursors, format, host, icons, markdown, page_title, pairing, path, realtime, session_groups,
+    time, tool, update, usage,
 };
 use jni::objects::{JBooleanArray, JClass, JIntArray, JLongArray, JObjectArray, JString};
 use jni::sys::{jboolean, jbyteArray, jdouble, jint, jlong, jstring};
@@ -43,7 +43,7 @@ const VERSION: u16 = 1;
 
 /// Bumped whenever a symbol is added, removed, or changes shape. Kotlin's
 /// `SharedNative.EXPECTED_ABI` must match.
-const ABI_VERSION: jint = 8;
+const ABI_VERSION: jint = 9;
 
 // ── Encoding ──────────────────────────────────────────────────────────────
 
@@ -1128,6 +1128,85 @@ pub extern "system" fn Java_com_console_mobile_SharedNative_nativeCursorReset(
 ) -> jlong {
     crate::init_logging();
     crate::guard(0, || cursors::reset(seq))
+}
+
+// ── Event bus ─────────────────────────────────────────────────────────────
+
+/// `SharedNative.confirmedOffline(failures, windowMs)`.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativeConfirmedOffline(
+    _env: JNIEnv,
+    _class: JClass,
+    failures: jint,
+    window_ms: jlong,
+) -> jboolean {
+    crate::guard(0, || {
+        realtime::confirmed_offline(failures.max(0) as u32, window_ms.max(0) as u64) as jboolean
+    })
+}
+
+/// `SharedNative.nextRetryDelayMs(currentMs)`.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativeNextRetryDelayMs(
+    _env: JNIEnv,
+    _class: JClass,
+    current_ms: jlong,
+) -> jlong {
+    crate::guard(current_ms, || {
+        realtime::next_retry_delay_ms(current_ms.max(0) as u64) as jlong
+    })
+}
+
+/// `SharedNative.acceptVersion(held, incoming)` — `-1` means no held version.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativeAcceptVersion(
+    _env: JNIEnv,
+    _class: JClass,
+    held: jlong,
+    incoming: jlong,
+) -> jboolean {
+    crate::guard(1, || {
+        realtime::accept_version((held >= 0).then_some(held), incoming) as jboolean
+    })
+}
+
+/// `SharedNative.isOwnOrigin(origin, deviceId)` — empty means unknown.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativeIsOwnOrigin(
+    mut env: JNIEnv,
+    _class: JClass,
+    origin: JString,
+    device_id: JString,
+) -> jboolean {
+    crate::init_logging();
+    crate::guard(0, || {
+        let origin = read(&mut env, &origin);
+        let device_id = read(&mut env, &device_id);
+        realtime::is_own_origin(origin.as_deref(), device_id.as_deref()) as jboolean
+    })
+}
+
+/// `SharedNative.messageSessionId(data)` — the chat, or `null`.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativeMessageSessionId(
+    mut env: JNIEnv,
+    _class: JClass,
+    data: JString,
+) -> jstring {
+    crate::init_logging();
+    crate::guard(std::ptr::null_mut(), || {
+        let session = read(&mut env, &data).and_then(|data| realtime::message_session_id(&data));
+        text(&mut env, session)
+    })
+}
+
+/// `SharedNative.busIdleTimeoutSeconds()`.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativeBusIdleTimeoutSeconds(
+    _env: JNIEnv,
+    _class: JClass,
+) -> jlong {
+    crate::guard(45, || (realtime::BUS_IDLE_TIMEOUT_MS / 1_000) as jlong)
 }
 
 // ── Display helpers ───────────────────────────────────────────────────────

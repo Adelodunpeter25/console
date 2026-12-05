@@ -30,7 +30,7 @@ import java.nio.ByteOrder
  */
 object SharedNative {
     /** Must match `ABI_VERSION` in `shared-native/src/shared.rs`. */
-    const val EXPECTED_ABI = 8
+    const val EXPECTED_ABI = 9
 
     /** Framed payloads start with `"CSHR"` and this version. */
     private const val MAGIC = 0x4353_4852
@@ -91,6 +91,12 @@ object SharedNative {
     private external fun nativeUpdateIsNewer(candidate: Long, installed: Long): Boolean
     private external fun nativeCursorAdvance(current: Long, seq: Long): Long
     private external fun nativeCursorReset(seq: Long): Long
+    private external fun nativeConfirmedOffline(failures: Int, windowMs: Long): Boolean
+    private external fun nativeNextRetryDelayMs(currentMs: Long): Long
+    private external fun nativeAcceptVersion(held: Long, incoming: Long): Boolean
+    private external fun nativeIsOwnOrigin(origin: String, deviceId: String): Boolean
+    private external fun nativeMessageSessionId(data: String): String?
+    private external fun nativeBusIdleTimeoutSeconds(): Long
     private external fun nativeFaviconHost(url: String): String?
     private external fun nativeBaseName(path: String): String?
     private external fun nativeParentDir(path: String): String?
@@ -447,6 +453,35 @@ object SharedNative {
 
     /** Replace a resume cursor; a zero sequence means there is none. */
     fun cursorReset(seq: Long): Long = if (available) nativeCursorReset(seq) else seq
+
+    // ── Event bus ─────────────────────────────────────────────────────────
+
+    /**
+     * Whether a server that has failed [failures] times over [windowMs] is
+     * offline. Without the library this answers false, so a server shows as
+     * reconnecting rather than being called down by mistake.
+     */
+    fun confirmedOffline(failures: Int, windowMs: Long): Boolean =
+        if (available) nativeConfirmedOffline(failures, windowMs) else false
+
+    /** The delay after the current one; doubles up to the shared ceiling. */
+    fun nextRetryDelayMs(currentMs: Long): Long =
+        if (available) nativeNextRetryDelayMs(currentMs) else currentMs
+
+    /** Apply an event only when [incoming] is newer than [held], the last one applied. */
+    fun acceptVersion(held: Long?, incoming: Long): Boolean =
+        if (available) nativeAcceptVersion(held ?: -1L, incoming) else true
+
+    /** Whether this device wrote the event, so applying it would echo a local change. */
+    fun isOwnOrigin(origin: String?, deviceId: String?): Boolean =
+        if (available) nativeIsOwnOrigin(origin.orEmpty(), deviceId.orEmpty()) else false
+
+    /** The chat a message event belongs to, or null when the payload does not say. */
+    fun messageSessionId(data: String?): String? =
+        if (available && data != null) nativeMessageSessionId(data) else null
+
+    /** How long the bus may stay silent before its socket is treated as dead. */
+    fun busIdleTimeoutSeconds(): Long = if (available) nativeBusIdleTimeoutSeconds() else 45L
 
     // ── Paths ─────────────────────────────────────────────────────────────
 
