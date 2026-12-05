@@ -21,6 +21,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/MoeForge/moego/json"
+
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jskernel"
 )
@@ -64,6 +66,10 @@ func NewJSRuntime(caller JSCaller) (*JSRuntime, error) {
 			},
 		})
 	}
+	methods = append(methods,
+		jskernel.Method{Name: "list_tools", Call: r.listTools},
+		jskernel.Method{Name: "tool_schema", Call: r.toolSchema},
+	)
 	kernel, err := jskernel.New(jskernel.Options{
 		Root:             "cua",
 		InterruptMessage: "computer stopped; action completion is unknown. Inspect fresh state before retrying.",
@@ -96,6 +102,65 @@ func (r *JSRuntime) Eval(ctx context.Context, code string, timeout time.Duration
 		return nil, err
 	}
 	return out, nil
+}
+
+// list_tools exposes the installed driver's live inventory to scripts, so the
+// model can discover method names and arguments without stale hand-written docs.
+func (r *JSRuntime) listTools(ctx context.Context, _ map[string]any) (*jskernel.Result, error) {
+	defs, err := r.caller.ListTools()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]map[string]any, 0, len(defs))
+	for _, def := range defs {
+		out = append(out, map[string]any{
+			"name":        def.Name,
+			"description": def.Description,
+			"inputSchema": decodeSchema(def.InputSchema),
+		})
+	}
+	return structuredResult(map[string]any{"tools": out})
+}
+
+// tool_schema returns one method's exact input schema from the live driver.
+func (r *JSRuntime) toolSchema(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
+	name, _ := args["name"].(string)
+	if name == "" {
+		return nil, jskernel.Errorf("tool_schema needs a name")
+	}
+	defs, err := r.caller.ListTools()
+	if err != nil {
+		return nil, err
+	}
+	for _, def := range defs {
+		if def.Name == name {
+			return structuredResult(map[string]any{
+				"name":        def.Name,
+				"description": def.Description,
+				"inputSchema": decodeSchema(def.InputSchema),
+			})
+		}
+	}
+	return nil, jskernel.Errorf("unknown Cua Driver tool %q", name)
+}
+
+func decodeSchema(raw json.RawMessage) any {
+	if len(raw) == 0 {
+		return nil
+	}
+	var out any
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return string(raw)
+	}
+	return out
+}
+
+func structuredResult(value any) (*jskernel.Result, error) {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return nil, err
+	}
+	return &jskernel.Result{StructuredContent: raw}, nil
 }
 
 // callDriver is every cua.* method: fix up the arguments, call the driver, and

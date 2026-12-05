@@ -7,7 +7,9 @@ yet, ask what to drive before acting.
 Drive the computer running Console. The `computer` tool runs synchronous
 JavaScript with a preinstalled `cua` object; `computer_reset` clears the
 session. Methods are supplied by the installed Cua Driver, so check the live
-inventory when using a newer capability.
+inventory when using a newer capability. Call `cua.list_tools()` to see every
+method, or `cua.tool_schema({name: "get_desktop_state"})` for one method's
+exact arguments; their result is in `.structuredContent`.
 
 ## Calling
 
@@ -26,7 +28,7 @@ the image in the final expression so it is shown.
 ## Safe observe → act → verify loop
 
 1. Discover with `list_apps()` and `list_windows({pid})`.
-2. Read the exact target with `get_window_state({pid, window_id, query?, max_elements?, max_depth?, include_screenshot?})`.
+2. Read the exact target with `get_window_state({pid, window_id, query?, max_elements?, max_depth?})`. Both `get_desktop_state({})` and `get_window_state({...})` return a screenshot; `get_desktop_state` accepts `max_image_dimension` and `screenshot_out_file` when you need to resize or save it.
 3. Prefer the returned `element_id` or fresh `element_token`; never invent row indices.
 4. Act with the same exact `{pid, window_id}` and a fresh target.
 5. Verify meaningful changes with `verify_state({pid, window_id, expect: [...]})` or a fresh state read. Predicates may use `label_contains` and `value_equals`; an `unknown` verdict means the assertion did not hold or the target was transient, so read state directly instead of retrying.
