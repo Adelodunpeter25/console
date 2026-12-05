@@ -1,4 +1,4 @@
 kind = "question"
 browser = true
-prompt = "Use only the browser tool. Open the fixture at $BENCH_BROWSER_URL with browser.open({url: $BENCH_BROWSER_URL}). Then call browser.find({text: 'Reveal'}), read its handle from the result, and click it with browser.click({handle: theHandle}). Read the revealed text and include SECRET-TOKEN-42 in your answer. Do not use bash, grep, or file tools."
+prompt = "Use only the browser tool. Open the fixture at $BENCH_BROWSER_URL with browser.open({url: $BENCH_BROWSER_URL}). Then click the Reveal button with browser.click({text: 'Reveal'}). Read the revealed text and include SECRET-TOKEN-42 in your answer. Do not use bash, grep, or file tools."
 check = 'grep -qiE "SECRET-TOKEN-42" "$BENCH_ANSWER"'
