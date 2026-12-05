@@ -55,7 +55,10 @@ impl FilePreviewKind {
         if ends_with(name, ".svg") {
             return Self::Svg;
         }
-        if [".md", ".markdown", ".mdx"].iter().any(|ext| ends_with(name, ext)) {
+        if [".md", ".markdown", ".mdx"]
+            .iter()
+            .any(|ext| ends_with(name, ext))
+        {
             return Self::Markdown;
         }
         if [".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico"]
@@ -91,10 +94,10 @@ impl FilePreviewKind {
 }
 
 const DETAILS_EXTENSIONS: &[&str] = &[
-    ".icns", ".tiff", ".zip", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".7z", ".rar", ".jar",
-    ".war", ".exe", ".dll", ".so", ".dylib", ".a", ".o", ".obj", ".bin", ".iso", ".dmg",
-    ".pkg", ".deb", ".rpm", ".apk", ".ipa", ".node", ".ttf", ".otf", ".woff", ".woff2",
-    ".eot", ".wasm", ".psd", ".sketch", ".class", ".pyc", ".db", ".sqlite", ".sqlite3",
+    ".icns", ".tiff", ".zip", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".7z", ".rar", ".jar", ".war",
+    ".exe", ".dll", ".so", ".dylib", ".a", ".o", ".obj", ".bin", ".iso", ".dmg", ".pkg", ".deb",
+    ".rpm", ".apk", ".ipa", ".node", ".ttf", ".otf", ".woff", ".woff2", ".eot", ".wasm", ".psd",
+    ".sketch", ".class", ".pyc", ".db", ".sqlite", ".sqlite3",
 ];
 
 const LOCK_FILE_BASENAMES: &[&str] = &[

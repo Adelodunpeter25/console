@@ -10,9 +10,7 @@ use std::rc::Rc;
 
 use console_core::types::agent::AskQuestionRequest;
 use console_core::types::{ContextSnapshot, UsageReport};
-use console_core::{
-    Automation, BackgroundWork, QueuedPrompt, SubagentInfo, WebhookSubscription,
-};
+use console_core::{Automation, BackgroundWork, QueuedPrompt, SubagentInfo, WebhookSubscription};
 use gpui::{Context, Window};
 
 use super::ConsoleDesktopApp;

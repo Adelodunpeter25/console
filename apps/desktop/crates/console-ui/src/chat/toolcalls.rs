@@ -40,10 +40,7 @@ const EDIT_DIFF_MAX_HEIGHT: f32 = 240.0;
 fn result_display_text(content: &serde_json::Value) -> String {
     use serde_json::Value;
     let mut content = content;
-    while let Some(inner) = content
-        .as_object()
-        .and_then(|object| object.get("content"))
-    {
+    while let Some(inner) = content.as_object().and_then(|object| object.get("content")) {
         content = inner;
     }
     if let Some(text) = content.as_str() {
@@ -356,10 +353,10 @@ impl ToolCalls {
                 FileDiff::new(change.path.clone(), diff)
             })
             .collect();
-        self.state.borrow_mut().parsed_diffs.insert(
-            call_id.to_string(),
-            (changes.to_vec(), diffs.clone()),
-        );
+        self.state
+            .borrow_mut()
+            .parsed_diffs
+            .insert(call_id.to_string(), (changes.to_vec(), diffs.clone()));
         diffs
     }
 

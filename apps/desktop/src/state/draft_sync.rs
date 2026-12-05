@@ -265,8 +265,8 @@ impl ConsoleDesktopApp {
         let Some(client) = self.client_for_draft_key(FLOATING_KEY) else {
             return;
         };
-        cx.spawn(async move |entity, cx| {
-            match client.drafts.get(FLOATING_KEY).await {
+        cx.spawn(
+            async move |entity, cx| match client.drafts.get(FLOATING_KEY).await {
                 Ok(Some(remote)) => {
                     cx.update(|cx| {
                         if let Some(app) = entity.upgrade() {
@@ -276,8 +276,8 @@ impl ConsoleDesktopApp {
                 }
                 Ok(None) => {}
                 Err(_) => {}
-            }
-        })
+            },
+        )
         .detach();
     }
 

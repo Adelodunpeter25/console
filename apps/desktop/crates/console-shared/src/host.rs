@@ -29,12 +29,11 @@ pub fn favicon_host(url: &str) -> Option<String> {
         return None;
     };
 
-    let authority = rest
-        .split(['/', '?', '#'])
-        .next()
-        .unwrap_or_default();
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
     let authority = authority.rsplit('@').next().unwrap_or(authority);
-    let host = authority.split_once(':').map_or(authority, |(host, _)| host);
+    let host = authority
+        .split_once(':')
+        .map_or(authority, |(host, _)| host);
     let host = host.to_ascii_lowercase();
     if host.is_empty()
         || !host.contains('.')

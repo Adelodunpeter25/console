@@ -20,8 +20,8 @@ use gpui::{
 };
 
 use crate::primitives::menu::{FloatingSurface, MenuAlign};
-use crate::utils::FilePreviewKind;
 use crate::theme::Theme;
+use crate::utils::FilePreviewKind;
 use crate::viewer::diff_viewer::{
     DIFF_LINE_HEIGHT, DiffViewer, EditorDiff, build_editor_diff_capped,
 };

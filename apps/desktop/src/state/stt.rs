@@ -90,7 +90,10 @@ impl ConsoleDesktopApp {
 
         let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
-            let result = client.stt.set_config(&provider, &account_id, &api_key).await;
+            let result = client
+                .stt
+                .set_config(&provider, &account_id, &api_key)
+                .await;
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {

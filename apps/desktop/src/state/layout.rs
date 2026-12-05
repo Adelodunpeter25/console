@@ -221,14 +221,17 @@ impl ConsoleDesktopApp {
         }
     }
 
-
     /// Serialize the persistable workspace document (compact JSON bytes), or
     /// `None` when serialization fails (nothing is written then).
     fn serialized_workspaces(&self) -> Option<(persistence::WorkspacesDocument, Vec<u8>)> {
         let mut workspaces_map = std::collections::HashMap::new();
 
         for (proj_id_opt, root) in &self.project_workspace_roots {
-            let workspace = self.persisted_desk(proj_id_opt, root, self.project_active_panes.get(proj_id_opt));
+            let workspace = self.persisted_desk(
+                proj_id_opt,
+                root,
+                self.project_active_panes.get(proj_id_opt),
+            );
             workspaces_map.insert(workspace.id.clone(), workspace);
         }
 
@@ -467,12 +470,16 @@ impl ConsoleDesktopApp {
             return;
         };
         self.session_layouts_cache.insert(key.clone(), persisted);
-        self.session_layouts_pending.borrow_mut().insert(key.clone());
+        self.session_layouts_pending
+            .borrow_mut()
+            .insert(key.clone());
         cx.spawn(async move |entity, cx| {
             let client = super::environments::client_for_env(&key.0, &url).await;
             match client
                 .sessions
-                .put_layout(&key.1, SESSION_LAYOUT_VERSION, &layout_json).await {
+                .put_layout(&key.1, SESSION_LAYOUT_VERSION, &layout_json)
+                .await
+            {
                 Ok(_) => {
                     let _ = cx.update(|cx| {
                         if let Some(app) = entity.upgrade() {
@@ -629,7 +636,9 @@ impl ConsoleDesktopApp {
             self.apply_persisted_session_layout(session_id, cached, false, cx);
         }
         // Nothing may be sent for this chat until its saved layout has been read.
-        self.session_layouts_restoring.borrow_mut().insert(key.clone());
+        self.session_layouts_restoring
+            .borrow_mut()
+            .insert(key.clone());
         let sid = session_id.to_string();
         cx.spawn(async move |entity, cx| {
             let client = super::environments::client_for_env(&key.0, &url).await;

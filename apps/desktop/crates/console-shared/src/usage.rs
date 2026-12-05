@@ -35,7 +35,12 @@ pub fn format_amount(value: f64, unit: &str) -> String {
     }
 }
 
-pub fn format_usage_value(used: Option<f64>, limit: Option<f64>, unit: &str, percent: f64) -> String {
+pub fn format_usage_value(
+    used: Option<f64>,
+    limit: Option<f64>,
+    unit: &str,
+    percent: f64,
+) -> String {
     match (used, limit) {
         (Some(used), Some(limit)) if unit != "percent" => format!(
             "{}/{}",

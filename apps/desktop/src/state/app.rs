@@ -567,19 +567,18 @@ impl ConsoleDesktopApp {
         // Focus the commit picker's search field two frames after its popover
         // opens: the panel is deferred, so the input is not in the dispatch
         // tree any earlier — and its arrow-key actions need it focused.
-        let changes_review_menu =
-            console_ui::primitives::ContextMenuHandle::new(cx).on_toggle({
-                let search = changes_review_search.clone();
-                move |open, window, cx| {
-                    if !open {
-                        return;
-                    }
-                    let focus = search.read(cx).focus();
-                    window.on_next_frame(move |window, _| {
-                        window.on_next_frame(move |window, cx| window.focus(&focus, cx));
-                    });
+        let changes_review_menu = console_ui::primitives::ContextMenuHandle::new(cx).on_toggle({
+            let search = changes_review_search.clone();
+            move |open, window, cx| {
+                if !open {
+                    return;
                 }
-            });
+                let focus = search.read(cx).focus();
+                window.on_next_frame(move |window, _| {
+                    window.on_next_frame(move |window, cx| window.focus(&focus, cx));
+                });
+            }
+        });
         let mut app = Self {
             client,
             transport: console_core::services::Transport,

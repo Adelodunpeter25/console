@@ -55,17 +55,20 @@ impl TranscriptView {
             if call_id.is_empty() {
                 continue;
             }
-            by_call.entry(call_id.to_owned()).or_default().push(ToolCallChange {
-                path: change.path.clone(),
-                turn_index: change.turn_index,
-                additions: change.additions,
-                deletions: change.deletions,
-                diff_text: change
-                    .diff_text
-                    .as_deref()
-                    .filter(|text| !text.trim().is_empty())
-                    .map(str::to_owned),
-            });
+            by_call
+                .entry(call_id.to_owned())
+                .or_default()
+                .push(ToolCallChange {
+                    path: change.path.clone(),
+                    turn_index: change.turn_index,
+                    additions: change.additions,
+                    deletions: change.deletions,
+                    diff_text: change
+                        .diff_text
+                        .as_deref()
+                        .filter(|text| !text.trim().is_empty())
+                        .map(str::to_owned),
+                });
         }
         let mut state = self.tool_calls_state.borrow_mut();
         state.tool_call_changes = by_call;

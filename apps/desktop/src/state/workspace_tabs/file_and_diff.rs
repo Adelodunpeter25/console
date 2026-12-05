@@ -17,10 +17,7 @@ impl ConsoleDesktopApp {
     /// The server's classification for this path when the file picker sent
     /// one; otherwise the local extension fallback. Fetching still uses the
     /// MIME type returned by the server.
-    pub(crate) fn file_preview_kind(
-        &self,
-        path: &str,
-    ) -> console_ui::utils::FilePreviewKind {
+    pub(crate) fn file_preview_kind(&self, path: &str) -> console_ui::utils::FilePreviewKind {
         use console_ui::utils::FilePreviewKind;
         self.file_preview_kinds
             .get(path)
@@ -439,9 +436,7 @@ impl ConsoleDesktopApp {
                     // details kinds have no endpoint, so size comes from the
                     // parent directory listing instead.
                     let result = match file_kind {
-                        FilePreviewKind::Video
-                        | FilePreviewKind::Audio
-                        | FilePreviewKind::Pdf => {
+                        FilePreviewKind::Video | FilePreviewKind::Audio | FilePreviewKind::Pdf => {
                             client.fs.media_file_meta(&file_path).await.map(|meta| {
                                 meta.map(|m| FileMediaDetails {
                                     kind: media_kind_for(file_kind),

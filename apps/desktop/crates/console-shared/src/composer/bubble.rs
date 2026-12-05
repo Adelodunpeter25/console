@@ -192,9 +192,10 @@ fn find_paste_label(remaining: &str) -> Option<(usize, usize)> {
 
 fn is_paste_path(path: &str) -> bool {
     path.contains("/pastes/")
-        || Path::new(path)
-            .file_name()
-            .is_some_and(|name| name.to_str().is_some_and(|name| name.starts_with("pasted-")))
+        || Path::new(path).file_name().is_some_and(|name| {
+            name.to_str()
+                .is_some_and(|name| name.starts_with("pasted-"))
+        })
 }
 
 fn at_mention_paths(content: &str) -> Vec<String> {

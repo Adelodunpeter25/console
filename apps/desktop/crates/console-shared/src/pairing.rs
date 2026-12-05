@@ -135,10 +135,7 @@ pub fn normalize_backend_url(input: &str) -> Option<String> {
     if lower.starts_with("http://") || lower.starts_with("https://") {
         return Some(trimmed.to_owned());
     }
-    Some(format!(
-        "{}://{trimmed}",
-        default_scheme(trimmed)
-    ))
+    Some(format!("{}://{trimmed}", default_scheme(trimmed)))
 }
 
 /// The node ID of a `console-iroh://<node-id>[/...]` address, if it is one.

@@ -251,11 +251,7 @@ pub struct HtmlCard {
 pub type WheelHandler = Rc<dyn Fn(f32)>;
 
 impl HtmlCard {
-    pub fn new(
-        row: impl Into<String>,
-        session_id: Option<String>,
-        artifact: HtmlArtifact,
-    ) -> Self {
+    pub fn new(row: impl Into<String>, session_id: Option<String>, artifact: HtmlArtifact) -> Self {
         Self {
             row: row.into(),
             session_id,
