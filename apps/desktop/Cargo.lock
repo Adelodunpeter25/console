@@ -1380,7 +1380,6 @@ dependencies = [
  "editor-ui",
  "gpui",
  "gpui_macros",
- "gpui_platform",
  "image",
  "imagesize 0.14.0",
  "log",

@@ -8,12 +8,17 @@ license.workspace = true
 prost = { workspace = true }
 pbjson = { workspace = true }
 serde = { workspace = true }
+
+[dev-dependencies]
 serde_json = { workspace = true }
 
 [build-dependencies]
 prost-build = { workspace = true }
 pbjson-build = { workspace = true }
 protoc-bin-vendored = { workspace = true }
+
+[lints]
+workspace = true
 
 
 [[test]]

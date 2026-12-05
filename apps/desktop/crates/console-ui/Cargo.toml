@@ -13,7 +13,6 @@ default = []
 [dependencies]
 gpui = { workspace = true }
 gpui_macros = { workspace = true }
-gpui_platform = { workspace = true }
 console-core = { workspace = true }
 console-shared = { workspace = true }
 syntax = { workspace = true }

@@ -9,3 +9,6 @@ iroh = "1.4"
 tokio = { workspace = true }
 anyhow = { workspace = true }
 log = { workspace = true }
+
+[lints]
+workspace = true
