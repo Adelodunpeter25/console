@@ -42,6 +42,7 @@ fn hash_cell_runs(runs: &[CellRun]) -> u64 {
         run.bold.hash(&mut h);
         run.italic.hash(&mut h);
         run.underline.hash(&mut h);
+        run.strike.hash(&mut h);
     }
     h.finish()
 }
@@ -54,6 +55,7 @@ struct CellRun {
     bold: bool,
     italic: bool,
     underline: bool,
+    strike: bool,
     text: String,
 }
 
@@ -209,6 +211,7 @@ pub(super) fn render_canvas_grid(
                 && last.bold == cell.flags.bold
                 && last.italic == cell.flags.italic
                 && last.underline == cell_underline
+                && last.strike == cell.flags.strike
             {
                 last.count += 1;
                 last.text.push(c);
@@ -221,6 +224,7 @@ pub(super) fn render_canvas_grid(
                     bold: cell.flags.bold,
                     italic: cell.flags.italic,
                     underline: cell_underline,
+                    strike: cell.flags.strike,
                     text: c.to_string(),
                 });
             }
@@ -288,7 +292,7 @@ pub(super) fn render_canvas_grid(
                 }
             }
 
-            if !run.text.trim().is_empty() || run.underline {
+            if !run.text.trim().is_empty() || run.underline || run.strike {
                 let font_weight = if run.bold {
                     gpui::FontWeight::BOLD
                 } else {
@@ -320,7 +324,10 @@ pub(super) fn render_canvas_grid(
                     } else {
                         None
                     },
-                    strikethrough: None,
+                    strikethrough: run.strike.then(|| gpui::StrikethroughStyle {
+                        color: Some(run.fg),
+                        thickness: px(1.0),
+                    }),
                 };
 
                 let shaped = window.text_system().shape_line(
@@ -467,7 +474,10 @@ fn paint_cursor_overlay(
         color: theme.cursor_text,
         background_color: None,
         underline: None,
-        strikethrough: None,
+        strikethrough: cell.flags.strike.then(|| gpui::StrikethroughStyle {
+            color: Some(theme.cursor_text),
+            thickness: px(1.0),
+        }),
     };
     let shaped = window.text_system().shape_line(
         SharedString::from(ch.to_string()),

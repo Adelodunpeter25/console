@@ -93,8 +93,14 @@ func baseEnv() []string {
 type PtySession struct {
 	ID        string
 	ProjectID string
-	cmd       *exec.Cmd
-	ptmx      *os.File
+	// Spawn parameters are kept on the session so a reattach can report
+	// them instead of whatever the new socket's query string contains.
+	Cwd   string
+	Shell string
+	Cols  int32
+	Rows  int32
+	cmd   *exec.Cmd
+	ptmx  *os.File
 
 	manager *PtyManager
 
@@ -119,15 +125,21 @@ type PtySession struct {
 	pending      [][]byte
 	pendingCount int
 
-	attachGen  uint64
-	graceTimer *time.Timer
+	attachGen    uint64
+	graceTimer   *time.Timer
+	graceExpired bool
 }
 
 // Attach connects a WS pump and delivers output held while nothing was
 // attached (spawn gap or a dropped socket). It returns a token for Detach so
-// a stale socket can't detach the one that replaced it.
-func (s *PtySession) Attach(onData func([]byte), onExit func(int)) uint64 {
+// a stale socket can't detach the one that replaced it, and false when the
+// detach grace period has already doomed the session.
+func (s *PtySession) Attach(onData func([]byte), onExit func(int)) (uint64, bool) {
 	s.outputMu.Lock()
+	if s.graceExpired || s.killed.Load() {
+		s.outputMu.Unlock()
+		return 0, false
+	}
 	s.attachGen++
 	gen := s.attachGen
 	if s.graceTimer != nil {
@@ -147,7 +159,7 @@ func (s *PtySession) Attach(onData func([]byte), onExit func(int)) uint64 {
 	for _, chunk := range toFlush {
 		onData(chunk)
 	}
-	return gen
+	return gen, true
 }
 
 // Detach holds output for a later Attach and kills the shell if none arrives
@@ -166,9 +178,13 @@ func (s *PtySession) Detach(gen uint64) {
 	}
 	s.graceTimer = time.AfterFunc(detachGrace, func() {
 		s.outputMu.Lock()
-		attached := s.onData != nil
+		expired := gen == s.attachGen && s.onData == nil && !s.graceExpired && !s.killed.Load()
+		if expired {
+			s.graceExpired = true
+			s.graceTimer = nil
+		}
 		s.outputMu.Unlock()
-		if !attached && s.manager != nil {
+		if expired && s.manager != nil {
 			s.manager.Kill(s.ID)
 		}
 	})
@@ -202,6 +218,13 @@ func (s *PtySession) Pid() int {
 	return s.cmd.Process.Pid
 }
 
+// Size reports the last applied PTY window size.
+func (s *PtySession) Size() (int32, int32) {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	return s.Cols, s.Rows
+}
+
 // Resize updates the PTY window size.
 func (s *PtySession) Resize(cols, rows int) error {
 	if cols < 1 || cols > 500 || rows < 1 || rows > 200 {
@@ -215,7 +238,11 @@ func (s *PtySession) Resize(cols, rows int) error {
 	if s.killed.Load() {
 		return fmt.Errorf("session killed")
 	}
-	return pty.Setsize(s.ptmx, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
+	if err := pty.Setsize(s.ptmx, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)}); err != nil {
+		return err
+	}
+	s.Cols, s.Rows = int32(cols), int32(rows)
+	return nil
 }
 
 func (s *PtySession) Kill() {
@@ -422,6 +449,20 @@ func (m *PtyManager) Spawn(params types.TerminalSpawnParams) (*PtySession, error
 		return nil, fmt.Errorf("Cannot spawn terminal: working directory is not a directory: %s", params.Cwd)
 	}
 
+	shell := params.Shell
+	if shell == "" {
+		shell = os.Getenv("SHELL")
+	}
+	if shell == "" {
+		shell = "/bin/bash"
+	}
+	if strings.Contains(shell, "\x00") {
+		return nil, fmt.Errorf("Invalid shell")
+	}
+	if !isAllowedShell(shell) && !isAllowedShell(path.Base(shell)) {
+		return nil, fmt.Errorf("Shell not allowed: %s", shell)
+	}
+
 	m.mu.Lock()
 	now := utils.NowMillis()
 	recent := m.spawnTimes[:0]
@@ -441,20 +482,6 @@ func (m *PtyManager) Spawn(params types.TerminalSpawnParams) (*PtySession, error
 	}
 	m.spawnTimes = append(m.spawnTimes, now)
 	m.mu.Unlock()
-
-	shell := params.Shell
-	if shell == "" {
-		shell = os.Getenv("SHELL")
-	}
-	if shell == "" {
-		shell = "/bin/bash"
-	}
-	if strings.Contains(shell, "\x00") {
-		return nil, fmt.Errorf("Invalid shell")
-	}
-	if !isAllowedShell(shell) && !isAllowedShell(path.Base(shell)) {
-		return nil, fmt.Errorf("Shell not allowed: %s", shell)
-	}
 
 	cols := params.Cols
 	if cols <= 0 {
@@ -483,13 +510,25 @@ func (m *PtyManager) Spawn(params types.TerminalSpawnParams) (*PtySession, error
 
 	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
 	if err != nil {
+		m.unchargeSpawn(now)
+		if cmd.Process != nil {
+			_ = cmd.Process.Kill()
+		}
 		return nil, err
 	}
 	projectID := ""
 	if m.projectByDir != nil {
 		projectID = m.projectByDir(params.Cwd)
 	}
-	session := &PtySession{ID: id, ProjectID: projectID, cmd: cmd, ptmx: ptmx, manager: m}
+	session := &PtySession{
+		ID: id, ProjectID: projectID, Cwd: params.Cwd, Shell: shell,
+		Cols: int32(cols), Rows: int32(rows), cmd: cmd, ptmx: ptmx, manager: m,
+	}
+	// Register before the pump starts: a shell that exits immediately must
+	// not be removed from the map and then resurrected by a late insert.
+	m.mu.Lock()
+	m.sessions[session.ID] = session
+	m.mu.Unlock()
 
 	// Pump PTY output through the coalescing queue.
 	go func() {
@@ -534,10 +573,20 @@ func (m *PtyManager) Spawn(params types.TerminalSpawnParams) (*PtySession, error
 		}
 	}()
 
-	m.mu.Lock()
-	m.sessions[session.ID] = session
-	m.mu.Unlock()
 	return session, nil
+}
+
+// unchargeSpawn returns a rate-limit slot reserved for a spawn that failed
+// before it became a session.
+func (m *PtyManager) unchargeSpawn(t int64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := len(m.spawnTimes) - 1; i >= 0; i-- {
+		if m.spawnTimes[i] == t {
+			m.spawnTimes = append(m.spawnTimes[:i], m.spawnTimes[i+1:]...)
+			return
+		}
+	}
 }
 
 func (m *PtyManager) remove(id string) {

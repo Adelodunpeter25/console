@@ -4,11 +4,18 @@
 //! module, their keystrokes are bound once in [`init`], and their handlers are
 //! registered once in [`init_handlers`].
 //!
-//! Bindings carry no key context on purpose, so they fire anywhere in the
-//! window that a deeper context (composer, menus, palette) has not claimed
-//! the same keystroke for itself.
+//! Bindings are scoped by key context: they fire anywhere in the window that
+//! a deeper context (composer, menus, palette) has not claimed the same
+//! keystroke for itself. On Linux/Windows `secondary` is Ctrl, so those
+//! bindings use a `!Terminal` predicate (parsed by `key_binding`) to leave
+//! shell keystrokes alone while the terminal is focused.
 
 use gpui::{App, KeyBinding, actions};
+
+#[cfg(not(target_os = "macos"))]
+const OUTSIDE_TERMINAL: Option<&str> = Some("!Terminal");
+#[cfg(target_os = "macos")]
+const OUTSIDE_TERMINAL: Option<&str> = None;
 
 actions!(
     console_global,
@@ -102,38 +109,50 @@ pub fn init(cx: &mut App) {
         // case-sensitively, and macOS reports an uppercase "N" while
         // Shift is held. (No separate cmd-* bindings — "cmd" parses to
         // the same platform modifier as "secondary".)
+        // Shift-modified Cmd/Ctrl combinations have no standard shell meaning,
+        // so window/tab creation stays available from inside a terminal.
         console_ui::key_binding("secondary-shift-n", NewWindow, None, cx),
         console_ui::key_binding("secondary-shift-N", NewWindow, None, cx),
         console_ui::key_binding("secondary-shift-t", NewTerminal, None, cx),
         console_ui::key_binding("secondary-shift-T", NewTerminal, None, cx),
         // Browser tabs are deferred on Windows.
         #[cfg(not(target_os = "windows"))]
-        console_ui::key_binding("secondary-shift-b", NewBrowser, None, cx),
+        console_ui::key_binding("secondary-shift-b", NewBrowser, OUTSIDE_TERMINAL, cx),
         #[cfg(not(target_os = "windows"))]
-        console_ui::key_binding("secondary-shift-B", NewBrowser, None, cx),
-        console_ui::key_binding("secondary-w", CloseTab, None, cx),
-        console_ui::key_binding("secondary-n", NewChat, None, cx),
+        console_ui::key_binding("secondary-shift-B", NewBrowser, OUTSIDE_TERMINAL, cx),
+        console_ui::key_binding("secondary-w", CloseTab, OUTSIDE_TERMINAL, cx),
+        console_ui::key_binding("secondary-n", NewChat, OUTSIDE_TERMINAL, cx),
         // ⇧⌘S files the chat away. Both letter spellings are bound for the
         // reason spelled out above: macOS reports an uppercase "S" while
         // Shift is held.
-        console_ui::key_binding("secondary-shift-s", SettleSession, None, cx),
-        console_ui::key_binding("secondary-shift-S", SettleSession, None, cx),
-        console_ui::key_binding("secondary-shift-p", PinSession, None, cx),
-        console_ui::key_binding("secondary-shift-P", PinSession, None, cx),
-        console_ui::key_binding("secondary-shift-d", DeleteSession, None, cx),
-        console_ui::key_binding("secondary-shift-D", DeleteSession, None, cx),
+        console_ui::key_binding("secondary-shift-s", SettleSession, OUTSIDE_TERMINAL, cx),
+        console_ui::key_binding("secondary-shift-S", SettleSession, OUTSIDE_TERMINAL, cx),
+        console_ui::key_binding("secondary-shift-p", PinSession, OUTSIDE_TERMINAL, cx),
+        console_ui::key_binding("secondary-shift-P", PinSession, OUTSIDE_TERMINAL, cx),
+        console_ui::key_binding("secondary-shift-d", DeleteSession, OUTSIDE_TERMINAL, cx),
+        console_ui::key_binding("secondary-shift-D", DeleteSession, OUTSIDE_TERMINAL, cx),
         // cmd-o / cmd-p — same as Zed; our File menu owns the key equivalents
         // so AppKit routes them to us instead of the system Open/Print handlers.
-        console_ui::key_binding("secondary-o", AddProject, None, cx),
-        console_ui::key_binding("secondary-p", QuickOpenFile, None, cx),
-        console_ui::key_binding("secondary-f", FocusSidebarSearch, None, cx),
-        console_ui::key_binding("secondary-k", ToggleCommandPalette, None, cx),
-        console_ui::key_binding("secondary-t", ToggleTabPalette, None, cx),
-        console_ui::key_binding("secondary-shift-f", ToggleGlobalSearch, None, cx),
-        console_ui::key_binding("secondary-shift-F", ToggleGlobalSearch, None, cx),
-        console_ui::key_binding("secondary-l", FocusComposer, None, cx),
-        console_ui::key_binding("secondary-/", ToggleModelPicker, None, cx),
-        console_ui::key_binding("secondary-.", ToggleThinkingPicker, None, cx),
+        console_ui::key_binding("secondary-o", AddProject, OUTSIDE_TERMINAL, cx),
+        console_ui::key_binding("secondary-p", QuickOpenFile, OUTSIDE_TERMINAL, cx),
+        console_ui::key_binding("secondary-f", FocusSidebarSearch, OUTSIDE_TERMINAL, cx),
+        console_ui::key_binding("secondary-k", ToggleCommandPalette, OUTSIDE_TERMINAL, cx),
+        console_ui::key_binding("secondary-t", ToggleTabPalette, OUTSIDE_TERMINAL, cx),
+        console_ui::key_binding(
+            "secondary-shift-f",
+            ToggleGlobalSearch,
+            OUTSIDE_TERMINAL,
+            cx,
+        ),
+        console_ui::key_binding(
+            "secondary-shift-F",
+            ToggleGlobalSearch,
+            OUTSIDE_TERMINAL,
+            cx,
+        ),
+        console_ui::key_binding("secondary-l", FocusComposer, OUTSIDE_TERMINAL, cx),
+        console_ui::key_binding("secondary-/", ToggleModelPicker, OUTSIDE_TERMINAL, cx),
+        console_ui::key_binding("secondary-.", ToggleThinkingPicker, OUTSIDE_TERMINAL, cx),
         // Plain `/` refocuses the open picker's search box. Scoped to the
         // menu context so it can only fire while a menu/popover card is
         // open — everywhere else `/` types normally. `ConsoleMenu` matches
@@ -144,31 +163,29 @@ pub fn init(cx: &mut App) {
         // Shift+Tab cycles approval mode, but only while the composer holds
         // focus — elsewhere Shift+Tab is focus-previous as usual.
         KeyBinding::new("shift-tab", CycleApprovalMode, Some("ComposerInput")),
-        console_ui::key_binding("secondary-,", OpenSettings, None, cx),
-        console_ui::key_binding("secondary-b", ToggleLeftSidebar, None, cx),
-        console_ui::key_binding("secondary-1", SwitchSession1, None, cx),
-        console_ui::key_binding("secondary-2", SwitchSession2, None, cx),
-        console_ui::key_binding("secondary-3", SwitchSession3, None, cx),
-        console_ui::key_binding("secondary-4", SwitchSession4, None, cx),
-        console_ui::key_binding("secondary-5", SwitchSession5, None, cx),
-        console_ui::key_binding("secondary-6", SwitchSession6, None, cx),
-        console_ui::key_binding("secondary-7", SwitchSession7, None, cx),
-        console_ui::key_binding("secondary-8", SwitchSession8, None, cx),
-        console_ui::key_binding("secondary-9", SwitchSession9, None, cx),
+        console_ui::key_binding("secondary-,", OpenSettings, OUTSIDE_TERMINAL, cx),
+        console_ui::key_binding("secondary-b", ToggleLeftSidebar, OUTSIDE_TERMINAL, cx),
+        console_ui::key_binding("secondary-1", SwitchSession1, OUTSIDE_TERMINAL, cx),
+        console_ui::key_binding("secondary-2", SwitchSession2, OUTSIDE_TERMINAL, cx),
+        console_ui::key_binding("secondary-3", SwitchSession3, OUTSIDE_TERMINAL, cx),
+        console_ui::key_binding("secondary-4", SwitchSession4, OUTSIDE_TERMINAL, cx),
+        console_ui::key_binding("secondary-5", SwitchSession5, OUTSIDE_TERMINAL, cx),
+        console_ui::key_binding("secondary-6", SwitchSession6, OUTSIDE_TERMINAL, cx),
+        console_ui::key_binding("secondary-7", SwitchSession7, OUTSIDE_TERMINAL, cx),
+        console_ui::key_binding("secondary-8", SwitchSession8, OUTSIDE_TERMINAL, cx),
+        console_ui::key_binding("secondary-9", SwitchSession9, OUTSIDE_TERMINAL, cx),
         // Option+1–9 (Alt elsewhere): switch tabs within the active workspace
-        // pane. `alt` is the Option modifier in GPUI keystroke strings. These
-        // intentionally shadow the focused terminal's own key handling —
-        // GPUI dispatches action bindings before element key listeners —
-        // so tab switching works from anywhere, terminals included.
-        KeyBinding::new("alt-1", SwitchWorkspaceTab1, None),
-        KeyBinding::new("alt-2", SwitchWorkspaceTab2, None),
-        KeyBinding::new("alt-3", SwitchWorkspaceTab3, None),
-        KeyBinding::new("alt-4", SwitchWorkspaceTab4, None),
-        KeyBinding::new("alt-5", SwitchWorkspaceTab5, None),
-        KeyBinding::new("alt-6", SwitchWorkspaceTab6, None),
-        KeyBinding::new("alt-7", SwitchWorkspaceTab7, None),
-        KeyBinding::new("alt-8", SwitchWorkspaceTab8, None),
-        KeyBinding::new("alt-9", SwitchWorkspaceTab9, None),
+        // pane. The terminal owns these keystrokes for its shell, so they
+        // use the same negated context predicate on every OS.
+        KeyBinding::new("alt-1", SwitchWorkspaceTab1, Some("!Terminal")),
+        KeyBinding::new("alt-2", SwitchWorkspaceTab2, Some("!Terminal")),
+        KeyBinding::new("alt-3", SwitchWorkspaceTab3, Some("!Terminal")),
+        KeyBinding::new("alt-4", SwitchWorkspaceTab4, Some("!Terminal")),
+        KeyBinding::new("alt-5", SwitchWorkspaceTab5, Some("!Terminal")),
+        KeyBinding::new("alt-6", SwitchWorkspaceTab6, Some("!Terminal")),
+        KeyBinding::new("alt-7", SwitchWorkspaceTab7, Some("!Terminal")),
+        KeyBinding::new("alt-8", SwitchWorkspaceTab8, Some("!Terminal")),
+        KeyBinding::new("alt-9", SwitchWorkspaceTab9, Some("!Terminal")),
     ]);
 }
 

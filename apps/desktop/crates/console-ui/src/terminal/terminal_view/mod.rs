@@ -3,7 +3,7 @@ use console_core::services::Transport;
 use console_core::types::terminal::{TerminalSize, TerminalSpawnParams, TerminalStatus};
 use gpui::{
     App, Bounds, Context, ElementInputHandler, EntityInputHandler, ExternalPaths, FocusHandle,
-    Focusable, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
+    Focusable, IntoElement, KeyDownEvent, KeyUpEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, ParentElement, Pixels, Render, ScrollEvent, SharedString, Styled, UTF16Selection,
     Window, div, prelude::*, px,
 };
@@ -12,9 +12,10 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use termy_core::{
-    TerminalMouseButton, TerminalMouseEventKind, TerminalMouseModifiers, TerminalMousePosition,
-    encode_mouse_report,
+    TerminalKeyEventKind, TerminalMouseButton, TerminalMouseEventKind, TerminalMouseModifiers,
+    TerminalMousePosition, encode_mouse_report,
 };
 
 use super::actions::{TerminalShiftTab, TerminalTab};
@@ -44,6 +45,9 @@ pub struct TerminalCellPos {
 pub struct TerminalView {
     focus: FocusHandle,
     handle: Option<Arc<console_core::services::terminal::TerminalHandle>>,
+    /// Set by `kill` so a close during the async spawn kills the handle as
+    /// soon as it exists; the PTY has no handle to kill before then.
+    kill_requested: Arc<AtomicBool>,
     /// Shared snapshot: cloned as `Arc` (refcount bump) per render instead of
     /// a deep grid clone, so idle frames stay O(1) before paint.
     snapshot: Option<Arc<console_core::types::terminal::TerminalGridSnapshot>>,
@@ -68,7 +72,10 @@ pub struct TerminalView {
     /// frames repaint cached rows without shaping. Cleared on theme change
     /// (resolved colors are baked into cached runs).
     paint_cache: Rc<RefCell<HashMap<u16, CachedRowPaint>>>,
-    cache_theme: Option<(gpui::Hsla, gpui::Hsla)>,
+    /// Full theme the cached rows were shaped with; any color change
+    /// invalidates them (foreground, selection and palette colors are baked
+    /// into shaped runs).
+    cache_theme: Option<TerminalTheme>,
     /// Display offset the paint cache was last aligned to. Scrolling moves
     /// viewport content between rows; shifting cached entries with the
     /// offset avoids re-shaping every row per scroll step.
@@ -115,6 +122,7 @@ impl TerminalView {
         let mut this = Self {
             focus,
             handle: None,
+            kill_requested: Arc::new(AtomicBool::new(false)),
             snapshot: None,
             cached_mouse_mode: termy_core::TerminalMouseMode::default(),
             status: TerminalStatus::Spawning,
@@ -164,6 +172,7 @@ impl TerminalView {
         cx: &mut Context<Self>,
     ) {
         let size = self.size;
+        let kill_requested = self.kill_requested.clone();
 
         cx.spawn(async move |this, cx| {
             // The transport hands back one handle shape, so nothing below
@@ -179,6 +188,12 @@ impl TerminalView {
                     return;
                 }
             };
+
+            // The view may have been closed while the WS spawn was in flight.
+            if kill_requested.load(Ordering::Acquire) {
+                handle.kill();
+                return;
+            }
 
             let handle_for_watch = handle.clone();
             // Termy's internal state is guarded by a *blocking* mutex that the
@@ -265,6 +280,10 @@ impl TerminalView {
                     let _ = this_watch.update(cx, |view, cx| {
                         view.snapshot = Some(Arc::new(snapshot));
                         view.cached_mouse_mode = mouse_mode;
+                        // Keep the local offset within the backend's real
+                        // history bounds after scrolls it had to clamp.
+                        view.scrollback_offset =
+                            view.scrollback_offset.min(scroll_state.0 as i32).max(0);
                         view.cached_scroll = scroll_state;
                         view.cached_alt_screen = is_alt_screen;
                         view.status = status;
@@ -293,6 +312,7 @@ impl TerminalView {
     }
 
     pub fn kill(&self) {
+        self.kill_requested.store(true, Ordering::Release);
         if let Some(h) = &self.handle {
             h.kill();
         }
@@ -380,6 +400,58 @@ impl TerminalView {
         true
     }
 
+    fn terminal_mouse_button(button: MouseButton) -> Option<TerminalMouseButton> {
+        match button {
+            MouseButton::Left => Some(TerminalMouseButton::Left),
+            MouseButton::Middle => Some(TerminalMouseButton::Middle),
+            MouseButton::Right => Some(TerminalMouseButton::Right),
+            _ => None,
+        }
+    }
+
+    fn report_button_press(
+        &mut self,
+        button: MouseButton,
+        pos: TerminalCellPos,
+        modifiers: gpui::Modifiers,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(b) = Self::terminal_mouse_button(button) else {
+            return;
+        };
+        if modifiers.shift {
+            return;
+        }
+        if self.forward_mouse_report(TerminalMouseEventKind::Press(b), pos, modifiers) {
+            self.mouse_down = Some(b);
+            cx.notify();
+        }
+    }
+
+    fn finish_button(
+        &mut self,
+        button: MouseButton,
+        pos: TerminalCellPos,
+        modifiers: gpui::Modifiers,
+        cx: &mut Context<Self>,
+    ) {
+        let held = Self::terminal_mouse_button(button).is_some_and(|b| self.mouse_down == Some(b));
+        if held {
+            let b = self.mouse_down.take().expect("held button");
+            self.forward_mouse_report(TerminalMouseEventKind::Release(b), pos, modifiers);
+            cx.notify();
+            return;
+        }
+        // Left-click selection ends here too when the release was outside the pane.
+        if matches!(button, MouseButton::Left) && self.selection_dragging {
+            self.selection_dragging = false;
+            if self.selection_anchor == self.selection_head {
+                self.clear_selection();
+            }
+            cx.notify();
+        }
+    }
+
     /// Jump back to the live prompt, locally and in the backend. Any fresh
     /// input (keys, paste, drops) calls this so the viewport follows output.
     pub fn scroll_to_bottom(&mut self) {
@@ -404,7 +476,9 @@ impl TerminalView {
         if let Some(h) = &self.handle {
             h.scroll(delta);
         }
-        self.scrollback_offset = (self.scrollback_offset + delta).max(0);
+        // Base the local mirror on the backend's last reported offset; it can
+        // differ when the backend clamps an out-of-range scroll.
+        self.scrollback_offset = (self.cached_scroll.0 as i32 + delta).max(0);
     }
 }
 
@@ -510,22 +584,26 @@ impl Render for TerminalView {
         let view_handle = cx.entity();
         let view_for_key = view_handle.clone();
         let handle_for_key = self.handle.clone();
+        let handle_for_key_up = self.handle.clone();
         let focus_for_key = self.focus.clone();
         let keyboard_mode = snapshot
             .as_ref()
             .map(|s| s.keyboard_mode)
             .unwrap_or_default();
+        let keyboard_mode_for_up = keyboard_mode;
         let bracketed_paste = snapshot
             .as_ref()
             .map(|s| s.bracketed_paste)
             .unwrap_or(false);
         let selection_range = self.selection_range();
-        let render_cursor = self.scrollback_offset == 0;
+        // The backend is authoritative: the local offset mirror can lag or be
+        // clamped, and must not leave a cursor painted in scrollback.
+        let render_cursor = self.cached_scroll.0 == 0;
         // Theme change invalidates every cached row (resolved colors are
         // baked into cached runs).
-        if self.cache_theme != Some((ttheme.background, ttheme.foreground)) {
+        if self.cache_theme != Some(ttheme) {
             self.paint_cache.borrow_mut().clear();
-            self.cache_theme = Some((ttheme.background, ttheme.foreground));
+            self.cache_theme = Some(ttheme);
         }
         // Scrolling shifts viewport content between rows. Move cached
         // entries with the display offset so only rows entering the
@@ -585,6 +663,7 @@ impl Render for TerminalView {
                 .on_mouse_move(
                     cx.listener(move |this, event: &MouseMoveEvent, _window, cx| {
                         if this.scrollbar_dragging
+                            && event.pressed_button == Some(MouseButton::Left)
                             && let Some(bounds) = this.scrollbar_bounds
                         {
                             let height = f32::from(bounds.size.height);
@@ -599,6 +678,15 @@ impl Render for TerminalView {
                     }),
                 )
                 .on_mouse_up(
+                    MouseButton::Left,
+                    cx.listener(move |this, _event: &MouseUpEvent, _window, cx| {
+                        if this.scrollbar_dragging {
+                            this.scrollbar_dragging = false;
+                            cx.notify();
+                        }
+                    }),
+                )
+                .on_mouse_up_out(
                     MouseButton::Left,
                     cx.listener(move |this, _event: &MouseUpEvent, _window, cx| {
                         if this.scrollbar_dragging {
@@ -721,7 +809,8 @@ impl Render for TerminalView {
                         return;
                     }
 
-                    // Printable characters without Ctrl/Alt/Platform are delegated to IME / InputHandler
+                    // Normal text goes through IME / InputHandler. A TUI that
+                    // asked for report-all keys needs the raw keystroke instead.
                     let key = event.keystroke.key.as_str();
                     let is_plain_printable = event.keystroke.key_char.is_some()
                         && !event.keystroke.modifiers.control
@@ -732,12 +821,18 @@ impl Render for TerminalView {
                             key,
                             "enter" | "tab" | "space" | "backspace" | "escape" | "delete"
                         );
-                    if is_plain_printable {
-                        // Let the event propagate to EntityInputHandler::replace_text_in_range
+                    if is_plain_printable && !keyboard_mode.report_all_keys_as_esc() {
                         return;
                     }
 
-                    if let Some(bytes) = TerminalView::key_to_bytes(event, keyboard_mode) {
+                    let event_kind = if event.is_held {
+                        TerminalKeyEventKind::Repeat
+                    } else {
+                        TerminalKeyEventKind::Press
+                    };
+                    if let Some(bytes) =
+                        TerminalView::key_to_bytes(event, keyboard_mode, event_kind)
+                    {
                         if let Some(h) = &handle_for_key {
                             h.send_input(bytes);
                         }
@@ -751,6 +846,22 @@ impl Render for TerminalView {
                     }
                 },
             )
+            .on_key_up(move |event: &KeyUpEvent, _window, cx| {
+                if !keyboard_mode_for_up.report_event_types() {
+                    return;
+                }
+                let bytes = TerminalView::keystroke_to_bytes(
+                    event.keystroke.key.as_str(),
+                    event.keystroke.key_char.clone(),
+                    &event.keystroke.modifiers,
+                    keyboard_mode_for_up,
+                    TerminalKeyEventKind::Release,
+                );
+                if let (Some(bytes), Some(h)) = (bytes, &handle_for_key_up) {
+                    h.send_input(bytes);
+                    cx.stop_propagation();
+                }
+            })
             .on_scroll(cx.listener(move |this, event: &ScrollEvent, _window, cx| {
                 let delta = match event.delta {
                     gpui::ScrollDelta::Lines(lines) => lines.y.round() as i32,
@@ -780,7 +891,7 @@ impl Render for TerminalView {
                 }
                 if let Some(h) = &this.handle {
                     h.scroll(delta);
-                    this.scrollback_offset = (this.scrollback_offset + delta).max(0);
+                    this.scrollback_offset = (this.cached_scroll.0 as i32 + delta).max(0);
                     cx.stop_propagation();
                 }
             }))
@@ -826,22 +937,16 @@ impl Render for TerminalView {
                                     let pos =
                                         this.cell_at_point(event.position.x, event.position.y);
 
-                                    // TUI mouse reporting (btop, opencode, ...): when
-                                    // the shell enabled mouse mode, forward the click
-                                    // as an escape report instead of doing local
-                                    // selection. Shift bypasses reporting so text can
-                                    // still be selected and copied.
-                                    if !event.modifiers.shift
-                                        && this.forward_mouse_report(
-                                            TerminalMouseEventKind::Press(
-                                                TerminalMouseButton::Left,
-                                            ),
-                                            pos,
-                                            event.modifiers,
-                                        )
-                                    {
-                                        this.mouse_down = Some(TerminalMouseButton::Left);
-                                        cx.notify();
+                                    // TUI mouse reporting (btop, opencode, ...):
+                                    // Shift bypasses it so text can still be
+                                    // selected and copied.
+                                    this.report_button_press(
+                                        MouseButton::Left,
+                                        pos,
+                                        event.modifiers,
+                                        cx,
+                                    );
+                                    if this.mouse_down == Some(TerminalMouseButton::Left) {
                                         return;
                                     }
 
@@ -889,13 +994,53 @@ impl Render for TerminalView {
                                     cx.notify();
                                 }),
                             )
+                            .on_mouse_down(
+                                MouseButton::Right,
+                                cx.listener(move |this, event: &MouseDownEvent, _window, cx| {
+                                    let pos =
+                                        this.cell_at_point(event.position.x, event.position.y);
+                                    this.report_button_press(
+                                        MouseButton::Right,
+                                        pos,
+                                        event.modifiers,
+                                        cx,
+                                    );
+                                }),
+                            )
+                            .on_mouse_down(
+                                MouseButton::Middle,
+                                cx.listener(move |this, event: &MouseDownEvent, _window, cx| {
+                                    let pos =
+                                        this.cell_at_point(event.position.x, event.position.y);
+                                    this.report_button_press(
+                                        MouseButton::Middle,
+                                        pos,
+                                        event.modifiers,
+                                        cx,
+                                    );
+                                }),
+                            )
                             .on_mouse_move(cx.listener(
                                 move |this, event: &MouseMoveEvent, _window, cx| {
-                                    // TUI mouse reporting: drag (1002) or full motion
-                                    // (1003) reports instead of local selection drags.
-                                    if this.mouse_mode().enabled {
-                                        let pos =
-                                            this.cell_at_point(event.position.x, event.position.y);
+                                    let pos =
+                                        this.cell_at_point(event.position.x, event.position.y);
+                                    // A release outside the pane never reaches our
+                                    // mouse-up listeners; the next move proves the
+                                    // button is no longer held.
+                                    if this.mouse_down.is_some()
+                                        && event
+                                            .pressed_button
+                                            .and_then(TerminalView::terminal_mouse_button)
+                                            != this.mouse_down
+                                    {
+                                        this.mouse_down = None;
+                                        cx.notify();
+                                    }
+
+                                    // TUI mouse reporting: drag (1002) or full
+                                    // motion (1003) reports instead of local
+                                    // selection drags. Shift always selects.
+                                    if this.mouse_mode().enabled && !event.modifiers.shift {
                                         match this.mouse_down {
                                             Some(button) => {
                                                 if !this.forward_mouse_report(
@@ -923,38 +1068,81 @@ impl Render for TerminalView {
                                         }
                                         return;
                                     }
-                                    if this.selection_dragging {
-                                        let pos =
-                                            this.cell_at_point(event.position.x, event.position.y);
-                                        if this.selection_head != Some(pos) {
-                                            this.selection_head = Some(pos);
-                                            cx.notify();
-                                        }
+                                    if this.selection_dragging
+                                        && event.pressed_button == Some(MouseButton::Left)
+                                        && this.selection_head != Some(pos)
+                                    {
+                                        this.selection_head = Some(pos);
+                                        cx.notify();
                                     }
                                 },
                             ))
                             .on_mouse_up(
                                 MouseButton::Left,
                                 cx.listener(move |this, event: &MouseUpEvent, _window, cx| {
-                                    // Release report for an in-progress TUI mouse drag/click.
-                                    if let Some(button) = this.mouse_down.take() {
-                                        let pos =
-                                            this.cell_at_point(event.position.x, event.position.y);
-                                        this.forward_mouse_report(
-                                            TerminalMouseEventKind::Release(button),
-                                            pos,
-                                            event.modifiers,
-                                        );
-                                        cx.notify();
-                                        return;
-                                    }
-                                    if this.selection_dragging {
-                                        this.selection_dragging = false;
-                                        if this.selection_anchor == this.selection_head {
-                                            this.clear_selection();
-                                        }
-                                        cx.notify();
-                                    }
+                                    let pos =
+                                        this.cell_at_point(event.position.x, event.position.y);
+                                    this.finish_button(MouseButton::Left, pos, event.modifiers, cx);
+                                }),
+                            )
+                            .on_mouse_up(
+                                MouseButton::Right,
+                                cx.listener(move |this, event: &MouseUpEvent, _window, cx| {
+                                    let pos =
+                                        this.cell_at_point(event.position.x, event.position.y);
+                                    this.finish_button(
+                                        MouseButton::Right,
+                                        pos,
+                                        event.modifiers,
+                                        cx,
+                                    );
+                                }),
+                            )
+                            .on_mouse_up(
+                                MouseButton::Middle,
+                                cx.listener(move |this, event: &MouseUpEvent, _window, cx| {
+                                    let pos =
+                                        this.cell_at_point(event.position.x, event.position.y);
+                                    this.finish_button(
+                                        MouseButton::Middle,
+                                        pos,
+                                        event.modifiers,
+                                        cx,
+                                    );
+                                }),
+                            )
+                            .on_mouse_up_out(
+                                MouseButton::Left,
+                                cx.listener(move |this, event: &MouseUpEvent, _window, cx| {
+                                    let pos =
+                                        this.cell_at_point(event.position.x, event.position.y);
+                                    this.finish_button(MouseButton::Left, pos, event.modifiers, cx);
+                                }),
+                            )
+                            .on_mouse_up_out(
+                                MouseButton::Right,
+                                cx.listener(move |this, event: &MouseUpEvent, _window, cx| {
+                                    let pos =
+                                        this.cell_at_point(event.position.x, event.position.y);
+                                    this.finish_button(
+                                        MouseButton::Right,
+                                        pos,
+                                        event.modifiers,
+                                        cx,
+                                    );
+                                }),
+                            )
+                            .on_mouse_up_out(
+                                MouseButton::Middle,
+                                cx.listener(move |this, event: &MouseUpEvent, _window, cx| {
+                                    let pos =
+                                        this.cell_at_point(event.position.x, event.position.y);
+                                    this.finish_button(
+                                        MouseButton::Middle,
+                                        pos,
+                                        event.modifiers,
+                                        cx,
+                                    );
                                 }),
                             )
                             .child(

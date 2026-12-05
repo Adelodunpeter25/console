@@ -93,6 +93,17 @@ func handleTerminalConn(conn *websocket.Conn, ptyManager *terminalsvc.PtyManager
 		}
 	}()
 
+	sendClose := func(code int, reason string) {
+		connMu.Lock()
+		defer connMu.Unlock()
+		if connClosed {
+			return
+		}
+		_ = conn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(code, reason))
+		connClosed = true
+		_ = conn.Close()
+	}
+
 	sendProto := func(msg proto.Message) {
 		connMu.Lock()
 		defer connMu.Unlock()
@@ -146,8 +157,7 @@ func handleTerminalConn(conn *websocket.Conn, ptyManager *terminalsvc.PtyManager
 		session = ptyManager.Get(params.SessionID)
 		if session == nil {
 			sendError("Terminal session expired.")
-			_ = conn.WriteMessage(websocket.CloseMessage,
-				websocket.FormatCloseMessage(4001, "Session expired"))
+			sendClose(4001, "Session expired")
 			return
 		}
 	} else {
@@ -155,8 +165,7 @@ func handleTerminalConn(conn *websocket.Conn, ptyManager *terminalsvc.PtyManager
 		session, err = ptyManager.Spawn(params)
 		if err != nil {
 			sendError(err.Error())
-			_ = conn.WriteMessage(websocket.CloseMessage,
-				websocket.FormatCloseMessage(4000, "Spawn failed"))
+			sendClose(4000, "Spawn failed")
 			return
 		}
 	}
@@ -168,38 +177,60 @@ func handleTerminalConn(conn *websocket.Conn, ptyManager *terminalsvc.PtyManager
 	// flushes directly; the session queue itself is bounded at 8MB with
 	// oldest-drop.
 	decoder := terminalsvc.NewUTF8Decoder()
+	sendOutput := func(text string) {
+		if text == "" {
+			return
+		}
+		sendProto(&consolev1.TerminalServerMessage{Event: &consolev1.TerminalServerMessage_Output{
+			Output: &consolev1.TerminalOutput{Data: text},
+		}})
+	}
+	flushDecoder := func() {
+		if !params.Binary {
+			sendOutput(decoder.Flush())
+		}
+	}
+
+	var exitOnce sync.Once
+	sendExit := func(code int) {
+		exitOnce.Do(func() {
+			code32 := int32(code)
+			sendProto(&consolev1.TerminalServerMessage{Event: &consolev1.TerminalServerMessage_Exit{
+				Exit: &consolev1.TerminalExit{Code: &code32},
+			}})
+		})
+	}
 
 	var attachGen uint64
-	defer func() { session.Detach(attachGen) }()
-	// Spawned goes out before any held output is replayed.
+	// Spawned goes out before any held output is replayed. On reattach the
+	// session holds the real values; the new request's query may be empty.
+	cols, rows := session.Size()
 	sendProto(&consolev1.TerminalServerMessage{Event: &consolev1.TerminalServerMessage_Spawned{
 		Spawned: &consolev1.TerminalSpawned{
-			Id: session.ID, Pid: int32(session.Pid()), Cwd: params.Cwd, Shell: params.Shell,
-			Cols: int32(params.Cols), Rows: int32(params.Rows),
+			Id: session.ID, Pid: int32(session.Pid()), Cwd: session.Cwd, Shell: session.Shell,
+			Cols: cols, Rows: rows,
 		},
 	}})
-	attachGen = session.Attach(func(chunk []byte) {
+	gen, ok := session.Attach(func(chunk []byte) {
 		if params.Binary {
 			sendBinary(chunk)
 		} else {
-			text := decoder.Decode(chunk)
-			if text != "" {
-				sendProto(&consolev1.TerminalServerMessage{Event: &consolev1.TerminalServerMessage_Output{
-					Output: &consolev1.TerminalOutput{Data: text},
-				}})
-			}
+			sendOutput(decoder.Decode(chunk))
 		}
-	}, func(code int) {
-		code32 := int32(code)
-		sendProto(&consolev1.TerminalServerMessage{Event: &consolev1.TerminalServerMessage_Exit{
-			Exit: &consolev1.TerminalExit{Code: &code32},
-		}})
-	})
+	}, sendExit)
+	if !ok {
+		sendError("Terminal session expired.")
+		sendClose(4001, "Session expired")
+		return
+	}
+	attachGen = gen
+	defer func() { session.Detach(attachGen) }()
 
 	for {
 		msgType, data, err := conn.ReadMessage()
 		if err != nil {
 			slog.Debug("terminal socket closed", "session", session.ID, "error", err)
+			flushDecoder()
 			connMu.Lock()
 			connClosed = true
 			connMu.Unlock()
@@ -249,8 +280,13 @@ func handleTerminalConn(conn *websocket.Conn, ptyManager *terminalsvc.PtyManager
 				}
 				_ = session.Write([]byte(e.Input.GetData()))
 			case *consolev1.TerminalClientMessage_Resize:
-				_ = session.Resize(int(e.Resize.GetCols()), int(e.Resize.GetRows()))
+				if err := session.Resize(int(e.Resize.GetCols()), int(e.Resize.GetRows())); err != nil {
+					sendError("Resize failed: " + err.Error())
+				}
 			case *consolev1.TerminalClientMessage_Kill:
+				flushDecoder()
+				sendExit(0)
+				sendClose(websocket.CloseNormalClosure, "")
 				ptyManager.Kill(session.ID)
 				return
 			default:

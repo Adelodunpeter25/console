@@ -5,12 +5,54 @@
 //! Live output streaming for a selected shell went away with the Shells
 //! inspector tab; the pill popover lists running shells and stops them.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use console_core::BackgroundWork;
 use gpui::Context;
 
 use super::ConsoleDesktopApp;
+
+// App state is single-threaded; the token and its active flag are per session
+// so a poll response from a cancelled chain cannot rewrite the shells pill.
+thread_local! {
+    static SHELL_POLL_TOKENS: RefCell<HashMap<String, (u64, bool)>> = RefCell::new(HashMap::new());
+}
+
+fn next_shell_poll_token(session_id: &str, active: bool) -> u64 {
+    SHELL_POLL_TOKENS.with(|tokens| {
+        let mut tokens = tokens.borrow_mut();
+        let entry = tokens.entry(session_id.to_string()).or_insert((0, false));
+        entry.0 = entry.0.wrapping_add(1);
+        entry.1 = active;
+        entry.0
+    })
+}
+
+fn begin_shell_poll(session_id: &str) -> Option<u64> {
+    let active = SHELL_POLL_TOKENS.with(|tokens| {
+        tokens
+            .borrow()
+            .get(session_id)
+            .is_some_and(|(_, active)| *active)
+    });
+    (!active).then(|| next_shell_poll_token(session_id, true))
+}
+
+fn cancel_shell_poll(session_id: &str) {
+    next_shell_poll_token(session_id, false);
+}
+
+fn is_current_shell_poll(session_id: &str, token: u64) -> bool {
+    SHELL_POLL_TOKENS.with(|tokens| tokens.borrow().get(session_id) == Some(&(token, true)))
+}
+
+fn finish_shell_poll(session_id: &str, token: u64) {
+    if is_current_shell_poll(session_id, token) {
+        cancel_shell_poll(session_id);
+    }
+}
 
 impl ConsoleDesktopApp {
     /// Fold one work record into the session's list (by id).
@@ -30,8 +72,14 @@ impl ConsoleDesktopApp {
                 None => list.push(work.clone()),
             }
         });
-        if work.is_running_shell() {
+        let has_running = self
+            .session_background_work
+            .get(session_id)
+            .is_some_and(|list| list.iter().any(|w| w.is_running_shell()));
+        if has_running {
             self.poll_background_shells(session_id.to_string(), cx);
+        } else {
+            cancel_shell_poll(session_id);
         }
         cx.notify();
     }
@@ -62,6 +110,8 @@ impl ConsoleDesktopApp {
             .insert(session_id.clone(), Rc::from(list));
         if has_running {
             self.poll_background_shells(session_id, cx);
+        } else {
+            cancel_shell_poll(&session_id);
         }
         cx.notify();
     }
@@ -87,27 +137,48 @@ impl ConsoleDesktopApp {
 
     /// Poll while detached shells are running in the session to keep the pill honest.
     pub(crate) fn poll_background_shells(&mut self, session_id: String, cx: &mut Context<Self>) {
+        let Some(token) = begin_shell_poll(&session_id) else {
+            return;
+        };
         let client = self.client_for_session(&session_id);
         cx.spawn(async move |entity, cx| {
-            cx.background_executor()
-                .timer(std::time::Duration::from_secs(3))
-                .await;
-            let Ok(list) = client.runs.list_background_work(&session_id).await else {
-                return;
-            };
-            let has_running = list.iter().any(|w| w.is_running_shell());
-            let _ = cx.update(|cx| {
-                if let Some(app) = entity.upgrade() {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(3))
+                    .await;
+                let Ok(list) = client.runs.list_background_work(&session_id).await else {
+                    let keep_polling = cx.update(|_cx| {
+                        entity.upgrade().is_some() && is_current_shell_poll(&session_id, token)
+                    });
+                    if !keep_polling {
+                        break;
+                    }
+                    continue;
+                };
+                let has_running = list.iter().any(|w| w.is_running_shell());
+                let keep_polling = cx.update(|cx| {
+                    let Some(app) = entity.upgrade() else {
+                        return false;
+                    };
+                    let mut keep = false;
                     app.update(cx, |this, cx| {
+                        if !is_current_shell_poll(&session_id, token) {
+                            return;
+                        }
                         this.session_background_work
                             .insert(session_id.clone(), Rc::from(list));
-                        if has_running {
-                            this.poll_background_shells(session_id, cx);
-                        }
                         cx.notify();
+                        keep = has_running;
+                        if !has_running {
+                            finish_shell_poll(&session_id, token);
+                        }
                     });
+                    keep
+                });
+                if !keep_polling {
+                    break;
                 }
-            });
+            }
         })
         .detach();
     }
@@ -119,19 +190,20 @@ impl ConsoleDesktopApp {
         work_id: String,
         cx: &mut Context<Self>,
     ) {
+        // Invalidate an in-flight poll before cancelling: its older work list
+        // would otherwise put a stopped shell back on the pill.
+        cancel_shell_poll(&session_id);
         let client = self.client_for_session(&session_id);
         cx.spawn(async move |entity, cx| {
-            let Ok(work) = client
+            let result = client
                 .runs
                 .cancel_background_work(&session_id, &work_id)
-                .await
-            else {
-                return;
-            };
+                .await;
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
-                    app.update(cx, |this, cx| {
-                        this.upsert_background_work(&session_id, work, cx);
+                    app.update(cx, |this, cx| match result {
+                        Ok(work) => this.upsert_background_work(&session_id, work, cx),
+                        Err(_) => this.poll_background_shells(session_id, cx),
                     });
                 }
             });

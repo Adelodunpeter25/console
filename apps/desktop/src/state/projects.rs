@@ -104,14 +104,23 @@ impl ConsoleDesktopApp {
             .into_iter()
             .find(|leaf| leaf.id == pane_id)
             .and_then(|leaf| leaf.active_tab_id.clone());
+        // A live terminal is already running in its spawn cwd. Moving its tab
+        // would only relabel it, leaving the shell in the old project.
+        let live_terminal_tab = active_tab_id
+            .as_deref()
+            .is_some_and(|tid| self.is_terminal_running(tid, cx));
 
         if old_workspace_id != new_workspace_id {
             // Move the pane's active tab into the new folder's workspace so a
             // workspace never holds tabs from another folder. Immediate switch
             // to the new workspace keeps the moved chat visible.
-            let mut moved_tab = active_tab_id.and_then(|tid| {
-                console_ui::workspace::ops::take_tab(&mut self.workspace_root, &tid)
-            });
+            let mut moved_tab = if live_terminal_tab {
+                None
+            } else {
+                active_tab_id.and_then(|tid| {
+                    console_ui::workspace::ops::take_tab(&mut self.workspace_root, &tid)
+                })
+            };
             if let Some(tab) = moved_tab.as_mut() {
                 tab.set_project_id(new_workspace_id.clone());
             }
@@ -176,7 +185,9 @@ impl ConsoleDesktopApp {
             }
             self.selected_project_id = Some(project_id);
             // Same-folder change: keep the tab's stored project in step.
-            if let Some(tid) = active_tab_id {
+            if let Some(tid) = active_tab_id
+                && !live_terminal_tab
+            {
                 console_ui::workspace::ops::set_tab_project(
                     &mut self.workspace_root,
                     &tid,
@@ -292,11 +303,18 @@ impl ConsoleDesktopApp {
             .into_iter()
             .find(|leaf| leaf.id == pane_id)
             .and_then(|leaf| leaf.active_tab_id.clone());
+        let live_terminal_tab = active_tab_id
+            .as_deref()
+            .is_some_and(|tid| self.is_terminal_running(tid, cx));
 
         if old_workspace_id != new_workspace_id {
-            let mut moved_tab = active_tab_id.and_then(|tid| {
-                console_ui::workspace::ops::take_tab(&mut self.workspace_root, &tid)
-            });
+            let mut moved_tab = if live_terminal_tab {
+                None
+            } else {
+                active_tab_id.and_then(|tid| {
+                    console_ui::workspace::ops::take_tab(&mut self.workspace_root, &tid)
+                })
+            };
             if let Some(tab) = moved_tab.as_mut() {
                 tab.set_project_id(None);
             }
@@ -351,7 +369,9 @@ impl ConsoleDesktopApp {
                 state.branch_loaded = true;
                 state.branch_is_git_repository = false;
             }
-            if let Some(tid) = active_tab_id {
+            if let Some(tid) = active_tab_id
+                && !live_terminal_tab
+            {
                 console_ui::workspace::ops::set_tab_project(&mut self.workspace_root, &tid, None);
             }
             self.persist_workspaces();

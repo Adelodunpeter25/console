@@ -1,29 +1,54 @@
 //! Keyboard mapping, paste, and file-drop input for the terminal.
 use gpui::{Context, KeyDownEvent, Window};
 use termy_core::{
-    TerminalKeyEventKind, TerminalKeyboardMode, TermyKeystroke, TermyModifiers, keystroke_to_input,
+    TerminalKeyEventKind, TerminalKeyboardMode, TermyKeystroke, TermyModifiers,
+    keystroke_to_input_with_options,
 };
 
 use super::TerminalView;
 
 impl TerminalView {
-    pub(super) fn key_to_bytes(event: &KeyDownEvent, mode: TerminalKeyboardMode) -> Option<String> {
+    pub(super) fn key_to_bytes(
+        event: &KeyDownEvent,
+        mode: TerminalKeyboardMode,
+        kind: TerminalKeyEventKind,
+    ) -> Option<String> {
         Self::keystroke_to_bytes(
             event.keystroke.key.as_str(),
             event.keystroke.key_char.clone(),
             &event.keystroke.modifiers,
             mode,
+            kind,
         )
     }
 
-    /// Mapping core shared by the `on_key_down` path and the Tab actions
+    /// Mapping core shared by the key down/up paths and the Tab actions
     /// (which never see the original key event).
-    fn keystroke_to_bytes(
+    pub(super) fn keystroke_to_bytes(
         key: &str,
         key_char: Option<String>,
         modifiers: &gpui::Modifiers,
         mode: TerminalKeyboardMode,
+        kind: TerminalKeyEventKind,
     ) -> Option<String> {
+        // Termy's Option-as-Alt encoder is macOS-only. On other platforms a
+        // legacy-mode Alt+char arrives with key_char, which would otherwise be
+        // sent as an unmodified character. TUIs expect ESC-prefixed Meta bytes.
+        if kind != TerminalKeyEventKind::Release
+            && !cfg!(target_os = "macos")
+            && modifiers.alt
+            && !modifiers.control
+            && !modifiers.platform
+            && !modifiers.function
+            && !mode.enhanced_reporting_active()
+            && key.chars().count() == 1
+            && key.chars().next().is_some_and(|c| c.is_ascii())
+        {
+            let mut bytes = vec![0x1b];
+            bytes.extend_from_slice(key.as_bytes());
+            return Some(String::from_utf8_lossy(&bytes).into_owned());
+        }
+
         let mods = TermyModifiers {
             control: modifiers.control,
             alt: modifiers.alt,
@@ -36,7 +61,9 @@ impl TerminalView {
             key_char,
             modifiers: mods,
         };
-        let bytes = keystroke_to_input(&ks, TerminalKeyEventKind::Press, mode, true)?;
+        // Option-as-Alt is needed for Alt+printable keys in legacy keyboard
+        // mode; termy defers to the enhanced encoder when that mode is active.
+        let bytes = keystroke_to_input_with_options(&ks, kind, mode, true, true)?;
         Some(String::from_utf8_lossy(&bytes).into_owned())
     }
 
@@ -53,7 +80,13 @@ impl TerminalView {
             .as_ref()
             .map(|s| s.keyboard_mode)
             .unwrap_or_default();
-        match Self::keystroke_to_bytes("tab", Some("\t".to_owned()), &modifiers, mode) {
+        match Self::keystroke_to_bytes(
+            "tab",
+            Some("\t".to_owned()),
+            &modifiers,
+            mode,
+            TerminalKeyEventKind::Press,
+        ) {
             Some(bytes) => {
                 log::debug!("terminal tab action -> {} bytes to pty", bytes.len());
                 self.send_input(bytes);

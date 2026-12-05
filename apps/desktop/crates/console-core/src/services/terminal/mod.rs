@@ -5,8 +5,10 @@ use crate::types::terminal::{
 use crate::utils::HttpTransport;
 use std::collections::HashMap;
 use std::sync::Arc;
-use tokio::sync::{RwLock, mpsc};
+use std::sync::atomic::{AtomicBool, Ordering};
+use tokio::sync::{Notify, RwLock, mpsc};
 use tokio_tungstenite::tungstenite::Error as WsError;
+use tokio_tungstenite::tungstenite::Message as WsMessage;
 use tokio_tungstenite::tungstenite::error::ProtocolError;
 
 /// Binary wire-frame tags for `proto=binary` connections (mirrors the server's
@@ -66,6 +68,63 @@ fn bump_dials(dials: u32, connected_at: std::time::Instant) -> u32 {
         1
     } else {
         dials + 1
+    }
+}
+
+/// A handshake rejection that says the credentials or URL are wrong. Other
+/// HTTP statuses (e.g. a proxy 502) say nothing permanent about the shell.
+fn is_fatal_connect_error(e: &WsError) -> bool {
+    match e {
+        WsError::Url(_) => true,
+        WsError::Http(response) => matches!(response.status().as_u16(), 401 | 403),
+        _ => false,
+    }
+}
+
+fn client_wire_frame(msg: &TerminalClientMessage) -> Option<WsMessage> {
+    match &msg.event {
+        Some(TerminalClientEvent::Input(input)) => {
+            let mut frame = Vec::with_capacity(input.data.len() + 1);
+            frame.push(TERMINAL_INPUT_FRAME_TAG);
+            frame.extend_from_slice(input.data.as_bytes());
+            Some(WsMessage::Binary(frame.into()))
+        }
+        Some(_) => match serde_json::to_string(msg) {
+            Ok(text) => Some(WsMessage::Text(text.into())),
+            Err(e) => {
+                log::warn!("Failed to serialize terminal msg: {e}");
+                None
+            }
+        },
+        None => None,
+    }
+}
+
+async fn send_client_message<S>(write: &mut S, msg: &TerminalClientMessage) -> Result<(), WsError>
+where
+    S: futures_util::Sink<WsMessage, Error = WsError> + Unpin,
+{
+    let Some(frame) = client_wire_frame(msg) else {
+        return Ok(());
+    };
+    futures_util::SinkExt::send(write, frame).await
+}
+
+#[derive(Default)]
+struct TerminalCancellation {
+    requested: AtomicBool,
+    wake: Notify,
+}
+
+impl TerminalCancellation {
+    fn request(&self) {
+        if !self.requested.swap(true, Ordering::AcqRel) {
+            self.wake.notify_one();
+        }
+    }
+
+    fn is_requested(&self) -> bool {
+        self.requested.load(Ordering::Acquire)
     }
 }
 
@@ -164,7 +223,16 @@ pub struct TerminalHandle {
     /// applies once + notifies once instead of one task per tick.
     scroll_pending: Arc<std::sync::Mutex<i32>>,
     scroll_scheduled: Arc<std::sync::atomic::AtomicBool>,
+    cancel: Arc<TerminalCancellation>,
     _task: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for TerminalHandle {
+    fn drop(&mut self) {
+        // The WS task also owns a sender clone (for terminal replies), so
+        // falling out of the channel alone would never close the socket.
+        self.cancel.request();
+    }
 }
 
 /// Snapshot plus the metadata the renderer needs, collected under a single
@@ -331,13 +399,14 @@ impl TerminalHandle {
     /// The WS path builds its halves inline in [`TerminalService::spawn`];
     /// keeping the construction here means spawn logic never reaches into
     /// these fields.
-    pub(crate) fn from_parts(
+    fn from_parts(
         id: Arc<RwLock<Option<TerminalId>>>,
         status: Arc<RwLock<TerminalStatus>>,
         error: Arc<RwLock<Option<String>>>,
         backend: Arc<tokio::sync::Mutex<TermyBackend>>,
         notify: Arc<tokio::sync::Notify>,
         sender: mpsc::UnboundedSender<TerminalClientMessage>,
+        cancel: Arc<TerminalCancellation>,
         task: tokio::task::JoinHandle<()>,
     ) -> Self {
         Self {
@@ -349,6 +418,7 @@ impl TerminalHandle {
             sender,
             scroll_pending: Arc::new(std::sync::Mutex::new(0)),
             scroll_scheduled: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            cancel,
             _task: task,
         }
     }
@@ -373,6 +443,7 @@ impl TerminalService {
         let status: Arc<RwLock<TerminalStatus>> = Arc::new(RwLock::new(TerminalStatus::Spawning));
         let error: Arc<RwLock<Option<String>>> = Arc::new(RwLock::new(None));
         let notify: Arc<tokio::sync::Notify> = Arc::new(tokio::sync::Notify::new());
+        let cancel: Arc<TerminalCancellation> = Arc::new(TerminalCancellation::default());
 
         let backend_clone = backend.clone();
         let id_clone = id.clone();
@@ -381,23 +452,34 @@ impl TerminalService {
         let notify_clone = notify.clone();
         // Replies to shell device queries (cursor-position reports, DA1,
         // kitty keyboard queries, ...) must be written back to the PTY;
-        // over the wire they travel as regular Input messages.
+        // over the wire they travel as regular Input messages. The task also
+        // uses this sender to requeue a message whose send failed.
         let reply_sender = tx.clone();
 
         let transport = self.transport.clone();
+        let cancel_clone = cancel.clone();
         let task = tokio::spawn(async move {
             let mut rx = rx;
             let mut dials: u32 = 0;
             let mut client_killed = false;
 
             loop {
+                if cancel_clone.is_requested() {
+                    return;
+                }
                 if dials > 0 {
                     let delay_ms = RECONNECT_DELAYS_MS
                         .get((dials - 1) as usize)
                         .copied()
                         .unwrap_or(2000);
                     log::warn!("Terminal WS reconnecting (attempt {dials})");
-                    tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
+                    tokio::select! {
+                        _ = cancel_clone.wake.notified() => {}
+                        _ = tokio::time::sleep(std::time::Duration::from_millis(delay_ms)) => {}
+                    }
+                    if cancel_clone.is_requested() {
+                        return;
+                    }
                     *status_clone.write().await = TerminalStatus::Spawning;
                     *error_clone.write().await = None;
                     notify_clone.notify_one();
@@ -411,9 +493,11 @@ impl TerminalService {
                 let request = match transport.ws_request(&dial_url).await {
                     Ok(r) => r,
                     Err(e) => {
-                        *status_clone.write().await = TerminalStatus::Error;
-                        *error_clone.write().await = Some(format!("WS connect failed: {e}"));
-                        notify_clone.notify_one();
+                        if !cancel_clone.is_requested() {
+                            *status_clone.write().await = TerminalStatus::Error;
+                            *error_clone.write().await = Some(format!("WS connect failed: {e}"));
+                            notify_clone.notify_one();
+                        }
                         return;
                     }
                 };
@@ -421,17 +505,14 @@ impl TerminalService {
                 let ws_stream = match tokio_tungstenite::connect_async(request).await {
                     Ok((stream, _)) => stream,
                     Err(e) => {
-                        if matches!(&e, WsError::Http(_) | WsError::Url(_)) {
-                            *status_clone.write().await = TerminalStatus::Error;
-                            *error_clone.write().await = Some(format!("WS connect failed: {e}"));
-                            notify_clone.notify_one();
-                            return;
-                        }
                         dials += 1;
-                        if dials > MAX_RECONNECTS || client_killed {
-                            *status_clone.write().await = TerminalStatus::Error;
-                            *error_clone.write().await = Some(format!("WS connect failed: {e}"));
-                            notify_clone.notify_one();
+                        if is_fatal_connect_error(&e) || dials > MAX_RECONNECTS || client_killed {
+                            if !cancel_clone.is_requested() {
+                                *status_clone.write().await = TerminalStatus::Error;
+                                *error_clone.write().await =
+                                    Some(format!("WS connect failed: {e}"));
+                                notify_clone.notify_one();
+                            }
                             return;
                         }
                         log::warn!("Terminal WS dial failed (attempt {dials}): {e}");
@@ -451,26 +532,37 @@ impl TerminalService {
                                 if matches!(&msg.event, Some(TerminalClientEvent::Kill(_))) {
                                     client_killed = true;
                                 }
-                                let wire = match &msg.event {
-                                    Some(TerminalClientEvent::Input(input)) => {
-                                        let mut frame = Vec::with_capacity(input.data.len() + 1);
-                                        frame.push(TERMINAL_INPUT_FRAME_TAG);
-                                        frame.extend_from_slice(input.data.as_bytes());
-                                        tokio_tungstenite::tungstenite::Message::Binary(frame.into())
-                                    }
-                                    Some(_) => match serde_json::to_string(&msg) {
-                                        Ok(t) => tokio_tungstenite::tungstenite::Message::Text(t.into()),
-                                        Err(e) => {
-                                            log::warn!("Failed to serialize terminal msg: {e}");
-                                            continue;
-                                        }
-                                    },
-                                    None => continue,
-                                };
-                                if let Err(e) = futures_util::SinkExt::send(&mut write, wire).await {
+                                if let Err(e) = send_client_message(&mut write, &msg).await {
                                     log::warn!("WS send failed: {e}");
-                                    break AttemptEnd::Done;
+                                    if client_killed || !is_benign_ws_disconnect(&e) {
+                                        *status_clone.write().await = TerminalStatus::Error;
+                                        *error_clone.write().await = Some(format!("WS send failed: {e}"));
+                                        notify_clone.notify_one();
+                                        break AttemptEnd::Done;
+                                    }
+                                    // The socket is gone; replay this frame after redial
+                                    // instead of silently dropping input from the UI.
+                                    let _ = reply_sender.send(msg);
+                                    break AttemptEnd::Redial;
                                 }
+                            }
+                            _ = cancel_clone.wake.notified() => {
+                                if !cancel_clone.is_requested() {
+                                    continue;
+                                }
+                                client_killed = true;
+                                // Forward anything already queued (an explicit kill
+                                // may have landed just before the handle was dropped).
+                                while let Ok(msg) = rx.try_recv() {
+                                    if matches!(&msg.event, Some(TerminalClientEvent::Kill(_))) {
+                                        client_killed = true;
+                                    }
+                                    if let Err(e) = send_client_message(&mut write, &msg).await {
+                                        log::warn!("WS send failed while closing: {e}");
+                                        break;
+                                    }
+                                }
+                                break AttemptEnd::Done;
                             }
                             msg = futures_util::StreamExt::next(&mut read) => {
                                 let Some(msg) = msg else {
@@ -590,7 +682,7 @@ impl TerminalService {
         });
 
         Ok(TerminalHandle::from_parts(
-            id, status, error, backend, notify, tx, task,
+            id, status, error, backend, notify, tx, cancel, task,
         ))
     }
 }

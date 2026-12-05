@@ -6,6 +6,7 @@ package terminal
 import (
 	"context"
 	"fmt"
+	"io"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -78,6 +79,9 @@ type bashJobRecord struct {
 	// reconstructs the dropped prefix of its stream.
 	stdoutSpill, stderrSpill string
 	stdoutDone, stderrDone   bool
+	stdoutEOF, stderrEOF     chan struct{}
+	stdoutPipe, stderrPipe   io.ReadCloser
+	forceCloseOnce           sync.Once
 	exited                   bool
 	rawExit                  int
 	timer                    *time.Timer
@@ -144,9 +148,11 @@ type StartBashJobOptions struct {
 // Start launches command as a detached background job and returns its
 // snapshot immediately (the caller polls status/output/wait).
 func (m *BashJobManager) Start(opts StartBashJobOptions) (BashJobSnapshot, error) {
+	// Keep the lock until the job is in the registry; releasing it between
+	// the limit check and registration lets concurrent Starts exceed the caps.
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	if !opts.Foreground && m.runningCount() >= bashJobMaxRunning {
-		m.mu.Unlock()
 		return BashJobSnapshot{}, fmt.Errorf("Too many running background jobs (max %d). Kill a job with bashJob action=\"kill\" first.", bashJobMaxRunning)
 	}
 	if len(m.jobs) >= bashJobMaxRetained {
@@ -163,11 +169,9 @@ func (m *BashJobManager) Start(opts StartBashJobOptions) (BashJobSnapshot, error
 		if oldest != nil {
 			delete(m.jobs, oldest.JobID)
 		} else {
-			m.mu.Unlock()
 			return BashJobSnapshot{}, fmt.Errorf("Too many background jobs (max %d).", bashJobMaxRetained)
 		}
 	}
-	m.mu.Unlock()
 
 	jobID := "job_" + utils.RandomID()[:16]
 	cmd := exec.Command("sh", "-c", opts.Command)
@@ -191,9 +195,7 @@ func (m *BashJobManager) Start(opts StartBashJobOptions) (BashJobSnapshot, error
 		ownerSessionID = "default"
 	}
 	if opts.WorkManager == nil && !opts.Foreground {
-		m.mu.Lock()
 		opts.WorkManager = m.work
-		m.mu.Unlock()
 	}
 
 	rec := &bashJobRecord{
@@ -202,6 +204,10 @@ func (m *BashJobManager) Start(opts StartBashJobOptions) (BashJobSnapshot, error
 			Status: BashJobRunning, StartedAt: utils.NowISO(),
 		},
 		cmd:            cmd,
+		stdoutPipe:     stdout,
+		stderrPipe:     stderr,
+		stdoutEOF:      make(chan struct{}),
+		stderrEOF:      make(chan struct{}),
 		ownerSessionID: ownerSessionID,
 		workManager:    opts.WorkManager,
 		changed:        make(chan struct{}),
@@ -217,9 +223,7 @@ func (m *BashJobManager) Start(opts StartBashJobOptions) (BashJobSnapshot, error
 		}
 		rec.WorkID = work.ID
 	}
-	m.mu.Lock()
 	m.jobs[jobID] = rec
-	m.mu.Unlock()
 	if opts.WorkManager != nil {
 		_ = opts.WorkManager.SetCancel(rec.WorkID, func() { m.killRecord(rec) })
 	}
@@ -330,11 +334,16 @@ func (m *BashJobManager) drain(rec *bashJobRecord, r interface{ Read([]byte) (in
 			break
 		}
 	}
+	if text := decoder.Flush(); text != "" {
+		m.append(rec, stream, text)
+	}
 	rec.mu.Lock()
 	if stream == "stdout" {
 		rec.stdoutDone = true
+		close(rec.stdoutEOF)
 	} else {
 		rec.stderrDone = true
+		close(rec.stderrEOF)
 	}
 	rec.mu.Unlock()
 	m.maybeFinish(rec)
@@ -388,6 +397,10 @@ func (r *bashJobRecord) spillLocked(path *string, name, dropped string) {
 }
 
 func (m *BashJobManager) trackExit(rec *bashJobRecord) {
+	// Wait closes the pipe read ends, so it must not run until both drains
+	// have seen EOF (or been unblocked after a kill).
+	<-rec.stdoutEOF
+	<-rec.stderrEOF
 	err := rec.cmd.Wait()
 	code := 0
 	if err != nil {
@@ -443,6 +456,7 @@ func (m *BashJobManager) expire(rec *bashJobRecord) {
 	rec.signalLocked()
 	rec.mu.Unlock()
 	safeKillGroup(pid)
+	rec.unblockDrains()
 	if m.ports != nil {
 		m.ports.RemoveOwner(PortOwner{Kind: "job", ID: rec.JobID})
 	}
@@ -547,6 +561,7 @@ func (m *BashJobManager) Kill(jobID, ownerSessionID string) (BashJobSnapshot, er
 	rec.mu.Unlock()
 
 	safeKillGroup(pid)
+	rec.unblockDrains()
 	if m.ports != nil {
 		m.ports.RemoveOwner(PortOwner{Kind: "job", ID: rec.JobID})
 	}
@@ -634,6 +649,7 @@ func (m *BashJobManager) killRecord(rec *bashJobRecord) {
 	rec.mu.Unlock()
 
 	safeKillGroup(pid)
+	rec.unblockDrains()
 	if m.ports != nil {
 		m.ports.RemoveOwner(PortOwner{Kind: "job", ID: jobID})
 	}
@@ -733,6 +749,17 @@ func (r *bashJobRecord) snapshot() BashJobSnapshot {
 
 func (r *bashJobRecord) snapshotLocked() BashJobSnapshot {
 	return r.BashJobSnapshot
+}
+
+// unblockDrains bounds a killed job's wait for EOF: a grandchild reparented
+// outside the process group can keep the pipe fds open after the shell dies.
+func (r *bashJobRecord) unblockDrains() {
+	r.forceCloseOnce.Do(func() {
+		time.AfterFunc(time.Second, func() {
+			_ = r.stdoutPipe.Close()
+			_ = r.stderrPipe.Close()
+		})
+	})
 }
 
 // safeKillGroup signals the whole process group; TermTree falls back to the

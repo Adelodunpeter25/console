@@ -58,6 +58,7 @@ func readCapped(r io.Reader, maxBytes int) string {
 			// never blocks and the child can still exit normally.
 		}
 		if err != nil {
+			out.WriteString(decoder.Flush())
 			return out.String()
 		}
 	}

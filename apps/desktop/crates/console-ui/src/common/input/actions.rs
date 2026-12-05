@@ -87,8 +87,9 @@ pub fn init_input_keybindings(cx: &mut App) {
         key_binding("secondary-c", Copy, Some("ComposerInput"), cx),
         key_binding("secondary-x", Cut, Some("ComposerInput"), cx),
         // Global fallback: answers Cmd+C whenever a deeper binding (the
-        // composer) propagated because it had nothing to copy.
-        key_binding("secondary-c", CopySelection, None, cx),
+        // composer) propagated because it had nothing to copy. The terminal
+        // copies itself, so Ctrl+C must reach the PTY there on Linux/Windows.
+        key_binding("secondary-c", CopySelection, Some("!Terminal"), cx),
         key_binding("secondary-z", Undo, Some("ComposerInput"), cx),
         key_binding("secondary-shift-z", Redo, Some("ComposerInput"), cx),
         KeyBinding::new("enter", Enter, Some("ComposerInput")),

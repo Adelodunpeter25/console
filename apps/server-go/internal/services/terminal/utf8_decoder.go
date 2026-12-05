@@ -1,6 +1,9 @@
 package terminal
 
-import "unicode/utf8"
+import (
+	"strings"
+	"unicode/utf8"
+)
 
 // utf8Decoder joins partial multibyte sequences split across pipe chunks,
 // matching Bun's TextDecoder({stream:true}) behavior.
@@ -23,28 +26,59 @@ func NewUTF8Decoder() *UTF8Decoder {
 }
 
 // Decode decodes chunk, holding back a trailing partial rune for the next
-// call. Invalid bytes are replaced downstream by encoding/json.
+// call. Invalid bytes become U+FFFD, as TextDecoder does.
 func (d *UTF8Decoder) Decode(chunk []byte) string {
 	return d.decode(chunk)
+}
+
+// Flush emits a replacement for a rune that was still incomplete at EOF.
+func (d *UTF8Decoder) Flush() string {
+	if len(d.pending) == 0 {
+		return ""
+	}
+	d.pending = nil
+	return string(utf8.RuneError)
 }
 
 func (d *utf8Decoder) decode(chunk []byte) string {
 	data := append(d.pending, chunk...)
 	d.pending = nil
-	if utf8.Valid(data) {
-		return string(data)
-	}
-	// Find the longest valid prefix; keep the trailing partial rune.
-	cut := len(data)
-	for cut > 0 && cut > len(data)-utf8.UTFMax {
-		if r, _ := utf8.DecodeLastRune(data[:cut]); r != utf8.RuneError {
+	var out strings.Builder
+	out.Grow(len(data))
+	for len(data) > 0 {
+		r, size := utf8.DecodeRune(data)
+		if r != utf8.RuneError || size > 1 {
+			out.Write(data[:size])
+			data = data[size:]
+			continue
+		}
+		n := validUTF8PrefixLen(data)
+		if n == len(data) {
+			d.pending = append(d.pending, data...)
 			break
 		}
-		cut--
+		if n == 0 {
+			n = 1
+		}
+		out.WriteRune(utf8.RuneError)
+		data = data[n:]
 	}
-	if cut < len(data) {
-		d.pending = append(d.pending, data[cut:]...)
-		data = data[:cut]
+	return out.String()
+}
+
+// validUTF8PrefixLen returns the length of data's valid (possibly incomplete)
+// rune prefix. Padding a candidate with continuation bytes lets DecodeRune
+// decide without hand-rolling the UTF-8 continuation ranges.
+func validUTF8PrefixLen(data []byte) int {
+	for n := min(len(data), utf8.UTFMax); n > 0; n-- {
+		padded := make([]byte, utf8.UTFMax)
+		copy(padded, data[:n])
+		for i := n; i < len(padded); i++ {
+			padded[i] = 0x80
+		}
+		if r, _ := utf8.DecodeRune(padded); r != utf8.RuneError {
+			return n
+		}
 	}
-	return string(data)
+	return 0
 }
