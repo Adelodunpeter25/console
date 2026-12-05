@@ -184,16 +184,20 @@ fun UserBubble(
                     }
                 }
                 if (content.isNotEmpty()) {
-                    val fileMentions = remember(content) { parseFileMentions(content) }
-                    val skillMentions = remember(content, contextFiles) {
-                        val parsed = com.console.mobile.core.util.parseSkillMentions(content)
+                    val bubble = remember(content, contextFiles) {
+                        com.console.mobile.core.util.resolveBubbleMentions(content, contextFiles)
+                    }
+                    val displayContent = bubble.text
+                    val fileMentions = bubble.fileMentions
+                    val skillMentions = remember(displayContent, contextFiles) {
+                        val parsed = com.console.mobile.core.util.parseSkillMentions(displayContent)
                         if (contextFiles.isEmpty()) parsed else parsed.filter { "skill:${it.name}" in contextFiles }
                     }
-                    val chatMentions = remember(content) { com.console.mobile.core.util.parseChatMentions(content) }
+                    val chatMentions = remember(displayContent) { com.console.mobile.core.util.parseChatMentions(displayContent) }
                     val maxLines = if (expanded) Int.MAX_VALUE else 4
                     if (fileMentions.isEmpty() && skillMentions.isEmpty() && chatMentions.isEmpty()) {
                         Text(
-                            content,
+                            displayContent,
                             color = NewTheme.OnUserBubble,
                             fontSize = 16.sp,
                             lineHeight = 23.sp,
@@ -206,7 +210,7 @@ fun UserBubble(
                             },
                         )
                     } else {
-                        val (annotated, inlineContent) = mentionAnnotatedString(content, fileMentions, skillMentions, chatMentions)
+                        val (annotated, inlineContent) = mentionAnnotatedString(displayContent, fileMentions, skillMentions, chatMentions)
                         Text(
                             annotated,
                             inlineContent = inlineContent,

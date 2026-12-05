@@ -90,6 +90,140 @@ fun parseSkillMentions(text: String): List<SkillMention> {
 }
 
 /**
+ * A prompt sent from the desktop keeps no `@` in its text: the composer writes
+ * the chip's label plus padding spaces, and the full path rides in the
+ * message's `contextFiles`. Desktop parity (`message_bubble.rs`
+ * `message_text_with_mentions`): find each context path's label or full path
+ * in the text bounded by whitespace, drop the chip padding, and rebuild the
+ * display text around the chip ranges so the bubble redraws the same pills.
+ */
+data class BubbleMentions(val text: String, val fileMentions: List<FileMention>)
+
+private fun isPastePath(path: String): Boolean =
+    path.contains("/pastes/") ||
+        path.trimEnd('/', '\\').substringAfterLast('/').startsWith("pasted-")
+
+/** `pasted <N>` or `pasted <N,000> lines` label, bounded by whitespace. */
+private fun findPasteLabel(from: Int, text: String): IntRange? {
+    var i = from
+    while (true) {
+        val start = text.indexOf("pasted ", i)
+        if (start < 0) return null
+        if (start > 0 && !text[start - 1].isWhitespace()) { i = start + 1; continue }
+        var end = start + "pasted ".length
+        var digits = 0
+        while (end < text.length && (text[end].isDigit() || text[end] == ',')) { end++; digits++ }
+        if (digits > 0 && text.startsWith(" lines", end)) {
+            end += " lines".length
+            if (end >= text.length || text[end].isWhitespace()) return start until end
+        }
+        i = start + 1
+    }
+}
+
+fun resolveBubbleMentions(content: String, contextFiles: List<String>): BubbleMentions {
+    // (needle, path) pairs tried in order; pastes are matched by label pattern.
+    val pills = mutableListOf<Pair<String, String>>()
+    val pastes = mutableListOf<String>()
+    for (path in contextFiles) {
+        when {
+            path.startsWith("skill:") || path.startsWith("chat:") || path.startsWith("image:") -> {}
+            isPastePath(path) -> pastes += path
+            else -> {
+                val label = path.trimEnd('/', '\\').substringAfterLast('/').ifEmpty { path }
+                pills += label to path
+                pills += path to path
+            }
+        }
+    }
+    // A mobile-sent prompt keeps `@path` in its text; matching `@path` here
+    // dedupes it against the same file arriving via `contextFiles`.
+    for (m in parseFileMentions(content)) {
+        pills += "@${m.path}" to m.path
+        pills += "@${m.label}" to m.path
+    }
+    if (pills.isEmpty() && pastes.isEmpty()) return BubbleMentions(content, emptyList())
+
+    val out = StringBuilder()
+    val mentions = mutableListOf<FileMention>()
+    var remaining = content
+    var nextPaste = 0
+    while (remaining.isNotEmpty()) {
+        var earliest: Triple<Int, Int, Pair<String, String>>? = null
+        val pasteRange = if (nextPaste < pastes.size) findPasteLabel(0, remaining) else null
+        for ((needle, path) in pills) {
+            if (needle.isEmpty()) continue
+            var from = 0
+            while (true) {
+                val pos = remaining.indexOf(needle, from)
+                if (pos < 0) break
+                from = pos + 1
+                val after = pos + needle.length
+                val beforeOk = pos == 0 || remaining[pos - 1].isWhitespace()
+                val afterOk = after >= remaining.length || remaining[after].isWhitespace()
+                if (beforeOk && afterOk) {
+                    val better = earliest == null ||
+                        pos < earliest.first ||
+                        (pos == earliest.first && needle.length > earliest.second - earliest.first)
+                    if (better) earliest = Triple(pos, after, needle to path)
+                    break
+                }
+            }
+        }
+        if (pasteRange != null && (earliest == null || pasteRange.first < earliest.first)) {
+            if (pasteRange.first > 0) {
+                val prefix = remaining.substring(0, pasteRange.first)
+                if (prefix.isBlank() && out.isEmpty()) {
+                    // Mention at start of message: drop the leading whitespace.
+                } else if (prefix.isNotEmpty() && prefix.last().isWhitespace()) {
+                    out.append(prefix.trimEnd(' '))
+                    if (out.isNotEmpty() && !out.endsWith("\n")) out.append(' ')
+                } else {
+                    out.append(prefix)
+                }
+            }
+            val label = remaining.substring(pasteRange.first, pasteRange.last + 1)
+            val mentionStart = out.length
+            out.append(label)
+            mentions += FileMention(mentionStart until out.length, pastes[nextPaste])
+            nextPaste++
+            remaining = remaining.substring(pasteRange.last + 1)
+            if (remaining.startsWith("  ")) {
+                remaining = remaining.trimStart(' ')
+                if (remaining.isNotEmpty()) out.append(' ')
+            }
+            continue
+        }
+        val (start, end, pill) = when (earliest) {
+            null -> { out.append(remaining); break }
+            else -> earliest
+        }
+        if (start > 0) {
+            val prefix = remaining.substring(0, start)
+            if (prefix.isBlank() && out.isEmpty()) {
+                // Mention at start of message: drop the leading whitespace.
+            } else if (prefix.isNotEmpty() && prefix.last().isWhitespace()) {
+                out.append(prefix.trimEnd(' '))
+                if (out.isNotEmpty() && !out.endsWith("\n")) out.append(' ')
+            } else {
+                out.append(prefix)
+            }
+        }
+        val (needle, path) = pill
+        val label = if (needle.startsWith("@")) path.trimEnd('/', '\\').substringAfterLast('/').ifEmpty { path } else needle
+        val mentionStart = out.length
+        out.append(label)
+        mentions += FileMention(mentionStart until out.length, path)
+        remaining = remaining.substring(end)
+        if (remaining.startsWith("  ")) {
+            remaining = remaining.trimStart(' ')
+            if (remaining.isNotEmpty()) out.append(' ')
+        }
+    }
+    return BubbleMentions(out.toString(), mentions)
+}
+
+/**
  * Distinct mention paths, for the run request's `contextFiles`. Skills and
  * chat refs ride along as `skill:<name>` / `chat:<slug>` (desktop parity) so
  * sent messages can redraw them as chips; the server keeps them out of the
