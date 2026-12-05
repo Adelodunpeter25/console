@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/db"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/events"
 )
 
 type SessionLayout struct {
@@ -76,6 +77,7 @@ func (s *Service) Put(sessionID string, version int, layoutJSON string) (*Sessio
 	); err != nil {
 		return nil, err
 	}
+	events.Publish(events.EntityLayout, sessionID, events.OpUpdated, "")
 	return &SessionLayout{
 		SessionID:  sessionID,
 		Version:    version,

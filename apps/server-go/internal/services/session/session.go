@@ -154,6 +154,7 @@ func (s *Service) Create(opts types.CreateSessionOptions) (types.SessionHeader, 
 	); err != nil {
 		return types.SessionHeader{}, err
 	}
+	publishSessionCreated(id)
 
 	return types.SessionHeader{
 		ID: id, Title: title, Cwd: cwd, ProjectID: projectID,
@@ -462,6 +463,7 @@ func (s *Service) SoftDelete(sessionID string) (bool, error) {
 	if n > 0 {
 		_, _ = s.manager.Global().Exec(`DELETE FROM automations WHERE session_id = ?`, sessionID)
 		_, _ = s.manager.Global().Exec(`DELETE FROM webhook_subscriptions WHERE session_id = ?`, sessionID)
+		publishSessionDeleted(sessionID)
 	}
 	return n > 0, nil
 }
@@ -487,6 +489,9 @@ func (s *Service) Settle(sessionID string) (bool, error) {
 		return false, err
 	}
 	n, _ := res.RowsAffected()
+	if n > 0 {
+		publishSessionUpdated(sessionID)
+	}
 	return n > 0, nil
 }
 
@@ -500,6 +505,9 @@ func (s *Service) Unsettle(sessionID string) (bool, error) {
 		return false, err
 	}
 	n, _ := res.RowsAffected()
+	if n > 0 {
+		publishSessionUpdated(sessionID)
+	}
 	return n > 0, nil
 }
 
@@ -531,5 +539,6 @@ func (s *Service) UpdateTitle(sessionID, title string) error {
 	if _, err := s.manager.Global().Exec(`UPDATE sessions SET title = ?, updated_at = ? WHERE id = ?`, title, now, sessionID); err != nil {
 		return err
 	}
+	publishSessionUpdated(sessionID)
 	return nil
 }

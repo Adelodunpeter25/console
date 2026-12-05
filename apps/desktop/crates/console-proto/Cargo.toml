@@ -34,6 +34,10 @@ name = "catalog_test"
 path = "tests/catalog_test.rs"
 
 [[test]]
+name = "bus_json_test"
+path = "tests/bus_json_test.rs"
+
+[[test]]
 name = "device_json_test"
 path = "tests/device_json_test.rs"
 

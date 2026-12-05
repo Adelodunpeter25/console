@@ -5,6 +5,7 @@ import (
 	"os"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/db"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/events"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
@@ -39,7 +40,12 @@ func (s *ProjectService) Create(opts CreateProjectOptions) (types.ProjectInfo, e
 	if err != nil {
 		return types.ProjectInfo{}, err
 	}
-	return s.GetByDir(opts.Dir)
+	info, err := s.GetByDir(opts.Dir)
+	if err != nil {
+		return types.ProjectInfo{}, err
+	}
+	events.Publish(events.EntityProject, info.ID, events.OpCreated, "")
+	return info, nil
 }
 
 func scanProject(row interface{ Scan(...any) error }) (types.ProjectInfo, error) {
@@ -156,5 +162,11 @@ func (s *ProjectService) Delete(projectID string) (bool, error) {
 		return false, err
 	}
 	n, _ := res.RowsAffected()
+	if n > 0 {
+		for _, id := range sessionIDs {
+			events.Publish(events.EntitySession, id, events.OpDeleted, "")
+		}
+		events.Publish(events.EntityProject, projectID, events.OpDeleted, "")
+	}
 	return n > 0, nil
 }

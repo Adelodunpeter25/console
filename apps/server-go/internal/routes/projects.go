@@ -18,6 +18,7 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/events"
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 )
@@ -62,6 +63,8 @@ func failProjectBootstrap(c *fiber.Ctx, err error) error {
 
 func RegisterProjectRoutes(app *fiber.App, projects *projectssvc.ProjectService, bootstrap *projectssvc.ProjectBootstrapService) {
 	app.Get("/api/projects", func(c *fiber.Ctx) error {
+		// Cursor first: see the sessions list for why.
+		seq := events.CurrentSeq()
 		list, err := projects.List()
 		if err != nil {
 			return fail400(c, err)
@@ -70,7 +73,7 @@ func RegisterProjectRoutes(app *fiber.App, projects *projectssvc.ProjectService,
 		if err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": "encode failed"})
 		}
-		return c.JSON(fiber.Map{"success": true, "data": data})
+		return c.JSON(fiber.Map{"success": true, "data": data, "seq": seq})
 	})
 
 	app.Post("/api/projects", func(c *fiber.Ctx) error {

@@ -12,6 +12,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         proto_root.join("console/v1/common.proto"),
         proto_root.join("console/v1/assist.proto"),
         proto_root.join("console/v1/auth.proto"),
+        proto_root.join("console/v1/bus.proto"),
         proto_root.join("console/v1/device.proto"),
         proto_root.join("console/v1/draft.proto"),
         proto_root.join("console/v1/file_comment.proto"),

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/events"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
 
@@ -103,5 +104,6 @@ func (s *Service) Patch(patch map[string]*string) (Settings, error) {
 	if err := os.WriteFile(path, append(data, '\n'), 0o644); err != nil {
 		return current, err
 	}
+	events.Publish(events.EntitySetting, "settings", events.OpUpdated, "")
 	return result, nil
 }

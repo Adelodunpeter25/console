@@ -79,7 +79,8 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 			// set Content-Type, so exclude streams by path instead. /run is a
 			// POST so plain paths stay compressible.
 			path := c.Path()
-			return strings.HasSuffix(path, "/stream") ||
+			return path == "/api/events" ||
+				strings.HasSuffix(path, "/stream") ||
 				strings.HasSuffix(path, "/watch") ||
 				(c.Method() == fiber.MethodPost && strings.HasSuffix(path, "/run"))
 		},
@@ -171,6 +172,7 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	go mcpManager.AutoConnect()
 	registerMCPRoutes(app, mcpManager)
 	sessionService := services.NewSessionService(cfg.DB)
+	RegisterEventRoutes(app)
 	RegisterSessionRoutes(app, sessionService, runSvc)
 	RegisterBootstrapRoutes(app, sessionService, runSvc, draftService)
 	RegisterWorktreeLaunchRoutes(app, services.NewSessionService(cfg.DB), runSvc)

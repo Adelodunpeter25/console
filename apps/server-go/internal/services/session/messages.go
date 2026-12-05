@@ -43,6 +43,7 @@ func (s *Service) AppendMessages(sessionID string, messages []types.AgentMessage
 	}
 	inserted := 0
 	userInserted := 0
+	var addedMessages []storedMessage
 	for _, msg := range messages {
 		id := msg.ID
 		if id == "" {
@@ -59,6 +60,7 @@ func (s *Service) AppendMessages(sessionID string, messages []types.AgentMessage
 			if msg.Role == "user" {
 				userInserted++
 			}
+			addedMessages = append(addedMessages, storedMessage{id: id, data: msg.Data})
 		}
 	}
 	if err := tx.Commit(); err != nil {
@@ -67,6 +69,10 @@ func (s *Service) AppendMessages(sessionID string, messages []types.AgentMessage
 	// Only a user prompt is activity: streamed assistant/tool messages must
 	// not reorder the sidebar while the user is reading the chat.
 	s.recordMessages(sessionID, now, inserted, userInserted > 0)
+	publishSessionUpdated(sessionID)
+	for _, added := range addedMessages {
+		publishMessage(sessionID, added.id, added.data)
+	}
 	return nil
 }
 
@@ -119,5 +125,6 @@ func (s *Service) ReplaceMessages(sessionID string, messages []types.AgentMessag
 	// Images the old history held may no longer be referenced by anything.
 	s.sweepImages(sessionID, projectID, conn)
 	s.recordMessages(sessionID, now, len(messages), false)
+	publishSessionUpdated(sessionID)
 	return nil
 }

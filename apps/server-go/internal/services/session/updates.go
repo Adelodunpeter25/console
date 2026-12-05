@@ -70,6 +70,9 @@ func (s *Service) Restore(sessionID string) (bool, error) {
 		return false, err
 	}
 	n, _ := res.RowsAffected()
+	if n > 0 {
+		publishSessionUpdated(sessionID)
+	}
 	return n > 0, nil
 }
 
@@ -136,6 +139,7 @@ func (s *Service) PermanentDelete(sessionID string) (bool, error) {
 		_, _ = s.manager.Global().Exec(`DELETE FROM automations WHERE session_id = ?`, sessionID)
 		_, _ = s.manager.Global().Exec(`DELETE FROM webhook_subscriptions WHERE session_id = ?`, sessionID)
 		_, _ = s.manager.Global().Exec(`DELETE FROM session_layouts WHERE session_id = ?`, sessionID)
+		publishSessionDeleted(sessionID)
 	}
 	return n > 0, nil
 }
@@ -277,7 +281,11 @@ func (s *Service) UpdateModel(sessionID, modelID, provider string) error {
 	_, err = s.manager.Global().Exec(
 		`UPDATE sessions SET model_id = ?, provider = ?, updated_at = ? WHERE id = ?`,
 		modelID, provider, now, sessionID)
-	return err
+	if err != nil {
+		return err
+	}
+	publishSessionUpdated(sessionID)
+	return nil
 }
 
 // UpdateCwd does meta + index writes, then file
@@ -356,6 +364,7 @@ func (s *Service) UpdateCwd(sessionID, cwd string, newProjectID *string, project
 				utils.SessionRendersDir(storageDir, target, sessionID))
 		}
 	}
+	publishSessionUpdated(sessionID)
 	return nil
 }
 
@@ -452,7 +461,11 @@ func (s *Service) UpdateWorktree(sessionID, cwd, branch, repo string) error {
 	_, err = s.manager.Global().Exec(
 		`UPDATE sessions SET cwd = ?, worktree_path = ?, worktree_branch = ?, worktree_repo = ?, updated_at = ? WHERE id = ?`,
 		trimmed, trimmed, branch, repo, now, sessionID)
-	return err
+	if err != nil {
+		return err
+	}
+	publishSessionUpdated(sessionID)
+	return nil
 }
 
 // UpdateApprovalMode updates a session's approval mode.
@@ -476,7 +489,11 @@ func (s *Service) UpdateApprovalMode(sessionID, approvalMode string) error {
 	_, err = s.manager.Global().Exec(
 		`UPDATE sessions SET approval_mode = ?, updated_at = ? WHERE id = ?`,
 		approvalMode, now, sessionID)
-	return err
+	if err != nil {
+		return err
+	}
+	publishSessionUpdated(sessionID)
+	return nil
 }
 
 // UpdateThinkingLevel persists the user-selected thinking level for a session.
@@ -500,7 +517,11 @@ func (s *Service) UpdateThinkingLevel(sessionID, thinkingLevel string) error {
 	_, err = s.manager.Global().Exec(
 		`UPDATE sessions SET thinking_level = ?, updated_at = ? WHERE id = ?`,
 		thinkingLevel, now, sessionID)
-	return err
+	if err != nil {
+		return err
+	}
+	publishSessionUpdated(sessionID)
+	return nil
 }
 
 // SetPinned pins (now) or unpins (NULL) a session. Pinning reorders the
@@ -511,11 +532,19 @@ func (s *Service) SetPinned(sessionID string, pinned bool) error {
 		_, err := s.manager.Global().Exec(
 			`UPDATE sessions SET pinned_at = ?, settled_at = NULL WHERE id = ?`,
 			utils.NowMillis(), sessionID)
-		return err
+		if err != nil {
+			return err
+		}
+		publishSessionUpdated(sessionID)
+		return nil
 	}
 	_, err := s.manager.Global().Exec(
 		`UPDATE sessions SET pinned_at = NULL WHERE id = ?`, sessionID)
-	return err
+	if err != nil {
+		return err
+	}
+	publishSessionUpdated(sessionID)
+	return nil
 }
 
 // UpdateStatus sets the indexed status (used for the working→done settle
@@ -524,7 +553,11 @@ func (s *Service) UpdateStatus(sessionID, status string) error {
 	_, err := s.manager.Global().Exec(
 		`UPDATE sessions SET status = ?, updated_at = ? WHERE id = ?`,
 		status, utils.NowMillis(), sessionID)
-	return err
+	if err != nil {
+		return err
+	}
+	publishSessionUpdated(sessionID)
+	return nil
 }
 
 // UpdateStatusOnly sets the indexed status without touching updated_at. Read
@@ -534,7 +567,11 @@ func (s *Service) UpdateStatusOnly(sessionID, status string) error {
 	_, err := s.manager.Global().Exec(
 		`UPDATE sessions SET status = ? WHERE id = ?`,
 		status, sessionID)
-	return err
+	if err != nil {
+		return err
+	}
+	publishSessionUpdated(sessionID)
+	return nil
 }
 
 // GetSubagents returns live (running) subagents

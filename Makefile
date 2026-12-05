@@ -117,7 +117,7 @@ check:
 ## proto: Regenerate Go protobuf types from proto/ (buf preferred, protoc fallback)
 proto:
 	@if command -v buf >/dev/null 2>&1; then \
-		buf generate; \
+		buf generate --template proto/buf.gen.yaml proto; \
 	else \
 		echo "buf not found, falling back to protoc..."; \
 		GOBIN=$$(go env GOPATH)/bin; \

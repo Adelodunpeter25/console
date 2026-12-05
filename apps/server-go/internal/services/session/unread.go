@@ -27,7 +27,11 @@ func (s *Service) FinishRun(sessionID, status string) error {
 	_, err := s.manager.Global().Exec(
 		`UPDATE sessions SET status = ?, updated_at = ?, last_activity_at = ? WHERE id = ?`,
 		status, now, now, sessionID)
-	return err
+	if err != nil {
+		return err
+	}
+	publishSessionUpdated(sessionID)
+	return nil
 }
 
 // MarkRead records that a client showed the chat. A lingering needs_attention
@@ -56,6 +60,7 @@ func (s *Service) MarkRead(sessionID string) (bool, error) {
 			return true, err
 		}
 	}
+	publishSessionUpdated(sessionID)
 	return true, nil
 }
 
@@ -77,6 +82,7 @@ func (s *Service) MarkUnread(sessionID string) (bool, error) {
 	}
 	n, _ := res.RowsAffected()
 	if n > 0 {
+		publishSessionUpdated(sessionID)
 		return true, nil
 	}
 	var settled bool

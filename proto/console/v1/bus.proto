@@ -1,0 +1,37 @@
+syntax = "proto3";
+
+package console.v1;
+
+option go_package = "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1;consolev1";
+
+// Server-wide realtime bus envelope (GET /api/events). One stream carries
+// every change on a server; clients apply an event only when its version is
+// newer than the one they hold for that entity.
+//
+// protojson renders int64 as a JSON string, so seq and version arrive as
+// quoted numbers, matching the rest of the shared schema.
+message BusEvent {
+  int64 seq = 1;
+  // Entity kind: session, layout, project, message, run, setting, ...
+  string entity = 2;
+  // Entity id, unique within the entity kind.
+  string id = 3;
+  // created | updated | deleted
+  string op = 4;
+  // Per-entity counter; monotonic within one server lifetime.
+  int64 version = 5;
+  optional string project_id = 6;
+  // Client id of the writer, so the writing device can skip its own echo.
+  // Empty until clients send a stable id.
+  optional string origin = 7;
+  // Small payload as raw JSON text when cheap (for example a message body).
+  // Absent means the client should fetch the entity by id.
+  optional string data = 8;
+}
+
+// Sent instead of a replay when the requested ?since= cursor fell out of the
+// ring buffer, or is ahead of the server (a restart reset the sequence).
+// The client refetches its lists and reconnects with the seq returned here.
+message BusReset {
+  int64 seq = 1;
+}
