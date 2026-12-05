@@ -52,8 +52,9 @@ const fixtureHome = `<!doctype html>
 <tr class="item"><td>Doohickey</td><td class="price">$7.25</td><td class="code">D-300</td></tr>
 </tbody></table>
 <a id="next" href="/page2">Next page</a>
-<button id="reveal" onclick="document.getElementById('secret').style.display='block'">Reveal</button>
+<button id="reveal">Reveal</button>
 <div id="secret" style="display:none">SECRET-TOKEN-42</div>
+<script>document.getElementById("reveal").addEventListener("click", function(){document.getElementById("secret").style.display="block";});</script>
 </body></html>`
 
 const fixturePage2 = `<!doctype html>

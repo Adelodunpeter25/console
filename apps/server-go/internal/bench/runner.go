@@ -247,7 +247,7 @@ func buildAgent(opts Options, dir string, task Task, browserMgr *browser.Manager
 		Cwd: dir, Model: opts.Model,
 	})
 	if task.Browser {
-		prompt.Setup += "\n\n## Browser task\nUse the `browser` tool (a JavaScript kernel with a preinstalled `browser` object) to complete this task. Open pages with `browser.open({url})`; use `browser.query`, `browser.content`, `browser.snapshot`, `browser.find`, `browser.waitFor`, `browser.click`, and `browser.paginate` as needed. `print()` shows intermediate values; the final expression is the answer. Put the final answer in your last response so it can be checked. The fixture site URL is in $BENCH_BROWSER_URL if the task mentions it."
+		prompt.Setup += "\n\n" + browseruse.SkillText() + "\n\n## Browser task\nUse the `browser` tool (a JavaScript kernel with a preinstalled `browser` object) to complete this task. Open pages with `browser.open({url})`; use `browser.query`, `browser.content`, `browser.snapshot`, `browser.find`, `browser.waitFor`, `browser.click`, and `browser.paginate` as needed. `print()` shows intermediate values; the final expression is the answer. Put the final answer in your last response so it can be checked. The fixture site URL is in $BENCH_BROWSER_URL if the task mentions it."
 	}
 	ask := func(ctx context.Context, req tools.AskQuestionRequest) (tools.AskAnswer, error) {
 		return tools.AskAnswer{Text: "No preference. Use your best judgment and continue."}, nil
