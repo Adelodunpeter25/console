@@ -307,6 +307,8 @@ pub struct SidebarView {
     on_resize_start: Rc<dyn Fn(f32, &mut Window, &mut App) + 'static>,
     on_open_settings: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
     pub environments: Vec<EnvironmentRow>,
+    /// Reprobe every unreachable server and restart its event stream now.
+    pub on_retry_unreachable: Option<Rc<dyn Fn(&mut Window, &mut App) + 'static>>,
     pub search_active: bool,
     pub search_query: String,
     pub search_input: Option<Entity<ComposerInput>>,
@@ -396,6 +398,7 @@ impl SidebarView {
             on_resize_start: Rc::new(on_resize_start),
             on_open_settings: Rc::new(on_open_settings),
             environments,
+            on_retry_unreachable: None,
             search_active: false,
             search_query: String::new(),
             search_input: None,
@@ -446,6 +449,12 @@ impl SidebarView {
         self.on_select_env_filter = Some(Rc::new(on_select_env_filter));
         self
     }
+
+    /// The action behind the sidebar's "server offline" strip.
+    pub fn retry_unreachable(mut self, retry: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_retry_unreachable = Some(Rc::new(retry));
+        self
+    }
 }
 
 impl RenderOnce for SidebarView {
@@ -478,6 +487,12 @@ impl RenderOnce for SidebarView {
         let on_resize_start = self.on_resize_start;
         let on_open_settings = self.on_open_settings;
         let environments = self.environments;
+        let on_retry_unreachable = self.on_retry_unreachable;
+        let unreachable: Vec<EnvironmentRow> = environments
+            .iter()
+            .filter(|env| env.probe_state == ProbeState::Failed)
+            .cloned()
+            .collect();
         let env_filter = self.env_filter;
         let env_filter_menu = self.env_filter_menu;
         let on_select_env_filter = self.on_select_env_filter;
@@ -1049,6 +1064,61 @@ impl RenderOnce for SidebarView {
                 } else {
                     el
                 }
+            })
+            .when(!unreachable.is_empty(), |el| {
+                let retry_label = if unreachable.len() > 1 {
+                    "Retry all"
+                } else {
+                    "Retry"
+                };
+                let label = if unreachable.len() == 1 {
+                    format!("Can't reach {}", unreachable[0].name)
+                } else {
+                    format!("{} servers offline", unreachable.len())
+                };
+                el.child(
+                    div()
+                        .id("sidebar-server-health")
+                        .mt(px(2.0))
+                        .mb(px(6.0))
+                        .h(px(30.0))
+                        .px(px(8.0))
+                        .rounded(px(7.0))
+                        .bg(theme.warning.opacity(0.08))
+                        .border_1()
+                        .border_color(theme.warning.opacity(0.28))
+                        .flex()
+                        .items_center()
+                        .gap(px(7.0))
+                        .child(app_icon(IconName::TriangleAlert, 12.0, theme.warning))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(11.5))
+                                .text_color(theme.text_secondary)
+                                .child(label),
+                        )
+                        .when_some(on_retry_unreachable.clone(), |el, retry| {
+                            el.child(
+                                div()
+                                    .id("sidebar-server-retry")
+                                    .flex_none()
+                                    .px(px(5.0))
+                                    .py(px(2.0))
+                                    .rounded(px(5.0))
+                                    .text_size(px(11.5))
+                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .text_color(theme.accent)
+                                    .cursor_pointer()
+                                    .hover(|s| s.bg(theme.overlay))
+                                    .active(|s| s.bg(theme.overlay_strong))
+                                    .on_click(move |_, window, cx| retry(window, cx))
+                                    .child(retry_label),
+                            )
+                        }),
+                )
             })
             .children(search_header)
             // Session List Container: the remaining groups' headers and all

@@ -742,6 +742,16 @@ impl Render for ConsoleDesktopApp {
                                 }
                             },
                         )
+                        .retry_unreachable({
+                            let entity = entity.clone();
+                            move |_window: &mut Window, cx: &mut App| {
+                                if let Some(app) = entity.upgrade() {
+                                    app.update(cx, |this, cx| {
+                                        this.retry_unreachable_servers(cx);
+                                    });
+                                }
+                            }
+                        })
                         .search(
                             self.sidebar_search_active,
                             self.sidebar_search_query.clone(),

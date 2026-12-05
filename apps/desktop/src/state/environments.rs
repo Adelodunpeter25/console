@@ -186,6 +186,24 @@ impl ConsoleDesktopApp {
             .collect()
     }
 
+    /// Restart the event stream of every server the sidebar shows as
+    /// unreachable, so Retry reconnects now instead of waiting out the
+    /// reconnect backoff. The stream's own connect/failure updates the probe
+    /// state the sidebar reads.
+    pub(crate) fn retry_unreachable_servers(&mut self, cx: &mut Context<Self>) {
+        let failed: Vec<String> = self
+            .environment_rows()
+            .into_iter()
+            .filter(|row| row.probe_state == ProbeState::Failed)
+            .map(|row| row.id)
+            .collect();
+        for env_id in &failed {
+            self.bus_streams.remove(env_id);
+        }
+        self.sync_bus_streams(cx);
+        cx.notify();
+    }
+
     pub fn probe_environment(&mut self, env_id: String, cx: &mut Context<Self>) {
         let Some(env) = self.environments.iter().find(|e| e.id == env_id) else {
             return;

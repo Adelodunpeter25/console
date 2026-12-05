@@ -88,6 +88,7 @@ impl ConsoleDesktopApp {
                                     // initial snapshot on connect; keep that
                                     // contract for ports, automations, webhooks,
                                     // and suggestions the bus does not replay.
+                                    this.sync_probe_state(&env_id);
                                     this.refresh_server_extras(&env_id, cx);
                                     this.reload_open_suggestions(cx);
                                     // No cursor means no list has landed for
@@ -171,6 +172,17 @@ impl ConsoleDesktopApp {
                 if connected && connections.status(&env_id) != ServerStatus::Unauthorized {
                     connections.set_status(&env_id, ServerStatus::Offline);
                 }
+                // Pull the connection's verdict into the probe state the
+                // sidebar and Settings read, so the offline strip flips as
+                // soon as the stream does instead of on the next list poll.
+                let _ = cx.update(|cx| {
+                    if let Some(app) = entity.upgrade() {
+                        app.update(cx, |this, cx| {
+                            this.sync_probe_state(&env_id);
+                            cx.notify();
+                        });
+                    }
+                });
                 cx.background_executor().timer(backoff).await;
                 backoff = (backoff * 2).min(BUS_RECONNECT_MAX);
             }
