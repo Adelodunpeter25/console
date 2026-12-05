@@ -405,10 +405,6 @@ pub struct ToolResult {
     pub tool_name: Option<String>,
     #[serde(default)]
     pub content: serde_json::Value,
-    /// Server-built text for display; the model-facing summary stays in
-    /// `content`. Legacy rows lack it and fall back to decoding `content`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub display_text: Option<String>,
     #[serde(default)]
     pub is_error: Option<bool>,
     /// Client-rendered artifact (workspace image). Never sent to a model
@@ -484,7 +480,6 @@ impl ToolResult {
             tool_call_id: msg.tool_call_id.clone(),
             tool_name: msg.tool_name.clone(),
             content: decode_json_bytes(&msg.content),
-            display_text: msg.display_text.clone().filter(|text| !text.is_empty()),
             is_error: msg.is_error,
             visual: visual_from_proto(msg),
             html: html_from_proto(msg),

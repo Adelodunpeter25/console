@@ -103,6 +103,11 @@ func RegisterBootstrapRoutes(app *fiber.App, sessions *services.SessionService, 
 			pendingQuestions = append(pendingQuestions, run.AskToProto(q))
 		}
 
+		var summary *consolev1.FileChangeSummary
+		if len(changes) > 0 {
+			summary = fileChangeSummary(changes)
+		}
+
 		if wantsBinary(c) {
 			queued := make([]*consolev1.QueuedPrompt, 0, len(queue))
 			for i := range queue {
@@ -117,7 +122,7 @@ func RegisterBootstrapRoutes(app *fiber.App, sessions *services.SessionService, 
 				NextCursor: result.NextCursor, Changes: changeRows,
 				Suggestions: suggestions, QueuedPrompts: queued, BackgroundWork: rows,
 				Draft: stored, PendingQuestions: pendingQuestions,
-				FileChangeSummary: fileChangeSummary(changes),
+				FileChangeSummary: summary,
 			}
 			raw, err := proto.Marshal(body)
 			if err != nil {
@@ -130,10 +135,6 @@ func RegisterBootstrapRoutes(app *fiber.App, sessions *services.SessionService, 
 		// JSON remains the default. Every key is present; an absent draft is
 		// a literal JSON null rather than an empty proto message.
 		headerRaw, err := protoMarshal.Marshal(header)
-		if err != nil {
-			return sessionError(c, fiber.StatusInternalServerError, "encode failed")
-		}
-		summaryRaw, err := protoMarshal.Marshal(fileChangeSummary(changes))
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, "encode failed")
 		}
@@ -166,18 +167,25 @@ func RegisterBootstrapRoutes(app *fiber.App, sessions *services.SessionService, 
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, "encode failed")
 		}
-		return c.JSON(fiber.Map{"success": true, "data": fiber.Map{
-			"header":            json.RawMessage(headerRaw),
-			"turns":             turnsData,
-			"hasMore":           result.HasMore,
-			"nextCursor":        result.NextCursor,
-			"changes":           changesData,
-			"fileChangeSummary": json.RawMessage(summaryRaw),
-			"suggestions":       suggestions,
-			"queuedPrompts":     queuedPrompts,
-			"backgroundWork":    work,
-			"draft":             draft,
-			"pendingQuestions":  pendingData,
-		}})
+		data := fiber.Map{
+			"header":           json.RawMessage(headerRaw),
+			"turns":            turnsData,
+			"hasMore":          result.HasMore,
+			"nextCursor":       result.NextCursor,
+			"changes":          changesData,
+			"suggestions":      suggestions,
+			"queuedPrompts":    queuedPrompts,
+			"backgroundWork":   work,
+			"draft":            draft,
+			"pendingQuestions": pendingData,
+		}
+		if summary != nil {
+			summaryRaw, err := protoMarshal.Marshal(summary)
+			if err != nil {
+				return sessionError(c, fiber.StatusInternalServerError, "encode failed")
+			}
+			data["fileChangeSummary"] = json.RawMessage(summaryRaw)
+		}
+		return c.JSON(fiber.Map{"success": true, "data": data})
 	})
 }

@@ -73,9 +73,9 @@ fun ToolCallRow(
         1 -> innerCalls[0].summary
         else -> "${innerCalls[0].summary} +${innerCalls.size - 1} more"
     }
-    // Server display text wins; parsing the raw envelope stays only for rows
-    // persisted before display_text existed.
-    val detail = result?.let { it.displayText?.takeIf { text -> text.isNotEmpty() } ?: resultText(it) }?.take(2000)
+    // Display text is flattened into content by the server; resultText also
+    // reads nested envelopes in rows from older servers.
+    val detail = result?.let { resultText(it) }?.take(2000)
     // The server's file-change rows carry the diff and counts for the call, so
     // the UI never re-derives them from tool arguments.
     val matchedChanges = remember(sessionId, call.id, fileChanges) {

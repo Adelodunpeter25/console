@@ -29,8 +29,11 @@ import (
 )
 
 func fsTreeEntryToProto(e types.FsTreeEntry) *consolev1.FsTreeEntry {
-	kind := string(fssvc.PreviewKindForPath(e.Path))
-	out := &consolev1.FsTreeEntry{Name: e.Name, Path: e.Path, IsDir: e.IsDir, PreviewKind: &kind}
+	out := &consolev1.FsTreeEntry{Name: e.Name, Path: e.Path, IsDir: e.IsDir}
+	if !e.IsDir {
+		kind := string(fssvc.PreviewKindForPath(e.Path))
+		out.PreviewKind = &kind
+	}
 	if e.Size != nil {
 		out.Size = func() *uint64 { v := uint64(*e.Size); return &v }()
 	}

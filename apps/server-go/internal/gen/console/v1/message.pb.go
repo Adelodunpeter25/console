@@ -1116,10 +1116,7 @@ type ToolResult struct {
 	Html       *HtmlPart              `protobuf:"bytes,6,opt,name=html,proto3,oneof" json:"html,omitempty"`
 	// Tool calls a code script made, in start order, so clients can list them
 	// under the one code row. Empty for every other tool.
-	Calls []*InnerCall `protobuf:"bytes,7,rep,name=calls,proto3" json:"calls,omitempty"`
-	// Server-flattened display text derived from content once at persist time.
-	// Raw content is unchanged, so clients never re-parse nested envelopes.
-	DisplayText   *string `protobuf:"bytes,8,opt,name=display_text,json=displayText,proto3,oneof" json:"display_text,omitempty"`
+	Calls         []*InnerCall `protobuf:"bytes,7,rep,name=calls,proto3" json:"calls,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1201,13 +1198,6 @@ func (x *ToolResult) GetCalls() []*InnerCall {
 		return x.Calls
 	}
 	return nil
-}
-
-func (x *ToolResult) GetDisplayText() string {
-	if x != nil && x.DisplayText != nil {
-		return *x.DisplayText
-	}
-	return ""
 }
 
 type AgentToolResultMessage struct {
@@ -1821,7 +1811,7 @@ const file_console_v1_message_proto_rawDesc = "" +
 	"\tInnerCall\x12\x12\n" +
 	"\x04tool\x18\x01 \x01(\tR\x04tool\x12\x18\n" +
 	"\asummary\x18\x02 \x01(\tR\asummary\x12\x19\n" +
-	"\bis_error\x18\x03 \x01(\bR\aisError\"\x83\x03\n" +
+	"\bis_error\x18\x03 \x01(\bR\aisError\"\xde\x02\n" +
 	"\n" +
 	"ToolResult\x12 \n" +
 	"\ftool_call_id\x18\x01 \x01(\tR\n" +
@@ -1831,14 +1821,12 @@ const file_console_v1_message_proto_rawDesc = "" +
 	"\bis_error\x18\x04 \x01(\bH\x01R\aisError\x88\x01\x01\x123\n" +
 	"\x06visual\x18\x05 \x01(\v2\x16.console.v1.VisualPartH\x02R\x06visual\x88\x01\x01\x12-\n" +
 	"\x04html\x18\x06 \x01(\v2\x14.console.v1.HtmlPartH\x03R\x04html\x88\x01\x01\x12+\n" +
-	"\x05calls\x18\a \x03(\v2\x15.console.v1.InnerCallR\x05calls\x12&\n" +
-	"\fdisplay_text\x18\b \x01(\tH\x04R\vdisplayText\x88\x01\x01B\f\n" +
+	"\x05calls\x18\a \x03(\v2\x15.console.v1.InnerCallR\x05callsB\f\n" +
 	"\n" +
 	"_tool_nameB\v\n" +
 	"\t_is_errorB\t\n" +
 	"\a_visualB\a\n" +
-	"\x05_htmlB\x0f\n" +
-	"\r_display_text\"J\n" +
+	"\x05_htmlJ\x04\b\b\x10\tR\fdisplay_text\"J\n" +
 	"\x16AgentToolResultMessage\x120\n" +
 	"\aresults\x18\x01 \x03(\v2\x16.console.v1.ToolResultR\aresults\"\xa6\x02\n" +
 	"\fAgentMessage\x122\n" +

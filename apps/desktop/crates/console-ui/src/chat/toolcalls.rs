@@ -35,9 +35,9 @@ pub use crate::utils::time::format_working_elapsed as format_elapsed;
 /// Tallest an edit row's diff grows before it scrolls inside the row.
 const EDIT_DIFF_MAX_HEIGHT: f32 = 240.0;
 
-/// Legacy results predate `display_text`: recover their display body from the
-/// raw content payload. Results with the server field never use this.
-fn fallback_result_text(content: &serde_json::Value) -> String {
+/// Recover a result's display body from its content payload, which may be a
+/// plain string, a nested envelope, or a list of content parts.
+fn result_display_text(content: &serde_json::Value) -> String {
     use serde_json::Value;
     let mut content = content;
     while let Some(inner) = content
@@ -583,13 +583,7 @@ impl ToolCalls {
                         element.child(self.section(&call_id, "Arguments", arguments, theme))
                     })
                     .when_some(entry.result, |element, result| {
-                        let raw = if let Some(text) = result
-                            .display_text
-                            .as_deref()
-                            .filter(|text| !text.trim().is_empty())
-                        {
-                            text.to_owned()
-                        } else if result.omitted_size > 0 && result.content.is_null() {
+                        let raw = if result.omitted_size > 0 && result.content.is_null() {
                             let placeholder = if result.result_message_id.is_some() {
                                 "Loading…".to_owned()
                             } else {
@@ -602,7 +596,7 @@ impl ToolCalls {
                                 theme,
                             ));
                         } else {
-                            fallback_result_text(&result.content)
+                            result_display_text(&result.content)
                         };
                         if !result.calls.is_empty() {
                             element

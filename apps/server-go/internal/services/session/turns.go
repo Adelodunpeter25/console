@@ -15,7 +15,9 @@ import (
 	"github.com/MoeForge/moego/json"
 
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 )
@@ -379,28 +381,39 @@ func textEvent(t *consolev1.TranscriptTurn, thinking bool, text string) *console
 }
 
 // summarizeResult keeps small bodies and artifacts, drops large bodies, and
-// always reports the original size. Large artifact payloads (visual specs and
-// HTML snapshots) are trimmed too: a transcript page should scale with visible
-// text, not with screenshots or rendered previews captured during a run.
+// always reports the original size. Small result bodies are flattened once at
+// the response boundary inside content (except readFile, whose line numbers
+// clients need). Large artifact payloads (visual specs and HTML snapshots) are
+// trimmed too: a transcript page should scale with visible text, not with
+// screenshots or rendered previews captured during a run.
 func summarizeResult(res *consolev1.ToolResult) (*consolev1.ToolResult, uint32) {
 	size := uint32(len(res.GetContent()))
-	if size <= inlineResultLimit {
-		return res, size
+	if size > inlineResultLimit {
+		out := &consolev1.ToolResult{
+			ToolCallId: res.GetToolCallId(),
+			ToolName:   res.ToolName,
+			IsError:    res.IsError,
+			Visual:     res.Visual,
+			Html:       res.Html,
+			Calls:      res.Calls,
+		}
+		if out.Visual != nil && len(out.Visual.Spec) > inlineResultLimit {
+			out.Visual = &consolev1.VisualPart{Version: out.Visual.Version}
+		}
+		if out.Html != nil && len(out.Html.Snapshot) > inlineResultLimit {
+			out.Html = &consolev1.HtmlPart{
+				Path: out.Html.Path, Title: out.Html.Title, Height: out.Html.Height,
+			}
+		}
+		return out, size
 	}
-	out := &consolev1.ToolResult{
-		ToolCallId: res.GetToolCallId(),
-		ToolName:   res.ToolName,
-		IsError:    res.IsError,
-		Visual:     res.Visual,
-		Html:       res.Html,
-		Calls:      res.Calls,
-	}
-	if out.Visual != nil && len(out.Visual.Spec) > inlineResultLimit {
-		out.Visual = &consolev1.VisualPart{Version: out.Visual.Version}
-	}
-	if out.Html != nil && len(out.Html.Snapshot) > inlineResultLimit {
-		out.Html = &consolev1.HtmlPart{
-			Path: out.Html.Path, Title: out.Html.Title, Height: out.Html.Height,
+	out := res
+	name := tools.CanonicalName(res.GetToolName())
+	if name != "" && name != "readFile" {
+		flattened, err := json.Marshal(tools.ToolResultDisplayText(res.GetContent()))
+		if err == nil && len(flattened) <= len(res.GetContent()) {
+			out = proto.Clone(res).(*consolev1.ToolResult)
+			out.Content = flattened
 		}
 	}
 	return out, size

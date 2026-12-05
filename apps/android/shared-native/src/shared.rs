@@ -898,9 +898,8 @@ pub extern "system" fn Java_com_console_mobile_SharedNative_nativeToolArgumentPa
     })
 }
 
-/// Only for rows persisted before the server started sending display_text:
-/// unwrap nested content envelopes and join the text payloads.
-fn legacy_result_text(content: &serde_json::Value) -> String {
+/// Unwrap nested content envelopes and join the text payloads.
+fn result_text(content: &serde_json::Value) -> String {
     let mut content = content;
     while let Some(inner) = content
         .as_object()
@@ -934,7 +933,7 @@ fn legacy_result_text(content: &serde_json::Value) -> String {
     }
 }
 
-/// `SharedNative.toolResultText(contentJson)` — legacy fallback only.
+/// `SharedNative.toolResultText(contentJson)`.
 #[no_mangle]
 pub extern "system" fn Java_com_console_mobile_SharedNative_nativeToolResultText(
     mut env: JNIEnv,
@@ -944,7 +943,7 @@ pub extern "system" fn Java_com_console_mobile_SharedNative_nativeToolResultText
     crate::init_logging();
     crate::guard(std::ptr::null_mut(), || {
         let content = json(read(&mut env, &content_json));
-        text(&mut env, Some(legacy_result_text(&content)))
+        text(&mut env, Some(result_text(&content)))
     })
 }
 

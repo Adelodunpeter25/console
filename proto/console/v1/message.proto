@@ -158,9 +158,8 @@ message ToolResult {
   // Tool calls a code script made, in start order, so clients can list them
   // under the one code row. Empty for every other tool.
   repeated InnerCall calls = 7;
-  // Server-flattened display text derived from content once at persist time.
-  // Raw content is unchanged, so clients never re-parse nested envelopes.
-  optional string display_text = 8;
+  reserved 8;
+  reserved "display_text";
   // Note: the loop's echoed call args are dropped here — they already live
   // in the assistant turn's toolCall part, and no client reads them.
 }

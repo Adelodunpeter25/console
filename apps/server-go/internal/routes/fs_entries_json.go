@@ -65,11 +65,13 @@ func appendFsEntryJSON(buf []byte, e *types.FsTreeEntry) []byte {
 		buf = append(buf, '"')
 		comma = true
 	}
-	if comma {
-		buf = append(buf, ',')
+	if !e.IsDir {
+		if comma {
+			buf = append(buf, ',')
+		}
+		buf = append(buf, `"previewKind":`...)
+		buf = appendJSONString(buf, string(fssvc.PreviewKindForPath(e.Path)))
 	}
-	buf = append(buf, `"previewKind":`...)
-	buf = appendJSONString(buf, string(fssvc.PreviewKindForPath(e.Path)))
 	return append(buf, '}')
 }
 

@@ -57,8 +57,6 @@ data class ToolResult(
     val toolCallId: String,
     val toolName: String? = null,
     val content: kotlinx.serialization.json.JsonElement? = null,
-    /** Server-flattened display text; old sessions lack it. */
-    val displayText: String? = null,
     val isError: Boolean = false,
     /** Client-rendered artifact (see feature/chat/visual). Never sent to a provider. */
     val visual: VisualArtifact? = null,
