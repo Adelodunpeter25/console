@@ -2,6 +2,7 @@ package com.console.mobile.data.repo
 
 import com.console.mobile.data.api.ConsoleApi
 import com.console.mobile.data.api.ServerConnections
+import com.console.mobile.data.api.ServerStatus
 import com.console.mobile.data.store.EnvironmentsStateHolder
 import com.console.mobile.data.model.ApprovalMode
 import com.console.mobile.data.store.ProjectStateHolder
@@ -61,6 +62,7 @@ class SessionRepository(
         const val FIRST_PAGE = 50
         /** Older-page size once the user scrolls to the top. */
         const val OLDER_PAGE = 50
+        private const val UNREACHABLE = "Can't reach this server"
     }
 
     /** Refresh every saved server's chats and projects. */
@@ -95,7 +97,12 @@ class SessionRepository(
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 registry.report(serverId, e)
-                projectState.setServerError(serverId, e.message ?: "Failed to load chats")
+                val message = if (ServerConnections.classify(e) == ServerStatus.Offline) {
+                    UNREACHABLE
+                } else {
+                    e.message ?: "Failed to load chats"
+                }
+                projectState.setServerError(serverId, message)
             } finally {
                 projectState.setServerLoading(serverId, false)
             }
@@ -106,7 +113,17 @@ class SessionRepository(
 
     /** The bus connection says this server cannot be reached. */
     fun markServerUnreachable(serverId: String) {
-        projectState.setServerError(serverId, "Can't reach this server")
+        projectState.setServerError(serverId, UNREACHABLE)
+    }
+
+    /**
+     * The server answered, even with an error. Drop a stale "can't reach"
+     * banner, but leave a different error the screen already shows alone.
+     */
+    fun markServerAnswering(serverId: String) {
+        if (projectState.state.value.errorsByServer[serverId] == UNREACHABLE) {
+            projectState.setServerError(serverId, null)
+        }
     }
 
     /** The bus connected again; drop a stale unreachable banner. */

@@ -16,12 +16,17 @@ use console_core::{
     SessionHeader, SessionHeaderExt, SessionListItem, SessionPageOptions, WebhookEvent,
 };
 use futures_util::StreamExt;
+use futures_util::future::{Either, select};
 use gpui::{Context, Task};
 use std::rc::Rc;
 
 use super::ConsoleDesktopApp;
 
-const BUS_RECONNECT_DELAY: Duration = Duration::from_secs(3);
+const BUS_RECONNECT_BASE: Duration = Duration::from_secs(3);
+const BUS_RECONNECT_MAX: Duration = Duration::from_secs(30);
+/// The server pings every 15 s; three missed pings mean the connection is dead
+/// even though the socket still looks open.
+const BUS_IDLE_TIMEOUT: Duration = Duration::from_secs(45);
 
 impl ConsoleDesktopApp {
     /// Keep one bus stream open per saved server. A stream starts as soon as
@@ -54,6 +59,7 @@ impl ConsoleDesktopApp {
 
     fn spawn_bus_stream(&self, env_id: String, url: String, cx: &mut Context<Self>) -> Task<()> {
         cx.spawn(async move |entity, cx| {
+            let mut backoff = BUS_RECONNECT_BASE;
             loop {
                 // Re-read the device id each attempt: a server that was
                 // unpaired when its stream started must not keep skipping (or
@@ -69,8 +75,11 @@ impl ConsoleDesktopApp {
                 let client = super::environments::client_for_env(&env_id, &url).await;
                 let connections = console_core::connections::shared();
 
+                let mut connected = false;
                 match client.events.stream(since).await {
                     Ok(mut stream) => {
+                        connected = true;
+                        backoff = BUS_RECONNECT_BASE;
                         connections.set_status(&env_id, ServerStatus::Online);
                         let _ = cx.update(|cx| {
                             if let Some(app) = entity.upgrade() {
@@ -92,7 +101,22 @@ impl ConsoleDesktopApp {
                                 });
                             }
                         });
-                        while let Some(frame) = stream.next().await {
+                        loop {
+                            let frame = match select(
+                                stream.next(),
+                                cx.background_executor().timer(BUS_IDLE_TIMEOUT),
+                            )
+                            .await
+                            {
+                                Either::Left((Some(frame), _)) => frame,
+                                Either::Left((None, _)) => break,
+                                Either::Right(_) => {
+                                    log::debug!(
+                                        "Event stream for {env_id} went quiet; reconnecting"
+                                    );
+                                    break;
+                                }
+                            };
                             match frame {
                                 Ok(BusFrame::Event(event)) => {
                                     // Our own write already showed locally; skip
@@ -140,12 +164,15 @@ impl ConsoleDesktopApp {
                     }
                 }
 
-                // A dropped stream is this server's offline signal until it
-                // connects again. An unpaired server keeps its 401 state.
-                if connections.status(&env_id) != ServerStatus::Unauthorized {
+                // A connection that had opened and then ended means the
+                // server is gone. A failed attempt is already classified by
+                // note_failure: a server that answered with an error is still
+                // up, and an unpaired one keeps its 401 state.
+                if connected && connections.status(&env_id) != ServerStatus::Unauthorized {
                     connections.set_status(&env_id, ServerStatus::Offline);
                 }
-                cx.background_executor().timer(BUS_RECONNECT_DELAY).await;
+                cx.background_executor().timer(backoff).await;
+                backoff = (backoff * 2).min(BUS_RECONNECT_MAX);
             }
         })
     }

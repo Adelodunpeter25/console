@@ -3,8 +3,8 @@
 // One bus per server process: every write layer publishes here, and every
 // connected client receives one sequenced stream. The bus keeps a bounded
 // ring so a reconnecting client resumes with ?since=; a cursor that fell out
-// of the ring (or is ahead of it after a restart) is answered with reset
-// instead of replay.
+// of the ring or came from a previous process is answered with reset instead
+// of replay.
 package events
 
 import (
@@ -76,9 +76,12 @@ type Bus struct {
 	versions map[string]int64
 }
 
-// NewBus creates an empty bus.
+// NewBus creates an empty bus. The sequence starts at the wall clock in
+// nanoseconds so a cursor kept from a previous process is always behind this
+// bus's first sequence and is reset, rather than replaying a partial range.
 func NewBus() *Bus {
 	return &Bus{
+		seq:      time.Now().UnixNano(),
 		subs:     map[string]chan Event{},
 		versions: map[string]int64{},
 	}

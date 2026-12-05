@@ -5,6 +5,7 @@ import com.console.mobile.data.api.ApiException
 import com.console.mobile.data.api.ConsoleJson
 import com.console.mobile.data.api.ServerConnection
 import com.console.mobile.data.api.ServerConnections
+import com.console.mobile.data.api.ServerStatus
 import com.console.mobile.data.model.AutomationEvent
 import com.console.mobile.data.model.WebhookEvent
 import com.console.mobile.data.repo.AutomationsRepository
@@ -21,6 +22,7 @@ import console.v1.NotificationEvent
 import java.io.BufferedReader
 import java.io.IOException
 import java.io.InputStreamReader
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,6 +46,9 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 
+/** The server pings every 15 s; three missed pings mean the stream is dead. */
+private const val BUS_IDLE_TIMEOUT_SECONDS = 45L
+
 /**
  * One server-wide event stream per saved server (`GET /api/events?since=`).
  *
@@ -65,6 +70,12 @@ class EventBusCoordinator(
     private val deviceIdFor: (String) -> String?,
     private val httpClient: OkHttpClient,
 ) {
+    // The shared client keeps SSE reads open forever; the bus needs an idle
+    // timeout so a silently dead connection reconnects instead of looking
+    // online indefinitely.
+    private val busClient = httpClient.newBuilder()
+        .readTimeout(BUS_IDLE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .build()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val streams = mutableMapOf<String, Pair<String, Job>>()
     private val versions = mutableMapOf<Triple<String, String, String>, Long>()
@@ -130,6 +141,7 @@ class EventBusCoordinator(
                 busFrames(connection, cursors.get(serverId)).collect { frame ->
                     when (frame) {
                         BusFrame.Connected -> {
+                            backoffMs = 1_000L
                             connections.report(serverId, null)
                             sessionRepository.markServerReachable(serverId)
                             onConnected(serverId)
@@ -158,7 +170,14 @@ class EventBusCoordinator(
                 failure = e
             }
             connections.report(serverId, failure)
-            sessionRepository.markServerUnreachable(serverId)
+            // A network failure is the only thing that means "can't reach".
+            // A 401 means the server is there but unpaired, and an HTTP error
+            // means it answered, so neither should raise the offline banner.
+            if (connections.status(serverId) == ServerStatus.Offline) {
+                sessionRepository.markServerUnreachable(serverId)
+            } else {
+                sessionRepository.markServerAnswering(serverId)
+            }
             delay(backoffMs)
             backoffMs = (backoffMs * 2).coerceAtMost(30_000L)
         }
@@ -274,7 +293,7 @@ class EventBusCoordinator(
             .addHeader("Accept", "text/event-stream")
             .addHeader("Cache-Control", "no-cache")
         connection.authToken()?.let { builder.addHeader("Authorization", "Bearer $it") }
-        val call = httpClient.newCall(builder.build())
+        val call = busClient.newCall(builder.build())
 
         val job = scope.launch(Dispatchers.IO) {
             call.enqueue(object : Callback {

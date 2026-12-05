@@ -172,7 +172,7 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	go mcpManager.AutoConnect()
 	registerMCPRoutes(app, mcpManager)
 	sessionService := services.NewSessionService(cfg.DB)
-	RegisterEventRoutes(app)
+	RegisterEventRoutes(app, authManager)
 	RegisterSessionRoutes(app, sessionService, runSvc)
 	RegisterBootstrapRoutes(app, sessionService, runSvc, draftService)
 	RegisterWorktreeLaunchRoutes(app, services.NewSessionService(cfg.DB), runSvc)

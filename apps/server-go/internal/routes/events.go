@@ -19,8 +19,12 @@ import (
 // busPingInterval spaces heartbeats through quiet stretches.
 const busPingInterval = 15 * time.Second
 
-func RegisterEventRoutes(app *fiber.App) {
+func RegisterEventRoutes(app *fiber.App, auth authManager) {
 	app.Get("/api/events", func(c *fiber.Ctx) error {
+		// The stream outlives the request that opened it, so the credential
+		// is captured here and re-checked on every ping: a device revoked
+		// while connected loses the stream within one interval.
+		credential := bearer(c)
 		var since *int64
 		if raw := c.Query("since"); raw != "" {
 			v, err := parseSince(raw)
@@ -52,6 +56,9 @@ func RegisterEventRoutes(app *fiber.App) {
 			for {
 				select {
 				case <-ping.C:
+					if _, err := auth.Authenticate(credential); err != nil {
+						return
+					}
 					if err := sse.Ping(); err != nil {
 						return
 					}
