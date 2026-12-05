@@ -545,6 +545,22 @@ impl ConsoleDesktopApp {
         let (file_save_tx, file_save_rx) = tokio::sync::mpsc::unbounded_channel();
         // The browser suggestion source starts from the persisted history.
         crate::state::chrome_import::init_from_disk();
+        // Focus the commit picker's search field two frames after its popover
+        // opens: the panel is deferred, so the input is not in the dispatch
+        // tree any earlier — and its arrow-key actions need it focused.
+        let changes_review_menu =
+            console_ui::primitives::ContextMenuHandle::new(cx).on_toggle({
+                let search = changes_review_search.clone();
+                move |open, window, cx| {
+                    if !open {
+                        return;
+                    }
+                    let focus = search.read(cx).focus();
+                    window.on_next_frame(move |window, _| {
+                        window.on_next_frame(move |window, cx| window.focus(&focus, cx));
+                    });
+                }
+            });
         let mut app = Self {
             client,
             transport: console_core::services::Transport,
@@ -660,7 +676,7 @@ impl ConsoleDesktopApp {
             changes_review_commit_list: std::collections::HashMap::new(),
             changes_review_query: String::new(),
             changes_review_search_seq: 0,
-            changes_review_menu: console_ui::primitives::ContextMenuHandle::new(cx),
+            changes_review_menu,
             changes_review_commit_watch: None,
             file_tree_data: std::collections::HashMap::new(),
             file_tree_expanded: std::collections::HashMap::new(),

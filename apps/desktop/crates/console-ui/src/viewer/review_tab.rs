@@ -11,9 +11,11 @@ use console_core::types::{ChangesRow, GitCommit};
 use editor_ui::DiffCommentTarget;
 use gpui::{
     AnyElement, App, Entity, FontWeight, InteractiveElement, IntoElement, ListState, ParentElement,
-    RenderOnce, StatefulInteractiveElement, Styled, Window, div, list, prelude::FluentBuilder, px,
+    RenderOnce, StatefulInteractiveElement, Styled, Window, div, list,
+    prelude::FluentBuilder, px,
 };
 
+use crate::primitives::menu::{ConfirmEntry, SelectNextEntry, SelectPreviousEntry};
 use crate::primitives::{ContextMenuHandle, MenuAlign};
 
 use crate::common::ComposerInput;
@@ -467,11 +469,86 @@ fn picker_panel(
         list_state.reset(entries.len());
     }
     let entries = Rc::new(entries);
+
+    // Keyboard navigation. The highlight lives on the menu handle (reset on
+    // open/close); until the user arrows, it resolves to the selected row —
+    // or the first row — so Enter always has a sensible target. The search
+    // field holds focus, so these arrive as the menu actions bound on
+    // `ConsoleMenu > ComposerInput`.
+    let resolved = if entries.is_empty() {
+        None
+    } else {
+        Some(match handle.highlighted() {
+            Some(index) => index.min(entries.len() - 1),
+            None => entries.iter().position(|entry| entry.3).unwrap_or(0),
+        })
+    };
     let on_pick = on_pick.clone();
     let close = handle.clone();
 
     div()
         .id("commit-picker-panel")
+        .on_action({
+            let handle = handle.clone();
+            let list_state = list_state.clone();
+            let count = entries.len();
+            let resolved = resolved;
+            move |_: &SelectNextEntry, window, cx| {
+                if count == 0 {
+                    return;
+                }
+                let current = handle
+                    .highlighted()
+                    .map(|index| index.min(count - 1))
+                    .or(resolved)
+                    .unwrap_or(0);
+                let next = (current + 1) % count;
+                handle.set_highlighted(Some(next));
+                list_state.scroll_to_reveal_item(next);
+                window.refresh();
+                cx.stop_propagation();
+            }
+        })
+        .on_action({
+            let handle = handle.clone();
+            let list_state = list_state.clone();
+            let count = entries.len();
+            let resolved = resolved;
+            move |_: &SelectPreviousEntry, window, cx| {
+                if count == 0 {
+                    return;
+                }
+                let current = handle
+                    .highlighted()
+                    .map(|index| index.min(count - 1))
+                    .or(resolved)
+                    .unwrap_or(0);
+                let next = (current + count - 1) % count;
+                handle.set_highlighted(Some(next));
+                list_state.scroll_to_reveal_item(next);
+                window.refresh();
+                cx.stop_propagation();
+            }
+        })
+        .on_action({
+            let handle = handle.clone();
+            let entries = entries.clone();
+            let resolved = resolved;
+            let on_pick = on_pick.clone();
+            let close = close.clone();
+            move |_: &ConfirmEntry, window, cx| {
+                let index = handle
+                    .highlighted()
+                    .map(|index| index.min(entries.len().saturating_sub(1)))
+                    .or(resolved);
+                if let Some((sha, ..)) = index.and_then(|index| entries.get(index)) {
+                    on_pick(sha.clone(), window, cx);
+                    close.close(window, cx);
+                    window.refresh();
+                }
+                cx.stop_propagation();
+            }
+        })
         // A fixed width with clipping: the panel is anchored under the chip, so
         // it must not be stretched by its rows. Overflow was what made a long
         // subject paint outside the rounded card.
@@ -571,7 +648,7 @@ fn picker_panel(
                             else {
                                 return div().into_any_element();
                             };
-                            let mut row = div()
+                            let row = div()
                                 .id(gpui::ElementId::Name(format!("commit-opt-{ix}").into()))
                                 // Full width, not content width: a list sizes
                                 // its rows to their content by default, so a
@@ -587,7 +664,12 @@ fn picker_panel(
                                 .px(px(8.0))
                                 .rounded(px(6.0))
                                 .cursor_pointer()
-                                .hover(|s| s.bg(theme.overlay))
+                                .when(*selected || resolved == Some(ix), |el| {
+                                    el.bg(theme.overlay_strong)
+                                })
+                                .when(!*selected && resolved != Some(ix), |el| {
+                                    el.hover(|s| s.bg(theme.overlay))
+                                })
                                 .child(div().w(px(12.0)).flex_none().when(*selected, |el| {
                                     el.child(app_icon(IconName::Check, 11.0, theme.accent))
                                 }))
@@ -627,9 +709,6 @@ fn picker_panel(
                                             .child(when),
                                     )
                                 });
-                            if *selected {
-                                row = row.bg(theme.overlay);
-                            }
                             let on_pick = on_pick.clone();
                             let close = close.clone();
                             let sha = sha.clone();
