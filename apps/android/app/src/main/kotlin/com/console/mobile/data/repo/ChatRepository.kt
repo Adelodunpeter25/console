@@ -53,6 +53,7 @@ class ChatRepository(
     private val sessions: SessionStateHolder,
     private val projectState: com.console.mobile.data.store.ProjectStateHolder? = null,
     private val providerRepo: ProviderRepository? = null,
+    private val preferencesStore: com.console.mobile.data.local.PreferencesStore? = null,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
 ) {
     private val controllers = mutableMapOf<String, RunStreamController>()
@@ -118,7 +119,8 @@ class ChatRepository(
     // here from the last pull and echoed back on every push; dropping them
     // would delete them from the desktop.
     private val serverDrafts = mutableMapOf<String, console.v1.ChatDraft>()
-    private val draftPushJobs = mutableMapOf<String, kotlinx.coroutines.Job>()
+    /** Draft key to its session id and pending push job; the id is what a background flush re-pushes. */
+    private val draftPushJobs = mutableMapOf<String, Pair<String, kotlinx.coroutines.Job>>()
 
     private fun draftKey(sessionId: String): String =
         if (com.console.mobile.core.chat.isNewChatId(sessionId)) FLOATING_DRAFT_KEY else sessionId
@@ -126,6 +128,12 @@ class ChatRepository(
     /** Pull the chat's synced draft on open; adopt it when it is newer than ours. */
     fun loadDraft(sessionId: String) {
         val key = draftKey(sessionId)
+        // The server answer can take seconds or never land (offline), so seed
+        // from the last local push first; a newer server copy replaces it in
+        // [adoptDraft] by updated_at.
+        if (key == FLOATING_DRAFT_KEY) {
+            preferencesStore?.loadFloatingDraft()?.let { adoptCachedFloatingDraft(sessionId, it) }
+        }
         scope.launch {
             try {
                 val remote = withContext(Dispatchers.IO) { apiFor(sessionId).getDraft(key) } ?: return@launch
@@ -133,6 +141,34 @@ class ChatRepository(
             } catch (_: Exception) {
             }
         }
+    }
+
+    /** Bring back the floating draft's text and picks as they were last pushed locally. */
+    private fun adoptCachedFloatingDraft(
+        sessionId: String,
+        cached: com.console.mobile.data.local.PersistedFloatingDraft,
+    ) {
+        val local = chats.get(sessionId)
+        if (local.running || cached.updatedAt <= (local.draftUpdatedAt ?: 0L)) return
+        val choices = console.v1.FloatingDraftChoices(
+            project_id = cached.projectId,
+            branch_mode = cached.branchMode,
+            branch_name = cached.branchName,
+            worktree_base = cached.worktreeBase,
+            provider = cached.provider,
+            model_id = cached.modelId,
+            thinking_level = cached.thinkingLevel,
+            approval_mode = cached.approvalMode,
+            server_id = cached.serverId,
+        )
+        val hasChoices = choices != console.v1.FloatingDraftChoices()
+        chats.update(sessionId) {
+            it.copy(
+                input = cached.text,
+                draftUpdatedAt = if (cached.text.trim().isNotEmpty() || hasChoices) cached.updatedAt else null,
+            )
+        }
+        if (hasChoices) applyFloatingChoices(sessionId, choices)
     }
 
     private fun adoptDraft(sessionId: String, remote: console.v1.ChatDraft) {
@@ -154,12 +190,42 @@ class ChatRepository(
     private fun applyFloatingChoices(sessionId: String, choices: console.v1.FloatingDraftChoices) {
         val current = sessions.getView(sessionId)
         val worktreePending = choices.branch_mode == "new_worktree"
+
+        // The draft names the server it was composed on. It must still be
+        // saved; blank (an older draft) or a since-removed server falls back to
+        // the derived default, with the view's own pick kept while that stays
+        // valid.
+        val saved = router.savedServerIds()
+        val serverId = when {
+            choices.server_id.isNotBlank() && choices.server_id in saved -> choices.server_id
+            current.serverId in saved -> current.serverId
+            else -> router.serverForNewChat()
+        }
+
+        // The restored project must belong to the restored server, like
+        // onServer's first-project pick. A project list that has not loaded yet
+        // cannot disprove the id, so the pick is kept rather than dropped.
+        val projects = projectState?.state?.value?.projectsOf(serverId).orEmpty()
+        val pick = choices.project_id.takeIf { it.isNotBlank() }
+        val (projectId, cwd) = when {
+            pick == null -> current.projectId to current.sessionCwd
+            projects.isEmpty() -> pick to current.sessionCwd
+            else -> {
+                val found = projects.firstOrNull { it.id == pick } ?: projects.firstOrNull()
+                found?.id to found?.path
+            }
+        }
+
+        val provider = choices.provider.takeIf { it.isNotBlank() }
+        val modelId = choices.model_id.takeIf { it.isNotBlank() }
         sessions.setView(
             sessionId,
             current.copy(
-                projectId = choices.project_id.takeIf { it.isNotBlank() } ?: current.projectId,
-                sessionProvider = choices.provider.takeIf { it.isNotBlank() } ?: current.sessionProvider,
-                sessionModelId = choices.model_id.takeIf { it.isNotBlank() } ?: current.sessionModelId,
+                serverId = serverId,
+                projectId = projectId,
+                sessionCwd = cwd,
+                sessionProvider = provider ?: current.sessionProvider,
+                sessionModelId = modelId ?: current.sessionModelId,
                 thinkingLevel = choices.thinking_level.takeIf { it.isNotBlank() } ?: current.thinkingLevel,
                 approvalMode = choices.approval_mode.takeIf { it.isNotBlank() } ?: current.approvalMode,
                 worktreePending = worktreePending,
@@ -167,6 +233,21 @@ class ChatRepository(
                 worktreeBranch = if (worktreePending) "New worktree" else choices.branch_name.takeIf { it.isNotBlank() },
             ),
         )
+        // The catalog may not have loaded when the draft lands; re-check the
+        // restored model once it has and drop model, provider and thinking
+        // level if the catalog lacks the model. A newer pick by the user wins.
+        if (providerRepo != null && modelId != null) {
+            scope.launch {
+                val (_, known) = providerRepo.awaitValidatedModel(serverId, provider, modelId)
+                if (known != null) return@launch
+                val cur = sessions.getView(sessionId)
+                if (cur.sessionModelId != modelId) return@launch
+                sessions.setView(
+                    sessionId,
+                    cur.copy(sessionProvider = null, sessionModelId = null, thinkingLevel = null),
+                )
+            }
+        }
     }
 
     private fun buildFloatingChoices(sessionId: String): console.v1.FloatingDraftChoices {
@@ -185,6 +266,7 @@ class ChatRepository(
             model_id = view.sessionModelId.orEmpty(),
             thinking_level = view.thinkingLevel.orEmpty(),
             approval_mode = view.approvalMode,
+            server_id = view.serverId.orEmpty(),
         )
     }
 
@@ -218,8 +300,8 @@ class ChatRepository(
 
     fun scheduleDraftPush(sessionId: String) {
         val key = draftKey(sessionId)
-        draftPushJobs.remove(key)?.cancel()
-        draftPushJobs[key] = scope.launch {
+        draftPushJobs.remove(key)?.second?.cancel()
+        draftPushJobs[key] = sessionId to scope.launch {
             kotlinx.coroutines.delay(DRAFT_PUSH_DEBOUNCE_MS)
             pushDraft(sessionId)
         }
@@ -228,12 +310,27 @@ class ChatRepository(
     /** Push immediately, e.g. when leaving the chat; also used after a send clears the composer. */
     fun flushDraft(sessionId: String) {
         val key = draftKey(sessionId)
-        draftPushJobs.remove(key)?.cancel()
+        draftPushJobs.remove(key)?.second?.cancel()
         scope.launch { pushDraft(sessionId) }
     }
 
+    /**
+     * Push every draft with a pending debounce now. Called when the app goes to
+     * background: the process may be killed before the timer fires, and the
+     * latest typing would be lost.
+     */
+    fun flushPendingDrafts() {
+        val pending = draftPushJobs.values.toList()
+        draftPushJobs.clear()
+        for ((sessionId, job) in pending) {
+            job.cancel()
+            scope.launch { pushDraft(sessionId) }
+        }
+    }
+
     fun clearFloatingDraft() {
-        draftPushJobs.remove(FLOATING_DRAFT_KEY)?.cancel()
+        draftPushJobs.remove(FLOATING_DRAFT_KEY)?.second?.cancel()
+        preferencesStore?.clearFloatingDraft()
         val apis = router.allApis()
         scope.launch {
             val draft = console.v1.ChatDraft(
@@ -268,6 +365,23 @@ class ChatRepository(
             updated_at = state.draftUpdatedAt ?: System.currentTimeMillis(),
             floating = if (isFloating) buildFloatingChoices(sessionId) else null,
         )
+        if (isFloating) {
+            preferencesStore?.saveFloatingDraft(
+                com.console.mobile.data.local.PersistedFloatingDraft(
+                    text = draft.text,
+                    projectId = draft.floating!!.project_id,
+                    branchMode = draft.floating.branch_mode,
+                    branchName = draft.floating.branch_name,
+                    worktreeBase = draft.floating.worktree_base,
+                    provider = draft.floating.provider,
+                    modelId = draft.floating.model_id,
+                    thinkingLevel = draft.floating.thinking_level,
+                    approvalMode = draft.floating.approval_mode,
+                    serverId = draft.floating.server_id,
+                    updatedAt = draft.updated_at,
+                ),
+            )
+        }
         try {
             val result = withContext(Dispatchers.IO) { apiFor(sessionId).putDraft(draft) }
             val stored = result.draft

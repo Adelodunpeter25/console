@@ -8,7 +8,9 @@ import console.v1.ModelFavorite
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 
 /**
@@ -167,5 +169,33 @@ class ProviderRepository(
             ?: return true
         val model = models.firstOrNull { it.id == modelId } ?: return true
         return model.supports_images
+    }
+
+    /**
+     * A model/provider restored from a synced draft, checked against the
+     * server's catalog once it is loaded. An empty catalog means "not loaded
+     * yet", not "no such model", so the call waits a bounded time for it to
+     * arrive; if it never does (offline), the pick is kept unvalidated rather
+     * than dropped. Returns the model with the provider it actually lives on,
+     * or a null model when the loaded catalog lacks it (the pick falls back to
+     * the server's default).
+     */
+    suspend fun awaitValidatedModel(
+        serverId: String?,
+        provider: String?,
+        modelId: String?,
+    ): Pair<String?, String?> {
+        if (modelId.isNullOrBlank()) return provider to modelId
+        val state = withTimeoutOrNull(CATALOG_WAIT_MS) {
+            providerState.flowFor(serverId).first { it.providers.isNotEmpty() }
+        } ?: return provider to modelId
+        val on = state.providers.firstOrNull { p ->
+            (state.modelsByProvider[p.name] ?: p.models).any { it.id == modelId }
+        } ?: return null to null
+        return (on.name.takeIf { provider.isNullOrBlank() || it == provider } ?: provider) to modelId
+    }
+
+    private companion object {
+        const val CATALOG_WAIT_MS = 15_000L
     }
 }

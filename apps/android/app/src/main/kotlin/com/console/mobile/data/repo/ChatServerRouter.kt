@@ -54,8 +54,11 @@ fun startingServerFor(
 
 /**
  * A new chat after its server was changed in the dropdown. The old server's
- * project, branch, worktree and model picks do not exist on the new one, so they
- * are dropped; the new server's first project is picked like Home does.
+ * project does not exist on the new one, so the new server's first project is
+ * picked like Home does. The branch choice (pending worktree, base, branch)
+ * and the model survive the switch: the branch is re-checked against the
+ * project's branches at commit time, and the model against the provider
+ * catalog once that loads.
  */
 fun com.console.mobile.data.store.SessionViewState.onServer(
     serverId: String,
@@ -66,12 +69,6 @@ fun com.console.mobile.data.store.SessionViewState.onServer(
         sessionCwd = firstProject?.path,
         projectId = firstProject?.id,
         projectCleared = false,
-        worktreePending = false,
-        worktreeBase = null,
-        worktreeBranch = null,
-        sessionModelId = null,
-        sessionProvider = null,
-        thinkingLevel = null,
     )
 
 /** The home list: every server's chats and projects, merged. */
@@ -175,6 +172,9 @@ class ChatServerRouter(
         projectState.state.value.sessionsByServer,
         hint = announcedBy[sessionId] ?: draftServer(sessionId),
     )
+
+    /** Saved server ids, in saved order; a restored draft's server must be one of them. */
+    fun savedServerIds(): List<String> = environmentsState.state.value.environments.map { it.id }
 
     /** The chat's server, else the one a new chat falls back to when it has none yet. */
     fun serverOrDefault(sessionId: String?): String? =

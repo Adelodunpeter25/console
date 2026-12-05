@@ -200,9 +200,11 @@ class SessionRepository(
     }
 
     /**
-     * Change the server a new chat will be created on. What was picked on the
-     * old server (project, branch, worktree, model) does not exist on the new one,
-     * so it is replaced by the new server's first project and no model.
+     * Change the server a new chat will be created on. The old server's project
+     * does not exist on the new one, so the new server's first project replaces
+     * it; the branch choice and the model survive the switch (re-validated at
+     * commit time and against the provider catalog respectively). A draft push
+     * is scheduled so the synced floating draft follows the new server.
      */
     fun setNewChatServer(id: String, serverId: String) {
         if (!com.console.mobile.core.chat.isNewChatId(id)) return
@@ -230,11 +232,28 @@ class SessionRepository(
      * afterwards — [watchWorktreeLaunch] attaches to the run when it starts.
      */
     suspend fun commitNewChat(draftId: String): CommitResult {
-        val view = sessions.getView(draftId)
+        var view = sessions.getView(draftId)
         // The server this chat was created on is fixed from here on: it is the
         // draft's own pick, never whichever server happens to be first.
         val serverId = view.serverId ?: router.serverForNewChat() ?: error("No server is saved")
         val api = router.apiForServer(serverId) ?: error("That server is no longer saved.")
+        // A worktree base picked before a server switch may name a branch the
+        // chosen project does not have. A loaded branch list that lacks it falls
+        // back to the server's default base; an unreachable server keeps the pick.
+        if (view.worktreePending && view.worktreeBase != null && view.sessionCwd != null) {
+            val base = view.worktreeBase
+            val cwd = view.sessionCwd
+            val branches = try {
+                withContext(Dispatchers.IO) { api.listBranches(cwd) }
+            } catch (_: Exception) {
+                null
+            }
+            val names = branches?.branches?.map { it.name }.orEmpty()
+            if (names.isNotEmpty() && base !in names) {
+                view = view.copy(worktreeBase = null)
+                sessions.setView(draftId, view)
+            }
+        }
         val draft = chats.get(draftId)
         val prompt = draft.input.trim()
         if (view.worktreePending && prompt.isNotEmpty()) {

@@ -79,10 +79,10 @@ data class RunPromptDto(
  *
  * Held as raw bytes rather than a base64 [String]: base64 costs an extra 33% of
  * the image size, and every thumbnail would decode it straight back out again.
- * [ImageAttachmentSerializer] produces the base64 form only at the two
- * boundaries — the `/api` request body and the draft cache in SharedPreferences —
- * so both keep the exact `{"data", "mimeType"}` shape the server expects and
- * the persisted cache stays readable.
+ * [ImageAttachmentSerializer] produces the base64 form only at the boundary
+ * where base64 is actually needed — the `/api` request body — so it keeps the
+ * exact `{"data", "mimeType"}` shape the server expects. Attachments are never
+ * persisted locally; the synced draft carries none.
  *
  * Identity equality (a ByteArray compares by reference anyway): the composer
  * strip and the preview dialog both rely on the instance in the list being the

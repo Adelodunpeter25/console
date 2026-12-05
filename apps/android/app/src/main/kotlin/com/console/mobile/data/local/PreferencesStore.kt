@@ -12,6 +12,27 @@ data class PersistedEnvironments(
     val environments: List<Environment> = emptyList(),
 )
 
+/**
+ * The floating ("new chat") draft as last pushed locally: text plus the
+ * composer's picks and when they were pushed. The server's synced draft is
+ * authoritative; this only covers the gap before its response lands (or while
+ * the server is unreachable).
+ */
+@Serializable
+data class PersistedFloatingDraft(
+    val text: String = "",
+    val projectId: String = "",
+    val branchMode: String = "",
+    val branchName: String = "",
+    val worktreeBase: String = "",
+    val provider: String = "",
+    val modelId: String = "",
+    val thinkingLevel: String = "",
+    val approvalMode: String = "",
+    val serverId: String = "",
+    val updatedAt: Long = 0,
+)
+
 class PreferencesStore(context: Context) {
     private val prefs: SharedPreferences =
         context.getSharedPreferences("console_prefs", Context.MODE_PRIVATE)
@@ -37,6 +58,30 @@ class PreferencesStore(context: Context) {
         val payload = PersistedEnvironments(environments = environments)
         val json = ConsoleJson.encodeToString(PersistedEnvironments.serializer(), payload)
         prefs.edit().putString(KEY_ENVIRONMENTS, json).apply()
+    }
+
+    /**
+     * The last locally pushed floating draft. Not the synced draft's cache —
+     * the server copy wins whenever it arrives and is newer — only the offline
+     * fallback so a process death or a failed pull does not empty the composer.
+     */
+    fun loadFloatingDraft(): PersistedFloatingDraft? {
+        val raw = prefs.getString(KEY_FLOATING_DRAFT, null) ?: return null
+        return try {
+            ConsoleJson.decodeFromString(PersistedFloatingDraft.serializer(), raw)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun saveFloatingDraft(draft: PersistedFloatingDraft) {
+        prefs.edit()
+            .putString(KEY_FLOATING_DRAFT, ConsoleJson.encodeToString(PersistedFloatingDraft.serializer(), draft))
+            .apply()
+    }
+
+    fun clearFloatingDraft() {
+        prefs.edit().remove(KEY_FLOATING_DRAFT).apply()
     }
 
     fun clearAll() {
@@ -120,5 +165,6 @@ class PreferencesStore(context: Context) {
         const val KEY_ONBOARDING_SEEN = "onboarding_seen"
         const val KEY_COLLAPSED_SECTIONS = "home_collapsed_sections"
         const val KEY_SETTINGS_SERVER = "settings_server_id"
+        const val KEY_FLOATING_DRAFT = "floating_draft"
     }
 }

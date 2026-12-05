@@ -376,6 +376,7 @@ object AppContainer {
             sessions = sessionStateHolder,
             projectState = projectStateHolder,
             providerRepo = providerRepository,
+            preferencesStore = preferencesStore,
         )
         sessionRepository = SessionRepository(
             router = chatServerRouter,
