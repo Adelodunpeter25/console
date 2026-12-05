@@ -1,5 +1,4 @@
-use futures_util::StreamExt;
-use gpui::{Context, Task};
+use gpui::Context;
 
 use console_core::types::NotificationEvent;
 use console_core::types::notification::{
@@ -51,79 +50,11 @@ impl ConsoleDesktopApp {
                 }
             });
         }
-
-        self.sync_notification_streams(cx);
     }
 
-    /// Keep one notification stream open per server, so a chat finishing on a
-    /// server that is not the active one still raises its banner. A stream is
-    /// replaced when its server's address changes and dropped when the server
-    /// is removed.
-    pub(crate) fn sync_notification_streams(&mut self, cx: &mut Context<Self>) {
-        let wanted: std::collections::HashMap<String, String> = self
-            .environments
-            .iter()
-            .map(|e| (e.id.clone(), e.url.clone()))
-            .collect();
-        self.notification_streams
-            .retain(|id, (url, _)| wanted.get(id) == Some(url));
-        for (env_id, url) in wanted {
-            if self.notification_streams.contains_key(&env_id) {
-                continue;
-            }
-            let task = self.spawn_notification_stream(env_id.clone(), url.clone(), cx);
-            self.notification_streams.insert(env_id, (url, task));
-        }
-    }
-
-    fn spawn_notification_stream(
-        &self,
-        env_id: String,
-        url: String,
-        cx: &mut Context<Self>,
-    ) -> Task<()> {
-        let transport = self.transport;
-        cx.spawn(async move |entity, cx| {
-            loop {
-                let client = super::environments::client_for_env(&env_id, &url).await;
-                match transport.watch_notifications(&client).await {
-                    Ok(mut stream) => {
-                        // Pushes sent while the stream was down are gone; the
-                        // server kept the latest set, so ask for it.
-                        let _ = cx.update(|cx| {
-                            if let Some(app) = entity.upgrade() {
-                                app.update(cx, |this, cx| {
-                                    this.reload_open_suggestions(cx);
-                                    this.load_environment_sessions(env_id.clone(), cx);
-                                });
-                            }
-                        });
-                        while let Some(event_res) = stream.next().await {
-                            if let Ok(event) = event_res {
-                                let _ = cx.update(|cx| {
-                                    if let Some(app) = entity.upgrade() {
-                                        app.update(cx, |this, cx| {
-                                            this.handle_notification_event(&env_id, event, cx);
-                                        });
-                                    }
-                                });
-                            }
-                        }
-                    }
-                    Err(err) => {
-                        log::debug!("Notification stream for {env_id} reconnecting: {err}");
-                    }
-                }
-                cx.background_executor()
-                    .timer(std::time::Duration::from_secs(3))
-                    .await;
-            }
-        })
-    }
-
-    /// One event from one server's stream. Every server's chats are held the
+    /// One event from one server's bus. Every server's chats are held the
     /// same way, so an event acts on its chat whichever server sent it.
-    fn handle_notification_event(
+    pub(crate) fn handle_notification_event(
         &mut self,
         env_id: &str,
         event: NotificationEvent,

@@ -7,9 +7,7 @@ use crate::ConsoleClient;
 use crate::services::terminal::{TerminalHandle, TerminalService};
 use crate::types::events::AgentSessionEvent;
 use crate::types::terminal::{TerminalSize, TerminalSpawnParams};
-use crate::types::{
-    ForwardedPort, FsChangeEvent, GitCommitsResponse, GitStatusSummary, RunPromptDto,
-};
+use crate::types::{FsChangeEvent, GitCommitsResponse, GitStatusSummary, RunPromptDto};
 use anyhow::Result;
 use futures_util::Stream;
 use std::pin::Pin;
@@ -72,39 +70,6 @@ impl Transport {
         path: &str,
     ) -> Result<Pin<Box<dyn Stream<Item = Result<GitCommitsResponse>> + Send>>> {
         client.git.watch_commits(path).await
-    }
-
-    pub async fn watch_ports(
-        &self,
-        client: &ConsoleClient,
-        project_id: Option<&str>,
-    ) -> Result<Pin<Box<dyn Stream<Item = Result<Vec<ForwardedPort>>> + Send>>> {
-        client.ports.watch(project_id).await
-    }
-
-    pub async fn watch_automations(
-        &self,
-        client: &ConsoleClient,
-        session_id: Option<&str>,
-    ) -> Result<Pin<Box<dyn Stream<Item = Result<crate::services::AutomationStreamEvent>> + Send>>>
-    {
-        client.automations.watch(session_id).await
-    }
-
-    pub async fn watch_webhooks(
-        &self,
-        client: &ConsoleClient,
-        session_id: Option<&str>,
-    ) -> Result<Pin<Box<dyn Stream<Item = Result<crate::services::WebhookStreamEvent>> + Send>>>
-    {
-        client.webhooks.watch(session_id).await
-    }
-
-    pub async fn watch_notifications(
-        &self,
-        client: &ConsoleClient,
-    ) -> Result<Pin<Box<dyn Stream<Item = Result<crate::types::NotificationEvent>> + Send>>> {
-        client.notifications.stream().await
     }
 
     pub async fn watch_script_run(

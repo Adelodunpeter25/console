@@ -358,16 +358,10 @@ pub struct ConsoleDesktopApp {
     pub(crate) file_tree_fs_watch: Option<(String, gpui::Task<()>)>,
     /// Same as `file_tree_fs_watch` for the git-status watch stream.
     pub(crate) file_tree_git_watch: Option<(String, gpui::Task<()>)>,
-    /// One live forwarded-port SSE stream for the active backend environment.
-    /// One stream task per saved server, keyed by server id with the address it
-    /// was opened against. Dropping an entry stops its stream.
-    pub(crate) port_streams: std::collections::HashMap<String, (String, gpui::Task<()>)>,
     /// Live automations and webhook subscriptions fed by SSE streams.
     pub automations_by_server: std::collections::HashMap<String, Vec<console_core::Automation>>,
     pub webhooks_by_server:
         std::collections::HashMap<String, Vec<console_core::WebhookSubscription>>,
-    pub(crate) automation_streams: std::collections::HashMap<String, (String, gpui::Task<()>)>,
-    pub(crate) webhook_streams: std::collections::HashMap<String, (String, gpui::Task<()>)>,
     /// Trailing-debounce latch so bursts of fs events fetch the tree once.
     pub(crate) fs_tree_fetch_pending: bool,
     /// Fetched file list for each open "View all" review tab, keyed by the tab
@@ -685,9 +679,6 @@ pub struct ConsoleDesktopApp {
     pub selected_server_id: Option<String>,
     /// The server of the chat opened last, remembered for the starting rule.
     pub last_chat_server_id: Option<String>,
-    /// One notification stream per server, keyed by server id with the URL it
-    /// was opened against. Dropping an entry closes its stream.
-    pub notification_streams: std::collections::HashMap<String, (String, gpui::Task<()>)>,
     /// One server-wide event stream per server, keyed like the notification
     /// streams. Its cursor lives in `bus_cursors`.
     pub(crate) bus_streams: std::collections::HashMap<String, (String, gpui::Task<()>)>,

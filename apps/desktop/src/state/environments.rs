@@ -262,8 +262,6 @@ impl ConsoleDesktopApp {
         self.save_persisted_environments();
         self.probe_environment(env_id, cx);
         self.load_all_environment_sessions(cx);
-        self.sync_notification_streams(cx);
-        self.sync_server_streams(cx);
         self.sync_bus_streams(cx);
         crate::window::broadcast_settings_refresh(cx);
         cx.notify();
@@ -323,8 +321,6 @@ impl ConsoleDesktopApp {
 
             self.probe_environment(env_id, cx);
             self.load_all_environment_sessions(cx);
-            self.sync_notification_streams(cx);
-            self.sync_server_streams(cx);
             self.sync_bus_streams(cx);
             crate::window::broadcast_settings_refresh(cx);
             cx.notify();
@@ -356,8 +352,6 @@ impl ConsoleDesktopApp {
         self.session_env_hint.retain(|_, hinted| hinted != &env_id);
         self.session_layouts_cache
             .retain(|(env, _), _| env != &env_id);
-        self.sync_notification_streams(cx);
-        self.sync_server_streams(cx);
         self.sync_bus_streams(cx);
         if self.sidebar_env_filter.as_deref() == Some(&env_id) {
             self.sidebar_env_filter = None;
@@ -385,7 +379,6 @@ impl ConsoleDesktopApp {
     /// Streams and loads that must talk to whichever server is active now.
     /// Run after the active client changes, and once at startup when it is set.
     pub(crate) fn restart_active_server_work(&mut self, cx: &mut Context<Self>) {
-        self.sync_server_streams(cx);
         self.sync_bus_streams(cx);
         self.refresh_draft_session_ids(cx);
         self.refresh_auth_status(cx);

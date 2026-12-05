@@ -8,6 +8,8 @@ import (
 	"errors"
 	"github.com/MoeForge/moego/regexp"
 	"sync"
+
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/events"
 )
 
 const (
@@ -89,4 +91,5 @@ func (s *Service) emit(ev Event) {
 		default:
 		}
 	}
+	events.PublishValue(events.EntityWebhook, ev.ID, events.OpFor(ev.Type), ev)
 }

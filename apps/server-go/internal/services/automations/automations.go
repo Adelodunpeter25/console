@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/events"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
 
@@ -92,6 +93,7 @@ func (s *Service) emit(ev Event) {
 		default:
 		}
 	}
+	events.PublishValue(events.EntityAutomation, ev.ID, events.OpFor(ev.Type), ev)
 }
 
 const columns = `id, session_id, prompt, kind, interval_seconds, run_at, next_run_at, status, last_fired_at, last_error, created_at`

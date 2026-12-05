@@ -13,6 +13,8 @@ import (
 	"log/slog"
 	"sync"
 	"time"
+
+	"github.com/MoeForge/moego/json"
 )
 
 // Entity operations carried by Event.Op.
@@ -24,12 +26,16 @@ const (
 
 // Entity kinds published by the stores.
 const (
-	EntitySession = "session"
-	EntityLayout  = "layout"
-	EntityProject = "project"
-	EntityMessage = "message"
-	EntitySetting = "setting"
-	EntityRun     = "run"
+	EntitySession      = "session"
+	EntityLayout       = "layout"
+	EntityProject      = "project"
+	EntityMessage      = "message"
+	EntitySetting      = "setting"
+	EntityRun          = "run"
+	EntityNotification = "notification"
+	EntityPort         = "port"
+	EntityAutomation   = "automation"
+	EntityWebhook      = "webhook"
 )
 
 const (
@@ -57,6 +63,9 @@ type Event struct {
 	// Data is raw JSON text for a cheap payload; empty means the client
 	// fetches the entity by id.
 	Data string
+	// LiveOnly events are broadcast but never buffered for replay. Ephemeral
+	// signals (a notification banner) must not fire again after a reconnect.
+	LiveOnly bool
 }
 
 // Bus broadcasts events to live subscribers and keeps a bounded ring for
@@ -110,6 +119,11 @@ func (b *Bus) Publish(e Event) Event {
 	b.seq++
 	e.Seq = b.seq
 	e.Version = b.nextVersionLocked(e.Entity, e.ID)
+	if e.LiveOnly {
+		// Ephemeral: deliver now, keep out of the replay ring.
+		b.deliverLocked(e)
+		return e
+	}
 	b.buf = append(b.buf, e)
 	if len(b.buf) > ringSize {
 		excess := len(b.buf) - ringSize
@@ -118,7 +132,13 @@ func (b *Bus) Publish(e Event) Event {
 		}
 		b.buf = b.buf[excess:]
 	}
+	b.deliverLocked(e)
+	return e
+}
 
+// deliverLocked pushes one event to every live subscriber and drops the ones
+// that stopped reading. Caller holds the lock.
+func (b *Bus) deliverLocked(e Event) {
 	for id, ch := range b.subs {
 		select {
 		case ch <- e:
@@ -128,7 +148,6 @@ func (b *Bus) Publish(e Event) Event {
 			close(ch)
 		}
 	}
-	return e
 }
 
 // nextVersionLocked makes versions monotonic per entity id. The wall clock
@@ -214,6 +233,34 @@ func PublishFrom(origin, entity, id, op, data string) {
 		return
 	}
 	Default.Publish(Event{Entity: entity, ID: id, Op: op, Data: data, Origin: origin})
+}
+
+// PublishLive emits an ephemeral event: live subscribers see it now, but it is
+// not kept for replay. Notification banners use this so a reconnect does not
+// re-show old ones.
+func PublishLive(entity, id, op, data string) {
+	Default.Publish(Event{Entity: entity, ID: id, Op: op, Data: data, LiveOnly: true})
+}
+
+// PublishValue is Publish with a payload marshalled to JSON text. A payload
+// that cannot encode is dropped rather than published as an empty object.
+func PublishValue(entity, id, op string, v any) {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		Publish(entity, id, op, "")
+		return
+	}
+	Publish(entity, id, op, string(raw))
+}
+
+// OpFor maps a store's finer-grained event kind onto the bus vocabulary.
+func OpFor(kind string) string {
+	switch kind {
+	case OpCreated, OpUpdated, OpDeleted:
+		return kind
+	default:
+		return OpUpdated
+	}
 }
 
 // CurrentSeq reports the default bus sequence.

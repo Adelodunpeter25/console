@@ -12,10 +12,12 @@ use std::time::Duration;
 
 use console_core::types::session::session_list_item_from_header;
 use console_core::{
-    BusEvent, BusFrame, ServerStatus, SessionHeader, SessionHeaderExt, SessionListItem,
+    AutomationEvent, BusEvent, BusFrame, NotificationEvent, ServerStatus, SessionHeader,
+    SessionHeaderExt, SessionListItem, WebhookEvent,
 };
 use futures_util::StreamExt;
 use gpui::{Context, Task};
+use std::rc::Rc;
 
 use super::ConsoleDesktopApp;
 
@@ -65,6 +67,18 @@ impl ConsoleDesktopApp {
                 match client.events.stream(since).await {
                     Ok(mut stream) => {
                         connections.set_status(&env_id, ServerStatus::Online);
+                        let _ = cx.update(|cx| {
+                            if let Some(app) = entity.upgrade() {
+                                app.update(cx, |this, cx| {
+                                    // The old per-feature streams sent an
+                                    // initial snapshot on connect; keep that
+                                    // contract for ports, automations, webhooks,
+                                    // and suggestions the bus does not replay.
+                                    this.refresh_server_extras(&env_id, cx);
+                                    this.reload_open_suggestions(cx);
+                                });
+                            }
+                        });
                         while let Some(frame) = stream.next().await {
                             match frame {
                                 Ok(BusFrame::Event(event)) => {
@@ -173,6 +187,39 @@ impl ConsoleDesktopApp {
                     self.load_environment_sessions(env_id.to_string(), cx);
                 }
             }
+            "notification" => {
+                if let Some(data) = event.data.as_deref() {
+                    match serde_json::from_str::<NotificationEvent>(data) {
+                        Ok(notification) => {
+                            self.handle_notification_event(env_id, notification, cx)
+                        }
+                        Err(err) => log::debug!("Bad notification payload: {err}"),
+                    }
+                }
+            }
+            "port" => self.fetch_forwarded_ports_for_server(env_id, cx),
+            "automation" => {
+                if !self.accept_bus_version(env_id, "automation", &id, event.version) {
+                    return;
+                }
+                if let Some(data) = event.data.as_deref() {
+                    match serde_json::from_str::<AutomationEvent>(data) {
+                        Ok(ev) => self.apply_automation_event(env_id, ev),
+                        Err(err) => log::debug!("Bad automation payload: {err}"),
+                    }
+                }
+            }
+            "webhook" => {
+                if !self.accept_bus_version(env_id, "webhook", &id, event.version) {
+                    return;
+                }
+                if let Some(data) = event.data.as_deref() {
+                    match serde_json::from_str::<WebhookEvent>(data) {
+                        Ok(ev) => self.apply_webhook_event(env_id, ev),
+                        Err(err) => log::debug!("Bad webhook payload: {err}"),
+                    }
+                }
+            }
             // Layout, settings and run frames do not change a list row here:
             // the open views read them on demand, and a stale layout write is
             // answered with 409 so it is handled at the call site.
@@ -188,6 +235,51 @@ impl ConsoleDesktopApp {
         self.bus_versions
             .retain(|(server, _, _), _| server != env_id);
         self.load_environment_sessions(env_id.to_string(), cx);
+        self.refresh_server_extras(env_id, cx);
+    }
+
+    /// Refetch the per-server state the bus does not carry as entities: the
+    /// automation and webhook lists, and the forwarded ports (a bare `port`
+    /// signal says only that the list changed).
+    fn refresh_server_extras(&mut self, env_id: &str, cx: &mut Context<Self>) {
+        let Some(url) = self.env_url(env_id) else {
+            return;
+        };
+        let server_id = env_id.to_string();
+        let request_url = url.clone();
+        cx.spawn(async move |entity, cx| {
+            let client = super::environments::client_for_env(&server_id, &request_url).await;
+            let (automations, webhooks, ports) = futures::join!(
+                client.automations.list(None),
+                client.webhooks.list(None),
+                client.ports.list(None)
+            );
+            let mapped = match ports {
+                Ok(ports) => Some(super::port_forward::map_ports(&client, &ports).await),
+                Err(_) => None,
+            };
+            let _ = cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        if this.env_url(&server_id).as_deref() != Some(url.as_str()) {
+                            return;
+                        }
+                        if let Ok(list) = automations {
+                            this.automations_by_server.insert(server_id.clone(), list);
+                        }
+                        if let Ok(list) = webhooks {
+                            this.webhooks_by_server.insert(server_id.clone(), list);
+                        }
+                        if let Some(mapped) = mapped {
+                            this.forwarded_ports_by_server
+                                .insert(server_id.clone(), Rc::from(mapped));
+                        }
+                        cx.notify();
+                    });
+                }
+            });
+        })
+        .detach();
     }
 
     fn refresh_session_header(&mut self, env_id: &str, session_id: &str, cx: &mut Context<Self>) {

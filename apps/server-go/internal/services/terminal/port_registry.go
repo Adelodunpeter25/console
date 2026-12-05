@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/events"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 )
 
@@ -554,6 +555,11 @@ func (r *PortRegistry) notify() {
 		default:
 		}
 	}
+	// The snapshot is filtered by host and project, so the bus carries only a
+	// signal; subscribers refetch the list they are showing. Live-only: a
+	// reconnect refetches on connect, so replaying old signals would just
+	// repeat that fetch.
+	events.PublishLive(events.EntityPort, "", events.OpUpdated, "")
 }
 
 func (r *PortRegistry) Subscribe() chan []types.ClientPort {

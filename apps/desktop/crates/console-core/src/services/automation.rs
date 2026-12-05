@@ -1,22 +1,8 @@
 //! Automation and webhook subscription services + SSE streams.
 
-use crate::types::{ApiResponse, Automation, AutomationEvent, WebhookEvent, WebhookSubscription};
+use crate::types::{ApiResponse, Automation, WebhookSubscription};
 use crate::utils::HttpTransport;
 use anyhow::{Context, Result, anyhow};
-use futures_util::Stream;
-use std::pin::Pin;
-
-#[derive(Clone, Debug)]
-pub enum AutomationStreamEvent {
-    Snapshot(Vec<Automation>),
-    Event(Box<AutomationEvent>),
-}
-
-#[derive(Clone, Debug)]
-pub enum WebhookStreamEvent {
-    Snapshot(Vec<WebhookSubscription>),
-    Event(Box<WebhookEvent>),
-}
 
 #[derive(Clone)]
 pub struct AutomationService {
@@ -148,53 +134,6 @@ impl AutomationService {
             ))
         }
     }
-
-    pub async fn watch(
-        &self,
-        session_id: Option<&str>,
-    ) -> Result<Pin<Box<dyn Stream<Item = Result<AutomationStreamEvent>> + Send>>> {
-        use eventsource_stream::Eventsource;
-        use futures_util::StreamExt;
-
-        let endpoint = match session_id {
-            Some(sid) => format!(
-                "/api/automations/stream?sessionId={}",
-                urlencoding::encode(sid)
-            ),
-            None => "/api/automations/stream".to_string(),
-        };
-        let url = self.transport.url(&endpoint).await;
-        let response = self
-            .transport
-            .client()
-            .get(url)
-            .headers(self.transport.build_headers().await)
-            .send()
-            .await
-            .context("Failed to connect to automations SSE stream")?
-            .error_for_status()
-            .context("Automations SSE endpoint returned an error")?;
-
-        let stream = response
-            .bytes_stream()
-            .eventsource()
-            .filter_map(|item| async {
-                match item {
-                    Ok(event) if event.event == "automations" => {
-                        serde_json::from_str::<Vec<Automation>>(&event.data)
-                            .ok()
-                            .map(|list| Ok(AutomationStreamEvent::Snapshot(list)))
-                    }
-                    Ok(event) if event.event == "automation" => {
-                        serde_json::from_str::<AutomationEvent>(&event.data)
-                            .ok()
-                            .map(|ev| Ok(AutomationStreamEvent::Event(Box::new(ev))))
-                    }
-                    _ => None,
-                }
-            });
-        Ok(Box::pin(stream))
-    }
 }
 
 #[derive(Clone)]
@@ -261,52 +200,5 @@ impl WebhookService {
                 "Failed to delete webhook subscription".into()
             })))
         }
-    }
-
-    pub async fn watch(
-        &self,
-        session_id: Option<&str>,
-    ) -> Result<Pin<Box<dyn Stream<Item = Result<WebhookStreamEvent>> + Send>>> {
-        use eventsource_stream::Eventsource;
-        use futures_util::StreamExt;
-
-        let endpoint = match session_id {
-            Some(sid) => format!(
-                "/api/webhooks/stream?sessionId={}",
-                urlencoding::encode(sid)
-            ),
-            None => "/api/webhooks/stream".to_string(),
-        };
-        let url = self.transport.url(&endpoint).await;
-        let response = self
-            .transport
-            .client()
-            .get(url)
-            .headers(self.transport.build_headers().await)
-            .send()
-            .await
-            .context("Failed to connect to webhooks SSE stream")?
-            .error_for_status()
-            .context("Webhooks SSE endpoint returned an error")?;
-
-        let stream = response
-            .bytes_stream()
-            .eventsource()
-            .filter_map(|item| async {
-                match item {
-                    Ok(event) if event.event == "webhooks" => {
-                        serde_json::from_str::<Vec<WebhookSubscription>>(&event.data)
-                            .ok()
-                            .map(|list| Ok(WebhookStreamEvent::Snapshot(list)))
-                    }
-                    Ok(event) if event.event == "webhook" => {
-                        serde_json::from_str::<WebhookEvent>(&event.data)
-                            .ok()
-                            .map(|ev| Ok(WebhookStreamEvent::Event(Box::new(ev))))
-                    }
-                    _ => None,
-                }
-            });
-        Ok(Box::pin(stream))
     }
 }

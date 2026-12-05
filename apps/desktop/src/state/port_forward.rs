@@ -8,7 +8,7 @@ use super::ConsoleDesktopApp;
 
 /// Map a server's reported remote ports to local forwards through that
 /// server's own client.
-async fn map_ports(
+pub(crate) async fn map_ports(
     client: &console_core::ConsoleClient,
     ports: &[console_core::ForwardedPort],
 ) -> Vec<console_core::ForwardedPort> {
@@ -31,50 +31,6 @@ async fn map_ports(
 }
 
 impl ConsoleDesktopApp {
-    /// One reconnecting SSE stream for a server's forwarded ports. The caller
-    /// keeps the task; dropping it stops the stream.
-    pub(crate) fn spawn_port_stream(
-        &self,
-        server_id: String,
-        url: String,
-        cx: &mut Context<Self>,
-    ) -> gpui::Task<()> {
-        let transport = self.transport;
-        let entity = cx.entity().downgrade();
-        cx.spawn(async move |_, cx| {
-            use futures_util::StreamExt;
-            loop {
-                let client = super::environments::client_for_env(&server_id, &url).await;
-                match transport.watch_ports(&client, None).await {
-                    Ok(mut stream) => {
-                        while let Some(Ok(ports)) = stream.next().await {
-                            let mapped = map_ports(&client, &ports).await;
-                            let _ = cx.update(|cx| {
-                                if let Some(app) = entity.upgrade() {
-                                    app.update(cx, |this, cx| {
-                                        let changed = this
-                                            .forwarded_ports_by_server
-                                            .get(&server_id)
-                                            .is_none_or(|current| {
-                                                current.as_ref() != mapped.as_slice()
-                                            });
-                                        if changed {
-                                            this.forwarded_ports_by_server
-                                                .insert(server_id.clone(), Rc::from(mapped));
-                                            cx.notify();
-                                        }
-                                    });
-                                }
-                            });
-                        }
-                    }
-                    Err(error) => log::debug!("Port stream for {server_id} reconnecting: {error}"),
-                }
-                tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-            }
-        })
-    }
-
     /// The forwarded ports of the server the workspace on screen belongs to.
     /// Port forwards belong to a server, not to an individual project.
     pub fn forwarded_ports_for_active_workspace(&self) -> Rc<[console_core::ForwardedPort]> {
@@ -85,9 +41,18 @@ impl ConsoleDesktopApp {
 
     /// Fetch the latest forwarded ports from the server on screen.
     pub fn fetch_forwarded_ports(&mut self, cx: &mut Context<Self>) {
-        let Some(server_id) = self.desk_server_id() else {
-            return;
-        };
+        if let Some(server_id) = self.desk_server_id() {
+            self.fetch_forwarded_ports_for_server(&server_id, cx);
+        }
+    }
+
+    /// Fetch one server's forwarded ports, for the bus's `port` signal.
+    pub(crate) fn fetch_forwarded_ports_for_server(
+        &mut self,
+        server_id: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let server_id = server_id.to_string();
         let client = self.client_for_server(&server_id);
         let entity = cx.entity().downgrade();
         cx.spawn(async move |_, cx| {

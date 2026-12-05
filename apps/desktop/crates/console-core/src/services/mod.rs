@@ -12,7 +12,6 @@ pub mod integrations;
 pub mod local_forward;
 pub mod mcp;
 pub mod model_favorites;
-pub mod notification;
 pub mod port;
 pub mod project;
 pub mod project_scripts;
@@ -29,9 +28,7 @@ pub mod usage;
 
 pub use assist::AssistService;
 pub use auth::AuthService;
-pub use automation::{
-    AutomationService, AutomationStreamEvent, WebhookService, WebhookStreamEvent,
-};
+pub use automation::{AutomationService, WebhookService};
 pub use chrome::{ChromeImportData, ChromeService};
 pub use device::DeviceService;
 pub use drafts::DraftService;
@@ -43,7 +40,6 @@ pub use integrations::IntegrationService;
 pub use local_forward::{LocalForward, LocalForwardManager};
 pub use mcp::McpService;
 pub use model_favorites::ModelFavoriteService;
-pub use notification::NotificationService;
 pub use port::PortService;
 pub use project::{
     GithubNotConnected, ProjectService, clone_project_body, init_project_body,

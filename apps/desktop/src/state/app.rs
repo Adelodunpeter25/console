@@ -662,11 +662,8 @@ impl ConsoleDesktopApp {
             git_badges: Rc::new(std::collections::HashMap::new()),
             file_tree_fs_watch: None,
             file_tree_git_watch: None,
-            port_streams: std::collections::HashMap::new(),
             automations_by_server: std::collections::HashMap::new(),
             webhooks_by_server: std::collections::HashMap::new(),
-            automation_streams: std::collections::HashMap::new(),
-            webhook_streams: std::collections::HashMap::new(),
             fs_tree_fetch_pending: false,
             changes_review_data: std::collections::HashMap::new(),
             changes_review_diffs: std::collections::HashMap::new(),
@@ -791,7 +788,6 @@ impl ConsoleDesktopApp {
             sidebar_env_filter: None,
             selected_server_id: None,
             last_chat_server_id: None,
-            notification_streams: std::collections::HashMap::new(),
             bus_streams: std::collections::HashMap::new(),
             bus_cursors: std::collections::HashMap::new(),
             bus_versions: std::collections::HashMap::new(),
@@ -896,7 +892,6 @@ impl ConsoleDesktopApp {
 
         // Port forwards can be created by the agent or another client. Keep the
         // title-bar popover synchronized without repeatedly probing the server.
-        app.sync_server_streams(cx);
         app.sync_bus_streams(cx);
 
         app

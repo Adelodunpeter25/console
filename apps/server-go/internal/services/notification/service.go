@@ -4,6 +4,9 @@ package notification
 import (
 	"sync"
 
+	"google.golang.org/protobuf/encoding/protojson"
+
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/events"
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 )
 
@@ -17,6 +20,18 @@ func NewService() *Service {
 }
 
 func (s *Service) Push(event *consolev1.NotificationEvent) {
+	if event != nil {
+		// Also mirror the event on the server-wide bus: desktop no longer
+		// opens this per-feature stream. Live-only, so a reconnect never
+		// re-shows an old banner.
+		if raw, err := protojson.Marshal(event); err == nil {
+			id := event.SessionId
+			if id == "" {
+				id = event.Kind
+			}
+			events.PublishLive(events.EntityNotification, id, events.OpCreated, string(raw))
+		}
+	}
 	s.mu.Lock()
 	subs := make([]chan *consolev1.NotificationEvent, 0, len(s.subs))
 	for ch := range s.subs {
