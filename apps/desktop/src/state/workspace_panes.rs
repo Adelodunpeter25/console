@@ -488,6 +488,7 @@ impl ConsoleDesktopApp {
         }
         self.sweep_unreferenced_browser_views(cx);
         self.trim_file_caches(cx);
+        self.trim_changes_review_files();
         self.sync_workspace_webviews(cx);
         self.persist_layout();
         self.persist_workspaces();
@@ -621,9 +622,10 @@ impl ConsoleDesktopApp {
                 }
             }
         }
-        // History is keyed by checkout, not by tab, so it is swept by liveness
-        // here rather than in the arm above.
+        // History and the working-tree status are keyed by checkout, not by
+        // tab, so they are swept by liveness here rather than in the arm above.
         self.trim_changes_review_commits();
+        self.trim_changes_review_files();
     }
 
     /// Activate a tab in a pane.
