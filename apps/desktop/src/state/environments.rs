@@ -186,10 +186,10 @@ impl ConsoleDesktopApp {
             .collect()
     }
 
-    /// Restart the event stream of every server the sidebar shows as
-    /// unreachable, so Retry reconnects now instead of waiting out the
-    /// reconnect backoff. The stream's own connect/failure updates the probe
-    /// state the sidebar reads.
+    /// Re-check every server the sidebar shows as unreachable: mark it
+    /// checking, fetch its list (the real proof the server and auth work),
+    /// and restart its event stream. A list answer clears the sidebar strip
+    /// even if the stream is still connecting.
     pub(crate) fn retry_unreachable_servers(&mut self, cx: &mut Context<Self>) {
         let failed: Vec<String> = self
             .environment_rows()
@@ -199,6 +199,10 @@ impl ConsoleDesktopApp {
             .collect();
         for env_id in &failed {
             self.bus_streams.remove(env_id);
+            self.env_probes.insert(env_id.clone(), ProbeState::Probing);
+        }
+        for env_id in failed {
+            self.load_environment_sessions(env_id, cx);
         }
         self.sync_bus_streams(cx);
         cx.notify();
@@ -429,7 +433,11 @@ impl ConsoleDesktopApp {
                 connections.set_status(&env_id, console_core::ServerStatus::Offline);
                 let _ = cx.update(|cx| {
                     if let Some(app) = entity.upgrade() {
-                        app.update(cx, |this, cx| this.finish_session_reload(&env_id, cx));
+                        app.update(cx, |this, cx| {
+                            this.sync_probe_state(&env_id);
+                            this.finish_session_reload(&env_id, cx);
+                            cx.notify();
+                        });
                     }
                 });
                 return;

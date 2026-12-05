@@ -99,6 +99,9 @@ impl ConsoleDesktopApp {
                                     if !this.bus_cursors.contains_key(&env_id) {
                                         this.load_environment_sessions(env_id.clone(), cx);
                                     }
+                                    // The probe state may have just flipped to
+                                    // Online; repaint so the sidebar clears.
+                                    cx.notify();
                                 });
                             }
                         });

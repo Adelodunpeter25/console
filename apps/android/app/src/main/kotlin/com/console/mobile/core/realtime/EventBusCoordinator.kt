@@ -97,17 +97,17 @@ class EventBusCoordinator(
     }
 
     /**
-     * Drop and reopen the given servers' streams now, instead of waiting out
-     * the reconnect backoff. Their cursors go too, so each new stream
-     * bootstraps that server's list.
+     * Re-check the given servers: fetch their lists (the real proof the
+     * server, auth and data path work) and reopen their event streams.
+     * The list clears the banner even if the stream is still connecting.
      */
     fun retry(serverIds: Collection<String>) {
         val desired = environmentsState.state.value.environments.associate {
             it.id to it.url.trim().trimEnd('/')
         }
         for (id in serverIds) {
+            sessionRepository.loadServer(id)
             streams.remove(id)?.second?.cancel()
-            cursors.clear(id)
             versions.keys.removeAll { it.first == id }
         }
         reconcile(desired)
