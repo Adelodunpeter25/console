@@ -274,7 +274,15 @@ fun ChatScreen(
     // Track the selected list. The working tree is watched (the server pushes a
     // snapshot on subscribe and on every change); a commit is fixed, so it is
     // fetched once. Same selection, same code path, no special case.
-    LaunchedEffect(cwd, selectedCommit, sessionId) {
+    //
+    // A new chat has no changes of its own. Its cwd is the project folder, so
+    // without this it would show the project's uncommitted work as though the
+    // chat had made it — a pill sitting under "Start the conversation".
+    LaunchedEffect(cwd, selectedCommit, sessionId, isNewChat) {
+        if (isNewChat) {
+            selectedFiles = emptyList()
+            return@LaunchedEffect
+        }
         val repo = cwd ?: return@LaunchedEffect
         val serverId = AppContainer.chatServerRouter.serverOrDefault(sessionId)
         if (selectedCommit == null) {
