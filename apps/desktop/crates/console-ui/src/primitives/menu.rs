@@ -970,7 +970,8 @@ where
                         context_style: true,
                     }),
             )
-            .with_priority(1),
+            // Menus must paint above hover cards and embedded/native surfaces.
+            .with_priority(100),
         )
         .into_any_element()
 }
