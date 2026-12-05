@@ -21,7 +21,6 @@ import com.console.mobile.data.repo.FsRepository
 import com.console.mobile.data.repo.GitRepository
 import com.console.mobile.data.repo.IntegrationsRepository
 import com.console.mobile.data.repo.McpRepository
-import com.console.mobile.data.repo.NotificationRepository
 import com.console.mobile.data.repo.ProjectRepository
 import com.console.mobile.data.repo.PortsRepository
 import com.console.mobile.data.repo.ProviderRepository
@@ -183,6 +182,9 @@ object AppContainer {
     lateinit var sessionRepository: SessionRepository
         private set
 
+    lateinit var eventBusCursors: com.console.mobile.core.realtime.EventBusCursors
+        private set
+
     lateinit var projectRepository: ProjectRepository
         private set
 
@@ -208,10 +210,10 @@ object AppContainer {
     lateinit var terminalRepository: TerminalRepository
         private set
 
-    lateinit var notificationRepository: NotificationRepository
+    lateinit var notificationCoordinator: NotificationCoordinator
         private set
 
-    lateinit var notificationCoordinator: NotificationCoordinator
+    lateinit var eventBusCoordinator: com.console.mobile.core.realtime.EventBusCoordinator
         private set
 
     lateinit var setupRepository: SetupRepository
@@ -365,10 +367,8 @@ object AppContainer {
             httpClient = httpClient,
             terminalState = terminalStateHolder,
         )
-        notificationRepository = NotificationRepository(
-            httpClient = httpClient,
-        )
 
+        eventBusCursors = com.console.mobile.core.realtime.EventBusCursors()
         chatRepository = ChatRepository(
             router = chatServerRouter,
             streamClient = streamClient,
@@ -386,6 +386,7 @@ object AppContainer {
             chatRepo = chatRepository,
             environmentsState = environmentsStateHolder,
             connections = serverConnections,
+            eventBusCursors = eventBusCursors,
             onSessionGone = { chatRepository.discard(it) },
         )
         authRepository = AuthRepository(
@@ -412,7 +413,7 @@ object AppContainer {
         // Run scripts: console.toml [scripts] for the chat's project, with live
         // run output over the run's SSE stream.
         scriptsRepository = ScriptsRepository(servers = settingsServers, httpClient = httpClient)
-        automationsRepository = AutomationsRepository(servers = settingsServers, httpClient = httpClient)
+        automationsRepository = AutomationsRepository(servers = settingsServers)
         environmentsRepository = EnvironmentsRepository(
             preferencesStore = preferencesStore,
             environmentsState = environmentsStateHolder,
@@ -436,7 +437,6 @@ object AppContainer {
                 scriptsRepository.clear(id)
             },
             onServersChanged = {
-                automationsRepository.sync()
                 sessionRepository.loadAllServers()
                 // Each saved server's catalog, usage, auth and speech-to-text
                 // status load under its own id, so a chat or page on any of
@@ -458,18 +458,28 @@ object AppContainer {
             )
         }
 
-        automationsRepository.sync()
         for (id in settingsServers.ids()) loadServerSettings(id)
 
         notificationCoordinator = NotificationCoordinator(
             context = app,
-            notificationRepository = notificationRepository,
             chatRepository = chatRepository,
             sessionRepository = sessionRepository,
             appStateHolder = appStateHolder,
-            environmentsState = environmentsStateHolder,
-            connections = serverConnections,
             router = chatServerRouter,
+        )
+
+        eventBusCoordinator = com.console.mobile.core.realtime.EventBusCoordinator(
+            connections = serverConnections,
+            environmentsState = environmentsStateHolder,
+            cursors = eventBusCursors,
+            sessionRepository = sessionRepository,
+            chatRepository = chatRepository,
+            automationsRepository = automationsRepository,
+            notificationCoordinator = notificationCoordinator,
+            appStateHolder = appStateHolder,
+            router = chatServerRouter,
+            deviceIdFor = { url -> tokenStore.authFor(url)?.deviceId },
+            httpClient = httpClient,
         ).apply { start() }
     }
 }

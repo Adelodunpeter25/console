@@ -80,6 +80,10 @@ class ChatRepository(
 
     fun snapshot(sessionId: String) = toChatSnapshot(chats.get(sessionId))
 
+    /** Whether this device is streaming this chat's run right now. */
+    fun isRunning(sessionId: String): Boolean =
+        chats.get(sessionId).running || controllers[sessionId]?.isActive == true
+
     fun setInput(sessionId: String, value: String) {
         chats.update(sessionId) {
             it.copy(

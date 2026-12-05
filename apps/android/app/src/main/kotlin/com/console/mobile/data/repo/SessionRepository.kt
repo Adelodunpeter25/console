@@ -45,6 +45,7 @@ class SessionRepository(
     private val router: ChatServerRouter,
     private val environmentsState: EnvironmentsStateHolder? = null,
     private val connections: ServerConnections? = null,
+    private val eventBusCursors: com.console.mobile.core.realtime.EventBusCursors? = null,
     /** Called once a session is gone for good, so chat state (and its draft) can be dropped. */
     private val onSessionGone: (String) -> Unit = {},
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
@@ -78,7 +79,9 @@ class SessionRepository(
             projectState.setServerLoading(serverId, true)
             try {
                 val (serverSessions, serverProjects) = withContext(Dispatchers.IO) {
-                    connection.api.getSessions() to connection.api.getProjects()
+                    val withCursor = connection.api.getSessionsWithCursor()
+                    eventBusCursors?.note(serverId, withCursor.seq)
+                    withCursor.sessions to connection.api.getProjects()
                 }
                 registry.report(serverId, null)
                 projectState.setServerSessions(serverId, serverSessions)
@@ -100,6 +103,18 @@ class SessionRepository(
     }
 
     fun envIdForSession(sessionId: String): String? = router.serverIdFor(sessionId)
+
+    /** The bus connection says this server cannot be reached. */
+    fun markServerUnreachable(serverId: String) {
+        projectState.setServerError(serverId, "Can't reach this server")
+    }
+
+    /** The bus connected again; drop a stale unreachable banner. */
+    fun markServerReachable(serverId: String) {
+        if (projectState.state.value.errorsByServer[serverId] != null) {
+            projectState.setServerError(serverId, null)
+        }
+    }
 
     /** A chat's header from whichever server's list has it. */
     private fun headerOf(id: String): SessionListItem? =
@@ -543,6 +558,10 @@ class SessionRepository(
      */
     private val olderInFlight = mutableSetOf<String>()
 
+    /** One open-chat reload at a time; a burst of bus events adds one more. */
+    private val busRefreshInFlight = mutableSetOf<String>()
+    private val busRefreshQueued = mutableSetOf<String>()
+
     /**
      * Newest page for a session, plus the header. Suspends until the fetch
      * lands and returns the status the server reported, so a caller that has
@@ -707,6 +726,42 @@ class SessionRepository(
         val header = withContext(Dispatchers.IO) { router.apiFor(sessionId).attachWorktree(sessionId, null, null) }
         applyHeader(sessionId, header)
         return header
+    }
+
+    /**
+     * Adopt a header delivered by the event bus. The list row follows at once,
+     * and a chat already on screen that just started working attaches to its
+     * run stream instead of waiting for a reopen.
+     */
+    fun applyRemoteSessionHeader(header: SessionHeader) {
+        applyHeader(header.id, header)
+        if (header.status == "working") refreshOpenChat(header.id)
+    }
+
+    /**
+     * Reload the chat the user is looking at, then attach to its run stream if
+     * it is working. Called for bus message/session events: another device's
+     * prompt appears here, and live text continues over the run SSE.
+     *
+     * The reload deliberately does not report the chat read, so a quiet update
+     * cannot clear its unread dot.
+     */
+    fun refreshOpenChat(sessionId: String) {
+        if (appState.state.value.selectedSessionId != sessionId) return
+        if (chatRepo.isRunning(sessionId)) return
+        if (!busRefreshInFlight.add(sessionId)) {
+            busRefreshQueued.add(sessionId)
+            return
+        }
+        scope.launch {
+            try {
+                val header = loadDetail(sessionId)
+                if (header?.status == "working") chatRepo.attachServerRun(sessionId)
+            } finally {
+                busRefreshInFlight.remove(sessionId)
+                if (busRefreshQueued.remove(sessionId)) refreshOpenChat(sessionId)
+            }
+        }
     }
 
     /** Re-read one chat's header into the list and the chat's view state. */

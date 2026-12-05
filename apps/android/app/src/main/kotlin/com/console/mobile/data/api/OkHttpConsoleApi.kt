@@ -165,6 +165,32 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         }
     }
 
+    override suspend fun getSessionsWithCursor(cwd: String?, projectId: String?, query: String?): SessionListWithCursor {
+        val params = mutableMapOf<String, String?>()
+        if (cwd != null) params["cwd"] = cwd
+        if (projectId != null) params["projectId"] = projectId
+        if (!query.isNullOrBlank()) params["query"] = query
+        val raw = http.get("/api/sessions", params)
+        val root = try {
+            ConsoleJson.parseToJsonElement(raw) as? JsonObject
+        } catch (_: Exception) {
+            null
+        } ?: throw ApiException("Failed to list sessions")
+        val success = (root["success"] as? JsonPrimitive)?.booleanOrNull ?: true
+        if (!success) throw ApiException((root["error"] as? JsonPrimitive)?.contentOrNull ?: "Failed to list sessions")
+        val array = root["data"] as? JsonArray ?: throw ApiException("Failed to list sessions")
+        val items = array.map { item ->
+            sessionListItemAdapter.fromJson(item.toString()) ?: throw ApiException("Failed to list sessions")
+        }
+        val seq = (root["seq"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull()
+        return SessionListWithCursor(items, seq)
+    }
+
+    override suspend fun getSessionHeader(id: String): SessionHeader {
+        val raw = http.get("/api/sessions/${enc(id)}/header")
+        return http.unwrapOrRawAdapter(raw, sessionAdapter, "load session header")
+    }
+
     override suspend fun getSession(id: String, limit: Int?, before: Long?): SessionDetailResponse {
         val params = mutableMapOf<String, String?>()
         if (limit != null) params["limit"] = limit.toString()

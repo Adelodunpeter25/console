@@ -1,0 +1,350 @@
+package com.console.mobile.core.realtime
+
+import com.console.mobile.core.notification.NotificationCoordinator
+import com.console.mobile.data.api.ApiException
+import com.console.mobile.data.api.ConsoleJson
+import com.console.mobile.data.api.ServerConnection
+import com.console.mobile.data.api.ServerConnections
+import com.console.mobile.data.model.AutomationEvent
+import com.console.mobile.data.model.WebhookEvent
+import com.console.mobile.data.repo.AutomationsRepository
+import com.console.mobile.data.repo.ChatRepository
+import com.console.mobile.data.repo.ChatServerRouter
+import com.console.mobile.data.repo.SessionRepository
+import com.console.mobile.data.store.AppStateHolder
+import com.console.mobile.data.store.EnvironmentsStateHolder
+import com.squareup.moshi.Moshi
+import com.squareup.wire.WireJsonAdapterFactory
+import console.v1.BusEvent
+import console.v1.BusReset
+import console.v1.NotificationEvent
+import java.io.BufferedReader
+import java.io.IOException
+import java.io.InputStreamReader
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+
+/**
+ * One server-wide event stream per saved server (`GET /api/events?since=`).
+ *
+ * It replaces the notification, automation and webhook streams: every change
+ * arrives here, sequenced so a reconnect replays what was missed and a
+ * `reset` makes the client refetch once. Session events keep the sidebar and
+ * any open chat current; notification frames keep banners and follow-ups.
+ */
+class EventBusCoordinator(
+    private val connections: ServerConnections,
+    private val environmentsState: EnvironmentsStateHolder,
+    private val cursors: EventBusCursors,
+    private val sessionRepository: SessionRepository,
+    private val chatRepository: ChatRepository,
+    private val automationsRepository: AutomationsRepository,
+    private val notificationCoordinator: NotificationCoordinator,
+    private val appStateHolder: AppStateHolder,
+    private val router: ChatServerRouter,
+    private val deviceIdFor: (String) -> String?,
+    private val httpClient: OkHttpClient,
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val streams = mutableMapOf<String, Pair<String, Job>>()
+    private val versions = mutableMapOf<Triple<String, String, String>, Long>()
+    private val headerInFlight = mutableSetOf<String>()
+    private val headerQueued = mutableSetOf<String>()
+
+    private val moshi = Moshi.Builder().add(WireJsonAdapterFactory()).build()
+    private val busAdapter = moshi.adapter(BusEvent::class.java)
+    private val resetAdapter = moshi.adapter(BusReset::class.java)
+    private val notificationAdapter = moshi.adapter(NotificationEvent::class.java)
+
+    fun start() {
+        scope.launch {
+            combine(
+                environmentsState.state
+                    .map { state -> state.environments.associate { it.id to it.url.trim().trimEnd('/') } }
+                    .distinctUntilChanged(),
+                cursors.state,
+            ) { desired, cursorMap -> desired to cursorMap }
+                .collect { (desired, cursorMap) -> reconcile(desired, cursorMap) }
+        }
+    }
+
+    /** Start, restart or stop a stream so exactly the saved servers have one. */
+    private fun reconcile(desired: Map<String, String>, cursorMap: Map<String, Long>) {
+        connections.sync(environmentsState.state.value.environments)
+        for ((id, stream) in streams.toMap()) {
+            if (desired[id] != stream.first) {
+                // A different address is a different server sequence: a kept
+                // cursor could make the client resume past its events, so
+                // drop it and let the next list fetch seed the new one.
+                stream.second.cancel()
+                streams.remove(id)
+                cursors.clear(id)
+                versions.keys.removeAll { it.first == id }
+            }
+        }
+        for (id in desired.keys) {
+            if (id !in streams && cursorMap[id] != null) {
+                streams[id] = desired.getValue(id) to scope.launch { runStream(id, desired.getValue(id)) }
+            }
+        }
+        for ((id, stream) in streams.toMap()) {
+            if (id !in desired) {
+                stream.second.cancel()
+                streams.remove(id)
+            }
+        }
+        versions.keys.removeAll { it.first !in desired }
+        for (id in cursorMap.keys) {
+            if (id !in desired) cursors.clear(id)
+        }
+    }
+
+    private suspend fun runStream(serverId: String, url: String) {
+        var backoffMs = 1_000L
+        while (scope.isActive) {
+            val connection = connections.get(serverId)
+            val since = cursors.get(serverId)
+            if (connection == null || since == null) {
+                // Removed or re-addressed: reconcile restarts or stops this job.
+                delay(500)
+                continue
+            }
+            val deviceId = deviceIdFor(connection.url)
+            var failure: Throwable = IOException("Event stream ended")
+            try {
+                busFrames(connection, since).collect { frame ->
+                    when (frame) {
+                        BusFrame.Connected -> {
+                            connections.report(serverId, null)
+                            sessionRepository.markServerReachable(serverId)
+                            onConnected(serverId)
+                        }
+                        is BusFrame.Event -> {
+                            val event = frame.event
+                            cursors.note(serverId, event.seq)
+                            // Our own write already showed locally; skip its
+                            // echo but still advance the cursor.
+                            if (deviceId == null || event.origin != deviceId) {
+                                handle(serverId, event)
+                            }
+                        }
+                        is BusFrame.Reset -> {
+                            cursors.reset(serverId, frame.reset.seq)
+                            versions.keys.removeAll { it.first == serverId }
+                            sessionRepository.loadServer(serverId)
+                            automationsRepository.loadServer(serverId)
+                        }
+                    }
+                }
+                backoffMs = 1_000L
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failure = e
+            }
+            connections.report(serverId, failure)
+            sessionRepository.markServerUnreachable(serverId)
+            delay(backoffMs)
+            backoffMs = (backoffMs * 2).coerceAtMost(30_000L)
+        }
+    }
+
+    /** What the old per-feature streams fetched when their connection opened. */
+    private fun onConnected(serverId: String) {
+        automationsRepository.loadServer(serverId)
+        val selected = appStateHolder.state.value.selectedSessionId
+        if (selected != null && router.serverIdFor(selected) == serverId) {
+            chatRepository.loadSuggestions(selected)
+        }
+    }
+
+    private fun handle(serverId: String, event: BusEvent) {
+        val id = event.id
+        when (event.entity) {
+            "session" -> {
+                if (!acceptVersion(serverId, "session", id, event.version)) return
+                if (event.op == "deleted") {
+                    sessionRepository.onSessionDeletedRemotely(id)
+                } else {
+                    refreshSessionHeader(serverId, id)
+                }
+            }
+            "message" -> {
+                // Finalized message arrived; if that chat is open and this
+                // device is not streaming it, reload the turns so a prompt
+                // sent from another device appears.
+                messageSessionId(event)?.let { sessionRepository.refreshOpenChat(it) }
+            }
+            "project" -> {
+                if (acceptVersion(serverId, "project", id, event.version)) {
+                    sessionRepository.loadServer(serverId)
+                }
+            }
+            "notification" -> {
+                event.data_?.let { data ->
+                    notificationAdapter.fromJson(data)?.let { notificationCoordinator.handle(serverId, it) }
+                }
+            }
+            "automation" -> {
+                if (!acceptVersion(serverId, "automation", id, event.version)) return
+                event.data_?.let { data ->
+                    runCatching { ConsoleJson.decodeFromString(AutomationEvent.serializer(), data) }
+                        .onSuccess { automationsRepository.applyAutomationEvent(serverId, it) }
+                }
+            }
+            "webhook" -> {
+                if (!acceptVersion(serverId, "webhook", id, event.version)) return
+                event.data_?.let { data ->
+                    runCatching { ConsoleJson.decodeFromString(WebhookEvent.serializer(), data) }
+                        .onSuccess { automationsRepository.applyWebhookEvent(serverId, it) }
+                }
+            }
+            // "port": Android reads ports when the screen opens, so the signal
+            // needs no cached state refreshed here.
+        }
+    }
+
+    /** One header fetch at a time per chat; a burst collapses into one more. */
+    private fun refreshSessionHeader(serverId: String, sessionId: String) {
+        if (!headerInFlight.add(sessionId)) {
+            headerQueued.add(sessionId)
+            return
+        }
+        scope.launch {
+            try {
+                val connection = connections.get(serverId) ?: return@launch
+                val header = withContext(Dispatchers.IO) { connection.api.getSessionHeader(sessionId) }
+                withContext(Dispatchers.Main.immediate) {
+                    sessionRepository.applyRemoteSessionHeader(header)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            } finally {
+                headerInFlight.remove(sessionId)
+                if (headerQueued.remove(sessionId)) refreshSessionHeader(serverId, sessionId)
+            }
+        }
+    }
+
+    private fun acceptVersion(serverId: String, entity: String, id: String, version: Long): Boolean {
+        val key = Triple(serverId, entity, id)
+        val held = versions[key]
+        if (held != null && version <= held) return false
+        versions[key] = version
+        return true
+    }
+
+    private fun messageSessionId(event: BusEvent): String? {
+        val data = event.data_ ?: return null
+        return runCatching {
+            ConsoleJson.parseToJsonElement(data).jsonObject["sessionId"]?.jsonPrimitive?.contentOrNull
+        }.getOrNull()
+    }
+
+    /**
+     * SSE frames for one server's bus. The first successful response emits
+     * [BusFrame.Connected]; close-with-cause makes the caller report the
+     * server's status and reconnect.
+     */
+    private fun busFrames(connection: ServerConnection, since: Long): Flow<BusFrame> = callbackFlow {
+        val baseUrl = connection.baseUrl().trimEnd('/')
+        val builder = Request.Builder()
+            .url("$baseUrl/api/events?since=$since")
+            .addHeader("Accept", "text/event-stream")
+            .addHeader("Cache-Control", "no-cache")
+        connection.authToken()?.let { builder.addHeader("Authorization", "Bearer $it") }
+        val call = httpClient.newCall(builder.build())
+
+        val job = scope.launch(Dispatchers.IO) {
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    close(e)
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    if (!response.isSuccessful) {
+                        val code = response.code.toString()
+                        response.close()
+                        close(ApiException("Event stream failed ($code)", code))
+                        return
+                    }
+                    val body = response.body
+                    if (body == null) {
+                        response.close()
+                        close(IOException("Event stream had no body"))
+                        return
+                    }
+                    trySend(BusFrame.Connected)
+                    try {
+                        val reader = BufferedReader(InputStreamReader(body.byteStream(), Charsets.UTF_8))
+                        var eventName = ""
+                        val data = StringBuilder()
+                        var line: String?
+                        while (reader.readLine().also { line = it } != null) {
+                            if (call.isCanceled()) break
+                            val raw = line ?: continue
+                            if (raw.isEmpty()) {
+                                dispatchBusFrame(eventName, data.toString())?.let { trySend(it) }
+                                eventName = ""
+                                data.setLength(0)
+                                continue
+                            }
+                            if (raw.startsWith(":")) continue
+                            if (raw.startsWith("event:")) {
+                                eventName = raw.substring(6).trim()
+                            } else if (raw.startsWith("data:")) {
+                                if (data.isNotEmpty()) data.append('\n')
+                                data.append(raw.substring(5).trim())
+                            }
+                        }
+                    } catch (_: Exception) {
+                    } finally {
+                        response.close()
+                        close()
+                    }
+                }
+            })
+        }
+        awaitClose {
+            job.cancel()
+            call.cancel()
+        }
+    }
+
+    private fun dispatchBusFrame(eventName: String, data: String): BusFrame? {
+        if (data.isEmpty()) return null
+        return when (eventName) {
+            "bus", "message", "" -> runCatching { busAdapter.fromJson(data) }.getOrNull()?.let { BusFrame.Event(it) }
+            "reset" -> runCatching { resetAdapter.fromJson(data) }.getOrNull()?.let { BusFrame.Reset(it) }
+            else -> null
+        }
+    }
+}
+
+private sealed interface BusFrame {
+    data object Connected : BusFrame
+    data class Event(val event: BusEvent) : BusFrame
+    data class Reset(val reset: BusReset) : BusFrame
+}

@@ -17,7 +17,10 @@ fun <T> unwrapEnvelope(body: Envelope<T>, action: String): T {
     return body.data
 }
 
-data class Envelope<T>(val success: Boolean, val data: T?, val error: String?)
+data class Envelope<T>(val success: Boolean, val data: T?, val error: String?, val seq: Long? = null)
+
+/** A list plus the server-wide event cursor read before it was built. */
+data class SessionListWithCursor(val sessions: List<console.v1.SessionListItem>, val seq: Long?)
 
 class ApiException(message: String, val code: String? = null) : Exception(message)
 
