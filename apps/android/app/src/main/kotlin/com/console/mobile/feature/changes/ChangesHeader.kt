@@ -28,15 +28,14 @@ import com.console.mobile.ui.theme.NewTheme
 import console.v1.GitCommit
 
 /**
- * The header control of the Changes screen: the chip naming what is being
- * compared (which opens the picker) and, on the same row, the file stats for
- * whatever is selected.
+ * The header control of the Changes screen: one row holding the chip naming
+ * what is being compared (which opens the picker), the file stats for that
+ * selection, and — when a commit is picked — how long ago it was made.
  *
- * The stats share the row rather than living in a line of their own because
- * they describe the same thing the chip names, and the list above them is
- * dense — a stats line of its own would have been a whole row of chrome for two
- * numbers. Because they share the space, the commit subject truncates: the
- * numbers are the part that must never slide off the edge.
+ * The chip is the only child with `weight(1f)`, so it is what absorbs the
+ * leftover space and what truncates. The stats and the time wrap their content
+ * and sit at the fixed ends: a number squeezed to an ellipsis tells you nothing,
+ * so the subject gives up its width first.
  *
  * Both [fileCount] and the counts come from the server (status numstat, or
  * "git show --numstat" for a commit), so they follow the selection rather than
@@ -58,8 +57,9 @@ internal fun SourceBar(
     ) {
         Row(
             modifier = Modifier
-                // Takes what is left after the stats, never more: the chip is
-                // what truncates when the two compete for a narrow screen.
+                // Takes what is left after the stats and the time, never more:
+                // the chip is what truncates when they compete for a narrow
+                // screen.
                 .weight(1f)
                 .clip(RoundedCornerShape(NewTheme.ChipRadius))
                 // One look either way. Colouring the commit state differently
@@ -96,7 +96,10 @@ internal fun SourceBar(
             }
         }
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            // No width modifier: this wraps its content. The chip beside it
+            // holds weight(1f) and absorbs the leftover, so a width here would
+            // fight it for the same space — fillMaxWidth asked for the whole
+            // parent and left the chip nowhere to go.
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -108,20 +111,19 @@ internal fun SourceBar(
                 maxLines = 1,
             )
             DiffSummaryBadge(addedCount = additions, removedCount = deletions, showZeroes = true)
-            // When it was committed, pushed to the far end so the counts keep
-            // the near side and stay put as the selection changes. The working
-            // tree has no single commit time, so it shows nothing rather than a
-            // misleading "now".
-            Spacer(modifier = Modifier.weight(1f))
-            commit?.date?.takeIf { it.isNotBlank() && selectedSha != null }?.let { date ->
-                Text(
-                    formatCommitDate(date),
-                    color = NewTheme.TextMuted,
-                    fontSize = 11.5.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+        }
+        // When it was committed, at the far end of the header: the chip's weight
+        // pushes everything after it right, so this lands against the edge with
+        // no spacer. The working tree has no single commit time, so it shows
+        // nothing rather than a misleading "now".
+        commit?.date?.takeIf { it.isNotBlank() && selectedSha != null }?.let { date ->
+            Text(
+                formatCommitDate(date),
+                color = NewTheme.TextMuted,
+                fontSize = 11.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
