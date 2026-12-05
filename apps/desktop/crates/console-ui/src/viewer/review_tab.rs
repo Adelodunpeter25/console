@@ -31,6 +31,9 @@ const REVIEW_FONT_SIZE: f32 = 11.0;
 const REVIEW_LINE_HEIGHT: f32 = 18.0;
 /// Height of a collapsed file row.
 const REVIEW_ROW_HEIGHT: f32 = 34.0;
+/// Width reserved for a row's `+N -N`. Untracked rows leave it empty so the
+/// status badge stays in one column whether or not the numbers are known.
+const COUNT_COLUMN_MIN_WIDTH: f32 = 64.0;
 /// How tall the open commit list is before it scrolls.
 const PICKER_LIST_MAX_HEIGHT: f32 = 260.0;
 /// Width of the commit panel, matched to the chip it hangs under.
@@ -751,6 +754,7 @@ fn render_review_entry(
     };
     let additions = entry.additions;
     let deletions = entry.deletions;
+    let untracked = entry.status == "?";
 
     // One cached editor diff view per file. The key carries the row's update
     // time and diff length, so a changed diff builds a fresh view.
@@ -871,23 +875,42 @@ fn render_review_entry(
                         .flex_none()
                         .items_center()
                         .gap(px(8.0))
-                        // Zeroes are reported rather than omitted: a pure rename
-                        // has no counts, and a row with no numbers reads as
-                        // "not loaded" rather than "unchanged".
-                        .child(
-                            div()
-                                .text_size(px(11.0))
-                                .font_family(MONO_FAMILY)
-                                .text_color(theme.success)
-                                .child(format!("+{additions}")),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(11.0))
-                                .font_family(MONO_FAMILY)
-                                .text_color(theme.danger)
-                                .child(format!("-{deletions}")),
-                        )
+                        // Untracked files carry no line counts: `git diff HEAD`
+                        // reports nothing for a path HEAD has never seen, so the
+                        // server has no numbers to send. Drawing the zeroes it
+                        // fills in with would state as fact something nobody
+                        // measured — they were really "unknown".
+                        //
+                        // The width is reserved either way so the status badge
+                        // stays in the same column down the list. `min_w`, not
+                        // `w`: a five-digit count widens its own row rather than
+                        // being clipped.
+                        .when(untracked, |el| {
+                            el.child(div().min_w(px(COUNT_COLUMN_MIN_WIDTH)))
+                        })
+                        .when(!untracked, |el| {
+                            el.child(
+                                div()
+                                    .flex()
+                                    .min_w(px(COUNT_COLUMN_MIN_WIDTH))
+                                    .justify_end()
+                                    .gap(px(8.0))
+                                    .child(
+                                        div()
+                                            .text_size(px(11.0))
+                                            .font_family(MONO_FAMILY)
+                                            .text_color(theme.success)
+                                            .child(format!("+{additions}")),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(11.0))
+                                            .font_family(MONO_FAMILY)
+                                            .text_color(theme.danger)
+                                            .child(format!("-{deletions}")),
+                                    ),
+                            )
+                        })
                         .child(
                             div()
                                 .flex()

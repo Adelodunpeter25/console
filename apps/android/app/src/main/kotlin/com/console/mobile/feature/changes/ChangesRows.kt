@@ -9,8 +9,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -86,6 +88,9 @@ internal fun ChangesRowsSkeleton(rows: Int = 6) {
     }
 }
 
+/** Width reserved for a row's `+N -N`, empty on untracked rows. */
+private val CountColumnWidth = 56.dp
+
 /** One line per file: status, icon, name with a dim parent-folder hint, +/-, chevron. */
 @Composable
 internal fun FileChangeRow(row: ChangesRow, open: Boolean, onToggle: () -> Unit) {
@@ -107,9 +112,19 @@ internal fun FileChangeRow(row: ChangesRow, open: Boolean, onToggle: () -> Unit)
                 Text(hint, color = NewTheme.TextMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).padding(start = 7.dp))
             }
         }
-        // showZeroes: a pure rename reports no counts, and a bare row of no
-        // numbers reads as "not loaded" rather than "unchanged".
-        DiffSummaryBadge(addedCount = row.additions, removedCount = row.deletions, showZeroes = true)
+        // Untracked files carry no line counts: `git diff HEAD` reports nothing
+        // for a path HEAD has never seen, so the server has no numbers to send
+        // and its zeroes were really "unknown". The space is still taken so the
+        // chevron stays in one column down the list.
+        if (row.status == "?") {
+            Spacer(modifier = Modifier.width(CountColumnWidth))
+        } else {
+            // showZeroes: a pure rename reports no counts, and a bare row of no
+            // numbers reads as "not loaded" rather than "unchanged".
+            Box(modifier = Modifier.widthIn(min = CountColumnWidth), contentAlignment = Alignment.CenterEnd) {
+                DiffSummaryBadge(addedCount = row.additions, removedCount = row.deletions, showZeroes = true)
+            }
+        }
         Icon(
             if (open) TablerIcons.Outline.ChevronDown else TablerIcons.Outline.ChevronRight,
             contentDescription = if (open) "Collapse" else "Expand",
