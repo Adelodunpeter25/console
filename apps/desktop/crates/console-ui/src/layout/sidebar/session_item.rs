@@ -255,7 +255,7 @@ impl RenderOnce for SidebarSessionItem {
             sidebar::RowStatus::Done => status_slot()
                 .id(status_id())
                 .tooltip(Tooltip::text("Done"))
-                .child(app_icon(IconName::Done, 15.0, theme.success))
+                .child(app_icon(IconName::DoneFilled, 15.0, theme.success))
                 .into_any_element(),
             sidebar::RowStatus::Quiet => status_slot().into_any_element(),
         };
@@ -413,9 +413,11 @@ impl RenderOnce for SidebarSessionItem {
                     theme.badge,
                     CardStatusMark::Icon(IconName::Unread),
                 ),
-                sidebar::RowStatus::Done => {
-                    ("Done", theme.success, CardStatusMark::Icon(IconName::Done))
-                }
+                sidebar::RowStatus::Done => (
+                    "Done",
+                    theme.success,
+                    CardStatusMark::Icon(IconName::DoneFilled),
+                ),
                 sidebar::RowStatus::Quiet if settled => {
                     ("Settled", theme.text_tertiary, CardStatusMark::Dot)
                 }

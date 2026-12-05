@@ -1,6 +1,5 @@
 package com.console.mobile
 
-import com.console.mobile.data.model.SessionStatus
 import com.console.mobile.feature.home.ReadAction
 import com.console.mobile.feature.home.readAction
 import com.console.mobile.feature.home.showsUnreadDot
@@ -65,18 +64,18 @@ class SessionUnreadFixtureTest {
 
     @Test
     fun aFinishedUnreadChatShowsTheDot() {
-        assertTrue(showsUnreadDot(header(unread = true), SessionStatus.Done))
+        assertTrue(showsUnreadDot(header(unread = true)))
     }
 
     @Test
     fun aReadChatShowsNoDot() {
-        assertFalse(showsUnreadDot(header(unread = false), SessionStatus.Done))
+        assertFalse(showsUnreadDot(header(unread = false)))
     }
 
     @Test
     fun runningAndAttentionChatsKeepTheirPillInsteadOfTheDot() {
-        assertFalse(showsUnreadDot(header(status = "working", unread = true), SessionStatus.Working))
-        assertFalse(showsUnreadDot(header(status = "needs_attention", unread = true), SessionStatus.NeedsAttention))
+        assertFalse(showsUnreadDot(header(status = "working", unread = true)))
+        assertFalse(showsUnreadDot(header(status = "needs_attention", unread = true)))
     }
 
     @Test

@@ -58,6 +58,7 @@ import com.console.mobile.core.chat.formatProjectTitle
 import com.console.mobile.core.chat.sessionBranch
 import com.console.mobile.core.util.ScrollMemory
 import com.console.mobile.core.util.folderName
+import com.console.mobile.data.model.SessionRowStatus
 import com.console.mobile.data.model.SessionStatus
 import com.console.mobile.data.store.ServerHealth
 import com.console.mobile.ui.components.confirmAlert
@@ -410,14 +411,20 @@ fun HomeScreen(
                                         key = { session -> "row-${section.projectId ?: section.projectName}-${session.id}" },
                                     ) { session ->
                                         val isDraft = session.id in draftIds
-                                        val status: SessionStatus? = sessionStatuses[session.id]
-                                            ?: SessionStatus.fromValue(session.status)
+                                        // Server presentation is authoritative; the
+                                        // live map only front-runs a run start or an
+                                        // open prompt before the next header lands.
+                                        val rowStatus = when (sessionStatuses[session.id]) {
+                                            SessionStatus.Working -> SessionRowStatus.Running
+                                            SessionStatus.NeedsAttention -> SessionRowStatus.NeedsAttention
+                                            else -> SessionRowStatus.fromValue(session.row_status)
+                                        }
                                         val hostEnv = sessionEnvMap[session.id]
                                         SessionRow(
                                             session = session,
                                             projectName = projectNameFor(session),
                                             branch = branchFor(session),
-                                            status = status,
+                                            rowStatus = rowStatus,
                                             isDraft = isDraft,
                                             hasAutomation = session.id in automationSessionIds,
                                             hasWebhook = session.id in webhookSessionIds,

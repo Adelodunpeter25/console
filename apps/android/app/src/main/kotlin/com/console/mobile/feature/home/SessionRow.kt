@@ -39,7 +39,6 @@ import io.github.lyxnx.compose.ui.tablericons.outline.Check
 import com.console.mobile.ui.theme.NewTheme
 import console.v1.SessionListItem
 import com.console.mobile.data.model.SessionRowStatus
-import com.console.mobile.data.model.SessionStatus
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.Bolt
 import io.github.lyxnx.compose.ui.tablericons.outline.Calendar
@@ -53,7 +52,7 @@ internal fun SessionRow(
     session: SessionListItem,
     projectName: String,
     branch: String?,
-    status: SessionStatus?,
+    rowStatus: SessionRowStatus,
     isDraft: Boolean,
     hasAutomation: Boolean = false,
     hasWebhook: Boolean = false,
@@ -74,29 +73,29 @@ internal fun SessionRow(
             modifier = Modifier.padding(end = 14.dp).size(20.dp),
             contentAlignment = Alignment.Center,
         ) {
-            when {
-                status == SessionStatus.Working -> CircularProgressIndicator(
+            when (rowStatus) {
+                SessionRowStatus.Running -> CircularProgressIndicator(
                     color = NewTheme.Success,
                     strokeWidth = 2.dp,
                     strokeCap = StrokeCap.Round,
                     modifier = Modifier.size(18.dp),
                 )
-                status == SessionStatus.NeedsAttention -> Icon(
+                SessionRowStatus.NeedsAttention -> Icon(
                     TablerIcons.Outline.AlertTriangle,
                     contentDescription = "Needs attention",
                     tint = NewTheme.Warning,
                     modifier = Modifier.size(20.dp),
                 )
-                showsUnreadDot(session) -> Box(
+                SessionRowStatus.Unread -> Box(
                     modifier = Modifier.size(14.dp).clip(CircleShape).background(NewTheme.Accent),
                 )
-                status == SessionStatus.Done -> Icon(
+                SessionRowStatus.Done -> Icon(
                     TablerIcons.Outline.Check,
                     contentDescription = "Ready",
                     tint = NewTheme.TextMuted,
                     modifier = Modifier.size(20.dp),
                 )
-                else -> Box(
+                SessionRowStatus.Quiet -> Box(
                     modifier = Modifier.size(11.dp).clip(CircleShape).background(NewTheme.TextGhost),
                 )
             }
@@ -200,10 +199,6 @@ internal fun SessionRow(
 /** The unread dot follows the server's row state, not the cached run status. */
 internal fun showsUnreadDot(session: SessionListItem): Boolean =
     SessionRowStatus.fromValue(session.row_status) == SessionRowStatus.Unread
-
-/** Legacy callers that still hold a local status; the row state remains authoritative. */
-internal fun showsUnreadDot(session: SessionListItem, status: SessionStatus?): Boolean =
-    showsUnreadDot(session)
 
 private fun shortRelative(ts: Long): String {
     if (ts <= 0) return ""
