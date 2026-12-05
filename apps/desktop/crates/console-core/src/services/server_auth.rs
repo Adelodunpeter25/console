@@ -54,7 +54,8 @@ impl ServerAuthService {
         code: &str,
         device_name: &str,
     ) -> Result<(PairingData, String)> {
-        let base_url = normalize_server_url(host);
+        let base_url = console_shared::pairing::normalize_backend_url(host)
+            .ok_or_else(|| anyhow!("Enter a valid server address."))?;
         // An iroh address is dialled through a tunnel; the address itself
         // is what gets stored for later requests.
         let tunnel = match console_shared::pairing::iroh_node_id(&base_url) {
@@ -115,18 +116,6 @@ impl ServerAuthService {
             .await;
         Ok(())
     }
-}
-
-/// Normalize a host into a base URL.
-///
-/// The host field takes "192.168.1.10:3000", the same shape the phone
-/// uses. A scheme is assumed when the text has none, and which one follows
-/// the shared `default_scheme` rule: a local address is http, a public DNS
-/// name (the tunnel a QR names) is https, because asking it over http is
-/// answered with a not-found page rather than an error a user can act on.
-fn normalize_server_url(host: &str) -> String {
-    console_shared::pairing::normalize_backend_url(host)
-        .unwrap_or_else(|| "http://localhost:3000".to_string())
 }
 
 /// Unwrap the `{success, data}` envelope and hand back `data` as raw JSON.

@@ -63,7 +63,7 @@ impl HttpTransport {
     ) -> Self {
         let resolved_url = base_url
             .or_else(|| std::env::var("CONSOLE_BACKEND_URL").ok())
-            .unwrap_or_else(|| "http://localhost:3000".to_string());
+            .unwrap_or_default();
 
         Self {
             base_url: Arc::new(RwLock::new(resolved_url)),

@@ -38,21 +38,11 @@ fn probe_state_for(status: console_core::ServerStatus) -> ProbeState {
 }
 
 impl Environment {
-    /// The server seeded on first launch.
-    ///
-    /// Windows is a thin client with no local server to assume, so a first
-    /// run starts with no environment and lands on the add-server form.
-    /// `CONSOLE_BACKEND_URL` still seeds one for development.
-    pub fn default_local() -> Option<Self> {
-        let configured = std::env::var("CONSOLE_BACKEND_URL").ok();
-
-        #[cfg(target_os = "windows")]
-        let url = configured?;
-
-        #[cfg(not(target_os = "windows"))]
-        let url = configured.unwrap_or_else(|| "http://localhost:3000".to_string());
-
-        Some(Self {
+    /// A server seeded only when explicitly configured for development. A
+    /// first run with no saved servers shows none; the desktop does not assume
+    /// a local backend until it ships one.
+    pub fn from_configured_url() -> Option<Self> {
+        std::env::var("CONSOLE_BACKEND_URL").ok().map(|url| Self {
             id: "default-local".to_string(),
             name: "Local Server".to_string(),
             url,
@@ -66,7 +56,6 @@ impl ConsoleDesktopApp {
         persisted: Option<PersistedEnvironmentsState>,
         cx: &mut Context<Self>,
     ) {
-        let def = Environment::default_local();
         let saved_last_chat = persisted
             .as_ref()
             .and_then(|state| state.last_chat_server_id.clone());
@@ -76,36 +65,21 @@ impl ConsoleDesktopApp {
         if let Some(state) = persisted
             && !state.environments.is_empty()
         {
-            let mut fixed_legacy_url = false;
             self.environments = state
                 .environments
                 .into_iter()
-                .map(|e| {
-                    // Fix legacy mock 4040 port or placeholder from initial test to true default local url
-                    let url = match e.url.as_str() {
-                        "http://127.0.0.1:4040" | "http://localhost:4040" => match &def {
-                            Some(def) => {
-                                fixed_legacy_url = true;
-                                def.url.clone()
-                            }
-                            None => e.url,
-                        },
-                        _ => e.url,
-                    };
-                    Environment {
-                        id: e.id,
-                        name: e.name,
-                        url,
-                    }
+                .map(|e| Environment {
+                    id: e.id,
+                    name: e.name,
+                    url: e.url,
                 })
                 .collect();
-            mutated = fixed_legacy_url;
         }
-        if self.environments.is_empty() {
-            if let Some(def) = def {
-                self.environments = vec![def];
-                mutated = true;
-            }
+        if self.environments.is_empty()
+            && let Some(env) = Environment::from_configured_url()
+        {
+            self.environments = vec![env];
+            mutated = true;
         }
         // A saved server that was removed since is simply not used.
         self.last_chat_server_id =
@@ -174,7 +148,6 @@ impl ConsoleDesktopApp {
     pub fn selected_server_url(&self) -> String {
         self.starting_server_id()
             .and_then(|id| self.env_url(&id))
-            .or_else(|| Environment::default_local().map(|e| e.url))
             .unwrap_or_default()
     }
 
