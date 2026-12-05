@@ -49,6 +49,15 @@ class SessionStateHolder {
     private val _changeSummaries = MutableStateFlow<Map<String, FileChangeSummary>>(emptyMap())
     val changeSummaries: StateFlow<Map<String, FileChangeSummary>> = _changeSummaries.asStateFlow()
 
+    /**
+     * What each chat's Changes view is showing: null for the working tree, a
+     * sha for a commit. Held here, not in the screen, so leaving the Changes
+     * tab and coming back lands on the same selection — and so the composer
+     * pill and the screen can never disagree about which one it is.
+     */
+    private val _changesSelection = MutableStateFlow<Map<String, String?>>(emptyMap())
+    val changesSelection: StateFlow<Map<String, String?>> = _changesSelection.asStateFlow()
+
     fun setStatusesSeed(ids: Map<String, SessionStatus>) {
         val cur = _statuses.value.toMutableMap()
         for ((id, s) in ids) cur.putIfAbsent(id, s)
@@ -63,7 +72,7 @@ class SessionStateHolder {
 
     fun setStatus(id: String, status: SessionStatus) { _statuses.value = _statuses.value + (id to status) }
     fun clearStatus(id: String) { _statuses.value = _statuses.value - id }
-    fun clearAll() { _statuses.value = emptyMap(); _views.value = emptyMap(); _sessionChanges.value = emptyMap(); _changeSummaries.value = emptyMap() }
+    fun clearAll() { _statuses.value = emptyMap(); _views.value = emptyMap(); _sessionChanges.value = emptyMap(); _changeSummaries.value = emptyMap(); _changesSelection.value = emptyMap() }
 
     /** Forget everything held for one chat, when its server goes away. */
     fun remove(id: String) {
@@ -71,6 +80,12 @@ class SessionStateHolder {
         _views.value = _views.value - id
         _sessionChanges.value = _sessionChanges.value - id
         _changeSummaries.value = _changeSummaries.value - id
+        _changesSelection.value = _changesSelection.value - id
+    }
+
+    /** Select a commit for a chat's Changes view, or null for the working tree. */
+    fun setChangesSelection(id: String, sha: String?) {
+        _changesSelection.value = _changesSelection.value + (id to sha)
     }
 
     /**

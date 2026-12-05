@@ -403,6 +403,20 @@ pub struct ConsoleDesktopApp {
     /// The commit picker's row list per checkout. Virtualised, and kept across
     /// rebuilds so the scroll position (which decides paging) survives.
     pub(crate) changes_review_commit_list: std::collections::HashMap<String, gpui::ListState>,
+    /// What each chat's Changes view is showing: `None` for the working tree,
+    /// `Some(sha)` for a commit. Keyed by session, not by tab, so the choice
+    /// outlives the tab — closing and reopening it from the palette lands back
+    /// on the commit that was picked instead of resetting to the working tree.
+    pub(crate) changes_review_selection: std::collections::HashMap<String, Option<String>>,
+    /// The live working-tree status per checkout, and the stream feeding it.
+    /// Only the working tree has anything to watch; a commit is fixed.
+    pub(crate) changes_review_status:
+        std::collections::HashMap<String, Rc<[console_core::types::GitFileEntry]>>,
+    pub(crate) changes_review_status_watch: Option<(String, gpui::Task<()>)>,
+    /// A commit's file list, keyed by checkout + sha. Separate from the tab's
+    /// rows because the pill needs it with no review tab open.
+    pub(crate) changes_review_commit_files:
+        std::collections::HashMap<String, Rc<[console_core::types::GitFileEntry]>>,
     /// Paths expanded in a given review tab (local UI state, not persisted).
     /// Every file starts collapsed by default.
     pub(crate) changes_review_expanded:

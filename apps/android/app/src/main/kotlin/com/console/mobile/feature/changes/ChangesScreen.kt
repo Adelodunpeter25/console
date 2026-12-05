@@ -72,9 +72,14 @@ fun ChangesScreen(onBack: () -> Unit) {
     val repoPath = sessionCwd ?: project?.path
     val serverId = AppContainer.chatServerRouter.serverOrDefault(sessionId)
 
-    // null means the working tree. Reset per session: a commit SHA from another
-    // checkout would be meaningless here.
-    var selectedSha by remember(sessionId) { mutableStateOf<String?>(null) }
+    // null means the working tree. Read from the shared store rather than held
+    // here, so leaving this screen keeps the selection: a commit SHA from another
+    // checkout would be meaningless, so it is keyed by chat.
+    val changesSelection by AppContainer.sessionStateHolder.changesSelection.collectAsStateWithLifecycle()
+    val selectedSha = sessionId?.let { changesSelection[it] }
+    fun selectSha(sha: String?) {
+        sessionId?.let { AppContainer.sessionStateHolder.setChangesSelection(it, sha) }
+    }
     var pickerOpen by remember { mutableStateOf(false) }
     var searchOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
@@ -320,7 +325,7 @@ fun ChangesScreen(onBack: () -> Unit) {
             onQueryChange = { searchQuery = it },
             onLoadMore = ::loadMoreCommits,
             onPick = { sha ->
-                selectedSha = sha
+                selectSha(sha)
                 pickerOpen = false
             },
             onDismiss = { pickerOpen = false },

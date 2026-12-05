@@ -46,13 +46,6 @@ impl TranscriptView {
         cx.notify();
     }
 
-    pub fn changes_summary(&self) -> Option<ChangesSummary> {
-        self.file_change_summary
-            .as_ref()
-            .map(ChangesSummary::from_server)
-            .filter(|summary| !summary.is_empty())
-    }
-
     /// Match recorded changes to their tool call ids so inline diffs use the
     /// server's path, counts and diff text instead of the call's arguments.
     fn index_tool_call_changes(&mut self) {

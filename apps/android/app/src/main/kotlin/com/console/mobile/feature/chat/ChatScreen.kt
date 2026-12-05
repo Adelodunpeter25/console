@@ -29,10 +29,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.console.mobile.AppContainer
 import com.console.mobile.core.chat.ChatSessionState
+import console.v1.GitFileEntry
 import com.console.mobile.core.chat.createChatSessionState
 import com.console.mobile.core.chat.projectForSession
 import com.console.mobile.core.chat.runningBackgroundShells
 import com.console.mobile.core.util.ChangeTotals
+import com.console.mobile.core.util.fileChangeTotals
 import com.console.mobile.data.model.SessionStatus
 import com.console.mobile.data.repo.ScriptsRepository
 import com.console.mobile.data.store.MobileTab
@@ -82,15 +84,6 @@ fun ChatScreen(
     val projectState by AppContainer.projectStateHolder.state.collectAsStateWithLifecycle()
     val sessionChangesMap by AppContainer.sessionStateHolder.sessionChanges.collectAsStateWithLifecycle()
     val sessionChanges = sessionId?.let { sessionChangesMap[it] }.orEmpty()
-    val changeSummaries by AppContainer.sessionStateHolder.changeSummaries.collectAsStateWithLifecycle()
-    val fileChangeSummary = sessionId?.let { changeSummaries[it] }
-    val changeTotals = remember(fileChangeSummary) {
-        ChangeTotals(
-            files = fileChangeSummary?.files ?: 0,
-            additions = fileChangeSummary?.additions ?: 0,
-            deletions = fileChangeSummary?.deletions ?: 0,
-        )
-    }
 
     var inspectingChange by remember { mutableStateOf<SessionFileChange?>(null) }
     // The composer overlays the transcript instead of sharing a layout with it,
@@ -267,6 +260,34 @@ fun ChatScreen(
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val view = sessionViews[sessionId]
     val cwd = view?.sessionCwd
+
+    // The pill shows whatever this chat's Changes view is showing, so it reads
+    // the same selection the Changes screen does. The working tree and a commit
+    // are one idea — the selected list of files — so neither is special-cased.
+    val changesSelection by AppContainer.sessionStateHolder.changesSelection.collectAsStateWithLifecycle()
+    val selectedCommit = sessionId?.let { changesSelection[it] }
+    var selectedFiles by remember(cwd, selectedCommit) {
+        mutableStateOf<List<GitFileEntry>>(emptyList())
+    }
+    val changeTotals = remember(selectedFiles) { fileChangeTotals(selectedFiles) }
+
+    // Track the selected list. The working tree is watched (the server pushes a
+    // snapshot on subscribe and on every change); a commit is fixed, so it is
+    // fetched once. Same selection, same code path, no special case.
+    LaunchedEffect(cwd, selectedCommit, sessionId) {
+        val repo = cwd ?: return@LaunchedEffect
+        val serverId = AppContainer.chatServerRouter.serverOrDefault(sessionId)
+        if (selectedCommit == null) {
+            AppContainer.gitRepository.watchStatus(repo, sessionId, serverId).collect { status ->
+                selectedFiles = status.files
+            }
+        } else {
+            selectedFiles = AppContainer.gitRepository
+                .getCommitFiles(repo, selectedCommit, sessionId, serverId)
+                ?.files
+                .orEmpty()
+        }
+    }
 
     // Run scripts: the chat's project (worktree chats keep their own checkout
     // via cwd).

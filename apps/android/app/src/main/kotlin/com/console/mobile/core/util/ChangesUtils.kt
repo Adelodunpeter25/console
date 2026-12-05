@@ -40,6 +40,22 @@ fun changeSummary(changes: List<SessionFileChange>): ChangeTotals {
     return ChangeTotals(totals.first, totals.second, totals.third)
 }
 
+/**
+ * Totals for the selected file list — the working tree, or one commit.
+ *
+ * One file per unique path (a path touched twice is still one file), with the
+ * churn summed. The composer pill and the Changes screen read the same list, so
+ * this is the only place the numbers are derived.
+ */
+fun fileChangeTotals(files: List<GitFileEntry>): ChangeTotals {
+    val totals = SharedNative.changeTotals(
+        files.map { it.path },
+        files.map { it.additions ?: 0 },
+        files.map { it.deletions ?: 0 },
+    )
+    return ChangeTotals(totals.first, totals.second, totals.third)
+}
+
 /** 999 -> "999", 4279 -> "4.3k", 1_250_000 -> "1.3M"; one decimal, no trailing ".0". */
 fun formatCompactCount(n: Int): String = SharedNative.compactCount(n)
 

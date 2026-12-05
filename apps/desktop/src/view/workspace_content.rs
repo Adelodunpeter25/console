@@ -15,6 +15,27 @@ use std::rc::Rc;
 use crate::state::PaneChatSnapshot;
 use crate::state::{ConsoleDesktopApp, ImageFileState};
 
+/// Totals for a file list: one entry per unique path (a path touched twice is
+/// still one file), with the churn summed. The pill and the review tab read the
+/// same list, so this is the only place the numbers are derived.
+fn changes_summary_of(
+    files: &[console_core::types::GitFileEntry],
+) -> console_ui::chat::change_chips::ChangesSummary {
+    let mut paths: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    let mut additions = 0u32;
+    let mut deletions = 0u32;
+    for file in files {
+        paths.insert(file.path.as_str());
+        additions += file.additions.unwrap_or(0);
+        deletions += file.deletions.unwrap_or(0);
+    }
+    console_ui::chat::change_chips::ChangesSummary {
+        files: paths.len(),
+        additions,
+        deletions,
+    }
+}
+
 impl ConsoleDesktopApp {
     pub(crate) fn render_workspace_content(
         &mut self,
@@ -176,10 +197,8 @@ impl ConsoleDesktopApp {
         // A text/markdown file that could not be read shows why, with a
         // retry, instead of the loading placeholder it would otherwise sit
         // on forever.
-        if matches!(
-            kind,
-            FilePreviewKind::Markdown | FilePreviewKind::Text
-        ) && !self.open_file_contents.contains_key(&path)
+        if matches!(kind, FilePreviewKind::Markdown | FilePreviewKind::Text)
+            && !self.open_file_contents.contains_key(&path)
             && let Some(message) = self.open_file_errors.get(&path).cloned()
         {
             let retry_path = path.clone();
@@ -882,15 +901,30 @@ impl ConsoleDesktopApp {
         // commit's file list once and keeps it, while the working tree's rows
         // stay cached for switching back.
         let rows_key = ConsoleDesktopApp::changes_review_rows_key(&tab_id, commit.as_deref());
-        if !self.changes_review_data.contains_key(&rows_key) {
-            self.changes_review_data
-                .insert(rows_key.clone(), Rc::from([]));
-            self.fetch_changes_review_data(
-                &tab_id,
-                server_id.as_deref(),
-                repo_path.clone(),
-                commit.clone(),
-                cx,
+        if let Some(sha) = commit.as_deref() {
+            // A commit is fixed: fetch it once, then leave it alone.
+            if !self.changes_review_data.contains_key(&rows_key) {
+                self.changes_review_data
+                    .insert(rows_key.clone(), Rc::from([]));
+                self.fetch_changes_review_data(
+                    &tab_id,
+                    server_id.as_deref(),
+                    repo_path.clone(),
+                    commit.clone(),
+                    cx,
+                );
+            }
+        } else {
+            // The working tree changes under the reader, so it is watched
+            // rather than snapshotted: the same single fetch, then the stream.
+            self.watch_changes_review_status(server_id.as_deref(), repo_path.clone(), cx);
+            let files = self.changes_review_files(server_id.as_deref(), &repo_path, None);
+            self.changes_review_data.insert(
+                rows_key.clone(),
+                Rc::from(console_core::types::git_change_rows(
+                    &files,
+                    Some(&repo_path),
+                )),
             );
         }
         // History and its live head: shared by every tab reading this checkout.
@@ -1244,10 +1278,50 @@ impl ConsoleDesktopApp {
         let changes_on_screen = pane_session_id.as_deref().is_some_and(|session_id| {
             console_ui::workspace::ops::changes_review_visible(&self.workspace_root, session_id)
         });
-        let changes_summary = pane_transcript
-            .read(cx)
-            .changes_summary()
-            .filter(|_| !changes_on_screen);
+        // The pill describes whatever this chat's Changes view is showing —
+        // the working tree, or the commit that was picked — not what the agent
+        // recorded against the session. One selection, one set of numbers: the
+        // same file list the review tab reads, so the two cannot disagree.
+        let changes_selection = pane_session_id
+            .as_deref()
+            .and_then(|session_id| self.changes_review_selected_commit(session_id));
+        let changes_summary = (!changes_on_screen)
+            .then(|| {
+                pane_session_id.as_ref().map(|session_id| {
+                    let server_id = self.changes_review_server_id(session_id);
+                    let repo_path = pane_transcript
+                        .read(cx)
+                        .session_cwd()
+                        .or_else(|| self.session_cwd(session_id, None, pane_id))
+                        .unwrap_or_default();
+                    (server_id, repo_path)
+                })
+            })
+            .flatten()
+            .filter(|(_, repo_path)| !repo_path.is_empty())
+            .map(|(server_id, repo_path)| {
+                // A commit's list is fixed, so it is fetched once and cached.
+                // The working tree is watched instead, below.
+                if let Some(sha) = changes_selection.clone() {
+                    self.ensure_changes_review_commit_files(
+                        server_id.as_deref(),
+                        repo_path.clone(),
+                        sha,
+                        cx,
+                    );
+                } else {
+                    self.watch_changes_review_status(server_id.as_deref(), repo_path.clone(), cx);
+                }
+                let files = self.changes_review_files(
+                    server_id.as_deref(),
+                    &repo_path,
+                    changes_selection.as_deref(),
+                );
+                changes_summary_of(&files)
+            })
+            // Nothing changed in what is selected: no pill at all, rather than
+            // an empty ring with no numbers beside it.
+            .filter(|summary| !summary.is_empty());
         let on_open_changes: Option<Rc<dyn Fn(&mut Window, &mut App) + 'static>> =
             pane_session_id.as_ref().map(|session_id| {
                 let entity = entity.clone();

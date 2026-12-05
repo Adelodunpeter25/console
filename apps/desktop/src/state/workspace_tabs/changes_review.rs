@@ -10,6 +10,7 @@ use console_core::WorkspaceTabConfig;
 use console_core::types::{COMMIT_PAGE_SIZE, GitCommit, git_change_rows};
 use console_ui::workspace::ops as workspace_ops;
 use gpui::Context;
+use std::rc::Rc;
 
 use crate::state::app::ConsoleDesktopApp;
 
@@ -18,9 +19,20 @@ use crate::state::app::ConsoleDesktopApp;
 const SEARCH_DEBOUNCE_MS: u64 = 220;
 
 impl ConsoleDesktopApp {
-    /// Open (or focus) the review tab for a session, on the working tree.
+    /// Open (or focus) the review tab for a session, on whatever it was last
+    /// showing. Reopening used to reset to the working tree, which silently threw
+    /// away the commit the user had picked.
     pub fn open_changes_review_tab(&mut self, session_id: String, cx: &mut Context<Self>) {
-        self.set_changes_review_commit(session_id, None, cx);
+        let commit = self.changes_review_selected_commit(&session_id);
+        self.set_changes_review_commit(session_id, commit, cx);
+    }
+
+    /// What a chat's Changes view is showing: `None` for the working tree.
+    pub(crate) fn changes_review_selected_commit(&self, session_id: &str) -> Option<String> {
+        self.changes_review_selection
+            .get(session_id)
+            .cloned()
+            .flatten()
     }
 
     /// Switch a review tab to a commit, or back to the working tree with `None`.
@@ -36,6 +48,8 @@ impl ConsoleDesktopApp {
         cx: &mut Context<Self>,
     ) {
         let pane_id = self.target_subtab_pane_id();
+        self.changes_review_selection
+            .insert(session_id.clone(), commit.clone());
         let tab = WorkspaceTabConfig::ChangesReview {
             server_id: self.changes_review_server_id(&session_id),
             title: self.changes_review_title(commit.as_deref()),
@@ -134,6 +148,7 @@ impl ConsoleDesktopApp {
     ) {
         let client = self.changes_review_client(server_id);
         let key = Self::changes_review_rows_key(tab_id, commit.as_deref());
+        let checkout_key = self.changes_review_checkout_key(server_id, &repo_path);
         cx.spawn(async move |entity, cx| {
             let files = match &commit {
                 None => client
@@ -147,18 +162,143 @@ impl ConsoleDesktopApp {
                     .await
                     .map(|response| response.files),
             };
-            let rows = match files {
-                Ok(files) => git_change_rows(&files, Some(&repo_path)),
+            let files = match files {
+                Ok(files) => files,
                 Err(err) => {
                     log::warn!("Failed to fetch changes review data: {err}");
                     Vec::new()
                 }
             };
+            let rows = git_change_rows(&files, Some(&repo_path));
             cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
+                        // The working tree's entries are kept as the live list
+                        // too: it is the same fetch, and the pill and the review
+                        // tab must not disagree about the same checkout.
+                        if commit.is_none() {
+                            this.changes_review_status
+                                .insert(checkout_key, std::rc::Rc::from(files));
+                        }
                         this.changes_review_data
                             .insert(key, std::rc::Rc::from(rows));
+                        cx.notify();
+                    });
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Keep one checkout's working-tree status live, driven by the server's
+    /// status stream. Called every render so it follows the checkout on screen;
+    /// re-claiming an already-watched checkout costs nothing.
+    ///
+    /// Only the working tree is watched. A commit cannot change, so its file
+    /// list is fetched once and left alone.
+    pub(crate) fn watch_changes_review_status(
+        &mut self,
+        server_id: Option<&str>,
+        repo_path: String,
+        cx: &mut Context<Self>,
+    ) {
+        let checkout_key = self.changes_review_checkout_key(server_id, &repo_path);
+        if let Some((watched, _)) = &self.changes_review_status_watch
+            && watched == &checkout_key
+        {
+            return;
+        }
+        self.changes_review_status_watch = None;
+
+        let client = self.changes_review_client(server_id);
+        let transport = self.transport;
+        let watch_path = repo_path.clone();
+        let watched_key = checkout_key.clone();
+        let task = cx.spawn(async move |entity, cx| {
+            use futures_util::StreamExt;
+            let mut stream = match transport.watch_git_status(&client, &watch_path).await {
+                Ok(stream) => stream,
+                Err(err) => {
+                    log::warn!("Failed to connect to changes status watch: {err}");
+                    return;
+                }
+            };
+            while let Some(Ok(status)) = stream.next().await {
+                let watched_key = watched_key.clone();
+                cx.update(|cx| {
+                    if let Some(app) = entity.upgrade() {
+                        app.update(cx, |this, cx| {
+                            this.changes_review_status
+                                .insert(watched_key, std::rc::Rc::from(status.files));
+                            cx.notify();
+                        });
+                    }
+                });
+            }
+        });
+        self.changes_review_status_watch = Some((checkout_key, task));
+    }
+
+    /// The file list for whatever a checkout is currently showing: the live
+    /// working tree, or the commit that is selected.
+    pub(crate) fn changes_review_files(
+        &self,
+        server_id: Option<&str>,
+        repo_path: &str,
+        commit: Option<&str>,
+    ) -> Rc<[console_core::types::GitFileEntry]> {
+        let checkout_key = self.changes_review_checkout_key(server_id, repo_path);
+        match commit {
+            None => self
+                .changes_review_status
+                .get(&checkout_key)
+                .cloned()
+                .unwrap_or_else(|| Rc::from([])),
+            Some(sha) => {
+                let key = format!("{checkout_key}\n{sha}");
+                self.changes_review_commit_files
+                    .get(&key)
+                    .cloned()
+                    .unwrap_or_else(|| Rc::from([]))
+            }
+        }
+    }
+
+    /// Fetch one commit's file list, for the pill.
+    ///
+    /// The review tab already loads the selected commit's rows, but the pill has
+    /// to read them while the chat tab is on screen, with no review tab open.
+    /// Cached per checkout + commit, so paging back to a commit costs nothing.
+    pub(crate) fn ensure_changes_review_commit_files(
+        &mut self,
+        server_id: Option<&str>,
+        repo_path: String,
+        sha: String,
+        cx: &mut Context<Self>,
+    ) {
+        let checkout_key = self.changes_review_checkout_key(server_id, &repo_path);
+        let key = format!("{checkout_key}\n{sha}");
+        if self.changes_review_commit_files.contains_key(&key) {
+            return;
+        }
+        self.changes_review_commit_files
+            .insert(key.clone(), Rc::from([]));
+        let client = self.changes_review_client(server_id);
+        cx.spawn(async move |entity, cx| {
+            let files = client
+                .git
+                .commit_files(&repo_path, &sha)
+                .await
+                .map(|response| response.files)
+                .unwrap_or_else(|err| {
+                    log::warn!("Failed to fetch commit files: {err}");
+                    Vec::new()
+                });
+            cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        this.changes_review_commit_files
+                            .insert(key, std::rc::Rc::from(files));
                         cx.notify();
                     });
                 }

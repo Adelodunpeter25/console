@@ -16,7 +16,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::chat::change_chips::{ChangesSummary, TurnChanges};
+use crate::chat::change_chips::TurnChanges;
 use crate::chat::{ToolCallsAction, ToolCallsState};
 use crate::markdown::file_links::{is_file_link, is_http_url};
 use crate::markdown::render::{self, LinkHandler, MarkdownView, TranscriptSelection};
