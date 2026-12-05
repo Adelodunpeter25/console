@@ -2,8 +2,8 @@
 //!
 //! The wire types are shared protobuf (console_proto, see
 //! proto/console/v1/stt.proto) and re-exported below. The status carries
-//! only *whether* a credential exists, which account it is, and where it
-//! came from — never the token, which lives on the server and is not
+//! only *which providers* are configured, which one is active, and where the
+//! credentials came from — never a key, which lives on the server and is not
 //! readable through any endpoint.
 
-pub use console_proto::{SetSttConfigResponse, SttStatus, SttTranscript};
+pub use console_proto::{SetSttConfigResponse, SttAccountStatus, SttStatus, SttTranscript};

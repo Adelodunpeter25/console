@@ -26,19 +26,46 @@ func RegisterSttRoutes(app *fiber.App, client *stt.Client) {
 		return respondSttStatus(c, status)
 	})
 
-	// Both halves are required on every write: the token is never returned to
-	// a client, so an account-ID-only update cannot preserve the old one
-	// without leaving the UI unable to explain what is stored.
+	// The key is never returned to a client, so every write carries it again.
+	// An omitted provider means Cloudflare, which keeps older clients working.
 	app.Put("/api/stt/config", func(c *fiber.Ctx) error {
 		var req struct {
+			Provider  string `json:"provider"`
 			AccountID string `json:"accountId"`
+			APIKey    string `json:"apiKey"`
 			APIToken  string `json:"apiToken"`
 		}
 		if err := c.BodyParser(&req); err != nil {
 			return fail400(c, errors.New("Invalid request body."))
 		}
-		if err := stt.Set(req.AccountID, req.APIToken); err != nil {
-			if errors.Is(err, stt.ErrEmptyAccountID) || errors.Is(err, stt.ErrEmptyAPIToken) || errors.Is(err, stt.ErrSwappedCredentials) {
+		apiKey := req.APIKey
+		if apiKey == "" {
+			apiKey = req.APIToken
+		}
+		if err := stt.Set(req.Provider, req.AccountID, apiKey); err != nil {
+			if errors.Is(err, stt.ErrEmptyAccountID) || errors.Is(err, stt.ErrEmptyAPIKey) || errors.Is(err, stt.ErrSwappedCredentials) || errors.Is(err, stt.ErrUnknownProvider) {
+				return fail400(c, err)
+			}
+			return sttInternalError(c, err)
+		}
+		status, err := stt.CurrentStatus()
+		if err != nil {
+			return sttInternalError(c, err)
+		}
+		return respondSttConfig(c, status, false)
+	})
+
+	// Switching provider does not resend a key: the stored credential stays
+	// where it is and only the active choice changes.
+	app.Post("/api/stt/active", func(c *fiber.Ctx) error {
+		var req struct {
+			Provider string `json:"provider"`
+		}
+		if err := c.BodyParser(&req); err != nil {
+			return fail400(c, errors.New("Invalid request body."))
+		}
+		if err := stt.SetActive(req.Provider); err != nil {
+			if errors.Is(err, stt.ErrUnknownProvider) || errors.Is(err, stt.ErrProviderNotConfigured) {
 				return fail400(c, err)
 			}
 			return sttInternalError(c, err)
@@ -93,7 +120,11 @@ func RegisterSttRoutes(app *fiber.App, client *stt.Client) {
 				return c.Status(fiber.StatusBadGateway).JSON(fiber.Map{"success": false, "error": err.Error()})
 			}
 		}
-		raw, err := protoMarshal.Marshal(&consolev1.SttTranscript{Text: text, Model: stt.Model})
+		status, err := stt.CurrentStatus()
+		if err != nil {
+			return sttInternalError(c, err)
+		}
+		raw, err := protoMarshal.Marshal(&consolev1.SttTranscript{Text: text, Model: status.Model})
 		if err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": "encode failed"})
 		}
@@ -115,6 +146,22 @@ func sttStatusToProto(status stt.Status) *consolev1.SttStatus {
 	}
 	if !status.UpdatedAt.IsZero() {
 		out.UpdatedAt = proto.String(status.UpdatedAt.UTC().Format(time.RFC3339))
+	}
+	for _, account := range status.Accounts {
+		entry := &consolev1.SttAccountStatus{
+			Provider: account.Provider,
+			Active:   account.Active,
+		}
+		if account.AccountID != "" {
+			entry.AccountId = proto.String(account.AccountID)
+		}
+		if account.Source != "" {
+			entry.Source = proto.String(account.Source)
+		}
+		if !account.UpdatedAt.IsZero() {
+			entry.UpdatedAt = proto.String(account.UpdatedAt.UTC().Format(time.RFC3339))
+		}
+		out.Accounts = append(out.Accounts, entry)
 	}
 	return out
 }

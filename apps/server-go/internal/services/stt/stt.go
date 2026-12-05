@@ -1,29 +1,33 @@
-// Cloudflare Workers AI speech-to-text: the server-side credential store
+// Speech-to-text credentials for Cloudflare and Groq: the machine's store
 // behind /api/stt.
 //
-// The credential belongs to the machine, not to a paired client: a token
-// pasted from desktop or Android lands in the same 0600 file, and only this
-// server ever sends it upstream. One active Cloudflare account is enough per
-// machine; the status/config wire types are objects, so named profiles can be
-// added later without breaking clients.
+// Credentials belong to the machine, not to a paired client: a token pasted
+// from desktop or Android lands in the same 0600 file, and only this server
+// ever sends it upstream. There is one account per provider and one active
+// provider; saving an account makes it active.
 package stt
 
 import (
 	"errors"
 	"fmt"
-	"github.com/MoeForge/moego/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
+	"github.com/MoeForge/moego/json"
 )
 
 const (
-	// Model is Cloudflare's turbo Whisper variant: near full-whisper quality
-	// at noticeably lower latency.
-	Model = "@cf/openai/whisper-large-v3-turbo"
+	ProviderCloudflare = "cloudflare"
+	ProviderGroq       = "groq"
+
+	// CloudflareModel stays the turbo Whisper variant already used here.
+	CloudflareModel = "@cf/openai/whisper-large-v3-turbo"
+	// GroqModel is the full large-v3 model: better accuracy on dictation and
+	// still free within Groq's published free-plan limits.
+	GroqModel = "whisper-large-v3"
 	// MaxAudioBytes matches Cloudflare's audio input cap for CPU models. The
 	// HTTP route allows a little more than this so multipart overhead does not
 	// reject a payload that is itself within the limit.
@@ -36,37 +40,64 @@ const (
 var (
 	// ErrNotConfigured is returned before any network call so an unconfigured
 	// server reports the fixable problem instead of an opaque upstream 401.
-	ErrNotConfigured      = errors.New("speech-to-text is not configured; add a Cloudflare account ID and API token")
-	ErrEmptyAccountID     = errors.New("a Cloudflare account ID is required")
-	ErrEmptyAPIToken      = errors.New("a Cloudflare API token is required")
-	ErrSwappedCredentials = errors.New("that looks like a Cloudflare API token in the account ID field — swap the account ID and API token")
-	ErrEmptyAudio         = errors.New("audio is required")
-	ErrAudioTooLarge      = fmt.Errorf("audio must be %d MB or smaller", MaxAudioBytes>>20)
+	ErrNotConfigured         = errors.New("speech-to-text is not configured; add a Cloudflare or Groq account")
+	ErrEmptyAccountID        = errors.New("a Cloudflare account ID is required")
+	ErrEmptyAPIKey           = errors.New("an API key is required")
+	ErrUnknownProvider       = errors.New("unknown speech-to-text provider")
+	ErrProviderNotConfigured = errors.New("that speech-to-text provider is not configured")
+	ErrSwappedCredentials    = errors.New("that looks like a Cloudflare API token in the account ID field — swap the account ID and API token")
+	ErrEmptyAudio            = errors.New("audio is required")
+	ErrAudioTooLarge         = fmt.Errorf("audio must be %d MB or smaller", MaxAudioBytes>>20)
 )
 
-// Stored is the on-disk credential. The token never leaves this file except on
-// the outbound Cloudflare request; status responses carry only accountID.
-type Stored struct {
-	AccountID string    `json:"accountId"`
-	APIToken  string    `json:"apiToken"`
+// StoredAccount is one provider's credential. APIKey is the Cloudflare API
+// token or the Groq API key; the field name keeps the file provider-neutral.
+type StoredAccount struct {
+	Provider  string    `json:"provider"`
+	AccountID string    `json:"accountId,omitempty"`
+	APIKey    string    `json:"apiKey,omitempty"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
-// Credentials is the resolved pair used for one upstream request.
+// Stored is the on-disk config. The legacy fields are read only: an older
+// stt.json holds one Cloudflare pair there and is migrated in memory on load.
+type Stored struct {
+	Accounts       []StoredAccount `json:"accounts,omitempty"`
+	ActiveProvider string          `json:"activeProvider,omitempty"`
+
+	LegacyAccountID string    `json:"accountId,omitempty"`
+	LegacyAPIToken  string    `json:"apiToken,omitempty"`
+	LegacyUpdatedAt time.Time `json:"updatedAt,omitempty"`
+}
+
+// Credentials is the resolved credential for one upstream request.
 type Credentials struct {
+	Provider  string
 	AccountID string
-	APIToken  string
+	APIKey    string
 	Source    string
 }
 
-// Status is the token-free view returned by GET /api/stt/status.
+// AccountStatus is the token-free view of one configured provider.
+type AccountStatus struct {
+	Provider  string
+	AccountID string
+	Source    string
+	UpdatedAt time.Time
+	Active    bool
+}
+
+// Status is what GET /api/stt/status returns. The top-level credential fields
+// describe the active account so older clients keep working.
 type Status struct {
-	Configured    bool
-	Source        string
-	AccountID     string
-	Model         string
-	UpdatedAt     time.Time
-	MaxAudioBytes int
+	Configured     bool
+	Source         string
+	AccountID      string
+	Model          string
+	UpdatedAt      time.Time
+	MaxAudioBytes  int
+	ActiveProvider string
+	Accounts       []AccountStatus
 }
 
 // Path resolves the store file. CONSOLE_STT_CONFIG_PATH wins (tests, unusual
@@ -78,7 +109,7 @@ func Path() string {
 	return filepath.Join(utils.ConsoleStorageDir(), "stt.json")
 }
 
-// Load reads the stored credential. A missing file is an empty config, not an
+// Load reads the stored config. A missing file is an empty config, not an
 // error, so "never configured" is the normal first-run state.
 func Load() (Stored, error) {
 	raw, err := os.ReadFile(Path())
@@ -94,7 +125,26 @@ func Load() (Stored, error) {
 		// would destroy the user's credential.
 		return Stored{}, fmt.Errorf("parse speech-to-text config: %w", err)
 	}
-	return stored, nil
+	return normalize(stored), nil
+}
+
+func normalize(stored Stored) Stored {
+	accounts := make([]StoredAccount, 0, len(stored.Accounts)+1)
+	for _, account := range stored.Accounts {
+		if account.Provider == ProviderCloudflare || account.Provider == ProviderGroq {
+			accounts = append(accounts, account)
+		}
+	}
+	if len(accounts) == 0 && stored.LegacyAccountID != "" && stored.LegacyAPIToken != "" {
+		accounts = append(accounts, StoredAccount{
+			Provider:  ProviderCloudflare,
+			AccountID: stored.LegacyAccountID,
+			APIKey:    stored.LegacyAPIToken,
+			UpdatedAt: stored.LegacyUpdatedAt,
+		})
+		stored.ActiveProvider = ProviderCloudflare
+	}
+	return Stored{Accounts: accounts, ActiveProvider: stored.ActiveProvider}
 }
 
 // save writes the store (dir 0700, file 0600). The directory mode is
@@ -108,34 +158,103 @@ func save(stored Stored) error {
 	if err := os.Chmod(dir, 0o700); err != nil {
 		return err
 	}
-	data, err := json.MarshalIndent(stored, "", "  ")
+	data, err := json.MarshalIndent(normalize(stored), "", "  ")
 	if err != nil {
 		return err
 	}
 	return os.WriteFile(Path(), append(data, '\n'), 0o600)
 }
 
-// Set stores the machine's Cloudflare account pair, replacing any previous
-// one. Both halves are required: a stored account ID without a token would
-// read as configured while every upstream call failed.
-func Set(accountID, apiToken string) error {
-	accountID = strings.TrimSpace(accountID)
-	apiToken = strings.TrimSpace(apiToken)
-	if accountID == "" {
-		return ErrEmptyAccountID
+func normalizeProvider(provider string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(provider)) {
+	case "", ProviderCloudflare:
+		return ProviderCloudflare, nil
+	case ProviderGroq:
+		return ProviderGroq, nil
+	default:
+		return "", fmt.Errorf("%w: %q", ErrUnknownProvider, provider)
 	}
-	if apiToken == "" {
-		return ErrEmptyAPIToken
-	}
-	if strings.HasPrefix(accountID, "cfat_") {
-		return ErrSwappedCredentials
-	}
-	return save(Stored{AccountID: accountID, APIToken: apiToken, UpdatedAt: time.Now().UTC()})
 }
 
-// Clear removes the stored credential. Removing one that is not set succeeds,
-// so a disconnect button is idempotent. A complete env pair still wins after
-// this, and status keeps reporting it.
+func ProviderModel(provider string) string {
+	if provider == ProviderGroq {
+		return GroqModel
+	}
+	return CloudflareModel
+}
+
+// Set stores one provider's credential, replacing that provider's previous
+// one, and makes it active. The key is never returned to a client.
+func Set(provider, accountID, apiKey string) error {
+	provider, err := normalizeProvider(provider)
+	if err != nil {
+		return err
+	}
+	accountID = strings.TrimSpace(accountID)
+	apiKey = strings.TrimSpace(apiKey)
+	if apiKey == "" {
+		return ErrEmptyAPIKey
+	}
+	if provider == ProviderCloudflare {
+		if accountID == "" {
+			return ErrEmptyAccountID
+		}
+		if strings.HasPrefix(accountID, "cfat_") {
+			return ErrSwappedCredentials
+		}
+	} else {
+		accountID = ""
+	}
+	stored, err := Load()
+	if err != nil {
+		return err
+	}
+	accounts := make([]StoredAccount, 0, len(stored.Accounts)+1)
+	for _, account := range stored.Accounts {
+		if account.Provider != provider {
+			accounts = append(accounts, account)
+		}
+	}
+	accounts = append(accounts, StoredAccount{
+		Provider:  provider,
+		AccountID: accountID,
+		APIKey:    apiKey,
+		UpdatedAt: time.Now().UTC(),
+	})
+	return save(Stored{Accounts: accounts, ActiveProvider: provider})
+}
+
+// SetActive changes which stored credential the next transcription uses.
+func SetActive(provider string) error {
+	if strings.TrimSpace(provider) == "" {
+		return ErrUnknownProvider
+	}
+	provider, err := normalizeProvider(provider)
+	if err != nil {
+		return err
+	}
+	stored, err := Load()
+	if err != nil {
+		return err
+	}
+	accounts := accountStatuses(stored)
+	found := false
+	for _, account := range accounts {
+		if account.Provider == provider {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return ErrProviderNotConfigured
+	}
+	stored.ActiveProvider = provider
+	return save(stored)
+}
+
+// Clear removes the stored accounts and active choice. Removing one that is
+// not set succeeds, so a disconnect button is idempotent. Environment
+// credentials survive because they are not ours to remove.
 func Clear() error {
 	if err := os.Remove(Path()); err != nil && !os.IsNotExist(err) {
 		return err
@@ -143,58 +262,128 @@ func Clear() error {
 	return nil
 }
 
-// envCredentials returns the env pair only when both halves are present and
-// non-blank. A partial pair falls through to the stored config rather than
-// shadowing it with an unusable credential.
-func envCredentials() (Credentials, bool) {
-	accountID := strings.TrimSpace(os.Getenv("CLOUDFLARE_ACCOUNT_ID"))
-	apiToken := strings.TrimSpace(os.Getenv("CLOUDFLARE_API_TOKEN"))
-	if accountID == "" || apiToken == "" {
+func envCredentials(provider string) (Credentials, bool) {
+	switch provider {
+	case ProviderCloudflare:
+		accountID := strings.TrimSpace(os.Getenv("CLOUDFLARE_ACCOUNT_ID"))
+		apiKey := strings.TrimSpace(os.Getenv("CLOUDFLARE_API_TOKEN"))
+		if accountID == "" || apiKey == "" {
+			return Credentials{}, false
+		}
+		return Credentials{Provider: provider, AccountID: accountID, APIKey: apiKey, Source: SourceEnv}, true
+	case ProviderGroq:
+		apiKey := strings.TrimSpace(os.Getenv("GROQ_API_KEY"))
+		if apiKey == "" {
+			return Credentials{}, false
+		}
+		return Credentials{Provider: provider, APIKey: apiKey, Source: SourceEnv}, true
+	default:
 		return Credentials{}, false
 	}
-	return Credentials{AccountID: accountID, APIToken: apiToken, Source: SourceEnv}, true
 }
 
-// Resolve returns the credential the next upstream call must use. Env wins
-// over the stored pair, matching the provider-key convention.
-func Resolve() (Credentials, error) {
-	if creds, ok := envCredentials(); ok {
-		return creds, nil
+func credentialsFor(provider string, stored Stored) (Credentials, bool) {
+	if creds, ok := envCredentials(provider); ok {
+		return creds, true
 	}
+	for _, account := range stored.Accounts {
+		if account.Provider == provider {
+			return Credentials{
+				Provider:  provider,
+				AccountID: account.AccountID,
+				APIKey:    account.APIKey,
+				Source:    SourceStored,
+			}, true
+		}
+	}
+	return Credentials{}, false
+}
+
+// Resolve returns the credential the next upstream call must use. The stored
+// active choice wins; with no choice, Cloudflare keeps its historical default.
+func Resolve() (Credentials, error) {
 	stored, err := Load()
 	if err != nil {
 		return Credentials{}, err
 	}
-	if stored.AccountID == "" || stored.APIToken == "" {
+	accounts := accountStatuses(stored)
+	if len(accounts) == 0 {
 		return Credentials{}, ErrNotConfigured
 	}
-	return Credentials{
-		AccountID: stored.AccountID,
-		APIToken:  stored.APIToken,
-		Source:    SourceStored,
-	}, nil
+	provider := activeProvider(stored.ActiveProvider, accounts)
+	creds, ok := credentialsFor(provider, stored)
+	if !ok {
+		return Credentials{}, ErrNotConfigured
+	}
+	return creds, nil
 }
 
-// CurrentStatus reports whether transcription is configured without exposing
-// the token. Static fields (model, upload cap) are always present so clients
-// do not hardcode them.
-func CurrentStatus() (Status, error) {
-	status := Status{Model: Model, MaxAudioBytes: MaxAudioBytes}
-	if creds, ok := envCredentials(); ok {
-		status.Configured = true
-		status.Source = SourceEnv
-		status.AccountID = creds.AccountID
-		return status, nil
+func accountStatuses(stored Stored) []AccountStatus {
+	accounts := make([]AccountStatus, 0, len(stored.Accounts)+2)
+	shadowed := map[string]bool{}
+	for _, provider := range []string{ProviderCloudflare, ProviderGroq} {
+		if creds, ok := envCredentials(provider); ok {
+			accounts = append(accounts, AccountStatus{
+				Provider:  provider,
+				AccountID: creds.AccountID,
+				Source:    SourceEnv,
+			})
+			shadowed[provider] = true
+		}
 	}
+	for _, account := range stored.Accounts {
+		if shadowed[account.Provider] {
+			continue
+		}
+		accounts = append(accounts, AccountStatus{
+			Provider:  account.Provider,
+			AccountID: account.AccountID,
+			Source:    SourceStored,
+			UpdatedAt: account.UpdatedAt,
+		})
+	}
+	active := activeProvider(stored.ActiveProvider, accounts)
+	for i := range accounts {
+		accounts[i].Active = accounts[i].Provider == active
+	}
+	return accounts
+}
+
+func activeProvider(preferred string, accounts []AccountStatus) string {
+	for _, provider := range []string{preferred, ProviderCloudflare, ProviderGroq} {
+		for _, account := range accounts {
+			if account.Provider == provider {
+				return provider
+			}
+		}
+	}
+	return ProviderCloudflare
+}
+
+// CurrentStatus reports configured providers without exposing their keys.
+// Static fields (model, upload cap) are always present so clients do not
+// hardcode them.
+func CurrentStatus() (Status, error) {
 	stored, err := Load()
 	if err != nil {
 		return Status{}, err
 	}
-	if stored.AccountID != "" && stored.APIToken != "" {
-		status.Configured = true
-		status.Source = SourceStored
-		status.AccountID = stored.AccountID
-		status.UpdatedAt = stored.UpdatedAt
+	accounts := accountStatuses(stored)
+	status := Status{
+		Configured:     len(accounts) > 0,
+		MaxAudioBytes:  MaxAudioBytes,
+		ActiveProvider: activeProvider(stored.ActiveProvider, accounts),
+		Accounts:       accounts,
+	}
+	status.Model = ProviderModel(status.ActiveProvider)
+	for _, account := range accounts {
+		if !account.Active {
+			continue
+		}
+		status.Source = account.Source
+		status.AccountID = account.AccountID
+		status.UpdatedAt = account.UpdatedAt
+		break
 	}
 	return status, nil
 }

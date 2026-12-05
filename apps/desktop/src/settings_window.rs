@@ -829,12 +829,22 @@ impl Render for SettingsWindow {
                     })
                 };
 
-                let on_stt_connect: Rc<dyn Fn(&mut Window, &mut App) + 'static> = {
+                let on_stt_connect: Rc<dyn Fn(String, &mut Window, &mut App) + 'static> = {
                     let app_handle = self.app.clone();
-                    Rc::new(move |_w: &mut Window, cx: &mut App| {
+                    Rc::new(move |provider: String, _w: &mut Window, cx: &mut App| {
                         if let Some(app) = app_handle.upgrade() {
                             app.update(cx, |app_state, cx| {
-                                app_state.set_stt_form_open(true, cx);
+                                app_state.open_stt_config(provider, cx);
+                            });
+                        }
+                    })
+                };
+                let on_stt_use: Rc<dyn Fn(String, &mut Window, &mut App) + 'static> = {
+                    let app_handle = self.app.clone();
+                    Rc::new(move |provider: String, _w: &mut Window, cx: &mut App| {
+                        if let Some(app) = app_handle.upgrade() {
+                            app.update(cx, |app_state, cx| {
+                                app_state.activate_stt_provider(provider, cx);
                             });
                         }
                     })
@@ -926,6 +936,7 @@ impl Render for SettingsWindow {
                         error: app.stt_error.clone(),
                         on_connect: on_stt_connect,
                         on_disconnect: on_stt_disconnect,
+                        on_use: on_stt_use,
                     }),
                 }
                 .into_any_element()
@@ -1441,18 +1452,34 @@ impl Render for SettingsWindow {
 
         // The speech-to-text Connect dialog: same shell, same snapshot
         // discipline as rename.
-        let (stt_busy, stt_error, stt_open) = self
+        let (stt_busy, stt_error, stt_open, stt_provider) = self
             .app
             .upgrade()
             .map(|app| {
                 let app = app.read(cx);
-                (app.stt_busy, app.stt_error.clone(), app.stt_form_open)
+                (
+                    app.stt_busy,
+                    app.stt_error.clone(),
+                    app.stt_form_open,
+                    app.stt_provider.clone(),
+                )
             })
-            .unwrap_or((false, None, false));
+            .unwrap_or((false, None, false, "cloudflare".to_string()));
         let show_stt_modal = active_tab == SettingsTab::Providers && stt_open;
         let stt_modal = console_ui::settings::SttConfigModal {
+            provider: stt_provider,
+            on_provider: {
+                let app_handle = self.app.clone();
+                Rc::new(move |provider: String, _w: &mut Window, cx: &mut App| {
+                    if let Some(app) = app_handle.upgrade() {
+                        app.update(cx, |app_state, cx| {
+                            app_state.set_stt_provider(provider, cx);
+                        });
+                    }
+                })
+            },
             account_input: Some(self.stt_account_input.clone()),
-            token_input: Some(self.stt_token_input.clone()),
+            key_input: Some(self.stt_token_input.clone()),
             busy: stt_busy,
             error: stt_error,
             on_close: {
@@ -1468,21 +1495,22 @@ impl Render for SettingsWindow {
             on_save: {
                 let app_handle = self.app.clone();
                 let account_input = self.stt_account_input.clone();
-                let token_input = self.stt_token_input.clone();
+                let key_input = self.stt_token_input.clone();
                 Rc::new(move |_w: &mut Window, cx: &mut App| {
                     if let Some(app) = app_handle.upgrade() {
+                        let provider = app.read(cx).stt_provider.clone();
                         let account_id = account_input.read(cx).content().trim().to_string();
-                        let token = token_input.read(cx).content().trim().to_string();
-                        if account_id.is_empty() || token.is_empty() {
+                        let key = key_input.read(cx).content().trim().to_string();
+                        if key.is_empty() || (provider == "cloudflare" && account_id.is_empty()) {
                             return;
                         }
-                        // Clear both fields as soon as the pair is handed
-                        // off: the token is a credential, and nothing
-                        // should keep a copy client-side.
+                        // Clear the fields as soon as the key is handed off:
+                        // it is a credential, and nothing should keep a copy
+                        // client-side.
                         account_input.update(cx, |input, cx| input.set_content("", cx));
-                        token_input.update(cx, |input, cx| input.set_content("", cx));
+                        key_input.update(cx, |input, cx| input.set_content("", cx));
                         app.update(cx, |app_state, cx| {
-                            app_state.save_stt_config(account_id, token, cx);
+                            app_state.save_stt_config(provider, account_id, key, cx);
                             app_state.set_stt_form_open(false, cx);
                         });
                     }

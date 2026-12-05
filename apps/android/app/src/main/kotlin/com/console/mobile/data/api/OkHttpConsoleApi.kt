@@ -809,15 +809,22 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         return http.unwrapOrRawAdapter(raw, sttStatusAdapter, "get speech-to-text status")
     }
 
-    override suspend fun setSttConfig(accountId: String, apiToken: String): console.v1.SetSttConfigResponse {
-        // The pair is sent once and dropped: the response reports only
-        // whether one is configured and where it came from.
+    override suspend fun setSttConfig(provider: String, accountId: String?, apiKey: String): console.v1.SetSttConfigResponse {
+        // The key is sent once and dropped: the response reports only which
+        // accounts exist and where they came from.
         val body = buildJsonObject {
-            put("accountId", accountId)
-            put("apiToken", apiToken)
+            put("provider", provider)
+            accountId?.let { put("accountId", it) }
+            put("apiKey", apiKey)
         }.toString()
         val raw = http.put("/api/stt/config", body)
         return http.unwrapOrRawAdapter(raw, setSttConfigAdapter, "set speech-to-text config")
+    }
+
+    override suspend fun setActiveSttProvider(provider: String): console.v1.SetSttConfigResponse {
+        val body = buildJsonObject { put("provider", provider) }.toString()
+        val raw = http.post("/api/stt/active", body)
+        return http.unwrapOrRawAdapter(raw, setSttConfigAdapter, "set active speech-to-text provider")
     }
 
     override suspend fun clearSttConfig(): console.v1.SetSttConfigResponse {

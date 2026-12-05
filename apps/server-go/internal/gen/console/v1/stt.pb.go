@@ -21,31 +21,110 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// Speech-to-text (/api/stt). The Cloudflare account ID and API token live on
-// the server; this schema reports whether one is configured, never the token.
+// Speech-to-text (/api/stt). Credentials for the supported providers live on
+// the server; this schema reports which accounts exist, never their keys.
 //
 // `configured` has explicit presence because protojson drops an implicit
 // false, and a client must be able to tell "not configured" from "the server
 // did not report it" (the same trap ProviderCredentialStatus documents).
-type SttStatus struct {
-	state      protoimpl.MessageState `protogen:"open.v1"`
-	Configured *bool                  `protobuf:"varint,1,opt,name=configured,proto3,oneof" json:"configured,omitempty"`
-	// "stored" or "env"; absent when not configured.
-	Source *string `protobuf:"bytes,2,opt,name=source,proto3,oneof" json:"source,omitempty"`
-	// The Cloudflare account ID. Not a secret; useful for confirming which
-	// account a machine is spending against.
-	AccountId *string `protobuf:"bytes,3,opt,name=account_id,json=accountId,proto3,oneof" json:"account_id,omitempty"`
-	Model     string  `protobuf:"bytes,4,opt,name=model,proto3" json:"model,omitempty"`
+// The top-level source/accountId/updatedAt fields describe the active account
+// for older clients; `accounts` is the full, ordered set.
+type SttAccountStatus struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// "cloudflare" or "groq".
+	Provider string `protobuf:"bytes,1,opt,name=provider,proto3" json:"provider,omitempty"`
+	// Cloudflare only; not a secret.
+	AccountId *string `protobuf:"bytes,2,opt,name=account_id,json=accountId,proto3,oneof" json:"account_id,omitempty"`
+	// "stored" or "env"; an env account shadows a stored one for its provider.
+	Source *string `protobuf:"bytes,3,opt,name=source,proto3,oneof" json:"source,omitempty"`
 	// RFC 3339 timestamp of the stored credential; absent for env.
-	UpdatedAt     *string `protobuf:"bytes,5,opt,name=updated_at,json=updatedAt,proto3,oneof" json:"updated_at,omitempty"`
-	MaxAudioBytes uint32  `protobuf:"varint,6,opt,name=max_audio_bytes,json=maxAudioBytes,proto3" json:"max_audio_bytes,omitempty"`
+	UpdatedAt     *string `protobuf:"bytes,4,opt,name=updated_at,json=updatedAt,proto3,oneof" json:"updated_at,omitempty"`
+	Active        bool    `protobuf:"varint,5,opt,name=active,proto3" json:"active,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SttAccountStatus) Reset() {
+	*x = SttAccountStatus{}
+	mi := &file_console_v1_stt_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SttAccountStatus) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SttAccountStatus) ProtoMessage() {}
+
+func (x *SttAccountStatus) ProtoReflect() protoreflect.Message {
+	mi := &file_console_v1_stt_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SttAccountStatus.ProtoReflect.Descriptor instead.
+func (*SttAccountStatus) Descriptor() ([]byte, []int) {
+	return file_console_v1_stt_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *SttAccountStatus) GetProvider() string {
+	if x != nil {
+		return x.Provider
+	}
+	return ""
+}
+
+func (x *SttAccountStatus) GetAccountId() string {
+	if x != nil && x.AccountId != nil {
+		return *x.AccountId
+	}
+	return ""
+}
+
+func (x *SttAccountStatus) GetSource() string {
+	if x != nil && x.Source != nil {
+		return *x.Source
+	}
+	return ""
+}
+
+func (x *SttAccountStatus) GetUpdatedAt() string {
+	if x != nil && x.UpdatedAt != nil {
+		return *x.UpdatedAt
+	}
+	return ""
+}
+
+func (x *SttAccountStatus) GetActive() bool {
+	if x != nil {
+		return x.Active
+	}
+	return false
+}
+
+type SttStatus struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Configured    *bool                  `protobuf:"varint,1,opt,name=configured,proto3,oneof" json:"configured,omitempty"`
+	Source        *string                `protobuf:"bytes,2,opt,name=source,proto3,oneof" json:"source,omitempty"`
+	AccountId     *string                `protobuf:"bytes,3,opt,name=account_id,json=accountId,proto3,oneof" json:"account_id,omitempty"`
+	Model         string                 `protobuf:"bytes,4,opt,name=model,proto3" json:"model,omitempty"`
+	UpdatedAt     *string                `protobuf:"bytes,5,opt,name=updated_at,json=updatedAt,proto3,oneof" json:"updated_at,omitempty"`
+	MaxAudioBytes uint32                 `protobuf:"varint,6,opt,name=max_audio_bytes,json=maxAudioBytes,proto3" json:"max_audio_bytes,omitempty"`
+	Accounts      []*SttAccountStatus    `protobuf:"bytes,7,rep,name=accounts,proto3" json:"accounts,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SttStatus) Reset() {
 	*x = SttStatus{}
-	mi := &file_console_v1_stt_proto_msgTypes[0]
+	mi := &file_console_v1_stt_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -57,7 +136,7 @@ func (x *SttStatus) String() string {
 func (*SttStatus) ProtoMessage() {}
 
 func (x *SttStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_stt_proto_msgTypes[0]
+	mi := &file_console_v1_stt_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -70,7 +149,7 @@ func (x *SttStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SttStatus.ProtoReflect.Descriptor instead.
 func (*SttStatus) Descriptor() ([]byte, []int) {
-	return file_console_v1_stt_proto_rawDescGZIP(), []int{0}
+	return file_console_v1_stt_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *SttStatus) GetConfigured() bool {
@@ -115,6 +194,13 @@ func (x *SttStatus) GetMaxAudioBytes() uint32 {
 	return 0
 }
 
+func (x *SttStatus) GetAccounts() []*SttAccountStatus {
+	if x != nil {
+		return x.Accounts
+	}
+	return nil
+}
+
 type SetSttConfigResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Status        *SttStatus             `protobuf:"bytes,1,opt,name=status,proto3" json:"status,omitempty"`
@@ -125,7 +211,7 @@ type SetSttConfigResponse struct {
 
 func (x *SetSttConfigResponse) Reset() {
 	*x = SetSttConfigResponse{}
-	mi := &file_console_v1_stt_proto_msgTypes[1]
+	mi := &file_console_v1_stt_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -137,7 +223,7 @@ func (x *SetSttConfigResponse) String() string {
 func (*SetSttConfigResponse) ProtoMessage() {}
 
 func (x *SetSttConfigResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_stt_proto_msgTypes[1]
+	mi := &file_console_v1_stt_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -150,7 +236,7 @@ func (x *SetSttConfigResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetSttConfigResponse.ProtoReflect.Descriptor instead.
 func (*SetSttConfigResponse) Descriptor() ([]byte, []int) {
-	return file_console_v1_stt_proto_rawDescGZIP(), []int{1}
+	return file_console_v1_stt_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *SetSttConfigResponse) GetStatus() *SttStatus {
@@ -177,7 +263,7 @@ type SttTranscript struct {
 
 func (x *SttTranscript) Reset() {
 	*x = SttTranscript{}
-	mi := &file_console_v1_stt_proto_msgTypes[2]
+	mi := &file_console_v1_stt_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -189,7 +275,7 @@ func (x *SttTranscript) String() string {
 func (*SttTranscript) ProtoMessage() {}
 
 func (x *SttTranscript) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_stt_proto_msgTypes[2]
+	mi := &file_console_v1_stt_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -202,7 +288,7 @@ func (x *SttTranscript) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SttTranscript.ProtoReflect.Descriptor instead.
 func (*SttTranscript) Descriptor() ([]byte, []int) {
-	return file_console_v1_stt_proto_rawDescGZIP(), []int{2}
+	return file_console_v1_stt_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *SttTranscript) GetText() string {
@@ -224,7 +310,18 @@ var File_console_v1_stt_proto protoreflect.FileDescriptor
 const file_console_v1_stt_proto_rawDesc = "" +
 	"\n" +
 	"\x14console/v1/stt.proto\x12\n" +
-	"console.v1\"\x8b\x02\n" +
+	"console.v1\"\xd4\x01\n" +
+	"\x10SttAccountStatus\x12\x1a\n" +
+	"\bprovider\x18\x01 \x01(\tR\bprovider\x12\"\n" +
+	"\n" +
+	"account_id\x18\x02 \x01(\tH\x00R\taccountId\x88\x01\x01\x12\x1b\n" +
+	"\x06source\x18\x03 \x01(\tH\x01R\x06source\x88\x01\x01\x12\"\n" +
+	"\n" +
+	"updated_at\x18\x04 \x01(\tH\x02R\tupdatedAt\x88\x01\x01\x12\x16\n" +
+	"\x06active\x18\x05 \x01(\bR\x06activeB\r\n" +
+	"\v_account_idB\t\n" +
+	"\a_sourceB\r\n" +
+	"\v_updated_at\"\xc5\x02\n" +
 	"\tSttStatus\x12#\n" +
 	"\n" +
 	"configured\x18\x01 \x01(\bH\x00R\n" +
@@ -235,7 +332,8 @@ const file_console_v1_stt_proto_rawDesc = "" +
 	"\x05model\x18\x04 \x01(\tR\x05model\x12\"\n" +
 	"\n" +
 	"updated_at\x18\x05 \x01(\tH\x03R\tupdatedAt\x88\x01\x01\x12&\n" +
-	"\x0fmax_audio_bytes\x18\x06 \x01(\rR\rmaxAudioBytesB\r\n" +
+	"\x0fmax_audio_bytes\x18\x06 \x01(\rR\rmaxAudioBytes\x128\n" +
+	"\baccounts\x18\a \x03(\v2\x1c.console.v1.SttAccountStatusR\baccountsB\r\n" +
 	"\v_configuredB\t\n" +
 	"\a_sourceB\r\n" +
 	"\v_account_idB\r\n" +
@@ -259,19 +357,21 @@ func file_console_v1_stt_proto_rawDescGZIP() []byte {
 	return file_console_v1_stt_proto_rawDescData
 }
 
-var file_console_v1_stt_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
+var file_console_v1_stt_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_console_v1_stt_proto_goTypes = []any{
-	(*SttStatus)(nil),            // 0: console.v1.SttStatus
-	(*SetSttConfigResponse)(nil), // 1: console.v1.SetSttConfigResponse
-	(*SttTranscript)(nil),        // 2: console.v1.SttTranscript
+	(*SttAccountStatus)(nil),     // 0: console.v1.SttAccountStatus
+	(*SttStatus)(nil),            // 1: console.v1.SttStatus
+	(*SetSttConfigResponse)(nil), // 2: console.v1.SetSttConfigResponse
+	(*SttTranscript)(nil),        // 3: console.v1.SttTranscript
 }
 var file_console_v1_stt_proto_depIdxs = []int32{
-	0, // 0: console.v1.SetSttConfigResponse.status:type_name -> console.v1.SttStatus
-	1, // [1:1] is the sub-list for method output_type
-	1, // [1:1] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	0, // 0: console.v1.SttStatus.accounts:type_name -> console.v1.SttAccountStatus
+	1, // 1: console.v1.SetSttConfigResponse.status:type_name -> console.v1.SttStatus
+	2, // [2:2] is the sub-list for method output_type
+	2, // [2:2] is the sub-list for method input_type
+	2, // [2:2] is the sub-list for extension type_name
+	2, // [2:2] is the sub-list for extension extendee
+	0, // [0:2] is the sub-list for field type_name
 }
 
 func init() { file_console_v1_stt_proto_init() }
@@ -280,13 +380,14 @@ func file_console_v1_stt_proto_init() {
 		return
 	}
 	file_console_v1_stt_proto_msgTypes[0].OneofWrappers = []any{}
+	file_console_v1_stt_proto_msgTypes[1].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_console_v1_stt_proto_rawDesc), len(file_console_v1_stt_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   3,
+			NumMessages:   4,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

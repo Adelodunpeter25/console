@@ -40,16 +40,14 @@ impl SttService {
         }
     }
 
-    /// `PUT /api/stt/config` — store the Cloudflare account pair on the
-    /// server. Both halves are required every time: the token is never
-    /// returned, so an account-only update could not preserve it.
-    ///
-    /// The pair is written straight into the request body and never retained
-    /// in app state — the caller drops it as soon as this returns.
+    /// `PUT /api/stt/config` — store one provider's credential on the server
+    /// and make it active. The key is never returned, so it is sent every
+    /// time; the caller drops it as soon as this returns.
     pub async fn set_config(
         &self,
+        provider: &str,
         account_id: &str,
-        api_token: &str,
+        api_key: &str,
     ) -> Result<SetSttConfigResponse> {
         let url = self.transport.url("/api/stt/config").await;
         let resp = self
@@ -58,8 +56,9 @@ impl SttService {
             .put(&url)
             .headers(self.transport.build_headers().await)
             .json(&serde_json::json!({
+                "provider": provider,
                 "accountId": account_id,
-                "apiToken": api_token,
+                "apiKey": api_key,
             }))
             .send()
             .await
@@ -75,6 +74,34 @@ impl SttService {
         } else {
             Err(anyhow!(body.error.unwrap_or_else(|| {
                 "Failed to save speech-to-text config".into()
+            })))
+        }
+    }
+
+    /// `POST /api/stt/active` — switch which stored provider is used. No key
+    /// is sent: the server already holds the credentials.
+    pub async fn set_active(&self, provider: &str) -> Result<SetSttConfigResponse> {
+        let url = self.transport.url("/api/stt/active").await;
+        let resp = self
+            .transport
+            .client()
+            .post(&url)
+            .headers(self.transport.build_headers().await)
+            .json(&serde_json::json!({ "provider": provider }))
+            .send()
+            .await
+            .context("Failed to select speech-to-text provider")?;
+
+        let body: ApiResponse<SetSttConfigResponse> = self
+            .transport
+            .decode_json(resp)
+            .await
+            .context("Failed to parse active speech-to-text provider response")?;
+        if body.success {
+            Ok(body.data.unwrap_or_default())
+        } else {
+            Err(anyhow!(body.error.unwrap_or_else(|| {
+                "Failed to select speech-to-text provider".into()
             })))
         }
     }

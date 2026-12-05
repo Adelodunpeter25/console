@@ -751,6 +751,7 @@ impl ConsoleDesktopApp {
             provider_credential_forms_open: std::collections::HashSet::new(),
             provider_credential_error: None,
             stt_status: None,
+            stt_provider: "cloudflare".to_string(),
             stt_busy: false,
             stt_form_open: false,
             stt_error: None,

@@ -3,6 +3,7 @@ package com.console.mobile
 import com.squareup.moshi.Moshi
 import com.squareup.wire.WireJsonAdapterFactory
 import console.v1.SetSttConfigResponse
+import console.v1.SttAccountStatus
 import console.v1.SttStatus
 import console.v1.SttTranscript
 import org.junit.Assert.assertEquals
@@ -36,6 +37,10 @@ class SttFixtureTest {
         assertEquals("@cf/openai/whisper-large-v3-turbo", msg.model)
         assertEquals("2026-11-09T10:30:00Z", msg.updated_at)
         assertEquals(4194304, msg.max_audio_bytes)
+        assertEquals(1, msg.accounts.size)
+        assertEquals("cloudflare", msg.accounts[0].provider)
+        assertEquals("e32ab932dec1b35e0df9c0ec56ab6c8f", msg.accounts[0].account_id)
+        assertTrue(msg.accounts[0].active)
     }
 
     @Test
@@ -49,6 +54,19 @@ class SttFixtureTest {
         assertNull(msg.updated_at)
         assertEquals("@cf/openai/whisper-large-v3-turbo", msg.model)
         assertEquals(4194304, msg.max_audio_bytes)
+        assertTrue(msg.accounts.isEmpty())
+    }
+
+    @Test
+    fun decodesMultiProviderFixture() {
+        val msg = statusAdapter.fromJson(fixture("status_multi.json"))!!
+        assertEquals("whisper-large-v3", msg.model)
+        assertEquals(2, msg.accounts.size)
+        assertEquals("cloudflare", msg.accounts[0].provider)
+        assertEquals(false, msg.accounts[0].active)
+        assertEquals("groq", msg.accounts[1].provider)
+        assertEquals(true, msg.accounts[1].active)
+        assertNull(msg.accounts[1].account_id)
     }
 
     @Test
@@ -89,6 +107,15 @@ class SttFixtureTest {
                 model = "@cf/openai/whisper-large-v3-turbo",
                 updated_at = "2026-11-09T10:30:00Z",
                 max_audio_bytes = 4194304,
+                accounts = listOf(
+                    SttAccountStatus(
+                        provider = "groq",
+                        account_id = null,
+                        source = "stored",
+                        updated_at = null,
+                        active = true,
+                    ),
+                ),
             ),
         )
         assertTrue("unexpected encoding: $encoded", encoded.contains("configured"))

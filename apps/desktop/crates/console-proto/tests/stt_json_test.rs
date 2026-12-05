@@ -25,6 +25,13 @@ fn decodes_configured_fixture() {
     assert_eq!(msg.model, "@cf/openai/whisper-large-v3-turbo");
     assert_eq!(msg.updated_at.as_deref(), Some("2026-11-09T10:30:00Z"));
     assert_eq!(msg.max_audio_bytes, 4_194_304);
+    assert_eq!(msg.accounts.len(), 1);
+    assert_eq!(msg.accounts[0].provider, "cloudflare");
+    assert_eq!(
+        msg.accounts[0].account_id.as_deref(),
+        Some("e32ab932dec1b35e0df9c0ec56ab6c8f")
+    );
+    assert!(msg.accounts[0].active);
 }
 
 #[test]
@@ -39,6 +46,20 @@ fn decodes_unconfigured_fixture() {
     assert!(msg.updated_at.is_none());
     assert_eq!(msg.model, "@cf/openai/whisper-large-v3-turbo");
     assert_eq!(msg.max_audio_bytes, 4_194_304);
+    assert!(msg.accounts.is_empty());
+}
+
+#[test]
+fn decodes_multi_provider_fixture() {
+    let msg: SttStatus =
+        serde_json::from_str(fixture("status_multi.json").trim()).expect("decode multi status");
+    assert_eq!(msg.model, "whisper-large-v3");
+    assert_eq!(msg.accounts.len(), 2);
+    assert_eq!(msg.accounts[0].provider, "cloudflare");
+    assert!(!msg.accounts[0].active);
+    assert_eq!(msg.accounts[1].provider, "groq");
+    assert!(msg.accounts[1].active);
+    assert!(msg.accounts[1].account_id.is_none());
 }
 
 #[test]
@@ -89,6 +110,7 @@ fn serializes_camel_case() {
         model: "@cf/openai/whisper-large-v3-turbo".into(),
         updated_at: Some("2026-11-09T10:30:00Z".into()),
         max_audio_bytes: 4_194_304,
+        accounts: vec![],
     })
     .expect("encode status");
     assert!(raw.contains("configured"), "unexpected encoding: {raw}");

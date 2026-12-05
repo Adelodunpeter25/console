@@ -1,0 +1,1 @@
+{"configured":true,"source":"stored","model":"whisper-large-v3","updatedAt":"2026-12-05T09:15:00Z","maxAudioBytes":4194304,"accounts":[{"provider":"cloudflare","accountId":"e32ab932dec1b35e0df9c0ec56ab6c8f","source":"stored","updatedAt":"2026-11-09T10:30:00Z","active":false},{"provider":"groq","source":"stored","updatedAt":"2026-12-05T09:15:00Z","active":true}]}

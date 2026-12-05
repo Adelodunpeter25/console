@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -19,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
+import io.github.lyxnx.compose.ui.tablericons.outline.Check
 import io.github.lyxnx.compose.ui.tablericons.outline.Login
 import io.github.lyxnx.compose.ui.tablericons.outline.Refresh
 import com.console.mobile.AppContainer
@@ -31,26 +34,38 @@ import com.console.mobile.ui.components.common.new.BaseSheet
 import com.console.mobile.ui.components.common.new.Banner
 import com.console.mobile.ui.components.common.new.Note
 import com.console.mobile.ui.components.common.new.Section
+import com.console.mobile.ui.components.common.new.SectionDivider
+import com.console.mobile.ui.components.common.new.TabPill
 import com.console.mobile.ui.components.common.new.TextInput
 import com.console.mobile.ui.theme.NewTheme
+import console.v1.SttAccountStatus
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
+private const val STT_CLOUDFLARE = "cloudflare"
+private const val STT_GROQ = "groq"
+
+private fun sttProviderLabel(provider: String): String = when (provider) {
+    STT_CLOUDFLARE -> "Cloudflare"
+    STT_GROQ -> "Groq"
+    else -> provider.ifBlank { "Speech-to-text" }
+}
+
 /**
- * Speech-to-text voice dictation, as a row under the AI providers. It is not
- * a chat provider: the pair (Cloudflare account ID + API token) lets the
- * server transcribe recordings with a Whisper model. So it has its own
- * status, not the provider catalog's, and its own sheet instead of an OAuth
- * browser trip.
- *
- * The pair is typed once, sent to the server, and dropped — what comes back
- * is only whether one is configured and where it came from.
+ * Speech-to-text accounts under the AI providers. Each provider's key is
+ * pasted once, stored on the server and never read back; the status row only
+ * reports which accounts exist and which one is active. Dictation is a server
+ * capability rather than a chat provider, so it has its own status and a
+ * direct credential sheet instead of an OAuth browser trip.
  */
 @Composable
 fun SttAccountSection(serverId: String?) {
     val authState by AppContainer.authStateHolder.slices.collectFor(serverId)
     val stt = authState.sttStatus
     val configured = stt?.configured == true
-    val fromEnv = stt?.source == "env"
+    val accounts = stt?.accounts.orEmpty()
+    val active = accounts.firstOrNull { it.active }
+    val fromEnv = (active?.source ?: stt?.source) == "env"
     var sheetOpen by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -63,9 +78,10 @@ fun SttAccountSection(serverId: String?) {
                 Text("Speech to Text", color = NewTheme.TextPrimary, fontSize = 17.sp, maxLines = 1)
                 Text(
                     when {
+                        !configured -> "Not connected"
                         fromEnv -> "Connected — managed by the server"
-                        configured -> "Connected"
-                        else -> "Not connected"
+                        active != null -> "Using ${sttProviderLabel(active.provider)}"
+                        else -> "Connected"
                     },
                     color = if (configured) NewTheme.Success else NewTheme.TextMuted,
                     fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -73,7 +89,7 @@ fun SttAccountSection(serverId: String?) {
                 )
                 if (configured) {
                     Text(
-                        "Transcribes recordings with ${stt.model.ifBlank { "Whisper" }}.",
+                        "Transcribes recordings with ${stt?.model?.takeIf { it.isNotBlank() } ?: "Whisper"}.",
                         color = NewTheme.TextMuted,
                         fontSize = 12.sp,
                         maxLines = 2,
@@ -83,7 +99,7 @@ fun SttAccountSection(serverId: String?) {
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                // An environment-supplied pair is not ours to remove: a
+                // An environment-supplied account is not ours to remove: a
                 // disconnect button would appear to work and change nothing.
                 if (configured && !fromEnv) {
                     ActionButton(
@@ -91,7 +107,7 @@ fun SttAccountSection(serverId: String?) {
                         onClick = {
                             confirmAlert(
                                 "Disconnect Speech to Text",
-                                "Dictation will stop working until you connect again.",
+                                "Stored accounts will be removed. Accounts supplied by the server environment stay configured.",
                                 listOf(
                                     ConfirmButton("Cancel", cancel = true),
                                     ConfirmButton("Disconnect", destructive = true, onPress = {
@@ -124,54 +140,163 @@ fun SttAccountSection(serverId: String?) {
                 )
             }
         }
+        accounts.forEach { account ->
+            SectionDivider()
+            SttAccountRow(account, serverId, busy = authState.sttBusy, scope)
+        }
     }
-    Note("Paste a Cloudflare account ID and API token. Recordings are transcribed on the server with a Whisper model — nothing is stored from the audio itself.")
+    Note("Cloudflare uses an account ID and API token; Groq uses an API key. Keys stay on the server and dictation uses the active account.")
 
-    if (sheetOpen) SttConfigSheet(serverId, onDismiss = { sheetOpen = false })
+    if (sheetOpen) {
+        SttConfigSheet(
+            serverId,
+            initialProvider = if (active?.provider == STT_GROQ) STT_GROQ else STT_CLOUDFLARE,
+            onDismiss = { sheetOpen = false },
+        )
+    }
+}
+
+/** One stored (or environment-supplied) account, with an explicit switch action. */
+@Composable
+private fun SttAccountRow(
+    account: SttAccountStatus,
+    serverId: String?,
+    busy: Boolean,
+    scope: CoroutineScope,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(sttProviderLabel(account.provider), color = NewTheme.TextPrimary, fontSize = 15.sp, maxLines = 1)
+            Text(
+                when {
+                    account.source == "env" -> "From server environment"
+                    account.provider == STT_CLOUDFLARE && !account.account_id.isNullOrBlank() -> "Account ${account.account_id}"
+                    else -> "Key stored on the server"
+                },
+                color = NewTheme.TextMuted,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 1.dp),
+            )
+        }
+        if (account.active) {
+            Icon(
+                TablerIcons.Outline.Check,
+                contentDescription = "Active",
+                tint = NewTheme.Success,
+                modifier = Modifier.size(18.dp),
+            )
+        } else if (account.source != "env") {
+            ActionButton(
+                text = "Use",
+                onClick = {
+                    scope.launch {
+                        try {
+                            AppContainer.authRepository.setActiveSttProvider(serverId ?: return@launch, account.provider)
+                        } catch (e: Exception) {
+                            confirmAlert("Switch Failed", e.message ?: "Couldn't switch the active account.")
+                        }
+                    }
+                },
+                enabled = !busy,
+                loading = busy,
+                kind = ActionButtonKind.Secondary,
+                surface = NewTheme.Raised,
+                compact = true,
+            )
+        }
+    }
 }
 
 /**
- * Connect sheet. Both halves are required every time: the token is never
- * returned, so a partial update cannot preserve it. Clears both fields on
- * submit, the same way the GitHub and API-key sheets do.
+ * Paste sheet for one provider. Switching providers drops whatever was typed
+ * for the other one; a successful save drops every secret before closing, the
+ * same way the GitHub and API-key sheets do.
  */
 @Composable
-private fun SttConfigSheet(serverId: String?, onDismiss: () -> Unit) {
+private fun SttConfigSheet(serverId: String?, initialProvider: String, onDismiss: () -> Unit) {
+    var provider by remember { mutableStateOf(initialProvider) }
     var accountId by remember { mutableStateOf("") }
     var apiToken by remember { mutableStateOf("") }
+    var apiKey by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
+    fun selectProvider(next: String) {
+        provider = next
+        accountId = ""
+        apiToken = ""
+        apiKey = ""
+        error = null
+    }
+
     BaseSheet(onDismiss = { if (!busy) onDismiss() }, title = "Connect Speech to Text") {
-        Note("Stored on this server only. The token is never shown again — to replace it, disconnect and connect with the new pair.")
-        TextInput(
-            label = "Cloudflare account ID",
-            value = accountId,
-            onValueChange = { accountId = it; error = null },
-            placeholder = "e.g. e32ab932dec1b35e0df9c0ec56ab6c8f",
-            monospace = true,
-        )
-        TextInput(
-            label = "API token",
-            value = apiToken,
-            onValueChange = { apiToken = it; error = null },
-            placeholder = "Workers AI API token",
-            monospace = true,
-            secret = true,
-        )
+        Note("Choose a provider. Credentials are stored on this server only and are never shown again — save again to replace one.")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TabPill(
+                "Cloudflare",
+                selected = provider == STT_CLOUDFLARE,
+                onClick = { selectProvider(STT_CLOUDFLARE) },
+            )
+            TabPill(
+                "Groq",
+                selected = provider == STT_GROQ,
+                onClick = { selectProvider(STT_GROQ) },
+            )
+        }
+        if (provider == STT_CLOUDFLARE) {
+            TextInput(
+                label = "Cloudflare account ID",
+                value = accountId,
+                onValueChange = { accountId = it; error = null },
+                placeholder = "e.g. e32ab932dec1b35e0df9c0ec56ab6c8f",
+                monospace = true,
+            )
+            TextInput(
+                label = "API token",
+                value = apiToken,
+                onValueChange = { apiToken = it; error = null },
+                placeholder = "Workers AI API token",
+                monospace = true,
+                secret = true,
+            )
+        } else {
+            TextInput(
+                label = "Groq API key",
+                value = apiKey,
+                onValueChange = { apiKey = it; error = null },
+                placeholder = "gsk_…",
+                monospace = true,
+                secret = true,
+            )
+        }
         error?.let { Banner(it, modifier = Modifier.padding(top = 12.dp)) }
         ActionButton(
             text = "Connect",
             onClick = {
+                val selectedProvider = provider
+                val selectedAccountId = accountId.trim()
+                val selectedToken = apiToken.trim()
+                val selectedKey = apiKey.trim()
                 busy = true
                 error = null
                 scope.launch {
                     try {
-                        AppContainer.authRepository.setSttConfig(serverId ?: return@launch, accountId.trim(), apiToken.trim())
-                        // Done with the pair: drop both before the sheet closes.
+                        AppContainer.authRepository.setSttConfig(
+                            serverId ?: return@launch,
+                            selectedProvider,
+                            if (selectedProvider == STT_CLOUDFLARE) selectedAccountId else null,
+                            if (selectedProvider == STT_CLOUDFLARE) selectedToken else selectedKey,
+                        )
+                        // Done with the credentials: drop them before closing.
                         accountId = ""
                         apiToken = ""
+                        apiKey = ""
                         onDismiss()
                     } catch (e: Exception) {
                         error = e.message ?: "Couldn't save the credentials."
@@ -180,7 +305,7 @@ private fun SttConfigSheet(serverId: String?, onDismiss: () -> Unit) {
                     }
                 }
             },
-            enabled = accountId.isNotBlank() && apiToken.isNotBlank() && !busy,
+            enabled = (if (provider == STT_CLOUDFLARE) accountId.isNotBlank() && apiToken.isNotBlank() else apiKey.isNotBlank()) && !busy,
             loading = busy,
             kind = ActionButtonKind.Primary,
             modifier = Modifier.fillMaxWidth().padding(top = 16.dp),

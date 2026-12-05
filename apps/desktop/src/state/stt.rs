@@ -1,22 +1,21 @@
 //! Speech-to-text credential state for the Providers settings page, and the
 //! composer dictation flow that records and transcribes.
 //!
-//! Separate from state/provider_credentials.rs, which is the single pasted
-//! key for LLM providers. Speech-to-text needs a pair (Cloudflare account ID
-//! and API token) for a server-side Whisper model — not chat credentials — so
-//! it gets its own section and its own state, modeled on GitHub's section
-//! (state/github.rs).
+//! Separate from state/provider_credentials.rs, which is the pasted key for
+//! LLM providers. Speech-to-text stores Cloudflare or Groq credentials on the
+//! server for transcription — not chat credentials — so it gets its own
+//! section and state, modeled on GitHub's section (state/github.rs).
 //!
-//! Neither half is retained in app state. The pair goes from the two text
-//! inputs into the request body and is dropped when the request completes;
-//! what is cached is only the token-free status.
+//! No key is retained in app state. It goes from the sheet input into the
+//! request body and is dropped when the request completes; what is cached is
+//! only the token-free status.
 
 use super::ConsoleDesktopApp;
 use gpui::Context;
 use std::time::Duration;
 
 impl ConsoleDesktopApp {
-    /// Ask the server for the stored speech-to-text credential state.
+    /// Ask the server for the stored speech-to-text account state.
     ///
     /// Reported, not silent, for GitHub's reason: "Not connected" must mean
     /// "no credential", and a failed fetch rendering the same text made an
@@ -49,25 +48,37 @@ impl ConsoleDesktopApp {
         .detach();
     }
 
-    /// Store the Cloudflare account pair on the server.
-    ///
-    /// Both halves are required on every save: the token is never returned,
-    /// so a partial update cannot preserve it. The pair is written into the
-    /// request body and never retained — the caller drops it as soon as
-    /// this returns. On success the cached status replaces it.
+    /// Store one provider's credential on the server and make it active.
+    /// Both fields are required for Cloudflare; Groq needs only an API key.
+    /// The key is written into the request body and never retained.
     pub fn save_stt_config(
         &mut self,
+        provider: String,
         account_id: String,
-        api_token: String,
+        api_key: String,
         cx: &mut Context<Self>,
     ) {
-        let account_id = account_id.trim().to_string();
-        let api_token = api_token.trim().to_string();
-        if account_id.is_empty() || api_token.is_empty() {
+        let provider = provider.trim().to_lowercase();
+        let mut account_id = account_id.trim().to_string();
+        let api_key = api_key.trim().to_string();
+        if provider != "cloudflare" && provider != "groq" {
+            self.stt_error = Some("Unknown speech-to-text provider.".to_string());
+            cx.notify();
+            return;
+        }
+        if api_key.is_empty() {
+            self.stt_error = Some("An API key is required.".to_string());
+            cx.notify();
+            return;
+        }
+        if provider == "cloudflare" && account_id.is_empty() {
             self.stt_error =
                 Some("A Cloudflare account ID and API token are both required.".to_string());
             cx.notify();
             return;
+        }
+        if provider == "groq" {
+            account_id.clear();
         }
         if self.stt_busy {
             return;
@@ -79,7 +90,7 @@ impl ConsoleDesktopApp {
 
         let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
-            let result = client.stt.set_config(&account_id, &api_token).await;
+            let result = client.stt.set_config(&provider, &account_id, &api_key).await;
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
@@ -106,7 +117,42 @@ impl ConsoleDesktopApp {
         .detach();
     }
 
-    /// Remove the stored credential. Safe to call when already disconnected.
+    /// Switch the active provider without resending its key.
+    pub fn activate_stt_provider(&mut self, provider: String, cx: &mut Context<Self>) {
+        if self.stt_busy {
+            return;
+        }
+        self.stt_busy = true;
+        self.stt_error = None;
+        cx.notify();
+
+        let client = self.client_for_selected_server();
+        cx.spawn(async move |entity, cx| {
+            let result = client.stt.set_active(&provider).await;
+            let _ = cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        match result {
+                            Ok(response) => {
+                                if let Some(status) = response.status {
+                                    this.stt_status = Some(status);
+                                }
+                                this.stt_error = None;
+                            }
+                            Err(error) => {
+                                this.stt_error = Some(error.to_string());
+                            }
+                        }
+                        this.stt_busy = false;
+                        cx.notify();
+                    });
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Remove the stored credentials. Safe to call when already disconnected.
     pub fn disconnect_stt(&mut self, cx: &mut Context<Self>) {
         if self.stt_busy {
             return;
@@ -145,6 +191,21 @@ impl ConsoleDesktopApp {
         if !open {
             self.stt_error = None;
         }
+        cx.notify();
+    }
+
+    /// Open the sheet with a particular provider preselected.
+    pub fn open_stt_config(&mut self, provider: String, cx: &mut Context<Self>) {
+        self.stt_provider = provider;
+        self.stt_error = None;
+        self.stt_form_open = true;
+        cx.notify();
+    }
+
+    /// The sheet's provider tabs share the two credential inputs, so the
+    /// selected provider is the only piece of form state kept in app state.
+    pub fn set_stt_provider(&mut self, provider: String, cx: &mut Context<Self>) {
+        self.stt_provider = provider;
         cx.notify();
     }
 

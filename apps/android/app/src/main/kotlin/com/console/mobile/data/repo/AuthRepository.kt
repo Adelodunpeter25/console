@@ -398,9 +398,8 @@ class AuthRepository(
     }
 
     /**
-     * Read whether speech-to-text is configured. The response reports only
-     * that a pair exists and where it came from — the token lives on the
-     * server and no endpoint will hand it back.
+     * Read which speech-to-text accounts are configured. The status reports
+     * each provider and where its key came from, never the key itself.
      */
     suspend fun loadSttStatus(serverId: String) {
         val api = servers.api(serverId) ?: return
@@ -409,23 +408,22 @@ class AuthRepository(
             authState.patch(serverId) { it.copy(sttStatus = status) }
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
-            // Decorative like provider credentials below: a failed fetch must
+            // Decorative like provider credentials above: a failed fetch must
             // not block the page, and the composer simply stays disabled.
             authState.patch(serverId) { it.copy(error = e.message ?: "Couldn't read speech-to-text status") }
         }
     }
 
     /**
-     * Store the Cloudflare account pair on the server. Both halves are
-     * required every time: the token is never returned, so a partial update
-     * cannot preserve it. The pair is handed straight to the server and
-     * dropped, like the GitHub token above.
+     * Store one provider's key and make it active. The key is never returned,
+     * so replacing a provider always needs all of its fields again; the key is
+     * handed straight to the server and dropped, like the GitHub token above.
      */
-    suspend fun setSttConfig(serverId: String, accountId: String, apiToken: String) {
+    suspend fun setSttConfig(serverId: String, provider: String, accountId: String?, apiKey: String) {
         val api = servers.requireApi(serverId)
         authState.patch(serverId) { it.copy(sttBusy = true) }
         try {
-            val response = withContext(Dispatchers.IO) { api.setSttConfig(accountId, apiToken) }
+            val response = withContext(Dispatchers.IO) { api.setSttConfig(provider, accountId, apiKey) }
             authState.patch(serverId) { it.copy(sttBusy = false, sttStatus = response.status ?: it.sttStatus) }
         } catch (e: Exception) {
             authState.patch(serverId) { it.copy(sttBusy = false) }
@@ -433,13 +431,26 @@ class AuthRepository(
         }
     }
 
-    /** Remove the stored pair. An environment-supplied pair survives this. */
+    /** Make a stored provider active without sending its key again. */
+    suspend fun setActiveSttProvider(serverId: String, provider: String) {
+        val api = servers.requireApi(serverId)
+        authState.patch(serverId) { it.copy(sttBusy = true) }
+        try {
+            val response = withContext(Dispatchers.IO) { api.setActiveSttProvider(provider) }
+            authState.patch(serverId) { it.copy(sttBusy = false, sttStatus = response.status ?: it.sttStatus) }
+        } catch (e: Exception) {
+            authState.patch(serverId) { it.copy(sttBusy = false) }
+            throw e
+        }
+    }
+
+    /** Remove all stored accounts. Accounts supplied by the environment survive. */
     suspend fun clearSttConfig(serverId: String) {
         val api = servers.requireApi(serverId)
         authState.patch(serverId) { it.copy(sttBusy = true) }
         try {
-            withContext(Dispatchers.IO) { api.clearSttConfig() }
-            authState.patch(serverId) { it.copy(sttBusy = false, sttStatus = null) }
+            val response = withContext(Dispatchers.IO) { api.clearSttConfig() }
+            authState.patch(serverId) { it.copy(sttBusy = false, sttStatus = response.status ?: it.sttStatus) }
         } catch (e: Exception) {
             authState.patch(serverId) { it.copy(sttBusy = false) }
             throw e

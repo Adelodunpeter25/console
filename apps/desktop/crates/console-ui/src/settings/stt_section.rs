@@ -1,19 +1,18 @@
-//! Speech-to-text account row for the Providers settings page.
+//! Speech-to-text account rows for the Providers settings page.
 //!
 //! Deliberately separate from the LLM provider rows above it. Those
 //! authenticate through a browser OAuth flow; speech-to-text stores a
-//! Cloudflare account ID + API token on the server for a Whisper model.
-//! The two flows have nothing else in common, and merging them would imply
-//! a browser round-trip that a pasted pair does not need.
+//! Cloudflare or Groq key on the server for transcription. The two flows have
+//! nothing else in common, and merging them would imply a browser round-trip
+//! that a pasted key does not need.
 //!
-//! The pair is entered in [`SttConfigModal`] — a modal, not an inline form —
-//! because two labelled fields read better as a dialog than crammed into the
-//! row. Neither half is held anywhere after submission: both inputs are
-//! cleared the moment Connect is clicked, and the status payload never
-//! carries the token.
+//! The key is entered in [`SttConfigModal`] — a modal, not an inline form —
+//! because the provider choice and labelled fields read better as a dialog.
+//! Neither input is held anywhere after submission: both are cleared as soon
+//! as Connect is clicked, and the status payload never carries a key.
 //!
-//! An environment-supplied pair is not ours to remove — the row hides
-//! Disconnect in that case, like the API-key rows do.
+//! An environment-supplied account is not ours to remove; its row hides the
+//! replace action, like the API-key rows do.
 
 use super::Modal;
 use crate::input::ComposerInput;
@@ -21,21 +20,33 @@ use crate::theme::Theme;
 use console_core::types::SttStatus;
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    App, Entity, InteractiveElement, IntoElement, MouseButton, ParentElement, RenderOnce,
+    App, ElementId, Entity, InteractiveElement, IntoElement, MouseButton, ParentElement, RenderOnce,
     StatefulInteractiveElement, Styled, Window, div, px,
 };
 use std::rc::Rc;
 
+pub fn stt_provider_name(provider: &str) -> &'static str {
+    if provider == "groq" {
+        "Groq"
+    } else {
+        "Cloudflare"
+    }
+}
+
 #[derive(IntoElement)]
 pub struct SttSection {
     pub status: Option<SttStatus>,
-    /// True while the pair is being saved or removed.
+    /// True while a credential is being saved, switched or removed.
     pub busy: bool,
     /// Server-authored failure text for a disconnect, shown verbatim.
     /// Submit errors render inside the modal instead.
     pub error: Option<String>,
-    pub on_connect: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
+    /// Opens the connect sheet with the chosen provider preselected.
+    pub on_connect: Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
+    /// Removes every stored STT credential; environment credentials survive.
     pub on_disconnect: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
+    /// Switches the active provider without resending its key.
+    pub on_use: Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
 }
 
 impl RenderOnce for SttSection {
@@ -46,16 +57,30 @@ impl RenderOnce for SttSection {
         // sends it, but an absent key must read as "not connected" rather
         // than panicking on an unwrap.
         let configured = self.status.as_ref().and_then(|s| s.configured) == Some(true);
-        let from_env = self.status.as_ref().and_then(|s| s.source.as_deref()) == Some("env");
+        let accounts = self
+            .status
+            .as_ref()
+            .map(|s| s.accounts.clone())
+            .unwrap_or_default();
         let model = self
             .status
             .as_ref()
             .map(|s| s.model.clone())
             .unwrap_or_default();
+        let active_provider = accounts
+            .iter()
+            .find(|account| account.active)
+            .map(|account| account.provider.clone());
+        let from_env = accounts
+            .iter()
+            .find(|account| account.active)
+            .and_then(|account| account.source.as_deref())
+            == Some("env");
 
         let busy = self.busy;
         let on_connect = self.on_connect.clone();
         let on_disconnect = self.on_disconnect.clone();
+        let on_use = self.on_use.clone();
 
         let status_text = if busy {
             "Working...".to_string()
@@ -68,9 +93,13 @@ impl RenderOnce for SttSection {
         let detail_text = if configured && from_env {
             "Configured through the server environment.".to_string()
         } else if configured {
-            format!("Transcribes recordings with {model}.")
+            let name = active_provider
+                .as_deref()
+                .map(stt_provider_name)
+                .unwrap_or("a provider");
+            format!("Active: {name} — transcribes recordings with {model}.")
         } else {
-            "Add a Cloudflare account ID and API token to dictate recordings into text.".to_string()
+            "Add a Cloudflare or Groq credential to dictate recordings into text.".to_string()
         };
 
         let status_color = if busy || configured {
@@ -79,12 +108,102 @@ impl RenderOnce for SttSection {
             theme.text_ghost
         };
 
+        let account_rows = accounts.iter().enumerate().map(|(index, account)| {
+            let provider = account.provider.clone();
+            let name = stt_provider_name(&provider);
+            let is_env = account.source.as_deref() == Some("env");
+            let is_active = account.active;
+            let use_provider = provider.clone();
+            let replace_provider = provider.clone();
+            let on_use = on_use.clone();
+            let on_connect = on_connect.clone();
+
+            div()
+                .id(ElementId::from(format!("stt-account-{provider}")))
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(8.0))
+                .pt(px(if index == 0 { 2.0 } else { 8.0 }))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(
+                            div()
+                                .text_size(px(12.5))
+                                .text_color(theme.text)
+                                .child(name.to_string()),
+                        )
+                        .children(is_env.then(|| {
+                            div()
+                                .text_size(px(10.0))
+                                .text_color(theme.text_tertiary)
+                                .child("Environment")
+                        }))
+                        .children(is_active.then(|| {
+                            div()
+                                .text_size(px(10.0))
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(theme.accent)
+                                .px(px(5.0))
+                                .py(px(1.0))
+                                .rounded(px(4.0))
+                                .bg(theme.overlay_strong)
+                                .child("ACTIVE")
+                        })),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(10.0))
+                        .children((!is_active).then(|| {
+                            let provider = use_provider.clone();
+                            let on_use = on_use.clone();
+                            div()
+                                .id(ElementId::from(format!("stt-use-{use_provider}")))
+                                .text_size(px(11.0))
+                                .font_weight(gpui::FontWeight::MEDIUM)
+                                .text_color(if busy {
+                                    theme.text_ghost
+                                } else {
+                                    theme.text_secondary
+                                })
+                                .cursor_pointer()
+                                .hover(|s| s.text_color(theme.accent))
+                                .on_mouse_down(MouseButton::Left, move |_event, window, cx| {
+                                    cx.stop_propagation();
+                                    if !busy {
+                                        (on_use)(provider.clone(), window, cx);
+                                    }
+                                })
+                                .child(if busy { "Using..." } else { "Use" })
+                        }))
+                        .children((!is_env && !busy).then(|| {
+                            let provider = replace_provider.clone();
+                            let on_connect = on_connect.clone();
+                            div()
+                                .id(ElementId::from(format!("stt-replace-{replace_provider}")))
+                                .text_size(px(11.0))
+                                .font_weight(gpui::FontWeight::MEDIUM)
+                                .text_color(theme.text_secondary)
+                                .cursor_pointer()
+                                .hover(|s| s.text_color(theme.text))
+                                .on_mouse_down(MouseButton::Left, move |_event, window, cx| {
+                                    cx.stop_propagation();
+                                    (on_connect)(provider.clone(), window, cx);
+                                })
+                                .child("Replace")
+                        })),
+                )
+        });
+
         div()
             .flex()
             .flex_col()
             .gap(px(16.0))
-            // Section heading, matching the "GitHub" block above so the two
-            // read as siblings rather than one being nested inside the other.
             .child(
                 div()
                     .flex()
@@ -102,7 +221,7 @@ impl RenderOnce for SttSection {
                             .text_size(px(12.5))
                             .text_color(theme.text_secondary)
                             .child(
-                                "Transcribes recordings via a Cloudflare Whisper model on this server.",
+                                "Transcribes recordings with a server-side Whisper model from Cloudflare or Groq.",
                             ),
                     ),
             )
@@ -149,14 +268,40 @@ impl RenderOnce for SttSection {
                                             ),
                                     ),
                             )
-                            // A stored pair gets Disconnect; an env pair is
-                            // not ours to remove, so it gets no button at all.
-                            // Otherwise Connect opens the credentials modal.
                             .child({
                                 if busy || (configured && from_env) {
                                     div().into_any_element()
+                                } else if configured {
+                                    let on_disconnect = on_disconnect.clone();
+                                    div()
+                                        .id("btn-stt-disconnect")
+                                        .px(px(10.0))
+                                        .py(px(5.0))
+                                        .rounded(px(6.0))
+                                        .border_1()
+                                        .border_color(theme.border_strong)
+                                        .bg(theme.raised)
+                                        .cursor_pointer()
+                                        .hover(|s| s.bg(theme.overlay))
+                                        .active(|s| s.bg(theme.overlay_strong))
+                                        .on_mouse_down(
+                                            MouseButton::Left,
+                                            move |_event, window, cx| {
+                                                cx.stop_propagation();
+                                                (on_disconnect)(window, cx);
+                                            },
+                                        )
+                                        .child(
+                                            div()
+                                                .text_size(px(12.0))
+                                                .font_weight(gpui::FontWeight::MEDIUM)
+                                                .text_color(theme.text)
+                                                .child("Disconnect all"),
+                                        )
+                                        .into_any_element()
                                 } else {
-                                    let button = div()
+                                    let on_connect = on_connect.clone();
+                                    div()
                                         .id("btn-stt-action")
                                         .px(px(10.0))
                                         .py(px(5.0))
@@ -167,31 +312,26 @@ impl RenderOnce for SttSection {
                                         .cursor_pointer()
                                         .hover(|s| s.bg(theme.overlay))
                                         .active(|s| s.bg(theme.overlay_strong))
+                                        .on_mouse_down(
+                                            MouseButton::Left,
+                                            move |_event, window, cx| {
+                                                cx.stop_propagation();
+                                                (on_connect)("cloudflare".to_string(), window, cx);
+                                            },
+                                        )
                                         .child(
                                             div()
                                                 .text_size(px(12.0))
                                                 .font_weight(gpui::FontWeight::MEDIUM)
                                                 .text_color(theme.text)
-                                                .child(if configured { "Disconnect" } else { "Connect" }),
+                                                .child("Connect"),
                                         )
-                                        .on_mouse_down(
-                                            MouseButton::Left,
-                                            move |_event, window, cx| {
-                                                cx.stop_propagation();
-                                                if configured {
-                                                    (on_disconnect)(window, cx);
-                                                } else {
-                                                    (on_connect)(window, cx);
-                                                }
-                                            },
-                                        );
-                                    button.into_any_element()
+                                        .into_any_element()
                                 }
                             }),
-                    ),
+                    )
+                    .children(account_rows)
             )
-            // Disconnect failures surface under the row — otherwise a failed
-            // remove would be silent. Submit errors live in the modal.
             .child(match self.error.clone() {
                 Some(error) => div()
                     .text_size(px(11.5))
@@ -205,19 +345,15 @@ impl RenderOnce for SttSection {
 }
 
 /// The Connect dialog, rendered in the shared settings modal shell above the
-/// whole window (like the rename dialog). The two inputs arrive empty each
-/// time it opens; on Connect the caller reads them, hands the pair to the
-/// server, and clears both fields.
-///
-/// `busy` keeps the dialog up with its error on a failed save, so the pair
-/// the user typed is still there to fix and resubmit.
+/// whole window. Both inputs arrive empty each time it opens; on Connect the
+/// caller reads them, hands them to the server, and clears them.
 #[derive(IntoElement)]
 pub struct SttConfigModal {
+    pub provider: String,
+    pub on_provider: Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
     pub account_input: Option<Entity<ComposerInput>>,
-    pub token_input: Option<Entity<ComposerInput>>,
-    /// True while the pair is being saved: Connect reads "Connecting...".
+    pub key_input: Option<Entity<ComposerInput>>,
     pub busy: bool,
-    /// Server-authored failure text for the last save attempt, verbatim.
     pub error: Option<String>,
     pub on_close: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
     pub on_save: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
@@ -227,6 +363,7 @@ impl RenderOnce for SttConfigModal {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::current(cx);
         let busy = self.busy;
+        let provider = self.provider.clone();
 
         let field = |label: &'static str, input: Option<Entity<ComposerInput>>| {
             div()
@@ -254,18 +391,63 @@ impl RenderOnce for SttConfigModal {
                 )
         };
 
+        let tab = |id: &'static str, label: &'static str, selected: bool| {
+            let value = id.to_string();
+            let on_provider = self.on_provider.clone();
+            div()
+                .id(ElementId::from(format!("stt-provider-{id}")))
+                .px(px(10.0))
+                .py(px(4.0))
+                .rounded(px(5.0))
+                .bg(if selected {
+                    theme.overlay_strong
+                } else {
+                    theme.raised
+                })
+                .cursor_pointer()
+                .hover(|s| s.bg(theme.overlay))
+                .on_mouse_down(MouseButton::Left, move |_event, window, cx| {
+                    cx.stop_propagation();
+                    (on_provider)(value.clone(), window, cx);
+                })
+                .child(
+                    div()
+                        .text_size(px(11.5))
+                        .font_weight(gpui::FontWeight::MEDIUM)
+                        .text_color(if selected {
+                            theme.accent
+                        } else {
+                            theme.text_secondary
+                        })
+                        .child(label),
+                )
+        };
+
         let content = div()
             .flex()
             .flex_col()
             .gap(px(10.0))
-            .child(field("Cloudflare account ID", self.account_input.clone()))
-            .child(field("API token", self.token_input.clone()))
+            .child(
+                div()
+                    .flex()
+                    .gap(px(8.0))
+                    .child(tab("cloudflare", "Cloudflare", provider == "cloudflare"))
+                    .child(tab("groq", "Groq", provider == "groq")),
+            )
+            .children((provider == "cloudflare").then(|| {
+                field("Cloudflare account ID", self.account_input.clone())
+            }))
+            .child(if provider == "cloudflare" {
+                field("Cloudflare API token", self.key_input.clone())
+            } else {
+                field("Groq API key", self.key_input.clone())
+            })
             .child(
                 div()
                     .text_size(px(11.0))
                     .text_color(theme.text_tertiary)
                     .child(
-                        "Stored on this server only. The token is never shown again — to replace it, disconnect and connect with the new pair.",
+                        "Stored on this server only. The key is never shown again — to replace it, connect again with the same provider.",
                     ),
             )
             .when_some(self.error.clone(), |el, error| {
