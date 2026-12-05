@@ -18,8 +18,8 @@ import com.console.mobile.R
  *
  * These live in `res/font` rather than `assets` because Compose's `Font(...)`
  * takes a resource id, while the Sora path resolves a Typeface through
- * `ResourcesCompat`. The terminal's Meslo Nerd Font stays in assets — nothing
- * but the terminal canvas reads it.
+ * `ResourcesCompat`. The terminal's JetBrains Mono Nerd Font lives in assets —
+ * nothing but the terminal canvas reads it.
  */
 val JetBrainsMono: FontFamily = FontFamily(
     Font(R.font.jetbrains_mono_regular, FontWeight.Normal),

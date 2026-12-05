@@ -23,7 +23,7 @@ import kotlin.math.min
 
 /**
  * Bundled terminal font with Nerd Font glyphs (powerline, file icons).
- * MesloLGS NF is the powerlevel10k-tuned Meslo Nerd Font patch.
+ * JetBrainsMono Nerd Font keeps the terminal on the same face as the editor.
  */
 internal object TerminalTypefaces {
   private var loaded = false
@@ -37,8 +37,8 @@ internal object TerminalTypefaces {
     if (loaded) return
     loaded = true
     try {
-      regular = Typeface.createFromAsset(context.assets, "fonts/MesloLGS-NF-Regular.ttf")
-      bold = Typeface.createFromAsset(context.assets, "fonts/MesloLGS-NF-Bold.ttf")
+      regular = Typeface.createFromAsset(context.assets, "fonts/JetBrainsMonoNerdFontMono-Regular.ttf")
+      bold = Typeface.createFromAsset(context.assets, "fonts/JetBrainsMonoNerdFontMono-Bold.ttf")
     } catch (error: RuntimeException) {
       Log.w("TerminalCanvasView", "bundled terminal font unavailable, using monospace", error)
     }
@@ -86,8 +86,14 @@ internal class TerminalCanvasView(context: Context) : View(context) {
 
   private val regularTypeface = TerminalTypefaces.regular
   private val boldTypeface = TerminalTypefaces.bold
-  private val italicTypeface = Typeface.create(TerminalTypefaces.regular, Typeface.ITALIC)
-  private val boldItalicTypeface = Typeface.create(TerminalTypefaces.bold, Typeface.ITALIC)
+  private val italicTypeface = Typeface.createFromAsset(
+    context.assets,
+    "fonts/JetBrainsMonoNerdFontMono-Italic.ttf",
+  )
+  private val boldItalicTypeface = Typeface.createFromAsset(
+    context.assets,
+    "fonts/JetBrainsMonoNerdFontMono-BoldItalic.ttf",
+  )
   private val gestureDetector = GestureDetector(context, TerminalGestureListener())
   private val contentPadding = 8f * density
   private var frame: TerminalFrame? = null
