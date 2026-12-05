@@ -75,14 +75,16 @@ func sessionFileChangeToProto(c types.SessionFileChange) *consolev1.SessionFileC
 
 // sessionPresentation computes the sidebar's status and read entry once on
 // the server. Aliases are treated the same way the desktop did when it derived
-// them locally; an active run outranks a stale stored status.
+// them locally; an active run outranks a stale stored status, except for
+// needs_attention, which the run service writes while a question or permission
+// prompt is waiting even though the run is still active.
 func sessionPresentation(h types.SessionHeader, active bool) (string, *string) {
 	status := "quiet"
 	switch {
-	case active || h.Status == "working" || h.Status == "running":
-		status = "running"
 	case h.Status == "needs_attention" || h.Status == "waiting":
 		status = "needs_attention"
+	case active || h.Status == "working" || h.Status == "running":
+		status = "running"
 	case h.Unread:
 		status = "unread"
 	case h.Status == "done" || h.Status == "completed":
@@ -91,7 +93,7 @@ func sessionPresentation(h types.SessionHeader, active bool) (string, *string) {
 	action := "mark_unread"
 	if h.Unread {
 		action = "mark_read"
-	} else if h.SettledAt != nil || status == "running" {
+	} else if h.SettledAt != nil || active || status == "running" {
 		return status, nil
 	}
 	return status, &action

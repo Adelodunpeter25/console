@@ -223,7 +223,15 @@ impl RenderOnce for SidebarSessionItem {
         // both mean "this chat wants you", and the mark's whole job is to be
         // noticed in a long list, usually on an unfocused row.
         let status_id = || ElementId::Name(format!("status-{}", session.id).into());
-        let row_status = sidebar::RowStatus::from_server(&session.row_status);
+        // A pending question or permission prompt is local state the last
+        // session list may not carry yet, and the server keeps the run active
+        // while it waits. Let the prompt take the row off its spinner at once
+        // instead of waiting for the next list refresh.
+        let row_status = if matches!(loading_state, Some(SidebarLoadingState::Waiting)) {
+            sidebar::RowStatus::NeedsAttention
+        } else {
+            sidebar::RowStatus::from_server(&session.row_status)
+        };
         let status_indicator = match row_status {
             sidebar::RowStatus::Running => status_slot()
                 .id(status_id())

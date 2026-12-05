@@ -67,8 +67,8 @@ pub enum RowStatus {
 
 impl RowStatus {
     /// The server names the visible state; an empty or unknown value is quiet.
-    /// The local loading state still drives elapsed-time labels, but never the
-    /// row's icon.
+    /// A local Waiting prompt overrides this until the next list refresh,
+    /// because the server keeps the run active while a prompt is open.
     pub fn from_server(value: &str) -> Self {
         match normalized(value).as_str() {
             "running" | "working" => Self::Running,
