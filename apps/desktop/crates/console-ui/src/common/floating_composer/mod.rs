@@ -212,32 +212,6 @@ impl FloatingSnapshot {
     }
 }
 
-/// What the card holds that belongs to one server. A server change drops all of
-/// it, because a project, branch or model only exists on the server it came
-/// from; the approval mode and the prompt are not here and so are kept.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ServerScopedPicks {
-    pub selected_project_id: Option<String>,
-    pub branch: BranchChoice,
-    pub worktree_base: Option<String>,
-    pub selected_model: Option<SelectedModel>,
-    pub thinking_level: Option<ThinkingLevel>,
-}
-
-impl ServerScopedPicks {
-    /// The picks for a freshly chosen server: its first project, no branch, no
-    /// worktree base and no model.
-    pub fn for_server(projects: &[ProjectInfo]) -> Self {
-        Self {
-            selected_project_id: projects.first().map(|p| p.id.clone()),
-            branch: BranchChoice::default(),
-            worktree_base: None,
-            selected_model: None,
-            thinking_level: None,
-        }
-    }
-}
-
 /// The launcher's state. Lives on the app entity, which builds
 /// [`FloatingComposerView`] from it during the app's own render.
 pub struct FloatingComposerState {
@@ -583,20 +557,16 @@ impl FloatingComposerState {
         self.submitting = false;
     }
 
-    /// A different server: its projects replace the list, and the previous
-    /// server's project, branch, worktree base and model are dropped because
-    /// they do not exist there. The approval mode is kept.
+    /// A different server: its project list replaces the old one and the
+    /// project resets to the new server's first. The branch and model choices
+    /// are kept: a stale branch is dropped by [`Self::set_branches`] once the
+    /// new project's refs land, and a model is validated when its catalog
+    /// loads. The approval mode is kept too.
     pub fn choose_server(&mut self, id: String, projects: Rc<[ProjectInfo]>) {
-        let picks = ServerScopedPicks::for_server(&projects);
+        self.selected_project_id = projects.first().map(|p| p.id.clone());
         self.server_id = Some(id);
         self.projects = projects;
-        self.selected_project_id = picks.selected_project_id;
         self.branches = Rc::from([]);
-        self.branch = picks.branch;
-        self.worktree_base = picks.worktree_base;
-        self.selected_model = picks.selected_model;
-        self.thinking_level = picks.thinking_level;
-        self.supported_thinking_levels = Vec::new();
     }
 
     pub fn choose_project(&mut self, id: String) {

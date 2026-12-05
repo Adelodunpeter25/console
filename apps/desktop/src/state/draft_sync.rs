@@ -4,8 +4,9 @@
 //! Pull on open, push after a typing pause. The server keeps one draft per
 //! chat and the newest `updated_at` wins, so every push carries the whole
 //! draft (a removed comment or cleared text has to propagate) and a clear is
-//! pushed as an empty draft rather than skipped. The local drafts file stays
-//! the offline cache and the source for attachments, which are not synced yet.
+//! pushed as an empty draft rather than skipped. The floating composer's draft
+//! also has a copy in the persistence store, the offline fallback for its
+//! server pull; chat drafts are memory-only.
 
 use std::time::Duration;
 
@@ -74,6 +75,7 @@ impl ConsoleDesktopApp {
     pub(crate) fn clear_floating_draft(&mut self, cx: &mut Context<Self>) {
         self.drafts.remove(FLOATING_KEY);
         self.sidebar_draft_ids.remove(FLOATING_KEY);
+        crate::persistence::store::save_floating_draft(None);
         let mut clients: Vec<_> = self
             .environments
             .iter()
@@ -265,14 +267,24 @@ impl ConsoleDesktopApp {
             return;
         };
         cx.spawn(async move |entity, cx| {
-            let Ok(Some(remote)) = client.drafts.get(FLOATING_KEY).await else {
-                return;
-            };
-            cx.update(|cx| {
-                if let Some(app) = entity.upgrade() {
-                    app.update(cx, |this, cx| this.adopt_remote_draft(remote, cx));
+            match client.drafts.get(FLOATING_KEY).await {
+                Ok(Some(remote)) => {
+                    cx.update(|cx| {
+                        if let Some(app) = entity.upgrade() {
+                            app.update(cx, |this, cx| this.adopt_remote_draft(remote, cx));
+                        }
+                    });
                 }
-            });
+                // Offline: the persisted copy keeps the card's last state.
+                Err(_) => {
+                    cx.update(|cx| {
+                        if let Some(app) = entity.upgrade() {
+                            app.update(cx, |this, cx| this.restore_floating_persisted(cx));
+                        }
+                    });
+                }
+                Ok(None) => {}
+            }
         })
         .detach();
     }

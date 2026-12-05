@@ -97,7 +97,9 @@ impl ConsoleDesktopApp {
             approval_mode: self.pane_approval_mode(&pane_id),
         };
         self.floating_composer.show(snapshot, window, cx);
-        self.restore_floating_stash(cx);
+        if !self.restore_floating_stash(cx) {
+            self.restore_floating_persisted(cx);
+        }
         self.pull_floating_draft(cx);
 
         // Mirror the docked picker's popover-open handler: fetch the live
@@ -195,20 +197,57 @@ impl ConsoleDesktopApp {
                 .map(|t| t.as_str().to_string())
                 .unwrap_or_default(),
             approval_mode: card.approval_mode.value().to_string(),
+            server_id: card.server_id.clone().unwrap_or_default(),
         };
         if let Some(draft) = self.drafts.get_mut(FLOATING_KEY) {
-            draft.floating = Some(choices);
+            draft.floating = Some(choices.clone());
         }
+        // The local copy is the offline fallback: the server push below can
+        // fail, and a relaunch must not lose the card's state over it.
+        crate::persistence::store::save_floating_draft(Some(
+            crate::persistence::store::PersistedFloatingDraft {
+                text,
+                updated_at: chrono::Utc::now().timestamp_millis(),
+                project_id: choices.project_id.clone(),
+                branch_mode: choices.branch_mode.clone(),
+                branch_name: choices.branch_name.clone(),
+                worktree_base: choices.worktree_base.clone(),
+                provider: choices.provider.clone(),
+                model_id: choices.model_id.clone(),
+                thinking_level: choices.thinking_level.clone(),
+                approval_mode: choices.approval_mode.clone(),
+                server_id: choices.server_id.clone(),
+            },
+        ));
         self.schedule_draft_push(FLOATING_KEY.to_string(), cx);
     }
 
     /// Re-apply the pickers stashed with the prompt. Each one is checked
     /// against live state and left at its default when it no longer exists.
     fn restore_floating_choices(&mut self, choices: FloatingDraftChoices, cx: &mut Context<Self>) {
-        let project_id = (!choices.project_id.is_empty()).then_some(choices.project_id);
-        let project_exists = project_id
+        self.floating_restoring = true;
+        // The server comes first: the project list (and so the project
+        // validation below) belongs to it.
+        let stashed_server = (!choices.server_id.is_empty()).then_some(choices.server_id);
+        let server_known = stashed_server
             .as_deref()
-            .is_some_and(|id| self.projects_iter().any(|p| p.id == id));
+            .is_some_and(|id| self.environments.iter().any(|env| env.id == id));
+        let effective_server = stashed_server.filter(|_| server_known);
+        if let Some(server) = &effective_server {
+            self.floating_server_changed(server.clone(), cx);
+        }
+        let project_id = (!choices.project_id.is_empty()).then_some(choices.project_id);
+        let project_exists = project_id.as_deref().is_some_and(|id| {
+            match effective_server.as_deref() {
+                // The project is looked up on its own server; a project id
+                // from a server that no longer exists is not trusted.
+                Some(server) => self
+                    .projects_by_env
+                    .get(server)
+                    .is_some_and(|list| list.iter().any(|p| p.id == id)),
+                None => self.projects_iter().any(|p| p.id == id),
+            }
+        });
         if project_exists && let Some(id) = project_id {
             self.floating_project_changed(id, cx);
             self.floating_composer.branch = match choices.branch_mode.as_str() {
@@ -247,12 +286,47 @@ impl ConsoleDesktopApp {
         if !choices.approval_mode.is_empty() {
             self.floating_composer.approval_mode = ApprovalMode::from_value(&choices.approval_mode);
         }
+        self.floating_restoring = false;
         cx.notify();
     }
 
-    pub(crate) fn restore_floating_stash(&mut self, cx: &mut Context<Self>) {
-        let Some((text, mentions)) = self.get_draft_with_mentions_for_key(FLOATING_KEY) else {
+    /// A restored model is accepted while its provider's live list has not
+    /// loaded yet, so it must be checked again when a list lands: a model the
+    /// loaded catalog does not carry drops back to the card's default.
+    /// `provider` scopes the check to the list that just loaded (`None` after
+    /// the provider catalog itself was replaced).
+    pub(crate) fn revalidate_floating_model(
+        &mut self,
+        provider: Option<&str>,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.floating_composer.open {
             return;
+        }
+        let Some(model) = self.floating_composer.selected_model.clone() else {
+            return;
+        };
+        if provider.is_some_and(|p| p != model.provider) {
+            return;
+        }
+        let known = self.providers.iter().any(|p| p.name == model.provider)
+            && self
+                .models_by_provider
+                .get(&model.provider)
+                .is_none_or(|models| models.iter().any(|m| m.id == model.model_id));
+        if !known {
+            self.floating_composer.selected_model = None;
+            let supported = self.supported_thinking_levels_for_model(None);
+            self.floating_composer.set_thinking_context(None, supported);
+            cx.notify();
+        }
+    }
+
+    /// Re-apply the in-memory floating draft. Returns false when none is held,
+    /// so the caller can fall back to the persisted offline copy.
+    pub(crate) fn restore_floating_stash(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some((text, mentions)) = self.get_draft_with_mentions_for_key(FLOATING_KEY) else {
+            return false;
         };
         let context_files = self.get_draft_context_files_for_key(FLOATING_KEY);
         let attachments = self
@@ -272,6 +346,44 @@ impl ConsoleDesktopApp {
         if let Some(choices) = choices {
             self.restore_floating_choices(choices, cx);
         }
+        true
+    }
+
+    /// Apply the draft persisted on disk — the fallback when the server pull
+    /// cannot answer (offline, or before it lands). A server copy still wins:
+    /// `adopt_remote_draft` only skips a remote that is not newer than the
+    /// in-memory draft, and this writes no in-memory draft of its own.
+    pub(crate) fn restore_floating_persisted(&mut self, cx: &mut Context<Self>) {
+        let Some(saved) = crate::persistence::store::load_floating_draft() else {
+            return;
+        };
+        if saved.text.trim().is_empty() && saved.project_id.is_empty() && saved.provider.is_empty() {
+            return;
+        }
+        if self
+            .drafts
+            .get(FLOATING_KEY)
+            .is_some_and(|draft| draft.updated_at >= saved.updated_at)
+        {
+            return;
+        }
+        let choices = FloatingDraftChoices {
+            project_id: saved.project_id,
+            branch_mode: saved.branch_mode,
+            branch_name: saved.branch_name,
+            worktree_base: saved.worktree_base,
+            provider: saved.provider,
+            model_id: saved.model_id,
+            thinking_level: saved.thinking_level,
+            approval_mode: saved.approval_mode,
+            server_id: saved.server_id,
+        };
+        let text = saved.text;
+        self.floating_composer.input.update(cx, |input, cx| {
+            input.set_content_with_mentions(text, Vec::new(), cx);
+        });
+        self.restore_floating_choices(choices, cx);
+        cx.notify();
     }
 
     /// Rebuild the card's derived state each frame: the @-file / slash-command
@@ -360,8 +472,9 @@ impl ConsoleDesktopApp {
         }
     }
 
-    /// Pick a server in the card. Its projects replace the list and the picks
-    /// that only exist on the previous server are dropped.
+    /// Pick a server in the card. Its projects replace the list and the
+    /// project resets to the new server's first; the branch and model choices
+    /// survive and are re-validated as their data loads.
     pub fn floating_server_changed(&mut self, server_id: String, cx: &mut Context<Self>) {
         if self.floating_composer.server_id.as_deref() == Some(server_id.as_str()) {
             return;
@@ -375,6 +488,12 @@ impl ConsoleDesktopApp {
         self.branches = Rc::from([]);
         if let Some(project_id) = self.floating_composer.selected_project_id.clone() {
             self.refresh_branches_for_project(&project_id, cx);
+        }
+        // The switch is a draft edit like any other, so persist the new
+        // choices — unless a restore is driving the switch and will stash the
+        // complete state when it finishes.
+        if !self.floating_restoring {
+            self.stash_floating_prompt(cx);
         }
         cx.notify();
     }

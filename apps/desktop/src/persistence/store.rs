@@ -12,9 +12,9 @@ use super::workspace_state;
 
 /// On-disk shape of `state.json`.
 ///
-/// v1 kept the drafts in this file and the workspace tree and the sidebar
-/// layout in `workspace.json` and `workspace-state.json`. v2 makes them
-/// sections of this one file, so a launch reads one document instead of three.
+/// v1 kept the workspace tree and the sidebar layout in `workspace.json` and
+/// `workspace-state.json`. v2 makes them sections of this one file, so a
+/// launch reads one document instead of three.
 const STORAGE_VERSION: u32 = 2;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -76,6 +76,36 @@ pub struct PersistedTranscriptScroll {
     pub at_tail: bool,
 }
 
+/// The floating composer's last prompt and picker choices, so the card can
+/// open with them when the server draft cannot be fetched (offline, or before
+/// the pull lands). Chat drafts stay memory-only; only the floating singleton
+/// needs to survive a relaunch.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct PersistedFloatingDraft {
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub project_id: String,
+    #[serde(default)]
+    pub branch_mode: String,
+    #[serde(default)]
+    pub branch_name: String,
+    #[serde(default)]
+    pub worktree_base: String,
+    #[serde(default)]
+    pub provider: String,
+    #[serde(default)]
+    pub model_id: String,
+    #[serde(default)]
+    pub thinking_level: String,
+    #[serde(default)]
+    pub approval_mode: String,
+    #[serde(default)]
+    pub server_id: String,
+    #[serde(default)]
+    pub updated_at: i64,
+}
+
 /// Every chat's scroll position, keyed by session id.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct PersistedTranscriptScrollState {
@@ -108,6 +138,8 @@ pub struct StorageDocument {
     /// other section along with it.
     #[serde(default)]
     pub transcript_scroll: Option<PersistedTranscriptScrollState>,
+    #[serde(default)]
+    pub floating_draft: Option<PersistedFloatingDraft>,
 }
 
 pub fn storage_directory() -> PathBuf {
@@ -137,8 +169,7 @@ fn read_state_file() -> StorageDocument {
     };
 
     match serde_json::from_str::<StorageDocument>(&contents) {
-        // v1 is accepted as-is: every section it wrote still exists, and the
-        // drafts it carries are read from here until they move to their file.
+        // v1 is accepted as-is: every section it wrote still exists.
         Ok(mut document) if document.version == STORAGE_VERSION || document.version == 1 => {
             document.version = STORAGE_VERSION;
             document
@@ -231,6 +262,15 @@ pub fn save_workspaces(state: WorkspacesDocument) {
 /// Write the per-chat transcript scroll positions.
 pub fn save_transcript_scroll(state: PersistedTranscriptScrollState) {
     update_document(|document| document.transcript_scroll = Some(state));
+}
+
+/// Replace the floating composer's offline draft (`None` clears it).
+pub fn save_floating_draft(draft: Option<PersistedFloatingDraft>) {
+    update_document(|document| document.floating_draft = draft);
+}
+
+pub fn load_floating_draft() -> Option<PersistedFloatingDraft> {
+    read_document().floating_draft
 }
 
 pub fn load_environments() -> Option<PersistedEnvironmentsState> {

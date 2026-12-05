@@ -531,6 +531,9 @@ pub struct ConsoleDesktopApp {
     /// and spin up the session that runs it. Plain state, not an `Entity` — the
     /// app builds its element during its own render.
     pub floating_composer: FloatingComposerState,
+    /// True while `restore_floating_choices` is running: the server change it
+    /// drives must not stash the half-restored state.
+    pub(crate) floating_restoring: bool,
     /// Live terminal surfaces keyed by terminal id. Tabs reference these via
     /// `WorkspaceTabConfig::Terminal { terminal_id }`.
     pub terminals: std::collections::HashMap<String, Entity<TerminalView>>,

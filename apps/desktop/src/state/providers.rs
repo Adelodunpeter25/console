@@ -26,6 +26,9 @@ impl ConsoleDesktopApp {
                             let names: Vec<String> =
                                 providers.iter().map(|p| p.name.clone()).collect();
                             this.providers = Rc::from(providers);
+                            // A provider the restored card model named may be
+                            // gone from the fresh catalog.
+                            this.revalidate_floating_model(None, cx);
                             // Pre-warm live models like bootstrap and the mobile
                             // picker do, so a provider with no static list
                             // (opencode) populates without waiting for a tab
@@ -79,7 +82,11 @@ impl ConsoleDesktopApp {
                             // makes available.
                             Ok(models) if !models.is_empty() => {
                                 Rc::make_mut(&mut this.models_by_provider)
-                                    .insert(provider_id, models);
+                                    .insert(provider_id.clone(), models);
+                                // The restored card model was accepted while
+                                // this list was absent; check it against the
+                                // list that just landed.
+                                this.revalidate_floating_model(Some(&provider_id), cx);
                             }
                             _ => {}
                         }

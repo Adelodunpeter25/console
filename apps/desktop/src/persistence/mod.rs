@@ -16,8 +16,9 @@ pub use workspace::{PersistedScriptTabs, PersistedWorkspace, WorkspacesDocument}
 /// Everything the app reads from disk when a window opens.
 ///
 /// The state document holds the window frame, the sidebar layout, the
-/// servers, the workspace tree and the onboarding flag; the drafts live in
-/// their own file. Reading them together keeps the startup path to one read
+/// servers, the workspace tree and the onboarding flag; chat drafts are not
+/// persisted (the floating composer's draft has its own section there).
+/// Reading them together keeps the startup path to one read
 /// of the state file instead of three.
 pub struct StartupState {
     pub window: Option<window::PersistedWindowState>,

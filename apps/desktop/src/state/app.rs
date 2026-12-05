@@ -727,6 +727,7 @@ impl ConsoleDesktopApp {
                     }
                 })
             },
+            floating_restoring: false,
             terminals: std::collections::HashMap::new(),
             browser_views: std::collections::HashMap::new(),
             auth_status: None,
