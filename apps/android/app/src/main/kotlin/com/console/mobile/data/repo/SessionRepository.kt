@@ -5,6 +5,7 @@ import com.console.mobile.data.api.ServerConnections
 import com.console.mobile.data.api.ServerStatus
 import com.console.mobile.data.store.EnvironmentsStateHolder
 import com.console.mobile.data.model.ApprovalMode
+import com.console.mobile.data.store.ProjectState
 import com.console.mobile.data.store.ProjectStateHolder
 import com.console.mobile.data.store.AppStateHolder
 import com.console.mobile.data.model.SessionStatus
@@ -62,7 +63,6 @@ class SessionRepository(
         const val FIRST_PAGE = 50
         /** Older-page size once the user scrolls to the top. */
         const val OLDER_PAGE = 50
-        private const val UNREACHABLE = "Can't reach this server"
     }
 
     /** Refresh every saved server's chats and projects. */
@@ -98,7 +98,7 @@ class SessionRepository(
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 registry.report(serverId, e)
                 val message = if (ServerConnections.classify(e) == ServerStatus.Offline) {
-                    UNREACHABLE
+                    ProjectState.UNREACHABLE_MESSAGE
                 } else {
                     e.message ?: "Failed to load chats"
                 }
@@ -113,7 +113,7 @@ class SessionRepository(
 
     /** The bus connection says this server cannot be reached. */
     fun markServerUnreachable(serverId: String) {
-        projectState.setServerError(serverId, UNREACHABLE)
+        projectState.setServerError(serverId, ProjectState.UNREACHABLE_MESSAGE)
     }
 
     /**
@@ -121,7 +121,7 @@ class SessionRepository(
      * banner, but leave a different error the screen already shows alone.
      */
     fun markServerAnswering(serverId: String) {
-        if (projectState.state.value.errorsByServer[serverId] == UNREACHABLE) {
+        if (projectState.state.value.errorsByServer[serverId] == ProjectState.UNREACHABLE_MESSAGE) {
             projectState.setServerError(serverId, null)
         }
     }

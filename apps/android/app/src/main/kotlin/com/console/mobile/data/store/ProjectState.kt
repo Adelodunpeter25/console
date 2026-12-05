@@ -24,6 +24,11 @@ data class ProjectState(
     val envFilter: String? = null,
     val projectFilter: String? = null,
 ) {
+    companion object {
+        /** The one message that means the server could not be reached at all. */
+        const val UNREACHABLE_MESSAGE = "Can't reach this server"
+    }
+
     /** Every server's chats, in the order the servers were loaded. */
     val allSessions: List<SessionListItem> get() = sessionsByServer.values.flatten()
 
@@ -33,8 +38,12 @@ data class ProjectState(
     fun sessionsOf(serverId: String?): List<SessionListItem> = sessionsByServer[serverId].orEmpty()
     fun projectsOf(serverId: String?): List<ProjectInfo> = projectsByServer[serverId].orEmpty()
 
-    /** Servers whose last load failed. */
-    val unreachable: Set<String> get() = errorsByServer.keys
+    /**
+     * Servers that could not be reached. Another error (an unpaired 401, a
+     * server 500) means the server answered, so it must not read as offline.
+     */
+    val unreachable: Set<String>
+        get() = errorsByServer.filterValues { it == UNREACHABLE_MESSAGE }.keys
 
     val sessionsLoading: Boolean get() = loadingServers.isNotEmpty()
 
