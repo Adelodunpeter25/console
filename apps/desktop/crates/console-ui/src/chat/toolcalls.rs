@@ -215,41 +215,6 @@ impl ToolCalls {
             .join("\n")
     }
 
-    fn formatted_result(result: &ToolResult) -> String {
-        let mut content = result.content.clone();
-        while let Some(inner) = content
-            .as_object()
-            .and_then(|object| object.get("content"))
-            .cloned()
-        {
-            content = inner;
-        }
-        if let Some(text) = content.as_str() {
-            text.to_owned()
-        } else if let Some(text) = content
-            .as_object()
-            .and_then(|object| object.get("text"))
-            .and_then(|value| value.as_str())
-        {
-            text.to_owned()
-        } else if let Some(items) = content.as_array() {
-            items
-                .iter()
-                .filter_map(|item| {
-                    item.as_str().map(str::to_owned).or_else(|| {
-                        item.as_object()
-                            .and_then(|object| object.get("text"))
-                            .and_then(|value| value.as_str())
-                            .map(str::to_owned)
-                    })
-                })
-                .collect::<Vec<_>>()
-                .join("\n")
-        } else {
-            serde_json::to_string_pretty(&content).unwrap_or_else(|_| content.to_string())
-        }
-    }
-
     fn status_icon(entry: &ToolCallEntry, theme: &Theme) -> (IconName, gpui::Hsla) {
         match entry.result.as_ref() {
             Some(result) if result.is_error.unwrap_or(false) => (IconName::Alert, theme.danger),
@@ -549,7 +514,7 @@ impl ToolCalls {
                                 theme,
                             ));
                         }
-                        let raw = Self::formatted_result(&result);
+                        let raw = console_shared::tool::result_text(&result.content);
                         if !result.calls.is_empty() {
                             element
                                 .child(self.section(

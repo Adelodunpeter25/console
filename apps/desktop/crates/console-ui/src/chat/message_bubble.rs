@@ -25,219 +25,25 @@ use gpui::{
     prelude::*, px,
 };
 
-/// Find the next `pasted <N> lines` label (the friendly text a large-paste
-/// mention writes into the prompt) bounded by whitespace. Returns its
-/// byte range within `remaining`.
-pub(crate) fn find_paste_label(remaining: &str) -> Option<(usize, usize)> {
-    const PREFIX: &str = "pasted ";
-    let mut from = 0;
-    loop {
-        let rel = remaining[from..].find(PREFIX)?;
-        let start = from + rel;
-        let before_ok = start == 0
-            || remaining[..start]
-                .chars()
-                .next_back()
-                .is_some_and(|c| c.is_whitespace());
-        let mut end = start + PREFIX.len();
-        let digits = remaining[end..]
-            .chars()
-            .take_while(|c| c.is_ascii_digit() || *c == ',')
-            .map(|c| c.len_utf8())
-            .sum::<usize>();
-        end += digits;
-        if before_ok
-            && digits > 0
-            && remaining[end..].starts_with(" lines")
-            && (end + " lines".len() >= remaining.len()
-                || remaining[end + " lines".len()..]
-                    .chars()
-                    .next()
-                    .is_some_and(|c| c.is_whitespace()))
-        {
-            return Some((start, end + " lines".len()));
-        }
-        from = start + PREFIX.len();
-    }
-}
-
-/// A pasted upload's context file lives under the server's pastes dir
-/// (`.../pastes/<session>/pasted-<ts>-<rand>.log|.txt`).
-fn is_paste_path(path: &str) -> bool {
-    path.contains("/pastes/")
-        || Path::new(path)
-            .file_name()
-            .is_some_and(|n| n.to_str().is_some_and(|name| name.starts_with("pasted-")))
-}
-
 /// Keep the message as one flat string and return the ranges that should be
 /// painted as file mentions. Separate flex children cannot wrap text around a
-/// pill like the composer does.
+/// pill like the composer does. The shared resolver also finds pasted uploads
+/// and chat refs; this adapter only maps them onto the UI's chip type.
 pub(crate) fn message_text_with_mentions(
     content: &str,
     context_files: &[String],
 ) -> (String, Vec<InlineFileMention>) {
-    // Build (label, path) pairs. Pastes are kept apart: their friendly
-    // composer text is `pasted <N> lines`, which never matches the
-    // basename, so they are detected by pattern and mapped in order.
-    let mut pills: Vec<(String, String)> = Vec::new();
-    let mut paste_paths: Vec<String> = Vec::new();
-    for path in context_files {
-        if is_paste_path(path) {
-            paste_paths.push(path.clone());
-        } else {
-            let label = console_shared::composer::mentions::mention_label(path);
-            pills.push((label, path.clone()));
-        }
-    }
-    let mut next_paste = 0;
-
-    let mut text = String::new();
-    let mut mentions = Vec::new();
-    let mut remaining = content;
-
-    while !remaining.is_empty() {
-        // Find the earliest label-or-path occurrence among all pills.
-        let mut earliest: Option<(usize, usize, usize)> = None; // (match_start, match_end, pill_idx)
-        let mut earliest_paste: Option<(usize, usize)> = None;
-        if next_paste < paste_paths.len() {
-            earliest_paste = find_paste_label(remaining);
-        }
-        for (pill_idx, (label, path)) in pills.iter().enumerate() {
-            for needle in [label.as_str(), path.as_str()] {
-                if needle.is_empty() {
-                    continue;
-                }
-                let Some(pos) = remaining.find(needle) else {
-                    continue;
-                };
-                // Must be surrounded by whitespace or string boundaries.
-                let before_ok = pos == 0
-                    || remaining[..pos]
-                        .chars()
-                        .next_back()
-                        .is_some_and(|c| c.is_whitespace());
-                let after_pos = pos + needle.len();
-                let after_ok = after_pos >= remaining.len()
-                    || remaining[after_pos..]
-                        .chars()
-                        .next()
-                        .is_some_and(|c| c.is_whitespace());
-
-                if before_ok && after_ok {
-                    // Prefer the earliest match; break ties with the longer
-                    // needle so a full path wins over its bare filename.
-                    let replace = match earliest {
-                        None => true,
-                        Some((start, end, _)) => {
-                            pos < start || (pos == start && (after_pos - pos) > (end - start))
-                        }
-                    };
-                    if replace {
-                        earliest = Some((pos, after_pos, pill_idx));
-                    }
-                    break;
-                }
-            }
-        }
-
-        // A paste label only wins if it starts before the earliest pill.
-        if let Some((pstart, pend)) = earliest_paste
-            && earliest.is_none_or(|(start, _, _)| pstart < start)
-        {
-            if pstart > 0 {
-                let prefix = &remaining[..pstart];
-                if prefix.chars().all(char::is_whitespace) && text.is_empty() {
-                } else if prefix.ends_with(|c: char| c.is_whitespace()) {
-                    let trimmed = prefix.trim_end_matches(' ');
-                    text.push_str(trimmed);
-                    if !text.is_empty() && !text.ends_with('\n') {
-                        text.push(' ');
-                    }
-                } else {
-                    text.push_str(prefix);
-                }
-            }
-            let label = &remaining[pstart..pend];
-            let mention_start = text.len();
-            text.push_str(label);
-            mentions.push(InlineFileMention {
-                range: mention_start..text.len(),
-                path: paste_paths[next_paste].clone(),
-            });
-            next_paste += 1;
-            remaining = &remaining[pend..];
-            if remaining.starts_with("  ") {
-                remaining = remaining.trim_start_matches(' ');
-                if !remaining.is_empty() {
-                    text.push(' ');
-                }
-            }
-            continue;
-        }
-
-        match earliest {
-            None => {
-                text.push_str(remaining);
-                break;
-            }
-            Some((start, end, pill_idx)) => {
-                if start > 0 {
-                    let prefix = &remaining[..start];
-                    if prefix.chars().all(char::is_whitespace) && text.is_empty() {
-                        // Mention at start of message: don't add leading whitespace
-                    } else if prefix.ends_with(|c: char| c.is_whitespace()) {
-                        let trimmed = prefix.trim_end_matches(' ');
-                        text.push_str(trimmed);
-                        if !text.is_empty() && !text.ends_with('\n') {
-                            text.push(' ');
-                        }
-                    } else {
-                        text.push_str(prefix);
-                    }
-                }
-                let (label, path) = &pills[pill_idx];
-                let mention_start = text.len();
-                text.push_str(label);
-                mentions.push(InlineFileMention {
-                    range: mention_start..text.len(),
-                    path: path.clone(),
-                });
-                remaining = &remaining[end..];
-                if remaining.starts_with("  ") {
-                    remaining = remaining.trim_start_matches(' ');
-                    if !remaining.is_empty() {
-                        text.push(' ');
-                    }
-                }
-            }
-        }
-    }
-
-    add_chat_ref_mentions(&text, &mut mentions);
-    (text, mentions)
-}
-
-/// Chat refs sent before they were recorded as context paths have no metadata,
-/// so find them in the text with the shared `$ref` rules.
-fn add_chat_ref_mentions(text: &str, mentions: &mut Vec<InlineFileMention>) {
-    let found: Vec<_> = console_shared::composer::mentions::parse_chat_refs(text)
-        .into_iter()
-        .filter(|found| {
-            mentions
-                .iter()
-                .all(|m| m.range.end <= found.range.start || m.range.start >= found.range.end)
-        })
-        .map(|found| InlineFileMention {
-            range: found.range,
-            path: format!(
-                "{}{}",
-                console_shared::composer::mentions::CHAT_PATH_PREFIX,
-                found.slug
-            ),
-        })
-        .collect();
-    mentions.extend(found);
+    let (text, mentions) = console_shared::composer::bubble::resolve(content, context_files, false);
+    (
+        text,
+        mentions
+            .into_iter()
+            .map(|mention| InlineFileMention {
+                range: mention.range,
+                path: mention.path,
+            })
+            .collect(),
+    )
 }
 
 /// File paths come from structured context metadata and are never guessed

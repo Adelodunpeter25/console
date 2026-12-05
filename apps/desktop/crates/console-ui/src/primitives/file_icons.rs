@@ -136,6 +136,6 @@ pub fn file_icon_for_language(tag: &str) -> Option<&'static str> {
 }
 
 /// Basename of a path, handling both separator styles.
-pub fn base_name(path: &str) -> &str {
-    path.rsplit(['/', '\\']).next().unwrap_or(path)
+pub fn base_name(path: &str) -> String {
+    console_shared::path::base_name(path)
 }

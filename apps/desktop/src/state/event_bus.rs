@@ -138,12 +138,10 @@ impl ConsoleDesktopApp {
     }
 
     pub(crate) fn advance_bus_cursor(&mut self, env_id: &str, seq: i64) {
-        if seq <= 0 {
-            return;
-        }
-        let current = self.bus_cursors.entry(env_id.to_string()).or_insert(seq);
-        if seq > *current {
-            *current = seq;
+        if let Some(next) =
+            console_shared::cursors::advance(self.bus_cursors.get(env_id).copied(), Some(seq))
+        {
+            self.bus_cursors.insert(env_id.to_string(), next);
         }
     }
 
@@ -231,7 +229,8 @@ impl ConsoleDesktopApp {
     fn handle_bus_reset(&mut self, env_id: &str, seq: i64, cx: &mut Context<Self>) {
         // The old cursor is meaningless after a restart or ring overflow.
         // Versions are dropped too so the refetched state wins.
-        self.bus_cursors.insert(env_id.to_string(), seq);
+        self.bus_cursors
+            .insert(env_id.to_string(), console_shared::cursors::reset(seq));
         self.bus_versions
             .retain(|(server, _, _), _| server != env_id);
         self.load_environment_sessions(env_id.to_string(), cx);

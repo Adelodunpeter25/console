@@ -1,5 +1,6 @@
 package com.console.mobile.core.chat
 
+import com.console.mobile.SharedNative
 import com.console.mobile.core.util.folderName
 import console.v1.ProjectInfo
 import console.v1.SessionListItem
@@ -137,59 +138,52 @@ fun buildGroupedProjectSections(
 
     // Settled chats leave every active section and gather in their own
     // Settled section at the bottom, most recently settled first.
-    val settledSessions = allSessions.filter { (it.settled_at ?: 0L) > 0 }
-        .sortedByDescending { it.settled_at }
-    val activeSessions = allSessions.filter { (it.settled_at ?: 0L) <= 0 }
-
-    data class ProjectGroup(val projectId: String?, val projectName: String, val createdAt: Long, val list: MutableList<SessionListItem>)
+    val (activeIndices, settledIndices) = SharedNative.partitionSettled(
+        allSessions.map { (it.settled_at ?: 0L) > 0 },
+        allSessions.map { it.settled_at ?: 0L },
+    )
+    val activeSessions = activeIndices.map { allSessions[it] }
+    val settledSessions = settledIndices.map { allSessions[it] }
 
     val pinnedSessions = activeSessions.filter { (it.pinned_at ?: 0L) > 0 }
         .sortedByDescending { it.pinned_at }
+    val groupable = activeSessions.filter { (it.pinned_at ?: 0L) <= 0 }
 
-    val byProject = linkedMapOf<String, ProjectGroup>()
-    for (session in activeSessions) {
-        if ((session.pinned_at ?: 0L) > 0) continue
-        if (session.project_id == null) {
-            val group = byProject.getOrPut("general") {
-                ProjectGroup(null, "General", Long.MIN_VALUE, mutableListOf())
-            }
-            group.list.add(session)
-            continue
-        }
-
-        val project = projects.firstOrNull { p ->
+    // Session-to-project resolution stays local: a project link wins, but a
+    // known cwd can name the section even when the link points elsewhere.
+    val names = mutableMapOf<String?, String>()
+    val createdAtByProject = LinkedHashMap<String, Long>()
+    projects.forEach { createdAtByProject.putIfAbsent(it.id, it.created_at) }
+    val keys = groupable.map { session ->
+        val project = if (session.project_id == null) null else projects.firstOrNull { p ->
             (session.cwd.isNotEmpty() && (p.path == session.cwd || session.cwd.startsWith("${p.path}/"))) ||
                 p.id == session.project_id
         }
-
-        val resolvedId = project?.id ?: session.project_id
-        val groupKey = "project-$resolvedId"
-        val rawName = project?.name ?: folderName(session.cwd).ifBlank { "General" }
-        val groupName = formatProjectTitle(rawName)
-
-        val group = byProject.getOrPut(groupKey) {
-            ProjectGroup(resolvedId, groupName, project?.created_at ?: Long.MIN_VALUE, mutableListOf())
+        val key = (project?.id ?: session.project_id)?.takeIf { it.isNotEmpty() }
+        if (key != null) createdAtByProject.putIfAbsent(key, Long.MIN_VALUE)
+        val name = if (key == null) "General" else {
+            val raw = project?.name ?: folderName(session.cwd).ifBlank { "General" }
+            formatProjectTitle(raw)
         }
-        group.list.add(session)
+        names.putIfAbsent(key, name)
+        key
     }
 
-    val sections = mutableListOf<GroupedProjectSection>()
-    for ((_, group) in byProject) {
-        val sorted = group.list.sortedByDescending { maxOf(it.updated_at, it.created_at) }
-        sections.add(
-            GroupedProjectSection(
-                projectId = group.projectId,
-                projectName = group.projectName,
-                data = sorted,
-                latestAt = group.createdAt,
-            ),
+    val grouped = SharedNative.groupByProject(
+        keys,
+        groupable.map { maxOf(it.updated_at, it.created_at) },
+        createdAtByProject.keys.toList(),
+        createdAtByProject.values.toList(),
+    )
+    val sections = grouped.map { (key, indices) ->
+        GroupedProjectSection(
+            projectId = key,
+            projectName = names[key] ?: "General",
+            data = indices.map { groupable[it] },
+            latestAt = key?.let { createdAtByProject[it] } ?: Long.MIN_VALUE,
         )
     }
 
-    // Like the desktop sidebar: newest project first, sessions without a project last.
-    val sortedSections = sections.sortedWith(
-        compareBy<GroupedProjectSection> { it.projectId == null }.thenByDescending { it.latestAt },
-    )
     // Pinned sits at the absolute top.
     val ordered = buildList {
         if (pinnedSessions.isNotEmpty()) {
@@ -202,7 +196,7 @@ fun buildGroupedProjectSections(
                 ),
             )
         }
-        addAll(sortedSections)
+        addAll(sections)
         // Settled always last, like desktop, below every active section.
         if (settledSessions.isNotEmpty()) {
             add(

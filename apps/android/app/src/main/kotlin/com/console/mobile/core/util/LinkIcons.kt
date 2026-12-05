@@ -1,5 +1,6 @@
 package com.console.mobile.core.util
 
+import com.console.mobile.SharedNative
 import com.console.mobile.core.icons.getFileIconKey
 
 /**
@@ -8,12 +9,6 @@ import com.console.mobile.core.icons.getFileIconKey
  */
 
 private val PATH_CHARS = Regex("^[A-Za-z0-9._\\-/@+~\\\\]+$")
-/** Extensionless names common enough to be files when they stand alone. */
-private val BARE_FILE_NAMES = setOf(
-    "makefile", "dockerfile", "justfile", "license", "licence", "gemfile",
-    "rakefile", "procfile", "brewfile", "vagrantfile", "codeowners",
-)
-private val LINE_SUFFIX = Regex("(:\\d+){1,2}$")
 
 /**
  * Bare paths in prose, same grammar as the desktop parser: `~/`, `/`, `./`,
@@ -36,43 +31,26 @@ fun isBareFilePathMatch(text: String, start: Int, matched: String): Boolean {
 }
 
 /** True when [link] should open as a workspace file: `file://`, or a path whose name has a lettered extension. */
-fun isFileLink(link: String): Boolean {
-    val l = link.trim()
-    if (l.isEmpty() || l.startsWith("http://", true) || l.startsWith("https://", true)) return false
-    if (l.startsWith("file://", true) || l.lowercase() in BARE_FILE_NAMES) return true
-    val file = stripLineSuffix(l).substringAfterLast('/').substringAfterLast('\\')
-    val dot = file.lastIndexOf('.')
-    if (dot < 0 || dot + 1 >= file.length) return false
-    val ext = file.substring(dot + 1)
-    return ext.length <= 10 && ext.all { it.isLetterOrDigit() && it.code < 128 } && ext.any { it.isLetter() }
-}
+fun isFileLink(link: String): Boolean = SharedNative.isFileLink(link)
 
 /** A link that is just a file name: no directory, not `~`, not `file://`. */
-fun isBareFileName(link: String): Boolean {
-    val name = stripLineSuffix(link.trim())
-    return name.isNotEmpty() && '/' !in name && '\\' !in name && !name.startsWith("~") && !link.trim().startsWith("file://", true)
-}
+fun isBareFileName(link: String): Boolean = SharedNative.isBareFileName(link)
 
 /** Of several same-named files, the one sharing the longest leading path with [cwd]; ties go shallower, then alphabetical. */
-fun closestMatch(cwd: String?, candidates: List<String>): String? {
-    val base = cwd.orEmpty().split('/').filter { it.isNotEmpty() }
-    return candidates.minWithOrNull(
-        compareByDescending<String> { c ->
-            c.split('/').filter { it.isNotEmpty() }.zip(base).takeWhile { (a, b) -> a == b }.size
-        }.thenBy { it.split('/').count { p -> p.isNotEmpty() } }.thenBy { it },
-    )
-}
+fun closestMatch(cwd: String?, candidates: List<String>): String? = SharedNative.closestMatch(cwd, candidates)
 
 /** `foo.kt:12:3` -> 12; null without a suffix. */
-fun parseLineSuffix(path: String): Int? =
-    LINE_SUFFIX.find(path.trim())?.value?.trimStart(':')?.substringBefore(':')?.toIntOrNull()?.takeIf { it > 0 }
+fun parseLineSuffix(path: String): Int? = SharedNative.lineSuffix(path)
 
 /** [target] with the `:line:col` suffix [source] carried, so a link keeps where it pointed. */
 fun withLineSuffix(target: String, source: String): String =
     target + (LINE_SUFFIX.find(source.trim().substringBefore('#'))?.value ?: "")
 
+/** Only `withLineSuffix` needs the raw suffix text, so the regex stays local. */
+private val LINE_SUFFIX = Regex("(:\\d+){1,2}$")
+
 /** `foo.kt:12:3` -> `foo.kt`. */
-fun stripLineSuffix(path: String): String = path.replace(LINE_SUFFIX, "")
+fun stripLineSuffix(path: String): String = SharedNative.strippedLineSuffix(path)
 
 /**
  * The file path inside [text] when it plainly is one, else null.
@@ -92,27 +70,13 @@ fun filePathOrNull(text: String): String? {
     val hasSeparator = path.contains('/') || path.contains('\\')
     val dot = name.lastIndexOf('.')
     val hasExtension = dot > 0 && dot < name.length - 1 && name.substring(dot + 1).any { it.isLetter() }
-    val known = getFileIconKey(name) != "file" || name.lowercase() in BARE_FILE_NAMES
+    val known = getFileIconKey(name) != "file" || SharedNative.knownBareName(name)
     val isHomePath = path.startsWith("~/")
     return if (known || (hasSeparator && hasExtension) || isHomePath) path else null
 }
 
 /** Host of an http(s) URL worth fetching a favicon for; null for local or private targets. */
-fun faviconHostOrNull(url: String): String? {
-    val trimmed = url.trim()
-    val rest = when {
-        trimmed.startsWith("https://", ignoreCase = true) -> trimmed.substring(8)
-        trimmed.startsWith("http://", ignoreCase = true) -> trimmed.substring(7)
-        trimmed.startsWith("www.", ignoreCase = true) -> trimmed
-        else -> return null
-    }
-    val host = rest.substringBefore('/').substringBefore('?').substringBefore('#')
-        .substringAfter('@').substringBefore(':').lowercase()
-    if (host.isEmpty() || !host.contains('.')) return null
-    if (host == "localhost" || host.endsWith(".local") || host.endsWith(".internal")) return null
-    if (host.all { it.isDigit() || it == '.' }) return null
-    return host
-}
+fun faviconHostOrNull(url: String): String? = SharedNative.faviconHost(url)
 
 /** Google's favicon service, sized for high-density screens. */
 fun faviconUrl(host: String): String =

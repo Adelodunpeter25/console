@@ -22,7 +22,7 @@ pub fn parse_manifest(text: &str) -> Result<UpdateManifest> {
 
 impl UpdateManifest {
     pub fn is_newer_than(&self, installed_build: u64) -> bool {
-        self.build > installed_build
+        console_shared::update::is_newer_than(self.build as i64, installed_build as i64)
     }
 }
 

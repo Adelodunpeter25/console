@@ -2,8 +2,10 @@
 
 use std::path::PathBuf;
 
-// NOTE: there is deliberately no `base_name` here — the desktop UI uses
-// `console_ui::primitives::base_name`, the single shared implementation.
+/// Last path component, handling both separator styles.
+pub fn base_name(path: &str) -> String {
+    path.rsplit(['/', '\\']).next().unwrap_or(path).to_owned()
+}
 
 /// The current user's home directory.
 ///

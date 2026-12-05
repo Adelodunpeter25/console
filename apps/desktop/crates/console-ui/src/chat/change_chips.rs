@@ -31,16 +31,15 @@ pub struct ChangesSummary {
 
 impl ChangesSummary {
     pub fn from_changes(changes: &[SessionFileChange]) -> Self {
-        let mut paths = std::collections::HashSet::new();
-        let mut summary = Self::default();
-        for change in changes {
-            if paths.insert(change.path.as_str()) {
-                summary.files += 1;
-            }
-            summary.additions += change.additions;
-            summary.deletions += change.deletions;
+        let paths: Vec<&str> = changes.iter().map(|change| change.path.as_str()).collect();
+        let additions: Vec<u32> = changes.iter().map(|change| change.additions).collect();
+        let deletions: Vec<u32> = changes.iter().map(|change| change.deletions).collect();
+        let shared = console_shared::change_summary::from_rows(&paths, &additions, &deletions);
+        Self {
+            files: shared.files as usize,
+            additions: shared.additions as u32,
+            deletions: shared.deletions as u32,
         }
-        summary
     }
 
     pub fn is_empty(&self) -> bool {

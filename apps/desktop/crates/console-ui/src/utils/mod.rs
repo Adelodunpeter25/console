@@ -2,7 +2,7 @@
 
 pub use console_shared::path;
 pub mod compact_count;
-pub mod session_groups;
+pub use console_shared::session_groups;
 pub use console_shared::throughput;
 pub mod time;
 

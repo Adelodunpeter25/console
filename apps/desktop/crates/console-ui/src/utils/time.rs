@@ -59,11 +59,7 @@ pub fn format_commit_time_ago(iso: &str) -> String {
         Ok(dt) => format_time_ago(dt.timestamp()),
         // The date part, not the whole string: "2026-12-04" reads as a date,
         // "2026-12-04T23:04:30+01:00" does not. Matches the mobile formatter.
-        Err(_) => iso
-            .get(..10)
-            .filter(|d| d.len() == 10)
-            .unwrap_or(iso)
-            .to_string(),
+        Err(_) => iso.get(..10).filter(|d| d.len() == 10).unwrap_or(iso).to_string(),
     }
 }
 
@@ -85,19 +81,15 @@ pub fn format_commit_timestamp(iso: &str) -> Option<String> {
 /// milliseconds), normalizing to seconds internally.
 pub fn format_time_ago(timestamp: i64) -> String {
     let ts = normalize_unix_timestamp(timestamp).unwrap_or(timestamp);
-    let now = chrono::Utc::now().timestamp();
-    let seconds = (now - ts).max(0) as u64;
-    match seconds {
-        0..=59 => "just now".into(),
-        60..=3_599 => format!("{}m ago", seconds / 60),
-        3_600..=86_399 => format!("{}h ago", seconds / 3_600),
-        86_400..=604_799 => format!("{}d ago", seconds / 86_400),
-        _ => {
-            if let Some(dt) = chrono::DateTime::from_timestamp(ts, 0) {
-                dt.format("%b %d").to_string()
-            } else {
-                format!("{}d ago", seconds / 86_400)
-            }
-        }
-    }
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let timestamp_ms = ts.saturating_mul(1000);
+    let seconds = (now_ms.saturating_sub(timestamp_ms)).max(0) / 1000;
+    // The shared formatter receives the date as text so it needs no timezone
+    // dependency; the fallback matches the old "Xd ago" for bad timestamps.
+    let date_text = if let Some(dt) = chrono::DateTime::from_timestamp(ts, 0) {
+        dt.format("%b %d").to_string()
+    } else {
+        format!("{}d ago", seconds / 86_400)
+    };
+    console_shared::time::format_time_ago(timestamp_ms, now_ms, &date_text)
 }

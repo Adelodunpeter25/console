@@ -3,6 +3,7 @@
 //! a popover with detailed limit breakdowns.
 
 use console_core::{ContextSnapshot, UsageLimit, UsageReport};
+use console_shared::usage::{UsageTone, ring_tone};
 use gpui::prelude::FluentBuilder;
 use gpui::{
     App, Hsla, InteractiveElement, IntoElement, ParentElement, RenderOnce, Styled, Window, div, px,
@@ -53,12 +54,7 @@ impl RenderOnce for UsageMeter {
                     .map(resolve_used_percent)
             });
 
-        let fill_color = match percent {
-            Some(p) if p >= 95.0 => theme.danger,
-            Some(p) if p >= 80.0 => theme.warning,
-            Some(_) => theme.gauge,
-            None => theme.gauge,
-        };
+        let fill_color = percent.map_or(theme.gauge, |p| tone_color(ring_tone(p), &theme));
 
         let is_open = self.menu_handle.is_open();
         let trigger = div()
@@ -91,6 +87,14 @@ impl RenderOnce for UsageMeter {
                     .into_any_element()
             },
         )
+    }
+}
+
+fn tone_color(tone: UsageTone, theme: &Theme) -> Hsla {
+    match tone {
+        UsageTone::Normal => theme.gauge,
+        UsageTone::Warning => theme.warning,
+        UsageTone::Danger => theme.danger,
     }
 }
 

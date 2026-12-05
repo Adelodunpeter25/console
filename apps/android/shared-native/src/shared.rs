@@ -21,12 +21,21 @@
 //! Every entry point goes through [`crate::guard`], so a Rust panic becomes a
 //! `null` the caller handles rather than an `abort()` that kills the app.
 
+use console_shared::change_summary::{self, ChangeSummary};
+use console_shared::composer::bubble;
+use console_shared::composer::mentions::{self, ComposerMention};
+use console_shared::composer::trigger::{self, ComposerTriggerKind};
 use console_shared::diff::{self, DiffLineKind, DiffResult};
+use console_shared::file_kind::{self, FileKind};
 use console_shared::git_badges::{self, ChangedFile, GitBadge, GitBadgeRole};
-use console_shared::{composer, format, icons, markdown, page_title, pairing, throughput};
-use console_shared::tool;
-use jni::objects::{JClass, JObjectArray, JString};
-use jni::sys::{jbyteArray, jdouble, jint, jstring};
+use console_shared::throughput;
+use console_shared::usage::UsageTone;
+use console_shared::{
+    cursors, format, host, icons, markdown, page_title, pairing, path, session_groups, time, tool,
+    update, usage,
+};
+use jni::objects::{JBooleanArray, JClass, JIntArray, JLongArray, JObjectArray, JString};
+use jni::sys::{jboolean, jbyteArray, jdouble, jint, jlong, jstring};
 use jni::JNIEnv;
 
 /// `"CSHR"`.
@@ -35,7 +44,7 @@ const VERSION: u16 = 1;
 
 /// Bumped whenever a symbol is added, removed, or changes shape. Kotlin's
 /// `SharedNative.EXPECTED_ABI` must match.
-const ABI_VERSION: jint = 5;
+const ABI_VERSION: jint = 7;
 
 // ── Encoding ──────────────────────────────────────────────────────────────
 
@@ -123,7 +132,7 @@ pub extern "system" fn Java_com_console_mobile_SharedNative_abiVersion(
     _env: JNIEnv,
     _class: JClass,
 ) -> jint {
-    ABI_VERSION
+    crate::guard(ABI_VERSION, || ABI_VERSION)
 }
 
 /// `SharedNative.extractHtmlTitle(html)` — the page title, or `null`.
@@ -342,19 +351,6 @@ pub extern "system" fn Java_com_console_mobile_SharedNative_parseUnifiedDiff(
     })
 }
 
-/// `SharedNative.toolSummary(toolName, argumentsJson, cwd)`.
-#[no_mangle]
-pub extern "system" fn Java_com_console_mobile_SharedNative_nativeToolSummary(
-    mut env: JNIEnv, _class: JClass, name: JString, arguments_json: JString, cwd: JString,
-) -> jstring {
-    crate::init_logging();
-    crate::guard(std::ptr::null_mut(), || {
-        let (Some(name), Some(json), Some(cwd)) = (read(&mut env, &name), read(&mut env, &arguments_json), read(&mut env, &cwd)) else { return std::ptr::null_mut(); };
-        let arguments: serde_json::Value = serde_json::from_str(&json).unwrap_or_default();
-        text(&mut env, tool::argument_summary(&name, &arguments, (!cwd.is_empty()).then_some(cwd.as_str())))
-    })
-}
-
 /// `SharedNative.parseReadFileOutput(raw)` — framed `[str lineNumbers][str body]`.
 #[no_mangle]
 pub extern "system" fn Java_com_console_mobile_SharedNative_nativeParseReadFileOutput(
@@ -531,4 +527,759 @@ fn string_at(env: &mut JNIEnv, array: &JObjectArray, index: jint) -> Option<Stri
     let element = env.get_object_array_element(array, index).ok()?;
     let value = JString::from(element);
     env.get_string(&value).ok().map(|value| value.into())
+}
+
+fn strings(env: &mut JNIEnv, array: &JObjectArray) -> Option<Vec<String>> {
+    let len = env.get_array_length(array).ok()? as usize;
+    (0..len as jint)
+        .map(|index| string_at(env, array, index))
+        .collect()
+}
+
+fn ints(env: &mut JNIEnv, array: &JIntArray) -> Option<Vec<i32>> {
+    let len = env.get_array_length(array).ok()? as usize;
+    let mut values = vec![0i32; len];
+    env.get_int_array_region(array, 0, &mut values).ok()?;
+    Some(values)
+}
+
+fn longs(env: &mut JNIEnv, array: &JLongArray) -> Option<Vec<i64>> {
+    let len = env.get_array_length(array).ok()? as usize;
+    let mut values = vec![0i64; len];
+    env.get_long_array_region(array, 0, &mut values).ok()?;
+    Some(values)
+}
+
+fn bools(env: &mut JNIEnv, array: &JBooleanArray) -> Option<Vec<bool>> {
+    let len = env.get_array_length(array).ok()? as usize;
+    let mut values = vec![0u8; len];
+    env.get_boolean_array_region(array, 0, &mut values).ok()?;
+    Some(values.into_iter().map(|value| value != 0).collect())
+}
+
+fn json(raw: Option<String>) -> serde_json::Value {
+    raw.and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default()
+}
+
+/// Kotlin's editor cursor counts UTF-16 code units; shared logic counts bytes.
+fn byte_at_utf16(text: &str, cursor: usize) -> usize {
+    let mut units = 0;
+    for (byte, character) in text.char_indices() {
+        if units == cursor {
+            return byte;
+        }
+        units += character.len_utf16();
+        if units > cursor {
+            return byte + character.len_utf8();
+        }
+    }
+    text.len()
+}
+
+fn scalar_at(text: &str, byte_offset: usize) -> u32 {
+    text.get(..byte_offset)
+        .map_or(0, |before| before.chars().count() as u32)
+}
+
+fn mentions_frame(out: &mut Frame, text: &str, mentions: &[ComposerMention]) {
+    out.u32(mentions.len() as u32);
+    for mention in mentions {
+        out.u32(scalar_at(text, mention.range.start))
+            .u32(scalar_at(text, mention.range.end))
+            .str(&mention.path);
+    }
+}
+
+fn tone_code(tone: UsageTone) -> jint {
+    match tone {
+        UsageTone::Normal => 0,
+        UsageTone::Warning => 1,
+        UsageTone::Danger => 2,
+    }
+}
+
+fn present(value: jdouble) -> Option<f64> {
+    (!value.is_nan()).then_some(value)
+}
+
+// ── Backend URLs ──────────────────────────────────────────────────────────
+
+/// `SharedNative.normalizeBackendUrl(raw)`.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativeNormalizeBackendUrl(
+    mut env: JNIEnv,
+    _class: JClass,
+    raw: JString,
+) -> jstring {
+    crate::init_logging();
+    crate::guard(std::ptr::null_mut(), || {
+        let normalized = read(&mut env, &raw).and_then(|raw| pairing::normalize_backend_url(&raw));
+        text(&mut env, normalized)
+    })
+}
+
+/// `SharedNative.irohNodeId(url)`.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativeIrohNodeId(
+    mut env: JNIEnv,
+    _class: JClass,
+    url: JString,
+) -> jstring {
+    crate::init_logging();
+    crate::guard(std::ptr::null_mut(), || {
+        let node =
+            read(&mut env, &url).and_then(|url| pairing::iroh_node_id(&url).map(str::to_owned));
+        text(&mut env, node)
+    })
+}
+
+// ── File links ────────────────────────────────────────────────────────────
+
+/// `SharedNative.isFileLink(link)`.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativeIsFileLink(
+    mut env: JNIEnv,
+    _class: JClass,
+    link: JString,
+) -> jboolean {
+    crate::init_logging();
+    crate::guard(0, || {
+        read(&mut env, &link).is_some_and(|link| markdown::file_links::is_file_link(&link))
+            as jboolean
+    })
+}
+
+/// `SharedNative.knownBareName(name)`.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativeIsKnownBareName(
+    mut env: JNIEnv,
+    _class: JClass,
+    name: JString,
+) -> jboolean {
+    crate::init_logging();
+    crate::guard(0, || {
+        read(&mut env, &name).is_some_and(|name| markdown::file_links::is_known_bare_name(&name))
+            as jboolean
+    })
+}
+
+/// `SharedNative.strippedLineSuffix(link)`.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativeStripLineSuffix(
+    mut env: JNIEnv,
+    _class: JClass,
+    link: JString,
+) -> jstring {
+    crate::init_logging();
+    crate::guard(std::ptr::null_mut(), || {
+        let stripped = read(&mut env, &link)
+            .map(|link| markdown::file_links::strip_line_suffix(&link).to_owned());
+        text(&mut env, stripped)
+    })
+}
+
+/// `SharedNative.lineSuffix(link)` — 0 when there is no line.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativeParseLineSuffix(
+    mut env: JNIEnv,
+    _class: JClass,
+    link: JString,
+) -> jint {
+    crate::init_logging();
+    crate::guard(0, || {
+        read(&mut env, &link).map_or(0, |link| {
+            markdown::file_links::parse_line_suffix(&link).unwrap_or(0) as jint
+        })
+    })
+}
+
+/// `SharedNative.resolveFileLink(link, cwd, project)`.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativeResolveFileLink(
+    mut env: JNIEnv,
+    _class: JClass,
+    link: JString,
+    cwd: JString,
+    project: JString,
+) -> jstring {
+    crate::init_logging();
+    crate::guard(std::ptr::null_mut(), || {
+        let (Some(link), Some(cwd), Some(project)) = (
+            read(&mut env, &link),
+            read(&mut env, &cwd),
+            read(&mut env, &project),
+        ) else {
+            return std::ptr::null_mut();
+        };
+        let resolved = markdown::file_links::resolve_file_link_keep_home(
+            &link,
+            (!cwd.is_empty()).then_some(cwd.as_str()),
+            (!project.is_empty()).then_some(project.as_str()),
+        );
+        text(&mut env, Some(resolved))
+    })
+}
+
+/// `SharedNative.isBareFileName(link)`.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativeIsBareFileName(
+    mut env: JNIEnv,
+    _class: JClass,
+    link: JString,
+) -> jboolean {
+    crate::init_logging();
+    crate::guard(0, || {
+        read(&mut env, &link).is_some_and(|link| markdown::file_links::is_bare_file_name(&link))
+            as jboolean
+    })
+}
+
+/// `SharedNative.closestMatch(cwd, candidates)`.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativeClosestMatch(
+    mut env: JNIEnv,
+    _class: JClass,
+    cwd: JString,
+    candidates: JObjectArray,
+) -> jstring {
+    crate::init_logging();
+    crate::guard(std::ptr::null_mut(), || {
+        let (Some(cwd), Some(candidates)) = (read(&mut env, &cwd), strings(&mut env, &candidates))
+        else {
+            return std::ptr::null_mut();
+        };
+        let closest = markdown::file_links::closest_match(
+            (!cwd.is_empty()).then_some(cwd.as_str()),
+            &candidates,
+        )
+        .map(str::to_owned);
+        text(&mut env, closest)
+    })
+}
+
+// ── Composer ──────────────────────────────────────────────────────────────
+
+/// `SharedNative.chatRefs(text)` — framed ranges in Unicode scalars.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativeParseChatRefs(
+    mut env: JNIEnv,
+    _class: JClass,
+    text: JString,
+) -> jbyteArray {
+    crate::init_logging();
+    crate::guard(std::ptr::null_mut(), || {
+        let Some(text) = read(&mut env, &text) else {
+            return std::ptr::null_mut();
+        };
+        let refs = mentions::parse_chat_refs(&text);
+        let mut out = Frame::new();
+        out.u32(refs.len() as u32);
+        for reference in refs {
+            out.u32(scalar_at(&text, reference.range.start))
+                .u32(scalar_at(&text, reference.range.end))
+                .str(&reference.slug);
+        }
+        frame(&mut env, out)
+    })
+}
+
+/// `SharedNative.bubbleMentions(text, paths, streaming)` — framed text and mentions.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativeBubbleResolve(
+    mut env: JNIEnv,
+    _class: JClass,
+    text: JString,
+    paths: JObjectArray,
+    streaming: jboolean,
+) -> jbyteArray {
+    crate::init_logging();
+    crate::guard(std::ptr::null_mut(), || {
+        let (Some(text), Some(paths)) = (read(&mut env, &text), strings(&mut env, &paths)) else {
+            return std::ptr::null_mut();
+        };
+        let (resolved, found) = bubble::resolve(&text, &paths, streaming != 0);
+        let mut out = Frame::new();
+        out.str(&resolved);
+        mentions_frame(&mut out, &resolved, &found);
+        frame(&mut env, out)
+    })
+}
+
+/// `SharedNative.composerTrigger(text, cursor)` — framed trigger, or null.
+///
+/// The cursor arrives as a UTF-16 index and the shared trigger reports byte
+/// offsets; both are converted at this boundary.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativeDetectComposerTrigger(
+    mut env: JNIEnv,
+    _class: JClass,
+    text: JString,
+    cursor: jint,
+) -> jbyteArray {
+    crate::init_logging();
+    crate::guard(std::ptr::null_mut(), || {
+        let Some(text) = read(&mut env, &text) else {
+            return std::ptr::null_mut();
+        };
+        let cursor = byte_at_utf16(&text, cursor.max(0) as usize);
+        let Some(trigger) = trigger::detect_trigger(&text, cursor) else {
+            return std::ptr::null_mut();
+        };
+        // The shared trigger starts at the one-byte marker and holds the query
+        // after it, so the frame's end is marker + query.
+        let start = scalar_at(&text, trigger.start);
+        let end = scalar_at(
+            &text,
+            (trigger.start + 1 + trigger.query.len()).min(text.len()),
+        );
+        let mut out = Frame::new();
+        out.u8(match trigger.kind {
+            ComposerTriggerKind::Slash => 0,
+            ComposerTriggerKind::File => 1,
+            ComposerTriggerKind::Chat => 2,
+        })
+        .u32(start)
+        .u32(end)
+        .str(&trigger.query);
+        frame(&mut env, out)
+    })
+}
+
+/// `SharedNative.composerTriggerSlug(title)`.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativeSlugifyTitle(
+    mut env: JNIEnv,
+    _class: JClass,
+    title: JString,
+) -> jstring {
+    crate::init_logging();
+    crate::guard(std::ptr::null_mut(), || {
+        let slug = read(&mut env, &title).map(|title| trigger::slugify_title(&title));
+        text(&mut env, slug)
+    })
+}
+
+// ── Tools ─────────────────────────────────────────────────────────────────
+
+/// `SharedNative.toolSingleLine(value)`.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativeToolSingleLine(
+    mut env: JNIEnv,
+    _class: JClass,
+    value: JString,
+) -> jstring {
+    crate::init_logging();
+    crate::guard(std::ptr::null_mut(), || {
+        let result = read(&mut env, &value).map(|value| tool::single_line(&value));
+        text(&mut env, result)
+    })
+}
+
+/// `SharedNative.toolTruncate(value, maxChars)`.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativeToolTruncate(
+    mut env: JNIEnv,
+    _class: JClass,
+    value: JString,
+    max_chars: jint,
+) -> jstring {
+    crate::init_logging();
+    crate::guard(std::ptr::null_mut(), || {
+        let result =
+            read(&mut env, &value).map(|value| tool::truncate(&value, max_chars.max(0) as usize));
+        text(&mut env, result)
+    })
+}
+
+/// `SharedNative.toolRelativePath(path, cwd)`.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativeToolRelativePath(
+    mut env: JNIEnv,
+    _class: JClass,
+    value: JString,
+    cwd: JString,
+) -> jstring {
+    crate::init_logging();
+    crate::guard(std::ptr::null_mut(), || {
+        let (Some(value), Some(cwd)) = (read(&mut env, &value), read(&mut env, &cwd)) else {
+            return std::ptr::null_mut();
+        };
+        let cwd = (!cwd.is_empty()).then_some(cwd.as_str());
+        text(&mut env, Some(tool::to_relative_path(&value, cwd)))
+    })
+}
+
+/// `SharedNative.toolArgumentPath(argumentsJson)`.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativeToolArgumentPath(
+    mut env: JNIEnv,
+    _class: JClass,
+    arguments_json: JString,
+) -> jstring {
+    crate::init_logging();
+    crate::guard(std::ptr::null_mut(), || {
+        let arguments = json(read(&mut env, &arguments_json));
+        let found = tool::argument_path(&arguments).map(str::to_owned);
+        text(&mut env, found)
+    })
+}
+
+/// `SharedNative.toolResultText(contentJson)`.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativeToolResultText(
+    mut env: JNIEnv,
+    _class: JClass,
+    content_json: JString,
+) -> jstring {
+    crate::init_logging();
+    crate::guard(std::ptr::null_mut(), || {
+        let content = json(read(&mut env, &content_json));
+        text(&mut env, Some(tool::result_text(&content)))
+    })
+}
+
+/// `SharedNative.fileKindToken(path)`.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativeFileKind(
+    mut env: JNIEnv,
+    _class: JClass,
+    path: JString,
+) -> jstring {
+    crate::init_logging();
+    crate::guard(std::ptr::null_mut(), || {
+        let kind = read(&mut env, &path)
+            .map(|path| file_kind::file_kind_for_path(&path))
+            .unwrap_or(FileKind::Text);
+        text(&mut env, Some(format!("{kind:?}").to_uppercase()))
+    })
+}
+
+// ── Counts, usage and time ────────────────────────────────────────────────
+
+/// `SharedNative.compactCount(n)`.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativeFormatCompactCount(
+    mut env: JNIEnv,
+    _class: JClass,
+    count: jint,
+) -> jstring {
+    crate::init_logging();
+    crate::guard(std::ptr::null_mut(), || {
+        text(
+            &mut env,
+            Some(format::format_compact_count(count.max(0) as u32)),
+        )
+    })
+}
+
+/// `SharedNative.changeTotals(paths, additions, deletions)` — framed totals.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativeChangeSummary(
+    mut env: JNIEnv,
+    _class: JClass,
+    paths: JObjectArray,
+    additions: JIntArray,
+    deletions: JIntArray,
+) -> jbyteArray {
+    crate::init_logging();
+    crate::guard(std::ptr::null_mut(), || {
+        let (Some(paths), Some(additions), Some(deletions)) = (
+            strings(&mut env, &paths),
+            ints(&mut env, &additions),
+            ints(&mut env, &deletions),
+        ) else {
+            return std::ptr::null_mut();
+        };
+        if paths.len() != additions.len() || paths.len() != deletions.len() {
+            return std::ptr::null_mut();
+        }
+        let rows: Vec<&str> = paths.iter().map(String::as_str).collect();
+        let added: Vec<u32> = additions.iter().map(|n| (*n).max(0) as u32).collect();
+        let removed: Vec<u32> = deletions.iter().map(|n| (*n).max(0) as u32).collect();
+        let summary: ChangeSummary = change_summary::from_rows(&rows, &added, &removed);
+        let mut out = Frame::new();
+        out.u32(summary.files)
+            .u32(summary.additions.try_into().unwrap_or(u32::MAX))
+            .u32(summary.deletions.try_into().unwrap_or(u32::MAX));
+        frame(&mut env, out)
+    })
+}
+
+/// `SharedNative.usageAmount(value, unit)`.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativeFormatUsageAmount(
+    mut env: JNIEnv,
+    _class: JClass,
+    value: jdouble,
+    unit: JString,
+) -> jstring {
+    crate::init_logging();
+    crate::guard(std::ptr::null_mut(), || {
+        let result = read(&mut env, &unit).map(|unit| usage::format_amount(value, &unit));
+        text(&mut env, result)
+    })
+}
+
+/// `SharedNative.usageValue(used, limit, unit, percent)`; NaN means no value.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativeFormatUsageValue(
+    mut env: JNIEnv,
+    _class: JClass,
+    used: jdouble,
+    limit: jdouble,
+    unit: JString,
+    percent: jdouble,
+) -> jstring {
+    crate::init_logging();
+    crate::guard(std::ptr::null_mut(), || {
+        let result = read(&mut env, &unit)
+            .map(|unit| usage::format_usage_value(present(used), present(limit), &unit, percent));
+        text(&mut env, result)
+    })
+}
+
+/// `SharedNative.usageLimitTone(status, percent)`.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativeUsageLimitTone(
+    mut env: JNIEnv,
+    _class: JClass,
+    status: JString,
+    percent: jdouble,
+) -> jint {
+    crate::init_logging();
+    crate::guard(0, || {
+        read(&mut env, &status).map_or(0, |status| tone_code(usage::limit_tone(&status, percent)))
+    })
+}
+
+/// `SharedNative.usageContextTone(percent, thresholdRatio)`.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativeContextTone(
+    _env: JNIEnv,
+    _class: JClass,
+    percent: jdouble,
+    threshold_ratio: jdouble,
+) -> jint {
+    crate::init_logging();
+    crate::guard(0, || {
+        tone_code(usage::context_tone(percent, threshold_ratio))
+    })
+}
+
+/// `SharedNative.usageRingTone(percent)`.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativeRingTone(
+    _env: JNIEnv,
+    _class: JClass,
+    percent: jdouble,
+) -> jint {
+    crate::init_logging();
+    crate::guard(0, || tone_code(usage::ring_tone(percent)))
+}
+
+/// `SharedNative.timeAgo(timestampMs, nowMs, dateText)`.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativeFormatTimeAgo(
+    mut env: JNIEnv,
+    _class: JClass,
+    timestamp_ms: jlong,
+    now_ms: jlong,
+    date_text: JString,
+) -> jstring {
+    crate::init_logging();
+    crate::guard(std::ptr::null_mut(), || {
+        let result = read(&mut env, &date_text)
+            .map(|date_text| time::format_time_ago(timestamp_ms, now_ms, &date_text));
+        text(&mut env, result)
+    })
+}
+
+/// `SharedNative.updateIsNewer(candidate, installed)`.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativeUpdateIsNewer(
+    _env: JNIEnv,
+    _class: JClass,
+    candidate: jlong,
+    installed: jlong,
+) -> jboolean {
+    crate::init_logging();
+    crate::guard(0, || {
+        update::is_newer_than(candidate, installed) as jboolean
+    })
+}
+
+/// `SharedNative.cursorAdvance(current, seq)` — `-1` means no value.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativeCursorAdvance(
+    _env: JNIEnv,
+    _class: JClass,
+    current: jlong,
+    seq: jlong,
+) -> jlong {
+    crate::init_logging();
+    crate::guard(-1, || {
+        let current = (current > 0).then_some(current);
+        let seq = (seq > 0).then_some(seq);
+        cursors::advance(current, seq)
+            .filter(|value| *value > 0)
+            .unwrap_or(-1)
+    })
+}
+
+/// `SharedNative.cursorReset(seq)` — `0` means no value.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativeCursorReset(
+    _env: JNIEnv,
+    _class: JClass,
+    seq: jlong,
+) -> jlong {
+    crate::init_logging();
+    crate::guard(0, || cursors::reset(seq))
+}
+
+// ── Display helpers ───────────────────────────────────────────────────────
+
+/// `SharedNative.faviconHost(url)`.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativeFaviconHost(
+    mut env: JNIEnv,
+    _class: JClass,
+    url: JString,
+) -> jstring {
+    crate::init_logging();
+    crate::guard(std::ptr::null_mut(), || {
+        let host = read(&mut env, &url).and_then(|url| host::favicon_host(&url));
+        text(&mut env, host)
+    })
+}
+
+/// `SharedNative.baseName(path)`.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativeBaseName(
+    mut env: JNIEnv,
+    _class: JClass,
+    value: JString,
+) -> jstring {
+    crate::init_logging();
+    crate::guard(std::ptr::null_mut(), || {
+        let result = read(&mut env, &value).map(|value| path::base_name(&value));
+        text(&mut env, result)
+    })
+}
+
+/// `SharedNative.parentDir(path)`.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativeParentDir(
+    mut env: JNIEnv,
+    _class: JClass,
+    value: JString,
+) -> jstring {
+    crate::init_logging();
+    crate::guard(std::ptr::null_mut(), || {
+        let result = read(&mut env, &value).map(|value| path::parent_dir(&value).to_owned());
+        text(&mut env, result)
+    })
+}
+
+/// `SharedNative.folderDisplayName(path)`.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativeFolderDisplayName(
+    mut env: JNIEnv,
+    _class: JClass,
+    value: JString,
+) -> jstring {
+    crate::init_logging();
+    crate::guard(std::ptr::null_mut(), || {
+        let result = read(&mut env, &value).map(|value| path::format_folder_display_name(&value));
+        text(&mut env, result)
+    })
+}
+
+// ── Session lists ─────────────────────────────────────────────────────────
+
+/// `SharedNative.partitionSettled(flags, timestamps)` — framed active then settled indices.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativePartitionSettled(
+    mut env: JNIEnv,
+    _class: JClass,
+    settled: JBooleanArray,
+    timestamps: JLongArray,
+) -> jbyteArray {
+    crate::init_logging();
+    crate::guard(std::ptr::null_mut(), || {
+        let (Some(settled), Some(timestamps)) =
+            (bools(&mut env, &settled), longs(&mut env, &timestamps))
+        else {
+            return std::ptr::null_mut();
+        };
+        if settled.len() != timestamps.len() {
+            return std::ptr::null_mut();
+        }
+        let (active, settled_indices) = session_groups::partition_settled(
+            settled.len(),
+            |index| settled[index],
+            |index| timestamps[index],
+        );
+        let mut out = Frame::new();
+        out.u32(active.len() as u32)
+            .u32(settled_indices.len() as u32);
+        for index in active.iter().chain(&settled_indices) {
+            out.u32(*index as u32);
+        }
+        frame(&mut env, out)
+    })
+}
+
+/// `SharedNative.groupByProject(keys, timestamps, ids, createdAt)` — framed sections.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativeGroupByProject(
+    mut env: JNIEnv,
+    _class: JClass,
+    keys: JObjectArray,
+    timestamps: JLongArray,
+    ids: JObjectArray,
+    created_at: JLongArray,
+) -> jbyteArray {
+    crate::init_logging();
+    crate::guard(std::ptr::null_mut(), || {
+        let (Some(keys), Some(timestamps), Some(ids), Some(created_at)) = (
+            strings(&mut env, &keys),
+            longs(&mut env, &timestamps),
+            strings(&mut env, &ids),
+            longs(&mut env, &created_at),
+        ) else {
+            return std::ptr::null_mut();
+        };
+        if keys.len() != timestamps.len() || ids.len() != created_at.len() {
+            return std::ptr::null_mut();
+        }
+        let created: std::collections::HashMap<&str, i64> = ids
+            .iter()
+            .zip(&created_at)
+            .map(|(id, at)| (id.as_str(), *at))
+            .collect();
+        let grouped = session_groups::group_indices_by_project(
+            keys.len(),
+            |index| {
+                if keys[index].is_empty() {
+                    None
+                } else {
+                    Some(keys[index].clone())
+                }
+            },
+            |index| timestamps[index],
+            |key| created.get(key).copied().unwrap_or(0),
+        );
+        let mut out = Frame::new();
+        out.u32(grouped.len() as u32);
+        for (key, indices) in grouped {
+            out.str(key.as_deref().unwrap_or(""));
+            out.u32(indices.len() as u32);
+            for index in indices {
+                out.u32(index as u32);
+            }
+        }
+        frame(&mut env, out)
+    })
 }

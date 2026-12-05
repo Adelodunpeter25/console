@@ -114,115 +114,29 @@ impl AutocompleteItem {
     }
 }
 
-/// Detect the trigger immediately before the composer's caret.
-///
-/// Slash commands must begin at whitespace or the beginning of the prompt.
-/// File references use the same boundary rule, which prevents email addresses,
-/// URLs, and ordinary prose from opening the popup.
+/// Detect the trigger immediately before the composer's caret, using the
+/// shared detection rules. The local range keeps existing UI call sites
+/// working while the shared API only needs the trigger's start byte.
 pub fn detect_trigger(value: &str, cursor: usize) -> Option<AutocompleteTrigger> {
-    let cursor = cursor.min(value.len());
-    if !value.is_char_boundary(cursor) {
-        return None;
-    }
-    let before = &value[..cursor];
-    // Find the trigger nearest to the caret. A slash command can appear after
-    // whitespace anywhere in the prompt, not only at the beginning of a line.
-    // Searching backwards also makes multiple commands in one prompt behave
-    // naturally: only the command currently being typed is replaced.
-    if let Some(slash) = before.char_indices().rev().find_map(|(index, character)| {
-        (character == '/'
-            && (index == 0
-                || before[..index]
-                    .chars()
-                    .next_back()
-                    .is_some_and(char::is_whitespace)))
-        .then_some(index)
-    }) {
-        let query_start = slash + 1;
-        if value.is_char_boundary(query_start) {
-            let query = &value[query_start..cursor];
-            if query.chars().all(valid_command_character) {
-                return Some(AutocompleteTrigger {
-                    kind: AutocompleteKind::Command,
-                    range: slash..cursor,
-                    query: query.to_owned(),
-                });
-            }
-        }
-    }
+    use console_shared::composer::trigger::ComposerTriggerKind;
 
-    // `$` chat references: same boundary rule as `/` (start, whitespace, or
-    // opening punctuation), slug/id characters only. Digit-only queries are
-    // prices, not refs — the server only treats a digit-led token as a ref
-    // when it looks like a session id.
-    if let Some(dollar) = before
-        .char_indices()
-        .rev()
-        .find_map(|(index, character)| (character == '$').then_some(index))
-    {
-        let previous = before[..dollar].chars().next_back();
-        let query = &value[dollar + 1..cursor];
-        let boundary = previous.is_none()
-            || previous.is_some_and(|c| c.is_whitespace() || "([{<\"'".contains(c));
-        if boundary
-            && query.chars().all(valid_ref_character)
-            && !(query.chars().all(|c| c.is_ascii_digit()) && !query.is_empty())
-        {
-            return Some(AutocompleteTrigger {
-                kind: AutocompleteKind::Chat,
-                range: dollar..cursor,
-                query: query.to_owned(),
-            });
-        }
-    }
-
-    let at_start = before
-        .char_indices()
-        .rev()
-        .find_map(|(index, character)| (character == '@').then_some(index))?;
-    let previous = before[..at_start].chars().next_back();
-    let query = &value[at_start + 1..cursor];
-    if (previous.is_none() || previous.is_some_and(char::is_whitespace))
-        && query.chars().all(valid_file_character)
-    {
-        return Some(AutocompleteTrigger {
-            kind: AutocompleteKind::File,
-            range: at_start..cursor,
-            query: query.to_owned(),
-        });
-    }
-
-    None
+    let trigger = console_shared::composer::trigger::detect_trigger(value, cursor)?;
+    let kind = match trigger.kind {
+        ComposerTriggerKind::Slash => AutocompleteKind::Command,
+        ComposerTriggerKind::File => AutocompleteKind::File,
+        ComposerTriggerKind::Chat => AutocompleteKind::Chat,
+    };
+    Some(AutocompleteTrigger {
+        kind,
+        range: trigger.start..cursor.min(value.len()),
+        query: trigger.query,
+    })
 }
 
-fn valid_command_character(character: char) -> bool {
-    character.is_ascii_alphanumeric() || matches!(character, '_' | '-' | ':')
-}
-
-fn valid_ref_character(character: char) -> bool {
-    character.is_ascii_alphanumeric() || matches!(character, '_' | '-')
-}
-
-/// Chat-title slug, mirroring the server's SlugifyTitle: lowercase, every
-/// run of non-letters/digits collapsed to one '-', trimmed. A `$` ref typed
+/// Chat-title slug shared with the server and mobile client. A `$` ref typed
 /// from this slug resolves server-side against the chat's title.
 pub fn slugify_chat_title(title: &str) -> String {
-    let mut out = String::new();
-    let mut last_dash = true;
-    for character in title.to_lowercase().chars() {
-        if character.is_alphanumeric() {
-            out.push(character);
-            last_dash = false;
-        } else if !last_dash {
-            out.push('-');
-            last_dash = true;
-        }
-    }
-    out.trim_matches('-').to_owned()
-}
-
-fn valid_file_character(character: char) -> bool {
-    character.is_ascii_alphanumeric() || matches!(character, '_' | '-' | '.' | '/')
+    console_shared::composer::trigger::slugify_title(title)
 }
 
 const MAX_AUTOCOMPLETE_ITEMS: usize = 80;

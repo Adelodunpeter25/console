@@ -1,5 +1,6 @@
 package com.console.mobile.core.util
 
+import com.console.mobile.SharedNative
 import console.v1.GitFileEntry
 import console.v1.SessionFileChange
 
@@ -15,15 +16,9 @@ data class ChangesRow(
     val turnIndex: Int = 0,
 )
 
-fun dirOf(path: String): String {
-    val i = path.lastIndexOf('/')
-    return if (i > 0) path.substring(0, i) else ""
-}
+fun dirOf(path: String): String = SharedNative.parentDir(path)
 
-fun baseOf(path: String): String {
-    val i = path.lastIndexOf('/')
-    return if (i >= 0) path.substring(i + 1) else path
-}
+fun baseOf(path: String): String = SharedNative.baseName(path)
 
 fun stripRepoPrefix(path: String, repoPath: String?): String {
     if (!repoPath.isNullOrEmpty() && path.startsWith("$repoPath/")) return path.substring(repoPath.length + 1)
@@ -36,34 +31,17 @@ data class ChangeTotals(val files: Int, val additions: Int, val deletions: Int)
  * Totals for a changes summary: one file per unique path (a file edited over
  * several turns is still one file), with the churn summed across every row.
  */
-fun changeSummary(changes: List<SessionFileChange>): ChangeTotals =
-    ChangeTotals(
-        files = changes.distinctBy { it.path }.size,
-        additions = changes.sumOf { it.additions },
-        deletions = changes.sumOf { it.deletions },
+fun changeSummary(changes: List<SessionFileChange>): ChangeTotals {
+    val totals = SharedNative.changeTotals(
+        changes.map { it.path },
+        changes.map { it.additions },
+        changes.map { it.deletions },
     )
-
-/** 999 -> "999", 4279 -> "4.3k", 1_250_000 -> "1.3M"; one decimal, half up, no trailing ".0". */
-fun formatCompactCount(n: Int): String {
-    if (n < 1_000) return n.toString()
-    var tenths: Int
-    var suffix: String
-    if (n < 1_000_000) {
-        tenths = (n + 50) / 100
-        suffix = "k"
-    } else {
-        tenths = ((n.toLong() + 50_000L) / 100_000L).toInt()
-        suffix = "M"
-    }
-    // 999_950 rounds up to 1000.0k, which reads better as 1M.
-    if (suffix == "k" && tenths >= 10_000) {
-        tenths = 10
-        suffix = "M"
-    }
-    val whole = tenths / 10
-    val frac = tenths % 10
-    return if (frac == 0) "$whole$suffix" else "$whole.$frac$suffix"
+    return ChangeTotals(totals.first, totals.second, totals.third)
 }
+
+/** 999 -> "999", 4279 -> "4.3k", 1_250_000 -> "1.3M"; one decimal, no trailing ".0". */
+fun formatCompactCount(n: Int): String = SharedNative.compactCount(n)
 
 /** One arc of a ring: start and length as fractions of the circle, 0.0 at 12 o'clock. */
 data class RingSpan(val start: Float, val len: Float)

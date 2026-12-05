@@ -118,15 +118,18 @@ pub enum FaviconState {
 
 /// The host worth fetching a favicon for, or `None` for local targets.
 pub fn favicon_host(url_or_host: &str) -> Option<String> {
-    let host = url_host(url_or_host);
-    if host.is_empty()
-        || host.eq_ignore_ascii_case("localhost")
-        || host.starts_with("127.")
-        || host.starts_with("0.0.0.0")
+    // The shared rule only accepts http(s)/www addresses; a bare host from
+    // the address bar is given the harmless http scheme for the check.
+    let candidate = if url_or_host.contains("://")
+        || url_or_host
+            .get(..4)
+            .is_some_and(|head| head.eq_ignore_ascii_case("www."))
     {
-        return None;
-    }
-    Some(host.to_string())
+        url_or_host.to_owned()
+    } else {
+        format!("http://{url_or_host}")
+    };
+    console_shared::host::favicon_host(&candidate)
 }
 
 /// Retrieve a cached favicon `gpui::Image` for the given host or URL.

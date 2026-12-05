@@ -1,5 +1,6 @@
 package com.console.mobile.core.realtime
 
+import com.console.mobile.SharedNative
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,16 +22,15 @@ class EventBusCursors {
 
     /** Advance a cursor, never backwards. */
     fun note(serverId: String, seq: Long?) {
-        if (seq == null || seq <= 0) return
         _state.update { current ->
-            val held = current[serverId]
-            if (held != null && held >= seq) current else current + (serverId to seq)
+            val advanced = SharedNative.cursorAdvance(current[serverId], seq)
+            if (advanced == null || advanced == current[serverId]) current else current + (serverId to advanced)
         }
     }
 
     /** A reset says the old cursor is meaningless; replace it outright. */
     fun reset(serverId: String, seq: Long) {
-        _state.update { it + (serverId to seq) }
+        _state.update { it + (serverId to SharedNative.cursorReset(seq)) }
     }
 
     fun clear(serverId: String) {

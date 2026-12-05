@@ -6,6 +6,7 @@ import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.console.mobile.AppContainer
 import com.console.mobile.BuildConfig
+import com.console.mobile.SharedNative
 import java.io.File
 import java.io.IOException
 import kotlinx.serialization.Serializable
@@ -22,7 +23,8 @@ private val json = Json { ignoreUnknownKeys = true }
 
 fun parseUpdateManifest(text: String): UpdateManifest = json.decodeFromString(text)
 
-fun UpdateManifest.isNewerThan(installedVersionCode: Int): Boolean = versionCode > installedVersionCode
+fun UpdateManifest.isNewerThan(installedVersionCode: Int): Boolean =
+    SharedNative.updateIsNewer(versionCode.toLong(), installedVersionCode.toLong())
 
 object AppUpdater {
     private val installedVersionCode get() = BuildConfig.VERSION_CODE

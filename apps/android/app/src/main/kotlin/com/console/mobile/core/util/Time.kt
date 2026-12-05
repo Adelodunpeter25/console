@@ -1,5 +1,6 @@
 package com.console.mobile.core.util
 
+import com.console.mobile.SharedNative
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -29,18 +30,12 @@ fun formatMessageTime(dateInput: Any?): String {
  * date like "Oct 29" once older than a week. [timestampMs] is Unix milliseconds.
  */
 fun formatTimeAgo(timestampMs: Long, nowMs: Long = System.currentTimeMillis()): String {
-    val seconds = ((nowMs - timestampMs) / 1000).coerceAtLeast(0)
-    return when {
-        seconds < 60 -> "just now"
-        seconds < 3_600 -> "${seconds / 60}m ago"
-        seconds < 86_400 -> "${seconds / 3_600}h ago"
-        seconds < 604_800 -> "${seconds / 86_400}d ago"
-        else -> try {
-            Instant.ofEpochMilli(timestampMs).atZone(ZONE_ID).format(DATE_AGO_FORMATTER)
-        } catch (_: Exception) {
-            ""
-        }
+    val dateText = try {
+        Instant.ofEpochMilli(timestampMs).atZone(ZONE_ID).format(DATE_AGO_FORMATTER)
+    } catch (_: Exception) {
+        ""
     }
+    return SharedNative.timeAgo(timestampMs, nowMs, dateText)
 }
 
 fun formatRelativeTime(dateInput: Any?, nowMs: Long = System.currentTimeMillis()): String {

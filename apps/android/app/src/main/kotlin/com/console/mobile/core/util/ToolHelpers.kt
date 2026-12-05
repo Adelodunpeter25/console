@@ -18,10 +18,6 @@ import io.github.lyxnx.compose.ui.tablericons.outline.Tool
 import com.console.mobile.SharedNative
 import com.console.mobile.data.model.ToolCall
 import com.console.mobile.data.model.ToolResult
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonPrimitive
 
 // Tool names are classified server-side (console.v1 ToolCall.icon); this
 // maps the server's icon keys to glyphs.
@@ -55,63 +51,26 @@ fun formatUnknown(v: Any?): String = when (v) {
     else -> v.toString()
 }
 
-fun getFileName(filePath: String?): String {
-    if (filePath.isNullOrEmpty()) return ""
-    val clean = filePath.replace('\\', '/')
-    return clean.split('/').lastOrNull().orEmpty().ifEmpty { filePath }
-}
+fun getFileName(filePath: String?): String =
+    if (filePath.isNullOrEmpty()) "" else SharedNative.baseName(filePath)
 
-fun toRelativePath(filePath: String?, cwd: String?): String {
-    if (filePath.isNullOrEmpty()) return ""
-    val p = filePath.replace('\\', '/')
-    val c = cwd?.replace('\\', '/')?.trimEnd('/')
-    if (!c.isNullOrEmpty() && (p == c || p.startsWith("$c/"))) {
-        return if (p == c) "." else p.substring(c.length + 1)
-    }
-    return p
-}
+fun toRelativePath(filePath: String?, cwd: String?): String =
+    if (filePath.isNullOrEmpty()) "" else SharedNative.toolRelativePath(filePath, cwd)
 
 /** Collapse every whitespace run (newlines, tabs, spaces) to single spaces so
  * a summary always fits on one line. */
-fun singleLine(value: String): String =
-    value.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
+fun singleLine(value: String): String = SharedNative.toolSingleLine(value)
 
-fun truncate(value: String, maxChars: Int): String =
-    if (value.length <= maxChars) value else value.take(maxChars) + "…"
+fun truncate(value: String, maxChars: Int): String = SharedNative.toolTruncate(value, maxChars)
 
-fun resultText(result: ToolResult): String {
-    val c = result.content ?: return "null"
-    if (c is JsonPrimitive) return if (c.isString) c.content else c.toString()
-    if (c is JsonObject) {
-        val text = (c["text"] as? JsonPrimitive)?.takeIf { it.isString }?.content
-        if (text != null) return text
-        val inner = c["content"]
-        if (inner != null && inner != c) return resultText(result.copy(content = inner))
-        return c.toString()
-    }
-    if (c is JsonArray) {
-        return c.joinToString("\n") { el ->
-            when {
-                el is JsonPrimitive && el.isString -> el.content
-                el is JsonObject && (el["type"] as? JsonPrimitive)?.content == "text" ->
-                    (el["text"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
-                else -> ""
-            }
-        }
-    }
-    return c.toString()
-}
+fun resultText(result: ToolResult): String =
+    SharedNative.toolResultText(result.content?.toString() ?: "null")
 
 // Tool labels, the edit/write/read classification and the per-file diffs now
 // come from `console-shared` through `SharedNative`; only Compose icons and the
 // argument summaries below are Android-specific.
 
 /** The target path of a file-oriented call, across the argument aliases. */
-fun argumentPath(call: ToolCall): String? {
-    val obj = call.arguments as? JsonObject ?: return null
-    for (key in listOf("path", "filePath", "targetFile", "absolutePath")) {
-        (obj[key] as? JsonPrimitive)?.takeIf { it.isString }?.let { return it.content }
-    }
-    return null
-}
+fun argumentPath(call: ToolCall): String? =
+    SharedNative.toolArgumentPath(call.arguments?.toString() ?: "{}")
 

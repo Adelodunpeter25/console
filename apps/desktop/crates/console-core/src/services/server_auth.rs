@@ -125,20 +125,8 @@ impl ServerAuthService {
 /// name (the tunnel a QR names) is https, because asking it over http is
 /// answered with a not-found page rather than an error a user can act on.
 fn normalize_server_url(host: &str) -> String {
-    let trimmed = host.trim().trim_end_matches('/');
-    if trimmed.is_empty() {
-        return "http://localhost:3000".to_string();
-    }
-    if trimmed.starts_with("http://")
-        || trimmed.starts_with("https://")
-        || trimmed.starts_with("console-iroh://")
-    {
-        return trimmed.to_string();
-    }
-    format!(
-        "{}://{trimmed}",
-        console_shared::pairing::default_scheme(trimmed)
-    )
+    console_shared::pairing::normalize_backend_url(host)
+        .unwrap_or_else(|| "http://localhost:3000".to_string())
 }
 
 /// Unwrap the `{success, data}` envelope and hand back `data` as raw JSON.

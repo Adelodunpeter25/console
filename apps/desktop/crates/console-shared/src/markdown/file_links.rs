@@ -162,6 +162,40 @@ pub fn resolve_file_link(link: &str, cwd: Option<&str>, project_path: Option<&st
     relative.to_owned()
 }
 
+/// Like [`resolve_file_link`], but leaves `~/` paths for the caller (e.g. a
+/// platform bridge that resolves home paths on its own side).
+pub fn resolve_file_link_keep_home(
+    link: &str,
+    cwd: Option<&str>,
+    project_path: Option<&str>,
+) -> String {
+    let mut raw = link.trim().to_owned();
+    if raw.starts_with("file://") {
+        raw = raw.trim_start_matches("file://").to_owned();
+        if let Some(stripped) = raw.strip_prefix("localhost") {
+            raw = stripped.to_owned();
+        }
+    }
+    let mut path = strip_line_suffix(&raw).trim().to_owned();
+    if path.contains('%') {
+        path = percent_decode(&path);
+    }
+    if path.starts_with("~/") {
+        return path;
+    }
+    if path.starts_with('/') || path.starts_with('\\') {
+        return path;
+    }
+    let relative = path.strip_prefix("./").unwrap_or(&path);
+    if let Some(cwd) = cwd.filter(|c| !c.is_empty()) {
+        return crate::path::join_path_lexical(cwd, relative);
+    }
+    if let Some(root) = project_path.filter(|p| !p.is_empty()) {
+        return crate::path::join_path_lexical(root, relative);
+    }
+    relative.to_owned()
+}
+
 fn percent_decode(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut chars = s.chars();

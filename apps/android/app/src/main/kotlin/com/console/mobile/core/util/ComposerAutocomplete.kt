@@ -1,5 +1,7 @@
 package com.console.mobile.core.util
 
+import com.console.mobile.SharedNative
+
 sealed class ComposerTrigger {
     abstract val start: Int
     abstract val query: String
@@ -16,64 +18,21 @@ sealed class ComposerTrigger {
  * and the cursor.
  */
 fun detectComposerTrigger(text: String, cursor: Int): ComposerTrigger? {
-    if (cursor <= 0 || cursor > text.length) return null
-
-    // The nearest slash that starts a command wins, so a later command in the
-    // same message replaces only its own `/query` when accepted.
-    for (index in cursor - 1 downTo 0) {
-        if (text[index] != '/') continue
-        if (index != 0 && !text[index - 1].isWhitespace()) continue
-        val query = text.substring(index + 1, cursor)
-        if (query.all(::isValidCommandCharacter)) {
-            return ComposerTrigger.Slash(start = index, query = query)
-        }
-        break
+    val found = SharedNative.composerTrigger(text, cursor) ?: return null
+    val range = found.start until found.end
+    return when (found.kind) {
+        SharedNative.ComposerTriggerKind.SLASH -> ComposerTrigger.Slash(range.first, found.query)
+        SharedNative.ComposerTriggerKind.FILE -> ComposerTrigger.Mention(range.first, found.query)
+        SharedNative.ComposerTriggerKind.CHAT -> ComposerTrigger.Chat(range.first, found.query)
     }
-
-    val dollar = text.lastIndexOf('$', startIndex = cursor - 1)
-    if (dollar >= 0 && (dollar == 0 || text[dollar - 1].isWhitespace() || text[dollar - 1] in "([{<\"'")) {
-        val query = text.substring(dollar + 1, cursor)
-        // Digit-only queries are prices/amounts, not chat refs (the server
-        // only treats a digit-led token as a ref when it looks like an id).
-        if (query.all(::isRefCharacter) && !(query.isNotEmpty() && query.all(Char::isDigit))) {
-            return ComposerTrigger.Chat(start = dollar, query = query)
-        }
-    }
-
-    val at = text.lastIndexOf('@', startIndex = cursor - 1)
-    if (at >= 0) {
-        val span = text.substring(at, cursor)
-        if (span.none(Char::isWhitespace)) {
-            return ComposerTrigger.Mention(start = at, query = span.removePrefix("@"))
-        }
-    }
-
-    return null
 }
-
-private fun isRefCharacter(character: Char): Boolean =
-    character in 'a'..'z' || character in 'A'..'Z' || character in '0'..'9' ||
-        character == '_' || character == '-'
 
 /**
  * Chat-title slug, mirroring the server's SlugifyTitle: lowercase, every
  * run of non-letters/digits collapsed to one '-', trimmed. A `$` ref typed
  * from this slug resolves server-side against the chat's title.
  */
-fun slugifyChatTitle(title: String): String {
-    val out = StringBuilder()
-    var lastDash = true
-    for (r in title.lowercase()) {
-        if (r.isLetterOrDigit()) {
-            out.append(r)
-            lastDash = false
-        } else if (!lastDash) {
-            out.append('-')
-            lastDash = true
-        }
-    }
-    return out.toString().trim('-')
-}
+fun slugifyChatTitle(title: String): String = SharedNative.composerTriggerSlug(title)
 
 /**
  * `$` chat-ref suggestions from the same-project session list: the current
@@ -107,7 +66,3 @@ fun filterChatRefs(
             }.thenBy { it.title },
         )
 }
-
-private fun isValidCommandCharacter(character: Char): Boolean =
-    character in 'a'..'z' || character in 'A'..'Z' || character in '0'..'9' ||
-        character == '_' || character == '-' || character == ':'

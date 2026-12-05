@@ -117,6 +117,30 @@ pub fn is_node_id(host: &str) -> bool {
     host.len() == 64 && host.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
+/// Normalize a pasted backend address into the URL the client dials.
+/// Returns `None` for empty input or an iroh address without a valid node id.
+pub fn normalize_backend_url(input: &str) -> Option<String> {
+    const IROH_PREFIX: &str = "console-iroh://";
+    let trimmed = input.trim().trim_end_matches('/');
+    if trimmed.is_empty() {
+        return None;
+    }
+    if trimmed
+        .get(..IROH_PREFIX.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(IROH_PREFIX))
+    {
+        return iroh_node_id(trimmed).map(|node| format!("{IROH_PREFIX}{node}"));
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with("http://") || lower.starts_with("https://") {
+        return Some(trimmed.to_owned());
+    }
+    Some(format!(
+        "{}://{trimmed}",
+        default_scheme(trimmed)
+    ))
+}
+
 /// The node ID of a `console-iroh://<node-id>[/...]` address, if it is one.
 pub fn iroh_node_id(url: &str) -> Option<&str> {
     let rest = url.trim().strip_prefix("console-iroh://")?;

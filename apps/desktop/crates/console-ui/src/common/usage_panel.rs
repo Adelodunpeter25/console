@@ -2,8 +2,9 @@
 //! provider. Displays progress bars for each limit, reset times, and status colors.
 
 use console_core::{ContextSnapshot, UsageLimit, UsageReport};
+use console_shared::usage::{UsageTone, context_tone, limit_tone};
 use gpui::{
-    App, Div, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window, div, px,
+    App, Div, Hsla, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window, div, px,
     relative,
 };
 
@@ -163,29 +164,20 @@ impl RenderOnce for UsagePanel {
 
 fn render_context_bar(snapshot: &ContextSnapshot, theme: &Theme) -> impl IntoElement {
     let percent = snapshot.percent_used.clamp(0.0, 100.0);
-    let threshold = (snapshot.threshold_ratio * 100.0).clamp(0.0, 100.0);
-
-    let status_color = if percent >= threshold {
-        theme.danger
-    } else if percent >= 50.0 {
-        theme.warning
-    } else {
-        theme.gauge
-    };
-
-    meter_bar(theme, percent, status_color)
+    meter_bar(
+        theme,
+        percent,
+        tone_color(context_tone(percent, snapshot.threshold_ratio), theme),
+    )
 }
 
 fn render_limit_row(limit: &UsageLimit, theme: &Theme) -> impl IntoElement {
     let percent = resolve_used_percent(limit);
 
-    let status_color = if percent >= 95.0 || limit.status.as_deref() == Some("exhausted") {
-        theme.danger
-    } else if percent >= 80.0 || limit.status.as_deref() == Some("warning") {
-        theme.warning
-    } else {
-        theme.gauge
-    };
+    let status_color = tone_color(
+        limit_tone(limit.status.as_deref().unwrap_or(""), percent),
+        theme,
+    );
 
     let reset_label = limit
         .window
@@ -193,7 +185,15 @@ fn render_limit_row(limit: &UsageLimit, theme: &Theme) -> impl IntoElement {
         .and_then(|w| w.reset_label.as_ref())
         .cloned();
 
-    let value_label = format_usage_value(limit, percent);
+    let value_label = match limit.amount.as_ref() {
+        Some(amount) => console_shared::usage::format_usage_value(
+            amount.used,
+            amount.limit,
+            &amount.unit,
+            percent,
+        ),
+        None => format!("{percent:.0}%"),
+    };
 
     div()
         .flex()
@@ -277,47 +277,10 @@ fn resolve_used_percent(limit: &UsageLimit) -> f64 {
     0.0
 }
 
-fn format_usage_value(limit: &UsageLimit, percent: f64) -> String {
-    let Some(amount) = limit.amount.as_ref() else {
-        return format!("{:.0}%", percent);
-    };
-    match (amount.used, amount.limit) {
-        (Some(used), Some(limit_val)) if amount.unit != "percent" => {
-            format!(
-                "{}/{}",
-                format_amount(used, &amount.unit),
-                format_amount(limit_val, &amount.unit)
-            )
-        }
-        (Some(used), None) if amount.unit != "percent" => {
-            format!("{} used", format_amount(used, &amount.unit))
-        }
-        _ => format!("{:.0}%", percent),
-    }
-}
-
-fn format_amount(value: f64, unit: &str) -> String {
-    match unit {
-        "minutes" => {
-            let hours = value / 60.0;
-            if hours >= 1.0 {
-                format!("{:.1}h", hours)
-            } else {
-                format!("{:.0}m", value)
-            }
-        }
-        "tokens" => {
-            if value >= 1_000_000.0 {
-                format!("{:.1}M", value / 1_000_000.0)
-            } else if value >= 1_000.0 {
-                format!("{:.1}K", value / 1_000.0)
-            } else {
-                format!("{:.0}", value)
-            }
-        }
-        "percent" => format!("{:.0}%", value),
-        "requests" => format!("{:.0}", value),
-        "usd" => format!("${:.2}", value),
-        _ => format!("{:.0}", value),
+fn tone_color(tone: UsageTone, theme: &Theme) -> Hsla {
+    match tone {
+        UsageTone::Normal => theme.gauge,
+        UsageTone::Warning => theme.warning,
+        UsageTone::Danger => theme.danger,
     }
 }

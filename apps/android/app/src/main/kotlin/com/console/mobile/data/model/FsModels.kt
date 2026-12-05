@@ -1,5 +1,7 @@
 package com.console.mobile.data.model
 
+import com.console.mobile.SharedNative
+
 const val IMAGE_MAX_BYTES: Long = 10 * 1024 * 1024
 const val SVG_EXTENSION = ".svg"
 
@@ -85,15 +87,19 @@ fun isHtmlFileName(fileName: String): Boolean = HTML_EXTENSIONS.contains(extensi
 /** How the file viewer renders a file: fetched image bytes, a media player, HTML preview, a details card, or text. */
 enum class FilePreviewKind { IMAGE, VIDEO, AUDIO, PDF, HTML, DETAILS, BLOCKED, TEXT }
 
-fun filePreviewKind(fileName: String): FilePreviewKind = when {
-    isPreviewableImageName(fileName) || isSvgFileName(fileName) -> FilePreviewKind.IMAGE
-    VIDEO_EXTENSIONS.contains(extensionOf(fileName)) -> FilePreviewKind.VIDEO
-    AUDIO_EXTENSIONS.contains(extensionOf(fileName)) -> FilePreviewKind.AUDIO
-    PDF_EXTENSIONS.contains(extensionOf(fileName)) -> FilePreviewKind.PDF
-    isHtmlFileName(fileName) -> FilePreviewKind.HTML
-    isLockFileName(fileName) -> FilePreviewKind.BLOCKED
-    isBinaryFileName(fileName) -> FilePreviewKind.DETAILS
-    else -> FilePreviewKind.TEXT
+fun filePreviewKind(fileName: String): FilePreviewKind {
+    // Android previews HTML in the app; the shared kind has no HTML variant.
+    if (isHtmlFileName(fileName)) return FilePreviewKind.HTML
+    if (isLockFileName(fileName)) return FilePreviewKind.BLOCKED
+    return when (SharedNative.fileKindToken(fileName)) {
+        "SVG", "RASTERIMAGE" -> FilePreviewKind.IMAGE
+        "VIDEO" -> FilePreviewKind.VIDEO
+        "AUDIO" -> FilePreviewKind.AUDIO
+        "PDF" -> FilePreviewKind.PDF
+        "DETAILS" -> FilePreviewKind.DETAILS
+        "BLOCKED" -> FilePreviewKind.BLOCKED
+        else -> FilePreviewKind.TEXT
+    }
 }
 
 fun formatBytes(bytes: Long): String = when {
