@@ -58,11 +58,9 @@ pub type ReviewSyncCommentsHandler = Rc<
 >;
 /// Picking a commit: `None` means the working tree.
 pub type ReviewPickCommitHandler = Rc<dyn Fn(Option<String>, &mut Window, &mut App) + 'static>;
-/// Asking for the next page of history, reported with whether a search is
-/// active so the caller can page a filtered list instead of appending. Takes no
-/// window: paging only starts a fetch, and a window is not available where the
-/// scroll position is read.
-pub type ReviewLoadMoreHandler = Rc<dyn Fn(bool, &mut App) + 'static>;
+/// Asking for the next page of history. Takes no window: paging only starts a
+/// fetch, and none is available where the scroll position is read.
+pub type ReviewLoadMoreHandler = Rc<dyn Fn(&mut App) + 'static>;
 
 #[derive(IntoElement)]
 pub struct ReviewTab {
@@ -81,22 +79,45 @@ pub struct ReviewTab {
     /// The picker's open state, held by the app so it survives the per-frame
     /// rebuild of this view.
     menu: ContextMenuHandle,
-    /// The picker's row list. Virtualised, and re-rendered on scroll, which is
-    /// how the paging check gets to run at all.
+    /// The picker's row list. Virtualised, and the only place that sees a
+    /// scroll — so it is what drives paging (see [`ReviewTab::load_more`]).
     commit_list_state: ListState,
-    /// False once history has run out, so the list stops asking for pages.
-    has_more: bool,
     loading: bool,
     expanded: std::collections::HashSet<String>,
     on_toggle_collapsed: Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
     on_comment_target: ReviewCommentTargetHandler,
     sync_comments: ReviewSyncCommentsHandler,
     on_pick_commit: ReviewPickCommitHandler,
-    on_load_more: ReviewLoadMoreHandler,
     list_state: Option<ListState>,
 }
 
 impl ReviewTab {
+    /// Install the paging listener on the picker's row list.
+    ///
+    /// The list reports its visible range every time it scrolls, which is the
+    /// only reliable moment to ask for more: a check run from `render` sees the
+    /// offset once, before the list has been laid out, and scrolling an inner
+    /// list does not re-render the Changes tab around it. That is why the
+    /// previous render-time check fetched page one and then never again.
+    ///
+    /// Installed once per checkout, right after the row list is created, so
+    /// re-rendering the tab does not replace a handler mid-scroll. Whether
+    /// there is more to fetch is the caller's question, asked when the handler
+    /// fires: it is discovered later, so it cannot be captured here.
+    pub fn load_more(&self, on_load_more: ReviewLoadMoreHandler) {
+        self.commit_list_state
+            .set_scroll_handler(move |event, _window, cx| {
+                if event.count == 0 {
+                    return;
+                }
+                // Ask before the true end so the next page arrives while the
+                // reader is still moving, not after they stall at the bottom.
+                if event.visible_range.end + PICKER_PAGE_ROWS >= event.count {
+                    on_load_more(cx);
+                }
+            });
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         rows: Rc<[ChangesRow]>,
@@ -106,14 +127,12 @@ impl ReviewTab {
         commits: Rc<[GitCommit]>,
         search: Entity<ComposerInput>,
         menu: ContextMenuHandle,
-        has_more: bool,
         loading: bool,
         expanded: std::collections::HashSet<String>,
         on_toggle_collapsed: Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
         on_comment_target: ReviewCommentTargetHandler,
         sync_comments: ReviewSyncCommentsHandler,
         on_pick_commit: ReviewPickCommitHandler,
-        on_load_more: ReviewLoadMoreHandler,
     ) -> Self {
         Self {
             rows,
@@ -123,14 +142,12 @@ impl ReviewTab {
             commits,
             search,
             menu,
-            has_more,
             loading,
             expanded,
             on_toggle_collapsed,
             on_comment_target,
             sync_comments,
             on_pick_commit,
-            on_load_more,
             list_state: None,
             commit_list_state: ListState::new(0, gpui::ListAlignment::Top, px(0.0)),
         }
@@ -358,8 +375,6 @@ impl ReviewTab {
             let selected = self.commit.clone();
             let on_pick = self.on_pick_commit.clone();
             let loading = self.loading;
-            let has_more = self.has_more;
-            let on_load_more = self.on_load_more.clone();
             let commit_list_state = self.commit_list_state.clone();
             move |handle: &ContextMenuHandle, _window: &mut Window, cx: &mut App| {
                 // The typed text, not the applied query: it decides whether the
@@ -372,12 +387,9 @@ impl ReviewTab {
                     selected.as_deref(),
                     &query,
                     loading,
-                    has_more,
                     &on_pick,
-                    &on_load_more,
                     &commit_list_state,
                     Theme::current(cx),
-                    cx,
                 )
             }
         };
@@ -385,17 +397,14 @@ impl ReviewTab {
     }
 }
 
-/// The open commit list: a search field, then the filtered history.
+/// The open commit list: a search field, then the loaded history.
 ///
 /// The working tree sits first and is hidden while a query is active: it is a
 /// source, not a commit, so filtering it away would be confusing.
 ///
-/// The rows are a virtualised [list], not a column of divs, for two reasons: a
-/// long history costs nothing to keep around, and a list re-renders as it
-/// scrolls — which is the only way the paging check below ever runs. A plain
-/// `overflow_y_scroll` div never notifies on scroll, so the "load more" check
-/// sat in a paint callback that only fired when something else forced a
-/// rebuild, and the end of the list was never actually detected.
+/// The rows are a virtualised [list], not a column of divs: a long history costs
+/// nothing to keep around. Paging is not driven from here — see
+/// [`ReviewTab::load_more`] — because a render-time check cannot see a scroll.
 #[allow(clippy::too_many_arguments)]
 fn picker_panel(
     handle: &ContextMenuHandle,
@@ -404,12 +413,9 @@ fn picker_panel(
     selected_sha: Option<&str>,
     query: &str,
     loading: bool,
-    has_more: bool,
     on_pick: &ReviewPickCommitHandler,
-    on_load_more: &ReviewLoadMoreHandler,
     list_state: &ListState,
     theme: Theme,
-    cx: &mut App,
 ) -> AnyElement {
     // No filtering here. The rows arrive already matched by the server, which
     // is the only place that can see the whole history — matching locally would
@@ -441,26 +447,6 @@ fn picker_panel(
             // stamp would crowd out the subject.
             Some(crate::utils::format_commit_time_ago(&commit.date)),
         ));
-    }
-
-    // The end of the loaded history is on screen, so ask for the next page.
-    // Deferred a frame, like the transcript's auto-load: this runs during
-    // render, and the page it starts replaces the list being rendered. Asking
-    // again before the page lands is harmless — `fetch_more` refuses while the
-    // same checkout already has a page in flight.
-    if has_more && !loading {
-        let top = list_state.logical_scroll_top();
-        let end_on_screen = top.item_ix + PICKER_PAGE_ROWS >= entries.len();
-        if end_on_screen {
-            let on_load_more = on_load_more.clone();
-            cx.spawn(async move |cx| {
-                cx.background_executor()
-                    .timer(std::time::Duration::from_millis(16))
-                    .await;
-                cx.update(|cx| on_load_more(searching, cx));
-            })
-            .detach();
-        }
     }
 
     let empty = entries.is_empty();

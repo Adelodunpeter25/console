@@ -1033,21 +1033,32 @@ impl ConsoleDesktopApp {
             )
         };
         // Scrolling to the end of the loaded history asks for the next page.
-        // The search flag travels with the request: a filtered list reloads
-        // from the top instead of appending to it.
         let on_load_more: console_ui::viewer::review_tab::ReviewLoadMoreHandler = {
             let entity = entity.clone();
             let repo_path = repo_path.clone();
             let server_id = server_id.clone();
-            Rc::new(move |_searching: bool, cx: &mut gpui::App| {
+            let checkout_key = checkout_key.clone();
+            Rc::new(move |cx: &mut gpui::App| {
                 if let Some(app) = entity.upgrade() {
                     let repo_path = repo_path.clone();
                     let server_id = server_id.clone();
+                    let checkout_key = checkout_key.clone();
                     app.update(cx, |this, cx| {
-                        // The query comes from state, not from the frame that
+                        // The query comes from state, not from the scroll that
                         // asked: the list on screen belongs to whatever query
                         // was applied when its rows were fetched.
                         let query = this.changes_review_query.clone();
+                        // Read the end-of-history flag now rather than
+                        // capturing it. The last page is what discovers the
+                        // end, so a captured "true" would ask forever.
+                        let more = this
+                            .changes_review_more
+                            .get(&Self::changes_review_history_key(&checkout_key, &query))
+                            .map(|(_, more)| *more)
+                            .unwrap_or(false);
+                        if !more {
+                            return;
+                        }
                         this.fetch_more_changes_review_commits(
                             server_id.as_deref(),
                             repo_path.clone(),
@@ -1163,24 +1174,22 @@ impl ConsoleDesktopApp {
         let search_input = self.changes_review_search.clone();
         let menu = self.changes_review_menu.clone();
         // The picker's rows are virtualised, so the scroll position has to
-        // outlive the per-frame rebuild — that is also what lets the list
-        // re-render as it scrolls, which is how paging is detected.
+        // outlive the per-frame rebuild. The row list is also what reports
+        // scroll position, so the paging listener is installed on it here —
+        // once per checkout, the first time its list is created.
+        let commit_list_new = !self.changes_review_commit_list.contains_key(&checkout_key);
         let commit_list_state = self
             .changes_review_commit_list
             .entry(checkout_key.clone())
             .or_insert_with(|| gpui::ListState::new(0, gpui::ListAlignment::Top, px(0.0)))
             .clone();
 
-        // Loading and paging follow the list actually on screen: a search is
-        // being fetched if its key is absent, and its cursor is its own.
+        // Loading follows the list actually on screen: a search is being
+        // fetched if its key is absent. Whether there is more to page in is not
+        // read here at all — the scroll handler asks that when it fires.
         let loading = !self.changes_review_commits.contains_key(&history_key);
-        let has_more = self
-            .changes_review_more
-            .get(&history_key)
-            .map(|(_, more)| *more)
-            .unwrap_or(false);
 
-        console_ui::ReviewTab::new(
+        let tab = console_ui::ReviewTab::new(
             rows,
             commit,
             commit_label,
@@ -1188,18 +1197,22 @@ impl ConsoleDesktopApp {
             commits,
             search_input,
             menu,
-            has_more,
             loading,
             expanded,
             on_toggle_collapsed,
             on_comment_target,
             sync_comments,
             on_pick_commit,
-            on_load_more,
         )
         .list_state(list_state)
-        .commit_list_state(commit_list_state)
-        .into_any_element()
+        .commit_list_state(commit_list_state.clone());
+        // The scroll listener is installed on the row list itself, and only
+        // when that list is new: it cannot be replaced from a render, and
+        // re-registering every frame would drop the handler that is mid-scroll.
+        if commit_list_new {
+            tab.load_more(on_load_more);
+        }
+        tab.into_any_element()
     }
 
     /// The chat tab: transcript, status pills, banners, and the docked
