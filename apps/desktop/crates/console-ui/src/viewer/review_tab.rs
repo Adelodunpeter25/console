@@ -10,8 +10,8 @@ use std::rc::Rc;
 use console_core::types::{ChangesRow, GitCommit};
 use editor_ui::DiffCommentTarget;
 use gpui::{
-    AnyElement, App, Entity, FontWeight, InteractiveElement, IntoElement, ListState, ParentElement,
-    RenderOnce, StatefulInteractiveElement, Styled, Window, div, list,
+    AnyElement, App, Entity, FontWeight, InteractiveElement, IntoElement, ListOffset, ListState,
+    ParentElement, RenderOnce, StatefulInteractiveElement, Styled, Window, div, list,
     prelude::FluentBuilder, px,
 };
 
@@ -39,9 +39,11 @@ const PICKER_PANEL_WIDTH: f32 = 340.0;
 /// vertical padding. Fixed so the rows line up and the list measures once.
 const PICKER_ROW_HEIGHT: f32 = 46.0;
 /// How many rows from the end of the loaded history the list asks for the next
-/// page. Rows, not pixels: the list is virtualised, so only the top index is
-/// known here.
-const PICKER_PAGE_ROWS: usize = 4;
+/// page. Must exceed the rows the viewport shows at once — the panel fits
+/// about six 46px rows in its 260px height — or the check can never be true
+/// even with the list scrolled fully to the bottom (the transcript's
+/// equivalent uses a threshold of 5 for the same reason).
+const PICKER_PAGE_ROWS: usize = 8;
 
 pub type ReviewCommentTargetHandler = Rc<dyn Fn(String, DiffCommentTarget) + 'static>;
 pub type ReviewSyncCommentsHandler = Rc<
@@ -464,9 +466,19 @@ fn picker_panel(
     let empty = entries.is_empty();
     // The list needs its row count before it renders, and a page that lands
     // changes it. Resetting also drops the stale per-row measurements, which is
-    // what makes the appended rows appear instead of the old height lingering.
+    // what makes the appended rows appear instead of the old height lingering —
+    // and it drops the scroll position too, so re-anchor where the reader was,
+    // or a page landing yanks the viewport back to the top and the new rows
+    // look like nothing happened.
     if list_state.item_count() != entries.len() {
+        let top = list_state.logical_scroll_top();
         list_state.reset(entries.len());
+        if !entries.is_empty() {
+            list_state.scroll_to(ListOffset {
+                item_ix: top.item_ix.min(entries.len() - 1),
+                offset_in_item: top.offset_in_item,
+            });
+        }
     }
     let entries = Rc::new(entries);
 
