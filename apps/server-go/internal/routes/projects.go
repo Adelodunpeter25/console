@@ -62,6 +62,11 @@ func failProjectBootstrap(c *fiber.Ctx, err error) error {
 }
 
 func RegisterProjectRoutes(app *fiber.App, projects *projectssvc.ProjectService, bootstrap *projectssvc.ProjectBootstrapService) {
+	// writer scopes the service to the authenticated device so published
+	// events carry that device as origin.
+	writer := func(c *fiber.Ctx) *projectssvc.ProjectService {
+		return projects.WithOrigin(deviceOrigin(c))
+	}
 	app.Get("/api/projects", func(c *fiber.Ctx) error {
 		// Cursor first: see the sessions list for why.
 		seq := events.CurrentSeq()
@@ -89,7 +94,7 @@ func RegisterProjectRoutes(app *fiber.App, projects *projectssvc.ProjectService,
 		if err != nil || !info.IsDir() {
 			return fail400(c, fmt.Errorf("Directory does not exist: %s", abs))
 		}
-		project, err := projects.Create(projectssvc.CreateProjectOptions{
+		project, err := writer(c).Create(projectssvc.CreateProjectOptions{
 			Name: strings.TrimSpace(filepath.Base(abs)), Dir: abs,
 		})
 		if err != nil {
@@ -121,7 +126,7 @@ func RegisterProjectRoutes(app *fiber.App, projects *projectssvc.ProjectService,
 		if err != nil {
 			return fail400(c, err)
 		}
-		project, err := projects.Create(projectssvc.CreateProjectOptions{Name: body.Name, Dir: dir})
+		project, err := writer(c).Create(projectssvc.CreateProjectOptions{Name: body.Name, Dir: dir})
 		if err != nil {
 			return fail400(c, err)
 		}
@@ -154,7 +159,7 @@ func RegisterProjectRoutes(app *fiber.App, projects *projectssvc.ProjectService,
 		if strings.TrimSpace(name) == "" {
 			name = filepath.Base(dir)
 		}
-		project, err := projects.Create(projectssvc.CreateProjectOptions{Name: name, Dir: dir})
+		project, err := writer(c).Create(projectssvc.CreateProjectOptions{Name: name, Dir: dir})
 		if err != nil {
 			return fail400(c, err)
 		}
@@ -162,7 +167,7 @@ func RegisterProjectRoutes(app *fiber.App, projects *projectssvc.ProjectService,
 	})
 
 	app.Delete("/api/projects/:id", func(c *fiber.Ctx) error {
-		deleted, err := projects.Delete(c.Params("id"))
+		deleted, err := writer(c).Delete(c.Params("id"))
 		if err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": err.Error()})
 		}

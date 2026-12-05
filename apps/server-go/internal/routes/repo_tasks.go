@@ -55,6 +55,7 @@ func RegisterRepoTaskRoutes(app *fiber.App, projects *projectssvc.ProjectService
 			parent = utils.ProjectsDir()
 		}
 		dir := filepath.Join(parent, name)
+		origin, _ := DeviceIDFromContext(c)
 
 		project, err := projects.GetByDir(dir)
 		if err != nil {
@@ -62,13 +63,13 @@ func RegisterRepoTaskRoutes(app *fiber.App, projects *projectssvc.ProjectService
 			if err != nil {
 				return failProjectBootstrap(c, err)
 			}
-			project, err = projects.Create(projectssvc.CreateProjectOptions{Name: name, Dir: cloneDir})
+			project, err = projects.WithOrigin(origin).Create(projectssvc.CreateProjectOptions{Name: name, Dir: cloneDir})
 			if err != nil {
 				return fail400(c, err)
 			}
 		}
 
-		header, err := sessions.Create(types.CreateSessionOptions{
+		header, err := sessions.WithOrigin(origin).Create(types.CreateSessionOptions{
 			Title:     project.Name,
 			Cwd:       project.Path,
 			ProjectID: &project.ID,

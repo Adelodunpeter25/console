@@ -30,7 +30,7 @@ func (s *Service) FinishRun(sessionID, status string) error {
 	if err != nil {
 		return err
 	}
-	publishSessionUpdated(sessionID)
+	s.publishUpdated(sessionID)
 	return nil
 }
 
@@ -60,7 +60,7 @@ func (s *Service) MarkRead(sessionID string) (bool, error) {
 			return true, err
 		}
 	}
-	publishSessionUpdated(sessionID)
+	s.publishUpdated(sessionID)
 	return true, nil
 }
 
@@ -82,7 +82,7 @@ func (s *Service) MarkUnread(sessionID string) (bool, error) {
 	}
 	n, _ := res.RowsAffected()
 	if n > 0 {
-		publishSessionUpdated(sessionID)
+		s.publishUpdated(sessionID)
 		return true, nil
 	}
 	var settled bool

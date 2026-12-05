@@ -12,10 +12,22 @@ import (
 
 type ProjectService struct {
 	manager *db.DB
+	origin  string
 }
 
 func NewProjectService(manager *db.DB) *ProjectService {
 	return &ProjectService{manager: manager}
+}
+
+// WithOrigin returns a copy that tags its published events with the writing
+// device, so that device can skip its own echo.
+func (s *ProjectService) WithOrigin(origin string) *ProjectService {
+	if origin == "" {
+		return s
+	}
+	clone := *s
+	clone.origin = origin
+	return &clone
 }
 
 type CreateProjectOptions struct {
@@ -44,7 +56,7 @@ func (s *ProjectService) Create(opts CreateProjectOptions) (types.ProjectInfo, e
 	if err != nil {
 		return types.ProjectInfo{}, err
 	}
-	events.Publish(events.EntityProject, info.ID, events.OpCreated, "")
+	events.PublishFrom(s.origin, events.EntityProject, info.ID, events.OpCreated, "")
 	return info, nil
 }
 
@@ -164,9 +176,9 @@ func (s *ProjectService) Delete(projectID string) (bool, error) {
 	n, _ := res.RowsAffected()
 	if n > 0 {
 		for _, id := range sessionIDs {
-			events.Publish(events.EntitySession, id, events.OpDeleted, "")
+			events.PublishFrom(s.origin, events.EntitySession, id, events.OpDeleted, "")
 		}
-		events.Publish(events.EntityProject, projectID, events.OpDeleted, "")
+		events.PublishFrom(s.origin, events.EntityProject, projectID, events.OpDeleted, "")
 	}
 	return n > 0, nil
 }

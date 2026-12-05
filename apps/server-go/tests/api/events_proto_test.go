@@ -38,7 +38,7 @@ func TestBusEventFixturesRoundTrip(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: encode: %v", name, err)
 		}
-		if string(got) != want {
+		if compactJSON(t, got) != want {
 			t.Fatalf("%s drifted:\n got %s\nwant %s", name, got, want)
 		}
 	}

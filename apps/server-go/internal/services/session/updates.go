@@ -71,7 +71,7 @@ func (s *Service) Restore(sessionID string) (bool, error) {
 	}
 	n, _ := res.RowsAffected()
 	if n > 0 {
-		publishSessionUpdated(sessionID)
+		s.publishUpdated(sessionID)
 	}
 	return n > 0, nil
 }
@@ -139,7 +139,7 @@ func (s *Service) PermanentDelete(sessionID string) (bool, error) {
 		_, _ = s.manager.Global().Exec(`DELETE FROM automations WHERE session_id = ?`, sessionID)
 		_, _ = s.manager.Global().Exec(`DELETE FROM webhook_subscriptions WHERE session_id = ?`, sessionID)
 		_, _ = s.manager.Global().Exec(`DELETE FROM session_layouts WHERE session_id = ?`, sessionID)
-		publishSessionDeleted(sessionID)
+		s.publishDeleted(sessionID)
 	}
 	return n > 0, nil
 }
@@ -284,7 +284,7 @@ func (s *Service) UpdateModel(sessionID, modelID, provider string) error {
 	if err != nil {
 		return err
 	}
-	publishSessionUpdated(sessionID)
+	s.publishUpdated(sessionID)
 	return nil
 }
 
@@ -364,7 +364,7 @@ func (s *Service) UpdateCwd(sessionID, cwd string, newProjectID *string, project
 				utils.SessionRendersDir(storageDir, target, sessionID))
 		}
 	}
-	publishSessionUpdated(sessionID)
+	s.publishUpdated(sessionID)
 	return nil
 }
 
@@ -464,7 +464,7 @@ func (s *Service) UpdateWorktree(sessionID, cwd, branch, repo string) error {
 	if err != nil {
 		return err
 	}
-	publishSessionUpdated(sessionID)
+	s.publishUpdated(sessionID)
 	return nil
 }
 
@@ -492,7 +492,7 @@ func (s *Service) UpdateApprovalMode(sessionID, approvalMode string) error {
 	if err != nil {
 		return err
 	}
-	publishSessionUpdated(sessionID)
+	s.publishUpdated(sessionID)
 	return nil
 }
 
@@ -520,7 +520,7 @@ func (s *Service) UpdateThinkingLevel(sessionID, thinkingLevel string) error {
 	if err != nil {
 		return err
 	}
-	publishSessionUpdated(sessionID)
+	s.publishUpdated(sessionID)
 	return nil
 }
 
@@ -535,7 +535,7 @@ func (s *Service) SetPinned(sessionID string, pinned bool) error {
 		if err != nil {
 			return err
 		}
-		publishSessionUpdated(sessionID)
+		s.publishUpdated(sessionID)
 		return nil
 	}
 	_, err := s.manager.Global().Exec(
@@ -543,7 +543,7 @@ func (s *Service) SetPinned(sessionID string, pinned bool) error {
 	if err != nil {
 		return err
 	}
-	publishSessionUpdated(sessionID)
+	s.publishUpdated(sessionID)
 	return nil
 }
 
@@ -556,7 +556,7 @@ func (s *Service) UpdateStatus(sessionID, status string) error {
 	if err != nil {
 		return err
 	}
-	publishSessionUpdated(sessionID)
+	s.publishUpdated(sessionID)
 	return nil
 }
 
@@ -570,7 +570,7 @@ func (s *Service) UpdateStatusOnly(sessionID, status string) error {
 	if err != nil {
 		return err
 	}
-	publishSessionUpdated(sessionID)
+	s.publishUpdated(sessionID)
 	return nil
 }
 

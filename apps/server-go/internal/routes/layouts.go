@@ -1,6 +1,8 @@
 package routes
 
 import (
+	"errors"
+
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/layout"
 	"github.com/gofiber/fiber/v2"
 )
@@ -24,8 +26,15 @@ func RegisterLayoutRoutes(app *fiber.App, layouts *layout.Service) {
 		if err := c.BodyParser(&body); err != nil {
 			return fail400(c, err)
 		}
-		item, err := layouts.Put(c.Params("id"), body.Version, body.LayoutJSON)
+		origin, _ := DeviceIDFromContext(c)
+		item, err := layouts.WithOrigin(origin).Put(c.Params("id"), body.Version, body.LayoutJSON)
 		if err != nil {
+			if errors.Is(err, layout.ErrStaleLayout) {
+				return c.Status(fiber.StatusConflict).JSON(fiber.Map{
+					"success": false,
+					"error":   "Layout version is stale. Reload the layout and retry.",
+				})
+			}
 			return fail400(c, err)
 		}
 		return c.JSON(fiber.Map{"success": true, "data": fiber.Map{"layout": item}})

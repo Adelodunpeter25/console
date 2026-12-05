@@ -103,7 +103,8 @@ func RegisterWorktreeLaunchRoutes(app *fiber.App, sessions *services.SessionServ
 			return sessionError(c, fiber.StatusBadRequest, "Field 'cwd' is required.")
 		}
 
-		header, err := sessions.Create(types.CreateSessionOptions{
+		origin, _ := DeviceIDFromContext(c)
+		header, err := sessions.WithOrigin(origin).Create(types.CreateSessionOptions{
 			Title: body.Title, Cwd: body.Cwd, ProjectID: body.ProjectID,
 			ModelID: body.ModelID, Provider: body.Provider,
 			ApprovalMode: body.ApprovalMode, ThinkingLevel: body.ThinkingLevel,

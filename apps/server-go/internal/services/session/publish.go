@@ -8,16 +8,20 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/events"
 )
 
-func publishSessionCreated(sessionID string) {
-	events.Publish(events.EntitySession, sessionID, events.OpCreated, "")
+func (s *Service) publishSession(op, sessionID string) {
+	events.PublishFrom(s.origin, events.EntitySession, sessionID, op, "")
 }
 
-func publishSessionUpdated(sessionID string) {
-	events.Publish(events.EntitySession, sessionID, events.OpUpdated, "")
+func (s *Service) publishCreated(sessionID string) {
+	s.publishSession(events.OpCreated, sessionID)
 }
 
-func publishSessionDeleted(sessionID string) {
-	events.Publish(events.EntitySession, sessionID, events.OpDeleted, "")
+func (s *Service) publishUpdated(sessionID string) {
+	s.publishSession(events.OpUpdated, sessionID)
+}
+
+func (s *Service) publishDeleted(sessionID string) {
+	s.publishSession(events.OpDeleted, sessionID)
 }
 
 // storedMessage is an inserted row waiting to be published after commit.
@@ -30,7 +34,7 @@ type storedMessage struct {
 // it without refetching the whole chat. SessionID rides in the payload
 // because the envelope's id is the message id. Large bodies (tool results,
 // render specs) are left out; the client refetches the session instead.
-func publishMessage(sessionID, messageID string, data json.RawMessage) {
+func (s *Service) publishMessage(sessionID, messageID string, data json.RawMessage) {
 	const maxInline = 8 << 10
 	if len(data) > maxInline {
 		data = nil
@@ -42,5 +46,5 @@ func publishMessage(sessionID, messageID string, data json.RawMessage) {
 	if err != nil {
 		return
 	}
-	events.Publish(events.EntityMessage, messageID, events.OpCreated, string(payload))
+	events.PublishFrom(s.origin, events.EntityMessage, messageID, events.OpCreated, string(payload))
 }

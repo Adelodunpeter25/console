@@ -202,6 +202,12 @@ func sendReadHeader(c *fiber.Ctx, sessions *services.SessionService, id string, 
 func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, runs *run.Service) {
 	h := app.Group("/api/sessions")
 
+	// sessionWriter scopes the service to the authenticated device so the
+	// events a handler's writes publish carry that device as origin.
+	sessionWriter := func(c *fiber.Ctx) *services.SessionService {
+		return sessions.WithOrigin(deviceOrigin(c))
+	}
+
 	// Settling refuses while a run is in flight; the run service owns that
 	// state, so the probe arrives as a callback.
 	sessions.SetBusyCheck(runs.IsActive)
@@ -241,7 +247,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 		// crash mid-run) left the home list showing "working" forever.
 		for i, header := range list {
 			if staleRunStatus(header, runs.IsActive(header.ID)) {
-				if err := sessions.UpdateStatusOnly(header.ID, "done"); err == nil {
+				if err := sessionWriter(c).UpdateStatusOnly(header.ID, "done"); err == nil {
 					list[i].Status = "done"
 					list[i].Unread = session.IsUnread(list[i])
 				}
@@ -264,7 +270,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 			return sessionError(c, fiber.StatusBadRequest, "Invalid request body.")
 		}
 		req.ProjectNull = bodyFieldIsNull(c.Body(), "projectId")
-		header, err := sessions.Create(req)
+		header, err := sessionWriter(c).Create(req)
 		if err != nil {
 			// Worktree request errors are client errors, not 500s.
 			if errors.Is(err, services.ErrWorktreeScratchpad) ||
@@ -298,7 +304,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 		// whose run is gone is done, not stuck working. Status-only — a read
 		// must not bump updated_at, which orders the sidebar.
 		if staleRunStatus(result.Header, runs.IsActive(id)) {
-			if err := sessions.UpdateStatusOnly(id, "done"); err == nil {
+			if err := sessionWriter(c).UpdateStatusOnly(id, "done"); err == nil {
 				result.Header.Status = "done"
 				result.Header.Unread = session.IsUnread(result.Header)
 			}
@@ -423,7 +429,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 		}
 
 		if req.Title != nil && *req.Title != "" {
-			if err := sessions.UpdateTitle(id, *req.Title); err != nil {
+			if err := sessionWriter(c).UpdateTitle(id, *req.Title); err != nil {
 				return sessionError(c, fiber.StatusInternalServerError, err.Error())
 			}
 		}
@@ -457,7 +463,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 				} else {
 					projectID = header.ProjectID
 				}
-				if err := sessions.UpdateCwd(id, cwd, projectID, projectGiven); err != nil {
+				if err := sessionWriter(c).UpdateCwd(id, cwd, projectID, projectGiven); err != nil {
 					// A ghost folder is a client fixable state, not a
 					// server fault: the project's directory was deleted.
 					if errors.Is(err, session.ErrCwdMissing) {
@@ -478,12 +484,12 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 			if provider == "" {
 				provider = session.DefaultFallbackProvider
 			}
-			if err := sessions.UpdateModel(id, *req.ModelID, provider); err != nil {
+			if err := sessionWriter(c).UpdateModel(id, *req.ModelID, provider); err != nil {
 				return sessionError(c, fiber.StatusInternalServerError, err.Error())
 			}
 		}
 		if req.ApprovalMode != nil && *req.ApprovalMode != "" {
-			if err := sessions.UpdateApprovalMode(id, *req.ApprovalMode); err != nil {
+			if err := sessionWriter(c).UpdateApprovalMode(id, *req.ApprovalMode); err != nil {
 				return sessionError(c, fiber.StatusInternalServerError, err.Error())
 			}
 			if runs != nil {
@@ -494,12 +500,12 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 			}
 		}
 		if req.ThinkingLevel != nil && *req.ThinkingLevel != "" {
-			if err := sessions.UpdateThinkingLevel(id, *req.ThinkingLevel); err != nil {
+			if err := sessionWriter(c).UpdateThinkingLevel(id, *req.ThinkingLevel); err != nil {
 				return sessionError(c, fiber.StatusInternalServerError, err.Error())
 			}
 		}
 		if req.Pinned != nil {
-			if err := sessions.SetPinned(id, *req.Pinned); err != nil {
+			if err := sessionWriter(c).SetPinned(id, *req.Pinned); err != nil {
 				return sessionError(c, fiber.StatusInternalServerError, err.Error())
 			}
 		}
@@ -527,7 +533,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 				return sessionError(c, fiber.StatusBadRequest, "Invalid request body.")
 			}
 		}
-		header, err := sessions.AttachWorktree(id, &spec)
+		header, err := sessionWriter(c).AttachWorktree(id, &spec)
 		if err != nil {
 			switch {
 			case errors.Is(err, services.ErrSessionNotFound):
@@ -564,7 +570,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 		if runs.IsActive(id) {
 			return sessionError(c, fiber.StatusConflict, "Session has an active run.")
 		}
-		header, err := sessions.Fork(id, body.MessageID)
+		header, err := sessionWriter(c).Fork(id, body.MessageID)
 		if err != nil {
 			switch {
 			case errors.Is(err, session.ErrForkSessionNotFound):
@@ -581,7 +587,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 	// DELETE /api/sessions/:id — soft delete.
 	h.Delete("/:id", func(c *fiber.Ctx) error {
 		id := c.Params("id")
-		deleted, err := sessions.SoftDelete(id)
+		deleted, err := sessionWriter(c).SoftDelete(id)
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, err.Error())
 		}
@@ -601,7 +607,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 	// POST /api/sessions/:id/restore — restore a soft-deleted session.
 	h.Post("/:id/restore", func(c *fiber.Ctx) error {
 		id := c.Params("id")
-		restored, err := sessions.Restore(id)
+		restored, err := sessionWriter(c).Restore(id)
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, err.Error())
 		}
@@ -619,7 +625,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 	// with 409 while a run is in flight or a prompt is queued.
 	h.Post("/:id/settle", func(c *fiber.Ctx) error {
 		id := c.Params("id")
-		settled, err := sessions.Settle(id)
+		settled, err := sessionWriter(c).Settle(id)
 		if errors.Is(err, session.ErrSessionBusy) {
 			return sessionError(c, fiber.StatusConflict, "Finish or stop the run before settling this chat.")
 		}
@@ -639,7 +645,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 	// POST /api/sessions/:id/unsettle — bring a settled chat back to active.
 	h.Post("/:id/unsettle", func(c *fiber.Ctx) error {
 		id := c.Params("id")
-		unsettled, err := sessions.Unsettle(id)
+		unsettled, err := sessionWriter(c).Unsettle(id)
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, err.Error())
 		}
@@ -657,7 +663,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 	// Also clears a lingering needs_attention with no run behind it.
 	h.Post("/:id/read", func(c *fiber.Ctx) error {
 		id := c.Params("id")
-		known, err := sessions.MarkRead(id)
+		known, err := sessionWriter(c).MarkRead(id)
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, err.Error())
 		}
@@ -672,7 +678,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 	// with 409 while a run is in flight or for a settled chat.
 	h.Post("/:id/unread", func(c *fiber.Ctx) error {
 		id := c.Params("id")
-		known, err := sessions.MarkUnread(id)
+		known, err := sessionWriter(c).MarkUnread(id)
 		if errors.Is(err, session.ErrSessionBusy) {
 			return sessionError(c, fiber.StatusConflict, "This chat is running; it will be unread when it finishes.")
 		}
@@ -694,7 +700,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 	// worktrees and unmerged branches included).
 	h.Delete("/:id/permanent", func(c *fiber.Ctx) error {
 		id := c.Params("id")
-		deleted, err := sessions.PermanentDelete(id)
+		deleted, err := sessionWriter(c).PermanentDelete(id)
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, err.Error())
 		}

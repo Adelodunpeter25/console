@@ -26,6 +26,18 @@ func NewSessionService(manager *db.DB) *SessionService {
 	return &SessionService{inner: session.New(manager), wt: gitsvc.NewWorktreeService()}
 }
 
+// WithOrigin scopes this service to the device making the request, so the
+// events it publishes carry that device as origin and the writer can skip its
+// own echo. Server-initiated calls use the base service and stay untagged.
+func (s *SessionService) WithOrigin(origin string) *SessionService {
+	if origin == "" {
+		return s
+	}
+	clone := *s
+	clone.inner = s.inner.WithOrigin(origin)
+	return &clone
+}
+
 func (s *SessionService) StorageDir() string {
 	if s != nil && s.inner != nil {
 		return s.inner.StorageDir()

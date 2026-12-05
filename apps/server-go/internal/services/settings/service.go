@@ -30,9 +30,22 @@ type Settings struct {
 	Vision     VisionSettings    `json:"vision"`
 }
 
-type Service struct{}
+type Service struct {
+	origin string
+}
 
 func NewService() *Service { return &Service{} }
+
+// WithOrigin returns a copy that tags its published events with the writing
+// device, so that device can skip its own echo.
+func (s *Service) WithOrigin(origin string) *Service {
+	if origin == "" {
+		return s
+	}
+	clone := *s
+	clone.origin = origin
+	return &clone
+}
 
 func settingsPath() string {
 	if p := os.Getenv("CONSOLE_SETTINGS_PATH"); p != "" {
@@ -104,6 +117,6 @@ func (s *Service) Patch(patch map[string]*string) (Settings, error) {
 	if err := os.WriteFile(path, append(data, '\n'), 0o644); err != nil {
 		return current, err
 	}
-	events.Publish(events.EntitySetting, "settings", events.OpUpdated, "")
+	events.PublishFrom(s.origin, events.EntitySetting, "settings", events.OpUpdated, "")
 	return result, nil
 }

@@ -35,16 +35,33 @@ type Service struct {
 	manager *db.DB
 	// migrated remembers sessions whose database no longer has a `content`
 	// column (or whose migration was decided), so the check is skipped on
-	// every later open in this process.
-	migrated sync.Map
+	// every later open in this process. A pointer so WithOrigin can clone
+	// the service without copying the map.
+	migrated *sync.Map
 	// isBusy reports whether a run is in flight on a session. Wired by the
 	// caller (the run service's IsActive) rather than imported, since run
 	// already depends on this package.
 	isBusy func(id string) bool
+	// origin is the writing device id stamped on published events; empty for
+	// server-initiated writes.
+	origin string
 }
 
 func New(manager *db.DB) *Service {
-	return &Service{manager: manager}
+	return &Service{manager: manager, migrated: &sync.Map{}}
+}
+
+// WithOrigin returns a copy of the service that tags its events with the
+// writing device. The manager, migration cache and busy probe are shared;
+// only the event origin differs. Callers that do not scope a request get the
+// base service and publish without an origin.
+func (s *Service) WithOrigin(origin string) *Service {
+	if origin == "" {
+		return s
+	}
+	clone := *s
+	clone.origin = origin
+	return &clone
 }
 
 // StorageDir returns the root storage directory for this session service.
@@ -154,7 +171,7 @@ func (s *Service) Create(opts types.CreateSessionOptions) (types.SessionHeader, 
 	); err != nil {
 		return types.SessionHeader{}, err
 	}
-	publishSessionCreated(id)
+	s.publishCreated(id)
 
 	return types.SessionHeader{
 		ID: id, Title: title, Cwd: cwd, ProjectID: projectID,
@@ -463,7 +480,7 @@ func (s *Service) SoftDelete(sessionID string) (bool, error) {
 	if n > 0 {
 		_, _ = s.manager.Global().Exec(`DELETE FROM automations WHERE session_id = ?`, sessionID)
 		_, _ = s.manager.Global().Exec(`DELETE FROM webhook_subscriptions WHERE session_id = ?`, sessionID)
-		publishSessionDeleted(sessionID)
+		s.publishDeleted(sessionID)
 	}
 	return n > 0, nil
 }
@@ -490,7 +507,7 @@ func (s *Service) Settle(sessionID string) (bool, error) {
 	}
 	n, _ := res.RowsAffected()
 	if n > 0 {
-		publishSessionUpdated(sessionID)
+		s.publishUpdated(sessionID)
 	}
 	return n > 0, nil
 }
@@ -506,7 +523,7 @@ func (s *Service) Unsettle(sessionID string) (bool, error) {
 	}
 	n, _ := res.RowsAffected()
 	if n > 0 {
-		publishSessionUpdated(sessionID)
+		s.publishUpdated(sessionID)
 	}
 	return n > 0, nil
 }
@@ -539,6 +556,6 @@ func (s *Service) UpdateTitle(sessionID, title string) error {
 	if _, err := s.manager.Global().Exec(`UPDATE sessions SET title = ?, updated_at = ? WHERE id = ?`, title, now, sessionID); err != nil {
 		return err
 	}
-	publishSessionUpdated(sessionID)
+	s.publishUpdated(sessionID)
 	return nil
 }

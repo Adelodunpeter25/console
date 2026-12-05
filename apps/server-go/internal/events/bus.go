@@ -206,6 +206,16 @@ func Publish(entity, id, op, data string) {
 	Default.Publish(Event{Entity: entity, ID: id, Op: op, Data: data})
 }
 
+// PublishFrom emits an event tagged with the writing device, so that device
+// can skip its own echo. An empty origin behaves like Publish.
+func PublishFrom(origin, entity, id, op, data string) {
+	if origin == "" {
+		Publish(entity, id, op, data)
+		return
+	}
+	Default.Publish(Event{Entity: entity, ID: id, Op: op, Data: data, Origin: origin})
+}
+
 // CurrentSeq reports the default bus sequence.
 func CurrentSeq() int64 { return Default.Seq() }
 

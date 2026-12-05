@@ -37,3 +37,10 @@ func DeviceIDFromContext(c *fiber.Ctx) (string, bool) {
 	deviceID, ok := c.Locals(DeviceIDKey).(string)
 	return deviceID, ok && deviceID != ""
 }
+
+// deviceOrigin is the writing device's id for event origin, or "" when the
+// request carries no authenticated device.
+func deviceOrigin(c *fiber.Ctx) string {
+	id, _ := DeviceIDFromContext(c)
+	return id
+}

@@ -62,7 +62,8 @@ func RegisterBootstrapRoutes(app *fiber.App, sessions *services.SessionService, 
 		// Settle a stale working state like GET /:id does: a chat whose run
 		// is gone is done. Status-only, so the sidebar order does not move.
 		if staleRunStatus(result.Header, runs.IsActive(id)) {
-			if err := sessions.UpdateStatusOnly(id, "done"); err == nil {
+			origin, _ := DeviceIDFromContext(c)
+			if err := sessions.WithOrigin(origin).UpdateStatusOnly(id, "done"); err == nil {
 				result.Header.Status = "done"
 				result.Header.Unread = sessionSvc.IsUnread(result.Header)
 			}
