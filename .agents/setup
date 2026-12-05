@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Orb setup for the Console monorepo: Go server, Rust desktop app, Android app.
+# Idempotent; safe to rerun on a warm snapshot.
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$REPO_ROOT"
+
+step() { printf '\n== %s ==\n' "$1"; }
+
+GO_VERSION=1.26.1
+
+step "apt packages"
+NEED_PKGS=()
+command -v git >/dev/null 2>&1 || NEED_PKGS+=(git)
+command -v java >/dev/null 2>&1 || NEED_PKGS+=(openjdk-21-jdk-headless)
+command -v unzip >/dev/null 2>&1 || NEED_PKGS+=(unzip)
+command -v cmake >/dev/null 2>&1 || NEED_PKGS+=(cmake)
+# Rust/Linux desktop deps (GPUI, cpal) — pkg-config libs.
+NEED_PKGS+=(pkg-config libasound2-dev libudev-dev libfontconfig1-dev libxkbcommon-dev)
+if [ ${#NEED_PKGS[@]} -gt 0 ]; then
+  sudo apt-get update -qq
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${NEED_PKGS[@]}"
+fi
+
+step "Go $GO_VERSION"
+if ! command -v go >/dev/null 2>&1 || [ "$(go env GOVERSION 2>/dev/null | sed 's/^go//')" != "$GO_VERSION" ]; then
+  curl --compressed -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" -o /tmp/go.tgz
+  sudo rm -rf /usr/local/go
+  sudo tar -C /usr/local -xzf /tmp/go.tgz
+  sudo ln -sf /usr/local/go/bin/go /usr/local/bin/go
+  sudo ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt
+fi
+go env -w GOTOOLCHAIN=local
+
+step "Rust (pinned by rust-toolchain.toml)"
+if ! command -v rustup >/dev/null 2>&1; then
+  curl --compressed -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+  sudo ln -sf "$HOME/.cargo/bin/"* /usr/local/bin/
+fi
+# rustup installs the version pinned in rust-toolchain.toml on first use.
+cargo --version >/dev/null 2>&1 || (rustup toolchain install && rustup default)
+
+step "Android SDK"
+SDK=/opt/android-sdk
+if [ ! -x "$SDK/cmdline-tools/latest/bin/sdkmanager" ]; then
+  sudo mkdir -p "$SDK/cmdline-tools"
+  curl --compressed -fsSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/cmdtools.zip
+  sudo unzip -q /tmp/cmdtools.zip -d "$SDK/cmdline-tools"
+  sudo mv "$SDK/cmdline-tools/cmdline-tools" "$SDK/cmdline-tools/latest"
+  sudo chown -R "$(id -u):$(id -g)" "$SDK"
+fi
+export ANDROID_HOME="$SDK"
+yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+"$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" \
+  platform-tools "ndk;28.2.13676358" "cmake;3.22.1" >/dev/null
+if [ ! -f apps/android/local.properties ]; then
+  echo "sdk.dir=$SDK" > apps/android/local.properties
+fi
+
+step "buf (protobuf generator; make proto falls back to protoc otherwise)"
+if ! command -v buf >/dev/null 2>&1; then
+  curl --compressed -fsSL -o /usr/local/bin/buf https://github.com/bufbuild/buf/releases/latest/download/buf-Linux-x86_64 && sudo chmod +x /usr/local/bin/buf
+fi
+
+step "Go module cache"
+go -C apps/server-go mod download
