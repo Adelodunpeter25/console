@@ -24,9 +24,11 @@ use super::ConsoleDesktopApp;
 const BUS_RECONNECT_DELAY: Duration = Duration::from_secs(3);
 
 impl ConsoleDesktopApp {
-    /// Keep one bus stream open per saved server. A stream starts once that
-    /// server's first list fetch has produced a cursor, is replaced when the
-    /// address changes, and is dropped when the server is removed.
+    /// Keep one bus stream open per saved server. A stream starts as soon as
+    /// the server is saved, including before any list fetch has produced a
+    /// cursor: a server that was down at launch connects when it comes back
+    /// and fetches its lists from there. A stream is replaced when the
+    /// address changes and dropped when the server is removed.
     pub(crate) fn sync_bus_streams(&mut self, cx: &mut Context<Self>) {
         let wanted: std::collections::HashMap<String, String> = self
             .environments
@@ -42,7 +44,7 @@ impl ConsoleDesktopApp {
             .retain(|(server, _, _), _| active.contains(server));
 
         for (env_id, url) in wanted {
-            if self.bus_streams.contains_key(&env_id) || !self.bus_cursors.contains_key(&env_id) {
+            if self.bus_streams.contains_key(&env_id) {
                 continue;
             }
             let task = self.spawn_bus_stream(env_id.clone(), url.clone(), cx);
@@ -52,10 +54,13 @@ impl ConsoleDesktopApp {
 
     fn spawn_bus_stream(&self, env_id: String, url: String, cx: &mut Context<Self>) -> Task<()> {
         cx.spawn(async move |entity, cx| {
-            let device_id = crate::persistence::load_server_auth(&url)
-                .map(|auth| auth.device_id)
-                .filter(|id| !id.is_empty());
             loop {
+                // Re-read the device id each attempt: a server that was
+                // unpaired when its stream started must not keep skipping (or
+                // failing to skip) echoes from the pairing it got later.
+                let device_id = crate::persistence::load_server_auth(&url)
+                    .map(|auth| auth.device_id)
+                    .filter(|id| !id.is_empty());
                 let since = cx.update(|cx| {
                     entity
                         .upgrade()
@@ -76,6 +81,14 @@ impl ConsoleDesktopApp {
                                     // and suggestions the bus does not replay.
                                     this.refresh_server_extras(&env_id, cx);
                                     this.reload_open_suggestions(cx);
+                                    // No cursor means no list has landed for
+                                    // this server yet (it was down at launch).
+                                    // Fetch it now; the stream is already open
+                                    // from here on, so nothing after this is
+                                    // missed.
+                                    if !this.bus_cursors.contains_key(&env_id) {
+                                        this.load_environment_sessions(env_id.clone(), cx);
+                                    }
                                 });
                             }
                         });

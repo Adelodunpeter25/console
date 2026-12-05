@@ -260,6 +260,11 @@ impl ConsoleDesktopApp {
                 let stale_client = console_core::connections::shared().get(&env_id);
                 self.sessions_by_env.remove(&env_id);
                 self.projects_by_env.remove(&env_id);
+                // A different address is a different server sequence: a kept
+                // cursor could make the new server replay from the wrong place.
+                self.bus_cursors.remove(&env_id);
+                self.bus_versions
+                    .retain(|(server, _, _), _| server != &env_id);
                 let was_selected = self.starting_server_id().as_deref() == Some(env_id.as_str());
                 if was_selected {
                     self.stt_status = None;

@@ -85,6 +85,9 @@ Order: server, then desktop, then Android. Each client keeps one connection
 per server.
 
 - Fetch the list, read its `seq`, open `/api/events?since=seq`.
+- A server whose list has not loaded yet (it was down at launch) opens the
+  stream anyway, starting from now, and fetches its list on connect; the
+  list's `seq` then seeds the cursor.
 - Apply events by entity and version; ignore older and own-origin events.
 - On `reset` or a long disconnect, refetch once.
 - Reconnect with the last seen `seq`.

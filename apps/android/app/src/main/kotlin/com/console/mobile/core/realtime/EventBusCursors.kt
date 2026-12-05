@@ -11,8 +11,9 @@ import kotlinx.coroutines.flow.update
  *
  * The session-list fetch reports the server sequence it read before building
  * the list; opening the stream from that value replays anything written in
- * between. A server with no cursor yet has no stream, so nothing can be missed
- * before the first list lands.
+ * between. A server with no cursor yet (it was down at launch) still opens a
+ * stream, starting from now, and fetches its list on connect; that list's seq
+ * then seeds the cursor.
  */
 class EventBusCursors {
     private val _state = MutableStateFlow<Map<String, Long>>(emptyMap())

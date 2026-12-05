@@ -30,7 +30,6 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
@@ -79,18 +78,15 @@ class EventBusCoordinator(
 
     fun start() {
         scope.launch {
-            combine(
-                environmentsState.state
-                    .map { state -> state.environments.associate { it.id to it.url.trim().trimEnd('/') } }
-                    .distinctUntilChanged(),
-                cursors.state,
-            ) { desired, cursorMap -> desired to cursorMap }
-                .collect { (desired, cursorMap) -> reconcile(desired, cursorMap) }
+            environmentsState.state
+                .map { state -> state.environments.associate { it.id to it.url.trim().trimEnd('/') } }
+                .distinctUntilChanged()
+                .collect { desired -> reconcile(desired) }
         }
     }
 
     /** Start, restart or stop a stream so exactly the saved servers have one. */
-    private fun reconcile(desired: Map<String, String>, cursorMap: Map<String, Long>) {
+    private fun reconcile(desired: Map<String, String>) {
         connections.sync(environmentsState.state.value.environments)
         for ((id, stream) in streams.toMap()) {
             if (desired[id] != stream.first) {
@@ -103,9 +99,9 @@ class EventBusCoordinator(
                 versions.keys.removeAll { it.first == id }
             }
         }
-        for (id in desired.keys) {
-            if (id !in streams && cursorMap[id] != null) {
-                streams[id] = desired.getValue(id) to scope.launch { runStream(id, desired.getValue(id)) }
+        for ((id, url) in desired) {
+            if (id !in streams) {
+                streams[id] = url to scope.launch { runStream(id, url) }
             }
         }
         for ((id, stream) in streams.toMap()) {
@@ -115,17 +111,13 @@ class EventBusCoordinator(
             }
         }
         versions.keys.removeAll { it.first !in desired }
-        for (id in cursorMap.keys) {
-            if (id !in desired) cursors.clear(id)
-        }
     }
 
     private suspend fun runStream(serverId: String, url: String) {
         var backoffMs = 1_000L
         while (scope.isActive) {
             val connection = connections.get(serverId)
-            val since = cursors.get(serverId)
-            if (connection == null || since == null) {
+            if (connection == null) {
                 // Removed or re-addressed: reconcile restarts or stops this job.
                 delay(500)
                 continue
@@ -133,7 +125,9 @@ class EventBusCoordinator(
             val deviceId = deviceIdFor(connection.url)
             var failure: Throwable = IOException("Event stream ended")
             try {
-                busFrames(connection, since).collect { frame ->
+                // No cursor yet is fine: the stream starts from now and the
+                // connect handler fetches the list that seeds it.
+                busFrames(connection, cursors.get(serverId)).collect { frame ->
                     when (frame) {
                         BusFrame.Connected -> {
                             connections.report(serverId, null)
@@ -172,6 +166,10 @@ class EventBusCoordinator(
 
     /** What the old per-feature streams fetched when their connection opened. */
     private fun onConnected(serverId: String) {
+        // A stream with no cursor means no list has landed for this server yet
+        // (it was down at launch). Fetch it now; the stream is already open
+        // from here on, so nothing after this is missed.
+        if (cursors.get(serverId) == null) sessionRepository.loadServer(serverId)
         automationsRepository.loadServer(serverId)
         val selected = appStateHolder.state.value.selectedSessionId
         if (selected != null && router.serverIdFor(selected) == serverId) {
@@ -268,10 +266,11 @@ class EventBusCoordinator(
      * [BusFrame.Connected]; close-with-cause makes the caller report the
      * server's status and reconnect.
      */
-    private fun busFrames(connection: ServerConnection, since: Long): Flow<BusFrame> = callbackFlow {
+    private fun busFrames(connection: ServerConnection, since: Long?): Flow<BusFrame> = callbackFlow {
         val baseUrl = connection.baseUrl().trimEnd('/')
+        val path = if (since != null) "/api/events?since=$since" else "/api/events"
         val builder = Request.Builder()
-            .url("$baseUrl/api/events?since=$since")
+            .url("$baseUrl$path")
             .addHeader("Accept", "text/event-stream")
             .addHeader("Cache-Control", "no-cache")
         connection.authToken()?.let { builder.addHeader("Authorization", "Bearer $it") }
