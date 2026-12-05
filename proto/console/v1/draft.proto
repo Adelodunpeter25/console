@@ -41,6 +41,9 @@ message FloatingDraftChoices {
   string model_id = 6;
   string thinking_level = 7;
   string approval_mode = 8;
+  // Server the project belongs to; absent on older drafts, so restore falls
+  // back to the derived default server when it is empty or unknown.
+  string server_id = 9;
 }
 
 message ChatDraft {
