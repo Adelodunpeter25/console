@@ -226,7 +226,8 @@ impl ConsoleDesktopApp {
                 #[cfg(target_os = "macos")]
                 macos_notifications::clear_for_session(&session_id);
                 #[cfg(not(target_os = "macos"))]
-                cx.dismiss_system_notification(&notification_ident(&session_id));
+                cx.dismiss_system_notification(&notification_ident(&session_id))
+                    .detach();
             }
             NotificationDecision::Notify => {
                 #[cfg(target_os = "macos")]
