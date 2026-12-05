@@ -32,7 +32,7 @@ import com.console.mobile.core.chat.ChatSessionState
 import com.console.mobile.core.chat.createChatSessionState
 import com.console.mobile.core.chat.projectForSession
 import com.console.mobile.core.chat.runningBackgroundShells
-import com.console.mobile.core.util.changeSummary
+import com.console.mobile.core.util.ChangeTotals
 import com.console.mobile.data.model.SessionStatus
 import com.console.mobile.data.repo.ScriptsRepository
 import com.console.mobile.data.store.MobileTab
@@ -81,7 +81,15 @@ fun ChatScreen(
     val projectState by AppContainer.projectStateHolder.state.collectAsStateWithLifecycle()
     val sessionChangesMap by AppContainer.sessionStateHolder.sessionChanges.collectAsStateWithLifecycle()
     val sessionChanges = sessionId?.let { sessionChangesMap[it] }.orEmpty()
-    val changeTotals = remember(sessionChanges) { changeSummary(sessionChanges) }
+    val changeSummaries by AppContainer.sessionStateHolder.changeSummaries.collectAsStateWithLifecycle()
+    val fileChangeSummary = sessionId?.let { changeSummaries[it] }
+    val changeTotals = remember(fileChangeSummary) {
+        ChangeTotals(
+            files = fileChangeSummary?.files ?: 0,
+            additions = fileChangeSummary?.additions ?: 0,
+            deletions = fileChangeSummary?.deletions ?: 0,
+        )
+    }
 
     var inspectingChange by remember { mutableStateOf<SessionFileChange?>(null) }
     // The composer overlays the transcript instead of sharing a layout with it,
@@ -343,6 +351,7 @@ fun ChatScreen(
                     turns = turns,
                     listState = transcriptScroll.listState,
                     turnChanges = turnChanges,
+                    sessionChanges = sessionChanges,
                     running = chat.running,
                     isStreaming = isStreaming,
                     streamingText = chat.streamingText,

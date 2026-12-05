@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"unicode/utf8"
 
+	fssvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/fs"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 )
 
@@ -62,7 +63,13 @@ func appendFsEntryJSON(buf []byte, e *types.FsTreeEntry) []byte {
 		buf = append(buf, `"size":"`...)
 		buf = strconv.AppendUint(buf, uint64(*e.Size), 10)
 		buf = append(buf, '"')
+		comma = true
 	}
+	if comma {
+		buf = append(buf, ',')
+	}
+	buf = append(buf, `"previewKind":`...)
+	buf = appendJSONString(buf, string(fssvc.PreviewKindForPath(e.Path)))
 	return append(buf, '}')
 }
 

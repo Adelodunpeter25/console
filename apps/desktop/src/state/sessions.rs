@@ -1757,6 +1757,10 @@ impl ConsoleDesktopApp {
                                 let app_entity_for_older = entity.clone();
                                 transcript.update(cx, |t, cx| {
                                     t.set_session_changes(Rc::from(bootstrap.changes), cx);
+                                    t.set_file_change_summary(
+                                        bootstrap.file_change_summary.clone(),
+                                        cx,
+                                    );
                                     t.set_turns(detail.turns, cx);
                                     t.set_pagination(detail.has_more, detail.next_cursor);
                                     // Wire Load older handler for this pane/session

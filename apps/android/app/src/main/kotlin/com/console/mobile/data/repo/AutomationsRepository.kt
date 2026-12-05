@@ -53,7 +53,7 @@ class AutomationsRepository(
     }
 
     fun applyAutomationEvent(serverId: String, ev: AutomationEvent) {
-        if (ev.type == "deleted" || (ev.type == "fired" && ev.automation?.status == "done")) {
+        if (ev.op == "deleted") {
             val id = ev.id ?: ev.automation?.id ?: return
             editAutomations(serverId) { list -> list.filterNot { it.id == id } }
             return
@@ -66,7 +66,7 @@ class AutomationsRepository(
     }
 
     fun applyWebhookEvent(serverId: String, ev: WebhookEvent) {
-        if (ev.type == "deleted" || (ev.type == "fired" && ev.subscription?.status == "done")) {
+        if (ev.op == "deleted") {
             val id = ev.id ?: ev.subscription?.id ?: return
             editWebhooks(serverId) { list -> list.filterNot { it.id == id } }
             return

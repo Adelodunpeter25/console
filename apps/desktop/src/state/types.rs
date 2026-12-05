@@ -348,6 +348,9 @@ pub struct ConsoleDesktopApp {
     /// The `+` dropdown's open state, one per workspace pane.
     pub(crate) new_tab_menus: std::collections::HashMap<String, console_ui::ContextMenuHandle>,
     pub file_tree_nodes: Rc<[console_ui::FileTreeNode]>,
+    /// Server preview kinds from the filesystem listing, by path. File tabs
+    /// opened from links or restored tabs fall back to the local extension map.
+    pub file_preview_kinds: std::collections::HashMap<String, String>,
     pub working_changes: Rc<[console_core::types::GitFileEntry]>,
     /// Derived from `working_changes`; only set through
     /// `set_working_changes` so the two cannot disagree.

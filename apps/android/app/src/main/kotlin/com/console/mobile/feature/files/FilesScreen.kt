@@ -182,6 +182,7 @@ fun FilesScreen(onBack: () -> Unit) {
         }
     }
     var selectedSize by remember { mutableStateOf<Long?>(null) }
+    var selectedPreviewKind by remember { mutableStateOf<String?>(null) }
     var fileContent by remember { mutableStateOf<String?>(null) }
     // Raw bytes for IMAGE and PDF previews; the URL (token included) for VIDEO/AUDIO.
     var fileBytes by remember { mutableStateOf<ByteArray?>(null) }
@@ -276,17 +277,18 @@ fun FilesScreen(onBack: () -> Unit) {
         }
     }
 
-    fun selectFile(path: String, size: Long?, fromLink: Boolean = false, line: Int? = null, forceEditor: Boolean = false) {
+    fun selectFile(path: String, size: Long?, fromLink: Boolean = false, line: Int? = null, forceEditor: Boolean = false, previewKind: String? = null) {
         openedFromLink = fromLink
         targetLine = line
         selectedPath = path
         selectedSize = size
+        selectedPreviewKind = previewKind
         fileContent = null
         fileBytes = null
         mediaUrl = null
         fileError = null
         htmlAsEditor = forceEditor
-        val kind = filePreviewKind(path.split("/").lastOrNull() ?: path)
+        val kind = filePreviewKind(path.split("/").lastOrNull() ?: path, previewKind)
         if (kind == FilePreviewKind.HTML && !forceEditor) {
             fileLoading = false
             return
@@ -362,7 +364,7 @@ fun FilesScreen(onBack: () -> Unit) {
     val sel = selectedPath
     if (sel != null) {
         val fileName = sel.split("/").lastOrNull() ?: sel
-        val kind = filePreviewKind(fileName)
+        val kind = filePreviewKind(fileName, selectedPreviewKind)
         val block = if (kind == FilePreviewKind.BLOCKED) getFilePreviewBlock(fileName) else null
         val details = if (kind == FilePreviewKind.DETAILS) fileDetails(fileName, selectedSize) else null
         val previewContext = LocalContext.current
@@ -649,8 +651,8 @@ fun FilesScreen(onBack: () -> Unit) {
                                     expanded = expanded.contains(e.path),
                                     badge = gitBadges[e.path],
                                     onPressDir = { toggleDir(e.path) },
-                                    onPressFile = { selectFile(e.path, e.size) },
-                                    onOpenHtmlEditor = { selectFile(e.path, e.size, forceEditor = true) },
+                                    onPressFile = { selectFile(e.path, e.size, previewKind = e.preview_kind) },
+                                    onOpenHtmlEditor = { selectFile(e.path, e.size, forceEditor = true, previewKind = e.preview_kind) },
                                 )
                             }
                         }

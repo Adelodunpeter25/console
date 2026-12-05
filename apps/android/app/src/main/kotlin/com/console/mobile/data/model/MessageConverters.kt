@@ -48,6 +48,7 @@ internal fun console.v1.ToolResult.toUi(): ToolResult = ToolResult(
     toolCallId = tool_call_id,
     toolName = tool_name,
     content = bytesToJson(content),
+    displayText = display_text,
     isError = is_error ?: false,
     calls = calls.map { InnerCall(tool = it.tool, summary = it.summary, isError = it.is_error) },
     // A malformed spec drops only the artifact; the summary content stays.

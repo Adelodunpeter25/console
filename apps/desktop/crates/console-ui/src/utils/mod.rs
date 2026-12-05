@@ -2,11 +2,13 @@
 
 pub use console_shared::path;
 pub mod compact_count;
+pub mod file_preview;
 pub use console_shared::session_groups;
 pub use console_shared::throughput;
 pub mod time;
 
 pub use compact_count::format_compact_count;
+pub use file_preview::FilePreviewKind;
 pub use path::{
     ParentDirDisplay, format_folder_display_name, join_path_lexical, parent_dir, short_parent_dir,
     short_parent_dir_with,

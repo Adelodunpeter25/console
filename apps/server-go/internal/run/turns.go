@@ -592,7 +592,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		if len(result.Args) > 0 {
 			_ = json.Unmarshal(result.Args, &args)
 		}
-		if err := s.generateAndRecordFileChange(s.snapshots, sessionID, call.Name, args, result.IsError, turn); err != nil {
+		if err := s.generateAndRecordFileChange(s.snapshots, sessionID, call.Name, call.ID, args, result.IsError, turn); err != nil {
 			slog.Warn("record file change failed", "session", sessionID, "tool", call.Name, "error", err)
 		}
 	}

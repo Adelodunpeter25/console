@@ -4,7 +4,7 @@
 
 use std::rc::Rc;
 
-use console_core::types::SessionFileChange;
+use console_core::types::{FileChangeSummary, SessionFileChange};
 use gpui::{
     App, ElementId, IntoElement, ParentElement, Stateful, StatefulInteractiveElement, Styled, Task,
     Window, div, prelude::*, px,
@@ -30,15 +30,11 @@ pub struct ChangesSummary {
 }
 
 impl ChangesSummary {
-    pub fn from_changes(changes: &[SessionFileChange]) -> Self {
-        let paths: Vec<&str> = changes.iter().map(|change| change.path.as_str()).collect();
-        let additions: Vec<u32> = changes.iter().map(|change| change.additions).collect();
-        let deletions: Vec<u32> = changes.iter().map(|change| change.deletions).collect();
-        let shared = console_shared::change_summary::from_rows(&paths, &additions, &deletions);
+    pub fn from_server(summary: &FileChangeSummary) -> Self {
         Self {
-            files: shared.files as usize,
-            additions: shared.additions as u32,
-            deletions: shared.deletions as u32,
+            files: summary.files as usize,
+            additions: summary.additions,
+            deletions: summary.deletions,
         }
     }
 

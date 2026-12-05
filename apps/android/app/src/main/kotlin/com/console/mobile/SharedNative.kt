@@ -30,7 +30,7 @@ import java.nio.ByteOrder
  */
 object SharedNative {
     /** Must match `ABI_VERSION` in `shared-native/src/shared.rs`. */
-    const val EXPECTED_ABI = 7
+    const val EXPECTED_ABI = 8
 
     /** Framed payloads start with `"CSHR"` and this version. */
     private const val MAGIC = 0x4353_4852
@@ -59,7 +59,6 @@ object SharedNative {
     private external fun nativeIrohTunnel(nodeId: String): String?
     private external fun diffLines(old: String, new: String, context: Int): ByteArray?
     private external fun parseUnifiedDiff(raw: String): ByteArray?
-    private external fun fileCallDiffs(name: String, argumentsJson: String): ByteArray?
     private external fun nativeParseReadFileOutput(raw: String): ByteArray?
     private external fun nativeGitBadgeTable(): ByteArray?
     private external fun nativeGitBadges(paths: Array<String>, statuses: Array<String>): ByteArray?
@@ -81,7 +80,6 @@ object SharedNative {
     private external fun nativeToolRelativePath(value: String, cwd: String): String?
     private external fun nativeToolArgumentPath(argumentsJson: String): String?
     private external fun nativeToolResultText(contentJson: String): String?
-    private external fun nativeFileKind(path: String): String?
     private external fun nativeFormatCompactCount(count: Int): String?
     private external fun nativeChangeSummary(paths: Array<String>, additions: IntArray, deletions: IntArray): ByteArray?
     private external fun nativeFormatUsageAmount(value: Double, unit: String): String?
@@ -264,16 +262,6 @@ object SharedNative {
     fun parseDiff(raw: String): Diff =
         decodeDiff(if (available) parseUnifiedDiff(raw) else null)
 
-    /**
-     * The per-file diffs a file tool call describes, in call order; empty for
-     * any other tool. [argumentsJson] is the call's arguments as JSON.
-     */
-    fun callDiffs(toolName: String, argumentsJson: String): List<FileDiff> {
-        val reader = (if (available) fileCallDiffs(toolName, argumentsJson) else null)
-            ?.let(::Reader)?.takeIf { it.valid } ?: return emptyList()
-        return List(reader.u32()) { FileDiff(reader.str(), reader.diff()) }
-    }
-
     private fun decodeDiff(bytes: ByteArray?): Diff {
         val reader = bytes?.let(::Reader)?.takeIf { it.valid } ?: return Diff.EMPTY
         return reader.diff()
@@ -412,9 +400,6 @@ object SharedNative {
 
     fun toolResultText(contentJson: String): String =
         if (available) nativeToolResultText(contentJson) ?: "" else ""
-
-    fun fileKindToken(path: String): String =
-        if (available) nativeFileKind(path) ?: "TEXT" else "TEXT"
 
     // ── Counts, usage and time ────────────────────────────────────────────
 

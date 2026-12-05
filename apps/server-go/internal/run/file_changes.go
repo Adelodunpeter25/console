@@ -111,6 +111,7 @@ func (s *Service) generateAndRecordFileChange(
 	snapshots *writeSnapshots,
 	sessionID string,
 	toolName string,
+	toolCallID string,
 	args map[string]any,
 	isError bool,
 	turn turnRef,
@@ -138,7 +139,7 @@ func (s *Service) generateAndRecordFileChange(
 		}
 	}
 	for _, path := range paths {
-		if err := s.recordNetChange(snapshots, sessionID, path, turn); err != nil {
+		if err := s.recordNetChange(snapshots, sessionID, path, toolCallID, turn); err != nil {
 			return err
 		}
 	}
@@ -152,7 +153,7 @@ func (s *Service) generateAndRecordFileChange(
 // the start of the turn, "modified" when it did, "deleted" when it is gone.
 func (s *Service) recordNetChange(
 	snapshots *writeSnapshots,
-	sessionID, path string,
+	sessionID, path, toolCallID string,
 	turn turnRef,
 ) error {
 	oldContent, status := "", "added"
@@ -171,11 +172,16 @@ func (s *Service) recordNetChange(
 
 	patch := createUnifiedDiff(path, oldContent, newContent)
 	adds, dels := countDiffLines(patch)
+	var callID *string
+	if toolCallID != "" {
+		callID = &toolCallID
+	}
 
 	return s.sessions.RecordFileChange(sessionID, types.SessionFileChange{
 		Path:          path,
 		TurnIndex:     turn.Index,
 		UserMessageID: turn.UserMessageID,
+		ToolCallID:    callID,
 		Status:        status,
 		Additions:     adds,
 		Deletions:     dels,

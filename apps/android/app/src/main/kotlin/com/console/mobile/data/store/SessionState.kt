@@ -1,6 +1,7 @@
 package com.console.mobile.data.store
 
 import com.console.mobile.data.model.SessionStatus
+import console.v1.FileChangeSummary
 import console.v1.SessionFileChange
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -45,6 +46,9 @@ class SessionStateHolder {
     private val _sessionChanges = MutableStateFlow<Map<String, List<SessionFileChange>>>(emptyMap())
     val sessionChanges: StateFlow<Map<String, List<SessionFileChange>>> = _sessionChanges.asStateFlow()
 
+    private val _changeSummaries = MutableStateFlow<Map<String, FileChangeSummary>>(emptyMap())
+    val changeSummaries: StateFlow<Map<String, FileChangeSummary>> = _changeSummaries.asStateFlow()
+
     fun setStatusesSeed(ids: Map<String, SessionStatus>) {
         val cur = _statuses.value.toMutableMap()
         for ((id, s) in ids) cur.putIfAbsent(id, s)
@@ -59,13 +63,14 @@ class SessionStateHolder {
 
     fun setStatus(id: String, status: SessionStatus) { _statuses.value = _statuses.value + (id to status) }
     fun clearStatus(id: String) { _statuses.value = _statuses.value - id }
-    fun clearAll() { _statuses.value = emptyMap(); _views.value = emptyMap(); _sessionChanges.value = emptyMap() }
+    fun clearAll() { _statuses.value = emptyMap(); _views.value = emptyMap(); _sessionChanges.value = emptyMap(); _changeSummaries.value = emptyMap() }
 
     /** Forget everything held for one chat, when its server goes away. */
     fun remove(id: String) {
         _statuses.value = _statuses.value - id
         _views.value = _views.value - id
         _sessionChanges.value = _sessionChanges.value - id
+        _changeSummaries.value = _changeSummaries.value - id
     }
 
     /**
@@ -78,6 +83,11 @@ class SessionStateHolder {
 
     fun setSessionChanges(id: String, changes: List<SessionFileChange>) {
         _sessionChanges.value = _sessionChanges.value + (id to changes)
+    }
+
+    fun setChangeSummary(id: String, summary: FileChangeSummary?) {
+        _changeSummaries.value = if (summary == null) _changeSummaries.value - id
+        else _changeSummaries.value + (id to summary)
     }
 
     fun patchReviewed(id: String, path: String, turnIndex: Int, reviewed: Boolean) {

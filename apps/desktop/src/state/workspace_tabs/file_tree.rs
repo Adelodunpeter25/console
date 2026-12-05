@@ -230,18 +230,32 @@ impl ConsoleDesktopApp {
             // not a Tokio runtime, and polling reqwest there makes its
             // connector call `tokio::spawn` without a runtime handle.
             let result = match client.fs.get_entries(&cwd, Some(25), Some(false)).await {
-                Ok(entries) => tokio::task::spawn_blocking(move || {
-                    console_ui::build_tree_from_entries(&entries)
-                })
-                .await
-                .map_err(anyhow::Error::from),
+                Ok(entries) => {
+                    let kinds: std::collections::HashMap<String, String> = entries
+                        .iter()
+                        .filter_map(|entry| {
+                            entry
+                                .preview_kind
+                                .as_deref()
+                                .filter(|kind| !kind.is_empty())
+                                .map(|kind| (entry.path.clone(), kind.to_owned()))
+                        })
+                        .collect();
+                    tokio::task::spawn_blocking(move || {
+                        let tree = console_ui::build_tree_from_entries(&entries);
+                        (tree, kinds)
+                    })
+                    .await
+                    .map_err(anyhow::Error::from)
+                }
                 Err(error) => Err(error),
             };
             match result {
-                Ok(tree) => {
+                Ok((tree, kinds)) => {
                     cx.update(|cx| {
                         if let Some(app) = entity.upgrade() {
                             app.update(cx, |this, cx| {
+                                this.file_preview_kinds.extend(kinds);
                                 let tree: Rc<[console_ui::FileTreeNode]> = Rc::from(tree);
                                 for data in this.file_tree_data.values_mut() {
                                     *data = tree.clone();

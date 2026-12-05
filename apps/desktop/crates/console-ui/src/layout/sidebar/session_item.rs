@@ -223,7 +223,7 @@ impl RenderOnce for SidebarSessionItem {
         // both mean "this chat wants you", and the mark's whole job is to be
         // noticed in a long list, usually on an unfocused row.
         let status_id = || ElementId::Name(format!("status-{}", session.id).into());
-        let row_status = sidebar::row_status(session, loading_state);
+        let row_status = sidebar::RowStatus::from_server(&session.row_status);
         let status_indicator = match row_status {
             sidebar::RowStatus::Running => status_slot()
                 .id(status_id())
@@ -459,7 +459,7 @@ impl RenderOnce for SidebarSessionItem {
                 .into_any_element()
         } else {
             let on_toggle_pin = on_toggle_pin;
-            let toggle_read = sidebar::read_action(session, row_status).map(|action| {
+            let toggle_read = sidebar::read_action(session.read_action.as_deref()).map(|action| {
                 (action, move |window: &mut Window, cx: &mut App| {
                     (on_toggle_read)(window, cx)
                 })

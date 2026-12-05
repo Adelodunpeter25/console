@@ -9,10 +9,8 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use console_core::{
-    ActivityEvent, FileDiff, ToolCall, ToolCallEntry, ToolResult, extract_write_args,
-    file_call_diffs,
-};
+use console_core::{ActivityEvent, FileDiff, ToolCall, ToolCallEntry, ToolResult};
+use console_shared::diff::parse_unified_diff;
 use console_shared::tool::argument_path as shared_argument_path;
 use console_shared::tool::parse_read_file_output as shared_parse_read_file_output;
 use gpui::{
@@ -37,6 +35,55 @@ pub use crate::utils::time::format_working_elapsed as format_elapsed;
 /// Tallest an edit row's diff grows before it scrolls inside the row.
 const EDIT_DIFF_MAX_HEIGHT: f32 = 240.0;
 
+/// Legacy results predate `display_text`: recover their display body from the
+/// raw content payload. Results with the server field never use this.
+fn fallback_result_text(content: &serde_json::Value) -> String {
+    use serde_json::Value;
+    let mut content = content;
+    while let Some(inner) = content
+        .as_object()
+        .and_then(|object| object.get("content"))
+    {
+        content = inner;
+    }
+    if let Some(text) = content.as_str() {
+        text.to_owned()
+    } else if let Some(text) = content
+        .as_object()
+        .and_then(|object| object.get("text"))
+        .and_then(Value::as_str)
+    {
+        text.to_owned()
+    } else if let Some(items) = content.as_array() {
+        items
+            .iter()
+            .filter_map(|item| {
+                item.as_str().map(str::to_owned).or_else(|| {
+                    item.as_object()
+                        .and_then(|object| object.get("text"))
+                        .and_then(Value::as_str)
+                        .map(str::to_owned)
+                })
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    } else {
+        serde_json::to_string_pretty(content).unwrap_or_else(|_| content.to_string())
+    }
+}
+
+/// One recorded file change of a tool call, as the server stored it. The
+/// counts and diff text are authoritative; the call's arguments are never
+/// re-diffed on the client.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ToolCallChange {
+    pub path: String,
+    pub turn_index: u32,
+    pub additions: u32,
+    pub deletions: u32,
+    pub diff_text: Option<String>,
+}
+
 /// Persistent disclosure state owned by a transcript entity.
 #[derive(Clone, Default)]
 pub struct ToolCallsState {
@@ -50,14 +97,17 @@ pub struct ToolCallsState {
     /// id. Owned by the transcript so virtualization does not reset a
     /// streaming render when a row remounts.
     pub markdown_views: HashMap<String, Rc<RefCell<MarkdownView>>>,
-    /// Memoized diffs for file tool calls, keyed by call id. A `batchWrite`
-    /// targets several files, so this holds one diff per written file rather
-    /// than a single one; a `writeFile` yields a one-element vec.
-    pub diff_cache: HashMap<String, (serde_json::Value, Vec<FileDiff>)>,
-    /// Editor diff views for open file tool calls, keyed by call id and
-    /// rebuilt when the call's arguments change. Owned here so virtualization
-    /// does not rebuild them (and reset their scroll) when a row remounts.
-    pub editor_diffs: HashMap<String, (serde_json::Value, Vec<EditorDiff>)>,
+    /// Recorded file changes keyed by tool call id. One call can change
+    /// several files, so each id owns a list of rows.
+    pub tool_call_changes: HashMap<String, Vec<ToolCallChange>>,
+    /// Parsed server diffs, memoized on the rows they came from.
+    pub parsed_diffs: HashMap<String, (Vec<ToolCallChange>, Vec<FileDiff>)>,
+    /// Editor diff views for open file tool calls, rebuilt only when the
+    /// recorded changes change. Owned here so virtualization does not rebuild
+    /// them (and reset their scroll) when a row remounts.
+    pub editor_diffs: HashMap<String, (Vec<ToolCallChange>, Vec<EditorDiff>)>,
+    /// Call ids whose diff body is being fetched from the server.
+    pub loading_diffs: HashSet<String>,
 }
 
 impl ToolCallsState {
@@ -67,8 +117,10 @@ impl ToolCallsState {
         self.expanded_calls.clear();
         self.thinking_expanded.clear();
         self.markdown_views.clear();
-        self.diff_cache.clear();
+        self.tool_call_changes.clear();
+        self.parsed_diffs.clear();
         self.editor_diffs.clear();
+        self.loading_diffs.clear();
     }
 }
 
@@ -247,18 +299,18 @@ impl ToolCalls {
         group.entries.iter().all(|entry| entry.result.is_some())
     }
 
-    /// The editor diff views for a file call's diffs, built once per
-    /// arguments value and reused while the row stays open.
+    /// The editor diff views for a file call's recorded changes, built once
+    /// per change set and reused while the row stays open.
     fn editor_diffs_for(
         &self,
         call_id: &str,
-        arguments: &serde_json::Value,
+        changes: &[ToolCallChange],
         diffs: &[FileDiff],
         theme: &Theme,
         cx: &mut App,
     ) -> Vec<EditorDiff> {
-        if let Some((cached_args, cached)) = self.state.borrow().editor_diffs.get(call_id)
-            && cached_args == arguments
+        if let Some((cached_changes, cached)) = self.state.borrow().editor_diffs.get(call_id)
+            && cached_changes == changes
             && cached.len() == diffs.len()
         {
             return cached.clone();
@@ -272,8 +324,43 @@ impl ToolCalls {
         self.state
             .borrow_mut()
             .editor_diffs
-            .insert(call_id.to_string(), (arguments.clone(), built.clone()));
+            .insert(call_id.to_string(), (changes.to_vec(), built.clone()));
         built
+    }
+
+    /// Parse the server's diff text and use the change row's own counts for the
+    /// badge. Rows without diff text still carry the authoritative counts; the
+    /// transcript fetches the body when the row is expanded.
+    fn diffs_for_changes(&self, call_id: &str, changes: &[ToolCallChange]) -> Vec<FileDiff> {
+        if changes.is_empty() {
+            return Vec::new();
+        }
+        let state = self.state.borrow();
+        if let Some((cached_changes, cached)) = state.parsed_diffs.get(call_id)
+            && cached_changes == changes
+        {
+            return cached.clone();
+        }
+        drop(state);
+
+        let diffs: Vec<FileDiff> = changes
+            .iter()
+            .map(|change| {
+                let mut diff = change
+                    .diff_text
+                    .as_deref()
+                    .map(parse_unified_diff)
+                    .unwrap_or_default();
+                diff.added = change.additions as usize;
+                diff.removed = change.deletions as usize;
+                FileDiff::new(change.path.clone(), diff)
+            })
+            .collect();
+        self.state.borrow_mut().parsed_diffs.insert(
+            call_id.to_string(),
+            (changes.to_vec(), diffs.clone()),
+        );
+        diffs
     }
 
     fn call_row(
@@ -295,28 +382,23 @@ impl ToolCalls {
         let call_id_for_action = call_id.clone();
         let is_edit = entry.call.is_edit();
         let is_write = entry.call.is_write();
-        let file_path = shared_argument_path(&entry.call.arguments)
-            .map(str::to_owned)
-            .or_else(|| extract_write_args(&entry.call.arguments).map(|(path, _)| path));
-        // Both editFile and writeFile describe a file transition. `editFile`
-        // supplies the old and new contents directly; whole-file write tools
-        // carry only the new content, so they are diffed against an empty file.
-        // A `batchWrite` targets several files at once, so this is a per-file
-        // list — rendering only the first would misreport the call.
+        // The change row is authoritative for the path and counts; arguments
+        // are only a label source for calls with no recorded change.
+        let changes = self
+            .state
+            .borrow()
+            .tool_call_changes
+            .get(&call_id)
+            .cloned()
+            .unwrap_or_default();
+        let file_path = changes
+            .first()
+            .map(|change| change.path.clone())
+            .or_else(|| shared_argument_path(&entry.call.arguments).map(str::to_owned));
+        // A whole-file write records one change per written file, so this is a
+        // per-file list — rendering only the first would misreport a batch.
         let diffs: Vec<FileDiff> = if is_edit || is_write {
-            let mut cache = self.state.borrow_mut();
-            if let Some((cached_args, cached)) = cache.diff_cache.get(&call_id)
-                && cached_args == &entry.call.arguments
-            {
-                cached.clone()
-            } else {
-                let computed = file_call_diffs(&entry.call.name, &entry.call.arguments);
-                cache.diff_cache.insert(
-                    call_id.clone(),
-                    (entry.call.arguments.clone(), computed.clone()),
-                );
-                computed
-            }
+            self.diffs_for_changes(&call_id, &changes)
         } else {
             Vec::new()
         };
@@ -474,7 +556,7 @@ impl ToolCalls {
 
         if open {
             let editor_diffs = if has_diff {
-                self.editor_diffs_for(&call_id, &entry.call.arguments, &diffs, &theme, cx)
+                self.editor_diffs_for(&call_id, &changes, &diffs, &theme, cx)
             } else {
                 Vec::new()
             };
@@ -501,7 +583,13 @@ impl ToolCalls {
                         element.child(self.section(&call_id, "Arguments", arguments, theme))
                     })
                     .when_some(entry.result, |element, result| {
-                        if result.omitted_size > 0 && result.content.is_null() {
+                        let raw = if let Some(text) = result
+                            .display_text
+                            .as_deref()
+                            .filter(|text| !text.trim().is_empty())
+                        {
+                            text.to_owned()
+                        } else if result.omitted_size > 0 && result.content.is_null() {
                             let placeholder = if result.result_message_id.is_some() {
                                 "Loading…".to_owned()
                             } else {
@@ -513,8 +601,9 @@ impl ToolCalls {
                                 placeholder,
                                 theme,
                             ));
-                        }
-                        let raw = console_shared::tool::result_text(&result.content);
+                        } else {
+                            fallback_result_text(&result.content)
+                        };
                         if !result.calls.is_empty() {
                             element
                                 .child(self.section(

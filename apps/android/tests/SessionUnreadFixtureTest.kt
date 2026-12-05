@@ -26,16 +26,34 @@ class SessionUnreadFixtureTest {
         status: String = "done",
         unread: Boolean = false,
         settledAt: Long? = null,
-    ) = SessionListItem(
-        id = "s1",
-        title = "Demo",
-        cwd = "",
-        created_at = 1_000L,
-        updated_at = 1_000L,
-        status = status,
-        settled_at = settledAt,
-        unread = unread,
-    )
+    ): SessionListItem {
+        val running = status == "working" || status == "running"
+        val attention = !running && (status == "needs_attention" || status == "waiting")
+        val rowStatus = when {
+            running -> "running"
+            attention -> "needs_attention"
+            unread -> "unread"
+            status == "done" || status == "completed" -> "done"
+            else -> "quiet"
+        }
+        val readAction = when {
+            unread -> "mark_read"
+            settledAt == null && !running -> "mark_unread"
+            else -> null
+        }
+        return SessionListItem(
+            id = "s1",
+            title = "Demo",
+            cwd = "",
+            created_at = 1_000L,
+            updated_at = 1_000L,
+            status = status,
+            settled_at = settledAt,
+            unread = unread,
+            row_status = rowStatus,
+            read_action = readAction,
+        )
+    }
 
     @Test
     fun decodesGoldenUnreadHeader() {

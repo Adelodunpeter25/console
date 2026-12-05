@@ -26,7 +26,6 @@ use console_shared::composer::bubble;
 use console_shared::composer::mentions::{self, ComposerMention};
 use console_shared::composer::trigger::{self, ComposerTriggerKind};
 use console_shared::diff::{self, DiffLineKind, DiffResult};
-use console_shared::file_kind::{self, FileKind};
 use console_shared::git_badges::{self, ChangedFile, GitBadge, GitBadgeRole};
 use console_shared::throughput;
 use console_shared::usage::UsageTone;
@@ -44,7 +43,7 @@ const VERSION: u16 = 1;
 
 /// Bumped whenever a symbol is added, removed, or changes shape. Kotlin's
 /// `SharedNative.EXPECTED_ABI` must match.
-const ABI_VERSION: jint = 7;
+const ABI_VERSION: jint = 8;
 
 // ── Encoding ──────────────────────────────────────────────────────────────
 
@@ -362,32 +361,6 @@ pub extern "system" fn Java_com_console_mobile_SharedNative_nativeParseReadFileO
         let (numbers, body) = tool::parse_read_file_output(&raw);
         let mut out = Frame::new();
         out.str(&numbers).str(&body);
-        frame(&mut env, out)
-    })
-}
-
-/// `SharedNative.fileCallDiffs(toolName, argumentsJson)` — framed:
-/// `[u32 files]` then per file `[str path]` + a diff body.
-#[no_mangle]
-pub extern "system" fn Java_com_console_mobile_SharedNative_fileCallDiffs(
-    mut env: JNIEnv,
-    _class: JClass,
-    name: JString,
-    arguments_json: JString,
-) -> jbyteArray {
-    crate::init_logging();
-    crate::guard(std::ptr::null_mut(), || {
-        let (Some(name), Some(json)) = (read(&mut env, &name), read(&mut env, &arguments_json))
-        else {
-            return std::ptr::null_mut();
-        };
-        let arguments: serde_json::Value = serde_json::from_str(&json).unwrap_or_default();
-        let files = diff::file_call_diffs(&name, &arguments);
-        let mut out = Frame::new();
-        out.u32(files.len() as u32);
-        for file in &files {
-            out.str(&file.path).diff(&file.diff);
-        }
         frame(&mut env, out)
     })
 }
@@ -925,7 +898,43 @@ pub extern "system" fn Java_com_console_mobile_SharedNative_nativeToolArgumentPa
     })
 }
 
-/// `SharedNative.toolResultText(contentJson)`.
+/// Only for rows persisted before the server started sending display_text:
+/// unwrap nested content envelopes and join the text payloads.
+fn legacy_result_text(content: &serde_json::Value) -> String {
+    let mut content = content;
+    while let Some(inner) = content
+        .as_object()
+        .and_then(|object| object.get("content"))
+    {
+        content = inner;
+    }
+    if let Some(value) = content.as_str() {
+        value.to_owned()
+    } else if let Some(value) = content
+        .as_object()
+        .and_then(|object| object.get("text"))
+        .and_then(serde_json::Value::as_str)
+    {
+        value.to_owned()
+    } else if let Some(items) = content.as_array() {
+        items
+            .iter()
+            .filter_map(|item| {
+                item.as_str().map(str::to_owned).or_else(|| {
+                    item.as_object()
+                        .and_then(|object| object.get("text"))
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::to_owned)
+                })
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    } else {
+        serde_json::to_string_pretty(content).unwrap_or_else(|_| content.to_string())
+    }
+}
+
+/// `SharedNative.toolResultText(contentJson)` — legacy fallback only.
 #[no_mangle]
 pub extern "system" fn Java_com_console_mobile_SharedNative_nativeToolResultText(
     mut env: JNIEnv,
@@ -935,23 +944,7 @@ pub extern "system" fn Java_com_console_mobile_SharedNative_nativeToolResultText
     crate::init_logging();
     crate::guard(std::ptr::null_mut(), || {
         let content = json(read(&mut env, &content_json));
-        text(&mut env, Some(tool::result_text(&content)))
-    })
-}
-
-/// `SharedNative.fileKindToken(path)`.
-#[no_mangle]
-pub extern "system" fn Java_com_console_mobile_SharedNative_nativeFileKind(
-    mut env: JNIEnv,
-    _class: JClass,
-    path: JString,
-) -> jstring {
-    crate::init_logging();
-    crate::guard(std::ptr::null_mut(), || {
-        let kind = read(&mut env, &path)
-            .map(|path| file_kind::file_kind_for_path(&path))
-            .unwrap_or(FileKind::Text);
-        text(&mut env, Some(format!("{kind:?}").to_uppercase()))
+        text(&mut env, Some(legacy_result_text(&content)))
     })
 }
 

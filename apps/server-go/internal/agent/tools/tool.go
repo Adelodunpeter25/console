@@ -60,6 +60,54 @@ type ToolResult struct {
 	Calls      []InnerCall     `json:"calls,omitempty"`
 }
 
+// ToolResultDisplayText flattens serialized tool content for display: nested
+// `content` envelopes are unwrapped, strings and `text` entries are joined,
+// and anything else is pretty-printed. The serialized bytes are untouched.
+func ToolResultDisplayText(content []byte) string {
+	var node any
+	if err := json.Unmarshal(content, &node); err != nil {
+		return string(content)
+	}
+	for {
+		object, ok := node.(map[string]any)
+		if !ok {
+			break
+		}
+		inner, ok := object["content"]
+		if !ok {
+			break
+		}
+		node = inner
+	}
+	switch v := node.(type) {
+	case string:
+		return v
+	case map[string]any:
+		if text, ok := v["text"].(string); ok {
+			return text
+		}
+	case []any:
+		parts := make([]string, 0, len(v))
+		for _, item := range v {
+			if text, ok := item.(string); ok {
+				parts = append(parts, text)
+				continue
+			}
+			if object, ok := item.(map[string]any); ok {
+				if text, ok := object["text"].(string); ok {
+					parts = append(parts, text)
+				}
+			}
+		}
+		return strings.Join(parts, "\n")
+	}
+	pretty, err := json.MarshalIndent(node, "", "  ")
+	if err != nil {
+		return fmt.Sprint(node)
+	}
+	return string(pretty)
+}
+
 // InnerCall is one tool call a code script made, ready to display.
 type InnerCall struct {
 	Tool    string `json:"tool"`

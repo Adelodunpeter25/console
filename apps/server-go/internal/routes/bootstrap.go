@@ -52,7 +52,8 @@ func RegisterBootstrapRoutes(app *fiber.App, sessions *services.SessionService, 
 	app.Get("/api/sessions/:id/bootstrap", func(c *fiber.Ctx) error {
 		id := c.Params("id")
 
-		result, err := sessions.LoadTurns(id, 10, 0, runs.IsActive(id))
+		active := runs.IsActive(id)
+		result, err := sessions.LoadTurns(id, 10, 0, active)
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, err.Error())
 		}
@@ -61,14 +62,14 @@ func RegisterBootstrapRoutes(app *fiber.App, sessions *services.SessionService, 
 		}
 		// Settle a stale working state like GET /:id does: a chat whose run
 		// is gone is done. Status-only, so the sidebar order does not move.
-		if staleRunStatus(result.Header, runs.IsActive(id)) {
+		if staleRunStatus(result.Header, active) {
 			origin, _ := DeviceIDFromContext(c)
 			if err := sessions.WithOrigin(origin).UpdateStatusOnly(id, "done"); err == nil {
 				result.Header.Status = "done"
 				result.Header.Unread = sessionSvc.IsUnread(result.Header)
 			}
 		}
-		header := sessionHeaderToProto(result.Header)
+		header := sessionHeaderToProto(result.Header, active)
 
 		changes, err := sessions.GetSessionFileChanges(id, -1)
 		if err != nil {
@@ -116,6 +117,7 @@ func RegisterBootstrapRoutes(app *fiber.App, sessions *services.SessionService, 
 				NextCursor: result.NextCursor, Changes: changeRows,
 				Suggestions: suggestions, QueuedPrompts: queued, BackgroundWork: rows,
 				Draft: stored, PendingQuestions: pendingQuestions,
+				FileChangeSummary: fileChangeSummary(changes),
 			}
 			raw, err := proto.Marshal(body)
 			if err != nil {
@@ -128,6 +130,10 @@ func RegisterBootstrapRoutes(app *fiber.App, sessions *services.SessionService, 
 		// JSON remains the default. Every key is present; an absent draft is
 		// a literal JSON null rather than an empty proto message.
 		headerRaw, err := protoMarshal.Marshal(header)
+		if err != nil {
+			return sessionError(c, fiber.StatusInternalServerError, "encode failed")
+		}
+		summaryRaw, err := protoMarshal.Marshal(fileChangeSummary(changes))
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, "encode failed")
 		}
@@ -161,16 +167,17 @@ func RegisterBootstrapRoutes(app *fiber.App, sessions *services.SessionService, 
 			return sessionError(c, fiber.StatusInternalServerError, "encode failed")
 		}
 		return c.JSON(fiber.Map{"success": true, "data": fiber.Map{
-			"header":           json.RawMessage(headerRaw),
-			"turns":            turnsData,
-			"hasMore":          result.HasMore,
-			"nextCursor":       result.NextCursor,
-			"changes":          changesData,
-			"suggestions":      suggestions,
-			"queuedPrompts":    queuedPrompts,
-			"backgroundWork":   work,
-			"draft":            draft,
-			"pendingQuestions": pendingData,
+			"header":            json.RawMessage(headerRaw),
+			"turns":             turnsData,
+			"hasMore":           result.HasMore,
+			"nextCursor":        result.NextCursor,
+			"changes":           changesData,
+			"fileChangeSummary": json.RawMessage(summaryRaw),
+			"suggestions":       suggestions,
+			"queuedPrompts":     queuedPrompts,
+			"backgroundWork":    work,
+			"draft":             draft,
+			"pendingQuestions":  pendingData,
 		}})
 	})
 }

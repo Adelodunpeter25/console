@@ -38,6 +38,7 @@ import com.console.mobile.core.util.formatRelativeTime
 import io.github.lyxnx.compose.ui.tablericons.outline.Check
 import com.console.mobile.ui.theme.NewTheme
 import console.v1.SessionListItem
+import com.console.mobile.data.model.SessionRowStatus
 import com.console.mobile.data.model.SessionStatus
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.Bolt
@@ -86,7 +87,7 @@ internal fun SessionRow(
                     tint = NewTheme.Warning,
                     modifier = Modifier.size(20.dp),
                 )
-                showsUnreadDot(session, status) -> Box(
+                showsUnreadDot(session) -> Box(
                     modifier = Modifier.size(14.dp).clip(CircleShape).background(NewTheme.Accent),
                 )
                 status == SessionStatus.Done -> Icon(
@@ -125,7 +126,7 @@ internal fun SessionRow(
                         session.title,
                         color = NewTheme.TextPrimary,
                         fontSize = 16.sp,
-                        fontWeight = if (showsUnreadDot(session, status)) FontWeight.Bold else FontWeight.SemiBold,
+                        fontWeight = if (showsUnreadDot(session)) FontWeight.Bold else FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
@@ -196,12 +197,13 @@ internal fun SessionRow(
     }
 }
 
-/**
- * Whether a row shows the unread dot: the server says the chat is unread, and
- * it is neither running nor waiting on the user, whose pills already say so.
- */
+/** The unread dot follows the server's row state, not the cached run status. */
+internal fun showsUnreadDot(session: SessionListItem): Boolean =
+    SessionRowStatus.fromValue(session.row_status) == SessionRowStatus.Unread
+
+/** Legacy callers that still hold a local status; the row state remains authoritative. */
 internal fun showsUnreadDot(session: SessionListItem, status: SessionStatus?): Boolean =
-    session.unread && status != SessionStatus.Working && status != SessionStatus.NeedsAttention
+    showsUnreadDot(session)
 
 private fun shortRelative(ts: Long): String {
     if (ts <= 0) return ""

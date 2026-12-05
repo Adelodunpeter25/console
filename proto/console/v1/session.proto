@@ -50,6 +50,11 @@ message SessionHeader {
   // Server-computed placeholder-title state: a generic title with at least one
   // message. Clients show the title-generation label without re-deriving it.
   bool title_pending = 20;
+  // Authoritative presentation state: "running" | "needs_attention" |
+  // "unread" | "done" | "quiet". read_action is absent when no read toggle
+  // applies (running or settled), otherwise "mark_read" | "mark_unread".
+  string row_status = 21;
+  optional string read_action = 22;
 }
 
 // Lightweight row returned by GET /api/sessions. The detail/bootstrap
@@ -69,6 +74,8 @@ message SessionListItem {
   bool unread = 12;
   optional string launch_state = 13;
   bool title_pending = 14;
+  string row_status = 15;
+  optional string read_action = 16;
 }
 
 message SessionDeleteResponse {
@@ -107,10 +114,19 @@ message SessionFileChange {
   int64 updated_at = 8;
   // Id of the user message that started the turn (empty for legacy rows).
   string user_message_id = 9;
+  optional string tool_call_id = 10;
 }
 
 message SessionFileChangeDiff {
   string diff_text = 1;
+}
+
+// Totals across the listed file-change rows. Counts narrow to uint32 so they
+// stay JSON numbers.
+message FileChangeSummary {
+  uint32 files = 1;
+  uint32 additions = 2;
+  uint32 deletions = 3;
 }
 
 // Live subagent rows (Phase 3, third slice). Subagent start/activity/end
@@ -259,4 +275,5 @@ message SessionBootstrapResponse {
   optional ChatDraft draft = 10;
   repeated AskQuestionRequest pending_questions = 12;
   repeated TranscriptTurn turns = 13;
+  optional FileChangeSummary file_change_summary = 14;
 }

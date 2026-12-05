@@ -53,6 +53,8 @@ pub struct FileTreeNode {
     pub name: String,
     pub path: String,
     pub is_dir: bool,
+    /// The server's preview classification, when it sent one.
+    pub preview_kind: Option<String>,
     pub children: Vec<FileTreeNode>,
 }
 
@@ -339,6 +341,7 @@ pub fn build_tree_from_entries(entries: &[FsTreeEntry]) -> Vec<FileTreeNode> {
             name: entry.name,
             path: entry.path,
             is_dir: entry.is_dir,
+            preview_kind: entry.preview_kind,
             children,
         }
     }

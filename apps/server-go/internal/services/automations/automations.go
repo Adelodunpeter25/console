@@ -61,7 +61,14 @@ func New(db *sql.DB) *Service {
 }
 
 func (s *Service) emit(ev Event) {
-	events.PublishValue(events.EntityAutomation, ev.ID, events.OpFor(ev.Type), ev)
+	op := events.OpFor(ev.Type)
+	// A one-shot automation is deleted from the store once it fires. Its
+	// payload still reads as a fire (with a synthetic done status), but bus
+	// subscribers must see the removal so the row leaves their list.
+	if ev.Type == "fired" && ev.Automation != nil && ev.Automation.Status == StatusDone {
+		op = events.OpDeleted
+	}
+	events.PublishValue(events.EntityAutomation, ev.ID, op, ev)
 }
 
 const columns = `id, session_id, prompt, kind, interval_seconds, run_at, next_run_at, status, last_fired_at, last_error, created_at`

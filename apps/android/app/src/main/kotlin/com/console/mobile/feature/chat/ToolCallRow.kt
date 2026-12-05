@@ -35,6 +35,7 @@ import com.console.mobile.core.util.argumentPath
 import com.console.mobile.core.util.resultText
 import com.console.mobile.data.model.ToolCall
 import com.console.mobile.data.model.ToolResult
+import console.v1.SessionFileChange
 import com.console.mobile.feature.chat.markdown.CustomMarkdown
 import com.console.mobile.ui.code.CodeViewer
 import com.console.mobile.ui.code.languageForPath
@@ -58,9 +59,11 @@ import io.github.lyxnx.compose.ui.tablericons.outline.ChevronUp
  */
 @Composable
 fun ToolCallRow(
+    sessionId: String,
     call: ToolCall,
     result: ToolResult?,
     cwd: String?,
+    fileChanges: List<SessionFileChange> = emptyList(),
     onExpandToolCall: (messageId: String, callId: String) -> Unit = { _, _ -> },
 ) {
     var open by remember(call.id) { mutableStateOf(false) }
@@ -70,16 +73,22 @@ fun ToolCallRow(
         1 -> innerCalls[0].summary
         else -> "${innerCalls[0].summary} +${innerCalls.size - 1} more"
     }
-    val detail = result?.let { resultText(it).take(2000) }
-    // Recomputed per call, not per frame: diffing a large write on every
-    // recomposition would stall the transcript while a run streams. The diff
-    // itself is the desktop's (Myers, 3-line context), shared over JNI.
-    val diffs = remember(call.id, call.arguments) {
-        if (call.isEdit || call.isWrite) SharedNative.callDiffs(call.name, call.arguments?.toString() ?: "{}") else emptyList()
+    // Server display text wins; parsing the raw envelope stays only for rows
+    // persisted before display_text existed.
+    val detail = result?.let { it.displayText?.takeIf { text -> text.isNotEmpty() } ?: resultText(it) }?.take(2000)
+    // The server's file-change rows carry the diff and counts for the call, so
+    // the UI never re-derives them from tool arguments.
+    val matchedChanges = remember(sessionId, call.id, fileChanges) {
+        if (call.isEdit || call.isWrite) fileChanges.filter { it.tool_call_id == call.id } else emptyList()
     }
-    val added = diffs.sumOf { it.diff.added }
-    val removed = diffs.sumOf { it.diff.removed }
-    val filePath = remember(call.id, call.arguments) { argumentPath(call) ?: diffs.firstOrNull()?.path }
+    val diffs = remember(matchedChanges) {
+        matchedChanges.map { change ->
+            SharedNative.FileDiff(change.path, SharedNative.parseDiff(change.diff_text ?: ""))
+        }
+    }
+    val added = matchedChanges.sumOf { it.additions }
+    val removed = matchedChanges.sumOf { it.deletions }
+    val filePath = remember(sessionId, call.id, call.arguments) { argumentPath(call) ?: diffs.firstOrNull()?.path }
     Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(NewTheme.FieldRadius)).background(NewTheme.Card)) {
         Row(
             modifier = Modifier.fillMaxWidth().clickable {

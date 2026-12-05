@@ -19,4 +19,6 @@ fun SessionHeader.toList(): SessionListItem = SessionListItem(
     unread = unread,
     launch_state = launch_state,
     title_pending = title_pending,
+    row_status = row_status,
+    read_action = read_action,
 )

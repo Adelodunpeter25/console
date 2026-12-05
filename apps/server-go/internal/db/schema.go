@@ -264,6 +264,7 @@ func InitSessionDB(db *sql.DB, path string) error {
 			path TEXT NOT NULL,
 			turn_index INTEGER NOT NULL DEFAULT 0,
 			user_message_id TEXT NOT NULL DEFAULT '',
+			tool_call_id TEXT NOT NULL DEFAULT '',
 			status TEXT NOT NULL,
 			additions INTEGER NOT NULL DEFAULT 0,
 			deletions INTEGER NOT NULL DEFAULT 0,
@@ -414,6 +415,20 @@ func InitSessionDB(db *sql.DB, path string) error {
 	}
 	if userMsgCount == 0 {
 		if _, err := db.Exec(`ALTER TABLE session_file_changes ADD COLUMN user_message_id TEXT NOT NULL DEFAULT ''`); err != nil {
+			return err
+		}
+	}
+
+	// Additive migration: associate existing and future file-change rows with
+	// the tool call that produced them.
+	var toolCallIDCount int
+	if err := db.QueryRow(
+		`SELECT COUNT(*) FROM pragma_table_info('session_file_changes') WHERE name = 'tool_call_id'`,
+	).Scan(&toolCallIDCount); err != nil {
+		return err
+	}
+	if toolCallIDCount == 0 {
+		if _, err := db.Exec(`ALTER TABLE session_file_changes ADD COLUMN tool_call_id TEXT NOT NULL DEFAULT ''`); err != nil {
 			return err
 		}
 	}

@@ -163,14 +163,7 @@ impl ConsoleDesktopApp {
                 WorkspaceTabConfig::File { path, .. } => Some(path.clone()),
                 _ => None,
             })
-            .filter(|path| {
-                matches!(
-                    console_core::file_kind_for_path(path),
-                    console_core::FileKind::Video
-                        | console_core::FileKind::Audio
-                        | console_core::FileKind::Pdf
-                )
-            })
+            .filter(|path| self.file_preview_kind(path).is_media())
             .collect();
         for (path, view) in &self.file_media_views {
             let is_active = active_media_paths.contains(path);

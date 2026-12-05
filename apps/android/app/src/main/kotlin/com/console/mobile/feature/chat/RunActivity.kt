@@ -43,6 +43,7 @@ import com.console.mobile.core.chat.RunStatus
 import com.console.mobile.core.util.formatDurationMs
 import com.console.mobile.data.model.ToolCall
 import com.console.mobile.data.model.ToolResult
+import console.v1.SessionFileChange
 import com.console.mobile.ui.components.ToolIcon
 import com.console.mobile.ui.theme.NewTheme
 import kotlinx.coroutines.delay
@@ -82,6 +83,8 @@ private fun groupEvents(events: List<ActivityEvent>): List<RenderGroup> {
 fun RunActivity(
     activity: RunActivityState,
     running: Boolean,
+    sessionId: String,
+    fileChanges: List<SessionFileChange> = emptyList(),
     cwd: String? = null,
     onExpandToolCall: (messageId: String, callId: String) -> Unit = { _, _ -> },
 ) {
@@ -133,13 +136,15 @@ fun RunActivity(
                         if (g.calls.size == 1) {
                             val call = g.calls.first()
                             Box(modifier = Modifier.padding(vertical = 2.dp)) {
-                                ToolCallRow(call = call, result = byId[call.id], cwd = cwd, onExpandToolCall = onExpandToolCall)
+                                ToolCallRow(sessionId = sessionId, call = call, result = byId[call.id], cwd = cwd, fileChanges = fileChanges, onExpandToolCall = onExpandToolCall)
                             }
                         } else {
                             ToolGroupRow(
                                 toolName = g.calls.first().displayLabel,
                                 calls = g.calls,
                                 results = g.results,
+                                sessionId = sessionId,
+                                fileChanges = fileChanges,
                                 cwd = cwd,
                                 onExpandToolCall = onExpandToolCall,
                             )
@@ -156,6 +161,8 @@ fun ToolGroupRow(
     toolName: String,
     calls: List<ToolCall>,
     results: List<ToolResult>,
+    sessionId: String,
+    fileChanges: List<SessionFileChange> = emptyList(),
     cwd: String? = null,
     onExpandToolCall: (messageId: String, callId: String) -> Unit = { _, _ -> },
 ) {
@@ -236,7 +243,7 @@ fun ToolGroupRow(
             ) {
                 calls.forEach { call ->
                     Box(modifier = Modifier.padding(vertical = 2.dp)) {
-                        ToolCallRow(call = call, result = byId[call.id], cwd = cwd, onExpandToolCall = onExpandToolCall)
+                        ToolCallRow(sessionId = sessionId, call = call, result = byId[call.id], cwd = cwd, fileChanges = fileChanges, onExpandToolCall = onExpandToolCall)
                     }
                 }
             }

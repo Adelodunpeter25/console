@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.console.mobile.AppContainer
+import com.console.mobile.data.model.SessionReadAction
 import com.console.mobile.data.model.UpdateSessionDto
 import com.console.mobile.ui.components.ConfirmButton
 import com.console.mobile.ui.components.confirmAlert
@@ -39,16 +40,13 @@ import kotlinx.coroutines.withContext
 /** The read-state entry a chat's sheet offers. */
 internal enum class ReadAction { MarkRead, MarkUnread }
 
-/**
- * Which read-state entry the sheet offers. An unread chat offers "Mark as read".
- * A read chat offers "Mark as unread", except while it is running or once settled:
- * the server refuses both, so the entry is hidden rather than offered and failed.
- */
-internal fun readAction(session: SessionListItem): ReadAction? = when {
-    session.unread -> ReadAction.MarkRead
-    (session.settled_at ?: 0L) <= 0 && session.status != "working" -> ReadAction.MarkUnread
-    else -> null
-}
+/** The server says whether a read toggle applies; no read_action means no entry. */
+internal fun readAction(session: SessionListItem): ReadAction? =
+    when (SessionReadAction.fromValue(session.read_action)) {
+        SessionReadAction.MarkRead -> ReadAction.MarkRead
+        SessionReadAction.MarkUnread -> ReadAction.MarkUnread
+        null -> null
+    }
 
 /** The long-press actions sheet: mark read/unread, rename, pin/unpin, settle/unsettle, delete. */
 @OptIn(ExperimentalMaterial3Api::class)

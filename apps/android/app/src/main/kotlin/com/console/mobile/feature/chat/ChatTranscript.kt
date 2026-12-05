@@ -30,6 +30,7 @@ internal fun ChatTranscript(
     turns: List<TranscriptTurn>,
     listState: LazyListState,
     turnChanges: Map<Int, List<SessionFileChange>>,
+    sessionChanges: List<SessionFileChange> = emptyList(),
     running: Boolean,
     isStreaming: Boolean,
     streamingText: String,
@@ -80,8 +81,19 @@ internal fun ChatTranscript(
             val hasToolCalls = run?.events?.any { it is ActivityEvent.ToolCallEvent } == true
             if (run != null && (hasToolCalls || (isLastTurn && running))) {
                 val runWorking = isLastTurn && (running || run.status == RunStatus.Working)
-                RunActivity(activity = run, running = runWorking, cwd = cwd, onExpandToolCall = onExpandToolCall)
-                if (hasToolCalls) RunVisuals(activity = run, onOpenHtmlPreview = onOpenHtmlPreview, onOpenHtmlEditor = onOpenHtmlEditor)
+                RunActivity(
+                    activity = run,
+                    running = runWorking,
+                    sessionId = sessionId,
+                    fileChanges = sessionChanges,
+                    cwd = cwd,
+                    onExpandToolCall = onExpandToolCall,
+                )
+                RunVisuals(
+                    activity = run,
+                    onOpenHtmlPreview = onOpenHtmlPreview,
+                    onOpenHtmlEditor = onOpenHtmlEditor,
+                )
             }
 
             val changesForTurn = turnChanges[index].orEmpty()

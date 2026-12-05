@@ -9,7 +9,6 @@ pub mod change_summary;
 pub mod composer;
 pub mod cursors;
 pub mod diff;
-pub mod file_kind;
 pub mod format;
 pub mod git_badges;
 pub mod host;

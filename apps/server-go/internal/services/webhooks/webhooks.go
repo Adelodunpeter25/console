@@ -59,5 +59,11 @@ func New(db *sql.DB) *Service {
 }
 
 func (s *Service) emit(ev Event) {
-	events.PublishValue(events.EntityWebhook, ev.ID, events.OpFor(ev.Type), ev)
+	op := events.OpFor(ev.Type)
+	// A one-shot subscription is deleted once it fires. Keep the fire payload
+	// intact, but tell bus subscribers the row is gone.
+	if ev.Type == "fired" && ev.Subscription != nil && ev.Subscription.Status == StatusDone {
+		op = events.OpDeleted
+	}
+	events.PublishValue(events.EntityWebhook, ev.ID, op, ev)
 }

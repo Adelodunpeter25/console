@@ -1,7 +1,5 @@
 package com.console.mobile.data.model
 
-import com.console.mobile.SharedNative
-
 const val IMAGE_MAX_BYTES: Long = 10 * 1024 * 1024
 const val SVG_EXTENSION = ".svg"
 
@@ -87,19 +85,31 @@ fun isHtmlFileName(fileName: String): Boolean = HTML_EXTENSIONS.contains(extensi
 /** How the file viewer renders a file: fetched image bytes, a media player, HTML preview, a details card, or text. */
 enum class FilePreviewKind { IMAGE, VIDEO, AUDIO, PDF, HTML, DETAILS, BLOCKED, TEXT }
 
-fun filePreviewKind(fileName: String): FilePreviewKind {
+fun filePreviewKind(fileName: String): FilePreviewKind = filePreviewKind(fileName, null)
+
+/** Route by the server's kind; names decide only where the server has no kind. */
+fun filePreviewKind(fileName: String, serverKind: String?): FilePreviewKind {
     // Android previews HTML in the app; the shared kind has no HTML variant.
     if (isHtmlFileName(fileName)) return FilePreviewKind.HTML
     if (isLockFileName(fileName)) return FilePreviewKind.BLOCKED
-    return when (SharedNative.fileKindToken(fileName)) {
-        "SVG", "RASTERIMAGE" -> FilePreviewKind.IMAGE
-        "VIDEO" -> FilePreviewKind.VIDEO
-        "AUDIO" -> FilePreviewKind.AUDIO
-        "PDF" -> FilePreviewKind.PDF
-        "DETAILS" -> FilePreviewKind.DETAILS
-        "BLOCKED" -> FilePreviewKind.BLOCKED
-        else -> FilePreviewKind.TEXT
+    return when (serverKind) {
+        "image" -> FilePreviewKind.IMAGE
+        "video" -> FilePreviewKind.VIDEO
+        "audio" -> FilePreviewKind.AUDIO
+        "pdf" -> FilePreviewKind.PDF
+        "text" -> FilePreviewKind.TEXT
+        "details" -> FilePreviewKind.DETAILS
+        else -> filePreviewKindFromName(fileName)
     }
+}
+
+private fun filePreviewKindFromName(fileName: String): FilePreviewKind = when (extensionOf(fileName)) {
+    SVG_EXTENSION -> FilePreviewKind.IMAGE
+    in IMAGE_PREVIEW_EXTENSIONS -> FilePreviewKind.IMAGE
+    in VIDEO_EXTENSIONS -> FilePreviewKind.VIDEO
+    in AUDIO_EXTENSIONS -> FilePreviewKind.AUDIO
+    in PDF_EXTENSIONS -> FilePreviewKind.PDF
+    else -> if (isBinaryFileName(fileName)) FilePreviewKind.DETAILS else FilePreviewKind.TEXT
 }
 
 fun formatBytes(bytes: Long): String = when {

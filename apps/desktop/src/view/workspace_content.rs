@@ -1,4 +1,5 @@
 use console_core::{SelectedModel, SessionHeaderExt, UpdateSessionDto};
+use console_ui::utils::FilePreviewKind;
 use console_ui::workspace::EmptyChatState;
 use console_ui::{
     AutomationsPill, ComposerView, ModelDropdownMenu, PickerTab, QuestionInteractionCard,
@@ -170,14 +171,14 @@ impl ConsoleDesktopApp {
         let path = path.to_owned();
 
         let theme = Theme::current(cx);
-        let kind = console_core::file_kind_for_path(&path);
+        let kind = self.file_preview_kind(&path);
 
         // A text/markdown file that could not be read shows why, with a
         // retry, instead of the loading placeholder it would otherwise sit
         // on forever.
         if matches!(
             kind,
-            console_core::FileKind::Markdown | console_core::FileKind::Text
+            FilePreviewKind::Markdown | FilePreviewKind::Text
         ) && !self.open_file_contents.contains_key(&path)
             && let Some(message) = self.open_file_errors.get(&path).cloned()
         {
@@ -198,7 +199,7 @@ impl ConsoleDesktopApp {
         }
 
         match kind {
-            console_core::FileKind::RasterImage => {
+            FilePreviewKind::RasterImage => {
                 let state = self.ensure_image_file_state(&path, cx);
                 self.render_image_file(
                     path,
@@ -210,7 +211,7 @@ impl ConsoleDesktopApp {
                     cx,
                 )
             }
-            console_core::FileKind::Blocked => {
+            FilePreviewKind::Blocked => {
                 // A binary file never becomes an image: a Loaded answer here
                 // means the type sniffer could not classify it, so it renders
                 // as the blocked panel the other arms never see.
@@ -233,7 +234,7 @@ impl ConsoleDesktopApp {
                     cx,
                 )
             }
-            console_core::FileKind::Svg => {
+            FilePreviewKind::Svg => {
                 let mode = self
                     .svg_preview_mode
                     .get(&path)
@@ -272,7 +273,7 @@ impl ConsoleDesktopApp {
                     }
                 }
             }
-            console_core::FileKind::Markdown => {
+            FilePreviewKind::Markdown => {
                 let mode = self
                     .svg_preview_mode
                     .get(&path)
@@ -347,10 +348,10 @@ impl ConsoleDesktopApp {
                     .child(div().flex_1().min_h_0().size_full().child(viewer))
                     .into_any_element()
             }
-            console_core::FileKind::Video
-            | console_core::FileKind::Audio
-            | console_core::FileKind::Pdf
-            | console_core::FileKind::Details => {
+            FilePreviewKind::Video
+            | FilePreviewKind::Audio
+            | FilePreviewKind::Pdf
+            | FilePreviewKind::Details => {
                 let Some(details) = self.ensure_media_file_state(&path, cx) else {
                     if self.open_file_errors.contains_key(&path) {
                         let message = self
@@ -492,7 +493,7 @@ impl ConsoleDesktopApp {
                 view.update(cx, |v, cx| v.sync_native_state(true, cx));
                 div().size_full().child(view).into_any_element()
             }
-            console_core::FileKind::Text => {
+            FilePreviewKind::Text => {
                 let Some(content) = self.ensure_text_file_state(&path, cx) else {
                     return Self::file_loading_content_panel(&theme);
                 };

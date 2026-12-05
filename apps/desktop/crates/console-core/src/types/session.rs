@@ -36,6 +36,8 @@ pub fn session_list_item_from_header(h: &SessionHeader) -> SessionListItem {
         unread: h.unread,
         launch_state: h.launch_state.clone(),
         title_pending: h.title_pending,
+        row_status: h.row_status.clone(),
+        read_action: h.read_action.clone(),
     }
 }
 
@@ -128,6 +130,8 @@ where
         .collect())
 }
 
+pub use console_proto::FileChangeSummary;
+
 /// Everything a pane needs to paint a freshly opened chat in one round-trip.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -135,6 +139,9 @@ pub struct SessionBootstrapResponse {
     #[serde(flatten)]
     pub detail: SessionDetailResponse,
     pub changes: Vec<SessionFileChange>,
+    /// Whole-session totals computed by the server; absent on older servers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_change_summary: Option<FileChangeSummary>,
     pub suggestions: Vec<String>,
     pub queued_prompts: Vec<QueuedPrompt>,
     pub background_work: Vec<BackgroundWork>,
@@ -169,6 +176,7 @@ impl SessionBootstrapResponse {
                 next_cursor: p.next_cursor,
             },
             changes: p.changes,
+            file_change_summary: p.file_change_summary,
             suggestions: p.suggestions,
             queued_prompts: p.queued_prompts,
             background_work: p

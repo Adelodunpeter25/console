@@ -118,7 +118,7 @@ func (s *Service) Fork(sourceID, messageID string) (types.SessionHeader, error) 
 	// that turn's user message id); legacy rows with no user message id
 	// fall back to the turn-index cutoff.
 	changeRows, err := srcConn.Query(
-		`SELECT path, turn_index, user_message_id, status, additions, deletions, diff_text, reviewed, updated_at FROM session_file_changes`)
+		`SELECT path, turn_index, user_message_id, tool_call_id, status, additions, deletions, diff_text, reviewed, updated_at FROM session_file_changes`)
 	if err != nil {
 		return types.SessionHeader{}, err
 	}
@@ -131,7 +131,8 @@ func (s *Service) Fork(sourceID, messageID string) (types.SessionHeader, error) 
 		var c types.SessionFileChange
 		var diffText sql.NullString
 		var reviewed int
-		if err := changeRows.Scan(&c.Path, &c.TurnIndex, &c.UserMessageID,
+		var toolCallID string
+		if err := changeRows.Scan(&c.Path, &c.TurnIndex, &c.UserMessageID, &toolCallID,
 			&c.Status, &c.Additions, &c.Deletions, &diffText, &reviewed,
 			&c.UpdatedAt); err != nil {
 			changeRows.Close()
@@ -140,6 +141,10 @@ func (s *Service) Fork(sourceID, messageID string) (types.SessionHeader, error) 
 		if diffText.Valid {
 			v := diffText.String
 			c.DiffText = &v
+		}
+		if toolCallID != "" {
+			v := toolCallID
+			c.ToolCallID = &v
 		}
 		keep := false
 		if c.UserMessageID != "" {
@@ -212,10 +217,14 @@ func (s *Service) Fork(sourceID, messageID string) (types.SessionHeader, error) 
 		}
 	}
 	for _, cr := range changes {
+		toolCallID := ""
+		if cr.change.ToolCallID != nil {
+			toolCallID = *cr.change.ToolCallID
+		}
 		if _, err := tx.Exec(
-			`INSERT INTO session_file_changes (path, turn_index, user_message_id, status, additions, deletions, diff_text, reviewed, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			cr.change.Path, cr.change.TurnIndex, cr.change.UserMessageID,
+			`INSERT INTO session_file_changes (path, turn_index, user_message_id, tool_call_id, status, additions, deletions, diff_text, reviewed, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			cr.change.Path, cr.change.TurnIndex, cr.change.UserMessageID, toolCallID,
 			cr.change.Status, cr.change.Additions, cr.change.Deletions,
 			cr.change.DiffText, cr.reviewed, cr.change.UpdatedAt); err != nil {
 			tx.Rollback()

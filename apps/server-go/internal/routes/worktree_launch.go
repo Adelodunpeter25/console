@@ -135,7 +135,7 @@ func RegisterWorktreeLaunchRoutes(app *fiber.App, sessions *services.SessionServ
 			State: services.LaunchProvisioning,
 		})
 
-		raw, err := protoMarshal.Marshal(sessionHeaderToProto(header))
+		raw, err := protoMarshal.Marshal(sessionHeaderToProto(header, runs.IsActive(header.ID)))
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, "encode failed")
 		}

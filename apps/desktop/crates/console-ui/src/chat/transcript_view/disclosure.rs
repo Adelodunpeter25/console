@@ -132,7 +132,8 @@ impl TranscriptView {
                 if expanded {
                     state.expanded_calls.insert(call_id.clone());
                     drop(state);
-                    self.fetch_omitted_result(call_id, cx);
+                    self.fetch_omitted_result(call_id.clone(), cx);
+                    self.fetch_tool_call_diff(call_id, cx);
                     cx.notify();
                     return;
                 } else {

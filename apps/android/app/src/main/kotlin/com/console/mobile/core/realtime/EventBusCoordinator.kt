@@ -244,14 +244,14 @@ class EventBusCoordinator(
                 if (!acceptVersion(serverId, "automation", id, event.version)) return
                 event.data_?.let { data ->
                     runCatching { ConsoleJson.decodeFromString(AutomationEvent.serializer(), data) }
-                        .onSuccess { automationsRepository.applyAutomationEvent(serverId, it) }
+                        .onSuccess { automationsRepository.applyAutomationEvent(serverId, it.copy(op = event.op)) }
                 }
             }
             "webhook" -> {
                 if (!acceptVersion(serverId, "webhook", id, event.version)) return
                 event.data_?.let { data ->
                     runCatching { ConsoleJson.decodeFromString(WebhookEvent.serializer(), data) }
-                        .onSuccess { automationsRepository.applyWebhookEvent(serverId, it) }
+                        .onSuccess { automationsRepository.applyWebhookEvent(serverId, it.copy(op = event.op)) }
                 }
             }
             // "port": Android reads ports when the screen opens, so the signal

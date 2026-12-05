@@ -261,6 +261,7 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
                     nextCursor = wire.next_cursor,
                 ),
                 changes = wire.changes,
+                fileChangeSummary = wire.file_change_summary,
                 suggestions = wire.suggestions,
                 queuedPrompts = wire.queued_prompts,
                 backgroundWork = wire.background_work.map { it.toUi() },
@@ -275,6 +276,8 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         return SessionBootstrapResponse(
             detail = decodeSessionDetail(obj),
             changes = list("changes") { sessionChangeAdapter.fromJson(it.toString()) },
+            fileChangeSummary = obj["fileChangeSummary"]?.takeIf { it !is JsonNull }
+                ?.let { wireMoshi.adapter(console.v1.FileChangeSummary::class.java).fromJson(it.toString()) },
             suggestions = list("suggestions") { it.jsonPrimitive.content },
             queuedPrompts = list("queuedPrompts") { queuedPromptAdapter.fromJson(it.toString()) },
             backgroundWork = list("backgroundWork") {

@@ -221,7 +221,8 @@ func toolResultsToProto(results []tools.ToolResult) ([]*consolev1.ToolResult, er
 		if err != nil {
 			return nil, fmt.Errorf("tool result content: %w", err)
 		}
-		item := &consolev1.ToolResult{ToolCallId: r.ToolCallID, Content: content}
+		displayText := tools.ToolResultDisplayText(content)
+		item := &consolev1.ToolResult{ToolCallId: r.ToolCallID, Content: content, DisplayText: &displayText}
 		if r.ToolName != "" {
 			item.ToolName = &r.ToolName
 		}

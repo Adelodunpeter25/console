@@ -67,7 +67,34 @@ func sessionFileChangeToProto(c types.SessionFileChange) *consolev1.SessionFileC
 	if c.DiffText != nil {
 		out.DiffText = c.DiffText
 	}
+	if c.ToolCallID != nil {
+		out.ToolCallId = c.ToolCallID
+	}
 	return out
+}
+
+// sessionPresentation computes the sidebar's status and read entry once on
+// the server. Aliases are treated the same way the desktop did when it derived
+// them locally; an active run outranks a stale stored status.
+func sessionPresentation(h types.SessionHeader, active bool) (string, *string) {
+	status := "quiet"
+	switch {
+	case active || h.Status == "working" || h.Status == "running":
+		status = "running"
+	case h.Status == "needs_attention" || h.Status == "waiting":
+		status = "needs_attention"
+	case h.Unread:
+		status = "unread"
+	case h.Status == "done" || h.Status == "completed":
+		status = "done"
+	}
+	action := "mark_unread"
+	if h.Unread {
+		action = "mark_read"
+	} else if h.SettledAt != nil || status == "running" {
+		return status, nil
+	}
+	return status, &action
 }
 
 func sessionFileChangesToProto(list []types.SessionFileChange) []*consolev1.SessionFileChange {
@@ -78,14 +105,28 @@ func sessionFileChangesToProto(list []types.SessionFileChange) []*consolev1.Sess
 	return out
 }
 
+func fileChangeSummary(changes []types.SessionFileChange) *consolev1.FileChangeSummary {
+	paths := make(map[string]struct{}, len(changes))
+	out := &consolev1.FileChangeSummary{}
+	for _, c := range changes {
+		paths[c.Path] = struct{}{}
+		out.Additions += uint32(c.Additions)
+		out.Deletions += uint32(c.Deletions)
+	}
+	out.Files = uint32(len(paths))
+	return out
+}
+
 // sessionListItemToProto is the slim shape used by the list endpoint. The
 // full header remains the detail/bootstrap contract.
-func sessionListItemToProto(h types.SessionHeader) *consolev1.SessionListItem {
+func sessionListItemToProto(h types.SessionHeader, active bool) *consolev1.SessionListItem {
+	rowStatus, readAction := sessionPresentation(h, active)
 	out := &consolev1.SessionListItem{
 		Id: h.ID, Title: h.Title, Cwd: h.Cwd,
 		CreatedAt: h.CreatedAt, UpdatedAt: h.UpdatedAt,
 		Status: h.Status, Unread: h.Unread,
 		TitlePending: titles.IsGenericTitle(h.Title) && h.MessageCount > 0,
+		RowStatus:    rowStatus, ReadAction: readAction,
 	}
 	if h.ProjectID != nil {
 		out.ProjectId = h.ProjectID
@@ -115,7 +156,8 @@ func sessionListItemToProto(h types.SessionHeader) *consolev1.SessionListItem {
 // sessionHeaderToProto converts a service header to the canonical wire
 // type. Timestamps encode as protojson strings; messageCount is always
 // populated, preserving the old always-present number.
-func sessionHeaderToProto(h types.SessionHeader) *consolev1.SessionHeader {
+func sessionHeaderToProto(h types.SessionHeader, active bool) *consolev1.SessionHeader {
+	rowStatus, readAction := sessionPresentation(h, active)
 	out := &consolev1.SessionHeader{
 		Id: h.ID, Title: h.Title, Cwd: h.Cwd,
 		ModelId: h.ModelID, Provider: h.Provider, ApprovalMode: h.ApprovalMode,
@@ -123,6 +165,7 @@ func sessionHeaderToProto(h types.SessionHeader) *consolev1.SessionHeader {
 		MessageCount: func() *int32 { v := int32(h.MessageCount); return &v }(),
 		Status:       h.Status,
 		TitlePending: titles.IsGenericTitle(h.Title) && h.MessageCount > 0,
+		RowStatus:    rowStatus, ReadAction: readAction,
 	}
 	if h.ProjectID != nil {
 		out.ProjectId = h.ProjectID
@@ -214,7 +257,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 
 	// sendSessionHeader emits one header through the canonical wire type.
 	sendSessionHeader := func(c *fiber.Ctx, header types.SessionHeader) error {
-		raw, err := protoMarshal.Marshal(sessionHeaderToProto(header))
+		raw, err := protoMarshal.Marshal(sessionHeaderToProto(header, runs.IsActive(header.ID)))
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, "encode failed")
 		}
@@ -246,13 +289,14 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 		// without it an abort that skipped the terminal status write (or a
 		// crash mid-run) left the home list showing "working" forever.
 		for i, header := range list {
-			if staleRunStatus(header, runs.IsActive(header.ID)) {
+			active := runs.IsActive(header.ID)
+			if staleRunStatus(header, active) {
 				if err := sessionWriter(c).UpdateStatusOnly(header.ID, "done"); err == nil {
 					list[i].Status = "done"
 					list[i].Unread = session.IsUnread(list[i])
 				}
 			}
-			items = append(items, sessionListItemToProto(list[i]))
+			items = append(items, sessionListItemToProto(list[i], active))
 		}
 		data, err := marshalProtoList(items)
 		if err != nil {
@@ -306,7 +350,8 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 		if !ok {
 			return sessionError(c, fiber.StatusBadRequest, "'limit' and 'before' must be non-negative integers.")
 		}
-		result, err := sessions.LoadTurns(id, limit, before, runs.IsActive(id))
+		active := runs.IsActive(id)
+		result, err := sessions.LoadTurns(id, limit, before, active)
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, err.Error())
 		}
@@ -316,7 +361,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 		// Settle stale working state on read, mirroring getSession: a chat
 		// whose run is gone is done, not stuck working. Status-only — a read
 		// must not bump updated_at, which orders the sidebar.
-		if staleRunStatus(result.Header, runs.IsActive(id)) {
+		if staleRunStatus(result.Header, active) {
 			if err := sessionWriter(c).UpdateStatusOnly(id, "done"); err == nil {
 				result.Header.Status = "done"
 				result.Header.Unread = session.IsUnread(result.Header)
@@ -330,7 +375,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 		// The first page refreshes the header; older pages only prepend turns,
 		// so sending the same header on every scroll step is pure overhead.
 		if before == 0 {
-			page.Header = sessionHeaderToProto(result.Header)
+			page.Header = sessionHeaderToProto(result.Header, active)
 		}
 		if wantsBinary(c) {
 			raw, err := proto.Marshal(page)
@@ -793,6 +838,25 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 			return sessionError(c, fiber.StatusInternalServerError, "encode failed")
 		}
 		return c.JSON(fiber.Map{"success": true, "data": data})
+	})
+
+	// GET /api/sessions/:id/changes/summary — totals over the same rows as
+	// /changes, with the same optional turnIndex filter.
+	h.Get("/:id/changes/summary", func(c *fiber.Ctx) error {
+		sessionID := c.Params("id")
+		turnIndex := -1
+		if turnStr := c.Query("turnIndex"); turnStr != "" {
+			turnIndex = c.QueryInt("turnIndex", 0)
+		}
+		changes, err := sessions.GetSessionFileChanges(sessionID, turnIndex)
+		if err != nil {
+			return sessionError(c, fiber.StatusInternalServerError, err.Error())
+		}
+		raw, err := protoMarshal.Marshal(fileChangeSummary(changes))
+		if err != nil {
+			return sessionError(c, fiber.StatusInternalServerError, "encode failed")
+		}
+		return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw)})
 	})
 
 	// GET /api/sessions/:id/changes/diff — raw diff text for a specific file change.

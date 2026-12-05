@@ -65,52 +65,40 @@ pub enum RowStatus {
     Quiet,
 }
 
-/// Choose the row's status icon. Precedence is fixed: running, then needs
-/// attention (a pending question, or an errored run not yet opened), then
-/// unread (the dot), then done and read (the check), then nothing. The
-/// server's `unread` flag is the only unread input, so the sidebar never
-/// re-derives it.
-pub fn row_status(
-    session: &SessionListItem,
-    loading_state: Option<SidebarLoadingState>,
-) -> RowStatus {
-    let running = matches!(loading_state, Some(SidebarLoadingState::Working { .. }))
-        || session.status == "working"
-        || session.status == "running";
-    if running {
-        return RowStatus::Running;
+impl RowStatus {
+    /// The server names the visible state; an empty or unknown value is quiet.
+    /// The local loading state still drives elapsed-time labels, but never the
+    /// row's icon.
+    pub fn from_server(value: &str) -> Self {
+        match normalized(value).as_str() {
+            "running" | "working" => Self::Running,
+            "needs_attention" | "attention" | "waiting" => Self::NeedsAttention,
+            "unread" => Self::Unread,
+            "done" | "completed" | "settled" => Self::Done,
+            _ => Self::Quiet,
+        }
     }
-    let needs_attention = matches!(loading_state, Some(SidebarLoadingState::Waiting))
-        || session.status == "needs_attention"
-        || session.status == "waiting";
-    if needs_attention {
-        return RowStatus::NeedsAttention;
-    }
-    if session.unread {
-        return RowStatus::Unread;
-    }
-    if session.status == "done" || session.status == "completed" {
-        return RowStatus::Done;
-    }
-    RowStatus::Quiet
 }
 
-/// Which read-state entry a row's menu offers. An unread chat offers "Mark as
-/// read". A read chat offers "Mark as unread", except while it is running (it
-/// shows its spinner) or once settled (it is filed away): the server refuses
-/// both, so the entry is hidden rather than offered and then failed.
-pub fn read_action(
-    session: &SessionListItem,
-    status: RowStatus,
-) -> Option<crate::primitives::ReadAction> {
+/// Which read-state entry a row's menu offers. The server also decides this:
+/// it hides the entry while a run is active or the chat is settled, where the
+/// read/unread write would be refused.
+pub fn read_action(value: Option<&str>) -> Option<crate::primitives::ReadAction> {
     use crate::primitives::ReadAction;
-    if session.unread {
-        Some(ReadAction::MarkRead)
-    } else if session.settled_at.is_none() && status != RowStatus::Running {
-        Some(ReadAction::MarkUnread)
-    } else {
-        None
+    match value.map(normalized)?.as_str() {
+        "mark_read" => Some(ReadAction::MarkRead),
+        "mark_unread" => Some(ReadAction::MarkUnread),
+        _ => None,
     }
+}
+
+fn normalized(value: &str) -> String {
+    value
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' })
+        .collect::<String>()
+        .trim_matches('_')
+        .to_owned()
 }
 
 /// Render the compact status icon used beside a session title.

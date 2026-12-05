@@ -1,4 +1,5 @@
 use console_core::WorkspaceTabConfig;
+use console_ui::utils::FilePreviewKind;
 use console_ui::workspace::ops as workspace_ops;
 use gpui::Context;
 
@@ -13,6 +14,20 @@ fn is_html_path(path: &str) -> bool {
 }
 
 impl ConsoleDesktopApp {
+    /// The server's classification for this path when the file picker sent
+    /// one; otherwise the local extension fallback. Fetching still uses the
+    /// MIME type returned by the server.
+    pub(crate) fn file_preview_kind(
+        &self,
+        path: &str,
+    ) -> console_ui::utils::FilePreviewKind {
+        use console_ui::utils::FilePreviewKind;
+        self.file_preview_kinds
+            .get(path)
+            .map(|kind| FilePreviewKind::from_server(kind, path))
+            .unwrap_or_else(|| FilePreviewKind::from_path(path))
+    }
+
     /// Resolve a clicked transcript file link against the session cwd with a
     /// pane project-path fallback, then open it as a workspace tab.
     pub fn open_file_link(&mut self, link: String, pane_id: &str, cx: &mut Context<Self>) {
@@ -200,9 +215,9 @@ impl ConsoleDesktopApp {
         if self.open_file_errors.contains_key(&path) {
             return;
         }
-        let kind = console_core::file_kind_for_path(&path);
+        let kind = self.file_preview_kind(&path);
         match kind {
-            console_core::FileKind::Markdown | console_core::FileKind::Text => {
+            FilePreviewKind::Markdown | FilePreviewKind::Text => {
                 // Content comes only from the API: this client never reads
                 // workspace files off its own disk.
                 let client = self.client_for_desk();
@@ -253,14 +268,14 @@ impl ConsoleDesktopApp {
                 })
                 .detach();
             }
-            console_core::FileKind::RasterImage | console_core::FileKind::Svg => {
+            FilePreviewKind::RasterImage | FilePreviewKind::Svg => {
                 self.open_image_contents
                     .insert(path.clone(), ImageFileState::Loading);
                 cx.notify();
 
                 let client = self.client_for_desk();
                 let file_path = path;
-                let is_svg = kind == console_core::FileKind::Svg;
+                let is_svg = kind == FilePreviewKind::Svg;
 
                 cx.spawn(async move |entity, cx| {
                     let res = client.fs.read_file_bytes(&file_path).await;
@@ -402,10 +417,10 @@ impl ConsoleDesktopApp {
                 })
                 .detach();
             }
-            console_core::FileKind::Video
-            | console_core::FileKind::Audio
-            | console_core::FileKind::Pdf
-            | console_core::FileKind::Details => {
+            FilePreviewKind::Video
+            | FilePreviewKind::Audio
+            | FilePreviewKind::Pdf
+            | FilePreviewKind::Details => {
                 self.open_media_contents.insert(
                     path.clone(),
                     FileMediaDetails {
@@ -424,9 +439,9 @@ impl ConsoleDesktopApp {
                     // details kinds have no endpoint, so size comes from the
                     // parent directory listing instead.
                     let result = match file_kind {
-                        console_core::FileKind::Video
-                        | console_core::FileKind::Audio
-                        | console_core::FileKind::Pdf => {
+                        FilePreviewKind::Video
+                        | FilePreviewKind::Audio
+                        | FilePreviewKind::Pdf => {
                             client.fs.media_file_meta(&file_path).await.map(|meta| {
                                 meta.map(|m| FileMediaDetails {
                                     kind: media_kind_for(file_kind),
@@ -475,13 +490,13 @@ impl ConsoleDesktopApp {
                 })
                 .detach();
             }
-            console_core::FileKind::Blocked => {
+            FilePreviewKind::Blocked => {
                 let file_name = std::path::Path::new(&path)
                     .file_name()
                     .and_then(|n| n.to_str())
                     .unwrap_or(&path);
 
-                let (title, message) = if console_core::is_lock_file(file_name) {
+                let (title, message) = if console_ui::utils::file_preview::is_lock_file(file_name) {
                     (
                         "Lockfiles can't be previewed".to_string(),
                         format!(
@@ -786,11 +801,11 @@ impl ConsoleDesktopApp {
 
 /// Map a classified file kind to the media player it needs; `Details` gets
 /// the metadata card (`None`).
-pub(crate) fn media_kind_for(kind: console_core::FileKind) -> Option<console_ui::MediaFileKind> {
+pub(crate) fn media_kind_for(kind: FilePreviewKind) -> Option<console_ui::MediaFileKind> {
     match kind {
-        console_core::FileKind::Video => Some(console_ui::MediaFileKind::Video),
-        console_core::FileKind::Audio => Some(console_ui::MediaFileKind::Audio),
-        console_core::FileKind::Pdf => Some(console_ui::MediaFileKind::Pdf),
+        FilePreviewKind::Video => Some(console_ui::MediaFileKind::Video),
+        FilePreviewKind::Audio => Some(console_ui::MediaFileKind::Audio),
+        FilePreviewKind::Pdf => Some(console_ui::MediaFileKind::Pdf),
         _ => None,
     }
 }

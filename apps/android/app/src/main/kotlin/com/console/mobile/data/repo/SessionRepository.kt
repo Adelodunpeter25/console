@@ -1,5 +1,6 @@
 package com.console.mobile.data.repo
 
+import com.console.mobile.core.util.changeSummary
 import com.console.mobile.data.api.ConsoleApi
 import com.console.mobile.data.api.ServerConnections
 import com.console.mobile.data.api.ServerStatus
@@ -13,6 +14,8 @@ import com.console.mobile.data.model.UpdateSessionDto
 import com.console.mobile.data.model.CreateSessionDto
 import com.console.mobile.data.model.SessionDetailResponse
 import com.console.mobile.data.model.SessionPrompt
+import console.v1.FileChangeSummary
+import console.v1.SessionFileChange
 import console.v1.SessionHeader
 import console.v1.SessionListItem
 import com.console.mobile.data.model.toList
@@ -630,6 +633,7 @@ class SessionRepository(
             applyDetail(sessionId, b.detail)
             chatRepo.applyBootstrap(sessionId, b)
             sessions.setSessionChanges(sessionId, b.changes)
+            sessions.setChangeSummary(sessionId, b.fileChangeSummary ?: fallbackSummary(b.changes))
             b.detail.header
         } catch (e: Exception) {
             android.util.Log.w("SessionRepository", "loadBootstrap($sessionId) failed; falling back", e)
@@ -725,12 +729,25 @@ class SessionRepository(
         }
     }
 
+    /** Older servers have no bootstrap summary; the rows still carry the counts. */
+    private fun fallbackSummary(changes: List<SessionFileChange>): FileChangeSummary {
+        val totals = changeSummary(changes)
+        return FileChangeSummary(
+            files = totals.files,
+            additions = totals.additions,
+            deletions = totals.deletions,
+        )
+    }
+
     /** Load a session's file changes into state. Empty when none. */
     fun loadSessionChanges(sessionId: String) {
         scope.launch {
             try {
                 val changes = withContext(Dispatchers.IO) { router.apiFor(sessionId).getChanges(sessionId) }
                 sessions.setSessionChanges(sessionId, changes)
+                if (sessions.changeSummaries.value[sessionId] == null) {
+                    sessions.setChangeSummary(sessionId, fallbackSummary(changes))
+                }
             } catch (_: Exception) {
             }
         }

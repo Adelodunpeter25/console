@@ -13,7 +13,6 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use super::change_chips::{LoadDiffHandler, TurnChange};
-use console_core::utils::file_kind::{FileKind, file_kind_for_path};
 use gpui::{
     App, Bounds, Div, ElementId, Entity, InteractiveElement, IntoElement, ParentElement, Pixels,
     Stateful, StatefulInteractiveElement, Styled, Window, canvas, deferred, div,
@@ -21,6 +20,7 @@ use gpui::{
 };
 
 use crate::primitives::menu::{FloatingSurface, MenuAlign};
+use crate::utils::FilePreviewKind;
 use crate::theme::Theme;
 use crate::viewer::diff_viewer::{
     DIFF_LINE_HEIGHT, DiffViewer, EditorDiff, build_editor_diff_capped,
@@ -102,8 +102,8 @@ fn body_for(
 }
 
 fn binary_note(change: &TurnChange) -> Option<Body> {
-    match file_kind_for_path(&change.path) {
-        FileKind::RasterImage | FileKind::Blocked => {
+    match FilePreviewKind::from_path(&change.path) {
+        FilePreviewKind::RasterImage | FilePreviewKind::Blocked => {
             let what = match change.status.as_str() {
                 "added" => "added",
                 "deleted" => "deleted",

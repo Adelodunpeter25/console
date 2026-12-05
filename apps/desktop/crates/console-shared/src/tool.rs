@@ -4,41 +4,6 @@ use serde_json::Value;
 
 const PATH_KEYS: [&str; 4] = ["path", "filePath", "targetFile", "absolutePath"];
 
-/// Unwrap nested `content` envelopes and join text payloads into display text.
-pub fn result_text(content: &Value) -> String {
-    let mut content = content;
-    while let Some(inner) = content
-        .as_object()
-        .and_then(|object| object.get("content"))
-    {
-        content = inner;
-    }
-    if let Some(text) = content.as_str() {
-        text.to_owned()
-    } else if let Some(text) = content
-        .as_object()
-        .and_then(|object| object.get("text"))
-        .and_then(Value::as_str)
-    {
-        text.to_owned()
-    } else if let Some(items) = content.as_array() {
-        items
-            .iter()
-            .filter_map(|item| {
-                item.as_str().map(str::to_owned).or_else(|| {
-                    item.as_object()
-                        .and_then(|object| object.get("text"))
-                        .and_then(Value::as_str)
-                        .map(str::to_owned)
-                })
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-    } else {
-        serde_json::to_string_pretty(content).unwrap_or_else(|_| content.to_string())
-    }
-}
-
 pub fn single_line(value: &str) -> String {
     value.split_whitespace().collect::<Vec<_>>().join(" ")
 }

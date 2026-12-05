@@ -25,6 +25,8 @@ data class AutomationEvent(
     val automation: Automation? = null,
     val id: String? = null,
     val sessionId: String? = null,
+    // Bus op, not part of the event payload; copied from the enclosing BusEvent.
+    val op: String = "",
 )
 
 @Serializable
@@ -54,4 +56,5 @@ data class WebhookEvent(
     val subscription: WebhookSubscription? = null,
     val id: String? = null,
     val sessionId: String? = null,
+    val op: String = "",
 )

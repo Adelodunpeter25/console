@@ -82,7 +82,8 @@ func RegisterRepoTaskRoutes(app *fiber.App, projects *projectssvc.ProjectService
 		if err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": "encode failed"})
 		}
-		sessRaw, err := protoMarshal.Marshal(sessionHeaderToProto(header))
+		// This route only creates a session with no prompt, so it has no run.
+		sessRaw, err := protoMarshal.Marshal(sessionHeaderToProto(header, false))
 		if err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": "encode failed"})
 		}

@@ -1,6 +1,6 @@
 //! Waku-style transcript surface backed by server-assembled `console-core::Turn`s.
 
-use console_core::types::SessionFileChange;
+use console_core::types::{FileChangeSummary, SessionFileChange};
 use console_core::{
     ActivityEvent, AgentMessage, AssistantContentPart, AssistantMessage, ImageAttachment,
     ToolCallEntry, ToolResult, Turn, TurnRun,
@@ -196,8 +196,11 @@ pub struct TranscriptView {
     /// final assistant message is a lookup here, never a scan or a copy.
     turn_changes: HashMap<String, Rc<TurnChanges>>,
     /// The raw session change list the grouped map was built from, kept for
-    /// the whole-session totals in the pinned summary pill.
+    /// the tool diff rows.
     session_changes: Rc<[SessionFileChange]>,
+    /// Whole-session totals from the bootstrap response, used by the pinned
+    /// summary pill. Not re-derived from the partial change list.
+    file_change_summary: Option<FileChangeSummary>,
     /// Opens the diff of one changed file of one turn:
     /// `(path, turn_index, diff_text)`.
     pub(crate) on_open_change:
@@ -272,6 +275,7 @@ impl TranscriptView {
             link_handler: None,
             turn_changes: HashMap::new(),
             session_changes: Rc::from([]),
+            file_change_summary: None,
             on_open_change: None,
             load_diff: None,
             on_fork: None,
