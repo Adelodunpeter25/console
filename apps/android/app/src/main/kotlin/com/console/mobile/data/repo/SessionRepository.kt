@@ -57,15 +57,13 @@ class SessionRepository(
 ) {
     companion object {
         /**
-         * Newest-page size on open. Matches the server's default page size
-         * (`parsePageParams`) so the first paint covers the same span of
-         * history the desktop app sees — a smaller window silently omits older
-         * runs, and a run's "Worked for Ns" header only renders when its tool
-         * calls are in the loaded messages.
+         * Newest-page size when a bootstrap fetch fails and the chat is loaded
+         * through the paginated detail endpoint instead. Older pages use
+         * [OLDER_PAGE]; bootstrap itself carries a smaller opening page.
          */
-        const val FIRST_PAGE = 50
+        const val FIRST_PAGE = 40
         /** Older-page size once the user scrolls to the top. */
-        const val OLDER_PAGE = 50
+        const val OLDER_PAGE = 40
     }
 
     /** Refresh every saved server's chats and projects. */

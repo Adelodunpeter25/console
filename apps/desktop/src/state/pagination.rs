@@ -82,7 +82,7 @@ impl ConsoleDesktopApp {
         cx.spawn(async move |_, cx| {
             match client
                 .sessions
-                .get_paginated(&session_id_for_task, Some(50), Some(before))
+                .get_paginated(&session_id_for_task, Some(40), Some(before))
                 .await
             {
                 Ok(detail) => {
@@ -197,7 +197,7 @@ impl ConsoleDesktopApp {
             loop {
                 let Ok(detail) = client
                     .sessions
-                    .get_paginated(&session_id, Some(50), Some(before))
+                    .get_paginated(&session_id, Some(40), Some(before))
                     .await
                 else {
                     break;
