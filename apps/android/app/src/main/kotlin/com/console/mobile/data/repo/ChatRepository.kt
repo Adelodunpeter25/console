@@ -587,10 +587,14 @@ class ChatRepository(
             com.console.mobile.data.model.ImagePart(data = encodeBase64(it.bytes), mimeType = it.mimeType)
         }
 
+        // The run request and the stored message carry the desktop's chip text
+        // (label + padding, no `@`); the raw prompt goes back to the composer
+        // if the send fails.
+        val sentPrompt = com.console.mobile.core.util.sentPromptText(prompt)
         val userMessage = UserMessage(
             id = newMessageId(),
             createdAt = System.currentTimeMillis(),
-            content = prompt,
+            content = sentPrompt,
             attachments = userMessageAttachments,
             contextFiles = contextFiles,
             approvalMode = view.approvalMode.takeIf { it.isNotBlank() },
@@ -600,7 +604,6 @@ class ChatRepository(
         // sent message, or it silently vanishes on the next restart.
         pendingRuns[sessionId] = PendingRun(userMessage, prompt, attachments)
         projectState?.unsettleSession(sessionId)
-
         chats.update(sessionId) {
             it.copy(
                 input = if (clearComposer) "" else it.input,
@@ -619,7 +622,7 @@ class ChatRepository(
         sessions.setStatus(sessionId, SessionStatus.Working)
 
         val body = RunPromptDto(
-            prompt = prompt,
+            prompt = sentPrompt,
             modelId = view.sessionModelId,
             provider = view.sessionProvider,
             approvalMode = view.approvalMode.takeIf { it.isNotBlank() },
@@ -692,7 +695,7 @@ class ChatRepository(
         projectState?.unsettleSession(sessionId)
 
         val body = RunPromptDto(
-            prompt = prompt,
+            prompt = com.console.mobile.core.util.sentPromptText(prompt),
             modelId = view.sessionModelId,
             provider = view.sessionProvider,
             approvalMode = view.approvalMode.takeIf { it.isNotBlank() },

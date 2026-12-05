@@ -121,6 +121,31 @@ private fun findPasteLabel(from: Int, text: String): IntRange? {
     }
 }
 
+/**
+ * Desktop submit parity: a sent prompt carries the chip's label with the
+ * composer's padding spaces instead of the raw `@path` — the full path rides
+ * in `contextFiles` and the desktop bubble re-matches the label from there.
+ * Skill (`/name`) and chat (`$slug`) mentions keep their plain text, which is
+ * what the agent reads.
+ */
+fun sentPromptText(text: String): String {
+    val mentions = parseFileMentions(text)
+    if (mentions.isEmpty()) return text
+    val out = StringBuilder()
+    var cursor = 0
+    for (m in mentions) {
+        val start = m.range.first
+        out.append(text, cursor, start)
+        val prevWs = start == 0 || text[start - 1].isWhitespace()
+        out.append(if (prevWs) "       " else "        ")
+        out.append(m.label)
+        out.append("  ")
+        cursor = m.range.last + 1
+    }
+    out.append(text, cursor, text.length)
+    return out.toString()
+}
+
 fun resolveBubbleMentions(content: String, contextFiles: List<String>): BubbleMentions {
     // (needle, path) pairs tried in order; pastes are matched by label pattern.
     val pills = mutableListOf<Pair<String, String>>()
