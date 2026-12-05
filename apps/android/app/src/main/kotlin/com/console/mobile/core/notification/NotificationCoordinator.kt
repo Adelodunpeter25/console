@@ -45,7 +45,9 @@ class NotificationCoordinator(
         }
         if (event.kind == "read_state") {
             // Silent: another device read or unread a chat. Refresh the
-            // lists so the dot follows without waiting for the next poll.
+            // lists so the dot follows without waiting for the next poll,
+            // and drop the banner a read chat no longer warrants.
+            LocalNotificationPresenter.clear(context, event.session_id)
             refreshLists(serverId)
             return
         }

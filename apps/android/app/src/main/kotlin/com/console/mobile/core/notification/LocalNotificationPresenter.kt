@@ -38,6 +38,18 @@ object LocalNotificationPresenter {
         }
     }
 
+    private fun notificationId(sessionId: String): Int = sessionId.hashCode()
+
+    /**
+     * Drop a chat's notification, if one is showing. The chat was read — here
+     * or on another device — so its banner must not outlive the unread dot.
+     */
+    fun clear(context: Context, sessionId: String) {
+        if (sessionId.isEmpty()) return
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.cancel(notificationId(sessionId))
+    }
+
     fun showNotification(context: Context, title: String, body: String, sessionId: String, subtitle: String = "", serverId: String? = null) {
         ensureChannelCreated(context)
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -73,7 +85,7 @@ object LocalNotificationPresenter {
             builder.setSubText(subtitle)
         }
         val notif = builder.build()
-        nm.notify(sessionId.hashCode(), notif)
+        nm.notify(notificationId(sessionId), notif)
     }
 
     fun consumeLaunchToken(context: Context, intent: Intent?, threadId: String): Boolean {

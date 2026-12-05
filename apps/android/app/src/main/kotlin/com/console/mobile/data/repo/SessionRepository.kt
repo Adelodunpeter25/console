@@ -1,5 +1,7 @@
 package com.console.mobile.data.repo
 
+import com.console.mobile.AppContainer
+import com.console.mobile.core.notification.LocalNotificationPresenter
 import com.console.mobile.core.util.changeSummary
 import com.console.mobile.data.api.ConsoleApi
 import com.console.mobile.data.api.ServerConnections
@@ -487,6 +489,9 @@ class SessionRepository(
         // `force` is for a run that just finished on screen: the local header is
         // stale (it has not been refreshed since the run ended), so it still
         // reads as already-read while the server has just marked it unread.
+        // Reading is seeing, so the banner goes even for a chat the local
+        // header already reads as read (the server may disagree).
+        LocalNotificationPresenter.clear(AppContainer.appContext, id)
         if (!force && !header.unread && header.status != "needs_attention") return
         // A needs-attention chat with no run behind it settles to done on read.
         val settled = if (header.status == "needs_attention") "done" else header.status
