@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
+import io.github.lyxnx.compose.ui.tablericons.outline.Adjustments
 import io.github.lyxnx.compose.ui.tablericons.outline.ChartBar
 import io.github.lyxnx.compose.ui.tablericons.outline.AlertTriangle
 import io.github.lyxnx.compose.ui.tablericons.outline.Check
@@ -60,7 +61,9 @@ import com.console.mobile.ui.components.common.new.Note
 import com.console.mobile.ui.components.common.new.Section
 import com.console.mobile.ui.components.common.new.SectionDivider
 import com.console.mobile.ui.components.common.new.MeterBar
+import com.console.mobile.ui.components.common.new.HeaderIconButton
 import com.console.mobile.ui.components.common.new.PageHeader
+import com.console.mobile.ui.components.picker.ServerPickerSheet
 import com.console.mobile.ui.components.common.new.SkeletonLoader
 import com.console.mobile.ui.components.common.new.SectionSkeleton
 
@@ -75,6 +78,8 @@ fun UsageSettings(onBack: (() -> Unit)? = null) {
     val usageState by AppContainer.usageStateHolder.slices.collectFor(serverId)
     val authState by AppContainer.authStateHolder.slices.collectFor(serverId)
     var refreshing by remember { mutableStateOf(false) }
+    var serverPickerOpen by remember { mutableStateOf(false) }
+    val shownEnv = envState.environments.firstOrNull { it.id == serverId }
 
     LaunchedEffect(serverId) {
         val id = serverId ?: return@LaunchedEffect
@@ -134,9 +139,18 @@ fun UsageSettings(onBack: (() -> Unit)? = null) {
         }
         PageHeader(
             title = "Usage",
+            subtitle = shownEnv?.name,
             blurred = true,
             onBack = onBack,
             actions = {
+                if (envState.environments.size > 1) {
+                    HeaderIconButton(
+                        icon = TablerIcons.Outline.Adjustments,
+                        contentDescription = "Switch server",
+                        onClick = { serverPickerOpen = true },
+                        tint = NewTheme.Accent,
+                    )
+                }
                 IconButton(onClick = { serverId?.let { AppContainer.usageRepository.loadAllUsage(it, force = true) } }, modifier = Modifier.size(36.dp)) {
                     Icon(TablerIcons.Outline.Refresh, contentDescription = "Refresh", tint = NewTheme.TextPrimary, modifier = Modifier.size(16.dp))
                 }
@@ -144,6 +158,18 @@ fun UsageSettings(onBack: (() -> Unit)? = null) {
             modifier = Modifier.align(Alignment.TopCenter),
         )
     }
+    }
+
+    if (serverPickerOpen) {
+        ServerPickerSheet(
+            servers = envState.environments,
+            selectedId = serverId,
+            onDismiss = { serverPickerOpen = false },
+            onSelect = { env ->
+                AppContainer.settingsSelection.select(env.id)
+                serverPickerOpen = false
+            },
+        )
     }
 }
 
