@@ -66,17 +66,21 @@ import androidx.compose.foundation.layout.Box
 @Composable
 fun DeletedChatsSettings(onBack: () -> Unit) {
     val projectState by AppContainer.projectStateHolder.state.collectAsStateWithLifecycle()
+    val envState by AppContainer.environmentsStateHolder.state.collectAsStateWithLifecycle()
+    val serverId = com.console.mobile.data.store.settingsServerId(AppContainer.settingsSelection, envState)
+    val serverName = envState.environments.firstOrNull { it.id == serverId }?.name
     var busyId by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val deleted = projectState.deletedSessions
 
-    LaunchedEffect(Unit) { AppContainer.sessionRepository.loadDeletedSessions() }
+    LaunchedEffect(serverId) { AppContainer.sessionRepository.loadDeletedSessions(serverId) }
 
     fun restore(id: String) {
+        val targetServer = serverId ?: return
         busyId = id
         scope.launch {
             try {
-                withContext(Dispatchers.IO) { AppContainer.sessionRepository.restoreSession(id) }
+                withContext(Dispatchers.IO) { AppContainer.sessionRepository.restoreSession(id, targetServer) }
             } catch (e: Exception) {
                 confirmAlert("Failed", e.message ?: "Unable to restore chat.")
             } finally { busyId = null }
@@ -120,7 +124,8 @@ fun DeletedChatsSettings(onBack: () -> Unit) {
                                 busyId = item.id
                                 scope.launch {
                                     try {
-                                        withContext(Dispatchers.IO) { AppContainer.sessionRepository.permanentlyDeleteSession(item.id) }
+                                        val targetServer = serverId ?: return@launch
+                                        withContext(Dispatchers.IO) { AppContainer.sessionRepository.permanentlyDeleteSession(item.id, targetServer) }
                                     } catch (e: Exception) {
                                         confirmAlert("Failed", e.message ?: "Unable to delete chat.")
                                     } finally { busyId = null }
@@ -135,6 +140,7 @@ fun DeletedChatsSettings(onBack: () -> Unit) {
         }
         PageHeader(
             title = "Deleted Chats",
+            subtitle = serverName,
             blurred = true,
             onBack = onBack,
             actions = if (deleted.isNotEmpty()) {
@@ -144,8 +150,9 @@ fun DeletedChatsSettings(onBack: () -> Unit) {
                             busyId = "all"
                             scope.launch {
                                 try {
+                                    val targetServer = serverId ?: return@launch
                                     withContext(Dispatchers.IO) {
-                                        for (s in AppContainer.projectStateHolder.state.value.deletedSessions) AppContainer.sessionRepository.restoreSession(s.id)
+                                        for (s in AppContainer.projectStateHolder.state.value.deletedSessions) AppContainer.sessionRepository.restoreSession(s.id, targetServer)
                                     }
                                 } catch (e: Exception) {
                                     confirmAlert("Failed", e.message ?: "Unable to restore all chats.")
@@ -160,8 +167,9 @@ fun DeletedChatsSettings(onBack: () -> Unit) {
                             busyId = "all"
                             scope.launch {
                                 try {
+                                    val targetServer = serverId ?: return@launch
                                     withContext(Dispatchers.IO) {
-                                        for (s in AppContainer.projectStateHolder.state.value.deletedSessions) AppContainer.sessionRepository.permanentlyDeleteSession(s.id)
+                                        for (s in AppContainer.projectStateHolder.state.value.deletedSessions) AppContainer.sessionRepository.permanentlyDeleteSession(s.id, targetServer)
                                     }
                                 } catch (e: Exception) {
                                     confirmAlert("Failed", e.message ?: "Unable to delete all chats.")

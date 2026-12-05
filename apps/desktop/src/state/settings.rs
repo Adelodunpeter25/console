@@ -40,8 +40,10 @@ impl ConsoleDesktopApp {
         self.chrome_profiles_loading = false;
         self.chrome_status = None;
         self.stt_status = None;
+        self.deleted_sessions.clear();
         self.refresh_auth_status(cx);
         self.refresh_stt_status(cx);
+        self.refresh_deleted_sessions(cx);
         self.refresh_provider_credentials(cx);
         self.refresh_integrations(cx);
         self.refresh_github_status(cx);

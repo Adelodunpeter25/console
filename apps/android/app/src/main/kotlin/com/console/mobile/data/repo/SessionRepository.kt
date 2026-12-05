@@ -29,8 +29,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -47,6 +45,7 @@ class SessionRepository(
     private val chats: ChatStateHolder,
     private val chatRepo: ChatRepository,
     private val router: ChatServerRouter,
+    private val settingsServers: SettingsServers,
     private val environmentsState: EnvironmentsStateHolder? = null,
     private val connections: ServerConnections? = null,
     private val eventBusCursors: com.console.mobile.core.realtime.EventBusCursors? = null,
@@ -151,29 +150,24 @@ class SessionRepository(
         }
     }
 
-    /**
-     * Every server's deleted chats, merged. Each chat is noted as belonging to
-     * the server that listed it, since a deleted chat is in no server's normal
-     * list and restoring or purging it has to reach the right server.
-     */
-    fun loadDeletedSessions() {
+    /** The deleted chats of the server the settings pages show. */
+    fun loadDeletedSessions(serverId: String?) {
+        val api = serverId?.let { settingsServers.api(it) }
+        if (api == null) {
+            projectState.setDeleted(emptyList())
+            return
+        }
         scope.launch {
             projectState.patchDeletedLoading(true)
             try {
-                val envs = environmentsState?.state?.value?.environments.orEmpty()
-                val lists = withContext(Dispatchers.IO) {
-                    envs.map { env ->
-                        async {
-                            val api = router.apiForServer(env.id) ?: return@async emptyList<SessionListItem>()
-                            // One server being down must not hide the others' deleted chats.
-                            val list = try { api.getSessions(onlyDeleted = true) } catch (_: Exception) { emptyList() }
-                            list.onEach { router.noteOwner(it.id, env.id) }
-                        }
-                    }.awaitAll()
-                }
-                projectState.setDeleted(lists.flatten().distinctBy { it.id })
+                val list = withContext(Dispatchers.IO) { api.getSessions(onlyDeleted = true) }
+                projectState.setDeleted(list)
+                // The trash is one server's now; a failure from a different
+                // server's chat list must not read as a trash-load failure.
+                projectState.setServerError(serverId, null)
             } catch (e: Exception) {
                 projectState.patchDeletedLoading(false)
+                projectState.setServerError(serverId, e.message ?: "Failed to load deleted chats.")
             }
         }
     }
@@ -552,19 +546,17 @@ class SessionRepository(
         }
     }
 
-    suspend fun restoreSession(id: String) = withContext(Dispatchers.IO) {
-        router.apiFor(id).restoreSession(id)
+    suspend fun restoreSession(id: String, serverId: String) = withContext(Dispatchers.IO) {
+        settingsServers.requireApi(serverId).restoreSession(id)
         withContext(Dispatchers.Main.immediate) {
             val restored = projectState.state.value.deletedSessions.firstOrNull { it.id == id }
             projectState.removeDeleted(id)
-            if (restored != null) {
-                router.serverIdFor(id)?.let { projectState.prependSession(it, restored) }
-            }
+            if (restored != null) projectState.prependSession(serverId, restored)
         }
     }
 
-    suspend fun permanentlyDeleteSession(id: String) = withContext(Dispatchers.IO) {
-        router.apiFor(id).permanentlyDeleteSession(id)
+    suspend fun permanentlyDeleteSession(id: String, serverId: String) = withContext(Dispatchers.IO) {
+        settingsServers.requireApi(serverId).permanentlyDeleteSession(id)
         withContext(Dispatchers.Main.immediate) {
             projectState.removeDeleted(id)
             onSessionGone(id)

@@ -2,34 +2,23 @@ use super::ConsoleDesktopApp;
 use gpui::Context;
 
 impl ConsoleDesktopApp {
-    /// Every server's deleted chats, merged. Each chat's owner is remembered so
-    /// restoring or deleting it for good reaches the right server. One server
-    /// being down does not hide the others' chats.
+    /// The deleted chats of the server the settings pages show. A reply from a
+    /// server the user has since left is dropped, so the trash never shows
+    /// another server's chats under the current one's name.
     pub fn refresh_deleted_sessions(&mut self, cx: &mut Context<Self>) {
-        let servers: Vec<(String, console_core::ConsoleClient)> = self
-            .environments
-            .iter()
-            .map(|env| (env.id.clone(), self.client_for_server(&env.id)))
-            .collect();
+        let server = self.settings_server_id();
+        let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
-            let mut merged = Vec::new();
-            let mut owners = Vec::new();
-            for (server_id, client) in servers {
-                if let Ok(list) = client.sessions.list_deleted(None).await {
-                    for session in list {
-                        owners.push((session.id.clone(), server_id.clone()));
-                        merged.push(session);
-                    }
-                }
-            }
+            let Ok(list) = client.sessions.list_deleted(None).await else {
+                return;
+            };
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
-                        for (session_id, server_id) in owners {
-                            this.session_env_hint.insert(session_id, server_id);
+                        if this.settings_still_shows(&server) {
+                            this.deleted_sessions = list;
+                            cx.notify();
                         }
-                        this.deleted_sessions = merged;
-                        cx.notify();
                     });
                 }
             });
@@ -38,7 +27,7 @@ impl ConsoleDesktopApp {
     }
 
     pub fn restore_deleted_session(&mut self, session_id: String, cx: &mut Context<Self>) {
-        let client = self.client_for_session(&session_id);
+        let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
             if client.sessions.restore(&session_id).await.is_ok() {
                 let _ = cx.update(|cx| {
@@ -57,7 +46,7 @@ impl ConsoleDesktopApp {
     }
 
     pub fn permanent_delete_session(&mut self, session_id: String, cx: &mut Context<Self>) {
-        let client = self.client_for_session(&session_id);
+        let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
             if client.sessions.permanent_delete(&session_id).await.is_ok() {
                 let _ = cx.update(|cx| {

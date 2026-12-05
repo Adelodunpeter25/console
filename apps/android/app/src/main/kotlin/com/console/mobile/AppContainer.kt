@@ -389,6 +389,7 @@ object AppContainer {
             appState = appStateHolder,
             chats = chatStateHolder,
             chatRepo = chatRepository,
+            settingsServers = settingsServers,
             environmentsState = environmentsStateHolder,
             connections = serverConnections,
             eventBusCursors = eventBusCursors,
