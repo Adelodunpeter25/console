@@ -28,6 +28,9 @@ data class SessionViewState(
     // The server a new chat will be created on, chosen in the composer's dropdown.
     // Null for a chat that already lives on a server (its server is where it is listed).
     val serverId: String? = null,
+    // Why a pending worktree launch failed, from the chat's detail header; the
+    // lightweight list rows carry only launch_state.
+    val launchError: String? = null,
 )
 
 val EMPTY_SESSION_VIEW = SessionViewState()

@@ -56,6 +56,7 @@ import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 
 object AppContainer {
@@ -252,10 +253,21 @@ object AppContainer {
         val app = context.applicationContext
         appContext = app
 
+        // One budget for every server's long-lived SSE streams (notifications,
+        // automations, webhooks) plus the run POST itself. OkHttp's default
+        // maxRequestsPerHost is 5 and counts by hostname only, so iroh tunnels
+        // (all 127.0.0.1) and same-host servers share one bucket; past it an
+        // async call queues forever with no timeout and sends hang silently.
+        val httpDispatcher = Dispatcher().apply {
+            maxRequests = 128
+            maxRequestsPerHost = 64
+        }
+
         httpCallClient = OkHttpClient.Builder()
             // REST, SSE, terminal WS and port tunnels share this pool; the
             // default 5 idle connections churn when a run fans out requests.
             .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
+            .dispatcher(httpDispatcher)
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .writeTimeout(20, TimeUnit.SECONDS)

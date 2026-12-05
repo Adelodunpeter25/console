@@ -715,6 +715,7 @@ class ChatRepository(
                         )
                     }
                 }
+                markError(sessionId, e.message ?: "Failed to queue the prompt. Check the connection and try again.")
             }
         }
     }
