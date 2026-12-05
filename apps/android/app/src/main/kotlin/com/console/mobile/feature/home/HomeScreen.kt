@@ -59,6 +59,7 @@ import com.console.mobile.core.chat.sessionBranch
 import com.console.mobile.core.util.ScrollMemory
 import com.console.mobile.core.util.folderName
 import com.console.mobile.data.model.SessionStatus
+import com.console.mobile.data.store.ServerHealth
 import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.components.common.new.BlurredHeaderScrim
 import com.console.mobile.ui.components.common.new.ProvideHazeState
@@ -342,28 +343,35 @@ fun HomeScreen(
                                 }
                             }
                         }
-                        if (multiEnv) {
-                            val unreachable = environmentsState.environments.filter {
-                                it.id in projectState.unreachable
-                            }
-                            if (unreachable.isNotEmpty()) {
-                                item(key = "env-errors") {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
+                        val offline = environmentsState.environments.filter {
+                            projectState.serverHealth[it.id] == ServerHealth.Offline
+                        }
+                        val reconnecting = environmentsState.environments.filter {
+                            projectState.serverHealth[it.id] == ServerHealth.Reconnecting
+                        }
+                        if (offline.isNotEmpty() || reconnecting.isNotEmpty()) {
+                            item(key = "env-errors") {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        if (offline.isEmpty()) {
+                                            "Reconnecting…"
+                                        } else if (offline.size == 1) {
+                                            "Can't reach ${offline.single().name}"
+                                        } else if (offline.size == environmentsState.environments.size) {
+                                            "Can't reach your servers"
+                                        } else {
+                                            "${offline.size} servers offline"
+                                        },
+                                        color = NewTheme.Warning,
+                                        fontSize = 13.sp,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    if (offline.isNotEmpty()) {
                                         Text(
-                                            if (unreachable.size == 1) {
-                                                "Can't reach ${unreachable.single().name}"
-                                            } else {
-                                                "${unreachable.size} servers offline"
-                                            },
-                                            color = NewTheme.Warning,
-                                            fontSize = 13.sp,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        Text(
-                                            if (unreachable.size == 1) "Retry" else "Retry all",
+                                            if (offline.size == 1) "Retry" else "Retry all",
                                             color = NewTheme.Warning,
                                             fontSize = 13.sp,
                                             fontWeight = FontWeight.Medium,
@@ -371,7 +379,7 @@ fun HomeScreen(
                                                 .clip(RoundedCornerShape(6.dp))
                                                 .clickable(onClickLabel = "Retry servers") {
                                                     AppContainer.eventBusCoordinator
-                                                        .retry(unreachable.map { it.id })
+                                                        .retry(offline.map { it.id })
                                                 }
                                                 .padding(horizontal = 8.dp, vertical = 6.dp),
                                         )

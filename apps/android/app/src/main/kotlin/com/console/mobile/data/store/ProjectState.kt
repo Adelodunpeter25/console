@@ -7,6 +7,16 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
+/** What this client currently knows about one server. */
+enum class ServerHealth {
+    Unknown,
+    Online,
+    /** The stream dropped and is retrying; not yet a confirmed outage. */
+    Reconnecting,
+    Offline,
+    Unauthorized,
+}
+
 /**
  * Every server's chats and projects, side by side and keyed by server id.
  * Nothing here is "the active server's": a screen that wants one chat's
@@ -19,16 +29,13 @@ data class ProjectState(
     val loadingServers: Set<String> = emptySet(),
     /** The last list-load failure per server, so a down server reads as down and not as empty. */
     val errorsByServer: Map<String, String> = emptyMap(),
+    /** Reachability per server; only confirmed offline servers are counted. */
+    val serverHealth: Map<String, ServerHealth> = emptyMap(),
     val deletedSessions: List<SessionListItem> = emptyList(),
     val deletedLoading: Boolean = false,
     val envFilter: String? = null,
     val projectFilter: String? = null,
 ) {
-    companion object {
-        /** The one message that means the server could not be reached at all. */
-        const val UNREACHABLE_MESSAGE = "Can't reach this server"
-    }
-
     /** Every server's chats, in the order the servers were loaded. */
     val allSessions: List<SessionListItem> get() = sessionsByServer.values.flatten()
 
@@ -39,11 +46,14 @@ data class ProjectState(
     fun projectsOf(serverId: String?): List<ProjectInfo> = projectsByServer[serverId].orEmpty()
 
     /**
-     * Servers that could not be reached. Another error (an unpaired 401, a
-     * server 500) means the server answered, so it must not read as offline.
+     * Servers that could not be reached for the whole grace window. A
+     * reconnecting server is not counted.
      */
-    val unreachable: Set<String>
-        get() = errorsByServer.filterValues { it == UNREACHABLE_MESSAGE }.keys
+    val offlineServers: Set<String>
+        get() = serverHealth.filterValues { it == ServerHealth.Offline }.keys
+
+    val reconnectingServers: Set<String>
+        get() = serverHealth.filterValues { it == ServerHealth.Reconnecting }.keys
 
     val sessionsLoading: Boolean get() = loadingServers.isNotEmpty()
 
@@ -80,6 +90,10 @@ class ProjectStateHolder(initial: ProjectState = ProjectState()) {
         _state.update {
             it.copy(errorsByServer = if (message != null) it.errorsByServer + (serverId to message) else it.errorsByServer - serverId)
         }
+    }
+
+    fun setServerHealth(serverId: String, health: ServerHealth) {
+        _state.update { it.copy(serverHealth = it.serverHealth + (serverId to health)) }
     }
 
     fun addProject(serverId: String, p: ProjectInfo) {
@@ -138,6 +152,7 @@ class ProjectStateHolder(initial: ProjectState = ProjectState()) {
                 projectsByServer = it.projectsByServer - serverId,
                 loadingServers = it.loadingServers - serverId,
                 errorsByServer = it.errorsByServer - serverId,
+                serverHealth = it.serverHealth - serverId,
                 envFilter = if (it.envFilter == serverId) null else it.envFilter,
             )
         }

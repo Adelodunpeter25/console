@@ -42,6 +42,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        AppContainer.eventBus()?.onForeground()
+    }
+
+    override fun onStop() {
+        AppContainer.eventBus()?.onBackground()
+        super.onStop()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleNotificationLaunchIntent(intent)

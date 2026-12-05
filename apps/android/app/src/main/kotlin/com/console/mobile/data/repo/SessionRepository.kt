@@ -3,11 +3,10 @@ package com.console.mobile.data.repo
 import com.console.mobile.core.util.changeSummary
 import com.console.mobile.data.api.ConsoleApi
 import com.console.mobile.data.api.ServerConnections
-import com.console.mobile.data.api.ServerStatus
 import com.console.mobile.data.store.EnvironmentsStateHolder
 import com.console.mobile.data.model.ApprovalMode
-import com.console.mobile.data.store.ProjectState
 import com.console.mobile.data.store.ProjectStateHolder
+import com.console.mobile.data.store.ServerHealth
 import com.console.mobile.data.store.AppStateHolder
 import com.console.mobile.data.model.SessionStatus
 import com.console.mobile.data.model.UpdateSessionDto
@@ -90,6 +89,7 @@ class SessionRepository(
                 projectState.setServerSessions(serverId, serverSessions)
                 projectState.setServerProjects(serverId, serverProjects)
                 projectState.setServerError(serverId, null)
+                projectState.setServerHealth(serverId, ServerHealth.Online)
                 sessions.setStatuses(
                     serverSessions.associate { h ->
                         h.id to com.console.mobile.data.model.SessionStatus.fromValue(h.status)
@@ -98,12 +98,9 @@ class SessionRepository(
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 registry.report(serverId, e)
-                val message = if (ServerConnections.classify(e) == ServerStatus.Offline) {
-                    ProjectState.UNREACHABLE_MESSAGE
-                } else {
-                    e.message ?: "Failed to load chats"
-                }
-                projectState.setServerError(serverId, message)
+                // A list failure is a list error, not proof the server is
+                // down. The stream plus its grace window decide reachability.
+                projectState.setServerError(serverId, e.message ?: "Failed to load chats")
             } finally {
                 projectState.setServerLoading(serverId, false)
             }
@@ -112,26 +109,23 @@ class SessionRepository(
 
     fun envIdForSession(sessionId: String): String? = router.serverIdFor(sessionId)
 
-    /** The bus connection says this server cannot be reached. */
-    fun markServerUnreachable(serverId: String) {
-        projectState.setServerError(serverId, ProjectState.UNREACHABLE_MESSAGE)
+    /** The bus stream connected; the server is reachable. */
+    fun markServerOnline(serverId: String) {
+        projectState.setServerHealth(serverId, ServerHealth.Online)
     }
 
-    /**
-     * The server answered, even with an error. Drop a stale "can't reach"
-     * banner, but leave a different error the screen already shows alone.
-     */
-    fun markServerAnswering(serverId: String) {
-        if (projectState.state.value.errorsByServer[serverId] == ProjectState.UNREACHABLE_MESSAGE) {
-            projectState.setServerError(serverId, null)
-        }
+    /** The stream dropped and is retrying; not yet a confirmed outage. */
+    fun markServerReconnecting(serverId: String) {
+        projectState.setServerHealth(serverId, ServerHealth.Reconnecting)
     }
 
-    /** The bus connected again; drop a stale unreachable banner. */
-    fun markServerReachable(serverId: String) {
-        if (projectState.state.value.errorsByServer[serverId] != null) {
-            projectState.setServerError(serverId, null)
-        }
+    /** The stream stayed down for the whole grace window. */
+    fun markServerOffline(serverId: String) {
+        projectState.setServerHealth(serverId, ServerHealth.Offline)
+    }
+
+    fun markServerUnauthorized(serverId: String) {
+        projectState.setServerHealth(serverId, ServerHealth.Unauthorized)
     }
 
     /** A chat's header from whichever server's list has it. */

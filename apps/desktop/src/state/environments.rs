@@ -33,6 +33,7 @@ fn probe_state_for(status: console_core::ServerStatus) -> ProbeState {
         console_core::ServerStatus::Online | console_core::ServerStatus::Unauthorized => {
             ProbeState::Ok
         }
+        console_core::ServerStatus::Reconnecting => ProbeState::Reconnecting,
         console_core::ServerStatus::Offline => ProbeState::Failed,
     }
 }
@@ -200,11 +201,27 @@ impl ConsoleDesktopApp {
         for env_id in &failed {
             self.bus_streams.remove(env_id);
             self.env_probes.insert(env_id.clone(), ProbeState::Probing);
+            console_core::connections::shared().begin_reconnect(env_id);
         }
         for env_id in failed {
             self.load_environment_sessions(env_id, cx);
         }
         self.sync_bus_streams(cx);
+        cx.notify();
+    }
+
+    /// A window returning after a long absence restarts its streams instead of
+    /// treating stale sockets as an outage. The offline grace starts fresh.
+    pub(crate) fn reconnect_after_inactivity(&mut self, cx: &mut Context<Self>) {
+        let env_ids: Vec<String> = self.environments.iter().map(|e| e.id.clone()).collect();
+        for env_id in &env_ids {
+            console_core::connections::shared().begin_reconnect(env_id);
+        }
+        self.bus_streams.clear();
+        self.sync_bus_streams(cx);
+        for env_id in env_ids {
+            self.sync_probe_state(&env_id);
+        }
         cx.notify();
     }
 
@@ -430,7 +447,6 @@ impl ConsoleDesktopApp {
             };
             let Some((sessions_res, projects_res)) = fetched else {
                 log::warn!("Timed out loading sessions from environment {env_id}");
-                connections.set_status(&env_id, console_core::ServerStatus::Offline);
                 let _ = cx.update(|cx| {
                     if let Some(app) = entity.upgrade() {
                         app.update(cx, |this, cx| {
@@ -443,10 +459,9 @@ impl ConsoleDesktopApp {
                 return;
             };
             match &sessions_res {
-                Ok(_) => connections.set_status(&env_id, console_core::ServerStatus::Online),
+                Ok(_) => connections.mark_online(&env_id),
                 Err(err) => {
                     log::warn!("Failed to load sessions from environment {env_id}: {err:#}");
-                    connections.note_failure(&env_id, err);
                 }
             }
             let _ = cx.update(|cx| {

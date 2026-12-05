@@ -5,6 +5,7 @@
 package routes
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/auth"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/events"
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 )
@@ -19,7 +21,7 @@ import (
 // busPingInterval spaces heartbeats through quiet stretches.
 const busPingInterval = 15 * time.Second
 
-func RegisterEventRoutes(app *fiber.App, auth authManager) {
+func RegisterEventRoutes(app *fiber.App, authenticator authManager) {
 	app.Get("/api/events", func(c *fiber.Ctx) error {
 		// The stream outlives the request that opened it, so the credential
 		// is captured here and re-checked on every ping: a device revoked
@@ -56,8 +58,10 @@ func RegisterEventRoutes(app *fiber.App, auth authManager) {
 			for {
 				select {
 				case <-ping.C:
-					if _, err := auth.Authenticate(credential); err != nil {
-						return
+					if _, err := authenticator.Authenticate(credential); err != nil {
+						if !errors.Is(err, auth.ErrStorageUnavailable) {
+							return
+						}
 					}
 					if err := sse.Ping(); err != nil {
 						return

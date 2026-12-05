@@ -216,6 +216,10 @@ object AppContainer {
     lateinit var eventBusCoordinator: com.console.mobile.core.realtime.EventBusCoordinator
         private set
 
+    /** The coordinator once initialization has reached it. */
+    fun eventBus(): com.console.mobile.core.realtime.EventBusCoordinator? =
+        if (::eventBusCoordinator.isInitialized) eventBusCoordinator else null
+
     lateinit var setupRepository: SetupRepository
         private set
 

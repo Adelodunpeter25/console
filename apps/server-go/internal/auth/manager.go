@@ -241,7 +241,10 @@ func (m *Manager) Authenticate(token string) (Claims, error) {
 		return Claims{}, ErrTokenInvalid
 	}
 	active, err := m.DB.AuthDeviceActive(claims.Device, claims.JTI)
-	if err != nil || !active {
+	if err != nil {
+		return Claims{}, fmt.Errorf("%w: %v", ErrStorageUnavailable, err)
+	}
+	if !active {
 		return Claims{}, ErrTokenRevoked
 	}
 	m.touch(claims.Device)

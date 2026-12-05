@@ -119,6 +119,8 @@ pub enum ProbeState {
     Unknown,
     Probing,
     Ok,
+    /// The connection dropped and is retrying; not a confirmed outage.
+    Reconnecting,
     Failed,
 }
 

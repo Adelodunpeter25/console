@@ -342,11 +342,30 @@ impl ConsoleDesktopApp {
             cx.observe_window_activation(window, |this, window, cx| {
                 this.is_window_active = window.is_window_active();
                 if this.is_window_active {
+                    // A window that was away for a while has stale sockets;
+                    // restart its streams instead of waiting for the idle
+                    // timeout to call them an outage.
+                    let away = this
+                        .last_inactive
+                        .take()
+                        .is_some_and(|at| at.elapsed() >= std::time::Duration::from_secs(20));
+                    let needs_check = this.environments.iter().any(|env| {
+                        matches!(
+                            console_core::connections::shared().status(&env.id),
+                            console_core::ServerStatus::Offline
+                                | console_core::ServerStatus::Reconnecting
+                        )
+                    });
+                    if away || needs_check {
+                        this.reconnect_after_inactivity(cx);
+                    }
                     // The chat in front of the user is seen the moment the
                     // window returns, whatever finished while they were away.
                     // Reading it clears its own banner; the banners of chats
                     // the user has not opened stay until they are.
                     this.report_read_for_active_chat(cx);
+                } else {
+                    this.last_inactive = Some(std::time::Instant::now());
                 }
                 cx.notify();
             }),
@@ -817,6 +836,7 @@ impl ConsoleDesktopApp {
             settled_collapsed: true,
             collapsed_projects: Rc::new(layout.collapsed_projects.iter().cloned().collect()),
             is_window_active: window.is_window_active(),
+            last_inactive: None,
             _subscriptions: subscriptions,
         };
 

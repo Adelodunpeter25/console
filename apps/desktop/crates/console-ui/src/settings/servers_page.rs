@@ -131,6 +131,7 @@ impl RenderOnce for ServersPage {
 
                     let (probe_text, probe_color) = match env.probe_state {
                         ProbeState::Ok => ("Reachable", theme.accent),
+                        ProbeState::Reconnecting => ("Reconnecting", theme.warning),
                         ProbeState::Failed => ("Unreachable", theme.danger),
                         ProbeState::Probing => ("Checking...", theme.accent),
                         ProbeState::Unknown => ("Not tested", theme.text_ghost),

@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::client::ConsoleClient;
 use crate::utils::http_transport::HttpStatusError;
@@ -18,6 +18,11 @@ use crate::utils::http_transport::HttpStatusError;
 /// total-request timeout is set here.
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
 
+/// How long a server may stay unreachable, with failed attempts, before it is
+/// reported as offline. A single timeout is not proof the server is down.
+pub const RECONNECT_GRACE: Duration = Duration::from_secs(50);
+const RECONNECT_MIN_FAILURES: u32 = 2;
+
 /// What the manager last learned about a server.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum ServerStatus {
@@ -26,7 +31,9 @@ pub enum ServerStatus {
     Unknown,
     Probing,
     Online,
-    /// No connection could be made, or the request timed out.
+    /// The connection dropped and is retrying; not yet confirmed offline.
+    Reconnecting,
+    /// No connection could be made for the whole grace window.
     Offline,
     /// The server answered 401: it is there, but this device is not paired.
     Unauthorized,
@@ -82,20 +89,16 @@ fn status_kind(status: reqwest::StatusCode) -> FailureKind {
     }
 }
 
-/// The status a failure leaves a server in, if it says anything about it.
-pub fn status_after_failure(kind: FailureKind) -> Option<ServerStatus> {
-    match kind {
-        FailureKind::Unreachable => Some(ServerStatus::Offline),
-        FailureKind::Unauthorized => Some(ServerStatus::Unauthorized),
-        FailureKind::Server | FailureKind::Other => None,
-    }
-}
-
+/// One server's connection and its reachability state.
 struct Entry {
     url: String,
     token: Option<String>,
     client: ConsoleClient,
     status: ServerStatus,
+    /// Failed connection attempts since the current online/reconnect window.
+    failures: u32,
+    /// When the current window began: last success, or the first failure.
+    grace_started: Instant,
 }
 
 #[derive(Default)]
@@ -154,11 +157,11 @@ impl ServerConnections {
         client.set_base_url(url).await;
 
         let mut state = self.lock();
-        let status = match state.entries.get(id) {
+        let (status, failures, grace_started) = match state.entries.get(id) {
             // Same address with a new token: what we knew about reachability
             // still holds.
-            Some(entry) if entry.url == url => entry.status,
-            _ => ServerStatus::Unknown,
+            Some(entry) if entry.url == url => (entry.status, entry.failures, entry.grace_started),
+            _ => (ServerStatus::Unknown, 0, Instant::now()),
         };
         state.entries.insert(
             id.to_string(),
@@ -167,6 +170,8 @@ impl ServerConnections {
                 token,
                 client: client.clone(),
                 status,
+                failures,
+                grace_started,
             },
         );
         client
@@ -188,42 +193,116 @@ impl ServerConnections {
         self.lock().entries.remove(id);
     }
 
+    /// The current status. A reconnect window that has lasted the grace
+    /// period, with repeated failures, becomes Offline when read.
     pub fn status(&self, id: &str) -> ServerStatus {
-        self.lock()
-            .entries
-            .get(id)
-            .map(|entry| entry.status)
-            .unwrap_or_default()
+        let mut state = self.lock();
+        let Some(entry) = state.entries.get_mut(id) else {
+            return ServerStatus::Unknown;
+        };
+        if entry.status == ServerStatus::Reconnecting
+            && entry.failures >= RECONNECT_MIN_FAILURES
+            && entry.grace_started.elapsed() >= RECONNECT_GRACE
+        {
+            entry.status = ServerStatus::Offline;
+        }
+        entry.status
     }
 
-    pub fn set_status(&self, id: &str, status: ServerStatus) {
+    /// A proven live server: a stream connected, a list answered, or a probe
+    /// succeeded. Clears any reconnect window.
+    pub fn mark_online(&self, id: &str) {
         if let Some(entry) = self.lock().entries.get_mut(id) {
-            entry.status = status;
+            entry.status = ServerStatus::Online;
+            entry.failures = 0;
+            entry.grace_started = Instant::now();
         }
     }
 
-    /// Record what a failed request says about the server.
-    pub fn note_failure(&self, id: &str, error: &anyhow::Error) {
-        if let Some(status) = status_after_failure(classify_failure(error)) {
-            self.set_status(id, status);
+    /// Start a fresh reconnect window without claiming the server is down.
+    /// Used when a window returns to the foreground and restarts its streams.
+    pub fn begin_reconnect(&self, id: &str) {
+        if let Some(entry) = self.lock().entries.get_mut(id) {
+            entry.status = ServerStatus::Reconnecting;
+            entry.failures = 0;
+            entry.grace_started = Instant::now();
         }
     }
 
-    /// Check that a server answers, and record the result.
+    /// Record one failed stream attempt. A server that answers with an HTTP
+    /// error is reachable, so it goes Online; only a transport failure counts
+    /// toward the offline grace.
+    pub fn note_stream_failure(&self, id: &str, error: &anyhow::Error) {
+        let kind = classify_failure(error);
+        let mut state = self.lock();
+        let Some(entry) = state.entries.get_mut(id) else {
+            return;
+        };
+        match kind {
+            FailureKind::Unauthorized => {
+                entry.status = ServerStatus::Unauthorized;
+                entry.failures = 0;
+                entry.grace_started = Instant::now();
+            }
+            FailureKind::Unreachable => fail_once(entry),
+            FailureKind::Server => {
+                entry.status = ServerStatus::Online;
+                entry.failures = 0;
+                entry.grace_started = Instant::now();
+            }
+            FailureKind::Other => {}
+        }
+    }
+
+    /// An established stream ended. This is a liveness failure even when the
+    /// server process is still running.
+    pub fn note_stream_lost(&self, id: &str) {
+        if let Some(entry) = self.lock().entries.get_mut(id) {
+            fail_once(entry);
+        }
+    }
+
+    /// Check that a server answers. The result is authoritative only when the
+    /// server is not already known to be online: a failed probe must not
+    /// demote a healthy stream. A successful probe always promotes.
     pub async fn probe(&self, id: &str, timeout: Duration) -> ServerStatus {
         let Some(url) = self.url(id) else {
             return ServerStatus::Unknown;
         };
-        self.set_status(id, ServerStatus::Probing);
-        let status = match crate::utils::probe_backend(&url, timeout).await {
-            Ok(()) => ServerStatus::Online,
+        let before = self.status(id);
+        match crate::utils::probe_backend(&url, timeout).await {
+            Ok(()) => self.mark_online(id),
             Err(error) => {
-                status_after_failure(classify_failure(&error)).unwrap_or(ServerStatus::Offline)
+                if before == ServerStatus::Online {
+                    self.mark_online(id);
+                } else {
+                    self.note_stream_failure(id, &error);
+                }
             }
-        };
-        self.set_status(id, status);
-        status
+        }
+        self.status(id)
     }
+}
+
+/// Count one failed attempt. The grace starts at the first failure in a
+/// window; the server becomes Offline only after the grace with repeated
+/// failures.
+fn fail_once(entry: &mut Entry) {
+    if entry.status == ServerStatus::Offline {
+        return;
+    }
+    if entry.status != ServerStatus::Reconnecting {
+        entry.grace_started = Instant::now();
+        entry.failures = 0;
+    }
+    entry.failures = entry.failures.saturating_add(1);
+    entry.status = if entry.failures >= RECONNECT_MIN_FAILURES
+        && entry.grace_started.elapsed() >= RECONNECT_GRACE
+    {
+        ServerStatus::Offline
+    } else {
+        ServerStatus::Reconnecting
+    };
 }
 
 /// The manager shared by every window of this process.

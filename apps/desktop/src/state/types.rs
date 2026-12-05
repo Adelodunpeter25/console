@@ -758,6 +758,8 @@ pub struct ConsoleDesktopApp {
     pub workspaces_collapsed: bool,
     pub settled_collapsed: bool,
     pub is_window_active: bool,
+    /// When this window last lost focus, so a long absence can restart streams.
+    pub(crate) last_inactive: Option<std::time::Instant>,
     pub _subscriptions: Vec<Subscription>,
 }
 

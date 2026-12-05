@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"errors"
 	"fmt"
 	"github.com/MoeForge/moego/json"
 	"html"
@@ -77,6 +78,9 @@ func RequireDeviceToken(manager authManager) fiber.Handler {
 		}
 		claims, err := manager.Authenticate(credential)
 		if err != nil {
+			if errors.Is(err, auth.ErrStorageUnavailable) {
+				return c.Status(fiber.StatusServiceUnavailable).JSON(fiber.Map{"success": false, "error": "Authentication store unavailable."})
+			}
 			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"success": false, "error": "Authentication required."})
 		}
 		c.Locals("authenticatedDeviceID", claims.Device)

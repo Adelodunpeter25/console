@@ -80,10 +80,12 @@ impl ConsoleDesktopApp {
                     Ok(mut stream) => {
                         connected = true;
                         backoff = BUS_RECONNECT_BASE;
-                        connections.set_status(&env_id, ServerStatus::Online);
                         let _ = cx.update(|cx| {
                             if let Some(app) = entity.upgrade() {
                                 app.update(cx, |this, cx| {
+                                    if this.is_window_active {
+                                        connections.mark_online(&env_id);
+                                    }
                                     // The old per-feature streams sent an
                                     // initial snapshot on connect; keep that
                                     // contract for ports, automations, webhooks,
@@ -164,16 +166,28 @@ impl ConsoleDesktopApp {
                     }
                     Err(err) => {
                         log::debug!("Event stream for {env_id} reconnecting: {err:#}");
-                        connections.note_failure(&env_id, &err);
+                        let active = cx.update(|cx| {
+                            entity
+                                .upgrade()
+                                .is_some_and(|app| app.read(cx).is_window_active)
+                        });
+                        if active {
+                            connections.note_stream_failure(&env_id, &err);
+                        }
                     }
                 }
 
-                // A connection that had opened and then ended means the
-                // server is gone. A failed attempt is already classified by
-                // note_failure: a server that answered with an error is still
-                // up, and an unpaired one keeps its 401 state.
-                if connected && connections.status(&env_id) != ServerStatus::Unauthorized {
-                    connections.set_status(&env_id, ServerStatus::Offline);
+                // A stream that had opened and then ended is a liveness
+                // failure, not proof the server is down: the grace period
+                // decides when it becomes Offline.
+                let active = cx.update(|cx| {
+                    entity
+                        .upgrade()
+                        .is_some_and(|app| app.read(cx).is_window_active)
+                });
+                if active && connected && connections.status(&env_id) != ServerStatus::Unauthorized
+                {
+                    connections.note_stream_lost(&env_id);
                 }
                 // Pull the connection's verdict into the probe state the
                 // sidebar and Settings read, so the offline strip flips as

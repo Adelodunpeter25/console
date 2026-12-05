@@ -493,6 +493,11 @@ impl RenderOnce for SidebarView {
             .filter(|env| env.probe_state == ProbeState::Failed)
             .cloned()
             .collect();
+        let reconnecting: Vec<EnvironmentRow> = environments
+            .iter()
+            .filter(|env| env.probe_state == ProbeState::Reconnecting)
+            .cloned()
+            .collect();
         let env_filter = self.env_filter;
         let env_filter_menu = self.env_filter_menu;
         let on_select_env_filter = self.on_select_env_filter;
@@ -1065,14 +1070,19 @@ impl RenderOnce for SidebarView {
                     el
                 }
             })
-            .when(!unreachable.is_empty(), |el| {
+            .when(!unreachable.is_empty() || !reconnecting.is_empty(), |el| {
+                let offline = !unreachable.is_empty();
                 let retry_label = if unreachable.len() > 1 {
                     "Retry all"
                 } else {
                     "Retry"
                 };
-                let label = if unreachable.len() == 1 {
+                let label = if !offline {
+                    "Reconnecting…".to_string()
+                } else if unreachable.len() == 1 {
                     format!("Can't reach {}", unreachable[0].name)
+                } else if unreachable.len() == environments.len() {
+                    "Connection problem".to_string()
                 } else {
                     format!("{} servers offline", unreachable.len())
                 };
@@ -1090,7 +1100,15 @@ impl RenderOnce for SidebarView {
                         .flex()
                         .items_center()
                         .gap(px(7.0))
-                        .child(app_icon(IconName::TriangleAlert, 12.0, theme.warning))
+                        .child(app_icon(
+                            if offline {
+                                IconName::TriangleAlert
+                            } else {
+                                IconName::LoaderCircle
+                            },
+                            12.0,
+                            theme.warning,
+                        ))
                         .child(
                             div()
                                 .flex_1()
@@ -1100,23 +1118,25 @@ impl RenderOnce for SidebarView {
                                 .text_color(theme.text_secondary)
                                 .child(label),
                         )
-                        .when_some(on_retry_unreachable.clone(), |el, retry| {
-                            el.child(
-                                div()
-                                    .id("sidebar-server-retry")
-                                    .flex_none()
-                                    .px(px(5.0))
-                                    .py(px(2.0))
-                                    .rounded(px(5.0))
-                                    .text_size(px(11.5))
-                                    .font_weight(gpui::FontWeight::MEDIUM)
-                                    .text_color(theme.accent)
-                                    .cursor_pointer()
-                                    .hover(|s| s.bg(theme.overlay))
-                                    .active(|s| s.bg(theme.overlay_strong))
-                                    .on_click(move |_, window, cx| retry(window, cx))
-                                    .child(retry_label),
-                            )
+                        .when(offline, |el| {
+                            el.when_some(on_retry_unreachable.clone(), |el, retry| {
+                                el.child(
+                                    div()
+                                        .id("sidebar-server-retry")
+                                        .flex_none()
+                                        .px(px(5.0))
+                                        .py(px(2.0))
+                                        .rounded(px(5.0))
+                                        .text_size(px(11.5))
+                                        .font_weight(gpui::FontWeight::MEDIUM)
+                                        .text_color(theme.accent)
+                                        .cursor_pointer()
+                                        .hover(|s| s.bg(theme.overlay))
+                                        .active(|s| s.bg(theme.overlay_strong))
+                                        .on_click(move |_, window, cx| retry(window, cx))
+                                        .child(retry_label),
+                                )
+                            })
                         }),
                 )
             })

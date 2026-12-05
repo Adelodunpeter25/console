@@ -486,7 +486,6 @@ impl ConsoleDesktopApp {
                     // Stays pending: the copy on screen is the newer one, and the
                     // next change sends it again.
                     log::warn!("Failed to save session layout for {}: {err}", key.1);
-                    console_core::connections::shared().note_failure(&key.0, &err);
                 }
             }
         })

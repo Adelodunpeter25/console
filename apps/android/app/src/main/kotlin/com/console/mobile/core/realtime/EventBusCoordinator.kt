@@ -1,5 +1,6 @@
 package com.console.mobile.core.realtime
 
+import android.os.SystemClock
 import com.console.mobile.core.notification.NotificationCoordinator
 import com.console.mobile.data.api.ApiException
 import com.console.mobile.data.api.ConsoleJson
@@ -49,6 +50,9 @@ import okhttp3.Response
 /** The server pings every 15 s; three missed pings mean the stream is dead. */
 private const val BUS_IDLE_TIMEOUT_SECONDS = 45L
 
+/** A drop becomes a confirmed outage only after this long with failures. */
+private const val RECONNECT_GRACE_MS = 50_000L
+
 /**
  * One server-wide event stream per saved server (`GET /api/events?since=`).
  *
@@ -81,6 +85,9 @@ class EventBusCoordinator(
     private val versions = mutableMapOf<Triple<String, String, String>, Long>()
     private val headerInFlight = mutableSetOf<String>()
     private val headerQueued = mutableSetOf<String>()
+    private var suspended = false
+    private val reconnectStartedAt = mutableMapOf<String, Long>()
+    private val reconnectFailures = mutableMapOf<String, Int>()
 
     private val moshi = Moshi.Builder().add(WireJsonAdapterFactory()).build()
     private val busAdapter = moshi.adapter(BusEvent::class.java)
@@ -106,6 +113,9 @@ class EventBusCoordinator(
             it.id to it.url.trim().trimEnd('/')
         }
         for (id in serverIds) {
+            reconnectStartedAt.remove(id)
+            reconnectFailures.remove(id)
+            sessionRepository.markServerReconnecting(id)
             sessionRepository.loadServer(id)
             streams.remove(id)?.second?.cancel()
             versions.keys.removeAll { it.first == id }
@@ -115,6 +125,7 @@ class EventBusCoordinator(
 
     /** Start, restart or stop a stream so exactly the saved servers have one. */
     private fun reconcile(desired: Map<String, String>) {
+        if (suspended) return
         connections.sync(environmentsState.state.value.environments)
         for ((id, stream) in streams.toMap()) {
             if (desired[id] != stream.first) {
@@ -159,8 +170,10 @@ class EventBusCoordinator(
                     when (frame) {
                         BusFrame.Connected -> {
                             backoffMs = 1_000L
+                            reconnectStartedAt.remove(serverId)
+                            reconnectFailures.remove(serverId)
                             connections.report(serverId, null)
-                            sessionRepository.markServerReachable(serverId)
+                            sessionRepository.markServerOnline(serverId)
                             onConnected(serverId)
                         }
                         is BusFrame.Event -> {
@@ -175,6 +188,9 @@ class EventBusCoordinator(
                         is BusFrame.Reset -> {
                             cursors.reset(serverId, frame.reset.seq)
                             versions.keys.removeAll { it.first == serverId }
+                            reconnectStartedAt.remove(serverId)
+                            reconnectFailures.remove(serverId)
+                            sessionRepository.markServerOnline(serverId)
                             sessionRepository.loadServer(serverId)
                             automationsRepository.loadServer(serverId)
                         }
@@ -187,17 +203,58 @@ class EventBusCoordinator(
                 failure = e
             }
             connections.report(serverId, failure)
-            // A network failure is the only thing that means "can't reach".
-            // A 401 means the server is there but unpaired, and an HTTP error
-            // means it answered, so neither should raise the offline banner.
-            if (connections.status(serverId) == ServerStatus.Offline) {
-                sessionRepository.markServerUnreachable(serverId)
-            } else {
-                sessionRepository.markServerAnswering(serverId)
+            when (ServerConnections.classify(failure)) {
+                ServerStatus.Unauthorized -> sessionRepository.markServerUnauthorized(serverId)
+                ServerStatus.Offline -> noteReconnectFailure(serverId)
+                else -> {
+                    // The server answered, even with an error: reachable.
+                    reconnectStartedAt.remove(serverId)
+                    reconnectFailures.remove(serverId)
+                    sessionRepository.markServerOnline(serverId)
+                }
             }
             delay(backoffMs)
             backoffMs = (backoffMs * 2).coerceAtMost(30_000L)
         }
+    }
+
+    /** Count a transport failure; only the grace window makes it Offline. */
+    private fun noteReconnectFailure(serverId: String) {
+        val now = SystemClock.elapsedRealtime()
+        val started = reconnectStartedAt.getOrPut(serverId) { now }
+        val failures = (reconnectFailures[serverId] ?: 0) + 1
+        reconnectFailures[serverId] = failures
+        if (failures >= 2 && now - started >= RECONNECT_GRACE_MS) {
+            sessionRepository.markServerOffline(serverId)
+        } else {
+            sessionRepository.markServerReconnecting(serverId)
+        }
+    }
+
+    /** The app went to the background: close sockets, do not call them down. */
+    fun onBackground() {
+        if (suspended) return
+        suspended = true
+        for (job in streams.values.map { it.second }) job.cancel()
+        streams.clear()
+        reconnectStartedAt.clear()
+        reconnectFailures.clear()
+    }
+
+    /** The app is back: reconnect and recheck without counting an outage. */
+    fun onForeground() {
+        if (!suspended) return
+        suspended = false
+        reconnectStartedAt.clear()
+        reconnectFailures.clear()
+        val desired = environmentsState.state.value.environments.associate {
+            it.id to it.url.trim().trimEnd('/')
+        }
+        for (id in desired.keys) {
+            sessionRepository.markServerReconnecting(id)
+            sessionRepository.loadServer(id)
+        }
+        reconcile(desired)
     }
 
     /** What the old per-feature streams fetched when their connection opened. */

@@ -56,6 +56,9 @@ var (
 	ErrTokenInvalid = errors.New("API token is invalid.")
 	ErrTokenExpired = errors.New("API token has expired.")
 	ErrTokenRevoked = errors.New("API token has been revoked.")
+	// ErrStorageUnavailable means the token could not be checked because the
+	// auth store failed. It says nothing about the token's validity.
+	ErrStorageUnavailable = errors.New("auth store unavailable")
 )
 
 type tokenPayload struct {
