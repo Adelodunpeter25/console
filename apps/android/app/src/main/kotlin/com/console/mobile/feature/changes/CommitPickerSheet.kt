@@ -242,17 +242,32 @@ private fun CommitRow(
 }
 
 /**
- * "2 hours ago" from git's ISO 8601 date. Kept local to the picker: the value
- * is only ever shown here, and a full date would not fit beside the author.
+ * "2 hours ago" from git's ISO 8601 date (`--date=iso-strict`).
+ *
+ * Parsed with [OffsetDateTime], not [Instant.parse]. git emits whatever offset
+ * the committer's clock had — this repository's history is roughly two-thirds
+ * `+01:00` — and `Instant.parse` relies on `ISO_INSTANT`, which on Android
+ * accepts only a trailing `Z`. An offset form throws there, which is how the raw
+ * ISO string ended up on screen. [OffsetDateTime] takes both and is what the
+ * format actually is.
+ *
+ * Anything unparseable falls back to the date part rather than to the whole
+ * string: "2026-12-04" reads as a date, "2026-12-04T23:04:30+01:00" does not.
  */
+private val DATE_PREFIX = Regex("""^\d{4}-\d{2}-\d{2}""")
+
 fun formatCommitDate(iso: String): String {
-    val instant = runCatching { java.time.Instant.parse(iso) }.getOrNull() ?: return iso
-    val minutes = java.time.Duration.between(instant, java.time.Instant.now()).toMinutes()
+    val parsed = runCatching { java.time.OffsetDateTime.parse(iso) }.getOrNull()
+        ?: return DATE_PREFIX.find(iso)?.value ?: iso
+    val minutes = java.time.Duration.between(parsed.toInstant(), java.time.Instant.now()).toMinutes()
     return when {
         minutes < 1 -> "just now"
         minutes < 60 -> "$minutes min ago"
         minutes < 60 * 24 -> "${minutes / 60} hr ago"
         minutes < 60 * 24 * 7 -> "${minutes / (60 * 24)} d ago"
-        else -> "${minutes / (60 * 24 * 7)} wk ago"
+        minutes < 60 * 24 * 30 -> "${minutes / (60 * 24 * 7)} wk ago"
+        // Past a month a count of weeks stops being readable, so it becomes a
+        // date: the same cut-off the desktop uses.
+        else -> parsed.format(java.time.format.DateTimeFormatter.ofPattern("d MMM"))
     }
 }

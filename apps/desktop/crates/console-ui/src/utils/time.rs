@@ -57,7 +57,9 @@ pub fn format_working_elapsed(seconds: u64) -> String {
 pub fn format_commit_time_ago(iso: &str) -> String {
     match chrono::DateTime::parse_from_rfc3339(iso) {
         Ok(dt) => format_time_ago(dt.timestamp()),
-        Err(_) => iso.to_string(),
+        // The date part, not the whole string: "2026-12-04" reads as a date,
+        // "2026-12-04T23:04:30+01:00" does not. Matches the mobile formatter.
+        Err(_) => iso.get(..10).filter(|d| d.len() == 10).unwrap_or(iso).to_string(),
     }
 }
 
