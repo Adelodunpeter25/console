@@ -27,10 +27,8 @@ const (
 // Entity kinds published by the stores.
 const (
 	EntitySession      = "session"
-	EntityLayout       = "layout"
 	EntityProject      = "project"
 	EntityMessage      = "message"
-	EntitySetting      = "setting"
 	EntityRun          = "run"
 	EntityNotification = "notification"
 	EntityPort         = "port"

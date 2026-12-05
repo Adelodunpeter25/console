@@ -69,6 +69,17 @@ impl ConsoleDesktopApp {
             self.persist_workspaces();
         }
         self.refresh_dock_badge();
+        // A list refresh may be the first time we hear that a chat on screen is
+        // working (after a reset, or a run started while disconnected). Attach
+        // now instead of waiting for a reopen.
+        if let Some(active) = active.as_deref()
+            && self
+                .sessions_by_env
+                .get(env_id)
+                .is_some_and(|list| list.iter().any(|s| s.id == active && s.status == "working"))
+        {
+            self.refresh_open_session_transcript(active, cx);
+        }
         if read_active && let Some(active) = active {
             // The refresh this triggers returns the chat read, so it ends there.
             self.force_session_read(&active, cx);

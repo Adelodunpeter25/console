@@ -695,6 +695,10 @@ pub struct ConsoleDesktopApp {
     /// not one each.
     pub(crate) session_reload_inflight: std::collections::HashSet<String>,
     pub(crate) session_reload_queued: std::collections::HashSet<String>,
+    /// Open chats whose transcript is being refreshed from a bus event, and
+    /// those asked again while it was: a burst of messages costs one request.
+    pub(crate) transcript_refresh_inflight: std::collections::HashSet<String>,
+    pub(crate) transcript_refresh_queued: std::collections::HashSet<String>,
     pub env_filter_menu: console_ui::primitives::ContextMenuHandle,
     pub settings_server_menu: console_ui::primitives::ContextMenuHandle,
     /// Saved layouts keyed by (server id, chat id): two servers can hold a chat

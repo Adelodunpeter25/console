@@ -74,7 +74,7 @@ func RegisterSettingsRoutes(app *fiber.App, svc *settings.Service) {
 			}
 			patch[role] = model
 		}
-		result, err := svc.WithOrigin(deviceOrigin(c)).Patch(patch)
+		result, err := svc.Patch(patch)
 		if err != nil {
 			return fail400(c, err)
 		}

@@ -12,8 +12,8 @@ use std::time::Duration;
 
 use console_core::types::session::session_list_item_from_header;
 use console_core::{
-    AutomationEvent, BusEvent, BusFrame, NotificationEvent, ServerStatus, SessionHeader,
-    SessionHeaderExt, SessionListItem, WebhookEvent,
+    AutomationEvent, BusEvent, BusFrame, NotificationEvent, ServerStatus, SessionDetailResponse,
+    SessionHeader, SessionHeaderExt, SessionListItem, SessionPageOptions, WebhookEvent,
 };
 use futures_util::StreamExt;
 use gpui::{Context, Task};
@@ -176,10 +176,11 @@ impl ConsoleDesktopApp {
             }
             "message" => {
                 // The id is the message's; the chat to refresh rides in the
-                // payload. Header fetches are guarded by updated_at, so a
-                // burst of messages collapses into the newest state.
+                // payload. Only an open chat is reloaded, and only while this
+                // client is not streaming it, so a burst collapses into one
+                // request and local streaming is never clobbered.
                 if let Some(session_id) = message_session_id(&event) {
-                    self.refresh_session_header(env_id, &session_id, cx);
+                    self.refresh_open_session_transcript(&session_id, cx);
                 }
             }
             "project" => {
@@ -220,9 +221,8 @@ impl ConsoleDesktopApp {
                     }
                 }
             }
-            // Layout, settings and run frames do not change a list row here:
-            // the open views read them on demand, and a stale layout write is
-            // answered with 409 so it is handled at the call site.
+            // Unknown entities are ignored: a newer server may publish kinds
+            // this client does not understand yet.
             _ => {}
         }
         cx.notify();
@@ -280,6 +280,98 @@ impl ConsoleDesktopApp {
             });
         })
         .detach();
+    }
+
+    /// Reload an open chat from the server, then attach to its run stream if
+    /// it is working. Used when another device changed a chat this window is
+    /// already showing: the row alone is not enough.
+    ///
+    /// Only the active chat of a pane is refreshed, and never while this
+    /// client is streaming it; the run stream owns an attached chat. The load
+    /// deliberately does not report the chat read.
+    pub(crate) fn refresh_open_session_transcript(
+        &mut self,
+        session_id: &str,
+        cx: &mut Context<Self>,
+    ) {
+        if self.is_session_running(session_id) || self.pane_showing_session(session_id).is_none() {
+            return;
+        }
+        if !self
+            .transcript_refresh_inflight
+            .insert(session_id.to_string())
+        {
+            self.transcript_refresh_queued
+                .insert(session_id.to_string());
+            return;
+        }
+        let client = self.client_for_session(session_id);
+        let session_id = session_id.to_string();
+        cx.spawn(async move |entity, cx| {
+            let detail = client
+                .sessions
+                .get(
+                    &session_id,
+                    Some(SessionPageOptions {
+                        limit: Some(20),
+                        before: None,
+                    }),
+                )
+                .await;
+            let _ = cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        match detail {
+                            Ok(detail) => this.apply_refreshed_session(&session_id, detail, cx),
+                            Err(err) => {
+                                log::debug!("Failed to refresh open session {session_id}: {err:#}")
+                            }
+                        }
+                        this.transcript_refresh_inflight.remove(&session_id);
+                        if this.transcript_refresh_queued.remove(&session_id) {
+                            this.refresh_open_session_transcript(&session_id, cx);
+                        }
+                    });
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn apply_refreshed_session(
+        &mut self,
+        session_id: &str,
+        detail: SessionDetailResponse,
+        cx: &mut Context<Self>,
+    ) {
+        // An attach may have won the race while the request was in flight.
+        if self.is_session_running(session_id) {
+            return;
+        }
+        let Some(pane_id) = self.pane_showing_session(session_id) else {
+            return;
+        };
+        let has_more = detail.has_more;
+        let next_cursor = detail.next_cursor;
+        let working = detail.header.status == "working";
+        self.apply_session_header_for_pane(&pane_id, &detail.header, cx);
+        self.set_pagination_for_session(
+            session_id,
+            crate::state::pagination::SessionPaginationState {
+                has_more,
+                next_cursor,
+            },
+            cx,
+        );
+        self.transcript_for_pane(&pane_id).update(cx, |t, cx| {
+            t.set_turns(detail.turns, cx);
+            t.set_pagination(has_more, next_cursor);
+        });
+        self.refresh_turn_changes_for_pane(&pane_id, session_id, cx);
+        if working {
+            self.attach_session_run_for_pane(pane_id, session_id.to_string(), None, cx);
+        }
+        cx.notify();
     }
 
     fn refresh_session_header(&mut self, env_id: &str, session_id: &str, cx: &mut Context<Self>) {
@@ -340,6 +432,11 @@ impl ConsoleDesktopApp {
             self.persist_workspaces();
         }
         self.refresh_dock_badge();
+        // A chat already on screen that just started working elsewhere should
+        // (re)attach to the run stream, not wait for a reopen.
+        if header.status == "working" {
+            self.refresh_open_session_transcript(&header.id, cx);
+        }
         cx.notify();
     }
 

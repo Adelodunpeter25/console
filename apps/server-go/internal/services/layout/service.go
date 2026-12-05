@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/db"
-	"github.com/Adelodunpeter25/console/apps/server-go/internal/events"
 )
 
 type SessionLayout struct {
@@ -20,7 +19,6 @@ type SessionLayout struct {
 
 type Service struct {
 	manager *db.DB
-	origin  string
 }
 
 func NewService(manager *db.DB) *Service {
@@ -30,17 +28,6 @@ func NewService(manager *db.DB) *Service {
 // ErrStaleLayout rejects a write based on a version older than the stored
 // one. The client refetches the layout and retries from the current version.
 var ErrStaleLayout = errors.New("layout version is stale")
-
-// WithOrigin returns a copy that tags its published events with the writing
-// device, so that device can skip its own echo.
-func (s *Service) WithOrigin(origin string) *Service {
-	if origin == "" {
-		return s
-	}
-	clone := *s
-	clone.origin = origin
-	return &clone
-}
 
 func (s *Service) Get(sessionID string) (*SessionLayout, error) {
 	if sessionID == "" {
@@ -83,7 +70,6 @@ func (s *Service) Put(sessionID string, version int, layoutJSON string) (*Sessio
 	if err != nil {
 		return nil, err
 	}
-	events.PublishFrom(s.origin, events.EntityLayout, sessionID, events.OpUpdated, "")
 	return &SessionLayout{
 		SessionID:  sessionID,
 		Version:    next,

@@ -26,8 +26,7 @@ func RegisterLayoutRoutes(app *fiber.App, layouts *layout.Service) {
 		if err := c.BodyParser(&body); err != nil {
 			return fail400(c, err)
 		}
-		origin, _ := DeviceIDFromContext(c)
-		item, err := layouts.WithOrigin(origin).Put(c.Params("id"), body.Version, body.LayoutJSON)
+		item, err := layouts.Put(c.Params("id"), body.Version, body.LayoutJSON)
 		if err != nil {
 			if errors.Is(err, layout.ErrStaleLayout) {
 				return c.Status(fiber.StatusConflict).JSON(fiber.Map{
