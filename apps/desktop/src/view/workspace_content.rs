@@ -1222,7 +1222,12 @@ impl ConsoleDesktopApp {
         // Loading follows the list actually on screen: a search is being
         // fetched if its key is absent. Whether there is more to page in is not
         // read here at all — the scroll handler asks that when it fires.
-        let loading = !self.changes_review_commits.contains_key(&history_key);
+        //
+        // No checkout means no fetch was ever started — a chat that has not
+        // reported a cwd yet — so the spinner would never end. Claiming to be
+        // loading something we never asked for is what left the picker stuck.
+        let loading =
+            !repo_path.is_empty() && !self.changes_review_commits.contains_key(&history_key);
 
         let tab = console_ui::ReviewTab::new(
             rows,

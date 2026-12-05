@@ -92,11 +92,23 @@ impl ConsoleDesktopApp {
             cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
-                        if let Ok(page) = page {
-                            this.changes_review_commits
-                                .insert(key.clone(), std::rc::Rc::from(page.commits.clone()));
-                            this.changes_review_more
-                                .insert(key, (page.next_cursor.clone(), page.has_more));
+                        match page {
+                            Ok(page) => {
+                                this.changes_review_commits
+                                    .insert(key.clone(), std::rc::Rc::from(page.commits.clone()));
+                                this.changes_review_more
+                                    .insert(key, (page.next_cursor.clone(), page.has_more));
+                            }
+                            // An empty page, not silence. `loading` is "the key is
+                            // absent", so a failed fetch that stored nothing left
+                            // the picker on its spinner for good, with no way to
+                            // retry from the UI.
+                            Err(err) => {
+                                log::warn!("Failed to fetch commit history: {err}");
+                                this.changes_review_commits
+                                    .insert(key.clone(), std::rc::Rc::from([]));
+                                this.changes_review_more.insert(key, (None, false));
+                            }
                         }
                         cx.notify();
                     });
