@@ -69,21 +69,19 @@ internal fun ChatTranscript(
                 )
             }
 
-            val run = turn.run
+            // Show the working header before the first activity event arrives.
+            val run = turn.run ?: if (isLastTurn && running) {
+                com.console.mobile.core.chat.RunActivityState(
+                    runId = "pending-${turn.id}",
+                    startedAt = turn.createdAt,
+                    status = RunStatus.Working,
+                )
+            } else null
             val hasToolCalls = run?.events?.any { it is ActivityEvent.ToolCallEvent } == true
-            if (run != null && hasToolCalls) {
+            if (run != null && (hasToolCalls || (isLastTurn && running))) {
                 val runWorking = isLastTurn && (running || run.status == RunStatus.Working)
-                RunActivity(
-                    activity = run,
-                    running = runWorking,
-                    cwd = cwd,
-                    onExpandToolCall = onExpandToolCall,
-                )
-                RunVisuals(
-                    activity = run,
-                    onOpenHtmlPreview = onOpenHtmlPreview,
-                    onOpenHtmlEditor = onOpenHtmlEditor,
-                )
+                RunActivity(activity = run, running = runWorking, cwd = cwd, onExpandToolCall = onExpandToolCall)
+                if (hasToolCalls) RunVisuals(activity = run, onOpenHtmlPreview = onOpenHtmlPreview, onOpenHtmlEditor = onOpenHtmlEditor)
             }
 
             val changesForTurn = turnChanges[index].orEmpty()
