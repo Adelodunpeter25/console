@@ -67,8 +67,6 @@ type PortRegistry struct {
 	proxyStart int
 	proxyEnd   int
 	nextProxy  int
-	snapshot   []types.ClientPort
-	subs       map[chan []types.ClientPort]bool
 	reaping    bool
 	closed     bool
 }
@@ -82,7 +80,6 @@ func NewPortRegistry() *PortRegistry {
 		proxyStart: rangeFromEnv("PROXY_PORT_START", defaultProxyStart),
 		proxyEnd:   rangeFromEnv("PROXY_PORT_END", defaultProxyEnd),
 		nextProxy:  rangeFromEnv("PROXY_PORT_START", defaultProxyStart),
-		subs:       make(map[chan []types.ClientPort]bool),
 	}
 }
 
@@ -218,7 +215,6 @@ func (r *PortRegistry) Forward(port int, projectID string) (types.ClientPort, er
 		if existing.ProjectID == "" && projectID != "" {
 			r.mu.Lock()
 			existing.ProjectID = projectID
-			r.rebuildSnapshotLocked()
 			r.mu.Unlock()
 			r.notify()
 		}
@@ -305,7 +301,6 @@ func (r *PortRegistry) createEntry(port int, owner *PortOwner, manual bool, proj
 	}
 	r.nextProxy = r.proxyStart + ((proxyPort - r.proxyStart + 1) % total)
 	r.entries[port] = entry
-	r.rebuildSnapshotLocked()
 	r.mu.Unlock()
 
 	go func() {
@@ -353,20 +348,6 @@ func (r *PortRegistry) List(host, projectID string) []types.ClientPort {
 	return out
 }
 
-// Snapshot returns the cached, probe-free list (for SSE streams).
-func (r *PortRegistry) Snapshot(host, projectID string) []types.ClientPort {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	out := make([]types.ClientPort, 0, len(r.entries))
-	for _, e := range r.entries {
-		if matchesProject(e.ProjectID, projectID) {
-			out = append(out, clientEntryOf(e, host))
-		}
-	}
-	sortPorts(out)
-	return out
-}
-
 func (r *PortRegistry) Remove(port int, projectID string) bool {
 	r.mu.Lock()
 	entry := r.entries[port]
@@ -379,7 +360,6 @@ func (r *PortRegistry) Remove(port int, projectID string) bool {
 		return false
 	}
 	delete(r.entries, port)
-	r.rebuildSnapshotLocked()
 	r.mu.Unlock()
 	if entry.proxy != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -501,15 +481,6 @@ func (r *PortRegistry) reap() {
 	r.mu.Unlock()
 }
 
-// rebuildSnapshotLocked must be called with the mutex held.
-func (r *PortRegistry) rebuildSnapshotLocked() {
-	snap := make([]types.ClientPort, 0, len(r.entries))
-	for _, e := range r.entries {
-		snap = append(snap, clientEntryOf(e, "localhost"))
-	}
-	r.snapshot = snap
-}
-
 func (r *PortRegistry) clientEntry(e *portEntry, host string) types.ClientPort {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -542,36 +513,9 @@ func sortPorts(ports []types.ClientPort) {
 }
 
 func (r *PortRegistry) notify() {
-	r.mu.Lock()
-	snap := r.snapshot
-	subs := make([]chan []types.ClientPort, 0, len(r.subs))
-	for ch := range r.subs {
-		subs = append(subs, ch)
-	}
-	r.mu.Unlock()
-	for _, ch := range subs {
-		select {
-		case ch <- snap:
-		default:
-		}
-	}
 	// The snapshot is filtered by host and project, so the bus carries only a
 	// signal; subscribers refetch the list they are showing. Live-only: a
 	// reconnect refetches on connect, so replaying old signals would just
 	// repeat that fetch.
 	events.PublishLive(events.EntityPort, "", events.OpUpdated, "")
-}
-
-func (r *PortRegistry) Subscribe() chan []types.ClientPort {
-	ch := make(chan []types.ClientPort, 16)
-	r.mu.Lock()
-	r.subs[ch] = true
-	r.mu.Unlock()
-	return ch
-}
-
-func (r *PortRegistry) Unsubscribe(ch chan []types.ClientPort) {
-	r.mu.Lock()
-	delete(r.subs, ch)
-	r.mu.Unlock()
 }

@@ -4,10 +4,10 @@ package routes
 import (
 	device "github.com/Adelodunpeter25/console/apps/server-go/internal/services/device"
 	draft "github.com/Adelodunpeter25/console/apps/server-go/internal/services/draft"
-	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/layout"
 	favorite "github.com/Adelodunpeter25/console/apps/server-go/internal/services/favorite"
 	filecomment "github.com/Adelodunpeter25/console/apps/server-go/internal/services/file_comment"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/git"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/layout"
 	notification "github.com/Adelodunpeter25/console/apps/server-go/internal/services/notification"
 	pullrequest "github.com/Adelodunpeter25/console/apps/server-go/internal/services/pull_request"
 	settings "github.com/Adelodunpeter25/console/apps/server-go/internal/services/settings"
@@ -196,7 +196,7 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	tools.SetFffManager(fffManager)
 	RegisterRunRoutes(app, runSvc)
 	RegisterPasteRoutes(app, runSvc)
-	registerMiscRoutes(app, cfg.Notifications)
+	registerMiscRoutes(app)
 	deviceSvc := device.NewService()
 	registerDeviceRoutes(app, deviceSvc)
 	registerAssistRoutes(app, services.NewSessionService(cfg.DB), fs.NewFsService(), skills.NewService())

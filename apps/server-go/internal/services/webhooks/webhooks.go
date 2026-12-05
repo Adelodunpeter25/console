@@ -7,7 +7,6 @@ import (
 	"database/sql"
 	"errors"
 	"github.com/MoeForge/moego/regexp"
-	"sync"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/events"
 )
@@ -52,44 +51,13 @@ type Event struct {
 }
 
 type Service struct {
-	db   *sql.DB
-	mu   sync.Mutex
-	subs map[chan Event]bool
+	db *sql.DB
 }
 
 func New(db *sql.DB) *Service {
-	return &Service{db: db, subs: make(map[chan Event]bool)}
-}
-
-func (s *Service) Subscribe() chan Event {
-	ch := make(chan Event, 64)
-	s.mu.Lock()
-	if s.subs == nil {
-		s.subs = make(map[chan Event]bool)
-	}
-	s.subs[ch] = true
-	s.mu.Unlock()
-	return ch
-}
-
-func (s *Service) Unsubscribe(ch chan Event) {
-	s.mu.Lock()
-	delete(s.subs, ch)
-	s.mu.Unlock()
+	return &Service{db: db}
 }
 
 func (s *Service) emit(ev Event) {
-	s.mu.Lock()
-	subs := make([]chan Event, 0, len(s.subs))
-	for ch := range s.subs {
-		subs = append(subs, ch)
-	}
-	s.mu.Unlock()
-	for _, ch := range subs {
-		select {
-		case ch <- ev:
-		default:
-		}
-	}
 	events.PublishValue(events.EntityWebhook, ev.ID, events.OpFor(ev.Type), ev)
 }

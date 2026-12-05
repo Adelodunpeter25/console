@@ -35,51 +35,6 @@ func RegisterAutomationRoutes(app *fiber.App, store *automations.Service) {
 		return c.JSON(fiber.Map{"success": true, "data": list})
 	})
 
-	h.Get("/stream", func(c *fiber.Ctx) error {
-		sessionID := c.Query("sessionId")
-		return streamSSE(c, func(sse *sseStream) {
-			events := store.Subscribe()
-			defer store.Unsubscribe(events)
-
-			snapshotOf := func() string {
-				var (
-					list []automations.Automation
-					err  error
-				)
-				if sessionID != "" {
-					list, err = store.ListForSession(sessionID)
-				} else {
-					list, err = store.ListAll()
-				}
-				if err != nil || list == nil {
-					list = []automations.Automation{}
-				}
-				return mustJSON(list)
-			}
-
-			if err := sse.Send("automations", snapshotOf()); err != nil {
-				return
-			}
-			ticker := time.NewTicker(15 * time.Second)
-			defer ticker.Stop()
-			for {
-				select {
-				case ev := <-events:
-					if sessionID != "" && ev.SessionID != "" && ev.SessionID != sessionID {
-						continue
-					}
-					if err := sse.Send("automation", mustJSON(ev)); err != nil {
-						return
-					}
-				case <-ticker.C:
-					if err := sse.Send("ping", ""); err != nil {
-						return
-					}
-				}
-			}
-		})
-	})
-
 	h.Post("/:id/pause", func(c *fiber.Ctx) error {
 		id := c.Params("id")
 		existing, err := store.Get(id)

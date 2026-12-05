@@ -104,56 +104,6 @@ func RegisterWebhookManagementRoutes(app *fiber.App, store *webhooks.Service, ba
 		return c.JSON(fiber.Map{"success": true, "data": views})
 	})
 
-	h.Get("/stream", func(c *fiber.Ctx) error {
-		sessionID := c.Query("sessionId")
-		return streamSSE(c, func(sse *sseStream) {
-			events := store.Subscribe()
-			defer store.Unsubscribe(events)
-
-			snapshotOf := func() string {
-				var (
-					list []webhooks.Subscription
-					err  error
-				)
-				if sessionID != "" {
-					list, err = store.ListForSession(sessionID)
-				} else {
-					list, err = store.ListAll()
-				}
-				if err != nil {
-					return "[]"
-				}
-				base := baseURLFn()
-				views := make([]webhookView, 0, len(list))
-				for _, sub := range list {
-					views = append(views, toWebhookView(sub, base))
-				}
-				return mustJSON(views)
-			}
-
-			if err := sse.Send("webhooks", snapshotOf()); err != nil {
-				return
-			}
-			ticker := time.NewTicker(15 * time.Second)
-			defer ticker.Stop()
-			for {
-				select {
-				case ev := <-events:
-					if sessionID != "" && ev.SessionID != "" && ev.SessionID != sessionID {
-						continue
-					}
-					if err := sse.Send("webhook", mustJSON(ev)); err != nil {
-						return
-					}
-				case <-ticker.C:
-					if err := sse.Send("ping", ""); err != nil {
-						return
-					}
-				}
-			}
-		})
-	})
-
 	h.Post("/", func(c *fiber.Ctx) error {
 		var req struct {
 			SessionID        string         `json:"sessionId"`

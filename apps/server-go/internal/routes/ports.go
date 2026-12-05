@@ -84,40 +84,6 @@ func RegisterPortRoutes(app *fiber.App, registry *terminalsvc.PortRegistry) {
 	tunnels := newTunnelLimiter()
 	h := app.Group("/api/ports")
 
-	h.Get("/stream", func(c *fiber.Ctx) error {
-		host := hostFromHeader(c.Get("Host"))
-		projectID := c.Query("projectId")
-		return streamSSE(c, func(sse *sseStream) {
-			events := registry.Subscribe()
-			defer registry.Unsubscribe(events)
-			// mustJSON semantics: a marshal failure sends "{}" rather than
-			// dropping the snapshot (proto messages cannot fail to encode
-			// in practice, but the stream must never emit a blank frame).
-			snapshotOf := func() string {
-				snapshot, err := marshalProtoList(services.PortsToProto(registry.Snapshot(host, projectID)))
-				if err != nil {
-					return "{}"
-				}
-				return string(snapshot)
-			}
-			_ = sse.Send("ports", snapshotOf())
-			ticker := time.NewTicker(15 * time.Second)
-			defer ticker.Stop()
-			for {
-				select {
-				case <-events:
-					if err := sse.Send("ports", snapshotOf()); err != nil {
-						return
-					}
-				case <-ticker.C:
-					if err := sse.Send("ping", ""); err != nil {
-						return
-					}
-				}
-			}
-		})
-	})
-
 	h.Get("/", func(c *fiber.Ctx) error {
 		host := hostFromHeader(c.Get("Host"))
 		return sendPortList(c, registry.List(host, c.Query("projectId")))
