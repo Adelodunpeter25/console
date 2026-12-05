@@ -36,6 +36,7 @@ import com.console.mobile.core.util.ChangeTotals
 import com.console.mobile.data.model.SessionStatus
 import com.console.mobile.data.repo.ScriptsRepository
 import com.console.mobile.data.store.MobileTab
+import com.console.mobile.feature.files.FilePreviewSheet
 import com.console.mobile.feature.scripts.ScriptsSheet
 import com.console.mobile.feature.subagents.SubagentDetailsSheet
 import com.console.mobile.ui.components.common.new.ChatLoadingSkeleton
@@ -561,6 +562,28 @@ fun ChatScreen(
             cwd = cwd,
             onOpenUrl = onOpenUrl,
             onDismiss = { scriptsSheet = false },
+        )
+    }
+
+    val file = appState.sheetFile
+    if (file != null) {
+        FilePreviewSheet(
+            file = file,
+            onDismiss = { AppContainer.appStateHolder.consumeSheetFile() },
+            onOpenFiles = { path, forceEditor ->
+                AppContainer.appStateHolder.consumeSheetFile()
+                AppContainer.appStateHolder.openFile(path, forceEditor = forceEditor)
+                jumpToProjectTab(MobileTab.Files)
+            },
+            onOpenHtmlPreview = { path ->
+                AppContainer.appStateHolder.consumeSheetFile()
+                onOpenHtmlPreview(
+                    com.console.mobile.data.model.HtmlArtifact(
+                        path = path,
+                        title = path.substringAfterLast('/'),
+                    ),
+                )
+            },
         )
     }
 

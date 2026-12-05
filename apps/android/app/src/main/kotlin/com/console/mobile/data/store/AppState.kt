@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.update
 
 enum class MobileTab { Home, Chat, Settings, Terminal, Files, Changes, Devices, Computer }
 
+data class SheetFile(val path: String, val line: Int? = null, val forceEditor: Boolean = false)
+
 data class AppState(
     val activeTab: MobileTab = MobileTab.Home,
     val previousTab: MobileTab? = null,
@@ -17,6 +19,7 @@ data class AppState(
     val pendingFilePath: String? = null,
     /** When true, open an HTML file directly in the code editor instead of prompting. */
     val pendingFileForceEditor: Boolean = false,
+    val sheetFile: SheetFile? = null,
 )
 
 class AppStateHolder(initial: AppState = AppState()) {
@@ -43,6 +46,12 @@ class AppStateHolder(initial: AppState = AppState()) {
     }
 
     fun consumePendingFile() { _state.update { it.copy(pendingFilePath = null, pendingFileForceEditor = false) } }
+
+    fun openFileInSheet(path: String, line: Int? = null, forceEditor: Boolean = false) {
+        _state.update { it.copy(sheetFile = SheetFile(path, line, forceEditor)) }
+    }
+
+    fun consumeSheetFile() { _state.update { it.copy(sheetFile = null) } }
 
     fun setSelectedProjectId(id: String?) { _state.update { it.copy(selectedProjectId = id) } }
     fun setSelectedSessionId(id: String?) { _state.update { it.copy(selectedSessionId = id) } }

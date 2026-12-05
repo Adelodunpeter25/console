@@ -36,6 +36,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.console.mobile.AppContainer
 import com.console.mobile.core.notification.NotificationPermissionRequest
+import com.console.mobile.core.util.parseLineSuffix
 import com.console.mobile.feature.browser.BrowserScreen
 import com.console.mobile.feature.browser.BrowserUriHandler
 import com.console.mobile.feature.browser.handOffToSystem
@@ -166,8 +167,8 @@ fun AppNavGraph() {
 
     // Links in markdown open in the app's own browser rather than handing off
     // to Chrome (the ones worth tapping point at a forwarded port or tunnel on
-    // the server this app already talks to), and file paths open in the Files
-    // tab. Overriding LocalUriHandler is the whole hook: Compose's text links
+    // the server this app already talks to), and file paths open in a preview
+    // sheet. Overriding LocalUriHandler is the whole hook: Compose's text links
     // read it, so every markdown renderer below comes through here without
     // knowing. Provided above the NavHost so every screen gets it.
     val systemUriHandler = LocalUriHandler.current
@@ -175,8 +176,7 @@ fun AppNavGraph() {
         BrowserUriHandler(
             system = systemUriHandler,
             openFile = { path ->
-                AppContainer.appStateHolder.openFile(path)
-                navController.navigate(RouteFiles) { launchSingleTop = true }
+                AppContainer.appStateHolder.openFileInSheet(path, parseLineSuffix(path))
             },
         ) { url -> navController.navigate(RouteBrowser(url)) { launchSingleTop = true } }
     }
