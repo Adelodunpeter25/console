@@ -346,19 +346,14 @@ fun HomeScreen(
                         val offline = environmentsState.environments.filter {
                             projectState.serverHealth[it.id] == ServerHealth.Offline
                         }
-                        val reconnecting = environmentsState.environments.filter {
-                            projectState.serverHealth[it.id] == ServerHealth.Reconnecting
-                        }
-                        if (offline.isNotEmpty() || reconnecting.isNotEmpty()) {
+                        if (offline.isNotEmpty()) {
                             item(key = "env-errors") {
                                 Row(
                                     modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(
-                                        if (offline.isEmpty()) {
-                                            "Reconnecting…"
-                                        } else if (offline.size == 1) {
+                                        if (offline.size == 1) {
                                             "Can't reach ${offline.single().name}"
                                         } else if (offline.size == environmentsState.environments.size) {
                                             "Can't reach your servers"
