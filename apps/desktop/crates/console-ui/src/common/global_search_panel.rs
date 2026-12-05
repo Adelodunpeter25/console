@@ -15,6 +15,7 @@ use std::rc::Rc;
 use crate::IconName;
 use crate::Theme;
 use crate::input::{ComposerEvent, ComposerInput};
+use crate::markdown::render::MONO_FAMILY;
 use crate::primitives::{app_icon, base_name, file_type_icon};
 use crate::tooltip::Tooltip;
 use console_core::{ConsoleClient, GrepCaseMode, GrepMatch, GrepMode, GrepOptions};
@@ -442,7 +443,7 @@ fn render_highlighted_line(m: &GrepMatch, theme: &Theme) -> gpui::AnyElement {
         .overflow_hidden()
         .whitespace_nowrap()
         .text_size(px(12.0))
-        .font_family("monospace")
+        .font_family(MONO_FAMILY)
         .children(segments)
         .into_any_element()
 }

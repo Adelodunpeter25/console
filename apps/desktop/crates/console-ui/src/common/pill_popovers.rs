@@ -164,7 +164,6 @@ pub(crate) fn shells_popover(
                     .min_w_0()
                     .truncate()
                     .text_size(px(12.5))
-                    .font_family(crate::markdown::render::MONO_FAMILY)
                     .text_color(theme.text)
                     .child(shell.command.clone()),
             )

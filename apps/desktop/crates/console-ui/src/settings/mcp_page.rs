@@ -397,7 +397,6 @@ impl McpPage {
                             .min_w_0()
                             .truncate()
                             .text_size(px(12.0))
-                            .font_family(".AppleSystemUIFontMonospaced")
                             .text_color(theme.text_secondary)
                             .child(target_info),
                     )
@@ -464,9 +463,6 @@ impl McpPage {
                                                             .truncate()
                                                             .text_size(px(11.5))
                                                             .font_weight(gpui::FontWeight::MEDIUM)
-                                                            .font_family(
-                                                                ".AppleSystemUIFontMonospaced",
-                                                            )
                                                             .text_color(theme.text)
                                                             .child(t.name.clone()),
                                                     )

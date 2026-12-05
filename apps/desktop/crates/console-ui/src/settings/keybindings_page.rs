@@ -1,5 +1,4 @@
 use crate::input::ComposerInput;
-use crate::markdown::render::MONO_FAMILY;
 use crate::primitives::icons::{IconName, app_icon};
 use crate::theme::Theme;
 use gpui::{App, Entity, IntoElement, ParentElement, RenderOnce, Styled, Window, div, px};
@@ -925,7 +924,6 @@ fn key_chip(key: &str, theme: &Theme) -> impl IntoElement {
         .border_color(theme.border)
         .bg(theme.surface)
         .text_size(px(11.5))
-        .font_family(MONO_FAMILY)
         .text_color(theme.text)
         .child(key.to_string())
 }
@@ -1035,7 +1033,6 @@ impl RenderOnce for KeybindingsPage {
                                 .child(
                                     div()
                                         .text_size(px(11.0))
-                                        .font_family(MONO_FAMILY)
                                         .text_color(theme.text_tertiary)
                                         .child(format!(
                                             "{} · {}",
