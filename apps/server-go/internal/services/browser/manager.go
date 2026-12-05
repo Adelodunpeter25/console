@@ -19,6 +19,10 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
 
+// stealthUserAgent matches a current desktop Chrome build. The default
+// chromedp UA announces HeadlessChrome, which bot checks treat as a signal.
+const stealthUserAgent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
 // Manager owns a shared headless Chromium instance and per-session tab state.
 type Manager struct {
 	mu             sync.Mutex
@@ -134,6 +138,8 @@ func (m *Manager) ensureBrowser() (context.Context, error) {
 		chromedp.Flag("no-sandbox", true),
 		chromedp.Flag("disable-dev-shm-usage", true),
 		chromedp.Flag("disable-gpu", true),
+		chromedp.Flag("disable-blink-features", "AutomationControlled"),
+		chromedp.UserAgent(stealthUserAgent),
 		chromedp.WindowSize(1280, 800),
 	)
 	profileDir := m.userDataDir

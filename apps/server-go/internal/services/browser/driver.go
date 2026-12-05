@@ -43,7 +43,12 @@ const driverShimJS = `
 })();
 `
 
-var driverInitScript = driverJS + ";\n" + driverShimJS
+var driverInitScript = stealthInitScript + ";\n" + driverJS + ";\n" + driverShimJS
+
+// stealthInitScript hides the one automation marker most bot checks read.
+// It runs in the page world before any page script, so navigator.webdriver
+// reads false from the first line of the document onwards.
+const stealthInitScript = `Object.defineProperty(Navigator.prototype, "webdriver", { get: () => false, configurable: true });`
 
 const defaultActionTimeout = 30 * time.Second
 

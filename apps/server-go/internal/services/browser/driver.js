@@ -801,7 +801,7 @@
 
   // --- actions ------------------------------------------------------------
 
-  const click = (el) => {
+  const click = async (el) => {
     if (el.disabled || el.getAttribute('aria-disabled') === 'true') {
       return { error: 'Element is disabled.' };
     }
@@ -810,12 +810,16 @@
         error: 'Element is not visible (hidden by display, visibility, opacity, or has no clickable box).',
       };
     }
+    await settle();
     const { rect, hit, x, y } = scrollAndHit(el);
     if (rect.width <= 0 || rect.height <= 0) {
       return { error: 'Element is not visible or has no clickable box.' };
     }
     if (!covers(el, hit)) return { error: hitError(el, hit) };
     const win = (el.ownerDocument && el.ownerDocument.defaultView) || window;
+    // A pointer settles briefly before pressing; the same pause gives
+    // behavioral checks a non-instant sequence instead of one JS tick.
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 45 + Math.random() * 85));
     const base = {
       bubbles: true,
       cancelable: true,
@@ -880,7 +884,7 @@
     return { ok: true, selected: match.text };
   };
 
-  const type = (el, text, submit) => {
+  const type = async (el, text, submit) => {
     const tag = tagOf(el);
     if (tag === 'SELECT') return selectOption(el, text);
     const type = (el.type || '').toLowerCase();
@@ -920,6 +924,7 @@
       };
       const down = new win.KeyboardEvent('keydown', key);
       el.dispatchEvent(down);
+      await new Promise((resolve) => setTimeout(resolve, 60 + Math.random() * 80));
       el.dispatchEvent(new win.KeyboardEvent('keypress', key));
       el.dispatchEvent(new win.KeyboardEvent('keyup', key));
       if (!down.defaultPrevented && el.form) {
@@ -1152,12 +1157,12 @@
 
     const op = req.op;
     if (op === 'click') {
-      const result = click(el);
+      const result = await click(el);
       if (result.error) return 'Could not click ' + label + ': ' + result.error;
       return 'Clicked ' + label + '.';
     }
     if (op === 'type') {
-      const result = type(el, req.text == null ? '' : String(req.text), !!req.submit);
+      const result = await type(el, req.text == null ? '' : String(req.text), !!req.submit);
       if (result.error) return 'Could not type into ' + label + ': ' + result.error;
       const extra = req.submit ? ' and pressed Enter' : '';
       return 'Typed into ' + label + extra + '.';
@@ -1171,7 +1176,7 @@
       const want = op === 'check';
       if (typeof el.checked !== 'boolean') return 'Element ' + label + ' is not a checkbox.';
       if (el.checked !== want) {
-        const result = click(el);
+        const result = await click(el);
         if (result.error) return 'Could not ' + op + ' ' + label + ': ' + result.error;
       }
       if (el.checked !== want) return 'Element ' + label + ' did not change state.';
