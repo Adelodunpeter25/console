@@ -176,18 +176,15 @@ func (r *Runtime) Eval(ctx context.Context, code string, timeout time.Duration) 
 		return tools.Envelope{Content: msg, IsError: true, Calls: innerCalls(traces)}, nil
 	}
 
-	outputText := renderOutputText(res)
-	if outputText == "" && traceText == "" {
-		outputText = "Done (no output)"
-	} else if traceText != "" {
-		if outputText != "" {
-			outputText += "\n\n" + traceText
-		} else {
-			outputText = traceText
-		}
+	content := contentParts(res)
+	if traceText != "" {
+		content = append(content, map[string]any{"type": "text", "text": traceText})
+	}
+	if len(content) == 0 {
+		content = append(content, map[string]any{"type": "text", "text": "Done (no output)"})
 	}
 
-	return tools.Envelope{Content: outputText, IsError: false, Visual: capturedVisual, Html: capturedHtml, Calls: innerCalls(traces)}, nil
+	return tools.Envelope{Content: content, IsError: false, Visual: capturedVisual, Html: capturedHtml, Calls: innerCalls(traces)}, nil
 }
 
 func (r *Runtime) recordTrace(trace CallTrace) {
@@ -440,6 +437,25 @@ func formatContentString(content any) string {
 	return fmt.Sprint(content)
 }
 
+// contentParts keeps jskernel's text and image parts intact. Flattening them
+// to a string would lose screenshots returned by nested tools such as
+// computer use, and would leave the provider with base64 text instead of an
+// image block.
+func contentParts(value any) []map[string]any {
+	parts, ok := value.([]map[string]any)
+	if !ok {
+		if value == nil {
+			return nil
+		}
+		return []map[string]any{{"type": "text", "text": fmt.Sprint(value)}}
+	}
+	out := make([]map[string]any, 0, len(parts))
+	for _, part := range parts {
+		out = append(out, part)
+	}
+	return out
+}
+
 func innerCalls(traces []CallTrace) []tools.InnerCall {
 	out := make([]tools.InnerCall, 0, len(traces))
 	for _, tr := range traces {
@@ -467,23 +483,6 @@ func formatTraces(traces []CallTrace) string {
 		}
 	}
 	return strings.Join(lines, "\n")
-}
-
-func renderOutputText(res any) string {
-	if res == nil {
-		return ""
-	}
-	parts, ok := res.([]map[string]any)
-	if !ok || len(parts) == 0 {
-		return fmt.Sprint(res)
-	}
-	var texts []string
-	for _, part := range parts {
-		if text, ok := part["text"].(string); ok && text != "" {
-			texts = append(texts, text)
-		}
-	}
-	return strings.Join(texts, "\n")
 }
 
 func generateCallID() string {

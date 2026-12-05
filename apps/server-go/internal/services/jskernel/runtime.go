@@ -626,6 +626,7 @@ func (r *Runtime) stringifyCompletion(completion moejs.Value) string {
 	if err != nil || exported == nil {
 		return ""
 	}
+	exported = stripImageData(exported)
 	raw, err := json.Marshal(exported)
 	if err != nil {
 		return ""
@@ -635,6 +636,47 @@ func (r *Runtime) stringifyCompletion(completion moejs.Value) string {
 		return ""
 	}
 	return text
+}
+
+// stripImageData removes base64 payloads from image-shaped objects before the
+// completion is rendered as text. The image itself is returned as a provider
+// image part; keeping its data in the text would double the token cost.
+func stripImageData(value any) any {
+	switch v := value.(type) {
+	case map[string]any:
+		if kind, _ := v["type"].(string); kind == "image" {
+			if _, ok := v["data"].(string); ok {
+				out := make(map[string]any, len(v))
+				for key, item := range v {
+					if key == "data" {
+						out[key] = "[image data omitted]"
+					} else {
+						out[key] = item
+					}
+				}
+				return out
+			}
+		}
+		out := make(map[string]any, len(v))
+		for key, item := range v {
+			out[key] = stripImageData(item)
+		}
+		return out
+	case []any:
+		out := make([]any, len(v))
+		for i, item := range v {
+			out[i] = stripImageData(item)
+		}
+		return out
+	case []map[string]any:
+		out := make([]any, len(v))
+		for i, item := range v {
+			out[i] = stripImageData(item)
+		}
+		return out
+	default:
+		return value
+	}
 }
 
 // collectImages walks the completion value for image-shaped objects and
