@@ -125,9 +125,17 @@ impl ConsoleDesktopApp {
     ) {
         let is_dark = console_ui::theme::Theme::current(cx).is_dark;
         let pane_id = pane_id.to_string();
+        let session_id = self.active_session_for_pane(&pane_id);
         let (tx, rx) = tokio::sync::oneshot::channel();
         tokio::spawn(async move {
-            let _ = tx.send(console_ui::chat::resolve_html_url(&path, is_dark).await);
+            let _ = tx.send(
+                console_ui::chat::resolve_html_url_for_session(
+                    &path,
+                    session_id.as_deref(),
+                    is_dark,
+                )
+                .await,
+            );
         });
         cx.spawn(async move |entity, cx| {
             let Some(url) = rx.await.ok().flatten() else {

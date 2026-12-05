@@ -22,6 +22,8 @@ use crate::primitives::{IconName, app_icon};
 use crate::theme::Theme;
 
 static CLIENT: LazyLock<Mutex<Option<ConsoleClient>>> = LazyLock::new(|| Mutex::new(None));
+static SESSION_CLIENTS: LazyLock<Mutex<HashMap<String, ConsoleClient>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// Wire the session's `ConsoleClient` so `HtmlCard` can build authenticated
 /// `/api/fs/file/html` URLs.
@@ -31,12 +33,33 @@ pub fn set_html_render_client(client: &ConsoleClient) {
     }
 }
 
+/// Point one chat's HTML page fetches at the server it lives on. Without this,
+/// a webview loading the page would use the settings-selected client and get a
+/// 401 when the chat lives on another server.
+pub fn set_session_html_client(session_id: &str, client: &ConsoleClient) {
+    if let Ok(mut map) = SESSION_CLIENTS.lock() {
+        map.insert(session_id.to_string(), client.clone());
+    }
+}
+
 /// Build the authenticated `/api/fs/file/html` URL for `path` if a client is wired.
-pub async fn resolve_html_url(path: &str, is_dark: bool) -> Option<String> {
-    let client = CLIENT.lock().ok()?.clone()?;
+/// `session_id` selects the chat's own server; `None` uses the shared client.
+pub async fn resolve_html_url_for_session(
+    path: &str,
+    session_id: Option<&str>,
+    is_dark: bool,
+) -> Option<String> {
+    let client = session_id
+        .and_then(|id| SESSION_CLIENTS.lock().ok()?.get(id).cloned())
+        .or_else(|| CLIENT.lock().ok()?.clone())?;
     let token = client.transport().auth_token().await;
     let theme = if is_dark { "dark" } else { "light" };
     Some(client.fs.html_url(path, theme, token.as_deref()).await)
+}
+
+/// Build the URL with the shared client (used by workspace tabs with no chat).
+pub async fn resolve_html_url(path: &str, is_dark: bool) -> Option<String> {
+    resolve_html_url_for_session(path, None, is_dark).await
 }
 
 #[derive(Default)]
@@ -55,7 +78,13 @@ thread_local! {
     static HOSTS: RefCell<HashMap<String, Rc<WebviewHost>>> = RefCell::new(HashMap::new());
 }
 
-fn ensure_url(row: &str, path: &str, is_dark: bool, cx: &mut App) -> Option<String> {
+fn ensure_url(
+    row: &str,
+    session_id: Option<&str>,
+    path: &str,
+    is_dark: bool,
+    cx: &mut App,
+) -> Option<String> {
     let mut map = CARDS.lock().ok()?;
     let entry = map.entry(row.to_string()).or_default();
     if let Some(url) = &entry.url {
@@ -69,9 +98,12 @@ fn ensure_url(row: &str, path: &str, is_dark: bool, cx: &mut App) -> Option<Stri
 
     let row_key = row.to_string();
     let path_owned = path.to_string();
+    let session_owned = session_id.map(str::to_owned);
     let (tx, rx) = tokio::sync::oneshot::channel();
     tokio::spawn(async move {
-        let _ = tx.send(resolve_html_url(&path_owned, is_dark).await);
+        let _ = tx.send(
+            resolve_html_url_for_session(&path_owned, session_owned.as_deref(), is_dark).await,
+        );
     });
     cx.spawn(async move |cx| {
         let url = rx.await.ok().flatten();
@@ -208,6 +240,7 @@ pub type HtmlActionHandler = Rc<dyn Fn(String, &mut Window, &mut App)>;
 #[derive(IntoElement)]
 pub struct HtmlCard {
     row: String,
+    session_id: Option<String>,
     artifact: HtmlArtifact,
     on_open_browser: Option<HtmlActionHandler>,
     on_open_editor: Option<HtmlActionHandler>,
@@ -218,9 +251,14 @@ pub struct HtmlCard {
 pub type WheelHandler = Rc<dyn Fn(f32)>;
 
 impl HtmlCard {
-    pub fn new(row: impl Into<String>, artifact: HtmlArtifact) -> Self {
+    pub fn new(
+        row: impl Into<String>,
+        session_id: Option<String>,
+        artifact: HtmlArtifact,
+    ) -> Self {
         Self {
             row: row.into(),
+            session_id,
             artifact,
             on_open_browser: None,
             on_open_editor: None,
@@ -247,7 +285,13 @@ impl HtmlCard {
 impl RenderOnce for HtmlCard {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::current(cx);
-        let url = ensure_url(&self.row, &self.artifact.path, theme.is_dark, cx);
+        let url = ensure_url(
+            &self.row,
+            self.session_id.as_deref(),
+            &self.artifact.path,
+            theme.is_dark,
+            cx,
+        );
         let (expanded, measured_height) = CARDS
             .lock()
             .ok()

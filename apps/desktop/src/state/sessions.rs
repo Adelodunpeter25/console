@@ -931,6 +931,11 @@ impl ConsoleDesktopApp {
                     &header.id,
                     &self.client_for_session(&header.id),
                 );
+                // This chat's HTML pages come from the server it lives on.
+                console_ui::chat::set_session_html_client(
+                    &header.id,
+                    &self.client_for_session(&header.id),
+                );
                 transcript.set_session_cwd(cwd);
             });
 
