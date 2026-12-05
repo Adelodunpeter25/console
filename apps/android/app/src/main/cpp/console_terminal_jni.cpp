@@ -173,7 +173,6 @@ std::vector<uint8_t> DrainResponses(Session* session) {
 
 bool ViewportGridRef(Session* session, jint x, jint y, GhosttyGridRef* out) {
   *out = GhosttyGridRef{};
-  out->size = sizeof(*out);
   GhosttyPoint point{};
   point.tag = GHOSTTY_POINT_TAG_VIEWPORT;
   point.value.coordinate.x = static_cast<uint16_t>(std::max<jint>(x, 0));
@@ -183,14 +182,14 @@ bool ViewportGridRef(Session* session, jint x, jint y, GhosttyGridRef* out) {
 
 uint16_t StyleFlags(const GhosttyStyle& style, bool selected) {
   uint16_t flags = 0;
-  if (style.bold) flags |= kBold;
-  if (style.italic) flags |= kItalic;
-  if (style.faint) flags |= kFaint;
-  if (style.inverse) flags |= kInverse;
-  if (style.invisible) flags |= kInvisible;
-  if (style.strikethrough) flags |= kStrikethrough;
-  if (style.overline) flags |= kOverline;
-  if (style.underline != 0) flags |= kUnderline;
+  if (style.flags & GHOSTTY_STYLE_FLAG_BOLD) flags |= kBold;
+  if (style.flags & GHOSTTY_STYLE_FLAG_ITALIC) flags |= kItalic;
+  if (style.flags & GHOSTTY_STYLE_FLAG_FAINT) flags |= kFaint;
+  if (style.flags & GHOSTTY_STYLE_FLAG_INVERSE) flags |= kInverse;
+  if (style.flags & GHOSTTY_STYLE_FLAG_INVISIBLE) flags |= kInvisible;
+  if (style.flags & GHOSTTY_STYLE_FLAG_STRIKETHROUGH) flags |= kStrikethrough;
+  if (style.flags & GHOSTTY_STYLE_FLAG_OVERLINE) flags |= kOverline;
+  if (GHOSTTY_STYLE_UNDERLINE(style) != GHOSTTY_SGR_UNDERLINE_NONE) flags |= kUnderline;
   if (selected) flags |= kSelected;
   return flags;
 }
@@ -202,12 +201,10 @@ Java_com_console_mobile_feature_terminal_native_GhosttyBridge_nativeCreate(
     JNIEnv* env, jclass, jint cols, jint rows, jint cell_width, jint cell_height,
     jint foreground, jint background, jint cursor, jintArray palette) {
   auto* session = new Session();
-  GhosttyTerminalOptions options = {
-      .cols = static_cast<uint16_t>(std::clamp(cols, 1, 65535)),
-      .rows = static_cast<uint16_t>(std::clamp(rows, 1, 65535)),
-      .max_scrollback = kMaxScrollbackRows,
-  };
-  if (ghostty_terminal_new(nullptr, &session->terminal, options) != GHOSTTY_SUCCESS ||
+  const auto terminal_cols = static_cast<uint16_t>(std::clamp(cols, 1, 65535));
+  const auto terminal_rows = static_cast<uint16_t>(std::clamp(rows, 1, 65535));
+  if (ghostty_terminal_new(nullptr, &session->terminal, terminal_cols, terminal_rows) !=
+          GHOSTTY_SUCCESS ||
       ghostty_render_state_new(nullptr, &session->render_state) != GHOSTTY_SUCCESS ||
       ghostty_render_state_row_iterator_new(nullptr, &session->row_iterator) != GHOSTTY_SUCCESS ||
       ghostty_render_state_row_cells_new(nullptr, &session->row_cells) != GHOSTTY_SUCCESS) {
@@ -215,11 +212,18 @@ Java_com_console_mobile_feature_terminal_native_GhosttyBridge_nativeCreate(
     return 0;
   }
 
+  // The 1.0 default byte limit would prune history well before the old line limit.
+  const size_t scrollback_lines = kMaxScrollbackRows;
+  const size_t unlimited_bytes = SIZE_MAX;
+  ghostty_terminal_set(session->terminal, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_LINES,
+                       &scrollback_lines);
+  ghostty_terminal_set(session->terminal, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES,
+                       &unlimited_bytes);
   ghostty_terminal_set(session->terminal, GHOSTTY_TERMINAL_OPT_USERDATA, session);
   ghostty_terminal_set(session->terminal, GHOSTTY_TERMINAL_OPT_WRITE_PTY,
                        reinterpret_cast<const void*>(OnWritePty));
   ApplyTheme(session, foreground, background, cursor, env, palette);
-  ghostty_terminal_resize(session->terminal, options.cols, options.rows,
+  ghostty_terminal_resize(session->terminal, terminal_cols, terminal_rows,
                           static_cast<uint32_t>(std::max(cell_width, 1)),
                           static_cast<uint32_t>(std::max(cell_height, 1)));
   return static_cast<jlong>(reinterpret_cast<intptr_t>(session));
@@ -266,7 +270,7 @@ Java_com_console_mobile_feature_terminal_native_GhosttyBridge_nativeScroll(JNIEn
   if (session == nullptr || rows == 0) return;
   std::lock_guard<std::mutex> lock(session->mutex);
   GhosttyTerminalScrollViewport scroll = {
-      .tag = GHOSTTY_SCROLL_VIEWPORT_DELTA,
+      .tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_DELTA,
       .value = {.delta = rows},
   };
   ghostty_terminal_scroll_viewport(session->terminal, scroll);
@@ -293,7 +297,6 @@ Java_com_console_mobile_feature_terminal_native_GhosttyBridge_nativeSelectWordAt
   options.size = sizeof(options);
   if (!ViewportGridRef(session, x, y, &options.ref)) return JNI_FALSE;
   GhosttySelection selection{};
-  selection.size = sizeof(selection);
   if (ghostty_terminal_select_word(session->terminal, &options, &selection) !=
       GHOSTTY_SUCCESS) {
     return JNI_FALSE;
@@ -311,7 +314,6 @@ Java_com_console_mobile_feature_terminal_native_GhosttyBridge_nativeExtendSelect
   if (session == nullptr) return;
   std::lock_guard<std::mutex> lock(session->mutex);
   GhosttySelection selection{};
-  selection.size = sizeof(selection);
   if (!ViewportGridRef(session, anchor_x, anchor_y, &selection.start)) return;
   if (!ViewportGridRef(session, x, y, &selection.end)) return;
   ghostty_terminal_set(session->terminal, GHOSTTY_TERMINAL_OPT_SELECTION, &selection);
@@ -324,7 +326,6 @@ Java_com_console_mobile_feature_terminal_native_GhosttyBridge_nativeSelectAll(JN
   if (session == nullptr) return JNI_FALSE;
   std::lock_guard<std::mutex> lock(session->mutex);
   GhosttySelection selection{};
-  selection.size = sizeof(selection);
   if (ghostty_terminal_select_all(session->terminal, &selection) != GHOSTTY_SUCCESS) {
     return JNI_FALSE;
   }
@@ -351,16 +352,27 @@ Java_com_console_mobile_feature_terminal_native_GhosttyBridge_nativeGetSelection
   auto* session = FromHandle(handle);
   if (session == nullptr) return nullptr;
   std::lock_guard<std::mutex> lock(session->mutex);
-  GhosttyTerminalSelectionFormatOptions options{};
-  options.size = sizeof(options);
-  options.emit = GHOSTTY_FORMATTER_FORMAT_PLAIN;
-  options.unwrap = true;
-  options.trim = true;
+  GhosttySelection selection{};
+  if (ghostty_terminal_get(session->terminal, GHOSTTY_TERMINAL_DATA_SELECTION, &selection) !=
+      GHOSTTY_SUCCESS) {
+    return nullptr;
+  }
+  GhosttyFormatter formatter = nullptr;
+  if (ghostty_formatter_terminal_new(nullptr, &formatter, session->terminal) != GHOSTTY_SUCCESS) {
+    return nullptr;
+  }
+  const auto emit = GHOSTTY_FORMATTER_FORMAT_PLAIN;
+  const bool unwrap = true;
+  const bool trim = true;
+  ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_EMIT, &emit);
+  ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_UNWRAP, &unwrap);
+  ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_TRIM, &trim);
+  ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_SELECTION, &selection);
   uint8_t* bytes = nullptr;
   size_t len = 0;
-  if (ghostty_terminal_selection_format_alloc(session->terminal, nullptr, options,
-                                              &bytes, &len) != GHOSTTY_SUCCESS ||
-      bytes == nullptr) {
+  const auto format_result = ghostty_formatter_format_alloc(formatter, nullptr, &bytes, &len);
+  ghostty_formatter_free(formatter);
+  if (format_result != GHOSTTY_SUCCESS || bytes == nullptr) {
     return nullptr;
   }
   auto result = env->NewByteArray(static_cast<jsize>(len));
@@ -385,34 +397,21 @@ Java_com_console_mobile_feature_terminal_native_GhosttyBridge_nativeSnapshot(JNI
 
   uint16_t cols = 0;
   uint16_t rows = 0;
-  bool cursor_visible = false;
-  bool cursor_in_viewport = false;
-  bool cursor_blinking = false;
-  uint16_t cursor_x = 0xFFFF;
-  uint16_t cursor_y = 0xFFFF;
-  GhosttyRenderStateCursorVisualStyle cursor_style =
-      GHOSTTY_RENDER_STATE_CURSOR_VISUAL_STYLE_BLOCK;
   ghostty_render_state_get(session->render_state, GHOSTTY_RENDER_STATE_DATA_COLS, &cols);
   ghostty_render_state_get(session->render_state, GHOSTTY_RENDER_STATE_DATA_ROWS, &rows);
-  ghostty_render_state_get(session->render_state, GHOSTTY_RENDER_STATE_DATA_CURSOR_VISIBLE,
-                           &cursor_visible);
-  ghostty_render_state_get(session->render_state,
-                           GHOSTTY_RENDER_STATE_DATA_CURSOR_VIEWPORT_HAS_VALUE,
-                           &cursor_in_viewport);
-  ghostty_render_state_get(session->render_state, GHOSTTY_RENDER_STATE_DATA_CURSOR_BLINKING,
-                           &cursor_blinking);
-  ghostty_render_state_get(session->render_state,
-                           GHOSTTY_RENDER_STATE_DATA_CURSOR_VISUAL_STYLE, &cursor_style);
-  if (cursor_in_viewport) {
-    ghostty_render_state_get(session->render_state,
-                             GHOSTTY_RENDER_STATE_DATA_CURSOR_VIEWPORT_X, &cursor_x);
-    ghostty_render_state_get(session->render_state,
-                             GHOSTTY_RENDER_STATE_DATA_CURSOR_VIEWPORT_Y, &cursor_y);
-  }
 
-  GhosttyRenderStateColors colors{};
-  colors.size = sizeof(colors);
-  if (ghostty_render_state_colors_get(session->render_state, &colors) != GHOSTTY_SUCCESS) {
+  GhosttyRenderStateCursor cursor = GHOSTTY_INIT_SIZED(GhosttyRenderStateCursor);
+  if (ghostty_render_state_get(session->render_state, GHOSTTY_RENDER_STATE_DATA_CURSOR,
+                               &cursor) != GHOSTTY_SUCCESS) {
+    return env->NewByteArray(0);
+  }
+  const bool cursor_in_viewport = cursor.viewport_has_value;
+  const uint16_t cursor_x = cursor_in_viewport ? cursor.viewport_x : 0xFFFF;
+  const uint16_t cursor_y = cursor_in_viewport ? cursor.viewport_y : 0xFFFF;
+
+  GhosttyRenderStateColors colors = GHOSTTY_INIT_SIZED(GhosttyRenderStateColors);
+  if (ghostty_render_state_get(session->render_state, GHOSTTY_RENDER_STATE_DATA_COLORS,
+                               &colors) != GHOSTTY_SUCCESS) {
     return env->NewByteArray(0);
   }
   const auto cursor_color = colors.cursor_has_value ? colors.cursor : colors.foreground;
@@ -424,9 +423,9 @@ Java_com_console_mobile_feature_terminal_native_GhosttyBridge_nativeSnapshot(JNI
   writer.U16(rows);
   writer.U16(cursor_x);
   writer.U16(cursor_y);
-  writer.U8(cursor_visible && cursor_in_viewport ? 1 : 0);
-  writer.U8(static_cast<uint8_t>(cursor_style));
-  writer.U8(cursor_blinking ? 1 : 0);
+  writer.U8(cursor.visible && cursor_in_viewport ? 1 : 0);
+  writer.U8(static_cast<uint8_t>(cursor.visual_style));
+  writer.U8(cursor.blinking ? 1 : 0);
   writer.U8(0);
   writer.U32(ArgbFromRgb(colors.foreground));
   writer.U32(ArgbFromRgb(colors.background));
@@ -450,7 +449,6 @@ Java_com_console_mobile_feature_terminal_native_GhosttyBridge_nativeSnapshot(JNI
     uint16_t written_cols = 0;
     while (written_cols < cols && ghostty_render_state_row_cells_next(session->row_cells)) {
       GhosttyStyle style{};
-      style.size = sizeof(style);
       bool selected = false;
       GhosttyColorRgb foreground = colors.foreground;
       GhosttyColorRgb background = colors.background;
@@ -466,8 +464,10 @@ Java_com_console_mobile_feature_terminal_native_GhosttyBridge_nativeSnapshot(JNI
       ghostty_render_state_row_cells_get(session->row_cells,
                                          GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_BG_COLOR,
                                          &background);
-      if (style.inverse) std::swap(foreground, background);
-      if (style.faint) foreground = Blend(foreground, background, 155);
+      if (style.flags & GHOSTTY_STYLE_FLAG_INVERSE) std::swap(foreground, background);
+      if (style.flags & GHOSTTY_STYLE_FLAG_FAINT) {
+        foreground = Blend(foreground, background, 155);
+      }
 
       uint32_t grapheme_count = 0;
       ghostty_render_state_row_cells_get(
@@ -476,9 +476,14 @@ Java_com_console_mobile_feature_terminal_native_GhosttyBridge_nativeSnapshot(JNI
       std::vector<uint8_t> utf8;
       if (grapheme_count > 0) {
         std::vector<uint32_t> codepoints(grapheme_count);
+        GhosttyCodepointBuffer graphemes = {
+            .ptr = codepoints.data(),
+            .cap = codepoints.size(),
+            .len = 0,
+        };
         if (ghostty_render_state_row_cells_get(
                 session->row_cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_BUF,
-                codepoints.data()) == GHOSTTY_SUCCESS) {
+                &graphemes) == GHOSTTY_SUCCESS) {
           utf8.reserve(grapheme_count * 4);
           for (const auto codepoint : codepoints) AppendUtf8(&utf8, codepoint);
         }
