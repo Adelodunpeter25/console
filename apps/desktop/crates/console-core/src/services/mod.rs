@@ -4,6 +4,7 @@ pub mod automation;
 pub mod chrome;
 pub mod device;
 pub mod drafts;
+pub mod events;
 pub mod file_comments;
 pub mod fs;
 pub mod git;
@@ -34,6 +35,7 @@ pub use automation::{
 pub use chrome::{ChromeImportData, ChromeService};
 pub use device::DeviceService;
 pub use drafts::DraftService;
+pub use events::{BusFrame, EventBusService};
 pub use file_comments::FileCommentService;
 pub use fs::{FsService, RawFileError};
 pub use git::GitService;

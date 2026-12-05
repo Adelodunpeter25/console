@@ -688,6 +688,14 @@ pub struct ConsoleDesktopApp {
     /// One notification stream per server, keyed by server id with the URL it
     /// was opened against. Dropping an entry closes its stream.
     pub notification_streams: std::collections::HashMap<String, (String, gpui::Task<()>)>,
+    /// One server-wide event stream per server, keyed like the notification
+    /// streams. Its cursor lives in `bus_cursors`.
+    pub(crate) bus_streams: std::collections::HashMap<String, (String, gpui::Task<()>)>,
+    /// Last sequence applied per server; a reconnect resumes from it.
+    pub(crate) bus_cursors: std::collections::HashMap<String, i64>,
+    /// Highest applied version per (server, entity, id), so replayed or older
+    /// events are ignored.
+    pub(crate) bus_versions: std::collections::HashMap<(String, String, String), i64>,
     /// Which server a chat from a notification banner belongs to, for chats the
     /// sidebar has not listed yet.
     pub session_env_hint: std::collections::HashMap<String, String>,

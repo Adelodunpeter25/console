@@ -49,6 +49,18 @@ impl SessionService {
         project_id: Option<&str>,
         query: Option<&str>,
     ) -> Result<Vec<SessionListItem>> {
+        Ok(self.list_with_cursor(cwd, project_id, query).await?.0)
+    }
+
+    /// List sessions and the bus cursor the server read before building the
+    /// list. Opening `/api/events?since=<cursor>` then replays anything that
+    /// landed between that read and the stream, so nothing is missed.
+    pub async fn list_with_cursor(
+        &self,
+        cwd: Option<&str>,
+        project_id: Option<&str>,
+        query: Option<&str>,
+    ) -> Result<(Vec<SessionListItem>, Option<i64>)> {
         let mut url = self.transport.url("/api/sessions").await;
         let mut params = Vec::new();
         if let Some(c) = cwd {
@@ -80,11 +92,42 @@ impl SessionService {
             .await
             .context("Failed to parse sessions response")?;
         if body.success {
-            Ok(body.data.unwrap_or_default().into_iter().collect())
+            Ok((body.data.unwrap_or_default(), body.seq))
         } else {
             Err(anyhow!(
                 body.error
                     .unwrap_or_else(|| "Failed to list sessions".into())
+            ))
+        }
+    }
+
+    /// Fetch one session's header without its transcript. Event subscribers
+    /// use this to adopt a change a bus event announced by id.
+    pub async fn header(&self, id: &str) -> Result<SessionHeader> {
+        let url = self
+            .transport
+            .url(&format!("/api/sessions/{}/header", urlencoding::encode(id)))
+            .await;
+        let resp = self
+            .transport
+            .client()
+            .get(&url)
+            .headers(self.transport.build_headers().await)
+            .send()
+            .await
+            .context("Failed to get session header")?;
+        let body: ApiResponse<SessionHeader> = self
+            .transport
+            .decode_json(resp)
+            .await
+            .context("Failed to parse session header response")?;
+        if body.success {
+            body.data
+                .ok_or_else(|| anyhow!("Session header is missing"))
+        } else {
+            Err(anyhow!(
+                body.error
+                    .unwrap_or_else(|| "Failed to get session header".into())
             ))
         }
     }

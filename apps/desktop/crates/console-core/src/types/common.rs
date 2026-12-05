@@ -9,6 +9,10 @@ pub struct ApiResponse<T> {
     /// failure (e.g. dismissing the native folder picker).
     #[serde(default)]
     pub cancelled: Option<bool>,
+    /// Bus cursor at the time the server built a list response, so a client
+    /// can open `/api/events?since=` without missing a write in between.
+    #[serde(default)]
+    pub seq: Option<i64>,
 }
 
 /// How much autonomy an agent run has. Persisted on the session as

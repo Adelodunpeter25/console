@@ -58,7 +58,16 @@ fn serializes_camel_case() {
         data: None,
     })
     .expect("encode event");
-    assert!(raw.contains("\"projectId\":\"p1\""), "unexpected encoding: {raw}");
-    assert!(raw.contains("\"seq\":\"1\""), "int64 must encode as a string: {raw}");
-    assert!(!raw.contains("origin"), "unset optionals must be omitted: {raw}");
+    assert!(
+        raw.contains("\"projectId\":\"p1\""),
+        "unexpected encoding: {raw}"
+    );
+    assert!(
+        raw.contains("\"seq\":\"1\""),
+        "int64 must encode as a string: {raw}"
+    );
+    assert!(
+        !raw.contains("origin"),
+        "unset optionals must be omitted: {raw}"
+    );
 }

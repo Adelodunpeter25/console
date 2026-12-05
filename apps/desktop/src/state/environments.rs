@@ -264,6 +264,7 @@ impl ConsoleDesktopApp {
         self.load_all_environment_sessions(cx);
         self.sync_notification_streams(cx);
         self.sync_server_streams(cx);
+        self.sync_bus_streams(cx);
         crate::window::broadcast_settings_refresh(cx);
         cx.notify();
     }
@@ -324,6 +325,7 @@ impl ConsoleDesktopApp {
             self.load_all_environment_sessions(cx);
             self.sync_notification_streams(cx);
             self.sync_server_streams(cx);
+            self.sync_bus_streams(cx);
             crate::window::broadcast_settings_refresh(cx);
             cx.notify();
         }
@@ -356,6 +358,7 @@ impl ConsoleDesktopApp {
             .retain(|(env, _), _| env != &env_id);
         self.sync_notification_streams(cx);
         self.sync_server_streams(cx);
+        self.sync_bus_streams(cx);
         if self.sidebar_env_filter.as_deref() == Some(&env_id) {
             self.sidebar_env_filter = None;
         }
@@ -383,6 +386,7 @@ impl ConsoleDesktopApp {
     /// Run after the active client changes, and once at startup when it is set.
     pub(crate) fn restart_active_server_work(&mut self, cx: &mut Context<Self>) {
         self.sync_server_streams(cx);
+        self.sync_bus_streams(cx);
         self.refresh_draft_session_ids(cx);
         self.refresh_auth_status(cx);
         self.refresh_stt_status(cx);
@@ -421,7 +425,10 @@ impl ConsoleDesktopApp {
             // The pool only bounds connecting; a server that accepts and then
             // stalls would otherwise leave this request pending forever.
             let fetch = Box::pin(async {
-                futures::join!(client.sessions.list(None, None), client.projects.list())
+                futures::join!(
+                    client.sessions.list_with_cursor(None, None, None),
+                    client.projects.list()
+                )
             });
             let timeout = Box::pin(cx.background_executor().timer(Duration::from_secs(10)));
             let fetched = match futures::future::select(fetch, timeout).await {
@@ -469,7 +476,11 @@ impl ConsoleDesktopApp {
                                 .insert(env_id.clone(), std::rc::Rc::from(projects));
                             changed = true;
                         }
-                        if let Ok(sessions) = sessions_res {
+                        if let Ok((sessions, seq)) = sessions_res {
+                            if let Some(seq) = seq {
+                                this.advance_bus_cursor(&env_id, seq);
+                            }
+                            this.sync_bus_streams(cx);
                             let created_meanwhile = this
                                 .sessions_iter()
                                 .any(|s| !known_at_request.contains(&s.id));

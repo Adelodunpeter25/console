@@ -286,6 +286,19 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 		return sendSessionHeader(c, header)
 	})
 
+	// GET /api/sessions/:id/header — the chat's header alone. Event
+	// subscribers use it to adopt a change without reading a transcript.
+	h.Get("/:id/header", func(c *fiber.Ctx) error {
+		header, err := sessions.Header(c.Params("id"))
+		if err != nil {
+			return sessionError(c, fiber.StatusInternalServerError, err.Error())
+		}
+		if header == nil {
+			return sessionError(c, fiber.StatusNotFound, "Session not found.")
+		}
+		return sendSessionHeader(c, *header)
+	})
+
 	// GET /api/sessions/:id — header plus a page of whole transcript turns.
 	h.Get("/:id", func(c *fiber.Ctx) error {
 		id := c.Params("id")

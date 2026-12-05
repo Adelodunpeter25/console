@@ -19,6 +19,7 @@ mod drafts;
 mod editor_views;
 mod environments;
 mod errors;
+mod event_bus;
 mod execution;
 mod file_comments;
 mod file_saves;

@@ -792,6 +792,9 @@ impl ConsoleDesktopApp {
             selected_server_id: None,
             last_chat_server_id: None,
             notification_streams: std::collections::HashMap::new(),
+            bus_streams: std::collections::HashMap::new(),
+            bus_cursors: std::collections::HashMap::new(),
+            bus_versions: std::collections::HashMap::new(),
             session_env_hint: std::collections::HashMap::new(),
             session_reload_inflight: std::collections::HashSet::new(),
             session_reload_queued: std::collections::HashSet::new(),
@@ -894,6 +897,7 @@ impl ConsoleDesktopApp {
         // Port forwards can be created by the agent or another client. Keep the
         // title-bar popover synchronized without repeatedly probing the server.
         app.sync_server_streams(cx);
+        app.sync_bus_streams(cx);
 
         app
     }
