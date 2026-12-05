@@ -348,12 +348,34 @@ fun HomeScreen(
                             }
                             if (unreachable.isNotEmpty()) {
                                 item(key = "env-errors") {
-                                    Text(
-                                        "Can't reach " + unreachable.joinToString { it.name },
-                                        color = NewTheme.Warning,
-                                        fontSize = 13.sp,
-                                        modifier = Modifier.padding(bottom = 8.dp),
-                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            if (unreachable.size == 1) {
+                                                "Can't reach ${unreachable.single().name}"
+                                            } else {
+                                                "${unreachable.size} servers offline"
+                                            },
+                                            color = NewTheme.Warning,
+                                            fontSize = 13.sp,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Text(
+                                            if (unreachable.size == 1) "Retry" else "Retry all",
+                                            color = NewTheme.Warning,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .clickable(onClickLabel = "Retry servers") {
+                                                    AppContainer.eventBusCoordinator
+                                                        .retry(unreachable.map { it.id })
+                                                }
+                                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                                        )
+                                    }
                                 }
                             }
                         }

@@ -96,6 +96,23 @@ class EventBusCoordinator(
         }
     }
 
+    /**
+     * Drop and reopen the given servers' streams now, instead of waiting out
+     * the reconnect backoff. Their cursors go too, so each new stream
+     * bootstraps that server's list.
+     */
+    fun retry(serverIds: Collection<String>) {
+        val desired = environmentsState.state.value.environments.associate {
+            it.id to it.url.trim().trimEnd('/')
+        }
+        for (id in serverIds) {
+            streams.remove(id)?.second?.cancel()
+            cursors.clear(id)
+            versions.keys.removeAll { it.first == id }
+        }
+        reconcile(desired)
+    }
+
     /** Start, restart or stop a stream so exactly the saved servers have one. */
     private fun reconcile(desired: Map<String, String>) {
         connections.sync(environmentsState.state.value.environments)
