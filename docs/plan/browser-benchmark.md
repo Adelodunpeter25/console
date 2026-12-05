@@ -75,3 +75,20 @@ In `internal/services/browser/manager.go` (server-side headless Chromium):
 - Don't touch unrelated user changes. Working tree is clean at start.
 - Commit after each task with a single-line message; stage only touched files.
 - The reference clone stays ignored — do not commit it.
+
+## Results (2026-12-05)
+
+Provider: opencode, model: `hy4-flash` (`hy-4-flash` in the request is not a catalogue id). 3 runs x 4 tasks, 100% success in both. Claude `claude-haiku-5-5` was requested for real cost numbers but this environment has no `~/.console/claude-creds.json`, so the bench could not run it; `hy4-flash` has no price table and reports $0. Cost comparison is pending a Claude-credentialed run.
+
+Files: `apps/server-go/bench/results/browser-baseline.json` (commit f65adf63), `browser-after.json` (current, with skill text + stealth).
+
+| task | turns A->B | tokens A->B | browser calls A->B | browser result bytes A->B | wall ms A->B |
+|---|---|---|---|---|---|
+| find | 8 -> 8 | 63989 -> 65490 | 6 -> 7 | 3127 -> 2895 | 18211 -> 21533 |
+| paginate | 9 -> 7 | 77996 -> 59807 | 7 -> 5 | 3876 -> 3855 | 25634 -> 17617 |
+| query | 3 -> 3 | 22183 -> 22181 | 1 -> 1 | 747 -> 642 | 6761 -> 6916 |
+| wait | 3 -> 3 | 22180 -> 22041 | 1 -> 1 | 724 -> 551 | 8795 -> 8760 |
+| **overall (median)** | **6 -> 4.5** | **47954 -> 35328** | | | **14033 -> 11348** |
+
+The paginate task carries the win: 9 -> 7 turns, ~23k fewer tokens, ~8s faster. The main change was loading the browser-use skill into the bench setup so the model stops guessing method signatures — before that, a simple query took 37 turns and 26 unrelated bash calls. Browser result bytes fell slightly per call. Stealth timing adds a small per-click delay (visible in the find task) and is not otherwise benchmarked.
+

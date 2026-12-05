@@ -1,0 +1,544 @@
+{
+  "provider": "opencode",
+  "model": "hy4-flash",
+  "commit": "5d508667a83e948b91259c7417c4d945185798b0",
+  "flags": {
+    "browser": "true"
+  },
+  "started": "2026-12-05T19:54:10.873436846Z",
+  "priceKnown": false,
+  "runs": [
+    {
+      "task": "20-browser-find",
+      "run": 1,
+      "success": true,
+      "usage": {
+        "turns": 8,
+        "input": 9791,
+        "cacheRead": 53248,
+        "cacheWrite": 0,
+        "output": 712,
+        "reasoning": 354,
+        "coldMisses": 0,
+        "missTurns": 1,
+        "unreportedTurns": 0
+      },
+      "costUsd": 0,
+      "tools": {
+        "browser": {
+          "calls": 6,
+          "errors": 2,
+          "errorsBy": {
+            "env": 2
+          },
+          "resultBytes": 2895
+        },
+        "browserReset": {
+          "calls": 1,
+          "errors": 0,
+          "resultBytes": 35
+        }
+      },
+      "sources": {
+        "history:assistant": 1887,
+        "history:summaries": 0,
+        "history:toolCallArgs": 1275,
+        "history:user": 672,
+        "results:browser": 5216,
+        "results:browserReset": 12,
+        "system:commands": 1448,
+        "system:critical": 448,
+        "system:identity": 264,
+        "system:repo-rules": 6008,
+        "system:workstation": 264,
+        "tools": 35888
+      },
+      "wallMs": 21533
+    },
+    {
+      "task": "20-browser-find",
+      "run": 2,
+      "success": true,
+      "usage": {
+        "turns": 9,
+        "input": 10317,
+        "cacheRead": 60416,
+        "cacheWrite": 0,
+        "output": 687,
+        "reasoning": 227,
+        "coldMisses": 0,
+        "missTurns": 1,
+        "unreportedTurns": 0
+      },
+      "costUsd": 0,
+      "tools": {
+        "browser": {
+          "calls": 7,
+          "errors": 3,
+          "errorsBy": {
+            "env": 2,
+            "timeout": 1
+          },
+          "resultBytes": 2646
+        },
+        "browserReset": {
+          "calls": 1,
+          "errors": 0,
+          "resultBytes": 35
+        }
+      },
+      "sources": {
+        "history:assistant": 1857,
+        "history:summaries": 0,
+        "history:toolCallArgs": 1914,
+        "history:user": 756,
+        "results:browser": 5424,
+        "results:browserReset": 12,
+        "system:commands": 1629,
+        "system:critical": 504,
+        "system:identity": 297,
+        "system:repo-rules": 6750,
+        "system:workstation": 288,
+        "tools": 40374
+      },
+      "wallMs": 30810
+    },
+    {
+      "task": "20-browser-find",
+      "run": 3,
+      "success": true,
+      "usage": {
+        "turns": 8,
+        "input": 10875,
+        "cacheRead": 53248,
+        "cacheWrite": 0,
+        "output": 950,
+        "reasoning": 417,
+        "coldMisses": 0,
+        "missTurns": 1,
+        "unreportedTurns": 0
+      },
+      "costUsd": 0,
+      "tools": {
+        "browser": {
+          "calls": 7,
+          "errors": 2,
+          "errorsBy": {
+            "env": 2
+          },
+          "resultBytes": 4001
+        }
+      },
+      "sources": {
+        "history:assistant": 1847,
+        "history:summaries": 0,
+        "history:toolCallArgs": 1678,
+        "history:user": 672,
+        "results:browser": 5862,
+        "system:commands": 1448,
+        "system:critical": 448,
+        "system:identity": 264,
+        "system:repo-rules": 6008,
+        "system:workstation": 264,
+        "tools": 35888
+      },
+      "wallMs": 19592
+    },
+    {
+      "task": "20-browser-paginate",
+      "run": 1,
+      "success": true,
+      "usage": {
+        "turns": 6,
+        "input": 10033,
+        "cacheRead": 37376,
+        "cacheWrite": 0,
+        "output": 675,
+        "reasoning": 317,
+        "coldMisses": 0,
+        "missTurns": 1,
+        "unreportedTurns": 0
+      },
+      "costUsd": 0,
+      "tools": {
+        "browser": {
+          "calls": 4,
+          "errors": 1,
+          "errorsBy": {
+            "env": 1
+          },
+          "resultBytes": 3071
+        },
+        "browserReset": {
+          "calls": 1,
+          "errors": 0,
+          "resultBytes": 35
+        }
+      },
+      "sources": {
+        "history:assistant": 1052,
+        "history:summaries": 0,
+        "history:toolCallArgs": 877,
+        "history:user": 420,
+        "results:browser": 4475,
+        "results:browserReset": 12,
+        "system:commands": 1086,
+        "system:critical": 336,
+        "system:identity": 198,
+        "system:repo-rules": 4506,
+        "system:workstation": 198,
+        "tools": 26916
+      },
+      "wallMs": 13798
+    },
+    {
+      "task": "20-browser-paginate",
+      "run": 2,
+      "success": true,
+      "usage": {
+        "turns": 7,
+        "input": 11623,
+        "cacheRead": 47104,
+        "cacheWrite": 0,
+        "output": 864,
+        "reasoning": 216,
+        "coldMisses": 0,
+        "missTurns": 1,
+        "unreportedTurns": 0
+      },
+      "costUsd": 0,
+      "tools": {
+        "browser": {
+          "calls": 5,
+          "errors": 1,
+          "errorsBy": {
+            "env": 1
+          },
+          "resultBytes": 5241
+        },
+        "browserReset": {
+          "calls": 1,
+          "errors": 0,
+          "resultBytes": 35
+        }
+      },
+      "sources": {
+        "history:assistant": 1120,
+        "history:summaries": 0,
+        "history:toolCallArgs": 1660,
+        "history:user": 490,
+        "results:browser": 7888,
+        "results:browserReset": 12,
+        "system:commands": 1267,
+        "system:critical": 392,
+        "system:identity": 231,
+        "system:repo-rules": 5250,
+        "system:workstation": 224,
+        "tools": 31402
+      },
+      "wallMs": 17617
+    },
+    {
+      "task": "20-browser-paginate",
+      "run": 3,
+      "success": true,
+      "usage": {
+        "turns": 8,
+        "input": 10820,
+        "cacheRead": 53248,
+        "cacheWrite": 0,
+        "output": 1277,
+        "reasoning": 782,
+        "coldMisses": 0,
+        "missTurns": 1,
+        "unreportedTurns": 0
+      },
+      "costUsd": 0,
+      "tools": {
+        "browser": {
+          "calls": 6,
+          "errors": 0,
+          "resultBytes": 3855
+        },
+        "browserReset": {
+          "calls": 1,
+          "errors": 0,
+          "resultBytes": 35
+        }
+      },
+      "sources": {
+        "history:assistant": 2277,
+        "history:summaries": 0,
+        "history:toolCallArgs": 1187,
+        "history:user": 560,
+        "results:browser": 6580,
+        "results:browserReset": 12,
+        "system:commands": 1448,
+        "system:critical": 448,
+        "system:identity": 264,
+        "system:repo-rules": 6008,
+        "system:workstation": 264,
+        "tools": 35888
+      },
+      "wallMs": 20850
+    },
+    {
+      "task": "20-browser-query",
+      "run": 1,
+      "success": true,
+      "usage": {
+        "turns": 3,
+        "input": 8082,
+        "cacheRead": 13824,
+        "cacheWrite": 0,
+        "output": 161,
+        "reasoning": 67,
+        "coldMisses": 0,
+        "missTurns": 1,
+        "unreportedTurns": 0
+      },
+      "costUsd": 0,
+      "tools": {
+        "browser": {
+          "calls": 1,
+          "errors": 0,
+          "resultBytes": 642
+        },
+        "browserReset": {
+          "calls": 1,
+          "errors": 0,
+          "resultBytes": 35
+        }
+      },
+      "sources": {
+        "history:assistant": 130,
+        "history:summaries": 0,
+        "history:toolCallArgs": 155,
+        "history:user": 225,
+        "results:browser": 546,
+        "results:browserReset": 12,
+        "system:commands": 543,
+        "system:critical": 168,
+        "system:identity": 99,
+        "system:repo-rules": 2250,
+        "system:workstation": 96,
+        "tools": 13458
+      },
+      "wallMs": 6637
+    },
+    {
+      "task": "20-browser-query",
+      "run": 2,
+      "success": true,
+      "usage": {
+        "turns": 3,
+        "input": 8182,
+        "cacheRead": 13824,
+        "cacheWrite": 0,
+        "output": 174,
+        "reasoning": 76,
+        "coldMisses": 0,
+        "missTurns": 1,
+        "unreportedTurns": 0
+      },
+      "costUsd": 0,
+      "tools": {
+        "browser": {
+          "calls": 1,
+          "errors": 0,
+          "resultBytes": 760
+        },
+        "browserReset": {
+          "calls": 1,
+          "errors": 0,
+          "resultBytes": 35
+        }
+      },
+      "sources": {
+        "history:assistant": 130,
+        "history:summaries": 0,
+        "history:toolCallArgs": 161,
+        "history:user": 225,
+        "results:browser": 638,
+        "results:browserReset": 12,
+        "system:commands": 543,
+        "system:critical": 168,
+        "system:identity": 99,
+        "system:repo-rules": 2250,
+        "system:workstation": 96,
+        "tools": 13458
+      },
+      "wallMs": 7310
+    },
+    {
+      "task": "20-browser-query",
+      "run": 3,
+      "success": true,
+      "usage": {
+        "turns": 3,
+        "input": 8080,
+        "cacheRead": 13824,
+        "cacheWrite": 0,
+        "output": 188,
+        "reasoning": 89,
+        "coldMisses": 0,
+        "missTurns": 1,
+        "unreportedTurns": 0
+      },
+      "costUsd": 0,
+      "tools": {
+        "browser": {
+          "calls": 1,
+          "errors": 0,
+          "resultBytes": 629
+        },
+        "browserReset": {
+          "calls": 1,
+          "errors": 0,
+          "resultBytes": 35
+        }
+      },
+      "sources": {
+        "history:assistant": 152,
+        "history:summaries": 0,
+        "history:toolCallArgs": 169,
+        "history:user": 225,
+        "results:browser": 542,
+        "results:browserReset": 12,
+        "system:commands": 543,
+        "system:critical": 168,
+        "system:identity": 99,
+        "system:repo-rules": 2253,
+        "system:workstation": 99,
+        "tools": 13458
+      },
+      "wallMs": 6916
+    },
+    {
+      "task": "20-browser-wait",
+      "run": 1,
+      "success": true,
+      "usage": {
+        "turns": 3,
+        "input": 7916,
+        "cacheRead": 13824,
+        "cacheWrite": 0,
+        "output": 198,
+        "reasoning": 103,
+        "coldMisses": 0,
+        "missTurns": 1,
+        "unreportedTurns": 0
+      },
+      "costUsd": 0,
+      "tools": {
+        "browser": {
+          "calls": 2,
+          "errors": 0,
+          "resultBytes": 551
+        }
+      },
+      "sources": {
+        "history:assistant": 150,
+        "history:summaries": 0,
+        "history:toolCallArgs": 99,
+        "history:user": 195,
+        "results:browser": 445,
+        "system:commands": 543,
+        "system:critical": 168,
+        "system:identity": 99,
+        "system:repo-rules": 2253,
+        "system:workstation": 99,
+        "tools": 13458
+      },
+      "wallMs": 8760
+    },
+    {
+      "task": "20-browser-wait",
+      "run": 2,
+      "success": true,
+      "usage": {
+        "turns": 3,
+        "input": 7846,
+        "cacheRead": 13824,
+        "cacheWrite": 0,
+        "output": 124,
+        "reasoning": 31,
+        "coldMisses": 0,
+        "missTurns": 1,
+        "unreportedTurns": 0
+      },
+      "costUsd": 0,
+      "tools": {
+        "browser": {
+          "calls": 1,
+          "errors": 0,
+          "resultBytes": 349
+        },
+        "browserReset": {
+          "calls": 1,
+          "errors": 0,
+          "resultBytes": 36
+        }
+      },
+      "sources": {
+        "history:assistant": 66,
+        "history:summaries": 0,
+        "history:toolCallArgs": 101,
+        "history:user": 195,
+        "results:browser": 308,
+        "results:browserReset": 12,
+        "system:commands": 543,
+        "system:critical": 168,
+        "system:identity": 99,
+        "system:repo-rules": 2250,
+        "system:workstation": 96,
+        "tools": 13458
+      },
+      "wallMs": 8897
+    },
+    {
+      "task": "20-browser-wait",
+      "run": 3,
+      "success": true,
+      "usage": {
+        "turns": 3,
+        "input": 8157,
+        "cacheRead": 13824,
+        "cacheWrite": 0,
+        "output": 160,
+        "reasoning": 43,
+        "coldMisses": 0,
+        "missTurns": 1,
+        "unreportedTurns": 0
+      },
+      "costUsd": 0,
+      "tools": {
+        "browser": {
+          "calls": 1,
+          "errors": 0,
+          "resultBytes": 724
+        },
+        "browserReset": {
+          "calls": 1,
+          "errors": 0,
+          "resultBytes": 37
+        }
+      },
+      "sources": {
+        "history:assistant": 72,
+        "history:summaries": 0,
+        "history:toolCallArgs": 145,
+        "history:user": 195,
+        "results:browser": 590,
+        "results:browserReset": 13,
+        "system:commands": 543,
+        "system:critical": 168,
+        "system:identity": 99,
+        "system:repo-rules": 2253,
+        "system:workstation": 99,
+        "tools": 13458
+      },
+      "wallMs": 8413
+    }
+  ]
+}
