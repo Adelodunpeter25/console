@@ -75,7 +75,6 @@ impl ConsoleDesktopApp {
     pub(crate) fn clear_floating_draft(&mut self, cx: &mut Context<Self>) {
         self.drafts.remove(FLOATING_KEY);
         self.sidebar_draft_ids.remove(FLOATING_KEY);
-        crate::persistence::store::save_floating_draft(None);
         let mut clients: Vec<_> = self
             .environments
             .iter()
@@ -275,15 +274,8 @@ impl ConsoleDesktopApp {
                         }
                     });
                 }
-                // Offline: the persisted copy keeps the card's last state.
-                Err(_) => {
-                    cx.update(|cx| {
-                        if let Some(app) = entity.upgrade() {
-                            app.update(cx, |this, cx| this.restore_floating_persisted(cx));
-                        }
-                    });
-                }
                 Ok(None) => {}
+                Err(_) => {}
             }
         })
         .detach();

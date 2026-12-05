@@ -97,9 +97,7 @@ impl ConsoleDesktopApp {
             approval_mode: self.pane_approval_mode(&pane_id),
         };
         self.floating_composer.show(snapshot, window, cx);
-        if !self.restore_floating_stash(cx) {
-            self.restore_floating_persisted(cx);
-        }
+        self.restore_floating_stash(cx);
         self.pull_floating_draft(cx);
 
         // Mirror the docked picker's popover-open handler: fetch the live
@@ -200,25 +198,8 @@ impl ConsoleDesktopApp {
             server_id: card.server_id.clone().unwrap_or_default(),
         };
         if let Some(draft) = self.drafts.get_mut(FLOATING_KEY) {
-            draft.floating = Some(choices.clone());
+            draft.floating = Some(choices);
         }
-        // The local copy is the offline fallback: the server push below can
-        // fail, and a relaunch must not lose the card's state over it.
-        crate::persistence::store::save_floating_draft(Some(
-            crate::persistence::store::PersistedFloatingDraft {
-                text,
-                updated_at: chrono::Utc::now().timestamp_millis(),
-                project_id: choices.project_id.clone(),
-                branch_mode: choices.branch_mode.clone(),
-                branch_name: choices.branch_name.clone(),
-                worktree_base: choices.worktree_base.clone(),
-                provider: choices.provider.clone(),
-                model_id: choices.model_id.clone(),
-                thinking_level: choices.thinking_level.clone(),
-                approval_mode: choices.approval_mode.clone(),
-                server_id: choices.server_id.clone(),
-            },
-        ));
         self.schedule_draft_push(FLOATING_KEY.to_string(), cx);
     }
 
@@ -347,43 +328,6 @@ impl ConsoleDesktopApp {
             self.restore_floating_choices(choices, cx);
         }
         true
-    }
-
-    /// Apply the draft persisted on disk — the fallback when the server pull
-    /// cannot answer (offline, or before it lands). A server copy still wins:
-    /// `adopt_remote_draft` only skips a remote that is not newer than the
-    /// in-memory draft, and this writes no in-memory draft of its own.
-    pub(crate) fn restore_floating_persisted(&mut self, cx: &mut Context<Self>) {
-        let Some(saved) = crate::persistence::store::load_floating_draft() else {
-            return;
-        };
-        if saved.text.trim().is_empty() && saved.project_id.is_empty() && saved.provider.is_empty() {
-            return;
-        }
-        if self
-            .drafts
-            .get(FLOATING_KEY)
-            .is_some_and(|draft| draft.updated_at >= saved.updated_at)
-        {
-            return;
-        }
-        let choices = FloatingDraftChoices {
-            project_id: saved.project_id,
-            branch_mode: saved.branch_mode,
-            branch_name: saved.branch_name,
-            worktree_base: saved.worktree_base,
-            provider: saved.provider,
-            model_id: saved.model_id,
-            thinking_level: saved.thinking_level,
-            approval_mode: saved.approval_mode,
-            server_id: saved.server_id,
-        };
-        let text = saved.text;
-        self.floating_composer.input.update(cx, |input, cx| {
-            input.set_content_with_mentions(text, Vec::new(), cx);
-        });
-        self.restore_floating_choices(choices, cx);
-        cx.notify();
     }
 
     /// Rebuild the card's derived state each frame: the @-file / slash-command

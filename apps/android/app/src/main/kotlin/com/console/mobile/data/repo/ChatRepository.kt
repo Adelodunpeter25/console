@@ -128,12 +128,6 @@ class ChatRepository(
     /** Pull the chat's synced draft on open; adopt it when it is newer than ours. */
     fun loadDraft(sessionId: String) {
         val key = draftKey(sessionId)
-        // The server answer can take seconds or never land (offline), so seed
-        // from the last local push first; a newer server copy replaces it in
-        // [adoptDraft] by updated_at.
-        if (key == FLOATING_DRAFT_KEY) {
-            preferencesStore?.loadFloatingDraft()?.let { adoptCachedFloatingDraft(sessionId, it) }
-        }
         scope.launch {
             try {
                 val remote = withContext(Dispatchers.IO) { apiFor(sessionId).getDraft(key) } ?: return@launch
@@ -141,34 +135,6 @@ class ChatRepository(
             } catch (_: Exception) {
             }
         }
-    }
-
-    /** Bring back the floating draft's text and picks as they were last pushed locally. */
-    private fun adoptCachedFloatingDraft(
-        sessionId: String,
-        cached: com.console.mobile.data.local.PersistedFloatingDraft,
-    ) {
-        val local = chats.get(sessionId)
-        if (local.running || cached.updatedAt <= (local.draftUpdatedAt ?: 0L)) return
-        val choices = console.v1.FloatingDraftChoices(
-            project_id = cached.projectId,
-            branch_mode = cached.branchMode,
-            branch_name = cached.branchName,
-            worktree_base = cached.worktreeBase,
-            provider = cached.provider,
-            model_id = cached.modelId,
-            thinking_level = cached.thinkingLevel,
-            approval_mode = cached.approvalMode,
-            server_id = cached.serverId,
-        )
-        val hasChoices = choices != console.v1.FloatingDraftChoices()
-        chats.update(sessionId) {
-            it.copy(
-                input = cached.text,
-                draftUpdatedAt = if (cached.text.trim().isNotEmpty() || hasChoices) cached.updatedAt else null,
-            )
-        }
-        if (hasChoices) applyFloatingChoices(sessionId, choices)
     }
 
     private fun adoptDraft(sessionId: String, remote: console.v1.ChatDraft) {
@@ -330,7 +296,6 @@ class ChatRepository(
 
     fun clearFloatingDraft() {
         draftPushJobs.remove(FLOATING_DRAFT_KEY)?.second?.cancel()
-        preferencesStore?.clearFloatingDraft()
         val apis = router.allApis()
         scope.launch {
             val draft = console.v1.ChatDraft(
@@ -365,23 +330,6 @@ class ChatRepository(
             updated_at = state.draftUpdatedAt ?: System.currentTimeMillis(),
             floating = if (isFloating) buildFloatingChoices(sessionId) else null,
         )
-        if (isFloating) {
-            preferencesStore?.saveFloatingDraft(
-                com.console.mobile.data.local.PersistedFloatingDraft(
-                    text = draft.text,
-                    projectId = draft.floating!!.project_id,
-                    branchMode = draft.floating.branch_mode,
-                    branchName = draft.floating.branch_name,
-                    worktreeBase = draft.floating.worktree_base,
-                    provider = draft.floating.provider,
-                    modelId = draft.floating.model_id,
-                    thinkingLevel = draft.floating.thinking_level,
-                    approvalMode = draft.floating.approval_mode,
-                    serverId = draft.floating.server_id,
-                    updatedAt = draft.updated_at,
-                ),
-            )
-        }
         try {
             val result = withContext(Dispatchers.IO) { apiFor(sessionId).putDraft(draft) }
             val stored = result.draft
