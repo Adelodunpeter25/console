@@ -80,6 +80,10 @@ object AppUpdater {
             return false
         }
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", apk)
+        // The installer takes the foreground and Android may kill this process
+        // while it runs, so give queued draft pushes their head start now
+        // rather than relying on the background flush that follows.
+        AppContainer.chatRepository.flushPendingDrafts()
         context.startActivity(
             Intent(Intent.ACTION_VIEW)
                 .setDataAndType(uri, "application/vnd.android.package-archive")

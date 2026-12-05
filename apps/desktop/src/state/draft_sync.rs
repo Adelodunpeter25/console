@@ -20,6 +20,9 @@ use super::types::{InMemoryDraft, InMemoryDraftMention};
 
 /// Trailing delay before a draft goes to the server; typing bursts coalesce.
 const DRAFT_PUSH_DEBOUNCE: Duration = Duration::from_millis(800);
+/// Upper bound on the quit flush. Quit handlers run on the UI thread, so a
+/// server that is slow or gone must not stall the exit.
+const SHUTDOWN_DRAFT_FLUSH_TIMEOUT: Duration = Duration::from_millis(1500);
 
 impl ConsoleDesktopApp {
     pub(crate) fn schedule_draft_push(&mut self, session_id: String, cx: &mut Context<Self>) {
@@ -40,8 +43,7 @@ impl ConsoleDesktopApp {
             let Some((client, draft)) = prepared else {
                 return;
             };
-            // Offline or server error: the local drafts file still has it, and
-            // the next edit or open retries.
+            // Offline or server error: the next edit or open retries.
             let Ok(response) = client.drafts.put(&draft).await else {
                 return;
             };
@@ -63,6 +65,58 @@ impl ConsoleDesktopApp {
             }
         })
         .detach();
+    }
+
+    /// Best-effort push of every draft still held in memory, run synchronously
+    /// from the quit handler. Detached debounce tasks cannot be awaited after
+    /// quit starts, so this blocks the UI thread for at most
+    /// [`SHUTDOWN_DRAFT_FLUSH_TIMEOUT`] while the app's Tokio runtime drives
+    /// the requests. Both held drafts and queued clears are sent: a sent
+    /// prompt's empty draft must reach the server too.
+    pub(crate) fn flush_drafts_for_shutdown(&self) {
+        let keys: std::collections::BTreeSet<&str> = self
+            .drafts
+            .keys()
+            .map(String::as_str)
+            .chain(self.drafts_push_pending.iter().map(String::as_str))
+            .collect();
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+            log::warn!("No Tokio runtime to flush drafts on exit");
+            return;
+        };
+        let pushes: Vec<_> = keys
+            .into_iter()
+            .filter_map(|key| {
+                let client = self.client_for_draft_key(key)?;
+                let draft = self.build_server_draft(key)?;
+                Some((client, draft))
+            })
+            .collect();
+        if pushes.is_empty() {
+            return;
+        }
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        let count = pushes.len();
+        for (client, draft) in pushes {
+            let tx = tx.clone();
+            runtime.spawn(async move {
+                if let Err(error) = client.drafts.put(&draft).await {
+                    log::debug!("Failed to flush draft on exit: {error:#}");
+                }
+                let _ = tx.send(());
+            });
+        }
+        drop(tx);
+
+        let deadline = std::time::Instant::now() + SHUTDOWN_DRAFT_FLUSH_TIMEOUT;
+        for _ in 0..count {
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            if remaining.is_zero() || rx.recv_timeout(remaining).is_err() {
+                log::warn!("Timed out flushing drafts on exit");
+                break;
+            }
+        }
     }
 
     /// Drop the floating composer's draft everywhere it may have been stored.

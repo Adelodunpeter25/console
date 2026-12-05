@@ -332,6 +332,9 @@ impl ConsoleDesktopApp {
 
         let drafts_quit_subscription = cx.on_app_quit(|this, cx| {
             this.flush_state_for_exit();
+            // Layout is already on disk; a slow server can only cost the
+            // draft wait, never the state file.
+            this.flush_drafts_for_shutdown();
             this.snapshot_visible_pane_scrolls(cx);
             this.persist_transcript_scroll();
             async move {}
