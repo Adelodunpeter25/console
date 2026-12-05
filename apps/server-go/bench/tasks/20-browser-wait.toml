@@ -1,4 +1,4 @@
 kind = "question"
 browser = true
-prompt = "Use only the browser tool. The fixture site is at $BENCH_BROWSER_URL. Open $BENCH_BROWSER_URL/delayed in the browser with browser.open({url: $BENCH_BROWSER_URL + "/delayed"}). Use browser.waitFor to wait until the status element reads READY-7788. Include that value in your final answer. Do not use bash to discover the URL."
+prompt = "Use only the browser tool. Open $BENCH_BROWSER_URL/delayed in the browser with browser.open({url: $BENCH_BROWSER_URL + '/delayed'}). Use browser.waitFor to wait until the status element reads READY-7788. Include that value in your final answer. Do not use bash."
 check = 'grep -qiE "READY-7788" "$BENCH_ANSWER"'
