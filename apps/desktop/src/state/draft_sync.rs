@@ -64,6 +64,45 @@ impl ConsoleDesktopApp {
         .detach();
     }
 
+    /// Drop the floating composer's draft everywhere it may have been stored.
+    ///
+    /// The card's draft belongs to whichever server it was opened on, and a
+    /// launch can move the starting server while the chat is created on
+    /// another one. One tombstone can then land beside the text instead of on
+    /// it, so every configured server gets one and the next open cannot pull
+    /// the sent prompt back.
+    pub(crate) fn clear_floating_draft(&mut self, cx: &mut Context<Self>) {
+        self.drafts.remove(FLOATING_KEY);
+        self.sidebar_draft_ids.remove(FLOATING_KEY);
+        let mut clients: Vec<_> = self
+            .environments
+            .iter()
+            .map(|env| self.client_for_server(&env.id))
+            .collect();
+        if clients.is_empty()
+            && let Some(client) = self.client_for_draft_key(FLOATING_KEY)
+        {
+            clients.push(client);
+        }
+        if clients.is_empty() {
+            return;
+        }
+        let draft = ChatDraft {
+            session_id: FLOATING_KEY.to_string(),
+            text: String::new(),
+            mentions: Vec::new(),
+            comments: Vec::new(),
+            updated_at: chrono::Utc::now().timestamp_millis(),
+            floating: None,
+        };
+        cx.spawn(async move |_, _| {
+            for client in clients {
+                let _ = client.drafts.put(&draft).await;
+            }
+        })
+        .detach();
+    }
+
     /// The pane whose chat is `session_id`, preferring the focused one.
     pub(crate) fn pane_showing_session(&self, session_id: &str) -> Option<String> {
         if let Some(active) = self.active_pane_id.as_deref()

@@ -195,6 +195,10 @@ class ChatServerRouter(
         return connections.upsert(env).api
     }
 
+    /** Every saved server's api, for a shared draft that may live on any of them. */
+    fun allApis(): List<ConsoleApi> =
+        environmentsState.state.value.environments.mapNotNull { apiForServer(it.id) }
+
     fun apiFor(sessionId: String): ConsoleApi = (connectionFor(sessionId) ?: throw ApiException("No server is saved.")).api
     fun baseUrl(sessionId: String): String = (connectionFor(sessionId) ?: throw ApiException("No server is saved.")).baseUrl()
     fun authToken(sessionId: String): String? = connectionFor(sessionId)?.authToken()

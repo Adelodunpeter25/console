@@ -234,16 +234,22 @@ class ChatRepository(
 
     fun clearFloatingDraft() {
         draftPushJobs.remove(FLOATING_DRAFT_KEY)?.cancel()
+        val apis = router.allApis()
         scope.launch {
             val draft = console.v1.ChatDraft(
                 session_id = FLOATING_DRAFT_KEY,
                 text = "",
                 updated_at = System.currentTimeMillis(),
             )
-            try {
-                val result = withContext(Dispatchers.IO) { (router.serverForNewChat()?.let { router.apiForServer(it) } ?: return@withContext null).putDraft(draft) }
-                result?.draft?.let { serverDrafts[FLOATING_DRAFT_KEY] = it }
-            } catch (_: Exception) {
+            // The draft follows the server the composer was opened on, which
+            // can change before a send. A tombstone on one server would leave
+            // the old text on the other, so every saved server gets one.
+            for (api in apis) {
+                try {
+                    val result = withContext(Dispatchers.IO) { api.putDraft(draft) }
+                    result.draft?.let { serverDrafts[FLOATING_DRAFT_KEY] = it }
+                } catch (_: Exception) {
+                }
             }
         }
     }

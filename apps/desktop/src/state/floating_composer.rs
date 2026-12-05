@@ -990,7 +990,7 @@ impl ConsoleDesktopApp {
                     match result {
                         Ok(new_session) => {
                             this.floating_composer.hide();
-                            this.clear_draft_for_session(Some(FLOATING_KEY), cx);
+                            this.clear_floating_draft(cx);
                             this.open_floating_session(
                                 &pane_id,
                                 create_server.as_deref(),
@@ -1185,7 +1185,7 @@ impl ConsoleDesktopApp {
                     match result {
                         Ok(new_session) => {
                             this.floating_composer.hide();
-                            this.clear_draft_for_session(Some(FLOATING_KEY), cx);
+                            this.clear_floating_draft(cx);
                             this.open_floating_session(
                                 &pane_id,
                                 create_server.as_deref(),
