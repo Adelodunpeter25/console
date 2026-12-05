@@ -14,7 +14,7 @@ impl TranscriptView {
                 expanded.insert(turn_id);
             }
         }
-        self.list_state.splice(row..row + 1, 1);
+        self.remeasure_turn(row);
         cx.notify();
     }
 
@@ -38,7 +38,7 @@ impl TranscriptView {
                 expanded.insert(key);
             }
         }
-        self.list_state.splice(row..row + 1, 1);
+        self.remeasure_turn(row);
         cx.notify();
     }
 

@@ -21,7 +21,7 @@ impl TranscriptView {
         affected.sort_unstable();
         affected.dedup();
         for index in affected {
-            self.list_state.splice(index..index + 1, 1);
+            self.remeasure_turn(index);
         }
         cx.notify();
     }
