@@ -317,7 +317,7 @@ private fun CollapsibleThinking(text: String) {
                 Spacer(Modifier.weight(1f))
             }
             Icon(
-                if (expanded) TablerIcons.Outline.ChevronUp else TablerIcons.Outline.ChevronDown,
+                if (expanded) TablerIcons.Outline.ChevronUp else TablerIcons.Outline.ChevronRight,
                 contentDescription = null,
                 tint = NewTheme.TextMuted,
                 modifier = Modifier.size(13.dp),

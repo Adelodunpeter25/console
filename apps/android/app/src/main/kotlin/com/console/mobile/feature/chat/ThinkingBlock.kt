@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.console.mobile.ui.theme.NewTheme
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
-import io.github.lyxnx.compose.ui.tablericons.outline.ChevronDown
+import io.github.lyxnx.compose.ui.tablericons.outline.ChevronRight
 import io.github.lyxnx.compose.ui.tablericons.outline.ChevronUp
 import io.github.lyxnx.compose.ui.tablericons.outline.Sparkles
 
@@ -58,7 +58,7 @@ fun ThinkingBlock(text: String, isStreaming: Boolean) {
                 Spacer(Modifier.weight(1f))
             }
             Icon(
-                if (expanded) TablerIcons.Outline.ChevronUp else TablerIcons.Outline.ChevronDown,
+                if (expanded) TablerIcons.Outline.ChevronUp else TablerIcons.Outline.ChevronRight,
                 contentDescription = null,
                 tint = NewTheme.TextMuted,
                 modifier = Modifier.size(13.dp),

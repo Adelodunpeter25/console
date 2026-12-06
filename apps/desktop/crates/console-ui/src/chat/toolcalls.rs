@@ -891,7 +891,7 @@ impl RenderOnce for ToolCalls {
             .flex()
             .items_center()
             .gap(px(7.0))
-            .px(px(10.0))
+            .px(px(2.0))
             .py(px(5.0))
             .cursor_pointer()
             .rounded(px(6.0))

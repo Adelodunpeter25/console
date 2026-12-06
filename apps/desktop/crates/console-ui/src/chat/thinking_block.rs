@@ -151,7 +151,7 @@ impl RenderOnce for ThinkingBlock {
             })
             .child(app_icon(
                 if collapsed {
-                    IconName::ChevronDown
+                    IconName::ChevronRight
                 } else {
                     IconName::ChevronUp
                 },
