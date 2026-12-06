@@ -10,8 +10,18 @@ use gpui::{
     prelude::*, px,
 };
 
-fn thinking_word_count(text: &str) -> usize {
-    text.split_whitespace().count()
+fn thinking_preview(text: &str) -> String {
+    let mut out = String::new();
+    for word in text.split_whitespace() {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(word);
+        if out.len() >= 160 {
+            break;
+        }
+    }
+    out
 }
 
 /// A collapsible assistant reasoning section.
@@ -95,8 +105,11 @@ impl RenderOnce for ThinkingBlock {
         let collapsed = self.collapsed;
         let on_toggle = self.on_toggle;
         let id = self.id;
-        let _word_count = thinking_word_count(&self.text);
-        let preview: String = self.text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let preview = if collapsed {
+            thinking_preview(&self.text)
+        } else {
+            String::new()
+        };
         let has_preview = !preview.is_empty();
         let text = self.text;
         let markdown_view = self.markdown_view;

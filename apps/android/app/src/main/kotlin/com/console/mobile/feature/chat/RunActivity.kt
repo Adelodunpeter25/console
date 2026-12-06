@@ -54,13 +54,14 @@ import com.console.mobile.ui.components.ToolIcon
 import com.console.mobile.ui.theme.NewTheme
 import kotlinx.coroutines.delay
 
-private sealed interface RenderGroup {
-    data class Text(val id: String, val text: String) : RenderGroup
-    data class Thinking(val id: String, val text: String) : RenderGroup
-    data class Tools(val id: String, val calls: List<ToolCall>, val results: List<ToolResult>) : RenderGroup
+internal sealed interface RenderGroup {
+    val id: String
+    data class Text(override val id: String, val text: String) : RenderGroup
+    data class Thinking(override val id: String, val text: String) : RenderGroup
+    data class Tools(override val id: String, val calls: List<ToolCall>, val results: List<ToolResult>) : RenderGroup
 }
 
-private fun groupEvents(events: List<ActivityEvent>): List<RenderGroup> {
+internal fun groupEvents(events: List<ActivityEvent>): List<RenderGroup> {
     val groups = mutableListOf<RenderGroup>()
     for (e in events) {
         when (e) {
@@ -94,109 +95,99 @@ fun RunActivity(
     cwd: String? = null,
     onExpandToolCall: (messageId: String, callId: String) -> Unit = { _, _ -> },
 ) {
-    // Keyed only on runId: a running->idle flip (e.g. a new prompt opening the
-    // next turn) must not reset a block the user already expanded or collapsed.
     var expanded by remember(activity.runId) { mutableStateOf(running) }
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(running) {
-        if (!running) return@LaunchedEffect
-        while (true) {
-            delay(1000)
-            now = System.currentTimeMillis()
-        }
-    }
     val hasToolCalls = activity.events.any { it is ActivityEvent.ToolCallEvent }
     if (!hasToolCalls && !running) return
 
     val isWorking = running && activity.status == RunStatus.Working
-    val elapsed = if (isWorking && activity.startedAt != null) now - activity.startedAt else activity.elapsedMs
-    val toolCount = activity.events.count { it is ActivityEvent.ToolCallEvent }
-    val summary = when {
-        isWorking -> "Working for ${formatDurationMs(elapsed)}"
-        activity.status == RunStatus.Aborted -> "Aborted after ${formatDurationMs(elapsed)}"
-        activity.status == RunStatus.Failed -> "Failed after ${formatDurationMs(elapsed)}"
-        else -> "Worked for ${formatDurationMs(elapsed)}"
-    }
-    val dotColor = when {
-        isWorking -> NewTheme.Accent
-        activity.status == RunStatus.Aborted || activity.status == RunStatus.Failed -> NewTheme.Danger
-        else -> NewTheme.Success
-    }
-    val pulseAlpha = if (isWorking) {
-        val transition = rememberInfiniteTransition(label = "workingPulse")
-        transition.animateFloat(
-            initialValue = 1f,
-            targetValue = 0.35f,
-            animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
-            label = "workingPulseAlpha",
-        ).value
-    } else {
-        1f
-    }
-
-    val headerRow: @Composable () -> Unit = {
-        Row(
-            modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(vertical = 5.dp, horizontal = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (isWorking) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .alpha(pulseAlpha)
-                        .clip(CircleShape)
-                        .background(dotColor)
-                )
-                Spacer(Modifier.width(8.dp))
-            }
-            Text(summary, color = NewTheme.TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-            if (toolCount > 0) {
-                Text(
-                    " · $toolCount ${if (toolCount == 1) "tool call" else "tool calls"}",
-                    color = NewTheme.TextMuted,
-                    fontSize = 12.sp,
-                )
-            }
-            Spacer(Modifier.weight(1f))
-            Icon(
-                if (expanded) TablerIcons.Outline.ChevronUp else TablerIcons.Outline.ChevronRight,
-                contentDescription = null,
-                tint = NewTheme.TextMuted,
-                modifier = Modifier.size(14.dp),
-            )
-        }
-    }
+    val groups = remember(activity.events) { groupEvents(activity.events) }
 
     Column(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
         if (!isWorking) {
-            headerRow()
+            RunActivityHeader(
+                activity = activity,
+                expanded = expanded,
+                onToggle = { expanded = !expanded },
+            )
         }
         if (expanded) {
-            val groups = groupEvents(activity.events)
             groups.forEach { g ->
-                when (g) {
-                    is RenderGroup.Thinking -> CollapsibleThinking(text = g.text)
-                    is RenderGroup.Text -> CustomMarkdown(content = g.text, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
-                    is RenderGroup.Tools -> {
-                        val byId = g.results.associateBy { it.toolCallId }
-                        if (g.calls.size == 1) {
-                            val call = g.calls.first()
-                            Box(modifier = Modifier.padding(vertical = 2.dp)) {
-                                ToolCallRow(sessionId = sessionId, call = call, result = byId[call.id], cwd = cwd, fileChanges = fileChanges, onExpandToolCall = onExpandToolCall)
-                            }
-                        } else {
-                            ToolGroupRow(
-                                toolName = g.calls.first().displayLabel,
-                                calls = g.calls,
-                                results = g.results,
-                                sessionId = sessionId,
-                                fileChanges = fileChanges,
-                                cwd = cwd,
-                                onExpandToolCall = onExpandToolCall,
-                            )
-                        }
-                    }
+                RunActivityGroupItem(
+                    group = g,
+                    sessionId = sessionId,
+                    fileChanges = fileChanges,
+                    cwd = cwd,
+                    onExpandToolCall = onExpandToolCall,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun RunActivityHeader(
+    activity: RunActivityState,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+) {
+    val toolCount = remember(activity.events) {
+        activity.events.count { it is ActivityEvent.ToolCallEvent }
+    }
+    val summary = when (activity.status) {
+        RunStatus.Aborted -> "Aborted after ${formatDurationMs(activity.elapsedMs)}"
+        RunStatus.Failed -> "Failed after ${formatDurationMs(activity.elapsedMs)}"
+        else -> "Worked for ${formatDurationMs(activity.elapsedMs)}"
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(vertical = 5.dp, horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(summary, color = NewTheme.TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+        if (toolCount > 0) {
+            Text(
+                " · $toolCount ${if (toolCount == 1) "tool call" else "tool calls"}",
+                color = NewTheme.TextMuted,
+                fontSize = 12.sp,
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        Icon(
+            if (expanded) TablerIcons.Outline.ChevronUp else TablerIcons.Outline.ChevronRight,
+            contentDescription = null,
+            tint = NewTheme.TextMuted,
+            modifier = Modifier.size(14.dp),
+        )
+    }
+}
+
+@Composable
+internal fun RunActivityGroupItem(
+    group: RenderGroup,
+    sessionId: String,
+    fileChanges: List<SessionFileChange>,
+    cwd: String?,
+    onExpandToolCall: (messageId: String, callId: String) -> Unit,
+) {
+    when (group) {
+        is RenderGroup.Thinking -> CollapsibleThinking(text = group.text)
+        is RenderGroup.Text -> CustomMarkdown(content = group.text, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+        is RenderGroup.Tools -> {
+            val byId = remember(group.results) { group.results.associateBy { it.toolCallId } }
+            if (group.calls.size == 1) {
+                val call = group.calls.first()
+                Box(modifier = Modifier.padding(vertical = 2.dp)) {
+                    ToolCallRow(sessionId = sessionId, call = call, result = byId[call.id], cwd = cwd, fileChanges = fileChanges, onExpandToolCall = onExpandToolCall)
                 }
+            } else {
+                ToolGroupRow(
+                    toolName = group.calls.first().displayLabel,
+                    calls = group.calls,
+                    results = group.results,
+                    sessionId = sessionId,
+                    fileChanges = fileChanges,
+                    cwd = cwd,
+                    onExpandToolCall = onExpandToolCall,
+                )
             }
         }
     }
@@ -344,7 +335,7 @@ fun ToolGroupRow(
 @Composable
 private fun CollapsibleThinking(text: String) {
     var expanded by remember { mutableStateOf(false) }
-    val preview = remember(text) { text.trim().replace('\n', ' ') }
+    val preview = remember(text) { text.trimStart().take(160).replace('\n', ' ') }
     Column(modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(horizontal = 2.dp, vertical = 4.dp),

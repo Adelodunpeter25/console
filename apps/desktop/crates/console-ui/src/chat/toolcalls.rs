@@ -88,6 +88,7 @@ pub struct ToolCallChange {
 pub struct ToolCallsState {
     pub expanded_runs: HashSet<String>,
     pub collapsed_runs: HashSet<String>,
+    pub show_all_runs: HashSet<String>,
     pub expanded_calls: HashSet<String>,
     /// IDs of thinking blocks the user has expanded inside a run activity.
     /// Thinking is collapsed by default, like the desktop app.
@@ -113,6 +114,7 @@ impl ToolCallsState {
     pub fn clear(&mut self) {
         self.expanded_runs.clear();
         self.collapsed_runs.clear();
+        self.show_all_runs.clear();
         self.expanded_calls.clear();
         self.thinking_expanded.clear();
         self.markdown_views.clear();
@@ -128,6 +130,7 @@ impl ToolCallsState {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ToolCallsAction {
     ToggleRun { run_id: String, expanded: bool },
+    ShowAllRun { run_id: String },
     ToggleCall { call_id: String, expanded: bool },
     ToggleThinking { id: String, expanded: bool },
     ViewSubagentInPanel { call_id: String },
@@ -870,6 +873,7 @@ impl RenderOnce for ToolCalls {
         } else {
             state.expanded_runs.contains(&run_id)
         };
+        let show_all = state.show_all_runs.contains(&run_id);
         drop(state);
         let action_id = run_id.clone();
         let on_action = self.on_action.clone();
@@ -975,10 +979,46 @@ impl RenderOnce for ToolCalls {
             container = container.child(header.into_any_element());
         }
         if expanded {
+            const VISIBLE_TAIL: usize = 40;
+            let mut children = self.timeline_children(theme, window, cx);
+            let hidden_count = if !show_all && children.len() > VISIBLE_TAIL {
+                let cut = children.len() - VISIBLE_TAIL;
+                children.drain(0..cut);
+                cut
+            } else {
+                0
+            };
+            let show_all_action = self.on_action.clone();
+            let show_all_run_id = run_id.clone();
             container = container.child(
                 div()
                     .overflow_hidden()
-                    .children(self.timeline_children(theme, window, cx)),
+                    .when(hidden_count > 0, |el| {
+                        el.child(
+                            div()
+                                .id(ElementId::Name(
+                                    format!("show-all-run-{show_all_run_id}").into(),
+                                ))
+                                .px(px(2.0))
+                                .py(px(4.0))
+                                .text_size(px(11.5))
+                                .text_color(theme.accent)
+                                .cursor_pointer()
+                                .on_click(move |_, window, cx| {
+                                    if let Some(on_action) = &show_all_action {
+                                        on_action(
+                                            ToolCallsAction::ShowAllRun {
+                                                run_id: show_all_run_id.clone(),
+                                            },
+                                            window,
+                                            cx,
+                                        );
+                                    }
+                                })
+                                .child(format!("Show {hidden_count} earlier steps")),
+                        )
+                    })
+                    .children(children),
             );
         }
 

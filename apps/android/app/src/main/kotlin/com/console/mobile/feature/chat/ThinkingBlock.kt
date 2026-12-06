@@ -31,7 +31,7 @@ import io.github.lyxnx.compose.ui.tablericons.outline.ChevronUp
 @Composable
 fun ThinkingBlock(text: String, isStreaming: Boolean) {
     var expanded by remember { mutableStateOf(false) }
-    val preview = remember(text) { text.trim().replace('\n', ' ') }
+    val preview = remember(text) { text.trimStart().take(160).replace('\n', ' ') }
     Column(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(vertical = 4.dp),

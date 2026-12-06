@@ -8,10 +8,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -59,63 +62,91 @@ internal fun ChatTranscript(
     // Space the composer and its pills occupy over the bottom of the list.
     bottomClearance: Dp = 120.dp,
 ) {
+    val expandedRuns = remember(sessionId) { mutableStateMapOf<String, Boolean>() }
     CompositionLocalProvider(LocalBringIntoViewSpec provides NoBringIntoView) {
     LazyColumn(
         state = listState,
         contentPadding = PaddingValues(top = PageHeaderHeight + 8.dp, bottom = bottomClearance),
         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
     ) {
-        itemsIndexed(turns, key = { _, t -> "${t.id}-$sessionId" }) { index, turn ->
+        turns.forEachIndexed { index, turn ->
             val isLastTurn = index == turns.lastIndex
-            turn.userMessage?.let { userMsg ->
-                MessageBubbleItem(
-                    sessionId = sessionId,
-                    item = userMsg,
-                    fileChanges = emptyList(),
-                    onOpenChange = onOpenChange,
-                    onFork = onFork,
-                    onReply = onReply,
-                )
-            } ?: turn.wakeLabel?.let { label ->
-                Text(
-                    text = label,
-                    color = NewTheme.TextSecondary,
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 2.dp),
-                )
+            if (turn.userMessage != null) {
+                item(key = "user-${turn.id}-$sessionId") {
+                    MessageBubbleItem(
+                        sessionId = sessionId,
+                        item = turn.userMessage,
+                        fileChanges = emptyList(),
+                        onOpenChange = onOpenChange,
+                        onFork = onFork,
+                        onReply = onReply,
+                    )
+                }
+            } else if (turn.wakeLabel != null) {
+                item(key = "wake-${turn.id}-$sessionId") {
+                    Text(
+                        text = turn.wakeLabel,
+                        color = NewTheme.TextSecondary,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 2.dp),
+                    )
+                }
             }
 
             val run = turn.run
             val hasToolCalls = run?.events?.any { it is ActivityEvent.ToolCallEvent } == true
             if (run != null && hasToolCalls) {
                 val runWorking = isLastTurn && (running || run.status == RunStatus.Working)
-                RunActivity(
-                    activity = run,
-                    running = runWorking,
-                    sessionId = sessionId,
-                    fileChanges = sessionChanges,
-                    cwd = cwd,
-                    onExpandToolCall = onExpandToolCall,
-                )
-                RunVisuals(
-                    activity = run,
-                    sessionId = sessionId,
-                    onOpenHtmlPreview = onOpenHtmlPreview,
-                    onOpenHtmlEditor = onOpenHtmlEditor,
-                )
+                val isWorking = runWorking && run.status == RunStatus.Working
+                val expanded = if (isWorking) {
+                    expandedRuns[run.runId] ?: true
+                } else {
+                    expandedRuns[run.runId] ?: false
+                }
+                if (!isWorking) {
+                    item(key = "run-header-${run.runId}-$sessionId") {
+                        RunActivityHeader(
+                            activity = run,
+                            expanded = expanded,
+                            onToggle = { expandedRuns[run.runId] = !expanded },
+                        )
+                    }
+                }
+                if (expanded) {
+                    val groups = groupEvents(run.events)
+                    items(groups, key = { g -> "run-${run.runId}-${g.id}-$sessionId" }) { g ->
+                        RunActivityGroupItem(
+                            group = g,
+                            sessionId = sessionId,
+                            fileChanges = sessionChanges,
+                            cwd = cwd,
+                            onExpandToolCall = onExpandToolCall,
+                        )
+                    }
+                }
+                item(key = "run-visuals-${run.runId}-$sessionId") {
+                    RunVisuals(
+                        activity = run,
+                        sessionId = sessionId,
+                        onOpenHtmlPreview = onOpenHtmlPreview,
+                        onOpenHtmlEditor = onOpenHtmlEditor,
+                    )
+                }
             }
 
             val changesForTurn = turnChanges[index].orEmpty()
             turn.responses.forEachIndexed { respIdx, resp ->
                 val isLastResp = respIdx == turn.responses.lastIndex
-                MessageBubbleItem(
-                    sessionId = sessionId,
-                    item = resp,
-                    fileChanges = if (isLastResp) changesForTurn else emptyList(),
-                    onOpenChange = onOpenChange,
-                    onFork = onFork,
-                    onReply = onReply,
-                )
+                item(key = "resp-${turn.id}-$respIdx-$sessionId") {
+                    MessageBubbleItem(
+                        sessionId = sessionId,
+                        item = resp,
+                        fileChanges = if (isLastResp) changesForTurn else emptyList(),
+                        onOpenChange = onOpenChange,
+                        onFork = onFork,
+                        onReply = onReply,
+                    )
+                }
             }
         }
         if (isStreaming && (streamingText.isNotEmpty() || streamingThinking.isNotEmpty())) {

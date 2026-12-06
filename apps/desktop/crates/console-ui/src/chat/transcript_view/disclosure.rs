@@ -128,6 +128,9 @@ impl TranscriptView {
                     state.collapsed_runs.insert(run_id);
                 }
             }
+            ToolCallsAction::ShowAllRun { run_id } => {
+                state.show_all_runs.insert(run_id);
+            }
             ToolCallsAction::ToggleCall { call_id, expanded } => {
                 if expanded {
                     state.expanded_calls.insert(call_id.clone());
