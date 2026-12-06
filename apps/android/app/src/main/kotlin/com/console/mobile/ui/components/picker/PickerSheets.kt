@@ -142,7 +142,7 @@ fun ProjectPickerSheet(
     onAddProject: () -> Unit,
     onConnectGithub: () -> Unit,
 ) {
-    BaseSheet(onDismiss = onDismiss, title = "Select Folder") {
+    BaseSheet(onDismiss = onDismiss, title = "Select Folder", skipPartiallyExpanded = true) {
         if (locked) {
             Text("Folder cannot be changed once a chat has started.", color = NewTheme.TextMuted, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp))
         } else {

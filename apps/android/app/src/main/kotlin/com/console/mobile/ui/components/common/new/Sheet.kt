@@ -58,14 +58,15 @@ fun BaseSheet(
     onDismiss: () -> Unit,
     title: String? = null,
     scrollable: Boolean = true,
+    // A sheet whose content grows after it opens (a list that finishes loading) can
+    // leave its drag anchors stale and swallow scrolls; skipping the half stop avoids it.
+    skipPartiallyExpanded: Boolean = false,
     containerColor: Color = NewTheme.Background,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    // Skipping the half-expanded stop: a sheet whose content grows after it opens
-    // (a list that finishes loading) can leave its drag anchors stale and swallow scrolls.
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = skipPartiallyExpanded),
         containerColor = containerColor,
     ) {
         Column(
