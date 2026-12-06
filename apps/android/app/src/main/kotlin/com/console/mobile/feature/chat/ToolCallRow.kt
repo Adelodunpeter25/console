@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,7 +23,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -89,7 +89,7 @@ fun ToolCallRow(
     val added = matchedChanges.sumOf { it.additions }
     val removed = matchedChanges.sumOf { it.deletions }
     val filePath = remember(sessionId, call.id, call.arguments) { argumentPath(call) ?: diffs.firstOrNull()?.path }
-    Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(NewTheme.FieldRadius)).background(NewTheme.Card)) {
+    Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth().clickable {
                 val next = !open
@@ -97,7 +97,7 @@ fun ToolCallRow(
                 if (next && result != null && result.omittedSize > 0 && result.resultMessageId != null) {
                     onExpandToolCall(result.resultMessageId, call.id)
                 }
-            }.padding(horizontal = 14.dp, vertical = 11.dp),
+            }.padding(horizontal = 2.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (call.isFileTarget && filePath != null) {
@@ -135,9 +135,22 @@ fun ToolCallRow(
             Icon(if (open) TablerIcons.Outline.ChevronUp else TablerIcons.Outline.ChevronDown, contentDescription = null, tint = NewTheme.TextMuted, modifier = Modifier.size(15.dp))
         }
         if (open) {
-            // Arguments and output sit on a darker inset than the row's card, like a
-            // terminal pane under its title bar.
-            Column(modifier = Modifier.fillMaxWidth().background(NewTheme.Output).padding(top = 4.dp, bottom = 12.dp)) {
+            val borderColor = NewTheme.Divider
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 10.dp, top = 2.dp, bottom = 6.dp)
+                    .drawBehind {
+                        val stroke = 2.dp.toPx()
+                        drawLine(
+                            color = borderColor,
+                            start = Offset(stroke / 2f, 0f),
+                            end = Offset(stroke / 2f, size.height),
+                            strokeWidth = stroke,
+                        )
+                    }
+                    .padding(start = 6.dp, top = 2.dp, bottom = 4.dp)
+            ) {
                 // A diff replaces the raw arguments — the diff already shows the
                 // new content, which is what the arguments were for.
                 if (diffs.isNotEmpty()) {

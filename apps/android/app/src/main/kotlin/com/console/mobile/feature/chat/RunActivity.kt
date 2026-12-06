@@ -1,6 +1,11 @@
 package com.console.mobile.feature.chat
 import com.console.mobile.feature.chat.markdown.CustomMarkdown
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -12,9 +17,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -25,9 +29,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
@@ -104,27 +109,59 @@ fun RunActivity(
 
     val isWorking = running && activity.status == RunStatus.Working
     val elapsed = if (isWorking && activity.startedAt != null) now - activity.startedAt else activity.elapsedMs
+    val toolCount = activity.events.count { it is ActivityEvent.ToolCallEvent }
     val summary = when {
-        isWorking -> "Working for ${formatDurationMs(elapsed)}…"
-        activity.status == RunStatus.Aborted -> "Aborted after ${formatDurationMs(elapsed)}"
-        activity.status == RunStatus.Failed -> "Failed after ${formatDurationMs(elapsed)}"
-        else -> "Worked for ${formatDurationMs(elapsed)}"
+        isWorking -> "Working · ${formatDurationMs(elapsed)}"
+        activity.status == RunStatus.Aborted -> "Aborted · ${formatDurationMs(elapsed)}"
+        activity.status == RunStatus.Failed -> "Failed · ${formatDurationMs(elapsed)}"
+        else -> "Worked ${formatDurationMs(elapsed)}"
+    }
+    val dotColor = when {
+        isWorking -> NewTheme.Accent
+        activity.status == RunStatus.Aborted || activity.status == RunStatus.Failed -> NewTheme.Danger
+        else -> NewTheme.Success
+    }
+    val pulseAlpha = if (isWorking) {
+        val transition = rememberInfiniteTransition(label = "workingPulse")
+        transition.animateFloat(
+            initialValue = 1f,
+            targetValue = 0.35f,
+            animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
+            label = "workingPulseAlpha",
+        ).value
+    } else {
+        1f
     }
 
     Column(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
         Row(
-            modifier = Modifier.clickable { expanded = !expanded }.padding(vertical = 6.dp, horizontal = 4.dp),
+            modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(vertical = 5.dp, horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (isWorking) {
-                CircularProgressIndicator(color = NewTheme.Accent, strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
+            Box(
+                modifier = Modifier
+                    .size(if (isWorking) 8.dp else 7.dp)
+                    .alpha(pulseAlpha)
+                    .clip(CircleShape)
+                    .background(dotColor)
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(summary, color = NewTheme.TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+            if (toolCount > 0) {
+                Text(
+                    " · $toolCount ${if (toolCount == 1) "tool" else "tools"}",
+                    color = NewTheme.TextMuted,
+                    fontSize = 12.sp,
+                )
             }
-            Text(summary, color = NewTheme.TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = if (isWorking) 8.dp else 0.dp))
-            // Collapsed points right (there is more to see), expanded points up.
-            Icon(if (expanded) TablerIcons.Outline.ChevronUp else TablerIcons.Outline.ChevronRight, contentDescription = null, tint = NewTheme.TextMuted, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.weight(1f))
+            Icon(
+                if (expanded) TablerIcons.Outline.ChevronUp else TablerIcons.Outline.ChevronDown,
+                contentDescription = null,
+                tint = NewTheme.TextMuted,
+                modifier = Modifier.size(14.dp),
+            )
         }
-        // Always drawn, collapsed or not — one rule closing each run block.
-        HorizontalDivider(color = NewTheme.Divider, thickness = 1.dp, modifier = Modifier.padding(horizontal = 4.dp).padding(vertical = 4.dp))
         if (expanded) {
             val groups = groupEvents(activity.events)
             groups.forEach { g ->
@@ -170,20 +207,16 @@ fun ToolGroupRow(
     val byId = results.associateBy { it.toolCallId }
     val anyRunning = calls.any { byId[it.id] == null }
     val anyError = calls.any { byId[it.id]?.isError == true }
-    val shape = RoundedCornerShape(NewTheme.FieldRadius)
-
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 3.dp)
-            .clip(shape)
-            .background(NewTheme.Card)
+            .padding(vertical = 1.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable { expanded = !expanded }
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 2.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ToolIcon(calls.first(), sizeDp = 16)
@@ -238,8 +271,7 @@ fun ToolGroupRow(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp)
-                    .padding(bottom = 8.dp)
+                    .padding(start = 12.dp, bottom = 4.dp)
             ) {
                 calls.forEach { call ->
                     Box(modifier = Modifier.padding(vertical = 2.dp)) {
@@ -254,14 +286,42 @@ fun ToolGroupRow(
 @Composable
 private fun CollapsibleThinking(text: String) {
     var expanded by remember { mutableStateOf(false) }
-    Column(modifier = Modifier.padding(bottom = 8.dp)) {
-        Row(modifier = Modifier.clickable { expanded = !expanded }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(TablerIcons.Outline.Sparkles, contentDescription = null, tint = NewTheme.Accent, modifier = Modifier.size(14.dp))
-            Text("Thought", color = NewTheme.TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 6.dp))
-            Icon(if (expanded) TablerIcons.Outline.ChevronUp else TablerIcons.Outline.ChevronDown, contentDescription = null, tint = NewTheme.TextMuted, modifier = Modifier.size(13.dp))
+    val preview = remember(text) { text.trim().replace('\n', ' ') }
+    Column(modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(horizontal = 2.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(TablerIcons.Outline.Sparkles, contentDescription = null, tint = NewTheme.Accent, modifier = Modifier.size(13.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Thought", color = NewTheme.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            if (!expanded && preview.isNotEmpty()) {
+                Text(
+                    preview,
+                    color = NewTheme.TextMuted,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(start = 6.dp, end = 6.dp),
+                )
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
+            Icon(
+                if (expanded) TablerIcons.Outline.ChevronUp else TablerIcons.Outline.ChevronDown,
+                contentDescription = null,
+                tint = NewTheme.TextMuted,
+                modifier = Modifier.size(13.dp),
+            )
         }
         if (expanded && text.isNotEmpty()) {
-            Text(text, color = NewTheme.TextSecondary, fontSize = 13.sp, lineHeight = 20.sp, modifier = Modifier.padding(start = 18.dp))
+            Text(
+                text,
+                color = NewTheme.TextSecondary,
+                fontSize = 12.5.sp,
+                lineHeight = 19.sp,
+                modifier = Modifier.padding(start = 21.dp, top = 2.dp, bottom = 4.dp),
+            )
         }
     }
 }
