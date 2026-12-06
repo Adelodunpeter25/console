@@ -98,6 +98,8 @@ impl ConsoleDesktopApp {
         let transport = self.transport;
         let watch_path = repo_path.clone();
         let watched_key = checkout_key.clone();
+        let watch_server = server_id.map(str::to_owned);
+        let watch_repo = repo_path.clone();
         let task = cx.spawn(async move |entity, cx| {
             use futures_util::StreamExt;
             // Reconnects on its own. A stream that ends drops the picker's only
@@ -118,8 +120,19 @@ impl ConsoleDesktopApp {
                         cx.update(|cx| {
                             if let Some(app) = entity.upgrade() {
                                 app.update(cx, |this, cx| {
-                                    this.changes_review_status
-                                        .insert(watched_key, std::rc::Rc::from(status.files));
+                                    this.changes_review_status.insert(
+                                        watched_key.clone(),
+                                        std::rc::Rc::from(status.files),
+                                    );
+                                    // Every cached patch for this checkout describes
+                                    // the version of the tree that just changed.
+                                    // Dropping them re-fetches whatever is still
+                                    // expanded; the alternative was a stale patch
+                                    // until the tab was closed and reopened.
+                                    this.invalidate_changes_review_diffs(
+                                        watch_server.as_deref(),
+                                        &watch_repo,
+                                    );
                                     cx.notify();
                                 });
                             }
@@ -193,6 +206,62 @@ impl ConsoleDesktopApp {
             // dropping the task stops the stream.
             self.changes_review_status_watch = None;
         }
+    }
+
+    /// Drop every cached patch belonging to one checkout.
+    ///
+    /// A patch is fetched once per row and then reused, which is what made an
+    /// open row keep showing the version of the file it was opened against.
+    /// Called when the file list is refreshed: whatever is still expanded asks
+    /// again, and a failed fetch gets another chance instead of staying dead
+    /// until the tab closes.
+    pub(crate) fn invalidate_changes_review_diffs(
+        &mut self,
+        server_id: Option<&str>,
+        repo_path: &str,
+    ) {
+        // Patch keys are `<tab id>|<commit>|<path>` and carry no checkout, so
+        // the tabs on this checkout are what select the entries.
+        let tab_ids = self.changes_review_tab_ids_for_checkout(server_id, repo_path);
+        if tab_ids.is_empty() {
+            return;
+        }
+        let stale = |key: &String| {
+            tab_ids
+                .iter()
+                .any(|tab_id| key.starts_with(&format!("{tab_id}|")))
+        };
+        self.changes_review_diffs.retain(|key, _| !stale(key));
+        self.changes_review_diff_errors.retain(|key| !stale(key));
+    }
+
+    /// The ids of every open review tab reading one checkout.
+    fn changes_review_tab_ids_for_checkout(
+        &self,
+        server_id: Option<&str>,
+        repo_path: &str,
+    ) -> Vec<String> {
+        let wanted = self.changes_review_checkout_key(server_id, repo_path);
+        let mut ids = Vec::new();
+        let mut collect = |root: &console_core::WorkspaceNode| {
+            for leaf in root.leaves() {
+                for tab in &leaf.tabs {
+                    if let WorkspaceTabConfig::ChangesReview { session_id, .. } = tab
+                        && let Some(path) = self.session_cwd(session_id, None, &leaf.id)
+                    {
+                        let server_id = self.changes_review_server_id(session_id);
+                        if self.changes_review_checkout_key(server_id.as_deref(), &path) == wanted {
+                            ids.push(tab.id());
+                        }
+                    }
+                }
+            }
+        };
+        collect(&self.workspace_root);
+        for root in self.project_workspace_roots.values() {
+            collect(root);
+        }
+        ids
     }
 
     /// The file list for whatever a checkout is currently showing: the live

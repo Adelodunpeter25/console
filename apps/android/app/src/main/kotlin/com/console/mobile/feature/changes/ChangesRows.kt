@@ -146,8 +146,12 @@ internal fun GitDiffBody(
     row: ChangesRow,
     sha: String?,
     cache: MutableMap<String, String>,
+    version: Int,
 ) {
-    val key = "${sha ?: "-"}|${row.path}"
+    // The list version is part of the key so a refreshed file list re-runs the
+    // fetch for a row that is still open. Without it the patch on screen was
+    // the one fetched before the update, and only leaving the screen cleared it.
+    val key = "${sha ?: "-"}|${row.path}|$version"
     var text by remember(key) { mutableStateOf(cache[key]) }
     // Still in flight, tracked apart from the text so a fetch that comes back
     // empty is not mistaken for one that never finished.

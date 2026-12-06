@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -88,7 +89,14 @@ fun ChangesScreen(onBack: () -> Unit) {
     var error by remember(sessionId, selectedSha) { mutableStateOf<String?>(null) }
     // Every file starts closed; this holds the paths the user has opened.
     var expanded by remember(sessionId, selectedSha) { mutableStateOf(setOf<String>()) }
+    // Patches already fetched for an expanded row. Cleared whenever the file list
+    // is refreshed, so an open row cannot keep showing a patch that describes an
+    // older version of the file. Keyed apart from the row so a refresh does not
+    // need to know which rows are open.
     val diffCache = remember(sessionId, selectedSha) { mutableMapOf<String, String>() }
+    // Bumped on every refresh of the list. It is part of a row's patch key, so a
+    // new file list re-runs the fetch for whatever is still expanded.
+    var listVersion by remember(sessionId, selectedSha) { mutableIntStateOf(0) }
     var rows by remember(selectedSha) { mutableStateOf<List<ChangesRow>>(emptyList()) }
 
     // The picker's own list: page 1 from the stream, later pages from /log.
@@ -186,6 +194,11 @@ fun ChangesScreen(onBack: () -> Unit) {
         if (selectedSha != null) return@LaunchedEffect
         AppContainer.gitRepository.watchStatus(repo, sessionId, serverId).drop(1).collect { status ->
             rows = gitChangeRows(status.files, repo)
+            // A patch already on screen describes the old file. Dropping it and
+            // bumping the version makes the open row ask again, instead of the
+            // reader having to leave the screen and come back.
+            diffCache.clear()
+            listVersion++
         }
     }
 
@@ -281,7 +294,7 @@ fun ChangesScreen(onBack: () -> Unit) {
                             onToggle = { expanded = if (isOpen) expanded - row.path else expanded + row.path },
                         )
                         if (isOpen) {
-                            GitDiffBody(repoPath = repoPath, sessionId = sessionId, serverId = serverId, row = row, sha = selectedSha, cache = diffCache)
+                            GitDiffBody(repoPath = repoPath, sessionId = sessionId, serverId = serverId, row = row, sha = selectedSha, cache = diffCache, version = listVersion)
                         }
                     }
                 }

@@ -972,6 +972,27 @@ impl ConsoleDesktopApp {
             .get(&tab_id)
             .cloned()
             .unwrap_or_default();
+        // An expanded row whose patch is no longer cached asks again. That is how
+        // a refreshed file list reaches rows that are already open, instead of
+        // leaving the patch they were opened against on screen until the tab is
+        // closed. On the first render of a tab this is what loads the patches
+        // restored from the saved layout, too.
+        for path in expanded.iter() {
+            let key =
+                ConsoleDesktopApp::changes_review_diff_lookup(&tab_id, commit.as_deref(), path);
+            if !self.changes_review_diffs.contains_key(&key)
+                && !self.changes_review_diff_errors.contains(&key)
+            {
+                self.fetch_changes_review_diff(
+                    &tab_id,
+                    server_id.as_deref(),
+                    repo_path.clone(),
+                    commit.clone(),
+                    path.clone(),
+                    cx,
+                );
+            }
+        }
         let expanded_for_sigs = expanded.clone();
         let commits = self
             .changes_review_commits
