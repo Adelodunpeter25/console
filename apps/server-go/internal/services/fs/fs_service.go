@@ -18,6 +18,30 @@ import (
 // manager is set once at startup; nil means fff is not wired.
 var manager *fff.Manager
 
+// Score bands for search ranking. fff scores files roughly 40-200, so the
+// bands below keep the useful cases in the order a user expects: a directory
+// whose own name matches leads, a directory that only matches deeper in its
+// path trails real file hits, and the fff-less fallback sits under both.
+const (
+	dirPathScore  = 25 // directory matching only further up its path
+	fileBaseScore = 20
+)
+
+// dirNameScore decays for very short queries. At one character almost every
+// directory "matches", so the full bonus would push files off the list
+// entirely; by three characters the query is specific enough to lead with
+// folders.
+func dirNameScore(queryLen int) float64 {
+	switch {
+	case queryLen <= 1:
+		return 55
+	case queryLen == 2:
+		return 68
+	default:
+		return 80
+	}
+}
+
 // SetFffManager wires the fff index manager into the fs service.
 func SetFffManager(m *fff.Manager) { manager = m }
 
@@ -370,6 +394,30 @@ func (s *FsService) DeleteDirectory(path string) (bool, error) {
 	return true, nil
 }
 
+// dirMatchScore ranks a directory with no fff score of its own. It mirrors the
+// name-first ordering that makes file matches feel relevant: a directory whose
+// own name matches outranks one that only matches deeper in its path, and
+// shallower paths win ties. The result is always below any fff file score, so a
+// directory never displaces a genuinely relevant file.
+func dirMatchScore(rel, name, cleanQuery string) float64 {
+	score := float64(dirPathScore)
+	nameLower := strings.ToLower(name)
+	// An empty query matches every name, so the name/prefix bonuses only apply
+	// when there is a real query to score against.
+	if cleanQuery != "" && strings.Contains(nameLower, cleanQuery) {
+		score = dirNameScore(len(cleanQuery))
+		if len(cleanQuery) > 1 && strings.HasPrefix(nameLower, cleanQuery) {
+			score += 20
+		}
+	}
+	// Each extra level costs one point: nearer directories are more likely to
+	// be what "@" is aiming at.
+	return score - float64(strings.Count(rel, "/"))
+}
+
+// searchDirs walks the tree for directories matching query. The walk is capped
+// at maxDirs matches plus a small slack, since callers rank and trim the
+// combined list afterwards.
 func (s *FsService) searchDirs(resolved, query string, maxDirs int) []types.FileSearchResult {
 	cleanQuery := strings.Trim(strings.ToLower(query), "/. ")
 	var dirs []types.FileSearchResult
@@ -408,6 +456,7 @@ func (s *FsService) searchDirs(resolved, query string, maxDirs int) []types.File
 				RelativePath: rel,
 				AbsolutePath: path,
 				IsDir:        true,
+				Score:        dirMatchScore(rel, name, cleanQuery),
 			})
 			if len(dirs) >= maxDirs {
 				return filepath.SkipAll
@@ -418,10 +467,15 @@ func (s *FsService) searchDirs(resolved, query string, maxDirs int) []types.File
 	return dirs
 }
 
-// SearchFiles serves /api/fs/search. When the fff C library is available the
-// fuzzy search runs through its index (much faster, frecency-ranked); until
-// the index is warm — and always when fff is absent — it falls back to a
-// substring walk. Items carry relative/absolute paths plus a score.
+// SearchFiles serves /api/fs/search and /api/assist/*/search. When the fff C
+// library is available the fuzzy search runs through its index (much faster,
+// frecency-ranked); until the index is warm — and always when fff is absent —
+// it falls back to a substring walk.
+//
+// Results are interleaved by score in a single ranked list: a directory never
+// sits in a block ahead of every file. The one exception is the empty query a
+// bare "@" produces, where directories lead, since there is no relevance to
+// rank on and folders are the useful first step into the tree.
 func (s *FsService) SearchFiles(root, query string, limit int, includeDirs bool) ([]types.FileSearchResult, error) {
 	resolved, err := filepath.Abs(ResolvePath(root))
 	if err != nil {
@@ -451,6 +505,7 @@ func (s *FsService) SearchFiles(root, query string, limit int, includeDirs bool)
 				full := filepath.Join(resolved, item.RelPath)
 				files = append(files, types.FileSearchResult{
 					RelativePath: item.RelPath, AbsolutePath: full, IsDir: false,
+					Score: float64(item.Score),
 				})
 			}
 		}
@@ -463,7 +518,10 @@ func (s *FsService) SearchFiles(root, query string, limit int, includeDirs bool)
 			if err != nil {
 				rel = abs
 			}
-			files = append(files, types.FileSearchResult{RelativePath: rel, AbsolutePath: abs, IsDir: false})
+			files = append(files, types.FileSearchResult{
+				RelativePath: rel, AbsolutePath: abs, IsDir: false,
+				Score: fallbackFileScore(rel, q),
+			})
 			return len(files) >= limit
 		}
 		_ = filepath.WalkDir(resolved, func(path string, d os.DirEntry, err error) error {
@@ -482,23 +540,9 @@ func (s *FsService) SearchFiles(root, query string, limit int, includeDirs bool)
 			if q != "" {
 				// Separator-insensitive comparison so fallback still matches
 				// camel/underscore queries like "ptymanager" -> pty_manager.go.
-				lq, lp := strings.ToLower(q), strings.ToLower(path[len(resolved)+1:])
-				if !strings.Contains(lp, lq) {
-					lqClean := strings.Map(func(r rune) rune {
-						if r == '_' || r == '-' || r == '/' || r == '.' {
-							return -1
-						}
-						return r
-					}, lq)
-					lpClean := strings.Map(func(r rune) rune {
-						if r == '_' || r == '-' || r == '/' || r == '.' {
-							return -1
-						}
-						return r
-					}, lp)
-					if !strings.Contains(lpClean, lqClean) {
-						return nil
-					}
+				rel := strings.ToLower(path[len(resolved)+1:])
+				if !fallbackPathMatches(rel, q) {
+					return nil
 				}
 			}
 			if addItem(path) {
@@ -508,15 +552,95 @@ func (s *FsService) SearchFiles(root, query string, limit int, includeDirs bool)
 		})
 	}
 
-	out := make([]types.FileSearchResult, 0, len(dirs)+len(files))
-	out = append(out, dirs...)
-	for _, f := range files {
-		if len(out) >= limit+len(dirs) {
-			break
-		}
-		out = append(out, f)
-	}
+	out := rankSearchResults(dirs, files, strings.Trim(strings.ToLower(query), "/. "), limit)
 	return out, nil
+}
+
+// rankSearchResults merges directories and files into one ranked list. Files
+// carry fff's own score; directories get [dirMatchScore]. An empty query puts
+// directories first — the bare "@" case, where folders are the useful entry
+// point and there is no relevance to sort by.
+func rankSearchResults(dirs, files []types.FileSearchResult, cleanQuery string, limit int) []types.FileSearchResult {
+	combined := make([]types.FileSearchResult, 0, len(dirs)+len(files))
+	combined = append(combined, dirs...)
+	combined = append(combined, files...)
+
+	if cleanQuery == "" {
+		sort.SliceStable(combined, func(i, j int) bool {
+			if combined[i].IsDir != combined[j].IsDir {
+				return combined[i].IsDir
+			}
+			if combined[i].Score != combined[j].Score {
+				return combined[i].Score > combined[j].Score
+			}
+			return combined[i].RelativePath < combined[j].RelativePath
+		})
+	} else {
+		sort.SliceStable(combined, func(i, j int) bool {
+			if combined[i].Score != combined[j].Score {
+				return combined[i].Score > combined[j].Score
+			}
+			if combined[i].IsDir != combined[j].IsDir {
+				return !combined[i].IsDir
+			}
+			return combined[i].RelativePath < combined[j].RelativePath
+		})
+	}
+
+	// Directories are exempt from the file cap so a limit of 20 cannot swallow
+	// every folder slot on a short query.
+	if len(combined) <= limit {
+		return combined
+	}
+	out := make([]types.FileSearchResult, 0, limit+len(dirs))
+	fileCount := 0
+	for _, item := range combined {
+		if item.IsDir || fileCount < limit {
+			out = append(out, item)
+			if !item.IsDir {
+				fileCount++
+			}
+		}
+	}
+	return out
+}
+
+// fallbackPathMatches is the substring test used when fff is unavailable,
+// ignoring separators so "ptymanager" still finds pty_manager.go.
+func fallbackPathMatches(rel, cleanQuery string) bool {
+	if strings.Contains(rel, cleanQuery) {
+		return true
+	}
+	strip := func(value string) string {
+		return strings.Map(func(r rune) rune {
+			if r == '_' || r == '-' || r == '/' || r == '.' {
+				return -1
+			}
+			return r
+		}, value)
+	}
+	return strings.Contains(strip(rel), strip(cleanQuery))
+}
+
+// fallbackFileScore ranks a file when fff is not in play. It keeps the fallback
+// ordering aligned with fff's: a basename hit beats a path-only hit, a prefix
+// beats a mid-string one, and shallower paths win ties.
+func fallbackFileScore(rel, cleanQuery string) float64 {
+	score := float64(fileBaseScore)
+	if cleanQuery == "" {
+		return score - float64(strings.Count(rel, "/"))
+	}
+	relLower := strings.ToLower(rel)
+	base := relLower[strings.LastIndex(relLower, "/")+1:]
+	if strings.Contains(base, cleanQuery) {
+		score += 40
+		if strings.HasPrefix(base, cleanQuery) {
+			score += 25
+		}
+	} else if strings.Contains(relLower, cleanQuery) {
+		score += 10
+	}
+	return score - float64(strings.Count(relLower, "/"))
 }
 
 // GrepOptions carries the /api/fs/grep query params, mirroring the global

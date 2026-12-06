@@ -1,1 +1,1 @@
-[{"relativePath":"src/a.go","absolutePath":"/p/src/a.go","score":0.95}]
+[{"relativePath":"src/a.go","absolutePath":"/p/src/a.go","score":0.95},{"relativePath":"src","absolutePath":"/p/src","isDir":true,"score":97},{"relativePath":"src/b.go","absolutePath":"/p/src/b.go","score":44}]

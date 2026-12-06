@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.console.mobile.AppContainer
 import com.console.mobile.SharedNative.GitBadgeInfo
+import com.console.mobile.core.util.SEARCH_DEBOUNCE_MS
 import com.console.mobile.core.util.closestMatch
 import com.console.mobile.core.util.gitBadges as computeGitBadges
 import com.console.mobile.core.util.isBareFileName
@@ -144,7 +145,7 @@ fun FilesScreen(onBack: () -> Unit) {
         }
         searching = true
         val job = scope.launch {
-            delay(350)
+            delay(SEARCH_DEBOUNCE_MS)
             try {
                 val res = withContext(Dispatchers.IO) { AppContainer.fsRepository.searchFiles(serverId, projectRoot, q, 20, false) }
                 searchResults = res.map { FsTreeEntry(name = it.absolute_path.split("/").lastOrNull() ?: it.relative_path, path = it.absolute_path, is_dir = it.is_dir) }

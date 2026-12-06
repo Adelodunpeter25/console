@@ -85,6 +85,12 @@ func TestFsProtoMatchesFixtures(t *testing.T) {
 		&consolev1.FileSearchResult{
 			RelativePath: "src/a.go", AbsolutePath: "/p/src/a.go", Score: 0.95,
 		},
+		&consolev1.FileSearchResult{
+			RelativePath: "src", AbsolutePath: "/p/src", IsDir: true, Score: 97,
+		},
+		&consolev1.FileSearchResult{
+			RelativePath: "src/b.go", AbsolutePath: "/p/src/b.go", Score: 44,
+		},
 	})
 	checkFsFixture(t, "grep.json", &consolev1.GrepResult{
 		Matches: []*consolev1.GrepMatch{{

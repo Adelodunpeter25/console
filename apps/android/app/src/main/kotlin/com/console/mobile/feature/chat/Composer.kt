@@ -61,6 +61,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.console.mobile.AppContainer
 import com.console.mobile.data.store.collectFor
 import com.console.mobile.core.util.ComposerTrigger
+import com.console.mobile.core.util.SEARCH_DEBOUNCE_MS
 import com.console.mobile.core.util.detectComposerTrigger
 import com.console.mobile.core.util.filterChatRefs
 import com.console.mobile.core.util.parseFileMentions
@@ -262,7 +263,7 @@ fun Composer(
     LaunchedEffect(trigger) {
         val t = trigger
         if (t is ComposerTrigger.Mention) {
-            delay(200)
+            delay(SEARCH_DEBOUNCE_MS)
             mentionResults = AppContainer.assistRepository.searchMentionFiles(sessionId, t.query, projectRoot, chatServer)
         } else {
             mentionResults = emptyList()

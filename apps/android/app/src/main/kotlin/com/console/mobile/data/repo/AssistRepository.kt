@@ -27,9 +27,11 @@ class AssistRepository(
 
     suspend fun searchMentionFiles(sessionId: String, query: String, root: String?, newChatServerId: String? = null): List<FileSearchResult> = withContext(Dispatchers.IO) {
         try {
-            apiFor(sessionId, newChatServerId)?.assistSearchFiles(sessionId.takeUnless { isNewChatId(it) }, query, root)?.items?.sortedWith(
-                compareByDescending<FileSearchResult> { it.is_dir }.thenBy { it.relative_path }
-            ) ?: emptyList()
+            // Server order is the ranking: it interleaves directories and files
+            // by score. Re-sorting here used to bury every file behind the
+            // directory block and drop the relevance order entirely.
+            apiFor(sessionId, newChatServerId)?.assistSearchFiles(sessionId.takeUnless { isNewChatId(it) }, query, root)?.items
+                ?: emptyList()
         } catch (_: Exception) { emptyList() }
     }
 

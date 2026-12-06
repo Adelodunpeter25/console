@@ -213,23 +213,17 @@ pub fn filter_items(
                 .collect()
         }
         AutocompleteKind::File => {
-            let mut matched: Vec<_> = if query.is_empty() {
-                files.to_vec()
-            } else {
-                files
-                    .iter()
-                    .filter(|f| f.relative_path.to_ascii_lowercase().contains(&query))
-                    .cloned()
-                    .collect()
-            };
-            matched.sort_by(|a, b| {
-                b.is_dir
-                    .cmp(&a.is_dir)
-                    .then_with(|| a.relative_path.cmp(&b.relative_path))
-            });
-            matched
-                .into_iter()
+            // The backend returns one list already ranked by score, with
+            // directories interleaved rather than blocked ahead of the files.
+            // Re-sorting here would throw that away, so the only work left is
+            // dropping stale results from an older query and applying the cap.
+            files
+                .iter()
+                .filter(|f| {
+                    query.is_empty() || f.relative_path.to_ascii_lowercase().contains(&query)
+                })
                 .take(MAX_AUTOCOMPLETE_ITEMS)
+                .cloned()
                 .map(AutocompleteItem::File)
                 .collect()
         }

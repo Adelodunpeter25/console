@@ -66,9 +66,13 @@ class FsFixtureTest {
     @Test
     fun decodesGoldenSearchFixture() {
         val items = searchListAdapter.fromJson(fixture("search.json"))!!
-        assertEquals(1, items.size)
+        assertEquals(3, items.size)
         assertEquals("src/a.go", items[0].relative_path)
         assertEquals(0.95, items[0].score, 0.0)
+        // A directory can sit between files now that results are one ranked list.
+        assertTrue(items[1].is_dir)
+        assertEquals(97.0, items[1].score, 0.0)
+        assertEquals("src/b.go", items[2].relative_path)
     }
 
     @Test

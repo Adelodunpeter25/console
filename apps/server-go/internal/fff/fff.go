@@ -333,6 +333,9 @@ type Item struct {
 	Name    string
 	Size    int64
 	IsDir   bool
+	// Score is fff's relevance total (match quality plus frecency). Zero when
+	// fff returned no score for the row, which callers treat as "unranked".
+	Score int32
 }
 
 // GrepMode selects fff's content-search matching strategy.
@@ -692,12 +695,22 @@ func (i *Instance) search(query string, limit int) ([]Item, error) {
 		return items, nil
 	}
 	slice := unsafe.Slice(sr.items, count)
-	for _, it := range slice {
-		items = append(items, Item{
+	// scores is a parallel array that can be null even when items is not, so
+	// it is sliced only when present and indexed defensively below.
+	var scores []C.FffScore
+	if sr.scores != nil {
+		scores = unsafe.Slice(sr.scores, count)
+	}
+	for index, it := range slice {
+		item := Item{
 			RelPath: cString(it.relative_path),
 			Name:    cString(it.file_name),
 			Size:    int64(it.size),
-		})
+		}
+		if index < len(scores) {
+			item.Score = int32(scores[index].total)
+		}
+		items = append(items, item)
 	}
 	return items, nil
 }

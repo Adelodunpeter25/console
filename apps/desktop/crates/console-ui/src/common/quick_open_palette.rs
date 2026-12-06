@@ -15,7 +15,7 @@ use crate::PaletteEntry;
 use crate::primitives::base_name;
 
 /// Debounce for typed queries (first open fires immediately).
-const SEARCH_DEBOUNCE_MS: u64 = 80;
+const SEARCH_DEBOUNCE_MS: u64 = 100;
 /// Hard cap on rows painted — server already caps ~20, this guards growth.
 const MAX_RESULTS: usize = 40;
 

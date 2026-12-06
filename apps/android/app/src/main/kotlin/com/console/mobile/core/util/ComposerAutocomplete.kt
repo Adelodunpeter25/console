@@ -2,6 +2,12 @@ package com.console.mobile.core.util
 
 import com.console.mobile.SharedNative
 
+/**
+ * Debounce for file-search requests. Kept identical to the desktop's
+ * quick-open and autocomplete so typing feels the same on both clients.
+ */
+const val SEARCH_DEBOUNCE_MS = 100L
+
 sealed class ComposerTrigger {
     abstract val start: Int
     abstract val query: String

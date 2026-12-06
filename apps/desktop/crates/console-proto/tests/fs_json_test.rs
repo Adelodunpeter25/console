@@ -39,9 +39,13 @@ fn decodes_golden_entries_fixture() {
 fn decodes_golden_search_fixture() {
     let items: Vec<FileSearchResult> =
         serde_json::from_str(fixture("search.json").trim()).expect("decode search");
-    assert_eq!(items.len(), 1);
+    assert_eq!(items.len(), 3);
     assert_eq!(items[0].relative_path, "src/a.go");
     assert_eq!(items[0].score, 0.95);
+    // A directory can sit between files now that results are one ranked list.
+    assert!(items[1].is_dir);
+    assert_eq!(items[1].score, 97.0);
+    assert_eq!(items[2].relative_path, "src/b.go");
 }
 
 #[test]
