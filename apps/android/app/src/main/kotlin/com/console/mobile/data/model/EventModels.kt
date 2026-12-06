@@ -190,6 +190,3 @@ data class AgentSessionEvent(
 
 @Serializable
 data class EventError(val message: String, val data: JsonElement? = null)
-
-@Serializable
-data class SseEventFrame(val event: String, val data: AgentSessionEvent)
