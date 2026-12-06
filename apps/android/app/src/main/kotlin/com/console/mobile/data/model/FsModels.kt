@@ -1,13 +1,10 @@
 package com.console.mobile.data.model
 
-const val IMAGE_MAX_BYTES: Long = 10 * 1024 * 1024
 const val SVG_EXTENSION = ".svg"
 
 val IMAGE_PREVIEW_EXTENSIONS: Set<String> = setOf(
     ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico"
 )
-
-typealias FilePreviewBlockKind = String
 
 data class FilePreviewBlock(val kind: String, val title: String, val message: String)
 
@@ -66,11 +63,6 @@ fun extensionOf(fileName: String): String {
     return if (idx == -1) "" else fileName.substring(idx).lowercase()
 }
 
-fun imageMimeForExtension(ext: String): String? {
-    val normalized = (if (ext.startsWith('.')) ext else ".$ext").lowercase()
-    return MIME_BY_EXTENSION[normalized]
-}
-
 fun isLockFileName(fileName: String): Boolean {
     val lower = fileName.lowercase()
     if (LOCK_FILE_BASENAMES.contains(lower)) return true
@@ -79,7 +71,6 @@ fun isLockFileName(fileName: String): Boolean {
 
 fun isBinaryFileName(fileName: String): Boolean = BINARY_FILE_EXTENSIONS.contains(extensionOf(fileName))
 fun isPreviewableImageName(fileName: String): Boolean = IMAGE_PREVIEW_EXTENSIONS.contains(extensionOf(fileName))
-fun isSvgFileName(fileName: String): Boolean = extensionOf(fileName) == SVG_EXTENSION
 fun isHtmlFileName(fileName: String): Boolean = HTML_EXTENSIONS.contains(extensionOf(fileName))
 
 /** How the file viewer renders a file: fetched image bytes, a media player, HTML preview, a details card, or text. */

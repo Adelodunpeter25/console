@@ -17,8 +17,6 @@ fun isNewChatId(id: String?): Boolean = id != null && id.startsWith(NEW_CHAT_PRE
 fun isDraftSession(state: ChatSessionState): Boolean =
     state.input.trim().isNotEmpty() || state.attachments.isNotEmpty()
 
-fun hasPersistableDraft(state: ChatSessionState): Boolean = isDraftSession(state)
-
 /**
  * The unsent drafts the chat list shows as rows of their own. The list is
  * rebuilt whenever this changes, so it keeps only these: a chat that is
@@ -63,11 +61,6 @@ fun createEphemeralDraftHeader(
         updated_at = now,
         status = "idle",
     )
-}
-
-fun isDraftHeader(session: SessionListItem, state: ChatSessionState?): Boolean {
-    if (state == null) return false
-    return session.title_pending.not() && isDraftSession(state) && session.status == "idle"
 }
 
 data class GroupedProjectSection(

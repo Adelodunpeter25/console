@@ -45,17 +45,8 @@ private val SERVER_KEY_ICONS: Map<String, ImageVector> = mapOf(
 fun getToolIcon(call: ToolCall): ImageVector =
     SERVER_KEY_ICONS[call.icon] ?: TablerIcons.Outline.Tool
 
-fun formatUnknown(v: Any?): String = when (v) {
-    null -> "null"
-    is String -> v
-    else -> v.toString()
-}
-
 fun getFileName(filePath: String?): String =
     if (filePath.isNullOrEmpty()) "" else SharedNative.baseName(filePath)
-
-fun toRelativePath(filePath: String?, cwd: String?): String =
-    if (filePath.isNullOrEmpty()) "" else SharedNative.toolRelativePath(filePath, cwd)
 
 /** Collapse every whitespace run (newlines, tabs, spaces) to single spaces so
  * a summary always fits on one line. */

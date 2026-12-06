@@ -16,14 +16,9 @@ fun usageStatusColor(status: String?): String = when (status) {
 
 fun statusForLimit(limit: UsageLimit): String? = limit.status?.takeIf { it.isNotBlank() }
 
-fun colorForLimit(limit: UsageLimit): String = usageStatusColor(statusForLimit(limit))
-
 /** Bar percentage 0..100, computed by the server. */
 fun getBarPercent(limit: UsageLimit): Double =
     limit.amount?.used_percent?.coerceIn(0.0, 100.0) ?: 0.0
-
-fun getUsedPercent(limit: UsageLimit): Int? =
-    limit.amount?.used_percent?.let { Math.round(it).toInt() }
 
 /** Severity of a meter, mapped to a colour by the UI. */
 enum class UsageTone { Normal, Warning, Danger }
@@ -42,8 +37,6 @@ fun formatContextUsage(usedTokens: Long, contextWindow: Long): String =
 
 /** Percent used for a limit, 0..100, computed by the server. */
 fun usedPercent(limit: UsageLimit): Double = getBarPercent(limit)
-
-fun formatUsageAmount(value: Double, unit: String): String = SharedNative.usageAmount(value, unit)
 
 /** The right-hand value on a limit row: "3.2h/5.0h", "812 used", or just "42%". */
 fun formatUsageValue(limit: UsageLimit, percent: Double): String = SharedNative.usageValue(

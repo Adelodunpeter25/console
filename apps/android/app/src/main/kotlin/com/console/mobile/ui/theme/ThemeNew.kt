@@ -90,18 +90,6 @@ object NewTheme {
     val ChipRadius = 12.dp
 }
 
-/** Expressive spring specs shared across buttons, pills, and transitions. */
-object ConsoleMotion {
-    val FastSpatial = androidx.compose.animation.core.spring<Float>(
-        dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
-        stiffness = androidx.compose.animation.core.Spring.StiffnessMedium,
-    )
-    val FastEffects = androidx.compose.animation.core.spring<androidx.compose.ui.graphics.Color>(
-        dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
-        stiffness = androidx.compose.animation.core.Spring.StiffnessMedium,
-    )
-}
-
 /** Colour for a usage meter of this severity. */
 fun UsageTone.color(): Color = when (this) {
     UsageTone.Normal -> NewTheme.Gauge

@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
@@ -75,25 +74,6 @@ fun BoxScope.BlurredHeaderScrim(
                     )
                 ),
         )
-    }
-}
-
-/**
- * A shared progressive/frosted blur header container for screens whose content scrolls
- * underneath the header bar.
- */
-@Composable
-fun BlurredHeaderContainer(
-    modifier: Modifier = Modifier,
-    backgroundColor: Color = NewTheme.Background,
-    blurRadius: Dp = HeaderBlurRadius,
-    height: Dp = PageHeaderHeight,
-    hazeState: HazeState? = LocalHazeState.current,
-    content: @Composable () -> Unit,
-) {
-    Box(modifier = modifier.fillMaxWidth().height(height)) {
-        BlurredHeaderScrim(backgroundColor, blurRadius, hazeState)
-        content()
     }
 }
 

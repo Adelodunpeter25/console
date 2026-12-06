@@ -92,19 +92,6 @@ fun splitRing(weights: List<Float>, gap: Float, min: Float): List<RingSpan> {
 }
 
 /**
- * The changes list: one row per file across the whole session, flat and
- * sorted by path so files from one folder still sit together. The server
- * returns rows newest-first, so keeping the first for a path shows the
- * latest turn's diff, the same choice the desktop's All Turns scope makes.
- */
-fun buildRows(files: List<SessionFileChange>, repoPath: String?): List<ChangesRow> =
-    files.distinctBy { it.path }
-        .sortedBy { it.path }
-        .map { f ->
-            ChangesRow("file:${f.path}", f.path, baseOf(f.path), stripRepoPrefix(f.path, repoPath), f.status, f.additions, f.deletions, f.turn_index)
-        }
-
-/**
  * The same row model, built from git's file entries: the working tree or one
  * commit. Git reports absolute paths, so each is made repo-relative first —
  * otherwise the folder hint would spell out the whole checkout path.

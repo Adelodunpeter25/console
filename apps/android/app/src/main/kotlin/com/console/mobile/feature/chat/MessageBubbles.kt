@@ -53,12 +53,3 @@ fun MessageBubbleItem(
         }
     }
 }
-
-fun visibleMessages(messages: List<AgentMessage>): List<AgentMessage> =
-    messages.filter { msg ->
-        when (msg) {
-            is ToolResultMessage -> false
-            is AssistantMessage -> msg.content.none { it is ToolCallPart }
-            else -> true
-        }
-    }

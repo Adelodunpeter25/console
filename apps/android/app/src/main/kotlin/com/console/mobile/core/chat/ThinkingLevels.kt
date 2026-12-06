@@ -15,23 +15,6 @@ fun effectiveThinkingLevel(supported: List<String>, saved: String?, default: Str
         ?: supported.first()
 }
 
-/** The level after [current], wrapping around. Null when the model has no levels. */
-fun nextThinkingLevel(supported: List<String>, current: String?): String? {
-    if (supported.isEmpty()) return null
-    val index = supported.indexOf(current).coerceAtLeast(0)
-    return supported[(index + 1) % supported.size]
-}
-
-/**
- * Step label like desktop's "3/5". A leading "none" level counts as step 0 so
- * "off" reads "0/N" rather than shifting every other level up by one.
- */
-fun thinkingStepLabel(supported: List<String>, current: String?): String? {
-    val level = current?.takeIf { it in supported } ?: return null
-    val index = supported.indexOf(level)
-    return if (supported.first() == "none") "$index/${supported.size - 1}" else "${index + 1}/${supported.size}"
-}
-
 /**
  * Brain-icon color per level, ported from desktop's `thinking_level_color`
  * (`apps/desktop/crates/console-ui/src/common/thinking_stepper.rs`).

@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,7 +24,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.console.mobile.ui.theme.NewTheme
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
-import io.github.lyxnx.compose.ui.tablericons.outline.Edit
 import io.github.lyxnx.compose.ui.tablericons.outline.Search
 import io.github.lyxnx.compose.ui.tablericons.outline.X
 
@@ -83,40 +81,6 @@ fun SearchInput(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(TablerIcons.Outline.X, contentDescription = null, tint = NewTheme.TextSecondary, modifier = Modifier.size(14.dp))
-            }
-        }
-    }
-}
-
-/**
- * Sticky bottom search: a [SearchInput] plus an optional round compose button.
- *
- * It holds the only text input on its screen, so it rides above the keyboard.
- * The keyboard inset belongs to the frosted bar that holds it — the blur has
- * to lift with the bar, or the scrim is left behind under the keyboard.
- */
-@Composable
-fun SearchBar(
-    value: String,
-    onValueChange: (String) -> Unit,
-    modifier: Modifier = Modifier,
-    placeholder: String = "Search threads",
-    onComposePress: (() -> Unit)? = null,
-    composeEnabled: Boolean = true,
-) {
-    Row(
-        modifier = modifier.fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        SearchInput(value = value, onValueChange = onValueChange, placeholder = placeholder, modifier = Modifier.weight(1f).padding(end = 8.dp))
-        if (onComposePress != null) {
-            Box(
-                modifier = Modifier.size(48.dp).clip(CircleShape).background(NewTheme.Card)
-                    .clickable(enabled = composeEnabled, onClickLabel = "New chat", onClick = onComposePress),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(TablerIcons.Outline.Edit, contentDescription = "New chat", tint = NewTheme.TextPrimary)
             }
         }
     }

@@ -84,10 +84,3 @@ fun TintPill(
         Text(text, color = tint, fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
-
-/** A small tinted pill with a chat's status. A null status reads as Idle. */
-@Composable
-fun StatusPill(status: SessionStatus?, modifier: Modifier = Modifier) {
-    val s = status ?: SessionStatus.Idle
-    TintPill(s.label(), s.tint(), modifier, pulsingDot = s == SessionStatus.Working)
-}

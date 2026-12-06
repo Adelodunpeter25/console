@@ -43,7 +43,6 @@ import com.console.mobile.feature.chat.DiffView
 import com.console.mobile.ui.components.FileIcon
 import com.console.mobile.ui.components.common.new.Banner
 import com.console.mobile.ui.components.common.new.InlineEmptyState
-import com.console.mobile.ui.components.common.new.Note
 import com.console.mobile.ui.components.common.new.SkeletonBlock
 import com.console.mobile.ui.theme.NewTheme
 

@@ -68,8 +68,6 @@ data class ChatSessionState(
     val loadingOlder: Boolean = false,
 )
 
-val EMPTY_CHAT_SESSION = ChatSessionState()
-
 data class ChatSnapshot(
     val turns: List<TranscriptTurn> = emptyList(),
     val streamingText: String = "",

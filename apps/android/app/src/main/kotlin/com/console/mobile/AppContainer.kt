@@ -1,7 +1,6 @@
 package com.console.mobile
 
 import android.content.Context
-import com.console.mobile.core.forward.LocalForwardManager
 import com.console.mobile.core.notification.LocalNotificationPresenter
 import com.console.mobile.core.notification.NotificationCoordinator
 import com.console.mobile.data.api.HttpTransport
@@ -36,7 +35,6 @@ import com.console.mobile.data.store.EnvironmentsStateHolder
 import com.console.mobile.data.store.FsStateHolder
 import com.console.mobile.data.store.IntegrationsStateHolder
 import com.console.mobile.data.store.McpStateHolder
-import com.console.mobile.data.store.MobileTab
 import com.console.mobile.data.store.ProjectStateHolder
 import com.console.mobile.data.store.ProviderStateHolder
 import com.console.mobile.data.store.SessionStateHolder

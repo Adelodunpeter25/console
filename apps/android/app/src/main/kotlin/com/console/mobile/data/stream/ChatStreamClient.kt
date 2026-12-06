@@ -1,6 +1,7 @@
 package com.console.mobile.data.stream
 
 import com.console.mobile.data.api.ConsoleJson
+import com.console.mobile.data.api.getRunStreamPath
 import com.console.mobile.data.model.AgentSessionEvent
 import com.console.mobile.data.model.BackgroundWorkOutputFrame
 import kotlinx.coroutines.CancellationException
@@ -13,9 +14,6 @@ import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
@@ -67,8 +65,7 @@ class ChatStreamClient(
         since: Long? = null,
         authToken: String? = null,
     ): Flow<StreamOutcome> {
-        val base = "${baseUrl.trimEnd('/')}/api/sessions/$sessionId/run/stream"
-        val url = if (since != null) "$base?since=$since" else base
+        val url = "${baseUrl.trimEnd('/')}${getRunStreamPath(sessionId, since)}"
         return stream(url = url, method = Method.Get, authToken = authToken)
     }
 
@@ -241,11 +238,4 @@ sealed interface StreamOutcome {
     data object Opened : StreamOutcome
     data class Frame(val frame: SseStreamFrame) : StreamOutcome
     data class End(val end: StreamEnd) : StreamOutcome
-}
-
-/** Extract HTTP status from an error envelope body when present. */
-fun parseErrorStatus(body: String): Int? = try {
-    ConsoleJson.parseToJsonElement(body).jsonObject["status"]?.jsonPrimitive?.intOrNull
-} catch (_: Exception) {
-    null
 }

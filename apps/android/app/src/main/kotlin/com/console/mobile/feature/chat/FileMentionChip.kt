@@ -1,19 +1,11 @@
 package com.console.mobile.feature.chat
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
@@ -36,41 +28,6 @@ import com.console.mobile.ui.theme.NewTheme
 
 /** Accent for file-mention pills, matching the desktop theme accent. */
 internal val MentionAccent = NewTheme.Accent
-
-/**
- * Inline file-mention pill: file-type icon + filename, accent wash.
- * Desktop parity (file_mention_chip.rs).
- */
-@Composable
-fun FileMentionChip(path: String, label: String = path.trimEnd('/').substringAfterLast('/')) {
-    val isDir = path.endsWith('/')
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(MentionAccent.copy(alpha = 0.10f))
-            .border(1.dp, MentionAccent.copy(alpha = 0.28f), RoundedCornerShape(4.dp))
-            .padding(horizontal = 6.dp, vertical = 1.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (isDir) {
-            androidx.compose.material3.Icon(
-                TablerIcons.Outline.Folder,
-                contentDescription = null,
-                tint = MentionAccent,
-                modifier = Modifier.size(11.dp),
-            )
-        } else {
-            FileIcon(filename = label, sizeDp = 11, modifier = Modifier.size(11.dp))
-        }
-        Text(
-            label,
-            color = MentionAccent,
-            fontSize = 12.sp,
-            fontFamily = ConsoleMonoFamily,
-            modifier = Modifier.padding(start = 4.dp),
-        )
-    }
-}
 
 /**
  * Annotated bubble text: the `@` is replaced by an inline file icon and only
@@ -267,11 +224,6 @@ internal fun buildMentionVisual(
         }
     }
     return MentionVisual(styled, mapping, segs)
-}
-
-fun mentionVisualTransformation(mentions: List<FileMention>, skillMentions: List<com.console.mobile.core.util.SkillMention> = emptyList(), chatMentions: List<com.console.mobile.core.util.ChatMention> = emptyList()) = VisualTransformation { text ->
-    val visual = buildMentionVisual(text.text, mentions, skillMentions, chatMentions)
-    TransformedText(visual.text, visual.mapping)
 }
 
 /** Fixed visual (precomputed for the current buffer) as a transformation. */
