@@ -74,7 +74,7 @@ fun FilePreviewSheet(
 
     val fileName = resolvedPath.substringAfterLast('/')
     val kind = filePreviewKind(fileName)
-    BaseSheet(onDismiss = onDismiss, title = fileName, scrollable = false, skipPartiallyExpanded = true) {
+    BaseSheet(onDismiss = onDismiss, title = fileName, scrollable = false, skipPartiallyExpanded = true, sheetGesturesEnabled = false) {
         CompositionLocalProvider(LocalBringIntoViewSpec provides NoBringIntoView) {
         if (kind == FilePreviewKind.HTML) {
             // A WebView cannot live in this sheet: use the full-screen page or
