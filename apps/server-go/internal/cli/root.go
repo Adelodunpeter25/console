@@ -155,13 +155,19 @@ func Execute() {
 	logsCmd.Flags().BoolVar(&logsTrim, "trim", false, "Roll the daemon log over now instead of printing it")
 	root.AddCommand(logsCmd)
 
-	root.AddCommand(&cobra.Command{
+	upgradeForce := false
+	upgradeCmd := &cobra.Command{
 		Use:   "upgrade",
-		Short: "Re-download the latest console binary and restart the daemon",
+		Short: "Download the latest console binary and restart the daemon",
+		Long: "Fetch the newest published build, unless this binary already is it.\n" +
+			"The published commit is compared against this build's own, so an\n" +
+			"up-to-date install reports that and does nothing.",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return commands.UpgradeDaemon()
+			return commands.UpgradeDaemon(commands.UpgradeOptions{Force: upgradeForce})
 		},
-	})
+	}
+	upgradeCmd.Flags().BoolVar(&upgradeForce, "force", false, "Re-download even when this build already matches the published commit")
+	root.AddCommand(upgradeCmd)
 
 	restartPort := ""
 	restartHost := ""

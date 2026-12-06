@@ -1,7 +1,13 @@
-// Upgrade command - blind re-download of the latest `console` binary.
-// There are no version tags and no "already
-// current" check — every push to main rebuilds the rolling release, so
-// upgrade always fetches and swaps (running it twice is harmless).
+// Upgrade command - re-download of the latest `console` binary.
+//
+// There are no version tags: every push to main rebuilds the rolling release
+// and the newest build wins. The commit the release was built from is
+// published beside the binary, so "is there anything new?" is answered by
+// comparing that against this build's own commit instead of downloading
+// something already identical.
+//
+// The check is advisory. An unstamped build (go run, a local dev binary, a
+// release predating the stamp) cannot prove it is current, so it upgrades.
 package commands
 
 import (
@@ -18,6 +24,41 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/cli/daemon"
 )
 
+// upgradeURL is where assets are fetched from: the override when set, so a
+// mirror (or a test) can serve them, and the public release otherwise.
+func upgradeURL(asset string) string {
+	base := strings.TrimRight(upgradeBase, "/")
+	if base == "" {
+		base = upgradeBaseURL
+	}
+	return base + "/" + asset
+}
+
+// publishedCommitURL is the release asset naming the commit the published
+// binary was built from, written by the release workflow.
+func publishedCommitURL() string { return upgradeURL("console-server.commit") }
+
+// fetchPublishedCommit reads the published commit, or "" when the release
+// does not carry one (an older release, or an asset that failed to upload).
+// Best-effort by design: a missing stamp must never block an upgrade.
+func fetchPublishedCommit() string {
+	resp, err := upgradeClient.Get(publishedCommitURL()) //nolint:gosec // fixed release URL
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return ""
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 256))
+	if err != nil {
+		return ""
+	}
+	// The asset holds a full sha; the refusal to shorten it lives in
+	// ShortSHA, so store both sides at the same width here.
+	return strings.TrimSpace(string(body))
+}
+
 // upgradeClient bounds a download. The zero-value client waits forever on a
 // stalled connection, which is how `console upgrade` would hang with no
 // explanation.
@@ -32,6 +73,10 @@ const (
 	upgradeRepo    = "Adelodunpeter25/console"
 	upgradeBaseURL = "https://github.com/" + upgradeRepo + "/releases/download/console-server"
 )
+
+// upgradeBase lets a test or an air-gapped mirror point the whole upgrade at
+// another host. Empty means the public release URL.
+var upgradeBase = os.Getenv("CONSOLE_UPGRADE_BASE")
 
 // upgradeTarget is where the new binary and fff sidecar land.
 type upgradeTarget struct {
@@ -224,12 +269,29 @@ func replaceFile(src, dest string) error {
 	return nil
 }
 
-// UpgradeDaemon downloads the latest binary + fff sidecar and restarts.
-func UpgradeDaemon() error {
+// UpgradeOptions configures upgrade.
+type UpgradeOptions struct {
+	// Force upgrades even when this build already matches the published
+	// commit, for re-staging damaged sidecars.
+	Force bool
+}
+
+// UpgradeDaemon downloads the latest binary + fff sidecar and restarts, unless
+// this build already matches the published commit.
+func UpgradeDaemon(options UpgradeOptions) error {
 	target, err := resolveUpgradeTarget()
 	if err != nil {
 		return err
 	}
+
+	current := ShortSHA(vcsSetting("vcs.revision"))
+	if published := fetchPublishedCommit(); published != "" && !options.Force &&
+		ShortSHA(published) == current && current != "dev" {
+		fmt.Printf("Already up to date (%s). Nothing to do.\n", ShortSHA(published))
+		fmt.Println("Run 'console upgrade --force' to re-download anyway.")
+		return nil
+	}
+
 	before := daemon.GetStatus()
 	wasRunning := before.Running
 	port := before.Port
@@ -257,12 +319,12 @@ func UpgradeDaemon() error {
 		note      string
 	}
 	assets := []asset{
-		{upgradeBaseURL + "/" + target.binAsset, target.binPath, 0o755, true, ""},
-		{upgradeBaseURL + "/" + target.libAsset, target.libPath, 0o644, true, ""},
-		{upgradeBaseURL + "/" + target.cuaAsset, target.cuaPath, 0o644, false, "computer-use will be unavailable"},
+		{upgradeURL(target.binAsset), target.binPath, 0o755, true, ""},
+		{upgradeURL(target.libAsset), target.libPath, 0o644, true, ""},
+		{upgradeURL(target.cuaAsset), target.cuaPath, 0o644, false, "computer-use will be unavailable"},
 	}
 	if target.voxlPath != "" {
-		assets = append(assets, asset{upgradeBaseURL + "/" + target.voxlAsset, target.voxlPath, 0o644, false, "Computer tab may be unavailable"})
+		assets = append(assets, asset{upgradeURL(target.voxlAsset), target.voxlPath, 0o644, false, "Computer tab may be unavailable"})
 	}
 
 	errs := make([]error, len(assets))

@@ -192,6 +192,13 @@ jobs:
           path: dist
           merge-multiple: true
 
+      # `console upgrade` compares this against its own build before touching
+      # anything, so running it when nothing changed is a no-op. Without it the
+      # client can only guess, and a blind re-download plus a daemon restart is
+      # a disruptive answer to "am I current?".
+      - name: Stamp the published commit
+        run: echo "${{ github.sha }}" > dist/console-server.commit
+
       # Retried: the upload itself usually succeeds but the action's final
       # release API call occasionally times out (Headers Timeout Error).
       # Re-runs are safe — assets are deleted then re-uploaded.
@@ -207,6 +214,7 @@ jobs:
             prerelease: false
             make_latest: true
             files: |
+              dist/console-server.commit
               dist/console-linux-x64
               dist/libfff_c-linux-x64.so
               dist/libcua_driver_sdk-linux-x64.so
