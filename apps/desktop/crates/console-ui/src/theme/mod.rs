@@ -1,7 +1,7 @@
 pub mod constants;
 pub use constants::*;
 
-use gpui::{App, Global, Hsla, Window, WindowAppearance, hsla, rgb, transparent_black};
+use gpui::{App, Global, Hsla, WindowAppearance, hsla, rgb, transparent_black};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum ThemePreference {
@@ -19,15 +19,6 @@ fn resolves_to_dark(preference: ThemePreference, system_appearance: WindowAppear
         ),
         ThemePreference::Light => false,
         ThemePreference::Dark => true,
-    }
-}
-
-#[cfg(target_os = "macos")]
-fn native_override(preference: ThemePreference) -> Option<bool> {
-    match preference {
-        ThemePreference::System => None,
-        ThemePreference::Light => Some(false),
-        ThemePreference::Dark => Some(true),
     }
 }
 
@@ -263,24 +254,4 @@ pub fn init(cx: &mut App) {
         },
         cx,
     );
-}
-
-/// Switch the active palette and update the native window appearance to match.
-pub fn apply_theme_preference(preference: ThemePreference, window: &mut Window, cx: &mut App) {
-    let is_dark = resolves_to_dark(preference, cx.window_appearance());
-    set_active_theme(
-        if is_dark {
-            Theme::dark()
-        } else {
-            Theme::light()
-        },
-        cx,
-    );
-    // On macOS: request native dark/light appearance override.
-    #[cfg(target_os = "macos")]
-    {
-        let override_val = native_override(preference);
-        let _ = override_val; // consumed by platform layer if needed
-    }
-    window.refresh();
 }

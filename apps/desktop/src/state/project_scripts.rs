@@ -108,42 +108,6 @@ impl ConsoleDesktopApp {
         (project_id.to_owned(), worktree.map(str::to_owned))
     }
 
-    /// Fetch script definitions (once per project) and reconnect to any runs
-    /// the server still holds. Cheap guards make this safe to call on every
-    /// render while the bottom panel is visible.
-    #[allow(dead_code)]
-    pub fn ensure_project_scripts(&mut self, cx: &mut Context<Self>) {
-        let Some(project_id) = self.active_scripts_project_id() else {
-            return;
-        };
-        let loaded = self
-            .project_scripts_by_project
-            .get(&project_id)
-            .is_some_and(|state| state.loading || state.loaded);
-        if loaded {
-            return;
-        }
-        self.fetch_project_scripts(project_id, cx);
-    }
-
-    /// Re-read `console.toml` even when already loaded, so edits never need
-    /// an app restart. Runs and expanded rows merge by script id, so a
-    /// refresh never collapses open output or drops a live tail.
-    #[allow(dead_code)]
-    pub fn refresh_project_scripts(&mut self, cx: &mut Context<Self>) {
-        let Some(project_id) = self.active_scripts_project_id() else {
-            return;
-        };
-        let loading = self
-            .project_scripts_by_project
-            .get(&project_id)
-            .is_some_and(|state| state.loading);
-        if loading {
-            return;
-        }
-        self.fetch_project_scripts(project_id, cx);
-    }
-
     #[allow(dead_code)]
     fn fetch_project_scripts(&mut self, project_id: String, cx: &mut Context<Self>) {
         let state = self

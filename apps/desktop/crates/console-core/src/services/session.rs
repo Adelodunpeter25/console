@@ -476,47 +476,6 @@ impl SessionService {
         }
     }
 
-    /// `POST /api/sessions/:id/changes/reviewed` — mark or unmark a single
-    /// file change as reviewed, scoped to `(path, turn_index)`.
-    pub async fn set_change_reviewed(
-        &self,
-        id: &str,
-        path: &str,
-        turn_index: u32,
-        reviewed: bool,
-    ) -> Result<()> {
-        let url = self
-            .transport
-            .url(&format!("/api/sessions/{}/changes/reviewed", id))
-            .await;
-        let resp = self
-            .transport
-            .client()
-            .post(&url)
-            .headers(self.transport.build_headers().await)
-            .json(&serde_json::json!({
-                "path": path,
-                "turnIndex": turn_index,
-                "reviewed": reviewed,
-            }))
-            .send()
-            .await
-            .context("Failed to set session change reviewed state")?;
-
-        if resp.status().is_success() {
-            return Ok(());
-        }
-
-        let body: ApiResponse<serde_json::Value> = self
-            .transport
-            .decode_json(resp)
-            .await
-            .context("Failed to parse set change reviewed response")?;
-        Err(anyhow!(body.error.unwrap_or_else(|| {
-            "Failed to set change reviewed state".into()
-        })))
-    }
-
     /// `GET /api/sessions/:id/suggestions` — follow-up prompts kept for a
     /// session until its next run starts.
     pub async fn get_suggestions(&self, id: &str) -> Result<Vec<String>> {

@@ -57,11 +57,6 @@ impl ComposerMention {
         self.path.starts_with(SKILL_PATH_PREFIX)
     }
 
-    /// The skill's name, when this is a skill chip.
-    pub fn skill_name(&self) -> Option<&str> {
-        self.path.strip_prefix(SKILL_PATH_PREFIX)
-    }
-
     /// A chat chip over `range`, whose text is `$<slug>`.
     pub fn chat(range: Range<usize>, slug: &str) -> Self {
         Self {
@@ -73,11 +68,6 @@ impl ComposerMention {
 
     pub fn is_chat(&self) -> bool {
         self.path.starts_with(CHAT_PATH_PREFIX)
-    }
-
-    /// The referenced chat's slug, when this is a chat chip.
-    pub fn chat_slug(&self) -> Option<&str> {
-        self.path.strip_prefix(CHAT_PATH_PREFIX)
     }
 }
 

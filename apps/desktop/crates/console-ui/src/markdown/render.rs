@@ -613,20 +613,8 @@ impl MarkdownView {
         view
     }
 
-    /// Reattach an existing parsed view without animating text that arrived
-    /// while its session was off screen.
-    pub fn seed_streaming_baseline(&self) {
-        *self.veil.borrow_mut() = RowVeil::seeded();
-    }
-
     /// Point the view at `text`. `mend` closes hanging inline markers, which is
     /// wanted while a response streams and not once it has settled.
-    /// Bytes of source this view retains. Parsed structures run to roughly
-    /// seventeen times this, so it is the honest unit for bounding a cache.
-    pub fn source_len(&self) -> usize {
-        self.parser.text().len()
-    }
-
     pub fn set_text(&mut self, text: &str, mend: bool) {
         let was_streaming = self.streaming.replace(mend);
         if !mend && was_streaming {
@@ -807,11 +795,6 @@ impl<'a> Ctx<'a> {
 
     pub fn with_link_handler(mut self, handler: LinkHandler) -> Self {
         self.link_handler = Some(handler);
-        self
-    }
-
-    pub fn with_streaming_animation(mut self, animate: bool) -> Self {
-        self.animate_streaming = animate;
         self
     }
 

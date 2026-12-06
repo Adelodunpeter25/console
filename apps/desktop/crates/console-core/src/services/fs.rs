@@ -91,49 +91,6 @@ impl FsService {
         }
     }
 
-    pub async fn get_tree(
-        &self,
-        path: Option<&str>,
-        depth: Option<usize>,
-    ) -> Result<FsDirectoryTree> {
-        let mut url = self.transport.url("/api/fs/tree").await;
-        let mut params = Vec::new();
-        if let Some(p) = path {
-            params.push(format!("path={}", urlencoding::encode(p)));
-        }
-        if let Some(d) = depth {
-            params.push(format!("depth={}", d));
-        }
-        if !params.is_empty() {
-            url.push('?');
-            url.push_str(&params.join("&"));
-        }
-
-        let resp = self
-            .transport
-            .client()
-            .get(&url)
-            .headers(self.transport.build_headers().await)
-            .send()
-            .await
-            .context("Failed to get directory tree")?;
-
-        let body: ApiResponse<FsDirectoryTree> = self
-            .transport
-            .decode_json(resp)
-            .await
-            .context("Failed to parse directory tree response")?;
-        if body.success {
-            body.data
-                .ok_or_else(|| anyhow!("Directory tree data is missing"))
-        } else {
-            Err(anyhow!(
-                body.error
-                    .unwrap_or_else(|| "Failed to get directory tree".into())
-            ))
-        }
-    }
-
     pub async fn read_file(&self, path: &str) -> Result<FsFileContent> {
         self.read_file_with_etag(path)
             .await

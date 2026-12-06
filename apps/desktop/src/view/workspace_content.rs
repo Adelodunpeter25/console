@@ -901,7 +901,7 @@ impl ConsoleDesktopApp {
         // commit's file list once and keeps it, while the working tree's rows
         // stay cached for switching back.
         let rows_key = ConsoleDesktopApp::changes_review_rows_key(&tab_id, commit.as_deref());
-        if let Some(sha) = commit.as_deref() {
+        if commit.is_some() {
             // A commit is fixed: fetch it once, then leave it alone.
             if !self.changes_review_data.contains_key(&rows_key) {
                 self.changes_review_data

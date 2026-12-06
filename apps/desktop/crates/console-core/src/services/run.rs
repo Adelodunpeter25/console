@@ -215,70 +215,6 @@ impl RunService {
         }
     }
 
-    pub async fn get_queued_prompt(&self, session_id: &str) -> Result<Option<QueuedPrompt>> {
-        let url = self
-            .transport
-            .url(&format!("/api/sessions/{}/queue", session_id))
-            .await;
-        let resp = self
-            .transport
-            .client()
-            .get(&url)
-            .headers(self.transport.build_headers().await)
-            .send()
-            .await
-            .context("Failed to get queued prompt")?;
-
-        let body: ApiResponse<Option<QueuedPrompt>> = self
-            .transport
-            .decode_json(resp)
-            .await
-            .context("Failed to parse queued prompt response")?;
-        if body.success {
-            Ok(body.data.flatten())
-        } else {
-            Err(anyhow!(
-                body.error
-                    .unwrap_or_else(|| "Failed to get queued prompt".into())
-            ))
-        }
-    }
-
-    /// Every queued prompt, next to run first.
-    pub async fn get_queued_prompts(&self, session_id: &str) -> Result<Vec<QueuedPrompt>> {
-        #[derive(serde::Deserialize)]
-        struct QueuedPrompts {
-            #[serde(default, rename = "queuedPrompts")]
-            queued_prompts: Vec<QueuedPrompt>,
-        }
-        let url = self
-            .transport
-            .url(&format!("/api/sessions/{}/queue/all", session_id))
-            .await;
-        let resp = self
-            .transport
-            .client()
-            .get(&url)
-            .headers(self.transport.build_headers().await)
-            .send()
-            .await
-            .context("Failed to get queued prompts")?;
-
-        let body: ApiResponse<QueuedPrompts> = self
-            .transport
-            .decode_json(resp)
-            .await
-            .context("Failed to parse queued prompts response")?;
-        if body.success {
-            Ok(body.data.map(|d| d.queued_prompts).unwrap_or_default())
-        } else {
-            Err(anyhow!(
-                body.error
-                    .unwrap_or_else(|| "Failed to get queued prompts".into())
-            ))
-        }
-    }
-
     /// Remove one queued prompt; true when it was queued.
     pub async fn delete_queued_prompt(&self, session_id: &str, queue_id: &str) -> Result<bool> {
         let url = self
@@ -308,73 +244,6 @@ impl RunService {
             Err(anyhow!(
                 body.error
                     .unwrap_or_else(|| "Failed to delete queued prompt".into())
-            ))
-        }
-    }
-
-    pub async fn edit_queued_prompt(
-        &self,
-        session_id: &str,
-        payload: RunPromptDto,
-    ) -> Result<QueuedPrompt> {
-        let url = self
-            .transport
-            .url(&format!("/api/sessions/{}/queue", session_id))
-            .await;
-        let resp = self
-            .transport
-            .client()
-            .put(&url)
-            .headers(self.transport.build_headers().await)
-            .json(&payload)
-            .send()
-            .await
-            .context("Failed to edit queued prompt")?;
-
-        let body: ApiResponse<QueuedPrompt> = self
-            .transport
-            .decode_json(resp)
-            .await
-            .context("Failed to parse edit queued prompt response")?;
-        if body.success {
-            body.data
-                .ok_or_else(|| anyhow!("Edit queued prompt response missing data"))
-        } else {
-            Err(anyhow!(
-                body.error
-                    .unwrap_or_else(|| "Failed to edit queued prompt".into())
-            ))
-        }
-    }
-
-    pub async fn clear_queued_prompt(&self, session_id: &str) -> Result<bool> {
-        let url = self
-            .transport
-            .url(&format!("/api/sessions/{}/queue", session_id))
-            .await;
-        let resp = self
-            .transport
-            .client()
-            .delete(&url)
-            .headers(self.transport.build_headers().await)
-            .send()
-            .await
-            .context("Failed to clear queued prompt")?;
-
-        let body: ApiResponse<serde_json::Value> = self
-            .transport
-            .decode_json(resp)
-            .await
-            .context("Failed to parse clear queued prompt response")?;
-        if body.success {
-            Ok(body
-                .data
-                .and_then(|v| v.get("deleted").and_then(|b| b.as_bool()))
-                .unwrap_or(true))
-        } else {
-            Err(anyhow!(
-                body.error
-                    .unwrap_or_else(|| "Failed to clear queued prompt".into())
             ))
         }
     }
@@ -468,38 +337,5 @@ impl RunService {
                 "Failed to cancel background work".into()
             }))),
         }
-    }
-
-    /// Live output of a detached shell, pushed as the shell writes it. Each
-    /// frame is a delta; fold them with `BackgroundWorkOutput::apply_frame`.
-    /// The stream ends once the shell is no longer running.
-    pub async fn stream_background_work_output(
-        &self,
-        session_id: &str,
-        work_id: &str,
-    ) -> Result<Pin<Box<dyn futures_util::Stream<Item = Result<BackgroundWorkOutputFrame>> + Send>>>
-    {
-        let url = self
-            .transport
-            .url(&format!(
-                "/api/sessions/{session_id}/background-work/{work_id}/output/stream"
-            ))
-            .await;
-        let resp = self
-            .transport
-            .client()
-            .get(&url)
-            .headers(self.transport.build_headers().await)
-            .send()
-            .await
-            .context("Failed to open background work output stream")?;
-        if !resp.status().is_success() {
-            let status = resp.status();
-            let text = resp.text().await.unwrap_or_default();
-            return Err(anyhow!("Output stream failed with status {status}: {text}"));
-        }
-        Ok(Box::pin(SseStreamReader::parse_typed_stream::<
-            BackgroundWorkOutputFrame,
-        >(resp)))
     }
 }

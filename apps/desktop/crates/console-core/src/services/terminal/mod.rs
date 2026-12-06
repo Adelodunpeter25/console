@@ -1,9 +1,8 @@
 use crate::types::terminal::{
     TerminalBackend, TerminalClientEvent, TerminalClientMessage, TerminalGridSnapshot, TerminalId,
-    TerminalRecord, TerminalServerMessage, TerminalSize, TerminalSpawnParams, TerminalStatus,
+    TerminalServerMessage, TerminalSize, TerminalSpawnParams, TerminalStatus,
 };
 use crate::utils::HttpTransport;
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::{Notify, RwLock, mpsc};
@@ -177,31 +176,6 @@ impl TerminalService {
         // messages stay JSON. See docs/plan/terminal-binary-protocol-plan.md.
         url.push_str("&proto=binary");
         url
-    }
-
-    /// In-memory registry helper — find a live (spawning/running) terminal for a project,
-    /// preferring one whose `cwd` matches. Mirrors mobile `findLiveTerminal(projectId,cwd)`.
-    pub fn find_live<'a>(
-        records: &'a HashMap<TerminalId, TerminalRecord>,
-        project_id: &str,
-        cwd: Option<&str>,
-    ) -> Option<&'a TerminalRecord> {
-        let candidates: Vec<&TerminalRecord> = records
-            .values()
-            .filter(|r| {
-                r.project_id.as_deref() == Some(project_id)
-                    && matches!(r.status, TerminalStatus::Spawning | TerminalStatus::Running)
-            })
-            .collect();
-        if candidates.is_empty() {
-            return None;
-        }
-        if let Some(c) = cwd
-            && let Some(exact) = candidates.iter().find(|r| r.cwd.as_deref() == Some(c))
-        {
-            return Some(exact);
-        }
-        candidates.into_iter().next()
     }
 }
 

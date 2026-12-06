@@ -84,10 +84,6 @@ impl ConsoleClient {
         }
     }
 
-    pub fn terminal_service(&self) -> TerminalService {
-        TerminalService::new(self.transport.clone())
-    }
-
     /// The shared HTTP transport, for services that need it without owning
     /// the client.
     pub fn transport(&self) -> &HttpTransport {

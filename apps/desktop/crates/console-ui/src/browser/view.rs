@@ -26,7 +26,7 @@ use super::address::{
     AddressTarget, default_browser_title, display_url, is_secure_url, resolve_address, search_url,
     url_host,
 };
-use super::agent_script::{cap_result, wrap_script};
+use super::agent_script::cap_result;
 use super::host::{
     BrowserHost, HostCallbacks, HostContent, NativeNavigationError, SystemWebviewHost,
 };
@@ -685,29 +685,10 @@ impl BrowserView {
         .detach();
     }
 
-    pub fn is_inspecting(&self) -> bool {
-        self.inspecting
-    }
-
     pub fn evaluate_script(&self, script: &str) {
         if let Some(host) = &self.host {
             host.evaluate_script(script);
         }
-    }
-
-    /// Run an agent script whose value is posted back under `request_id`.
-    /// Collect it with `take_script_result`.
-    pub fn run_agent_script(&self, request_id: &str, script: &str) {
-        self.evaluate_script(&wrap_script(request_id, script));
-    }
-
-    /// Start a native PNG snapshot of the visible page. The returned slot
-    /// fills once the webview finishes; `None` when there is no live webview.
-    pub fn start_snapshot(&self) -> Option<crate::browser::host::SnapshotSlot> {
-        let host = self.host.as_ref()?;
-        let slot = crate::browser::host::SnapshotSlot::default();
-        host.take_snapshot(slot.clone());
-        Some(slot)
     }
 
     /// Remove and return the result posted for `request_id`, if it arrived.
@@ -717,11 +698,6 @@ impl BrowserView {
 
     pub fn active_inspection(&self) -> Option<&BrowserElementInspection> {
         self.active_inspection.as_ref()
-    }
-
-    pub fn clear_active_inspection(&mut self, cx: &mut Context<Self>) {
-        self.active_inspection = None;
-        cx.notify();
     }
 
     fn title_changed(&mut self, title: String, cx: &mut Context<Self>) {
@@ -761,16 +737,6 @@ impl BrowserView {
         }
     }
 
-    pub fn with_host(mut self, host: Rc<BrowserHost>) -> Self {
-        self.host = Some(host);
-        self
-    }
-
-    pub fn with_host_error(mut self, error: impl Into<String>) -> Self {
-        self.host_error = Some(error.into());
-        self
-    }
-
     /// Tab label shown in the right sidebar tab bar.
     pub fn tab_label(&self) -> Option<String> {
         if let Some(title) = self.page_title.as_deref().filter(|t| !t.trim().is_empty()) {
@@ -801,18 +767,6 @@ impl BrowserView {
 
     pub fn is_loading(&self) -> bool {
         self.loading
-    }
-
-    /// Why the native webview could not be created, if it failed.
-    pub fn host_error_message(&self) -> Option<&str> {
-        self.host_error.as_deref()
-    }
-
-    /// Description of the last failed navigation, if the page failed to load.
-    pub fn navigation_error_message(&self) -> Option<String> {
-        self.navigation_error
-            .as_ref()
-            .map(|err| err.localized_description.clone())
     }
 
     pub fn can_go_back(&self) -> bool {

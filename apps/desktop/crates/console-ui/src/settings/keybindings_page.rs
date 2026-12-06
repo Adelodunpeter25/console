@@ -854,16 +854,6 @@ fn entry_matches(entry: &KeybindingEntry, query: &str) -> bool {
     shortcut_search_text(entry).contains(&query)
 }
 
-/// Filter the catalog by description, action name, context, or shortcut text
-/// (e.g. "reload", "BrowserReload", "cmd+r"). Empty categories are dropped so
-/// the page only renders matching sections.
-pub fn filter_keybinding_categories(
-    query: &str,
-    shortcuts: &[ShortcutInfo],
-) -> Vec<KeybindingCategory> {
-    filter_categories(query, &keybinding_categories(shortcuts))
-}
-
 fn filter_categories(query: &str, categories: &[KeybindingCategory]) -> Vec<KeybindingCategory> {
     categories
         .iter()

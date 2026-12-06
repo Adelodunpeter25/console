@@ -772,10 +772,6 @@ mod macos_host {
         pub fn can_go_forward(&self) -> bool {
             unsafe { self.wk().canGoForward() }
         }
-
-        pub fn estimated_progress(&self) -> f64 {
-            unsafe { self.wk().estimatedProgress() }
-        }
     }
 
     impl Drop for WebviewHost {
@@ -859,95 +855,4 @@ impl WebviewHost {
     }
     pub fn focus(&self) {}
     pub fn focus_parent(&self) {}
-    pub fn estimated_progress(&self) -> f64 {
-        0.0
-    }
-}
-
-/// Repack an `NSBitmapImageRep` pixel buffer as tight BGRA rows for `gpui::RenderImage`.
-pub fn bgra_from_bitmap(
-    bytes: &[u8],
-    width: usize,
-    height: usize,
-    bytes_per_row: usize,
-    samples: usize,
-    alpha_first: bool,
-    little_endian_words: bool,
-) -> Option<Vec<u8>> {
-    if width == 0 || height == 0 || !(3..=4).contains(&samples) {
-        return None;
-    }
-    let row_bytes = width.checked_mul(samples)?;
-    if bytes_per_row < row_bytes || bytes.len() < bytes_per_row.checked_mul(height)? {
-        return None;
-    }
-
-    let [b, g, r] = match (samples, alpha_first, little_endian_words) {
-        (4, true, true) => [0, 1, 2],
-        (4, false, false) => [2, 1, 0],
-        (4, true, false) => [3, 2, 1],
-        (4, false, true) => [1, 2, 3],
-        _ => [2, 1, 0],
-    };
-    let alpha = match (samples, alpha_first, little_endian_words) {
-        (4, true, true) => Some(3),
-        (4, false, false) => Some(3),
-        (4, true, false) => Some(0),
-        (4, false, true) => Some(0),
-        _ => None,
-    };
-
-    if (b, g, r, alpha) == (0, 1, 2, Some(3)) && bytes_per_row == row_bytes {
-        return Some(bytes[..row_bytes * height].to_vec());
-    }
-
-    let mut out = Vec::with_capacity(width * height * 4);
-    for row in bytes.chunks_exact(bytes_per_row).take(height) {
-        for pixel in row[..row_bytes].chunks_exact(samples) {
-            out.extend_from_slice(&[
-                pixel[b],
-                pixel[g],
-                pixel[r],
-                alpha.map_or(u8::MAX, |a| pixel[a]),
-            ]);
-        }
-    }
-    Some(out)
-}
-
-/// Compute a collision-free download destination path.
-pub fn download_destination(
-    url: &str,
-    suggested: std::path::PathBuf,
-    base_dir: Option<std::path::PathBuf>,
-) -> Option<std::path::PathBuf> {
-    let base =
-        base_dir.or_else(|| console_shared::path::home_dir().map(|h| h.join("Downloads")))?;
-
-    let name = suggested
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .filter(|name| !name.is_empty())
-        .or_else(|| {
-            url.split(['?', '#'])
-                .next()?
-                .rsplit('/')
-                .next()
-                .filter(|name| !name.is_empty())
-                .map(ToOwned::to_owned)
-        })
-        .unwrap_or_else(|| "download".to_owned());
-
-    let mut destination = base.join(&name);
-    let (stem, ext) = match name.rsplit_once('.') {
-        Some((stem, ext)) if !stem.is_empty() => (stem.to_owned(), format!(".{ext}")),
-        _ => (name, String::new()),
-    };
-
-    let mut counter = 2;
-    while destination.exists() {
-        destination = base.join(format!("{stem} ({counter}){ext}"));
-        counter += 1;
-    }
-    Some(destination)
 }

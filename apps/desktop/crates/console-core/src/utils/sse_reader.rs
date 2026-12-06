@@ -52,11 +52,4 @@ impl SseStreamReader {
                 })
             })
     }
-
-    /// Parse one server event payload independently from the transport layer.
-    /// Keeping this logic separate makes malformed protocol frames easy to
-    /// test and keeps SSE connection errors distinct from payload errors.
-    pub fn parse_event_data(data: &str) -> Result<AgentSessionEvent> {
-        serde_json::from_str(data).with_context(|| format!("Failed to parse SSE payload: {data}"))
-    }
 }

@@ -6,11 +6,10 @@
 //! without coupling the sidebar layout to run orchestration.
 
 use console_core::{SessionHeaderExt, SessionListItem};
-use gpui::{AnyElement, IntoElement, SharedString};
+use gpui::{AnyElement, IntoElement};
 
 use crate::primitives::{IconName, app_icon};
 use crate::theme::Theme;
-use crate::utils::format_working_elapsed;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SidebarLoadingState {
@@ -138,21 +137,6 @@ pub fn title_is_pending(
 ) -> bool {
     let is_active = loading_state.is_some();
     session.title_pending || (is_active && is_generic_title(session.display_title()))
-}
-
-/// Render the live elapsed label for a working row. Waiting rows deliberately
-/// retain the ordinary session time label because they are paused for input.
-pub fn working_label(state: SidebarLoadingState, now: i64) -> Option<SharedString> {
-    let SidebarLoadingState::Working { started_at } = state else {
-        return None;
-    };
-    let now = normalize_timestamp(now);
-    let started_at = normalize_timestamp(started_at);
-    let elapsed = (now - started_at).max(0) as u64;
-    Some(SharedString::from(format!(
-        "Working for {}",
-        format_working_elapsed(elapsed)
-    )))
 }
 
 fn normalize_timestamp(timestamp: i64) -> i64 {

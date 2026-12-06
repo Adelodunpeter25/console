@@ -302,17 +302,6 @@ impl ContextMenuHandle {
         &self.trigger_focus
     }
 
-    /// Opens a context menu from its trigger instead of a pointer event. The
-    /// card begins just under the row, avoiding an overlap with its focus ring.
-    pub fn open_context_menu(&self, window: &mut Window, cx: &mut App) {
-        let position = self
-            .trigger_bounds
-            .get()
-            .map(|bounds| Point::new(bounds.left() + px(8.0), bounds.bottom()))
-            .unwrap_or_else(|| window.mouse_position());
-        open_menu(self, position, SurfaceFocus::Card, false, window, cx);
-    }
-
     pub fn close(&self, window: &mut Window, cx: &mut App) {
         let was_open = {
             let mut state = self.state.borrow_mut();

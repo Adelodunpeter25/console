@@ -1,10 +1,9 @@
 //! Client for the server's `/api/auth/*` routes: provider login status,
-//! OAuth (URL + code exchange), and the Antigravity Cloud project id setting.
+//! OAuth (URL + code exchange).
 
 use crate::types::*;
 use crate::utils::HttpTransport;
 use anyhow::{Context, Result, anyhow};
-use serde::Deserialize;
 
 #[derive(Clone)]
 pub struct AuthService {
@@ -414,80 +413,4 @@ impl AuthService {
             ))
         }
     }
-
-    /// `POST /api/auth/project-id` — persist the Google Cloud project id for a
-    /// provider. Pass `None` to clear it.
-    pub async fn save_project_id(
-        &self,
-        provider: OAuthProviderId,
-        project_id: Option<&str>,
-    ) -> Result<()> {
-        let url = self.transport.url("/api/auth/project-id").await;
-        let resp = self
-            .transport
-            .client()
-            .post(&url)
-            .headers(self.transport.build_headers().await)
-            .json(&serde_json::json!({
-                "provider": provider.as_str(),
-                "projectId": project_id,
-            }))
-            .send()
-            .await
-            .context("Failed to save project id")?;
-
-        let body: ApiResponse<serde_json::Value> = self
-            .transport
-            .decode_json(resp)
-            .await
-            .context("Failed to parse save project id response")?;
-        if body.success {
-            Ok(())
-        } else {
-            Err(anyhow!(
-                body.error
-                    .unwrap_or_else(|| "Failed to save project id".into())
-            ))
-        }
-    }
-
-    /// `GET /api/auth/project-id/:provider` — read the configured project id.
-    pub async fn get_project_id(&self, provider: OAuthProviderId) -> Result<Option<String>> {
-        let url = self
-            .transport
-            .url(&format!("/api/auth/project-id/{}", provider.as_str()))
-            .await;
-        let resp = self
-            .transport
-            .client()
-            .get(&url)
-            .headers(self.transport.build_headers().await)
-            .send()
-            .await
-            .context("Failed to fetch project id")?;
-
-        let body: ApiResponse<ProjectIdPayload> = self
-            .transport
-            .decode_json(resp)
-            .await
-            .context("Failed to parse project id response")?;
-        if body.success {
-            Ok(body
-                .data
-                .and_then(|d| d.project_id)
-                .filter(|id| !id.is_empty()))
-        } else {
-            Err(anyhow!(
-                body.error
-                    .unwrap_or_else(|| "Failed to fetch project id".into())
-            ))
-        }
-    }
-}
-
-#[derive(Clone, Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ProjectIdPayload {
-    #[serde(default)]
-    project_id: Option<String>,
 }

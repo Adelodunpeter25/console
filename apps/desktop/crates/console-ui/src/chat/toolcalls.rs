@@ -131,24 +131,6 @@ pub enum ToolCallsAction {
     ViewSubagentInPanel { call_id: String },
 }
 
-/// Join separately persisted tool results to their calls by stable backend ID.
-pub fn attach_results_by_id(
-    entries: Vec<ToolCallEntry>,
-    results: impl IntoIterator<Item = ToolResult>,
-) -> Vec<ToolCallEntry> {
-    let results = results
-        .into_iter()
-        .map(|result| (result.tool_call_id.clone(), result))
-        .collect::<std::collections::HashMap<_, _>>();
-    entries
-        .into_iter()
-        .map(|mut entry| {
-            entry.result = results.get(&entry.call.id).cloned();
-            entry
-        })
-        .collect()
-}
-
 #[derive(Clone)]
 struct ToolGroup {
     name: String,

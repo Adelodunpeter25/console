@@ -42,13 +42,6 @@ pub fn push_run_output(output: &mut String, text: &str) {
     truncate_run_output_head(output);
 }
 
-/// Cap retained output, keeping the tail.
-pub fn cap_run_output(output: String) -> String {
-    let mut output = output;
-    truncate_run_output_head(&mut output);
-    output
-}
-
 /// Format a `console.toml` shortcut (`cmd-r`, `cmd-shift-b`) for display
 /// (`⌘R`, `⇧⌘B`). Display only — no binding happens in this slice.
 pub fn display_script_shortcut(shortcut: &str) -> String {
@@ -134,25 +127,6 @@ pub struct RunOutputView {
     pub list_state: ListState,
     pub selection: TranscriptSelection,
     pub scrollbar_state: Rc<ScrollbarState>,
-}
-
-impl RunScriptRow {
-    /// Attach a selectable output view.
-    pub fn with_output_view(
-        mut self,
-        lines: Rc<[String]>,
-        list_state: ListState,
-        selection: TranscriptSelection,
-        scrollbar_state: Rc<ScrollbarState>,
-    ) -> Self {
-        self.output_view = Some(RunOutputView {
-            lines,
-            list_state,
-            selection,
-            scrollbar_state,
-        });
-        self
-    }
 }
 
 #[derive(IntoElement)]

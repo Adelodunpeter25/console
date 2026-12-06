@@ -748,17 +748,6 @@ impl ComposerInput {
         cx.notify();
     }
 
-    pub fn add_mention(&mut self, range: Range<usize>, path: impl Into<String>) {
-        let path = path.into();
-        let label = std::path::Path::new(&path)
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or(&path)
-            .to_string();
-        self.mentions.push(ComposerMention { range, path, label });
-        self.reconcile_mentions();
-    }
-
     fn adjust_mentions(&mut self, edit_range: &Range<usize>, new_text_len: usize) {
         mentions::adjust_mentions(&mut self.mentions, edit_range, new_text_len);
     }

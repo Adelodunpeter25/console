@@ -84,14 +84,6 @@ pub fn model_thinking_levels(model: &Model) -> Vec<ThinkingLevel> {
         .collect()
 }
 
-/// The model's default thinking level, if it names one the client knows.
-pub fn model_default_thinking_level(model: &Model) -> Option<ThinkingLevel> {
-    model
-        .default_thinking_level
-        .as_deref()
-        .and_then(ThinkingLevel::from_str)
-}
-
 // Canonical wire type from the shared protobuf schema (proto/console/v1).
 // prost field names match the old hand-written struct, so call sites are
 // unchanged. serde impls come from pbjson (protojson naming).

@@ -175,21 +175,6 @@ fn session_image_key(session_id: &str, ref_id: &str) -> String {
     format!("{session_id}:{ref_id}")
 }
 
-/// Cached decoded image for a ref marker, used by the synchronous bubble and
-/// hover renderers. A miss returns `None`; callers kick off the fetch with
-/// `session_image_state` from a render pass that has `App`.
-pub fn cached_session_image(session_id: &str, ref_id: &str) -> Option<Arc<gpui::Image>> {
-    match REGISTRY
-        .lock()
-        .ok()?
-        .states
-        .get(&session_image_key(session_id, ref_id))?
-    {
-        WorkspaceImageState::Ready { image, .. } => Some(image.clone()),
-        _ => None,
-    }
-}
-
 /// Decoded bytes for a content-addressed ref, independent of session. Lets
 /// synchronous bubble and hover renderers use an image after a fetch completes.
 pub fn cached_ref_image(ref_id: &str) -> Option<Arc<gpui::Image>> {

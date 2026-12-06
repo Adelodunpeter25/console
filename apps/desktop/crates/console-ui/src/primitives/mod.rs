@@ -1,7 +1,7 @@
 use gpui::{
     AnyElement, App, Div, ElementId, Hsla, Img, InteractiveElement, Interactivity, ParentElement,
-    PathBuilder, Pixels, RenderOnce, ScrollHandle, SharedString, Stateful, StyleRefinement, Styled,
-    Svg, Window, canvas, div, img, point, prelude::*, px, rgb, svg,
+    PathBuilder, Pixels, RenderOnce, SharedString, Stateful, StyleRefinement, Styled, Svg, Window,
+    canvas, div, img, point, prelude::*, px, rgb, svg,
 };
 
 pub mod animations;
@@ -41,12 +41,6 @@ pub use scrollbar::ScrollbarState;
 pub use text_field::TextField;
 pub use transparency::{paint_grid, transparency_grid};
 
-/// Key context pushed onto the workspace tree while a project has scripts with
-/// configured shortcuts. Bindings for those shortcuts are scoped to this
-/// context, so they fire regardless of focused widget but only when a project
-/// with shortcuts is active.
-pub const RUN_PANEL_CONTEXT: &str = "RunPanel";
-
 /// A monochrome icon from the embedded set, tinted via text color.
 pub fn icon(path: &'static str, size: f32, color: Hsla) -> Svg {
     svg()
@@ -60,28 +54,6 @@ pub fn icon(path: &'static str, size: f32, color: Hsla) -> Svg {
 /// A polychrome file icon rendered as an image so the SVG's authored colors are preserved.
 pub fn file_icon(path: &'static str, size: f32) -> Img {
     img(path).w(px(size)).h(px(size)).flex_none()
-}
-
-/// A compact ghost icon button.
-pub fn icon_button(id: impl Into<ElementId>, path: &'static str, theme: Theme) -> Stateful<Div> {
-    div()
-        .id(id)
-        .size(px(22.0))
-        .rounded(px(6.0))
-        .flex()
-        .items_center()
-        .justify_center()
-        .cursor_default()
-        .hover(|element| element.bg(theme.overlay))
-        .active(|element| element.bg(theme.overlay_strong))
-        .child(icon(path, 13.0, theme.text_tertiary))
-}
-
-/// Keeps a wheel gesture inside a nested scrollable.
-pub fn contain_scroll(handle: &ScrollHandle, cx: &mut App) {
-    if handle.max_offset().y > px(0.5) {
-        cx.stop_propagation();
-    }
 }
 
 /// Brand hue for each provider.
@@ -127,12 +99,6 @@ pub fn status_color(theme: &Theme, status: &str) -> Hsla {
 /// classification (no icon key) fall back to the generic wrench.
 pub fn activity_icon_for_call(call: &console_core::ToolCall) -> &'static str {
     icon_from_key(call.icon.as_deref().unwrap_or(""))
-}
-
-/// The key → glyph mapping itself, for tests and tool surfaces that
-/// already have the classified key in hand.
-pub fn activity_icon(key: &str) -> &'static str {
-    icon_from_key(key)
 }
 
 fn icon_from_key(key: &str) -> &'static str {

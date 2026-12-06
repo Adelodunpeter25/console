@@ -3,13 +3,12 @@ use std::rc::Rc;
 use console_core::{ApprovalMode, ImageAttachment, SelectedModel, ThinkingLevel};
 use gpui::{
     App, Div, ElementId, Entity, ExternalPaths, InteractiveElement, IntoElement, ParentElement,
-    RenderOnce, StatefulInteractiveElement, Styled, Window, div, img, prelude::FluentBuilder, px,
+    RenderOnce, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px,
 };
 
 use crate::common::{
     AutocompleteConfirm, AutocompleteDismiss, AutocompleteNext, AutocompletePrevious,
-    AutocompleteView, ModelDropdownMenu, attachment_image, file_mention_chip, format_model_name,
-    provider_svg_path,
+    AutocompleteView, ModelDropdownMenu, file_mention_chip, format_model_name, provider_svg_path,
 };
 use crate::input::ComposerInput;
 use crate::primitives::tooltip::Tooltip;
@@ -329,11 +328,6 @@ impl ComposerView {
         self
     }
 
-    pub fn with_queue_handler(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
-        self.on_queue = Rc::new(handler);
-        self
-    }
-
     pub fn on_remove_attachment(
         mut self,
         handler: impl Fn(usize, &mut Window, &mut App) + 'static,
@@ -402,80 +396,6 @@ impl ComposerView {
         self.on_autocomplete_dismiss = Rc::new(handler);
         self
     }
-}
-
-/// The staged-image chip row. Public so the floating composer renders the same
-/// chips the docked one does instead of keeping a second copy.
-pub fn composer_attachment_row(
-    attachments: Rc<[ImageAttachment]>,
-    on_remove: Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>,
-    on_preview: Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>,
-    theme: Theme,
-) -> impl IntoElement {
-    div()
-        .w_full()
-        .flex()
-        .flex_row()
-        .flex_wrap()
-        .items_center()
-        .gap(px(8.0))
-        .px(px(12.0))
-        .pb(px(8.0))
-        .children(
-            attachments
-                .iter()
-                .cloned()
-                .enumerate()
-                .filter_map(move |(index, attachment)| {
-                    // Decode to bytes so gpui renders the thumbnail; a `data:`
-                    // URI string would be fetched as a URL and never show.
-                    let image = attachment_image(&attachment)?;
-                    let on_remove = on_remove.clone();
-                    let on_preview = on_preview.clone();
-                    Some(
-                        div()
-                            .id(ElementId::Name(
-                                format!("composer-attachment-{index}").into(),
-                            ))
-                            .relative()
-                            .size(px(56.0))
-                            .rounded(px(8.0))
-                            .border_1()
-                            .border_color(theme.border)
-                            .bg(gpui::rgb(0x000000))
-                            .overflow_hidden()
-                            .cursor_default()
-                            .group(format!("composer-attachment-{index}"))
-                            // Clicking the thumbnail opens the image preview modal.
-                            .on_click(move |_, window, cx| {
-                                (on_preview)(index, window, cx);
-                            })
-                            .child(img(image).size_full())
-                            .child(
-                                div()
-                                    .id(ElementId::Name(
-                                        format!("remove-attachment-{index}").into(),
-                                    ))
-                                    .absolute()
-                                    .top(px(3.0))
-                                    .right(px(3.0))
-                                    .size(px(16.0))
-                                    .rounded_full()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .bg(theme.inverse.opacity(0.88))
-                                    .cursor_default()
-                                    .hover(|s| s.bg(theme.danger))
-                                    .on_click(move |_, window, cx| {
-                                        (on_remove)(index, window, cx);
-                                        cx.stop_propagation();
-                                    })
-                                    .child(app_icon(IconName::X, 9.0, theme.on_inverse)),
-                            ),
-                    )
-                }),
-        )
 }
 
 impl ComposerView {

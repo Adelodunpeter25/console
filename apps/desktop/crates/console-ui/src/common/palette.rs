@@ -217,13 +217,6 @@ impl PaletteEntry {
         self.keep_open = keep_open;
         self
     }
-
-    /// Show a trailing chevron that drills into `path` without confirming.
-    /// Used by folder rows so Enter = select, chevron/▶ = open.
-    pub fn drill_into(mut self, path: impl Into<SharedString>) -> Self {
-        self.drill_path = Some(path.into());
-        self
-    }
 }
 
 /// One flattened list row: a section heading or an entry.
@@ -541,9 +534,6 @@ pub struct CommandPaletteModal {
     breadcrumbs: Vec<PaletteBreadcrumb>,
     /// Optional parent path for the header back button.
     back_path: Option<String>,
-    /// Monotonic token for debounced async searches: a result is applied only
-    /// while its generation is still the latest (see [`Self::set_entries`]).
-    search_generation: u64,
     _subscription: gpui::Subscription,
 }
 
@@ -593,7 +583,6 @@ impl CommandPaletteModal {
             select_action_callback: None,
             breadcrumbs: Vec::new(),
             back_path: None,
-            search_generation: 0,
             _subscription: subscription,
         }
     }
@@ -619,7 +608,6 @@ impl CommandPaletteModal {
         self.select_action_callback = None;
         self.breadcrumbs.clear();
         self.back_path = None;
-        self.search_generation = 0;
         self.scroll.set_offset(gpui::point(px(0.0), px(0.0)));
         self.apply_tab_placeholder(cx);
         cx.notify();
@@ -733,25 +721,6 @@ impl CommandPaletteModal {
             self.apply_tab_placeholder(cx);
         }
         cx.notify();
-    }
-
-    /// Drop the generation token so a fresh open can apply its first result.
-    pub fn reset_search_generation(&mut self, cx: &mut Context<Self>) {
-        self.search_generation = 0;
-        cx.notify();
-    }
-
-    /// [`Self::set_entries`] guarded by a search generation token.
-    pub fn set_entries_with_generation(
-        &mut self,
-        generation: u64,
-        entries: Vec<PaletteEntry>,
-        cx: &mut Context<Self>,
-    ) {
-        if generation != self.search_generation {
-            return;
-        }
-        self.set_entries(entries, cx);
     }
 
     /// Set the placeholder shown in the search field.

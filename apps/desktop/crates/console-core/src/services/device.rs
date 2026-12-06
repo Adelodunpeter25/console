@@ -5,9 +5,7 @@
 //! streaming and touch input go over the `/api/devices/:id/stream` websocket
 //! owned by the device player; this only covers the REST control plane.
 
-use crate::types::{
-    ApiResponse, DeviceActionRequest, DeviceDescriptor, DeviceDiagnostics, DeviceOpenAppRequest,
-};
+use crate::types::{ApiResponse, DeviceActionRequest, DeviceDescriptor, DeviceDiagnostics};
 use crate::utils::HttpTransport;
 use anyhow::{Context, Result, anyhow};
 
@@ -105,22 +103,6 @@ impl DeviceService {
     pub async fn shutdown(&self, id: &str, platform: &str) -> Result<()> {
         let endpoint = format!("/api/devices/{}/shutdown?platform={}", id, platform);
         let _: serde_json::Value = self.post(&endpoint, None).await?;
-        Ok(())
-    }
-
-    /// Power off all running simulators, emulators, and streaming helpers.
-    pub async fn shutdown_all(&self) -> Result<()> {
-        let _: serde_json::Value = self.post("/api/devices/shutdown-all", None).await?;
-        Ok(())
-    }
-
-    /// Install or launch a target bundle/package on a booted device.
-    pub async fn open_app(&self, id: &str, platform: &str, app: &str) -> Result<()> {
-        let endpoint = format!("/api/devices/{}/open-app?platform={}", id, platform);
-        let payload = serde_json::to_value(DeviceOpenAppRequest {
-            app: app.to_string(),
-        })?;
-        let _: serde_json::Value = self.post(&endpoint, Some(payload)).await?;
         Ok(())
     }
 

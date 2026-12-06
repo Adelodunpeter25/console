@@ -159,11 +159,6 @@ impl CodeViewer {
         self
     }
 
-    pub fn rc_lines(mut self, lines: Rc<[CodeViewerLine]>) -> Self {
-        self.lines = lines;
-        self
-    }
-
     pub fn selection_state(mut self, selection_state: Entity<SelectionState>) -> Self {
         self.selection_state = Some(selection_state);
         self
