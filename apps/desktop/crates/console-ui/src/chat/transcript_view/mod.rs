@@ -190,6 +190,7 @@ pub struct TranscriptView {
     on_open_file_raw: Option<Rc<dyn Fn(String, &mut Window, &mut App) + 'static>>,
     pub(crate) on_open_url_raw: Option<Rc<dyn Fn(String, &mut Window, &mut App) + 'static>>,
     pub(crate) on_open_html_editor: Option<Rc<dyn Fn(String, &mut Window, &mut App) + 'static>>,
+    pub(crate) on_open_html_browser: Option<Rc<dyn Fn(String, &mut Window, &mut App) + 'static>>,
     pub(crate) link_handler: Option<LinkHandler>,
     /// The session's recorded file changes grouped by the user message that
     /// started each turn, built once per fetch. A turn's chip row under its
@@ -272,6 +273,7 @@ impl TranscriptView {
             on_open_file_raw: None,
             on_open_url_raw: None,
             on_open_html_editor: None,
+            on_open_html_browser: None,
             link_handler: None,
             turn_changes: HashMap::new(),
             session_changes: Rc::from([]),

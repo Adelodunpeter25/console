@@ -215,6 +215,15 @@ fn wire_open_url(transcript: &mut TranscriptView, entity: WeakEntity<ConsoleDesk
             });
         }
     });
+    let app_html_browser = entity.clone();
+    transcript.set_on_open_html_browser(move |path, _window, cx| {
+        if let Some(app) = app_html_browser.upgrade() {
+            app.update(cx, |this, cx| {
+                let target_pane = this.target_subtab_pane_id();
+                this.open_html_in_browser_tab(&target_pane, path, cx);
+            });
+        }
+    });
     transcript.set_on_open_url(move |url, window, cx| {
         if let Some(app) = entity.upgrade() {
             app.update(cx, |this, cx| {

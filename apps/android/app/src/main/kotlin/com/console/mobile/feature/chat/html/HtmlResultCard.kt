@@ -16,7 +16,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,7 +47,6 @@ import io.github.lyxnx.compose.ui.tablericons.outline.Maximize
 fun HtmlResultCard(
     artifact: HtmlArtifact,
     sessionId: String = "",
-    live: Boolean = false,
     onOpenPreview: (HtmlArtifact) -> Unit,
     onOpenEditor: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -56,9 +54,6 @@ fun HtmlResultCard(
     val displayTitle = artifact.title.ifBlank { artifact.path.substringAfterLast('/') }
     var menuOpen by remember { mutableStateOf(false) }
     var expanded by remember(sessionId, artifact.path) { mutableStateOf(false) }
-    LaunchedEffect(live) {
-        if (live) expanded = true
-    }
     // Sized to the page so it never scrolls inside the card; the hint is only
     // used until the page reports its real height.
     var frameHeight by remember(artifact.path) {

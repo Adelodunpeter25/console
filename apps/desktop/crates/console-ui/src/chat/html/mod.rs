@@ -297,7 +297,6 @@ pub struct HtmlCard {
     on_open_browser: Option<HtmlActionHandler>,
     on_open_editor: Option<HtmlActionHandler>,
     on_wheel: Option<WheelHandler>,
-    live: bool,
 }
 
 /// Receives vertical wheel deltas the page could not use, in pixels (positive scrolls down).
@@ -312,7 +311,6 @@ impl HtmlCard {
             on_open_browser: None,
             on_open_editor: None,
             on_wheel: None,
-            live: false,
         }
     }
 
@@ -330,12 +328,6 @@ impl HtmlCard {
         self.on_wheel = handler;
         self
     }
-
-    /// A result that just arrived in a live run opens itself; history stays collapsed.
-    pub fn live(mut self, live: bool) -> Self {
-        self.live = live;
-        self
-    }
 }
 
 impl RenderOnce for HtmlCard {
@@ -346,12 +338,6 @@ impl RenderOnce for HtmlCard {
             .ok()
             .and_then(|m| m.get(&self.row).map(|s| !s.collapsed))
             .unwrap_or(false);
-        if self.live && !expanded {
-            expanded = true;
-            if let Ok(mut map) = CARDS.lock() {
-                map.entry(self.row.clone()).or_default().collapsed = false;
-            }
-        }
         // Do not resolve an auth URL or mount a native surface until the user expands.
         let url = if expanded {
             ensure_url(

@@ -82,6 +82,14 @@ impl TranscriptView {
         self.on_open_html_editor = Some(handler);
     }
 
+    /// Wire HTML page links to the embedded browser, passing workspace paths.
+    pub fn set_on_open_html_browser(
+        &mut self,
+        handler: impl Fn(String, &mut Window, &mut App) + 'static,
+    ) {
+        self.on_open_html_browser = Some(Rc::new(handler));
+    }
+
     pub(super) fn rebuild_link_handler(&mut self) {
         let open_file = self.on_open_file_raw.clone();
         let open_url = self.on_open_url_raw.clone();

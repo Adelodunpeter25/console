@@ -325,7 +325,7 @@ fn render_run_block(
         })
         .collect();
     let visual_selection = view_ref.selection.clone();
-    let on_open_browser = view_ref.on_open_url_raw.clone();
+    let on_open_browser = view_ref.on_open_html_browser.clone();
     let on_open_editor = view_ref.on_open_html_editor.clone();
     let wheel_list = view_ref.list_state.clone();
     let on_wheel: crate::chat::html::WheelHandler =
@@ -366,7 +366,6 @@ fn render_run_block(
         }))
         .children(htmls.into_iter().map(|(call_id, html)| {
             crate::chat::html::HtmlCard::new(call_id, view_ref.session_id.clone(), html)
-                .live(block.working)
                 .on_open_browser(on_open_browser.clone())
                 .on_open_editor(on_open_editor.clone())
                 .on_wheel(Some(on_wheel.clone()))

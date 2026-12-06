@@ -107,7 +107,6 @@ internal fun ChatTranscript(
                 RunVisuals(
                     activity = run,
                     sessionId = sessionId,
-                    live = runWorking,
                     onOpenHtmlPreview = onOpenHtmlPreview,
                     onOpenHtmlEditor = onOpenHtmlEditor,
                 )
