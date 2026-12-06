@@ -21,6 +21,9 @@ var toolAliases = map[string]string{
 	"write_plan":          "writePlan",
 	"request_full_access": "requestFullAccess",
 	"ask_many":            "askMany",
+	"render_image":        "renderImage",
+	"showImage":           "renderImage",
+	"show_image":          "renderImage",
 }
 
 // CanonicalName returns the standardized camelCase tool name for any known variant.

@@ -187,6 +187,33 @@ func (r *Runtime) Eval(ctx context.Context, code string, timeout time.Duration) 
 	return tools.Envelope{Content: content, IsError: false, Visual: capturedVisual, Html: capturedHtml, Calls: innerCalls(traces)}, nil
 }
 
+func mergeVisualArtifacts(existing, next *tools.VisualArtifact) *tools.VisualArtifact {
+	if existing == nil || existing.Version != 1 || next.Version != 1 {
+		return next
+	}
+	var a, b struct {
+		Version  uint32            `json:"version"`
+		Title    string            `json:"title,omitempty"`
+		Subtitle string            `json:"subtitle,omitempty"`
+		Blocks   []json.RawMessage `json:"blocks"`
+	}
+	if json.Unmarshal(existing.Spec, &a) != nil || json.Unmarshal(next.Spec, &b) != nil {
+		return next
+	}
+	a.Blocks = append(a.Blocks, b.Blocks...)
+	if b.Title != "" {
+		a.Title = b.Title
+	}
+	if b.Subtitle != "" {
+		a.Subtitle = b.Subtitle
+	}
+	merged, err := json.Marshal(a)
+	if err != nil {
+		return next
+	}
+	return &tools.VisualArtifact{Version: 1, Spec: merged}
+}
+
 func (r *Runtime) recordTrace(trace CallTrace) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -260,7 +287,7 @@ func (r *Runtime) dispatchCall(ctx context.Context, args map[string]any) (*jsker
 
 	r.mu.Lock()
 	if res.Visual != nil {
-		r.visual = res.Visual
+		r.visual = mergeVisualArtifacts(r.visual, res.Visual)
 	}
 	if res.Html != nil {
 		r.html = res.Html

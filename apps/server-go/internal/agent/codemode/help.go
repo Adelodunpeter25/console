@@ -45,6 +45,7 @@ var builtinCatalog = []builtinDoc{
 	{name: "askMany", group: "user", signature: "askMany(questions)", doc: "Ask the user multiple questions in sequence."},
 
 	{name: "render", group: "artifacts", signature: "render({html|path, title?, height?})", doc: "Publish an interactive HTML page inline in the chat."},
+	{name: "renderImage", group: "artifacts", signature: "renderImage(path, [{title}]) | renderImage({path, title?})", doc: "Render an image (workspace path, http(s):// URL, or data: URI) inline in the chat. Aliases: showImage."},
 	{name: "renderPreview", group: "artifacts", signature: "renderPreview({html|path, appearance?, click?, type?})", doc: "Verify an HTML page in the desktop browser and return a screenshot + console errors."},
 	{name: "readChat", group: "artifacts", signature: "readChat(ref, [limit]) | readChat(ref, {limit, before})", doc: "Read a previous chat transcript, most recent first; pass the returned cursor as before to read older messages."},
 	{name: "readSkill", group: "skills", signature: "readSkill([name], [{cwd}])", doc: "Read a skill's full instructions before first use; cwd sets where project-level skills are discovered."},

@@ -8,9 +8,11 @@
 //! can fetch and zoom without plumbing.
 
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 
+use base64::Engine as _;
 use console_core::{ConsoleClient, FsService, SessionService};
 use gpui::{
     AnyElement, App, InteractiveElement, IntoElement, ParentElement, RenderOnce,
@@ -342,17 +344,73 @@ impl ChatImage {
     }
 }
 
+fn decode_data_uri(uri: &str) -> WorkspaceImageState {
+    let Some(rest) = uri.strip_prefix("data:") else {
+        return WorkspaceImageState::Failed;
+    };
+    let Some((meta, payload)) = rest.split_once(',') else {
+        return WorkspaceImageState::Failed;
+    };
+    let mime = meta.split(';').next().unwrap_or("").trim();
+    if !meta.split(';').any(|p| p.trim().eq_ignore_ascii_case("base64")) {
+        return WorkspaceImageState::Failed;
+    }
+    let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(payload.trim()) else {
+        return WorkspaceImageState::Failed;
+    };
+    decode_image(&bytes, mime)
+        .map(|image| WorkspaceImageState::Ready {
+            dims: crate::image_dimensions(&bytes),
+            image,
+        })
+        .unwrap_or(WorkspaceImageState::Failed)
+}
+
+fn data_uri_cache_key(uri: &str) -> String {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    uri.hash(&mut hasher);
+    format!("data:{:016x}", hasher.finish())
+}
+
+fn cached_data_uri_state(uri: &str) -> (String, WorkspaceImageState) {
+    let key = data_uri_cache_key(uri);
+    if let Ok(reg) = REGISTRY.lock()
+        && let Some(state) = reg.states.get(&key)
+    {
+        return (key, state.clone());
+    }
+    let state = decode_data_uri(uri);
+    if let Ok(mut reg) = REGISTRY.lock() {
+        reg.states.insert(key.clone(), state.clone());
+    }
+    (key, state)
+}
+
+fn is_remote_url(s: &str) -> bool {
+    let lower = s.trim().to_ascii_lowercase();
+    lower.starts_with("http://") || lower.starts_with("https://")
+}
+
 impl RenderOnce for ChatImage {
     fn render(self, window: &mut gpui::Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::current(cx);
-        let abs = resolve_workspace_path(&self.path, self.cwd.as_deref());
-        let state = workspace_image_state(&abs, cx);
-        let caption = self.alt.clone().unwrap_or_else(|| {
-            Path::new(&abs)
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| abs.clone())
-        });
+        let trimmed = self.path.trim().to_string();
+        let is_remote = is_remote_url(&trimmed);
+        let is_data = trimmed.to_ascii_lowercase().starts_with("data:");
+
+        let (display_key, state) = if is_remote {
+            (trimmed.clone(), None)
+        } else if is_data {
+            let (key, st) = cached_data_uri_state(&trimmed);
+            (key, Some(st))
+        } else {
+            let target = workspace_image_target(&trimmed).unwrap_or_else(|| trimmed.clone());
+            let abs = resolve_workspace_path(&target, self.cwd.as_deref());
+            let st = workspace_image_state(&abs, cx);
+            (abs, st)
+        };
+
+        let caption = self.alt.clone().unwrap_or_default();
         let ready = match &state {
             Some(WorkspaceImageState::Ready { image, dims }) => Some((image.clone(), *dims)),
             _ => None,
@@ -380,7 +438,7 @@ impl RenderOnce for ChatImage {
                     Some((lw * s, lh * s))
                 });
                 let tile = div()
-                    .id(gpui::ElementId::Name(format!("chat-image-{abs}").into()))
+                    .id(gpui::ElementId::Name(format!("chat-image-{display_key}").into()))
                     .max_w(gpui::relative(1.0))
                     .max_h(px(320.0))
                     .rounded(px(6.0))
@@ -425,7 +483,40 @@ impl RenderOnce for ChatImage {
                         ),
                 );
             }
-            _ => {}
+            None if is_remote => {
+                col = col.child(
+                    div()
+                        .max_w(gpui::relative(1.0))
+                        .max_h(px(320.0))
+                        .rounded(px(6.0))
+                        .overflow_hidden()
+                        .child(
+                            img(display_key)
+                                .max_w(gpui::relative(1.0))
+                                .max_h(px(320.0))
+                                .object_fit(gpui::ObjectFit::ScaleDown)
+                                .rounded(px(6.0)),
+                        ),
+                );
+            }
+            _ => {
+                col = col.child(
+                    div()
+                        .h(px(72.0))
+                        .w_full()
+                        .rounded(px(6.0))
+                        .bg(theme.inset)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            div()
+                                .text_size(px(12.0))
+                                .text_color(theme.text_tertiary)
+                                .child("Image unavailable"),
+                        ),
+                );
+            }
         }
         if !caption.is_empty() {
             col = col.child(

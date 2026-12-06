@@ -47,7 +47,7 @@ fun attachmentBytes(data: String): ByteArray? {
  * Shared by composer attachments and sent message images.
  */
 @Composable
-fun ImagePreviewDialog(image: ByteArray, onDismiss: () -> Unit) {
+fun ImagePreviewDialog(image: Any, onDismiss: () -> Unit) {
     var scale by remember(image) { mutableStateOf(1f) }
     var offset by remember(image) { mutableStateOf(Offset.Zero) }
     val transformState = rememberTransformableState { zoomChange, panChange, _ ->

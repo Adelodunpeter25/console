@@ -8,7 +8,6 @@ import (
 	"context"
 	"fmt"
 	"github.com/MoeForge/moego/base64"
-	"github.com/MoeForge/moego/json"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -78,29 +77,6 @@ func resolveImagePath(path, cwd string) string {
 		return ""
 	}
 	return abs
-}
-
-// imageVisual builds the VisualArtifact a sniffed image gets so clients can
-// render it from the workspace path after the transcript strips the inline
-// payload. It is nil when the path cannot be resolved to an absolute path.
-func imageVisual(path, cwd, alt string) *VisualArtifact {
-	abs := resolveImagePath(path, cwd)
-	if abs == "" {
-		return nil
-	}
-	spec := map[string]any{
-		"version": 1,
-		"blocks": []map[string]any{{
-			"type": "image",
-			"path": abs,
-			"alt":  alt,
-		}},
-	}
-	raw, err := json.Marshal(spec)
-	if err != nil {
-		return nil
-	}
-	return &VisualArtifact{Version: 1, Spec: raw}
 }
 
 // imagePart renders raw image bytes as the inline content part every provider
