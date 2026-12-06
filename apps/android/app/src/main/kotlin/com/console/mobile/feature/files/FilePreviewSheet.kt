@@ -1,9 +1,13 @@
 package com.console.mobile.feature.files
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,7 +27,16 @@ import com.console.mobile.data.model.filePreviewKind
 import com.console.mobile.data.store.SheetFile
 import com.console.mobile.ui.components.common.new.BaseSheet
 
+/**
+ * Selection and focus in a preview must not pull the sheet around mid-drag.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+private val NoBringIntoView = object : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
+}
+
 /** Preview a single file in a bottom sheet without leaving the current screen. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FilePreviewSheet(
     file: SheetFile,
@@ -60,7 +73,8 @@ fun FilePreviewSheet(
 
     val fileName = resolvedPath.substringAfterLast('/')
     val kind = filePreviewKind(fileName)
-    BaseSheet(onDismiss = onDismiss, title = fileName, scrollable = false) {
+    BaseSheet(onDismiss = onDismiss, title = fileName, scrollable = false, skipPartiallyExpanded = true) {
+        CompositionLocalProvider(LocalBringIntoViewSpec provides NoBringIntoView) {
         if (kind == FilePreviewKind.HTML) {
             // A WebView cannot live in this sheet: use the full-screen page or
             // go straight to its source.
@@ -69,8 +83,9 @@ fun FilePreviewSheet(
                 onEditor = { onOpenFiles(resolvedPath, true) },
             )
         } else {
-            // BaseSheet does not scroll here; the preview body owns it.
-            Box(modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp, max = 420.dp)) {
+            // BaseSheet does not scroll here; the preview body owns it. A fixed
+            // height keeps the sheet's drag anchors stable as the fetch completes.
+            Box(modifier = Modifier.fillMaxWidth().height(420.dp)) {
                 FilePreviewBody(
                     fileName = fileName,
                     path = resolvedPath,
@@ -83,6 +98,7 @@ fun FilePreviewSheet(
                     onZoomImage = { preview.setZoomImage(it) },
                 )
             }
+        }
         }
     }
 }
