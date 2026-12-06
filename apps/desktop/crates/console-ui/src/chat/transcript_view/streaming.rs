@@ -4,6 +4,7 @@ impl TranscriptView {
     pub fn begin_streaming(&mut self, cx: &mut Context<Self>) {
         self.is_streaming = true;
         self.streaming_started_at = Some(chrono::Utc::now().timestamp());
+        self.tool_calls_state.borrow_mut().expanded_runs.clear();
         self.refresh_list();
         cx.notify();
     }
