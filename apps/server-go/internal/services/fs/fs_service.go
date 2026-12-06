@@ -467,15 +467,15 @@ func (s *FsService) searchDirs(resolved, query string, maxDirs int) []types.File
 	return dirs
 }
 
-// SearchFiles serves /api/fs/search and /api/assist/*/search. When the fff C
-// library is available the fuzzy search runs through its index (much faster,
-// frecency-ranked); until the index is warm — and always when fff is absent —
-// it falls back to a substring walk.
+// SearchFiles serves /api/fs/search and /api/assist/*/search.
 //
-// Results are interleaved by score in a single ranked list: a directory never
-// sits in a block ahead of every file. The one exception is the empty query a
-// bare "@" produces, where directories lead, since there is no relevance to
-// rank on and folders are the useful first step into the tree.
+// fff answers from its in-memory index: one mixed search returns files and
+// directories already interleaved by descending score. The empty query behind
+// a bare "@" has nothing to score, so directories are listed on their own and
+// lead the result, which is the useful first step into a tree.
+//
+// Without fff (absent library, or an index that is not warm yet) it falls back
+// to walking the tree, which carries its own scoring so ordering stays sane.
 func (s *FsService) SearchFiles(root, query string, limit int, includeDirs bool) ([]types.FileSearchResult, error) {
 	resolved, err := filepath.Abs(ResolvePath(root))
 	if err != nil {
@@ -484,82 +484,90 @@ func (s *FsService) SearchFiles(root, query string, limit int, includeDirs bool)
 	if limit <= 0 {
 		limit = 20
 	}
+	cleanQuery := strings.Trim(strings.ToLower(query), "/. ")
 
-	var dirs []types.FileSearchResult
-	if includeDirs {
-		maxDirs := limit / 2
-		if maxDirs < 10 {
-			maxDirs = 10
-		}
-		dirs = s.searchDirs(resolved, query, maxDirs)
-	}
-
-	var files []types.FileSearchResult
+	var dirs, files []types.FileSearchResult
+	indexed := false
 	if manager != nil && manager.Enabled() {
-		if items, ok := manager.SearchAsync(root, query, limit); ok {
-			files = make([]types.FileSearchResult, 0, len(items))
-			for _, item := range items {
-				if item.IsDir {
-					continue
+		if cleanQuery == "" {
+			// A bare "@" wants folders, and a mixed search scores nothing
+			// without text, so ask for directories alone.
+			if includeDirs {
+				if items, ok := manager.SearchDirsAsync(root, "", limit); ok {
+					dirs = toSearchResults(resolved, items)
+					indexed = true
 				}
-				full := filepath.Join(resolved, item.RelPath)
-				files = append(files, types.FileSearchResult{
-					RelativePath: item.RelPath, AbsolutePath: full, IsDir: false,
-					Score: float64(item.Score),
-				})
 			}
+			if items, ok := manager.SearchAsync(root, ".", limit); ok {
+				files = toSearchResults(resolved, items)
+				indexed = true
+			}
+		} else if items, ok := manager.SearchMixedAsync(root, query, limit); ok {
+			// fff orders the merged list already; keep that order rather than
+			// re-ranking, or the score that produced it is lost.
+			ranked := toSearchResults(resolved, items)
+			if !includeDirs {
+				ranked = filterOutDirs(ranked)
+			}
+			if len(ranked) > limit {
+				ranked = ranked[:limit]
+			}
+			return ranked, nil
 		}
 	}
 
-	if files == nil {
-		q := strings.Trim(strings.ToLower(query), "/. ")
-		addItem := func(abs string) bool {
-			rel, err := filepath.Rel(resolved, abs)
-			if err != nil {
-				rel = abs
+	if !indexed {
+		// Cold index or no library: walk once, scoring as we go.
+		if includeDirs {
+			maxDirs := limit / 2
+			if maxDirs < 10 {
+				maxDirs = 10
 			}
-			files = append(files, types.FileSearchResult{
-				RelativePath: rel, AbsolutePath: abs, IsDir: false,
-				Score: fallbackFileScore(rel, q),
-			})
-			return len(files) >= limit
+			dirs = s.searchDirs(resolved, query, maxDirs)
 		}
-		_ = filepath.WalkDir(resolved, func(path string, d os.DirEntry, err error) error {
-			if err != nil {
-				return nil
-			}
-			if d.IsDir() {
-				if path != resolved && utils.IsPathIgnored(d.Name()) {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-			if utils.IsPathIgnored(d.Name()) {
-				return nil
-			}
-			if q != "" {
-				// Separator-insensitive comparison so fallback still matches
-				// camel/underscore queries like "ptymanager" -> pty_manager.go.
-				rel := strings.ToLower(path[len(resolved)+1:])
-				if !fallbackPathMatches(rel, q) {
-					return nil
-				}
-			}
-			if addItem(path) {
-				return filepath.SkipAll
-			}
-			return nil
-		})
+		files = s.walkFiles(resolved, cleanQuery, limit)
 	}
 
-	out := rankSearchResults(dirs, files, strings.Trim(strings.ToLower(query), "/. "), limit)
-	return out, nil
+	return rankSearchResults(dirs, files, cleanQuery, limit), nil
 }
 
-// rankSearchResults merges directories and files into one ranked list. Files
-// carry fff's own score; directories get [dirMatchScore]. An empty query puts
-// directories first — the bare "@" case, where folders are the useful entry
-// point and there is no relevance to sort by.
+// toSearchResults maps fff items onto the API shape. fff reports directory
+// paths with a trailing slash; the API has always sent them without.
+func toSearchResults(resolved string, items []fff.Item) []types.FileSearchResult {
+	out := make([]types.FileSearchResult, 0, len(items))
+	for _, item := range items {
+		rel := item.RelPath
+		if item.IsDir {
+			rel = strings.TrimSuffix(rel, "/")
+		}
+		if rel == "" {
+			// The root itself is not a useful suggestion.
+			continue
+		}
+		out = append(out, types.FileSearchResult{
+			RelativePath: rel,
+			AbsolutePath: filepath.Join(resolved, rel),
+			IsDir:        item.IsDir,
+			Score:        float64(item.Score),
+		})
+	}
+	return out
+}
+
+func filterOutDirs(items []types.FileSearchResult) []types.FileSearchResult {
+	out := make([]types.FileSearchResult, 0, len(items))
+	for _, item := range items {
+		if !item.IsDir {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+// rankSearchResults merges directories and files into one ranked list, used
+// only on the fff-less path: an empty query puts directories first — the bare
+// "@" case, where folders are the useful entry point and there is no relevance
+// to sort by — and anything else orders by score.
 func rankSearchResults(dirs, files []types.FileSearchResult, cleanQuery string, limit int) []types.FileSearchResult {
 	combined := make([]types.FileSearchResult, 0, len(dirs)+len(files))
 	combined = append(combined, dirs...)
@@ -641,6 +649,47 @@ func fallbackFileScore(rel, cleanQuery string) float64 {
 		score += 10
 	}
 	return score - float64(strings.Count(relLower, "/"))
+}
+
+// walkFiles is the fff-less fallback: a substring walk with its own scoring.
+func (s *FsService) walkFiles(resolved, cleanQuery string, limit int) []types.FileSearchResult {
+	var files []types.FileSearchResult
+	addItem := func(abs string) bool {
+		rel, err := filepath.Rel(resolved, abs)
+		if err != nil {
+			rel = abs
+		}
+		files = append(files, types.FileSearchResult{
+			RelativePath: rel, AbsolutePath: abs, IsDir: false,
+			Score: fallbackFileScore(rel, cleanQuery),
+		})
+		return len(files) >= limit
+	}
+	_ = filepath.WalkDir(resolved, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			if path != resolved && utils.IsPathIgnored(d.Name()) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if utils.IsPathIgnored(d.Name()) {
+			return nil
+		}
+		if cleanQuery != "" {
+			rel := strings.ToLower(path[len(resolved)+1:])
+			if !fallbackPathMatches(rel, cleanQuery) {
+				return nil
+			}
+		}
+		if addItem(path) {
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return files
 }
 
 // GrepOptions carries the /api/fs/grep query params, mirroring the global

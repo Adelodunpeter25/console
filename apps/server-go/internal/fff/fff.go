@@ -88,6 +88,43 @@ typedef struct FffSearchResult {
 	FffLocation location;
 } FffSearchResult;
 
+typedef struct FffMixedItem {
+	uint8_t item_type;
+	char *relative_path;
+	char *display_name;
+	char *git_status;
+	uint64_t size;
+	uint64_t modified;
+	int64_t access_frecency_score;
+	int64_t modification_frecency_score;
+	int64_t total_frecency_score;
+	bool is_binary;
+} FffMixedItem;
+
+typedef struct FffDirItem {
+	char *relative_path;
+	char *dir_name;
+	int32_t max_access_frecency;
+} FffDirItem;
+
+typedef struct FffDirSearchResult {
+	FffDirItem *items;
+	FffScore *scores;
+	uint32_t count;
+	uint32_t total_matched;
+	uint32_t total_dirs;
+} FffDirSearchResult;
+
+typedef struct FffMixedSearchResult {
+	FffMixedItem *items;
+	FffScore *scores;
+	uint32_t count;
+	uint32_t total_matched;
+	uint32_t total_files;
+	uint32_t total_dirs;
+	FffLocation location;
+} FffMixedSearchResult;
+
 typedef struct FffMatchRange {
 	uint32_t start;
 	uint32_t end;
@@ -135,6 +172,12 @@ typedef struct FffResult *(*fff_search_t)(void *, const char *, const char *,
 	uint32_t, uint32_t, uint32_t, int32_t, uint32_t);
 typedef struct FffResult *(*fff_glob_t)(void *, const char *, const char *,
 	uint32_t, uint32_t, uint32_t);
+typedef struct FffResult *(*fff_search_mixed_t)(void *, const char *, const char *,
+	uint32_t, uint32_t, uint32_t, int32_t, uint32_t);
+typedef void (*fff_free_mixed_t)(struct FffMixedSearchResult *);
+typedef struct FffResult *(*fff_search_dirs_t)(void *, const char *, const char *,
+	uint32_t, uint32_t, uint32_t);
+typedef void (*fff_free_dirs_t)(struct FffDirSearchResult *);
 typedef struct FffResult *(*fff_live_grep_t)(void *, const char *, uint8_t, uint64_t,
 	uint32_t, bool, uint32_t, uint32_t, uint64_t, uint32_t, uint32_t, bool);
 typedef struct FffResult *(*fff_wait_for_scan_t)(void *, uint64_t);
@@ -164,6 +207,10 @@ static fff_create_instance_with_t p_create;
 static fff_destroy_t p_destroy;
 static fff_search_t p_search;
 static fff_glob_t p_glob;
+static fff_search_mixed_t p_search_mixed;
+static fff_free_mixed_t p_free_mixed;
+static fff_search_dirs_t p_search_dirs;
+static fff_free_dirs_t p_free_dirs;
 static fff_live_grep_t p_grep;
 static fff_wait_for_scan_t p_wait;
 static fff_free_result_t p_free_result;
@@ -182,6 +229,20 @@ static bool fff_bind_all(void *dl) {
 	if (!p_search) return false;
 	p_glob = (fff_glob_t)fff_symbol(dl, "fff_glob");
 	if (!p_glob) return false;
+	// Optional: an older library without mixed search still works, callers
+	// fall back to a plain file search plus the directory walk.
+	p_search_mixed = (fff_search_mixed_t)fff_symbol(dl, "fff_search_mixed");
+	p_free_mixed = (fff_free_mixed_t)fff_symbol(dl, "fff_free_mixed_search_result");
+	if (p_search_mixed == NULL || p_free_mixed == NULL) {
+		p_search_mixed = NULL;
+		p_free_mixed = NULL;
+	}
+	p_search_dirs = (fff_search_dirs_t)fff_symbol(dl, "fff_search_directories");
+	p_free_dirs = (fff_free_dirs_t)fff_symbol(dl, "fff_free_dir_search_result");
+	if (p_search_dirs == NULL || p_free_dirs == NULL) {
+		p_search_dirs = NULL;
+		p_free_dirs = NULL;
+	}
 	p_grep = (fff_live_grep_t)fff_symbol(dl, "fff_live_grep");
 	if (!p_grep) return false;
 	p_wait = (fff_wait_for_scan_t)fff_symbol(dl, "fff_wait_for_scan");
@@ -207,6 +268,30 @@ static struct FffResult *go_search(void *h, const char *q, const char *cf,
 static struct FffResult *go_glob(void *h, const char *pattern, const char *cf,
 	uint32_t t, uint32_t pi, uint32_t ps) {
 	return p_glob(h, pattern, cf, t, pi, ps);
+}
+static bool go_mixed_available(void) { return p_search_mixed != NULL; }
+static struct FffResult *go_search_mixed(void *h, const char *q, const char *cf,
+	uint32_t t, uint32_t pi, uint32_t ps, int32_t cb, uint32_t mc) {
+	return p_search_mixed(h, q, cf, t, pi, ps, cb, mc);
+}
+static void go_free_mixed(struct FffMixedSearchResult *r) { p_free_mixed(r); }
+static FffMixedSearchResult *mixed_result(void *h) { return (FffMixedSearchResult *)h; }
+static FffMixedItem *mixed_item(FffMixedSearchResult *r, int i) { return &r->items[i]; }
+static bool go_dirs_available(void) { return p_search_dirs != NULL; }
+static struct FffResult *go_search_dirs(void *h, const char *q, const char *cf,
+	uint32_t t, uint32_t pi, uint32_t ps) {
+	return p_search_dirs(h, q, cf, t, pi, ps);
+}
+static void go_free_dirs(struct FffDirSearchResult *r) { p_free_dirs(r); }
+static FffDirSearchResult *dirs_result(void *h) { return (FffDirSearchResult *)h; }
+static FffDirItem *dirs_item(FffDirSearchResult *r, int i) { return &r->items[i]; }
+static FffScore *dir_score(FffDirSearchResult *r, int i) {
+	if (r->scores == NULL) return NULL;
+	return &r->scores[i];
+}
+static FffScore *mixed_score(FffMixedSearchResult *r, int i) {
+	if (r->scores == NULL) return NULL;
+	return &r->scores[i];
 }
 static struct FffResult *go_grep(void *h, const char *q, uint8_t mode, uint64_t maxFileSize,
 	uint32_t maxMatchesPerFile, bool smartCase, uint32_t fileOffset, uint32_t pageLimit,
@@ -336,6 +421,143 @@ type Item struct {
 	// Score is fff's relevance total (match quality plus frecency). Zero when
 	// fff returned no score for the row, which callers treat as "unranked".
 	Score int32
+}
+
+// DirSearchAvailable reports whether the loaded library can search directories
+// on their own, which is what a bare "@" needs.
+func DirSearchAvailable() bool {
+	if Load() != nil {
+		return false
+	}
+	return bool(C.go_dirs_available())
+}
+
+// MixedSearchAvailable reports whether the loaded library can interleave files
+// and directories in one ranked list.
+func MixedSearchAvailable() bool {
+	if Load() != nil {
+		return false
+	}
+	return bool(C.go_mixed_available())
+}
+
+// MixedSearch runs one fuzzy search across files and directories. The result
+// is already ordered by descending score with the two kinds interleaved, so
+// callers keep the order.
+func (i *Instance) MixedSearch(query string, limit int) ([]Item, error) {
+	if _, err := i.acquire(); err != nil {
+		return nil, err
+	}
+	defer i.mu.RUnlock()
+	return i.mixedSearch(query, limit)
+}
+
+// DirSearch lists directories matching query, ranked by fff's own score.
+// Used for the empty query behind a bare "@", where a mixed search returns
+// nothing because there is no text to score.
+func (i *Instance) DirSearch(query string, limit int) ([]Item, error) {
+	if _, err := i.acquire(); err != nil {
+		return nil, err
+	}
+	defer i.mu.RUnlock()
+	return i.dirSearch(query, limit)
+}
+
+func (i *Instance) dirSearch(query string, limit int) ([]Item, error) {
+	if i.handle == nil {
+		return nil, errors.New("fff instance destroyed")
+	}
+	cQuery := C.CString(strings.TrimSpace(query))
+	defer C.free(unsafe.Pointer(cQuery))
+	if limit <= 0 {
+		limit = 20
+	}
+	res := C.go_search_dirs(i.handle, cQuery, nil, 0, 0, C.uint32_t(limit))
+	if res == nil {
+		return nil, errors.New("fff_search_directories returned null")
+	}
+	defer C.go_free_result(res)
+	if !bool(res.success) {
+		return nil, fmt.Errorf("fff_search_directories: %s", cString(res.error))
+	}
+	if res.handle == nil {
+		return []Item{}, nil
+	}
+	sr := C.dirs_result(res.handle)
+	if sr == nil {
+		return nil, errors.New("fff_search_directories returned a null payload")
+	}
+	defer C.go_free_dirs(sr)
+	count := int(sr.count)
+	if count > limit {
+		count = limit
+	}
+	items := make([]Item, 0, count)
+	for index := 0; index < count; index++ {
+		entry := C.dirs_item(sr, C.int(index))
+		if entry == nil {
+			continue
+		}
+		item := Item{
+			RelPath: cString(entry.relative_path),
+			Name:    cString(entry.dir_name),
+			IsDir:   true,
+		}
+		if scores := C.dir_score(sr, C.int(index)); scores != nil {
+			item.Score = int32(scores.total)
+		}
+		items = append(items, item)
+	}
+	return items, nil
+}
+
+func (i *Instance) mixedSearch(query string, limit int) ([]Item, error) {
+	if i.handle == nil {
+		return nil, errors.New("fff instance destroyed")
+	}
+	cQuery := C.CString(strings.TrimSpace(query))
+	defer C.free(unsafe.Pointer(cQuery))
+	if limit <= 0 {
+		limit = 20
+	}
+	res := C.go_search_mixed(i.handle, cQuery, nil, 0, 0, C.uint32_t(limit), 0, 0)
+	if res == nil {
+		return nil, errors.New("fff_search_mixed returned null")
+	}
+	defer C.go_free_result(res)
+	if !bool(res.success) {
+		return nil, fmt.Errorf("fff_search_mixed: %s", cString(res.error))
+	}
+	if res.handle == nil {
+		return []Item{}, nil
+	}
+	sr := C.mixed_result(res.handle)
+	if sr == nil {
+		return nil, errors.New("fff_search_mixed returned a null result payload")
+	}
+	defer C.go_free_mixed(sr)
+	count := int(sr.count)
+	if count > limit {
+		count = limit
+	}
+	items := make([]Item, 0, count)
+	for index := 0; index < count; index++ {
+		entry := C.mixed_item(sr, C.int(index))
+		if entry == nil {
+			continue
+		}
+		item := Item{
+			RelPath: cString(entry.relative_path),
+			Name:    cString(entry.display_name),
+			Size:    int64(entry.size),
+			IsDir:   uint8(entry.item_type) == 1,
+		}
+		if scores := C.mixed_score(sr, C.int(index)); scores != nil {
+			item.Score = int32(scores.total)
+		}
+		items = append(items, item)
+	}
+	return items, nil
 }
 
 // GrepMode selects fff's content-search matching strategy.
@@ -536,6 +758,33 @@ func (l *Lease) Search(query string, limit int) ([]Item, error) {
 		return nil, errors.New("fff lease released")
 	}
 	return l.instance.search(query, limit)
+}
+
+// DirSearch runs a directory-only search while the lease is held.
+func (l *Lease) DirSearch(query string, limit int) ([]Item, error) {
+	if err := l.check(); err != nil {
+		return nil, err
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.closed {
+		return nil, errors.New("fff lease released")
+	}
+	return l.instance.dirSearch(query, limit)
+}
+
+// MixedSearch runs one ranked search across files and directories while the
+// lease is held.
+func (l *Lease) MixedSearch(query string, limit int) ([]Item, error) {
+	if err := l.check(); err != nil {
+		return nil, err
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.closed {
+		return nil, errors.New("fff lease released")
+	}
+	return l.instance.mixedSearch(query, limit)
 }
 
 // Glob filters indexed paths while the lease is held.
@@ -949,7 +1198,7 @@ func (i *Instance) Destroy() {
 // never evicted, so a long-running server would accumulate one watcher set
 // per project and burn CPU on all of them concurrently. Keeping only the
 // most recently used roots warm bounds that to a fixed thread/CPU budget.
-const maxInstances = 1
+const maxInstances = 3
 
 type createState struct {
 	done chan struct{}
@@ -1094,6 +1343,43 @@ func (m *Manager) SearchAsync(root, query string, limit int) ([]Item, bool) {
 	}
 	defer lease.Release()
 	items, err := lease.Search(query, limit)
+	if err != nil {
+		return nil, false
+	}
+	return items, true
+}
+
+// SearchMixedAsync returns one ranked file+directory list when the index is
+// warm; ok=false means fff could not answer and the caller must fall back.
+func (m *Manager) SearchMixedAsync(root, query string, limit int) ([]Item, bool) {
+	if !m.Enabled() || !MixedSearchAvailable() {
+		return nil, false
+	}
+	m.ensureAsync(root)
+	lease, err := m.tryLease(root)
+	if err != nil || lease == nil {
+		return nil, false
+	}
+	defer lease.Release()
+	items, err := lease.MixedSearch(query, limit)
+	if err != nil {
+		return nil, false
+	}
+	return items, true
+}
+
+// SearchDirsAsync returns directories matching query when the index is warm.
+func (m *Manager) SearchDirsAsync(root, query string, limit int) ([]Item, bool) {
+	if !m.Enabled() || !DirSearchAvailable() {
+		return nil, false
+	}
+	m.ensureAsync(root)
+	lease, err := m.tryLease(root)
+	if err != nil || lease == nil {
+		return nil, false
+	}
+	defer lease.Release()
+	items, err := lease.DirSearch(query, limit)
 	if err != nil {
 		return nil, false
 	}
