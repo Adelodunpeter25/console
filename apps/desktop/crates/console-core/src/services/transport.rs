@@ -12,7 +12,6 @@ use anyhow::Result;
 use futures_util::Stream;
 use std::pin::Pin;
 
-/// Chat run events.
 pub type ChatEventStream = Pin<Box<dyn Stream<Item = Result<AgentSessionEvent>> + Send>>;
 
 /// Shared streaming plumbing. Cloning is a refcount bump; it carries no
@@ -21,7 +20,6 @@ pub type ChatEventStream = Pin<Box<dyn Stream<Item = Result<AgentSessionEvent>> 
 pub struct Transport;
 
 impl Transport {
-    /// Start an agent run.
     pub async fn start_run(
         &self,
         client: &ConsoleClient,
@@ -36,7 +34,6 @@ impl Transport {
         ))
     }
 
-    /// Attach to a run in flight.
     pub async fn attach_run(
         &self,
         client: &ConsoleClient,
@@ -81,7 +78,6 @@ impl Transport {
         client.scripts.stream_run(project_id, run_id).await
     }
 
-    /// Spawn a terminal.
     pub async fn spawn_terminal(
         &self,
         client: &ConsoleClient,

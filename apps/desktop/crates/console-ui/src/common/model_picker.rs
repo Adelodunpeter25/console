@@ -306,7 +306,6 @@ impl RenderOnce for ModelDropdownMenu {
             .on_click(|_, _, cx| {
                 cx.stop_propagation();
             })
-            // Left Provider Icon Sidebar (50px width, matching Waku)
             .child(
                 div()
                     .w(px(50.0))
@@ -322,7 +321,6 @@ impl RenderOnce for ModelDropdownMenu {
                     .bg(theme.canvas)
                     .border_r_1()
                     .border_color(theme.border)
-                    // Favorites Star Tab
                     .child({
                         let is_fav_active = active_tab == PickerTab::Favorites;
                         let on_t = on_tab.clone();
@@ -388,7 +386,6 @@ impl RenderOnce for ModelDropdownMenu {
                             ))
                     })),
             )
-            // Right Content: Search bar + Models List
             .child(
                 div()
                     .id("model-dropdown-list")
@@ -420,7 +417,6 @@ impl RenderOnce for ModelDropdownMenu {
                             .child(app_icon(IconName::Search, 13.0, theme.text_ghost))
                             .child(div().flex_1().min_w_0().child(search)),
                     )
-                    // Scrollable list of models
                     .child(
                         div()
                             .id("models-scroll-list")
@@ -501,7 +497,6 @@ impl RenderOnce for ModelDropdownMenu {
                                                 .flex()
                                                 .flex_col()
                                                 .gap_y(px(3.0))
-                                                // Model Name
                                                 .child(
                                                     div()
                                                         .truncate()
@@ -536,7 +531,6 @@ impl RenderOnce for ModelDropdownMenu {
                                                         ),
                                                 ),
                                         )
-                                        // Favorite Star
                                         .child(
                                             div()
                                                 .id(ElementId::Name(
@@ -745,7 +739,6 @@ impl RenderOnce for ModelRolePicker {
                     .on_click(|_, _, cx| {
                         cx.stop_propagation();
                     })
-                    // Left Provider Icon Sidebar
                     .child(
                         div()
                             .w(px(48.0))
@@ -823,7 +816,6 @@ impl RenderOnce for ModelRolePicker {
                             .flex()
                             .flex_col()
                             .min_w_0()
-                            // Search box
                             .child(
                                 div()
                                     .h(px(34.0))
@@ -834,7 +826,6 @@ impl RenderOnce for ModelRolePicker {
                                     .items_center()
                                     .child(search.clone()),
                             )
-                            // Scrollable list
                             .child(
                                 div()
                                     .id("role-model-list-scroll")

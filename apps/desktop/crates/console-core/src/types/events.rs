@@ -92,7 +92,6 @@ impl BackgroundWork {
     }
 
     /// A detached shell that is still running: what the chat banner and the
-    /// Shells tab list.
     pub fn is_running_shell(&self) -> bool {
         self.kind == "shell" && self.status == "running"
     }

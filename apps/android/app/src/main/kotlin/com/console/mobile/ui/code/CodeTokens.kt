@@ -47,26 +47,19 @@ val SECTION_LANGUAGES = setOf("toml", "ini", "cfg")
  * omitted so normal English prose words ("is", "as", "for", capitalized words) do not get false-positive
  * keyword or class styling. */
 val HIGHLIGHTABLE_LANGUAGES = setOf(
-    // JVM / Mobile
     "kt", "kts", "kotlin", "java", "scala", "groovy", "dart", "swift",
-    // Systems
     "c", "cpp", "cc", "cxx", "h", "hpp", "hh", "hxx", "rs", "rust", "go", "golang", "zig",
-    // Web / Scripting
     "js", "jsx", "mjs", "cjs", "javascript",
     "ts", "tsx", "mts", "cts", "typescript",
     "py", "pyw", "python",
     "rb", "ruby", "php", "lua", "r", "pl", "pm", "perl",
-    // Shell
     "sh", "bash", "zsh", "fish", "bat", "cmd", "ps1", "powershell",
-    // Data / Config / Markup
     "json", "jsonc", "json5",
     "yaml", "yml",
     "toml", "ini", "cfg", "conf", "env", "properties",
     "xml", "html", "htm", "svg", "css", "scss", "sass", "less",
     "sql", "graphql", "gql", "proto", "protobuf",
-    // Build / Ops
     "docker", "dockerfile", "make", "makefile", "cmake", "gradle",
-    // Other
     "sol", "ex", "exs", "erl", "hs", "ml", "clj", "vim",
 )
 

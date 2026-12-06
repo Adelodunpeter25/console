@@ -92,14 +92,12 @@ impl DeviceService {
         self.get("/api/devices/diagnostics").await
     }
 
-    /// Boot a simulator or emulator by id.
     pub async fn boot(&self, id: &str, platform: &str) -> Result<()> {
         let endpoint = format!("/api/devices/{}/boot?platform={}", id, platform);
         let _: serde_json::Value = self.post(&endpoint, None).await?;
         Ok(())
     }
 
-    /// Power off a device by id.
     pub async fn shutdown(&self, id: &str, platform: &str) -> Result<()> {
         let endpoint = format!("/api/devices/{}/shutdown?platform={}", id, platform);
         let _: serde_json::Value = self.post(&endpoint, None).await?;

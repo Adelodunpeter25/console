@@ -56,10 +56,7 @@ fn selection_row_for_part(row: &str, part_index: usize) -> String {
     format!("{row}-part-{part_index}")
 }
 
-// `render_selectable_markdown` lives in `markdown_helpers` (A+B); kept
-// re-exported here so existing `crate::chat::message_bubble::…` imports keep working.
 
-// ─── User message ─────────────────────────────────────────────────────────────
 
 /// Fold threshold for user message text: parity with mobile's 4-line fold,
 /// scaled up since desktop lines hold ~2x the characters of a phone line.
@@ -522,7 +519,6 @@ impl RenderOnce for UserMessageBubble {
     }
 }
 
-// ─── Assistant message ────────────────────────────────────────────────────────
 
 /// Fork handler: the server-assigned id of the assistant message to fork
 /// through (inclusive).

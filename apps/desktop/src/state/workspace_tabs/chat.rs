@@ -639,7 +639,6 @@ impl ConsoleDesktopApp {
             return explicit;
         }
 
-        // Default based on active model
         let supported = self.supported_thinking_levels_for_pane(pane_id);
         if supported.is_empty() {
             None
@@ -683,7 +682,6 @@ impl ConsoleDesktopApp {
             }
         }
 
-        // Check static catalog models
         if let Some(entry) = self.providers.iter().find(|p| p.name == selected.provider)
             && let Some(m) = entry.models.iter().find(|m| m.id == selected.model_id)
         {
@@ -693,7 +691,6 @@ impl ConsoleDesktopApp {
             }
         }
 
-        // Standard defaults per provider
         match selected.provider.to_ascii_lowercase().as_str() {
             "claude" => vec![
                 ThinkingLevel::Low,

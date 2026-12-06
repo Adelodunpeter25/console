@@ -79,7 +79,6 @@ private fun SubagentDetailsBody(subagent: SubagentInfo, modifier: Modifier = Mod
     var copied by remember(subagent.subagent_id) { mutableStateOf(false) }
     val tint = subagentTint(subagent.status)
     Column(modifier = modifier) {
-        // Status header.
         SectionCard(modifier = Modifier.padding(top = 8.dp)) {
             Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(tint))
@@ -87,11 +86,9 @@ private fun SubagentDetailsBody(subagent: SubagentInfo, modifier: Modifier = Mod
                 Text("Turn ${maxOf(1, subagent.current_turn)}", color = NewTheme.TextSecondary, fontSize = 13.sp, fontFamily = ConsoleMonoFamily)
             }
         }
-        // Prompt.
         Section("Prompt") {
             Text(subagent.prompt, color = NewTheme.TextPrimary, fontSize = 15.sp, lineHeight = 22.sp, modifier = Modifier.fillMaxWidth().padding(18.dp))
         }
-        // Summary (markdown) + copy.
         if (!subagent.summary.isNullOrBlank()) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 12.dp, top = 22.dp, bottom = 4.dp)) {
                 Text("Summary", color = NewTheme.Accent, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
@@ -108,11 +105,9 @@ private fun SubagentDetailsBody(subagent: SubagentInfo, modifier: Modifier = Mod
             }
             SectionCard { Box(modifier = Modifier.fillMaxWidth().padding(18.dp)) { CustomMarkdown(content = subagent.summary) } }
         }
-        // Error.
         if (!subagent.error.isNullOrBlank()) {
             Banner(subagent.error, modifier = Modifier.padding(top = 16.dp))
         }
-        // Activity groups.
         if (subagent.activities.isNotEmpty()) {
             Section("Activity (${subagent.activities.size})") {
                 val groups = groupActivities(subagent.activities)

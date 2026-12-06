@@ -113,7 +113,6 @@ class ChatRepository(
         chats.update(sessionId) { it.copy(focusRequest = it.focusRequest + 1) }
     }
 
-    // --- Synced drafts -----------------------------------------------------
     // Text only on this slice. The server keeps one draft per chat and
     // replaces it whole, so the file comments another device staged are held
     // here from the last pull and echoed back on every push; dropping them

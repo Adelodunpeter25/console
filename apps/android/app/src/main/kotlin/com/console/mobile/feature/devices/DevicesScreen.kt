@@ -114,7 +114,6 @@ fun DevicesScreen(
         serverId?.let { repo.refreshDevices(it) }
     }
 
-    // Keep selected device reference updated from polled device list
     LaunchedEffect(devices) {
         selectedDevice?.let { cur ->
             val updated = devices.find { it.id == cur.id || it.name == cur.name }
@@ -127,7 +126,6 @@ fun DevicesScreen(
         }
     }
 
-    // Auto-poll while booting
     LaunchedEffect(isBooting) {
         if (isBooting) {
             while (isActive && isBooting) {
@@ -137,7 +135,6 @@ fun DevicesScreen(
         }
     }
 
-    // Stream start / stop sync with WebView
     LaunchedEffect(selectedDevice?.id, selectedDevice?.state, webViewRef, pageReady) {
         val wv = webViewRef ?: return@LaunchedEffect
         if (!pageReady) return@LaunchedEffect
@@ -178,7 +175,6 @@ fun DevicesScreen(
                 )
             },
         )
-        // Top toolbar: one raised card holding the picker and the device controls.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -189,7 +185,6 @@ fun DevicesScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            // Dropdown trigger
             Box(modifier = Modifier.weight(1f)) {
                 Row(
                     modifier = Modifier
@@ -276,7 +271,6 @@ fun DevicesScreen(
                 }
             }
 
-            // Refresh button
             IconButton(
                 onClick = { scope.launch { serverId?.let { repo.refreshDevices(it) } } },
                 modifier = Modifier.size(40.dp),
@@ -288,7 +282,6 @@ fun DevicesScreen(
                 }
             }
 
-            // Boot (Play) button
             val canBoot = selectedDevice != null && !selectedDevice!!.isBooted && !isBooting && !isStopping
             IconButton(
                 onClick = {
@@ -310,7 +303,6 @@ fun DevicesScreen(
                 )
             }
 
-            // Stop button
             val canStop = selectedDevice != null && selectedDevice!!.isBooted && !isStopping
             IconButton(
                 onClick = {
@@ -335,7 +327,6 @@ fun DevicesScreen(
             }
         }
 
-        // Main content area
         val dev = selectedDevice
         if (dev == null) {
             EmptyView(
@@ -345,7 +336,6 @@ fun DevicesScreen(
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
-            // Video stream surface (WebView)
             Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center,

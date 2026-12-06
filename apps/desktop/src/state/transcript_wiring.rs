@@ -1,4 +1,3 @@
-//! Shared transcript handler wiring (E consolidation).
 //!
 //! The pane and main transcripts both wire image preview + file-link opens
 //! with only the pane-id source differing. Centralizing the closures here

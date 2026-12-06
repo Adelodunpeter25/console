@@ -1,4 +1,3 @@
-// Start command - launch the daemon.
 package commands
 
 import (

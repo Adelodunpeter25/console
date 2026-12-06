@@ -59,7 +59,6 @@ func LogsDir() string {
 	return filepath.Join(ConsoleDir(), "logs")
 }
 
-// LogFilePath is the daemon's log file.
 func LogFilePath() string {
 	return filepath.Join(LogsDir(), "daemon.log")
 }

@@ -64,7 +64,6 @@ var ErrWorktreeAlreadyOwned = errors.New("session already owns a worktree")
 // header first (e.g. AttachWorktree) when the id is unknown or deleted.
 var ErrSessionNotFound = errors.New("session not found")
 
-// Core operations
 func (s *SessionService) Create(opts types.CreateSessionOptions) (types.SessionHeader, error) {
 	provisioned := false
 	var wtRepo, wtPath, wtBranch string
@@ -447,7 +446,6 @@ func (s *SessionService) ProjectByDir(dir string) (string, error) {
 	return s.inner.ProjectByDir(dir)
 }
 
-// Message operations
 func (s *SessionService) AppendMessage(sessionID string, msg types.AgentMessage) error {
 	return s.inner.AppendMessage(sessionID, msg)
 }
@@ -460,7 +458,6 @@ func (s *SessionService) ReplaceMessages(sessionID string, messages []types.Agen
 	return s.inner.ReplaceMessages(sessionID, messages)
 }
 
-// Suggestion operations
 func (s *SessionService) SaveSessionSuggestions(sessionID string, items []string) error {
 	return s.inner.SaveSessionSuggestions(sessionID, items)
 }
@@ -473,7 +470,6 @@ func (s *SessionService) ClearSessionSuggestions(sessionID string) error {
 	return s.inner.ClearSessionSuggestions(sessionID)
 }
 
-// File change operations
 func (s *SessionService) RecordFileChange(sessionID string, change types.SessionFileChange) error {
 	return s.inner.RecordFileChange(sessionID, change)
 }
@@ -490,7 +486,6 @@ func (s *SessionService) SetFileChangeReviewed(sessionID, path string, turnIndex
 	return s.inner.SetFileChangeReviewed(sessionID, path, turnIndex, reviewed)
 }
 
-// Queued prompt operations
 func (s *SessionService) SaveQueuedPrompt(sessionID string, qp types.QueuedPrompt) error {
 	return s.inner.SaveQueuedPrompt(sessionID, qp)
 }

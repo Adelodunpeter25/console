@@ -144,7 +144,6 @@ func SaveCredentialFile(path string, cred any) error {
 	return nil
 }
 
-// CredentialFileExists reports whether the credential file exists.
 func CredentialFileExists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil

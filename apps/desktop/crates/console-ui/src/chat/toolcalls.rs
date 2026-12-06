@@ -793,7 +793,6 @@ impl ToolCalls {
 
     /// Build the expanded timeline: thinking/text events render individually,
     /// and consecutive tool calls of the same name collapse into one group.
-    /// Mirrors the desktop app's `groupEvents` pass.
     fn timeline_children(
         &self,
         theme: Theme,

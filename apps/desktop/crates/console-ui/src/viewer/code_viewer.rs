@@ -836,15 +836,12 @@ fn code_runs_for_tokens(
             current_offset = run_end;
 
             if run_end <= sel_start || run_start >= sel_end {
-                // Entirely outside selection
                 highlighted_runs.push(run);
             } else if run_start >= sel_start && run_end <= sel_end {
-                // Entirely inside selection
                 let mut sel_run = run;
                 sel_run.background_color = Some(selection_bg);
                 highlighted_runs.push(sel_run);
             } else {
-                // Partially overlapping selection - split run
                 let overlap_start = max(run_start, sel_start);
                 let overlap_end = min(run_end, sel_end);
 

@@ -517,7 +517,6 @@ func (x *PullRequestCommentsResponse) GetHasMore() bool {
 	return false
 }
 
-// One comment inside an inline review thread.
 type PullRequestThreadComment struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	Author string                 `protobuf:"bytes,1,opt,name=author,proto3" json:"author,omitempty"`

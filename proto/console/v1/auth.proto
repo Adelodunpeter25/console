@@ -172,7 +172,6 @@ message SetProviderCredentialResponse {
   bool removed = 4;
 }
 
-// --- Server device pairing -------------------------------------------------
 //
 // These are the *server's* own credentials, not provider credentials: a
 // device token authenticates a client (desktop, phone) to this Console
@@ -261,7 +260,6 @@ message PairingGrantResponse {
   bytes qr_png = 4;
 }
 
-// One device paired with the server.
 //
 // The timestamps are optional (explicit presence) for the same reason
 // ProviderCredentialStatus uses it: protojson omits an implicit zero, and

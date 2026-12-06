@@ -160,7 +160,6 @@ impl RenderOnce for UsagePage {
                             .flex()
                             .flex_col()
                             .gap(px(12.0))
-                            // Provider header row
                             .child(
                                 div()
                                     .flex()
@@ -248,7 +247,6 @@ impl RenderOnce for UsagePage {
                                         )
                                     }),
                             )
-                            // Limits list
                             .when(is_logged_in, |card| {
                                 if sorted_limits.is_empty() {
                                     card.child(
@@ -350,7 +348,6 @@ impl RenderOnce for UsagePage {
                                                                     .child(format!("{used_percent:.1}% used ({remaining_percent:.1}% remaining)")),
                                                             ),
                                                     )
-                                                    // Progress bar
                                                     .child(
                                                         div()
                                                             .w_full()

@@ -15,13 +15,11 @@ pub fn ease_out_cubic(t: f32) -> f32 {
     1.0 - (1.0 - t).powi(3)
 }
 
-/// Quadratic ease-out curve.
 pub fn ease_out_quad(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     1.0 - (1.0 - t).powi(2)
 }
 
-/// Cubic ease-in-out curve.
 pub fn ease_in_out_cubic(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     if t < 0.5 {
@@ -31,12 +29,10 @@ pub fn ease_in_out_cubic(t: f32) -> f32 {
     }
 }
 
-/// Linear interpolation between two floats.
 pub fn lerp(start: f32, end: f32, t: f32) -> f32 {
     start + (end - start) * t.clamp(0.0, 1.0)
 }
 
-/// Linear interpolation between two pixel values.
 pub fn lerp_px(start: Pixels, end: Pixels, t: f32) -> Pixels {
     let s = f32::from(start);
     let e = f32::from(end);

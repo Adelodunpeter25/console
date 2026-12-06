@@ -70,5 +70,4 @@ fun splitHostAndCode(text: String): Pair<String, String> = SharedNative.splitPai
 fun pairingHost(raw: String): String? =
     parsePairingUrl(raw).getOrNull()?.let { splitHostAndCode(raw).first }
 
-/** The pairing code of a pairing URL. */
 fun pairingCode(raw: String): String? = parsePairingUrl(raw).getOrNull()?.code

@@ -28,7 +28,6 @@ pub fn save(server_url: &str, auth: StoredServerAuth) -> std::io::Result<()> {
     server_auth_store::save(&directory(), server_url, auth)
 }
 
-/// Forget one server's credential.
 pub fn clear(server_url: &str) -> std::io::Result<()> {
     server_auth_store::clear(&directory(), server_url)
 }

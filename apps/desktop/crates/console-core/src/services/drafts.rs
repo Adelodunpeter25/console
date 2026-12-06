@@ -107,7 +107,6 @@ impl DraftService {
         }
     }
 
-    /// Clear a draft on the server.
     pub async fn delete(&self, session_id: &str) -> Result<()> {
         let url = self
             .transport

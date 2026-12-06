@@ -1,4 +1,3 @@
-// Small shared helpers.
 package utils
 
 import (

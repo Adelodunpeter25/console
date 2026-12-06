@@ -199,7 +199,6 @@ func (r *Runtime) dispatchCall(ctx context.Context, args map[string]any) (*jsker
 		return nil, errors.New("tool name is required")
 	}
 
-	// Normalize aliases
 	switch toolName {
 	case "fetch":
 		toolName = "webFetch"

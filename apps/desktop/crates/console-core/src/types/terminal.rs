@@ -143,7 +143,6 @@ pub struct TerminalCellFlags {
     pub wide_char_spacer: bool,
 }
 
-/// One row of cells.
 pub type TerminalRow = Vec<TerminalCell>;
 
 /// Detected link in the terminal viewport.

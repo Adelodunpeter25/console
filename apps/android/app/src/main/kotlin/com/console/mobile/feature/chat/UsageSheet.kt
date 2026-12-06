@@ -72,7 +72,6 @@ fun UsageSheet(sessionId: String, onDismiss: () -> Unit) {
     val loading = provider != null && usage.loadingByProvider[provider] == true
 
     BaseSheet(onDismiss = onDismiss, title = "Usage") {
-        // ---- Context
         Row(modifier = Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Context", color = NewTheme.Accent, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
             if (snapshot != null) {
@@ -89,7 +88,6 @@ fun UsageSheet(sessionId: String, onDismiss: () -> Unit) {
             Text("Context usage unavailable.", color = NewTheme.TextMuted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp))
         }
 
-        // ---- Provider limits
         Text(
             "Usage limits",
             color = NewTheme.Accent,

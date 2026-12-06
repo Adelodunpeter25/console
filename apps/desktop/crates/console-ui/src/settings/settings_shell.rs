@@ -95,7 +95,6 @@ impl RenderOnce for SettingsShell {
             .size_full()
             .bg(theme.canvas)
             .text_color(theme.text)
-            // Left navigation sidebar
             .child(
                 div()
                     .w(px(SETTINGS_NAV_WIDTH))
@@ -115,7 +114,6 @@ impl RenderOnce for SettingsShell {
                             .flex()
                             .flex_col()
                             .gap(px(16.0))
-                            // Sidebar Header
                             .child(
                                 div()
                                     .flex()
@@ -136,7 +134,6 @@ impl RenderOnce for SettingsShell {
                                 self.server_selector
                                     .map(|selector| div().px(px(8.0)).child(selector)),
                             )
-                            // Navigation Groups
                             .child(div().flex().flex_col().gap(px(12.0)).children(
                                 SETTINGS_GROUPS.iter().map(|group| {
                                     div()

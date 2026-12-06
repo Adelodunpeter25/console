@@ -26,7 +26,6 @@ fun statusLetter(status: String?): String = gitBadge(status)?.label ?: "M"
 fun gitBadgeColor(status: String?): Color =
     gitBadge(status)?.let { gitRoleColor(it.role) } ?: NewTheme.TextSecondary
 
-/** The color for a role. */
 fun gitRoleColor(role: GitRole): Color = when (role) {
     GitRole.SUCCESS -> NewTheme.Success
     GitRole.WARNING -> NewTheme.Warning

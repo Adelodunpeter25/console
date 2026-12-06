@@ -36,12 +36,10 @@ func array(required bool, doc string) ArgSpec {
 // data: adding a capability means adding one entry here plus its handler.
 func consoleCatalog() []methodDef {
 	return []methodDef{
-		// Ports
 		{name: "ports.list", description: "List the ports forwarded for this project.", handler: (*Runtime).portsList},
 		{name: "ports.forward", description: "Forward a local port so it is reachable.", requiresFullAccess: true, args: map[string]ArgSpec{"port": integer(true, "local port number, 1-65535")}, handler: (*Runtime).portsForward},
 		{name: "ports.unforward", description: "Remove a port forward.", requiresFullAccess: true, args: map[string]ArgSpec{"port": integer(true, "local port number")}, handler: (*Runtime).portsUnforward},
 
-		// Scripts
 		{name: "scripts.list", description: "List the project's runnable scripts.", handler: (*Runtime).scriptsList},
 		{name: "scripts.run", description: "Run a project script by id.", requiresFullAccess: true, args: map[string]ArgSpec{
 			"id":      str(true, "script id from scripts.list"),
@@ -56,7 +54,6 @@ func consoleCatalog() []methodDef {
 		}, handler: (*Runtime).scriptsOutput},
 		{name: "scripts.stop", description: "Stop a running script.", requiresFullAccess: true, args: map[string]ArgSpec{"run_id": str(true, "run id")}, handler: (*Runtime).scriptsStop},
 
-		// Discovery
 		{name: "models", description: "List available providers and models, including thinking levels.", handler: (*Runtime).models},
 		{name: "approvalModes", description: "List valid approval modes, their descriptions and the restriction order.", handler: (*Runtime).approvalModes},
 		{name: "help", description: "Search console methods by keyword, or list a namespace's methods.", args: map[string]ArgSpec{
@@ -67,14 +64,12 @@ func consoleCatalog() []methodDef {
 			"name": str(true, "method name, e.g. sessions.create or console.sessions.create"),
 		}, handler: describeHandler},
 
-		// Projects
 		{name: "projects.list", description: "List registered projects.", handler: (*Runtime).projectsList},
 		{name: "projects.add", description: "Register a project directory.", requiresFullAccess: true, args: map[string]ArgSpec{
 			"directory": str(true, "absolute or relative path to the project directory"),
 			"name":      str(false, "display name; defaults to the directory base name"),
 		}, handler: (*Runtime).projectsAdd},
 
-		// Sessions: persistence and history
 		{name: "sessions.list", description: "List persisted, non-deleted sessions, optionally filtered by project or directory.", args: map[string]ArgSpec{
 			"project_id": str(false, "only sessions of this project"),
 			"cwd":        str(false, "only sessions with this working directory"),
@@ -102,7 +97,6 @@ func consoleCatalog() []methodDef {
 			"message_id": str(true, "message id from sessions.read; history is copied through it"),
 		}, handler: (*Runtime).sessionsFork},
 
-		// Sessions: execution
 		{name: "sessions.create", description: "Create a persistent session; with prompt it also starts a run.", args: map[string]ArgSpec{
 			"prompt":         str(false, "first prompt; starts the session working when given"),
 			"project_id":     str(false, "project to run in; its path becomes cwd"),
@@ -132,7 +126,6 @@ func consoleCatalog() []methodDef {
 		{name: "sessions.queue", description: "Show the prompt waiting to run on a session, if any.", args: map[string]ArgSpec{"session_id": str(true, "session id")}, handler: (*Runtime).sessionsQueue},
 		{name: "sessions.clear_queue", description: "Discard every prompt waiting on a session.", args: map[string]ArgSpec{"session_id": str(true, "session id")}, handler: (*Runtime).sessionsClearQueue},
 
-		// Sessions: configuration
 		{name: "sessions.set_model", description: "Change a session's model for future runs.", args: map[string]ArgSpec{
 			"session_id": str(true, "session id"),
 			"model":      str(true, "model id; check console.models()"),
@@ -143,7 +136,6 @@ func consoleCatalog() []methodDef {
 			"mode":       str(true, "plan-mode or full-access"),
 		}, handler: (*Runtime).sessionsSetApproval},
 
-		// Automations
 		{name: "automation.create", description: "Schedule future work on this session (once or interval); runs in this same thread with full context.", args: map[string]ArgSpec{
 			"prompt":           str(true, "prompt to run when the schedule fires"),
 			"kind":             str(true, "once or interval"),
@@ -172,7 +164,6 @@ func consoleCatalog() []methodDef {
 			"id": str(true, "automation id"),
 		}, handler: (*Runtime).automationDelete},
 
-		// Webhooks
 		{name: "webhooks.subscribe", description: "Subscribe this session to incoming webhook events on a topic; wakes the session when a matching event arrives.", args: map[string]ArgSpec{
 			"topic":              str(true, "event topic slug, e.g. github, ci, deploy, custom"),
 			"prompt":             str(true, "prompt to run when a matching webhook arrives"),
@@ -189,7 +180,6 @@ func consoleCatalog() []methodDef {
 			"id": str(true, "subscription id"),
 		}, handler: (*Runtime).webhooksUnsubscribe},
 
-		// MCP servers
 		{name: "mcp.list", description: "List configured MCP servers with their live connection status.", handler: (*Runtime).mcpListImpl},
 		{name: "mcp.tools", description: "One server's tool list and status.", args: map[string]ArgSpec{"id": str(true, "server id")}, handler: (*Runtime).mcpToolsImpl},
 		{name: "mcp.add", description: "Register an MCP server (needs full-access).", requiresFullAccess: true, args: map[string]ArgSpec{
@@ -224,7 +214,6 @@ func consoleCatalog() []methodDef {
 			"args": object(false, "tool arguments"),
 		}, handler: (*Runtime).mcpCallImpl},
 
-		// Pull requests
 		{name: "pr.list", description: "List pull requests: mine (default), awaiting your review, or the project's repo.", args: map[string]ArgSpec{
 			"scope":      str(false, "mine (default), review or repo"),
 			"state":      str(false, "open (default), closed or all"),

@@ -201,7 +201,6 @@ impl ConsoleDesktopApp {
         // Reopening is an explicit retry: forget an earlier failure.
         self.open_file_errors.remove(&path);
 
-        // Fetch file content or image preview
         self.fetch_file_tab_content(path, cx);
 
         cx.notify();
@@ -314,13 +313,11 @@ impl ConsoleDesktopApp {
                                                     console_ui::SvgViewMode::Source,
                                                 );
                                             }
-                                            // Also populate text content for SVG Source mode
                                             if let Ok(text) = String::from_utf8(bytes) {
                                                 this.open_file_contents
                                                     .insert(file_path.clone(), text);
                                             }
                                         } else {
-                                            // Raster image
                                             let format =
                                                 gpui::ImageFormat::from_mime_type(&content_type);
                                             if let Some(fmt) = format {

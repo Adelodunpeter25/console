@@ -109,7 +109,6 @@ func (p *Provider) session(conversationID string) *SessionState {
 	return StateForConversation(conversationID)
 }
 
-// buildSystemInstruction mirrors buildSystemInstruction.
 func buildSystemInstruction(modelID, userPrompt string) map[string]any {
 	var parts []map[string]any
 	if shouldInjectSystemInstruction(modelID) {
@@ -125,7 +124,6 @@ func buildSystemInstruction(modelID, userPrompt string) map[string]any {
 	return instruction
 }
 
-// buildToolConfig mirrors buildToolConfig.
 func buildToolConfig(modelID string) map[string]any {
 	mode := "AUTO"
 	if IsClaudeModel(modelID) {

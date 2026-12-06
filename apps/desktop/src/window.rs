@@ -111,7 +111,6 @@ pub fn get_active_window(
         let live_handles = cx.windows();
         list.retain(|(handle, app)| app.upgrade().is_some() && live_handles.contains(handle));
 
-        // 1. Ask GPUI's platform layer which window is currently focused.
         if let Some(active_handle) = cx.active_window()
             && let Some((_, app)) = list.iter().find(|(h, _)| *h == active_handle)
             && let Some(upgraded) = app.upgrade()
@@ -119,7 +118,6 @@ pub fn get_active_window(
             return Some((active_handle, upgraded));
         }
 
-        // 2. Fallback to the most recent known window in our list.
         for (handle, app) in list.iter().rev() {
             if let Some(upgraded) = app.upgrade() {
                 return Some((*handle, upgraded));

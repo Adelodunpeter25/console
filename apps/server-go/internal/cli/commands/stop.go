@@ -1,4 +1,3 @@
-// Stop command - terminate the daemon.
 package commands
 
 import (
@@ -8,7 +7,6 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/cli/daemon"
 )
 
-// StopDaemon terminates the running daemon.
 func StopDaemon() error {
 	status := daemon.GetStatus()
 	if !status.Running {

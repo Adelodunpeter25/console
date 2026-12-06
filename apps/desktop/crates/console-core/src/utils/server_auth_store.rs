@@ -81,7 +81,6 @@ pub fn save(directory: &Path, server_url: &str, auth: StoredServerAuth) -> std::
     write(directory, &document)
 }
 
-/// Forget one server's credential.
 pub fn clear(directory: &Path, server_url: &str) -> std::io::Result<()> {
     let mut document = read(directory);
     document.servers.remove(&normalize(server_url));

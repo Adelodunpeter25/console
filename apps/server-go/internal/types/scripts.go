@@ -1,4 +1,3 @@
-// Project script types.
 package types
 
 type ProjectScript struct {
@@ -34,12 +33,9 @@ type ScriptRun struct {
 
 type ScriptRunEvent struct {
 	Type string `json:"type"` // status | output | exit
-	// status event
 	Status ScriptRunStatus `json:"status,omitempty"`
-	// output event
 	Stream string `json:"stream,omitempty"` // stdout | stderr
 	Text   string `json:"text,omitempty"`
-	// exit event
 	ExitCode *int    `json:"exitCode,omitempty"`
 	Signal   *string `json:"signal,omitempty"`
 }

@@ -46,7 +46,6 @@ fun getRunStreamPath(sessionId: String, since: Long? = null): String {
 }
 
 interface ConsoleApi {
-    // sessions
     suspend fun getSessions(cwd: String? = null, projectId: String? = null, onlyDeleted: Boolean = false, query: String? = null): List<console.v1.SessionListItem>
     /** The list plus the event cursor to resume `GET /api/events?since=` from. */
     suspend fun getSessionsWithCursor(cwd: String? = null, projectId: String? = null, query: String? = null): com.console.mobile.data.api.SessionListWithCursor
@@ -97,10 +96,8 @@ interface ConsoleApi {
     suspend fun clearQueuedPrompt(id: String): Boolean
     suspend fun deleteQueuedPrompt(id: String, queueId: String): Boolean
     suspend fun steerRun(id: String, payload: RunPromptDto)
-    // run
     suspend fun abortRun(sessionId: String)
     suspend fun answerQuestion(sessionId: String, payload: AnswerQuestionDto)
-    // fs
     suspend fun getProjects(): List<ProjectInfo>
     suspend fun addProject(path: String): ProjectInfo
     suspend fun deleteProject(projectId: String)
@@ -116,7 +113,6 @@ interface ConsoleApi {
     suspend fun deleteFile(path: String)
     suspend fun createDir(path: String)
     suspend fun deleteDir(path: String)
-    // git
     suspend fun getGitStatus(path: String): GitStatusSummary?
     suspend fun getGitCommits(path: String, limit: Int, before: String?, query: String?): GitCommitsResponse?
     suspend fun getGitCommitFiles(path: String, commit: String): GitCommitFilesResponse?
@@ -126,7 +122,6 @@ interface ConsoleApi {
     suspend fun getSessionContext(sessionId: String): console.v1.ContextSnapshot?
     /** Turn a message-less session into a worktree session, branching off its cwd. */
     suspend fun attachWorktree(sessionId: String, branch: String?, baseBranch: String?): SessionHeader
-    // providers / config
     suspend fun getProviders(): List<ProviderCatalogEntry>
     suspend fun getProviderModels(providerId: String): List<Model>
     suspend fun getApprovalModes(): List<ApprovalModeOption>
@@ -137,7 +132,6 @@ interface ConsoleApi {
     suspend fun createPairingGrant(request: console.v1.PairingGrantRequest): console.v1.PairingGrantResponse
     suspend fun listAuthDevices(): List<console.v1.ServerDevice>
     suspend fun revokeAuthDevice(id: String)
-    // provider auth
     suspend fun getAuthStatus(): console.v1.AuthStatusResponse
     suspend fun getLoginUrl(payload: OAuthLoginUrlDto): console.v1.OAuthLoginUrlResponse
     suspend fun handleCallback(payload: OAuthCallbackDto)
@@ -178,13 +172,10 @@ interface ConsoleApi {
     // install one integration the official way for the server's platform; answers the full list
     suspend fun installIntegration(id: String): console.v1.IntegrationsResponse
     suspend fun saveProjectId(provider: String, projectId: String?)
-    // assist
     suspend fun listSlashCommands(sessionId: String?): List<console.v1.SlashCommandInfo>
     suspend fun assistSearchFiles(sessionId: String?, query: String, root: String?): console.v1.AssistFileSearchResponse
-    // usage
     suspend fun getProviderUsage(providerId: String): UsageReport?
     suspend fun getAllUsage(): Map<String, UsageReport?>
-    // mcp
     suspend fun listMcpServers(): List<McpServerStatus>
     suspend fun saveMcpServer(payload: McpSavePayload): McpServerStatus
     suspend fun updateMcpServer(id: String, payload: McpSavePayload): McpServerStatus
@@ -195,14 +186,11 @@ interface ConsoleApi {
     // chat drafts (synced composer text; see proto/console/v1/draft.proto)
     suspend fun getDraft(sessionId: String): ChatDraft?
     suspend fun putDraft(draft: ChatDraft): PutDraftResponse
-    // favorites
     suspend fun listFavorites(): List<ModelFavorite>
     suspend fun setFavorite(favorite: ModelFavorite, isFavorite: Boolean)
-    // settings (model roles)
     suspend fun getSettings(): ConsoleSettings
     /** PATCH /api/settings — a null reference clears the role. */
     suspend fun updateModelRoles(roles: Map<String, String?>): ConsoleSettings
-    // devices
     suspend fun getDevices(): List<console.v1.DeviceDescriptor>
     suspend fun getDeviceDiagnostics(): console.v1.DeviceDiagnostics
     suspend fun bootDevice(id: String, platform: String)

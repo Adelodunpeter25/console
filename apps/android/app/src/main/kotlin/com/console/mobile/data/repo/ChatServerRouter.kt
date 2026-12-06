@@ -189,7 +189,6 @@ class ChatServerRouter(
     /** The fallback server for a chat that has no owner and no draft (see [newChatServerId]). */
     fun serverForNewChat(): String? = newChatServerId(environmentsState.state.value)
 
-    /** A server's own api, by server id. */
     fun apiForServer(serverId: String): ConsoleApi? {
         val env = environmentsState.state.value.environments.firstOrNull { it.id == serverId } ?: return null
         return connections.upsert(env).api

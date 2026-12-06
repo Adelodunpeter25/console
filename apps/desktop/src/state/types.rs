@@ -651,7 +651,6 @@ pub struct ConsoleDesktopApp {
     /// Failure text for the recording flow, shown by the composer. Cleared
     /// on any new action.
     pub stt_mic_error: Option<String>,
-    // Server device pairing.
     /// The device this app is paired as on the active server. `None` means
     /// "not paired" — the server rejects every request in that state.
     pub server_device: Option<console_core::services::ServerDevice>,

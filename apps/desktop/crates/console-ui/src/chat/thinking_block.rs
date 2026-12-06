@@ -14,7 +14,6 @@ fn thinking_word_count(text: &str) -> usize {
     text.split_whitespace().count()
 }
 
-// `render_selectable_markdown` + `assistant_ctx` live in `markdown_helpers` (A+B).
 
 /// A collapsible assistant reasoning section.
 ///

@@ -1,6 +1,5 @@
 //! Recursive workspace renderer: a leaf pane renders its tab bar plus the
 //! active tab's content; a split renders two panes with a draggable divider.
-//! Mirrors the desktop app's `WorkspacePane`.
 
 use std::rc::Rc;
 

@@ -173,7 +173,6 @@ func WriteResults(path string, res *Results) error {
 	return os.WriteFile(path, raw, 0o644)
 }
 
-// ReadResults loads a results file.
 func ReadResults(path string) (*Results, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {

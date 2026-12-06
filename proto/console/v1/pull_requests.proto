@@ -88,7 +88,6 @@ message PullRequestCommentsResponse {
   bool has_more = 3;
 }
 
-// One comment inside an inline review thread.
 message PullRequestThreadComment {
   string author = 1;
   string body = 2;

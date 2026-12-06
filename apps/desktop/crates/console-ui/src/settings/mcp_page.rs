@@ -40,7 +40,6 @@ impl RenderOnce for McpPage {
             .w_full()
             .min_w_0()
             .gap(px(16.0))
-            // Header
             .child(
                 div()
                     .flex()
@@ -96,7 +95,6 @@ impl RenderOnce for McpPage {
                                 )
                         }),
             )
-            // Error banner if any
             .when_some(self.action_error.clone(), |el, err| {
                 el.child(
                     div()
@@ -112,7 +110,6 @@ impl RenderOnce for McpPage {
                         .child(err),
                 )
             })
-            // Main Content: Empty State or Server Cards
             .child(if self.servers.is_empty() {
                 self.render_empty_state(cx).into_any_element()
             } else {
@@ -243,7 +240,6 @@ impl McpPage {
                     .flex_col()
                     .min_w_0()
                     .gap(px(8.0))
-                    // Header line
                     .child(
                         div()
                             .flex()
@@ -292,14 +288,12 @@ impl McpPage {
                                             .child(status_badge),
                                     ),
                             )
-                            // Actions
                             .child(
                                 div()
                                     .flex()
                                     .flex_shrink_0()
                                     .items_center()
                                     .gap(px(6.0))
-                                    // Connect / Reconnect / Authorize Button
                                     .child(
                                         div()
                                             .px(px(8.0))
@@ -323,7 +317,6 @@ impl McpPage {
                                                 _ => "Connect",
                                             }),
                                     )
-                                    // Disconnect Button (if connected)
                                     .when(server.status == McpConnectionStatus::Connected, |el| {
                                         el.child(
                                             div()
@@ -349,7 +342,6 @@ impl McpPage {
                                                 .child("Disconnect"),
                                         )
                                     })
-                                    // Edit Button
                                     .child(
                                         div()
                                             .px(px(8.0))
@@ -369,7 +361,6 @@ impl McpPage {
                                             )
                                             .child("Edit"),
                                     )
-                                    // Delete Button
                                     .child(
                                         div()
                                             .px(px(8.0))
@@ -391,7 +382,6 @@ impl McpPage {
                                     ),
                             ),
                     )
-                    // Target command / URL
                     .child(
                         div()
                             .min_w_0()
@@ -400,7 +390,6 @@ impl McpPage {
                             .text_color(theme.text_secondary)
                             .child(target_info),
                     )
-                    // Toggle Tools Accordion (if server has tools)
                     .when(!server.tools.is_empty(), |el| {
                         let id_clone = id.clone();
                         el.child(

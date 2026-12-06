@@ -27,7 +27,6 @@ pub const BROWSER_ADDRESS_KEY_CONTEXT: &str = "BrowserAddress";
 /// Register default keyboard shortcuts for browser navigation and editing.
 pub fn init_browser_keybindings(cx: &mut App) {
     cx.bind_keys([
-        // Browser navigation shortcuts
         KeyBinding::new("cmd-[", BrowserBack, Some(BROWSER_KEY_CONTEXT)),
         KeyBinding::new("ctrl-[", BrowserBack, Some(BROWSER_KEY_CONTEXT)),
         KeyBinding::new("cmd-]", BrowserForward, Some(BROWSER_KEY_CONTEXT)),

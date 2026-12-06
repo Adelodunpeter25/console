@@ -137,7 +137,6 @@ func RegisterFsRoutes(app *fiber.App, fs *fssvc.FsService, watch *fssvc.FsWatchS
 		return c.Status(status).JSON(resp)
 	}
 
-	// GET /api/fs/browse
 	h.Get("/browse", func(c *fiber.Ctx) error {
 		result, err := fs.BrowseDirectory(c.Query("path"), c.Query("hidden") == "true")
 		if err != nil {
@@ -150,7 +149,6 @@ func RegisterFsRoutes(app *fiber.App, fs *fssvc.FsService, watch *fssvc.FsWatchS
 		return okProto(c, msg)
 	})
 
-	// GET /api/fs/search
 	h.Get("/search", func(c *fiber.Ctx) error {
 		root := c.Query("root")
 		if root == "" {
@@ -220,7 +218,6 @@ func RegisterFsRoutes(app *fiber.App, fs *fssvc.FsService, watch *fssvc.FsWatchS
 		return okProto(c, grepResultToProto(result))
 	})
 
-	// GET /api/fs/entries
 	h.Get("/entries", func(c *fiber.Ctx) error {
 		dirPath := c.Query("path")
 		if dirPath == "" {
@@ -267,7 +264,6 @@ func RegisterFsRoutes(app *fiber.App, fs *fssvc.FsService, watch *fssvc.FsWatchS
 		return c.Send(body)
 	})
 
-	// GET /api/fs/tree
 	h.Get("/tree", func(c *fiber.Ctx) error {
 		dirPath := c.Query("path")
 		if dirPath == "" {
@@ -412,7 +408,6 @@ func RegisterFsRoutes(app *fiber.App, fs *fssvc.FsService, watch *fssvc.FsWatchS
 		return c.SendString(body)
 	})
 
-	// GET /api/fs/file
 	h.Get("/file", func(c *fiber.Ctx) error {
 		filePath := c.Query("path")
 		if filePath == "" {
@@ -432,7 +427,6 @@ func RegisterFsRoutes(app *fiber.App, fs *fssvc.FsService, watch *fssvc.FsWatchS
 		return okProto(c, &consolev1.FsFileContent{Path: filePath, Content: result.Content})
 	})
 
-	// POST /api/fs/save
 	// Separate from POST /api/fs/file above, which stays a plain truncating
 	// write for the mobile clients. This one is atomic, keeps the target's
 	// permissions, and refuses a stale buffer via the ETag conflict check.
@@ -463,7 +457,6 @@ func RegisterFsRoutes(app *fiber.App, fs *fssvc.FsService, watch *fssvc.FsWatchS
 		})
 	})
 
-	// DELETE /api/fs/file
 	h.Delete("/file", func(c *fiber.Ctx) error {
 		filePath := c.Query("path")
 		if filePath == "" {
@@ -475,7 +468,6 @@ func RegisterFsRoutes(app *fiber.App, fs *fssvc.FsService, watch *fssvc.FsWatchS
 		return okProto(c, &consolev1.FileDeleteResponse{Path: filePath, Deleted: true})
 	})
 
-	// POST /api/fs/dir
 	h.Post("/dir", func(c *fiber.Ctx) error {
 		var body consolev1.CreateDirRequest
 		if err := protoUnmarshal.Unmarshal(c.Body(), &body); err != nil || body.Path == "" {
@@ -487,7 +479,6 @@ func RegisterFsRoutes(app *fiber.App, fs *fssvc.FsService, watch *fssvc.FsWatchS
 		return okProto(c, &consolev1.DirCreateResponse{Path: body.Path, Created: true})
 	})
 
-	// DELETE /api/fs/dir
 	h.Delete("/dir", func(c *fiber.Ctx) error {
 		dirPath := c.Query("path")
 		if dirPath == "" {

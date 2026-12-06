@@ -13,7 +13,6 @@ import com.console.mobile.core.util.UsageTone
  * two clients agree. Surfaces and text keep the mobile values they have today.
  */
 object NewTheme {
-    // ---- Surfaces
     val Background = Color(0xFF0A0A0B)
     /** Grouped cards: raised a step above the background, no border. */
     val Card = Color(0xFF1C1C1E)
@@ -29,7 +28,6 @@ object NewTheme {
     /** Placeholder blocks while content loads: a step lighter than [Card] so they read on it. */
     val Skeleton = Raised
 
-    // ---- Text
     val TextPrimary = Color(0xFFFFFFFF)
     val TextSecondary = Color(0xFFA1A1AA)
     val TextMuted = Color(0xFF71717A)
@@ -38,7 +36,6 @@ object NewTheme {
     /** Label on a filled primary button. */
     val OnPrimary = Color(0xFF000000)
 
-    // ---- Brand
     /** Desktop's accent, the orange-brown (theme.accent, dark). Category headings, links. */
     val Accent = Color(0xFFE2795B)
     val AccentWash = Accent.copy(alpha = 0.14f)
@@ -46,7 +43,6 @@ object NewTheme {
     /** True black, for screens that should sit on nothing (the file browser). */
     val Black = Color(0xFF000000)
 
-    // ---- Chat
     /** Tool arguments and results: darker than the [Card] they sit in, like terminal output. */
     val Output = Color(0xFF000000)
     /** The user's message bubble: desktop's warm brown (theme.user_bubble, dark). */
@@ -64,7 +60,6 @@ object NewTheme {
     /** The bar down the left edge of a block quote. */
     val QuoteBar = Color.White.copy(alpha = 0.14f)
 
-    // ---- Status (desktop success / warning / danger / gauge)
     val Success = Color(0xFF62C987)
     val Warning = Color(0xFFE0B36A)
     val Danger = Color(0xFFE2726A)
@@ -77,12 +72,10 @@ object NewTheme {
         Color(0xFFB583E8), Color(0xFF4FC3C7), Color(0xFFE86FA6), Color(0xFF9AA64B),
     )
 
-    // ---- Buttons
     /** Primary action fill (white, like the send button). */
     val Primary = Color(0xFFFFFFFF)
     val PrimaryDisabled = Color.White.copy(alpha = 0.12f)
 
-    // ---- Shapes
     val CardRadius = 26.dp
     val FieldRadius = 16.dp
     /** Standalone text inputs (search, answer box): one point tighter than [FieldRadius], which buttons and banners share. */

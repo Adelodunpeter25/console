@@ -113,7 +113,6 @@ func schemaMap(v any) map[string]any {
 	return m
 }
 
-// Call invokes a tool on the server.
 func (c *Client) Call(ctx context.Context, name string, args map[string]any) (*sdk.CallToolResult, error) {
 	return c.session.CallTool(ctx, &sdk.CallToolParams{Name: name, Arguments: args})
 }

@@ -182,7 +182,6 @@ func TestFsRoutesFiles(t *testing.T) {
 		return call("GET", "/api/fs/file?path="+url.QueryEscape(path), "")
 	}
 
-	// Write then read back.
 	filePath := filepath.Join(root, "a.go")
 	if code, raw := call("POST", "/api/fs/save", `{"path":"`+filePath+`","content":"package main\n"}`); code != 200 {
 		t.Fatalf("write: %d %s", code, raw)

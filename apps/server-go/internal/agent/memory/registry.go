@@ -38,12 +38,10 @@ func NewRegistry(dir string) *Registry {
 	return &Registry{storageDir: dir, projects: map[string]*list.Element{}, lru: list.New()}
 }
 
-// ProjectMemoryDBPath returns the project scope database path.
 func ProjectMemoryDBPath(storageDir, projectID string) string {
 	return filepath.Join(storageDir, "projects", projectID, "memory.db")
 }
 
-// GlobalMemoryDBPath returns the shared global database path.
 func GlobalMemoryDBPath(storageDir string) string {
 	return filepath.Join(storageDir, "memory-global.db")
 }

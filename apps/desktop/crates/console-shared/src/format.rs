@@ -83,7 +83,6 @@ pub fn format_selector_label(selector: &str) -> String {
     let mut out = String::new();
 
     if !base_and_classes.starts_with('.') {
-        // Starts with tag name
         if let Some(tag) = parts.next() {
             out.push_str(tag);
         }

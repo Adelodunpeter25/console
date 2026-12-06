@@ -149,7 +149,6 @@ impl RenderOnce for ImagePreview {
                     }),
             )
             .child(
-                // Centered image area with neutral background
                 div()
                     .id("image-preview-viewport")
                     .flex_1()

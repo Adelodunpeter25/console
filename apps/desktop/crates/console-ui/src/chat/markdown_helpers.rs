@@ -1,4 +1,3 @@
-//! Shared markdown helpers for chat bubbles (A+B consolidation).
 //!
 //! One `render_selectable_markdown` plus `Ctx` constructors so bubbles,
 //! thinking blocks, run activity, and subagent summaries share the same

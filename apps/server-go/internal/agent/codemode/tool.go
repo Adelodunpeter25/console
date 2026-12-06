@@ -14,7 +14,6 @@ type codeInput struct {
 
 type codeResetInput struct{}
 
-// NewCodeTool returns the harness code tool.
 func NewCodeTool(rt *Runtime) tools.Tool {
 	return tools.NewTool(
 		"code",

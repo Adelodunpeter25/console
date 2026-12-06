@@ -64,7 +64,6 @@ impl RenderOnce for McpModal {
             .flex()
             .flex_col()
             .gap(px(12.0))
-            // Name Input
             .child(
                 div()
                     .flex()
@@ -90,7 +89,6 @@ impl RenderOnce for McpModal {
                         )
                     }),
             )
-            // Transport Type Selector (stdio vs http)
             .child(
                 div()
                     .flex()
@@ -145,7 +143,6 @@ impl RenderOnce for McpModal {
                             }),
                     ),
             )
-            // Fields for stdio
             .when(self.selected_transport == McpTransportType::Stdio, |el| {
                 el.child(
                     div()
@@ -229,7 +226,6 @@ impl RenderOnce for McpModal {
                         ),
                 )
             })
-            // Fields for HTTP
             .when(self.selected_transport == McpTransportType::Http, |el| {
                 el.child(
                     div()
@@ -386,7 +382,6 @@ impl RenderOnce for McpModal {
             .on_mouse_down(MouseButton::Left, |_, _, cx| {
                 cx.stop_propagation();
             })
-            // Modal Title
             .child(
                 div()
                     .flex()
@@ -450,7 +445,6 @@ impl RenderOnce for McpModal {
                     )
                 },
             )
-            // Footer Action buttons
             .child(
                 div()
                     .flex()

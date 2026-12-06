@@ -124,7 +124,6 @@ var Capabilities = []Capability{
 	},
 }
 
-// CapabilityByName finds a capability.
 func CapabilityByName(name string) (Capability, bool) {
 	for _, c := range Capabilities {
 		if strings.EqualFold(c.Name, name) {

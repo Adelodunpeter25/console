@@ -1,4 +1,3 @@
-// Port registry types.
 package types
 
 type ClientPort struct {

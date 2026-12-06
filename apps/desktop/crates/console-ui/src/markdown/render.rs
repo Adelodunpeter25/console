@@ -64,7 +64,6 @@ pub type TranscriptSelection = SelectionState<TextGeometry>;
 /// markdown view continues to use GPUI's ordinary URL opener.
 pub type LinkHandler = Rc<dyn Fn(&str, &mut Window, &mut gpui::App)>;
 
-// ── Layout metrics ─────────────────────────────────────────────────────────
 //
 // Everything in this block participates in measurement, so these are the only
 // numbers that can change a transcript row's height.
@@ -137,7 +136,6 @@ fn heading_metrics(level: u8, metrics: &Metrics) -> (f32, f32, FontWeight) {
     (size, (size * 1.42).round(), weight)
 }
 
-// ── Palette ────────────────────────────────────────────────────────────────
 
 /// Colors for markdown paint, resolved once per render from the theme.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -225,7 +223,6 @@ fn hue(is_dark: bool, dark: u32, light: u32) -> Hsla {
     gpui::rgb(if is_dark { dark } else { light }).into()
 }
 
-// ── Flattened inline text ──────────────────────────────────────────────────
 
 /// One block's inline content, ready to shape: a flat string, the `TextRun`s
 /// that tile it exactly, plus the byte ranges that need paint-only decoration.
@@ -543,7 +540,6 @@ pub fn highlighted_code(code: impl Into<SharedString>, lang_tag: &str, ctx: &Ctx
     text_element(&flat, key, ctx)
 }
 
-// ── Per-message state ──────────────────────────────────────────────────────
 
 /// Everything the renderer keeps between frames for one markdown body.
 ///
@@ -744,7 +740,6 @@ impl MarkdownView {
     }
 }
 
-// ── Render context ─────────────────────────────────────────────────────────
 
 /// Everything a render pass needs, plus the element counter that assigns
 /// document-ordered keys. Keys stay stable frame to frame as long as the block
@@ -842,7 +837,6 @@ impl<'a> Ctx<'a> {
     }
 }
 
-// ── The shared text primitive ──────────────────────────────────────────────
 
 /// One selectable, decorated text element.
 ///
@@ -1245,7 +1239,6 @@ pub fn frame_reset(selection: TranscriptSelection) -> impl IntoElement {
     .h(px(0.0))
 }
 
-// ── Selection geometry and input ───────────────────────────────────────────
 
 /// Wash boxes for one byte range: one box per visual row the range covers, in
 /// window coordinates, from the laid-out text's own geometry. `pad_x` overhangs
@@ -1594,7 +1587,6 @@ pub fn install_selection_input(
     });
 }
 
-// ── Blocks ─────────────────────────────────────────────────────────────────
 
 /// Per-top-level-block ordinal stride: an element's ordinal is
 /// `block_index << 16 | position_within_block`. Deriving keys from the

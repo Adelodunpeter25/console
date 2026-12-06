@@ -71,7 +71,6 @@ impl ConsoleDesktopApp {
             return;
         };
         self.pagination_in_flight.insert(session_id.clone());
-        // Mark loading
         self.transcript_for_pane(&pane_id)
             .update(cx, |t, _| t.set_loading_older(true));
         cx.notify();
@@ -90,7 +89,6 @@ impl ConsoleDesktopApp {
                         if let Some(app) = entity.upgrade() {
                             app.update(cx, |this, cx| {
                                 this.pagination_in_flight.remove(&session_id_for_task);
-                                // Only prepend if still showing same session
                                 if this.active_session_for_pane(&pane_id).as_deref()
                                     != Some(session_id_for_task.as_str())
                                 {

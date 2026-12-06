@@ -24,7 +24,6 @@ const (
 	ScopeGlobal  Scope = "global"
 )
 
-// Entry is one stored memory.
 type Entry struct {
 	ID        string   `json:"id"`
 	Scope     Scope    `json:"scope"`
@@ -80,7 +79,6 @@ func OpenStore(path string, scope Scope) (*Store, error) {
 	return &Store{db: db, scope: scope}, nil
 }
 
-// Close releases the database connection.
 func (s *Store) Close() error { return s.db.Close() }
 
 // MemoryStore saves a new entry.

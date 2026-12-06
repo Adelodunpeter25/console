@@ -233,7 +233,6 @@ fun FilesScreen(onBack: () -> Unit) {
         }
     }
 
-    // File preview view.
     val sel = selectedPath
     if (sel != null && selected != null) {
         val fileName = sel.substringAfterLast('/')

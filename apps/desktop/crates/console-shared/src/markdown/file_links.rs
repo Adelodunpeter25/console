@@ -86,7 +86,6 @@ pub fn is_file_link(link: &str) -> bool {
 pub fn strip_line_suffix(link: &str) -> &str {
     let bytes = link.as_bytes();
     let mut end = link.len();
-    // Optional :col
     let mut i = end;
     while i > 0 && bytes[i - 1].is_ascii_digit() {
         i -= 1;

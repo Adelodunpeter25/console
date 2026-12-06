@@ -916,7 +916,6 @@ impl ConsoleDesktopApp {
             self.reload_branches_for_pane(pane_id.to_string(), header.cwd.clone(), cx);
         }
 
-        // Fetch usage data for the current provider
         self.maybe_fetch_usage(&header.id, cx);
         self.fetch_context_usage(&header.id, cx);
 
@@ -1176,7 +1175,6 @@ impl ConsoleDesktopApp {
                 &outgoing_key,
                 &target_project_id,
             );
-            // Switch active project
             self.selected_project_id = target_project_id.clone();
             if let Some(state) = self.workspace_pane_states.get_mut(active_pane_id) {
                 state.selected_project_id = target_project_id.clone();
@@ -1763,7 +1761,6 @@ impl ConsoleDesktopApp {
                                     );
                                     t.set_turns(detail.turns, cx);
                                     t.set_pagination(detail.has_more, detail.next_cursor);
-                                    // Wire Load older handler for this pane/session
                                     let pane_for_older = pane_id.clone();
                                     let app_entity = app_entity_for_older.clone();
                                     t.set_on_load_older(move |_window, cx| {
@@ -1814,7 +1811,6 @@ impl ConsoleDesktopApp {
                                         );
                                     }
                                 });
-                                // Store pagination for scroll-based loading
                                 this.set_pagination_for_session(
                                     &session_id,
                                     crate::state::pagination::SessionPaginationState {

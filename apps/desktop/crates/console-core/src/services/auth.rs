@@ -203,7 +203,6 @@ impl AuthService {
         }
     }
 
-    // --- GitHub git credentials -------------------------------------------
     //
     // GitHub is NOT an OAuth chat provider. It exists so the git CLI can reach
     // private repositories from the server host, so it authenticates with a

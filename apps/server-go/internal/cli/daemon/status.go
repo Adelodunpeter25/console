@@ -8,7 +8,6 @@ import (
 	"strings"
 )
 
-// Status is the point-in-time daemon status.
 type Status struct {
 	Running bool
 	Pid     int

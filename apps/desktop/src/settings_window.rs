@@ -349,7 +349,6 @@ impl SettingsWindow {
         cx.notify();
     }
 
-    /// The tab the settings are showing.
     pub fn active_tab(&self) -> SettingsTab {
         self.active_tab
     }

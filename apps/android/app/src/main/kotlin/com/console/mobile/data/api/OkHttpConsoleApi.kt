@@ -957,7 +957,6 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
             ?: throw ApiException("Failed to save model roles")
     }
 
-    // mcp
     private val mcpServerAdapter = wireMoshi.adapter(McpServerStatus::class.java)
 
     override suspend fun listMcpServers(): List<McpServerStatus> {
@@ -1061,7 +1060,6 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         ensureOk(raw, "unforward port")
     }
 
-    // --- project run scripts -------------------------------------------------
 
     override suspend fun getProjectScripts(projectId: String, cwd: String?): ProjectScriptsResult {
         val raw = http.get("/api/projects/${enc(projectId)}/scripts", mapOf("cwd" to cwd))
@@ -1099,7 +1097,6 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         return stopped.stopped
     }
 
-    // --- automations & webhooks ----------------------------------------------
 
     override suspend fun getAutomations(sessionId: String?): List<Automation> {
         val raw = http.get("/api/automations", mapOf("sessionId" to sessionId))

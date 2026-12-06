@@ -285,19 +285,16 @@ func TestSessionListQueryFilter(t *testing.T) {
 	_ = id1
 	_ = id2
 
-	// Query "frontend" matches id1 (active) and id3 (settled)
 	frontendHits := listQuery("frontend")
 	if len(frontendHits) != 2 {
 		t.Fatalf("expected 2 frontend hits, got %v", frontendHits)
 	}
 
-	// Case-insensitive query "AUTH" matches id2
 	authHits := listQuery("AUTH")
 	if len(authHits) != 1 || authHits[0] != "Refactor backend auth" {
 		t.Fatalf("expected auth hit, got %v", authHits)
 	}
 
-	// Query with no match returns empty
 	emptyHits := listQuery("nonexistent-topic")
 	if len(emptyHits) != 0 {
 		t.Fatalf("expected 0 hits, got %v", emptyHits)

@@ -55,7 +55,6 @@ func RegisterGitRoutes(app *fiber.App, git *gitsvc.GitService, watch *fs.FsWatch
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": err.Error()})
 	}
 
-	// GET /api/git/status
 	h.Get("/status", func(c *fiber.Ctx) error {
 		repoPath := c.Query("path")
 		if repoPath == "" {
@@ -250,7 +249,6 @@ func RegisterGitRoutes(app *fiber.App, git *gitsvc.GitService, watch *fs.FsWatch
 		return okProto(c, services.GitCommitFilesToProto(files))
 	})
 
-	// GET /api/git/branches
 	h.Get("/branches", func(c *fiber.Ctx) error {
 		repoPath := c.Query("path")
 		if repoPath == "" {
@@ -264,7 +262,6 @@ func RegisterGitRoutes(app *fiber.App, git *gitsvc.GitService, watch *fs.FsWatch
 		return okProto(c, out)
 	})
 
-	// POST /api/git/checkout
 	h.Post("/checkout", func(c *fiber.Ctx) error {
 		var body consolev1.GitCheckoutRequest
 		if err := protoUnmarshal.Unmarshal(c.Body(), &body); err != nil {

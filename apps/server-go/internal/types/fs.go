@@ -1,4 +1,3 @@
-// Filesystem types.
 package types
 
 type FsTreeEntry struct {

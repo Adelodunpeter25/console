@@ -1382,8 +1382,6 @@ func (x *PairingGrantResponse) GetQrPng() []byte {
 	return nil
 }
 
-// One device paired with the server.
-//
 // The timestamps are optional (explicit presence) for the same reason
 // ProviderCredentialStatus uses it: protojson omits an implicit zero, and
 // "never seen" must stay distinguishable from "seen at the epoch". They

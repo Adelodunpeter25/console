@@ -178,7 +178,6 @@ impl ConsoleDesktopApp {
                 Some((env_id, url)) => super::environments::client_for_env(&env_id, &url).await,
                 None => fallback_client,
             };
-            // 1. Fetch the session list for the sidebar.
             match client_clone.sessions.list(None, None).await {
                 Ok(sessions) => {
                     cx.update(|cx| {
@@ -269,7 +268,6 @@ impl ConsoleDesktopApp {
                 }
             }
 
-            // 2. Fetch providers and models concurrently
             let providers_client = client_clone.clone();
             let providers_entity = entity.clone();
             cx.spawn(
@@ -338,7 +336,6 @@ impl ConsoleDesktopApp {
             )
             .detach();
 
-            // 3. Load model favorites
             let favorites_client = client_clone.clone();
             let favorites_entity = entity.clone();
             cx.spawn(
@@ -375,7 +372,6 @@ impl ConsoleDesktopApp {
             )
             .detach();
 
-            // 4. Load projects and git branches
             match client_clone.projects.list().await {
                 Ok(projects) => {
                     let project_path = cx.update(|cx| {

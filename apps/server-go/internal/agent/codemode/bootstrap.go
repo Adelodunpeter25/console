@@ -18,7 +18,6 @@ const bootstrapScript = `
         }
     });
 
-    // File primitives
     // file(path, [startLine], [endLine]) or file(path, { startLine, endLine }).
     globalThis.file = async function(path, a, b) {
         const input = { path: String(path) };
@@ -98,7 +97,6 @@ const bootstrapScript = `
     };
     globalThis.listDir = globalThis.list;
 
-    // Web primitives
     globalThis.fetch = async function(url, options) {
         const input = typeof url === "object" ? url : Object.assign({ url: String(url) }, options || {});
         const res = await bridge.call({ tool: "webFetch", input: input });
@@ -133,7 +131,6 @@ const bootstrapScript = `
         return await bridge.call({ tool: "memory", input: input });
     };
 
-    // Artifacts & chat reference
     globalThis.render = async function(input) {
         return await bridge.call({ tool: "render", input: input });
     };
@@ -156,7 +153,6 @@ const bootstrapScript = `
         return await bridge.call({ tool: "readSkill", input: input });
     };
 
-    // Plan mode design plan writer
     globalThis.writePlan = async function(arg1, arg2) {
         let input = {};
         if (typeof arg1 === "object" && arg1 !== null) {
@@ -167,7 +163,6 @@ const bootstrapScript = `
         return await bridge.call({ tool: "writePlan", input: input });
     };
 
-    // Plan mode upgrade to Full Access
     globalThis.requestFullAccess = async function(reason) {
         let input = {};
         if (typeof reason === "object" && reason !== null) {
@@ -178,7 +173,6 @@ const bootstrapScript = `
         return await bridge.call({ tool: "requestFullAccess", input: input });
     };
 
-    // User interaction: ask clarifying questions
     globalThis.ask = async function(question, options, isMultiSelect) {
         let input = {};
         if (typeof question === "object" && question !== null) {
@@ -262,7 +256,6 @@ const bootstrapScript = `
         return await bridge.describe(name || {});
     };
 
-    // Tool discovery
     globalThis.searchTools = async function(query) {
         return await bridge.searchTools({ query: String(query || "") });
     };
@@ -289,12 +282,10 @@ const bootstrapScript = `
         return typeof res === "object" ? JSON.stringify(res) : String(res);
     };
 
-    // Subagent orchestration
     globalThis.spawnContext = async function(args) {
         return await bridge.call({ tool: "subagent", input: args || {} });
     };
 
-    // Session state
     globalThis.store = async function(key, val) {
         return await bridge.store({ key: String(key), value: val });
     };
@@ -303,7 +294,6 @@ const bootstrapScript = `
         return await bridge.load({ key: String(key) });
     };
 
-    // Narration
     globalThis.log = function(...args) {
         if (typeof print === "function") {
             print(...args);

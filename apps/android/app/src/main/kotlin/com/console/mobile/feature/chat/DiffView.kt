@@ -150,7 +150,6 @@ private fun DiffLineRow(line: DiffLine, language: String) {
             textAlign = TextAlign.End,
             modifier = Modifier.width(32.dp),
         )
-        // Column 2: Sign indicator (+ / - / space)
         Text(
             text = gutter,
             color = fg,
@@ -160,7 +159,6 @@ private fun DiffLineRow(line: DiffLine, language: String) {
             textAlign = TextAlign.Center,
             modifier = Modifier.width(16.dp),
         )
-        // Column 3: Syntax-highlighted code text
         Text(
             text = highlighted,
             color = ConsoleColors.Syntax.Plain,

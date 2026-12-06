@@ -143,7 +143,6 @@ private fun QuestionPanel(
     } else ""
     val hasAnswer = custom.trim().isNotEmpty() || selected.isNotEmpty()
 
-    // --- Keyboard avoiding ---------------------------------------------------
     // The panel rides above the IME (inset padding below), but riding up is not
     // enough on its own: a tall panel (many options + the answer box) was simply
     // clipped at the bottom, hiding the text field and the Submit row. So the

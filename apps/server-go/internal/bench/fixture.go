@@ -37,7 +37,6 @@ func StartFixtureServer() (*FixtureServer, error) {
 	return &FixtureServer{server: srv, URL: srv.URL}, nil
 }
 
-// Close stops the fixture server.
 func (f *FixtureServer) Close() { f.server.Close() }
 
 const fixtureHome = `<!doctype html>

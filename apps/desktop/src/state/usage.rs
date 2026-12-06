@@ -47,7 +47,6 @@ impl ConsoleDesktopApp {
             return;
         };
 
-        // Skip if already loading or recently fetched
         if self.usage_loading {
             return;
         }
@@ -63,7 +62,6 @@ impl ConsoleDesktopApp {
                         if let Some(app) = entity.upgrade() {
                             app.update(cx, |this, _| {
                                 this.usage_loading = false;
-                                // Initialize reports map if needed
                                 if this.usage_reports.is_none() {
                                     this.usage_reports =
                                         Some(std::rc::Rc::new(std::collections::HashMap::new()));

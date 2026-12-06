@@ -23,12 +23,10 @@ type builtinDoc struct {
 // the bridge namespaces (mcp, tools, console, browser). Group is the
 // namespace help({group}) filters on.
 var builtinCatalog = []builtinDoc{
-	// Shell
 	{name: "$", group: "shell", signature: "$`cmd` | $(\"cmd\") | $({cwd:\"dir\", background:true})`cmd`", doc: "Run a shell command. For dev servers and long builds use $({background:true})`cmd`: it returns the job text (with a jobId) immediately and you are notified when the job finishes; never start them with & or nohup. In the tagged form, ${values} are shell-quoted (arrays become space-separated words) and backslashes pass through untouched; use $(\"...\") to splice raw shell. Returns {code, exitCode, stdout, stderr, ok, durationMs, text(), json()}. Throws on non-zero exit unless .nothrow() is called: (await $`git status`).nothrow()"},
 
 	{name: "bashJob", group: "shell", signature: "bashJob(action, [jobId], [opts])", doc: "Manage background jobs started with $({background:true}). action is output (peek at partial output; opts {cursor, limit}), kill, or list. Returns text."},
 
-	// Files
 	{name: "file", group: "files", signature: "file(path, [startLine], [endLine]) | file(path, {startLine, endLine})", doc: "Read a file FOR DISPLAY: the result has a 'File:/Showing:/Size:' header and 'N: ' line-number prefixes, so NEVER pass it to write()/edit(); use fileRaw() for that. Default cap is 300 lines, so pass a 1-based inclusive range to page through larger files. Relative to the process CWD or absolute. Aliases: readFile."},
 	{name: "fileRaw", group: "files", signature: "fileRaw(path, [{startLine, endLine}])", doc: "Read a file's exact bytes: no header, no line numbers, no JSON parsing. The only safe read for read-modify-write (await write(p, (await fileRaw(p)).replace(...))). Errors instead of truncating when the file is over 512KB. Aliases: readRaw."},
 	{name: "write", group: "files", signature: "write(path, content)", doc: "Write/overwrite a file, creating parent directories. Aliases: writeFile."},
@@ -40,15 +38,12 @@ var builtinCatalog = []builtinDoc{
 	{name: "batchWrite", group: "files", signature: "batchWrite(files, [{stopOnError}])", doc: "Write many files at once; files is [{path, content}, ...]."},
 	{name: "memory", group: "session", signature: "memory(op, [opts])", doc: "Store and recall durable notes. op is store|recall|list|edit|delete; opts {content, tags, scope, query, id}."},
 
-	// Web
 	{name: "fetch", group: "web", signature: "fetch(url, [options])", doc: "Fetch a web page as markdown or text. Aliases: webFetch."},
 	{name: "webSearch", group: "web", signature: "webSearch(query, [options])", doc: "Search the web (DuckDuckGo/Brave)."},
 
-	// User interaction
 	{name: "ask", group: "user", signature: "ask(question, [options], [isMultiSelect]) | ask({question, options, isMultiSelect, skippable})", doc: "Ask the user a clarifying question; returns their answer. Pass skippable:false for a required question."},
 	{name: "askMany", group: "user", signature: "askMany(questions)", doc: "Ask the user multiple questions in sequence."},
 
-	// Artifacts and context
 	{name: "render", group: "artifacts", signature: "render({html|path, title?, height?})", doc: "Publish an interactive HTML page inline in the chat."},
 	{name: "renderPreview", group: "artifacts", signature: "renderPreview({html|path, appearance?, click?, type?})", doc: "Verify an HTML page in the desktop browser and return a screenshot + console errors."},
 	{name: "readChat", group: "artifacts", signature: "readChat(ref, [limit]) | readChat(ref, {limit, before})", doc: "Read a previous chat transcript, most recent first; pass the returned cursor as before to read older messages."},
@@ -56,25 +51,20 @@ var builtinCatalog = []builtinDoc{
 	{name: "writePlan", group: "plan", signature: "writePlan(name, content)", doc: "Save a Markdown design plan to docs/plan/<name>.md (plan mode)."},
 	{name: "requestFullAccess", group: "plan", signature: "requestFullAccess(reason)", doc: "Request user approval to escalate from plan mode to Full Access. Call before any write attempt in plan mode."},
 
-	// Browser
 	{name: "browser", group: "browser", signature: "browser.open({url}) | browser.snapshot() | browser(code)", doc: "Drive the built-in browser: navigate, observe, extract, and clean up. Also browser.tabs(), browser.close({tabId})."},
 
-	// Console desktop control plane
 	{name: "console", group: "console", signature: "console.<method>(args)", doc: "Operate the app: ports, scripts, sessions, projects, MCP servers. Discover methods with console.help({query}) and console.describe({name}). console.log/print still work for narration."},
 
-	// MCP servers
 	{name: "mcp.servers", group: "mcp", signature: "mcp.servers()", doc: "List configured MCP servers."},
 	{name: "mcp.tools", group: "mcp", signature: "mcp.tools({id})", doc: "Discover an MCP server's tools."},
 	{name: "mcp.call", group: "mcp", signature: "mcp.call({id, tool, args})", doc: "Call an MCP tool directly. Do NOT use fetch/webSearch for configured MCP services."},
 
-	// Harness tools
 	{name: "tools", group: "tools", signature: "tools.<name>(input)", doc: "Invoke any registered harness tool directly; results with JSON text are auto-parsed."},
 	{name: "listTools", group: "tools", signature: "listTools()", doc: "List all registered harness and MCP tools with summaries."},
 	{name: "searchTools", group: "tools", signature: "searchTools(query)", doc: "Find tools by keyword."},
 	{name: "describeTool", group: "tools", signature: "describeTool(name)", doc: "Inspect one tool's full schema."},
 	{name: "tools.loadTools", group: "tools", signature: "tools.loadTools({group:\"mcp:<id>\"})", doc: "Legacy way to add MCP tools to tools.X; mcp.* is preferred."},
 
-	// Session state and orchestration
 	{name: "store", group: "session", signature: "store(key, value)", doc: "Persist a value in the session store across evaluations."},
 	{name: "load", group: "session", signature: "load(key)", doc: "Read a value from the session store."},
 	{name: "log", group: "session", signature: "log(...args)", doc: "Output narration / intermediate text."},

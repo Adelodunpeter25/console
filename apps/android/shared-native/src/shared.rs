@@ -45,7 +45,6 @@ const VERSION: u16 = 1;
 /// `SharedNative.EXPECTED_ABI` must match.
 const ABI_VERSION: jint = 9;
 
-// ── Encoding ──────────────────────────────────────────────────────────────
 
 struct Frame(Vec<u8>);
 
@@ -103,7 +102,6 @@ impl Frame {
     }
 }
 
-// ── JNI helpers ───────────────────────────────────────────────────────────
 
 fn read(env: &mut JNIEnv, value: &JString) -> Option<String> {
     crate::arg(env, value)
@@ -123,7 +121,6 @@ fn frame(env: &mut JNIEnv, frame: Frame) -> jbyteArray {
     crate::byte_array(env, &frame.0)
 }
 
-// ── Entry points ──────────────────────────────────────────────────────────
 
 /// `SharedNative.abiVersion()`.
 #[no_mangle]
@@ -369,7 +366,6 @@ pub extern "system" fn Java_com_console_mobile_SharedNative_nativeParseReadFileO
 // model mentions differently (desktop reconciles chip ranges, Android scans
 // raw text), so there is nothing to share yet. See the plan, §3.0.
 
-// ── iroh tunnels ──────────────────────────────────────────────────────────
 
 fn runtime() -> &'static tokio::runtime::Runtime {
     static RT: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
@@ -576,7 +572,6 @@ fn present(value: jdouble) -> Option<f64> {
     (!value.is_nan()).then_some(value)
 }
 
-// ── Backend URLs ──────────────────────────────────────────────────────────
 
 /// `SharedNative.normalizeBackendUrl(raw)`.
 #[no_mangle]
@@ -607,7 +602,6 @@ pub extern "system" fn Java_com_console_mobile_SharedNative_nativeIrohNodeId(
     })
 }
 
-// ── File links ────────────────────────────────────────────────────────────
 
 /// `SharedNative.isFileLink(link)`.
 #[no_mangle]
@@ -731,7 +725,6 @@ pub extern "system" fn Java_com_console_mobile_SharedNative_nativeClosestMatch(
     })
 }
 
-// ── Composer ──────────────────────────────────────────────────────────────
 
 /// `SharedNative.chatRefs(text)` — framed ranges in Unicode scalars.
 #[no_mangle]
@@ -833,7 +826,6 @@ pub extern "system" fn Java_com_console_mobile_SharedNative_nativeSlugifyTitle(
     })
 }
 
-// ── Tools ─────────────────────────────────────────────────────────────────
 
 /// `SharedNative.toolSingleLine(value)`.
 #[no_mangle]
@@ -947,7 +939,6 @@ pub extern "system" fn Java_com_console_mobile_SharedNative_nativeToolResultText
     })
 }
 
-// ── Counts, usage and time ────────────────────────────────────────────────
 
 /// `SharedNative.compactCount(n)`.
 #[no_mangle]
@@ -1130,7 +1121,6 @@ pub extern "system" fn Java_com_console_mobile_SharedNative_nativeCursorReset(
     crate::guard(0, || cursors::reset(seq))
 }
 
-// ── Event bus ─────────────────────────────────────────────────────────────
 
 /// `SharedNative.confirmedOffline(failures, windowMs)`.
 #[no_mangle]
@@ -1209,7 +1199,6 @@ pub extern "system" fn Java_com_console_mobile_SharedNative_nativeBusIdleTimeout
     crate::guard(45, || (realtime::BUS_IDLE_TIMEOUT_MS / 1_000) as jlong)
 }
 
-// ── Display helpers ───────────────────────────────────────────────────────
 
 /// `SharedNative.faviconHost(url)`.
 #[no_mangle]
@@ -1267,7 +1256,6 @@ pub extern "system" fn Java_com_console_mobile_SharedNative_nativeFolderDisplayN
     })
 }
 
-// ── Session lists ─────────────────────────────────────────────────────────
 
 /// `SharedNative.partitionSettled(flags, timestamps)` — framed active then settled indices.
 #[no_mangle]

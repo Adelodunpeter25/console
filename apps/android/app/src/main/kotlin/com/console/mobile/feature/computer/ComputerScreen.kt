@@ -161,7 +161,6 @@ fun ComputerScreen(
             }
         }
 
-        // Quick key bar for mobile control
         Row(
             modifier = Modifier
                 .fillMaxWidth()

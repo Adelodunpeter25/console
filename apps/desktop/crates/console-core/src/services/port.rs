@@ -45,7 +45,6 @@ impl PortService {
         }
     }
 
-    /// Manually forward a port on the server.
     pub async fn forward(&self, port: u16, project_id: Option<&str>) -> Result<ForwardedPort> {
         let url = self.transport.url("/api/ports/forward").await;
         let req = ForwardPortRequest {
@@ -78,7 +77,6 @@ impl PortService {
         }
     }
 
-    /// Remove a forwarded port.
     pub async fn unforward(&self, port: u16, project_id: Option<&str>) -> Result<()> {
         let endpoint = if let Some(pid) = project_id {
             format!("/api/ports/{}?projectId={}", port, urlencoding::encode(pid))

@@ -43,7 +43,6 @@ func RegisterPullRequestRoutes(app *fiber.App, svc *pullrequest.Service) {
 		return ok(c, list)
 	})
 
-	// GET /api/pull-requests/:owner/:repo/:number
 	app.Get("/api/pull-requests/:owner/:repo/:number", func(c *fiber.Ctx) error {
 		number, err := prNumber(c)
 		if err != nil {
@@ -86,7 +85,6 @@ func RegisterPullRequestRoutes(app *fiber.App, svc *pullrequest.Service) {
 		return ok(c, threads)
 	})
 
-	// GET /api/pull-requests/:owner/:repo/:number/files
 	app.Get("/api/pull-requests/:owner/:repo/:number/files", func(c *fiber.Ctx) error {
 		number, err := prNumber(c)
 		if err != nil {
@@ -146,7 +144,6 @@ func RegisterPullRequestRoutes(app *fiber.App, svc *pullrequest.Service) {
 		return ok(c, resp)
 	})
 
-	// POST /api/pull-requests/:owner/:repo/:number/merge
 	app.Post("/api/pull-requests/:owner/:repo/:number/merge", func(c *fiber.Ctx) error {
 		number, err := prNumber(c)
 		if err != nil {
@@ -164,7 +161,6 @@ func RegisterPullRequestRoutes(app *fiber.App, svc *pullrequest.Service) {
 		return ok(c, resp)
 	})
 
-	// POST /api/pull-requests/:owner/:repo/:number/comments
 	app.Post("/api/pull-requests/:owner/:repo/:number/comments", func(c *fiber.Ctx) error {
 		number, err := prNumber(c)
 		if err != nil {

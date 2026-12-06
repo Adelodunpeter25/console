@@ -104,7 +104,6 @@ func decodeArgs(raw json.RawMessage) map[string]any {
 	return m
 }
 
-// ConvertMessagesOptions mirrors ConvertMessagesOptions.
 type ConvertMessagesOptions struct {
 	// RequireUserTerminator: Claude-on-CCA models reject requests that end
 	// with an assistant/model turn.

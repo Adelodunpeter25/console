@@ -83,16 +83,12 @@ var pdfExtensions = map[string]bool{
 // get a metadata card instead of the old binary dead-end.
 var opaqueExtensions = map[string]bool{
 	".icns": true, ".tiff": true,
-	// Archives
 	".zip": true, ".tar": true, ".gz": true, ".tgz": true, ".bz2": true, ".xz": true,
 	".7z": true, ".rar": true, ".jar": true, ".war": true,
-	// Executables / objects / disk images
 	".exe": true, ".dll": true, ".so": true, ".dylib": true, ".a": true, ".o": true,
 	".obj": true, ".bin": true, ".iso": true, ".dmg": true, ".pkg": true, ".deb": true,
 	".rpm": true, ".apk": true, ".ipa": true, ".node": true,
-	// Fonts
 	".ttf": true, ".otf": true, ".woff": true, ".woff2": true, ".eot": true,
-	// Documents / other opaque formats
 	".wasm": true, ".psd": true, ".sketch": true, ".class": true,
 	".pyc": true, ".db": true, ".sqlite": true, ".sqlite3": true,
 }

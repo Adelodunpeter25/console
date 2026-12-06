@@ -356,7 +356,6 @@ impl FloatingComposerView {
         let error = data.error.clone();
         let repo_cloning = data.repo_cloning.clone();
 
-        // ---- header: project + branch selectors on the left ----
         // Both answer "where does this work happen", so they sit together
         // above the prompt; the footer keeps the behavioural choices.
         let (project_label, project_is_none) = match data
@@ -436,7 +435,6 @@ impl FloatingComposerView {
             },
         );
 
-        // ---- branch selector, painted in the header beside the project ----
         // Same treatment as the project chip beside it: no outline, no filled
         // background, same height — the header reads as one control group.
         let branch_trigger = MenuChip::new("floating-branch-chip")
@@ -501,7 +499,6 @@ impl FloatingComposerView {
             },
         );
 
-        // ---- worktree cut-point selector, painted when "New worktree" is ----
         // the chosen mode. A worktree launch cuts its branch from a base: the
         // repo default (server-resolved) or any local/remote branch. A remote
         // base never becomes a checkout — it is only a cut point — so the rows
@@ -618,7 +615,6 @@ impl FloatingComposerView {
             )
         };
 
-        // ---- Create button ----
         // The prompt is read at click time rather than captured here, so the
         // button reflects the live input even though this struct is built
         // per frame.
@@ -674,9 +670,7 @@ impl FloatingComposerView {
             )
             .child(div().text_size(px(11.0)).text_color(hint_color).child("↵"));
 
-        // ---- staged images ----
 
-        // ---- attach button ----
         let on_pick = self.on_pick_image.clone();
         let attach_button = div()
             .id("floating-attach")
@@ -689,7 +683,6 @@ impl FloatingComposerView {
             })
             .child(app_icon(IconName::Plus, 13.0, theme.text_tertiary));
 
-        // ---- dictation mic ----
         // The shared three-state control; the card passes its callback and
         // the mirrored STT state (see FloatingComposerState).
         let mic_control = super::super::mic_button::mic_button(
@@ -704,7 +697,6 @@ impl FloatingComposerView {
             &theme,
         );
 
-        // ---- assemble ----
         let on_dismiss = self.on_dismiss.clone();
         let on_drop_files = self.on_drop_files.clone();
         let input = self.input.clone();

@@ -38,7 +38,6 @@ static BARE_FILE_PATH: LazyLock<Regex> = LazyLock::new(|| {
         .expect("bare file path regex should compile")
 });
 
-// ── Tree model ─────────────────────────────────────────────────────────────
 
 /// Inline styling threaded through nested emphasis and links.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -152,7 +151,6 @@ pub struct BlockTree {
     pub blocks: Vec<TopBlock>,
 }
 
-// ── Full parse ─────────────────────────────────────────────────────────────
 
 fn options() -> Options {
     Options::ENABLE_TABLES
@@ -870,7 +868,6 @@ fn merge_runs(runs: Vec<InlineRun>) -> Vec<InlineRun> {
     merged
 }
 
-// ── Incremental parse ──────────────────────────────────────────────────────
 
 /// Streaming parser over an append-only source.
 ///

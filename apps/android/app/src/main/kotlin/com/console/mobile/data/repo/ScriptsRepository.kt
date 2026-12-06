@@ -209,7 +209,6 @@ class ScriptsRepository(
         _runs.value = _runs.value.filterKeys { !it.startsWith(prefix) }
     }
 
-    // --- internals ----------------------------------------------------------
 
     private fun setError(serverId: String, projectId: String, cwd: String?, message: String) {
         val key = projectKey(serverId, projectId, cwd)
