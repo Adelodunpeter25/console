@@ -121,7 +121,6 @@ impl RenderOnce for ThinkingBlock {
             .py(px(3.0))
             .rounded(px(6.0))
             .cursor_pointer()
-            .hover(|s| s.bg(theme.inset))
             .on_click(move |_, window, cx| {
                 if let Some(on_toggle) = &on_toggle {
                     on_toggle(collapsed, window, cx);

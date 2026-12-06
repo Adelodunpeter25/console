@@ -24,7 +24,9 @@ use crate::markdown::render as markdown_render;
 use crate::markdown::render::{
     LinkHandler, MarkdownView, Palette, TranscriptSelection, plain_text,
 };
-use crate::primitives::{IconName, activity_icon_for_call, app_icon, file_type_icon, icon, motion};
+use crate::primitives::{
+    IconName, activity_icon_for_call, app_icon, file_icon, file_type_icon, icon, motion,
+};
 use crate::theme::Theme;
 use crate::utils::time::{format_working_elapsed, normalize_unix_timestamp};
 use crate::viewer::diff_viewer::{EditorDiff, build_editor_diff_from_parsed, file_diff_block};
@@ -265,6 +267,54 @@ impl ToolCalls {
         }
     }
 
+    fn tool_glyph(call: &ToolCall, file_path: Option<&str>, theme: &Theme) -> AnyElement {
+        if let Some(path) = file_path.filter(|_| call.is_file_target()) {
+            file_type_icon(path, 13.0).into_any_element()
+        } else if call.icon.as_deref() == Some("code") {
+            file_icon(activity_icon_for_call(call), 13.0).into_any_element()
+        } else {
+            icon(activity_icon_for_call(call), 13.0, theme.text_tertiary).into_any_element()
+        }
+    }
+
+    fn hover_chevron_icon(
+        group_name: gpui::SharedString,
+        glyph: AnyElement,
+        open: bool,
+        theme: &Theme,
+    ) -> AnyElement {
+        let chevron = if open {
+            IconName::ChevronUp
+        } else {
+            IconName::ChevronDown
+        };
+        div()
+            .relative()
+            .size(px(13.0))
+            .flex_none()
+            .child(
+                div()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .group_hover(group_name.clone(), |s| s.opacity(0.0))
+                    .child(glyph),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .opacity(0.0)
+                    .group_hover(group_name, |s| s.opacity(1.0))
+                    .child(app_icon(chevron, 13.0, theme.text_tertiary)),
+            )
+            .into_any_element()
+    }
+
     fn group_failed(group: &ToolGroup) -> bool {
         group.entries.iter().any(|entry| {
             entry
@@ -386,6 +436,8 @@ impl ToolCalls {
         let total_added: usize = diffs.iter().map(|d| d.diff.added).sum();
         let total_removed: usize = diffs.iter().map(|d| d.diff.removed).sum();
         let header_action = on_action.clone();
+        let hover_group: gpui::SharedString = format!("tool-call-hover-{call_id}").into();
+        let glyph = Self::tool_glyph(&entry.call, file_path.as_deref(), &theme);
         let mut row = div()
             .id(ElementId::Name(format!("tool-call-{call_id}").into()))
             .w_full()
@@ -396,14 +448,13 @@ impl ToolCalls {
             })
             .child(
                 div()
+                    .group(hover_group.clone())
                     .flex()
                     .items_center()
                     .gap(px(8.0))
                     .px(px(2.0))
                     .py(px(5.0))
                     .cursor_pointer()
-                    .rounded(px(6.0))
-                    .hover(|s| s.bg(theme.inset))
                     .id(ElementId::Name(
                         format!("tool-call-header-{call_id}").into(),
                     ))
@@ -419,23 +470,7 @@ impl ToolCalls {
                             );
                         }
                     })
-                    .child(
-                        if let Some(path) =
-                            file_path.as_deref().filter(|_| entry.call.is_file_target())
-                        {
-                            // File-targeting calls show the file's real type icon
-                            // (multicolor, like mobile) instead of the generic
-                            // monochrome tool glyph.
-                            file_type_icon(path, 13.0).into_any_element()
-                        } else {
-                            icon(
-                                activity_icon_for_call(&entry.call),
-                                13.0,
-                                theme.text_tertiary,
-                            )
-                            .into_any_element()
-                        },
-                    )
+                    .child(Self::hover_chevron_icon(hover_group, glyph, open, &theme))
                     .child(
                         div()
                             .min_w_0()
@@ -523,11 +558,7 @@ impl ToolCalls {
                                 status_icon,
                                 status_color,
                                 entry.result.is_none(),
-                            ))
-                            // Reserve the chevron's width so this row's status
-                            // icon aligns with group rows that show a chevron
-                            // after the status icon.
-                            .child(div().w(px(12.0))),
+                            )),
                     ),
             );
 
@@ -628,6 +659,8 @@ impl ToolCalls {
         } else {
             (IconName::LoaderCircle, theme.text_tertiary)
         };
+        let hover_group: gpui::SharedString = format!("tool-group-hover-{group_key}").into();
+        let glyph = Self::tool_glyph(&group.entries[0].call, None, &theme);
         let mut row = div()
             .id(ElementId::Name(format!("tool-group-{group_key}").into()))
             .w_full()
@@ -635,14 +668,13 @@ impl ToolCalls {
             .flex_col()
             .child(
                 div()
+                    .group(hover_group.clone())
                     .flex()
                     .items_center()
                     .gap(px(8.0))
                     .px(px(2.0))
                     .py(px(5.0))
                     .cursor_pointer()
-                    .rounded(px(6.0))
-                    .hover(|s| s.bg(theme.inset))
                     .id(ElementId::Name(
                         format!("tool-group-header-{group_key}").into(),
                     ))
@@ -658,11 +690,7 @@ impl ToolCalls {
                             );
                         }
                     })
-                    .child(icon(
-                        activity_icon_for_call(&group.entries[0].call),
-                        13.0,
-                        theme.text_tertiary,
-                    ))
+                    .child(Self::hover_chevron_icon(hover_group, glyph, open, &theme))
                     .child(
                         div()
                             .min_w_0()
@@ -689,15 +717,6 @@ impl ToolCalls {
                                 status.0,
                                 status.1,
                                 !complete && !failed,
-                            ))
-                            .child(app_icon(
-                                if open {
-                                    IconName::ChevronUp
-                                } else {
-                                    IconName::ChevronRight
-                                },
-                                12.0,
-                                theme.text_ghost,
                             )),
                     ),
             );

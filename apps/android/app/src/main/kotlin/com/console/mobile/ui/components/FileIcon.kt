@@ -79,6 +79,18 @@ fun ToolIcon(
 ) {
     if (call.icon == "code") {
         FileIcon(iconKey = "javascript", sizeDp = sizeDp, modifier = modifier)
+    } else if (call.icon == "computer") {
+        val context = LocalContext.current
+        AsyncImage(
+            model = ImageRequest.Builder(context)
+                .data("file:///android_asset/icons/computer.svg")
+                .decoderFactory(SvgDecoder.Factory())
+                .build(),
+            contentDescription = null,
+            colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(com.console.mobile.ui.theme.NewTheme.TextSecondary),
+            contentScale = ContentScale.Fit,
+            modifier = modifier.size(sizeDp.dp),
+        )
     } else {
         Icon(
             getToolIcon(call),

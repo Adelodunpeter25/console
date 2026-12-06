@@ -295,7 +295,7 @@ func ToolIconKey(name string) string {
 		// A script that drives the app: the terminal glyph, like bash.
 		return "terminal"
 	case "computer", "computerReset":
-		return "globe"
+		return "computer"
 	case "code", "codeReset":
 		return "code"
 	case "writePlan":

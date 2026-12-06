@@ -111,6 +111,7 @@ fn icon_from_key(key: &str) -> &'static str {
         "folder" => IconName::Folder,
         "search" => IconName::Search,
         "globe" => IconName::Globe,
+        "computer" => IconName::Computer,
         "chart" => IconName::ChartColumn,
         "list" => IconName::List,
         "memory" => IconName::MemoryStick,
