@@ -33,7 +33,8 @@ pub use icons::{
     FileTypeIcon, IconName, ProviderIcon, app_icon, provider_app_icon, provider_color_icon,
 };
 pub use menu::{
-    ContextMenuHandle, MENU_CONTEXT, MenuAlign, MenuItem, dropdown_menu, popover, toggle_dropdown,
+    ContextMenuHandle, MENU_CONTEXT, MenuAlign, MenuItem, dropdown_menu,
+    dropdown_menu_with_min_width, popover, toggle_dropdown,
     toggle_popover,
 };
 pub use ring::{RingArc, ring_chart, split_arcs};

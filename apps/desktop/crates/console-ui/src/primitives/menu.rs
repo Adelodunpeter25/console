@@ -688,6 +688,34 @@ pub fn dropdown_menu<E>(
 where
     E: ParentElement + Styled + InteractiveElement + IntoElement + 'static,
 {
+    dropdown_menu_inner(trigger, id, handle, align, None, items)
+}
+
+pub fn dropdown_menu_with_min_width<E>(
+    trigger: E,
+    id: impl Into<ElementId>,
+    handle: &ContextMenuHandle,
+    align: MenuAlign,
+    min_width: Pixels,
+    items: impl Fn(&mut App) -> Vec<MenuItem> + 'static,
+) -> AnyElement
+where
+    E: ParentElement + Styled + InteractiveElement + IntoElement + 'static,
+{
+    dropdown_menu_inner(trigger, id, handle, align, Some(min_width), items)
+}
+
+fn dropdown_menu_inner<E>(
+    trigger: E,
+    id: impl Into<ElementId>,
+    handle: &ContextMenuHandle,
+    align: MenuAlign,
+    min_width: Option<Pixels>,
+    items: impl Fn(&mut App) -> Vec<MenuItem> + 'static,
+) -> AnyElement
+where
+    E: ParentElement + Styled + InteractiveElement + IntoElement + 'static,
+{
     let id: ElementId = id.into();
     let items = Rc::new(items);
     anchored_surface(trigger, handle, align, SurfaceFocus::Card, move |handle| {
@@ -696,6 +724,7 @@ where
             handle: handle.clone(),
             items: items.clone(),
             context_style: true,
+            min_width,
         }
         .into_any_element()
     })
@@ -957,6 +986,7 @@ where
                         handle: handle.clone(),
                         items: Rc::new(items),
                         context_style: true,
+                        min_width: None,
                     }),
             )
             // Menus must paint above hover cards and embedded/native surfaces.
@@ -974,6 +1004,7 @@ struct MenuCard {
     /// Context menus use the larger, native-looking surface from the desktop
     /// design; dropdowns keep the compact picker geometry.
     context_style: bool,
+    min_width: Option<Pixels>,
 }
 
 impl RenderOnce for MenuCard {
@@ -1001,7 +1032,10 @@ impl RenderOnce for MenuCard {
                 let handle = self.handle.clone();
                 move |event, window, cx| handle.dismiss_on_down_out(event, window, cx)
             })
-            .min_w(px(if context_style { 200.0 } else { 176.0 }))
+            .min_w(
+                self.min_width
+                    .unwrap_or_else(|| px(if context_style { 200.0 } else { 176.0 })),
+            )
             .max_w(px(if context_style { 300.0 } else { 320.0 }))
             .py(px(4.0))
             .rounded(px(if context_style { 10.0 } else { 9.0 }))

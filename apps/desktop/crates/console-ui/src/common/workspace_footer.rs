@@ -15,7 +15,9 @@ use gpui::{
     App, InteractiveElement, IntoElement, ParentElement, RenderOnce, Styled, Window, div, px,
 };
 
-use crate::primitives::{ContextMenuHandle, IconName, MenuAlign, MenuChip, dropdown_menu};
+use crate::primitives::{
+    ContextMenuHandle, IconName, MenuAlign, MenuChip, dropdown_menu, dropdown_menu_with_min_width,
+};
 use crate::theme::Theme;
 
 use super::github_menu::github_menu_section;
@@ -189,11 +191,12 @@ impl RenderOnce for WorkspaceFooter {
             if project_locked {
                 project_chip.into_any_element()
             } else {
-                dropdown_menu(
+                dropdown_menu_with_min_width(
                     project_chip,
                     "workspace-project-menu",
                     &self.project_menu,
                     MenuAlign::AboveLeft,
+                    px(260.0),
                     move |_| {
                         let mut items = project_menu_section(
                             projects.clone(),

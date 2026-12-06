@@ -25,7 +25,8 @@ use crate::common::{
 };
 use crate::input::ComposerInput;
 use crate::primitives::{
-    ContextMenuHandle, IconName, MenuAlign, MenuChip, MenuItem, app_icon, dropdown_menu, popover,
+    ContextMenuHandle, IconName, MenuAlign, MenuChip, MenuItem, app_icon, dropdown_menu,
+    dropdown_menu_with_min_width, popover,
 };
 use crate::theme::Theme;
 
@@ -399,11 +400,12 @@ impl FloatingComposerView {
         let on_choose_github_repo = self.on_choose_github_repo.clone();
         let on_refresh_github_repos = self.on_refresh_github_repos.clone();
         let on_connect_github = self.on_connect_github.clone();
-        let project_control: gpui::AnyElement = dropdown_menu(
+        let project_control: gpui::AnyElement = dropdown_menu_with_min_width(
             project_trigger,
             "floating-project-menu",
             &self.project_menu,
             MenuAlign::AboveLeft,
+            px(260.0),
             move |_| {
                 // The GitHub section needs no local projects to make sense —
                 // cloning from GitHub is how the list grows in the first
