@@ -56,8 +56,7 @@ fun WorkspaceImage(path: String, alt: String?, modifier: Modifier = Modifier) {
             }.getOrNull()
         }
     }
-    val caption = alt?.takeIf { it.isNotBlank() }
-        ?: if (isDirectModel) "" else absPath.substringAfterLast('/')
+    val caption = alt?.takeIf { it.isNotBlank() }.orEmpty()
     var preview by remember { mutableStateOf<Any?>(null) }
 
     Column(modifier = modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {

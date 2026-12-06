@@ -40,6 +40,8 @@ impl RenderOnce for VisualCard {
                 if let Some(title) = spec.title.filter(|t| !t.trim().is_empty()) {
                     col = col.child(
                         div()
+                            .w_full()
+                            .text_center()
                             .text_size(px(13.0))
                             .font_weight(gpui::FontWeight::MEDIUM)
                             .text_color(theme.text)
@@ -49,6 +51,8 @@ impl RenderOnce for VisualCard {
                 if let Some(subtitle) = spec.subtitle.filter(|s| !s.trim().is_empty()) {
                     col = col.child(
                         div()
+                            .w_full()
+                            .text_center()
                             .text_size(px(12.0))
                             .text_color(theme.text_secondary)
                             .child(subtitle),

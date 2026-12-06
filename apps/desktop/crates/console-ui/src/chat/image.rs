@@ -377,22 +377,18 @@ impl RenderOnce for ChatImage {
         let is_remote = is_remote_url(&trimmed);
         let is_data = trimmed.to_ascii_lowercase().starts_with("data:");
 
-        let (display_key, state, default_caption) = if is_remote {
-            (trimmed.clone(), None, String::new())
+        let (display_key, state) = if is_remote {
+            (trimmed.clone(), None)
         } else if is_data {
-            (trimmed.clone(), Some(decode_data_uri(&trimmed)), String::new())
+            (trimmed.clone(), Some(decode_data_uri(&trimmed)))
         } else {
             let target = workspace_image_target(&trimmed).unwrap_or_else(|| trimmed.clone());
             let abs = resolve_workspace_path(&target, self.cwd.as_deref());
             let st = workspace_image_state(&abs, cx);
-            let name = Path::new(&abs)
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| abs.clone());
-            (abs, st, name)
+            (abs, st)
         };
 
-        let caption = self.alt.clone().unwrap_or(default_caption);
+        let caption = self.alt.clone().unwrap_or_default();
         let ready = match &state {
             Some(WorkspaceImageState::Ready { image, dims }) => Some((image.clone(), *dims)),
             _ => None,

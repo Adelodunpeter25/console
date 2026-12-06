@@ -18,9 +18,8 @@ import (
 const maxTitleRunes = 200
 
 type renderImageInput struct {
-	Path    string `json:"path" jsonschema:"required,description=Workspace image path, file:// path, http(s):// URL, or data:image/... URI."`
-	Title   string `json:"title,omitempty" jsonschema:"description=Optional card title shown above the image."`
-	Caption string `json:"caption,omitempty" jsonschema:"description=Optional caption / alt text shown below the image."`
+	Path  string `json:"path" jsonschema:"required,description=Workspace image path, file:// path, http(s):// URL, or data:image/... URI."`
+	Title string `json:"title,omitempty" jsonschema:"description=Optional card title shown above the image."`
 }
 
 // RenderImage is the unbound default instance used by DefaultTools().
@@ -30,7 +29,7 @@ var RenderImage = NewRenderImageTool("")
 func NewRenderImageTool(cwd string) Tool {
 	return NewTool(
 		"renderImage",
-		"Render an image inline in the chat for the user. Accepts a workspace image path, file:// path, http(s):// URL, or data:image/... URI, with optional title and caption.",
+		"Render an image inline in the chat for the user. Accepts a workspace image path, file:// path, http(s):// URL, or data:image/... URI, with an optional title.",
 		TierRead,
 		func(_ context.Context, in renderImageInput) (any, error) {
 			return executeRenderImage(cwd, in)
@@ -48,14 +47,9 @@ func executeRenderImage(cwd string, in renderImageInput) (any, error) {
 	if len([]rune(title)) > maxTitleRunes {
 		title = string([]rune(title)[:maxTitleRunes])
 	}
-	caption := strings.TrimSpace(in.Caption)
-
 	block := map[string]any{
 		"type": "image",
 		"path": target,
-	}
-	if caption != "" {
-		block["alt"] = caption
 	}
 
 	spec := map[string]any{
