@@ -781,7 +781,7 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
             put("parentDir", parentDir)
             if (name != null) put("name", name)
         }.toString()
-        val raw = http.post("/api/projects/clone", body)
+        val raw = http.post("/api/projects/clone", body, timeoutSeconds = 600)
         return http.unwrapOrRawAdapter(raw, projectAdapter, "clone project")
     }
 

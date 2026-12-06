@@ -25,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -60,8 +61,11 @@ fun BaseSheet(
     containerColor: Color = NewTheme.Background,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    // Skipping the half-expanded stop: a sheet whose content grows after it opens
+    // (a list that finishes loading) can leave its drag anchors stale and swallow scrolls.
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = containerColor,
     ) {
         Column(

@@ -34,14 +34,14 @@ type Repo struct {
 }
 
 // ListRepos returns the connected account's repositories, most recently
-// pushed first. A nil client gets the default (10s timeout) client.
+// pushed first. A nil client gets the default (5s timeout) client.
 func ListRepos(ctx context.Context, client *http.Client) ([]Repo, error) {
 	cred, err := LoadCredential()
 	if err != nil || strings.TrimSpace(cred.Token) == "" {
 		return nil, ErrNotConnected
 	}
 	if client == nil {
-		client = &http.Client{Timeout: 10 * time.Second}
+		client = &http.Client{Timeout: 5 * time.Second}
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
 		APIBase+"/user/repos?per_page=100&sort=pushed&direction=desc&affiliation=owner,collaborator,organization_member", nil)

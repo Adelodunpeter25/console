@@ -64,8 +64,8 @@ class HttpTransport(
         return b
     }
 
-    private suspend fun execute(request: Request): String = withContext(Dispatchers.IO) {
-        callClient.newCall(request).execute().use { res ->
+    private suspend fun execute(request: Request, client: OkHttpClient = callClient): String = withContext(Dispatchers.IO) {
+        client.newCall(request).execute().use { res ->
             val raw = try { res.body?.string().orEmpty() } catch (_: Exception) { "" }
             if (!res.isSuccessful) {
                 throw ApiException(extractError(raw) ?: "Request failed with status ${res.code}", code = res.code.toString())
@@ -116,9 +116,13 @@ class HttpTransport(
         }
     }
 
-    suspend fun post(path: String, bodyJson: String? = null): String {
+    suspend fun post(path: String, bodyJson: String? = null, timeoutSeconds: Long? = null): String {
         val body = (bodyJson ?: "").toRequestBody(jsonMedia)
-        return execute(requestBuilder(url(path)).post(body).build())
+        val client = if (timeoutSeconds == null) callClient else callClient.newBuilder()
+            .readTimeout(timeoutSeconds, java.util.concurrent.TimeUnit.SECONDS)
+            .callTimeout(timeoutSeconds, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+        return execute(requestBuilder(url(path)).post(body).build(), client)
     }
 
     /**
