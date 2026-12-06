@@ -40,6 +40,26 @@ fun SkillIcon(
     )
 }
 
+/** Brain icon matching desktop's Brain glyph for thinking blocks. */
+@Composable
+fun BrainIcon(
+    sizeDp: Int = 13,
+    tint: androidx.compose.ui.graphics.Color = com.console.mobile.ui.theme.NewTheme.Accent,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    AsyncImage(
+        model = ImageRequest.Builder(context)
+            .data("file:///android_asset/icons/brain.svg")
+            .decoderFactory(SvgDecoder.Factory())
+            .build(),
+        contentDescription = null,
+        colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(tint),
+        contentScale = ContentScale.Fit,
+        modifier = modifier.size(sizeDp.dp),
+    )
+}
+
 private fun assetUri(kind: String, key: String): String =
     "file:///android_asset/icons/$kind/$key.svg"
 

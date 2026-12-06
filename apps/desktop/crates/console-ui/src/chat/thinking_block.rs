@@ -98,20 +98,23 @@ impl RenderOnce for ThinkingBlock {
         let on_toggle = self.on_toggle;
         let id = self.id;
         let _word_count = thinking_word_count(&self.text);
-        let preview: String = self
-            .text
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ");
+        let preview: String = self.text.split_whitespace().collect::<Vec<_>>().join(" ");
         let has_preview = !preview.is_empty();
         let text = self.text;
         let markdown_view = self.markdown_view;
         let is_streaming = self.is_streaming;
         let header_id = format!("thinking-header-{id}");
         let block_id = format!("thinking-{id}");
+        let hover_group: gpui::SharedString = format!("thinking-hover-{id}").into();
+        let chevron = if collapsed {
+            IconName::ChevronRight
+        } else {
+            IconName::ChevronUp
+        };
 
         let header = div()
             .id(ElementId::Name(header_id.into()))
+            .group(hover_group.clone())
             .w_full()
             .min_h(px(18.0))
             .flex()
@@ -119,14 +122,38 @@ impl RenderOnce for ThinkingBlock {
             .gap(px(6.0))
             .px(px(2.0))
             .py(px(3.0))
-            .rounded(px(6.0))
             .cursor_pointer()
             .on_click(move |_, window, cx| {
                 if let Some(on_toggle) = &on_toggle {
                     on_toggle(collapsed, window, cx);
                 }
             })
-            .child(app_icon(IconName::Sparkle, 12.0, theme.accent))
+            .child(
+                div()
+                    .relative()
+                    .size(px(12.0))
+                    .flex_none()
+                    .child(
+                        div()
+                            .size_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .group_hover(hover_group.clone(), |s| s.opacity(0.0))
+                            .child(app_icon(IconName::Brain, 12.0, theme.accent)),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .opacity(0.0)
+                            .group_hover(hover_group, |s| s.opacity(1.0))
+                            .child(app_icon(chevron, 12.0, theme.text_tertiary)),
+                    ),
+            )
             .child(
                 div()
                     .flex_none()
@@ -145,19 +172,7 @@ impl RenderOnce for ThinkingBlock {
                         .text_color(theme.text_ghost)
                         .child(preview),
                 )
-            })
-            .when(!collapsed || !has_preview, |element| {
-                element.child(div().flex_1())
-            })
-            .child(app_icon(
-                if collapsed {
-                    IconName::ChevronRight
-                } else {
-                    IconName::ChevronUp
-                },
-                12.0,
-                theme.text_ghost,
-            ));
+            });
 
         div()
             .id(ElementId::Name(block_id.into()))
@@ -167,14 +182,12 @@ impl RenderOnce for ThinkingBlock {
             .gap(px(4.0))
             .child(header)
             .when(!collapsed, |element| {
-                element.child(
-                    div().pl(px(18.0)).child(render_selectable_markdown(
-                        &text,
-                        markdown_view.as_ref(),
-                        &markdown_ctx,
-                        is_streaming,
-                    )),
-                )
+                element.child(div().pl(px(18.0)).child(render_selectable_markdown(
+                    &text,
+                    markdown_view.as_ref(),
+                    &markdown_ctx,
+                    is_streaming,
+                )))
             })
     }
 }

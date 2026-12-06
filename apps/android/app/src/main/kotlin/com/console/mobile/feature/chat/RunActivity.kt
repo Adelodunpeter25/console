@@ -49,6 +49,7 @@ import com.console.mobile.core.util.formatDurationMs
 import com.console.mobile.data.model.ToolCall
 import com.console.mobile.data.model.ToolResult
 import console.v1.SessionFileChange
+import com.console.mobile.ui.components.BrainIcon
 import com.console.mobile.ui.components.ToolIcon
 import com.console.mobile.ui.theme.NewTheme
 import kotlinx.coroutines.delay
@@ -138,14 +139,16 @@ fun RunActivity(
             modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(vertical = 5.dp, horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(if (isWorking) 8.dp else 7.dp)
-                    .alpha(pulseAlpha)
-                    .clip(CircleShape)
-                    .background(dotColor)
-            )
-            Spacer(Modifier.width(8.dp))
+            if (isWorking) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .alpha(pulseAlpha)
+                        .clip(CircleShape)
+                        .background(dotColor)
+                )
+                Spacer(Modifier.width(8.dp))
+            }
             Text(summary, color = NewTheme.TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
             if (toolCount > 0) {
                 Text(
@@ -301,7 +304,7 @@ private fun CollapsibleThinking(text: String) {
             modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(horizontal = 2.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(TablerIcons.Outline.Sparkles, contentDescription = null, tint = NewTheme.Accent, modifier = Modifier.size(13.dp))
+            BrainIcon(sizeDp = 13, tint = NewTheme.Accent)
             Spacer(Modifier.width(6.dp))
             Text("Thought", color = NewTheme.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             if (!expanded && preview.isNotEmpty()) {

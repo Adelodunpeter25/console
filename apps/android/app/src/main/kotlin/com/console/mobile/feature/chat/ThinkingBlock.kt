@@ -21,11 +21,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.console.mobile.ui.components.BrainIcon
 import com.console.mobile.ui.theme.NewTheme
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.ChevronRight
 import io.github.lyxnx.compose.ui.tablericons.outline.ChevronUp
-import io.github.lyxnx.compose.ui.tablericons.outline.Sparkles
 
 /** Collapsible thinking block shown above an assistant reply. */
 @Composable
@@ -37,7 +37,7 @@ fun ThinkingBlock(text: String, isStreaming: Boolean) {
             modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(TablerIcons.Outline.Sparkles, contentDescription = null, tint = NewTheme.Accent, modifier = Modifier.size(13.dp))
+            BrainIcon(sizeDp = 13, tint = NewTheme.Accent)
             Spacer(Modifier.width(6.dp))
             Text(
                 if (isStreaming) "Thinking" else "Thought",
