@@ -52,7 +52,10 @@ impl GitBadge {
     /// The letter drawn beside the file.
     pub fn label(self) -> &'static str {
         match self {
-            Self::Untracked => "U",
+            // "?" is git's own mark for a path it has never seen. It used to
+            // read "U" here, which sits badly beside git's convention of U for
+            // unmerged — the one state a reader most needs to spot.
+            Self::Untracked => "?",
             Self::Added => "A",
             Self::Renamed => "R",
             Self::Modified => "M",

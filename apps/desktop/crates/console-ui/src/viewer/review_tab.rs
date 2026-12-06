@@ -743,14 +743,16 @@ fn render_review_entry(
     let short_dir = short_parent_dir(&entry.path);
     let path_for_toggle = entry.path.clone();
     let on_toggle_collapsed = on_toggle_collapsed.clone();
-    // The row's status is already normalised to git's letters by the
-    // `git_change_rows` boundary, so there is one vocabulary here.
-    let (status_label, status_color) = match entry.status {
-        "M" => ("M", theme.warning),
-        "A" => ("A", theme.success),
-        "D" => ("D", theme.danger),
-        "R" => ("R", theme.text_secondary),
-        _ => ("?", theme.text_tertiary),
+    // The letter and its weight come from the shared badge rules, the same table
+    // the file tree and the phone use. Matching on status locally is what let
+    // this row disagree with them about what a status reads as.
+    let badge = console_shared::git_badges::GitBadge::from_code(entry.status);
+    let status_label = badge.map(|b| b.label()).unwrap_or("?");
+    let status_color = match badge.map(|b| b.role()) {
+        Some(console_shared::git_badges::GitBadgeRole::Success) => theme.success,
+        Some(console_shared::git_badges::GitBadgeRole::Warning) => theme.warning,
+        Some(console_shared::git_badges::GitBadgeRole::Danger) => theme.danger,
+        _ => theme.text_secondary,
     };
     let additions = entry.additions;
     let deletions = entry.deletions;
