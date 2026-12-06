@@ -4,8 +4,9 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -83,9 +84,9 @@ fun FilePreviewSheet(
                 onEditor = { onOpenFiles(resolvedPath, true) },
             )
         } else {
-            // BaseSheet does not scroll here; the preview body owns it. A fixed
-            // height keeps the sheet's drag anchors stable as the fetch completes.
-            Box(modifier = Modifier.fillMaxWidth().height(420.dp)) {
+            // BaseSheet does not scroll here; the preview body owns it. Fill the
+            // sheet so it opens full height, like the change-chip diff sheet.
+            Box(modifier = Modifier.fillMaxWidth().fillMaxHeight().heightIn(min = 420.dp)) {
                 FilePreviewBody(
                     fileName = fileName,
                     path = resolvedPath,
