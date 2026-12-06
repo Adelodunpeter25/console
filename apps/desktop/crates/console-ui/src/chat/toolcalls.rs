@@ -874,6 +874,21 @@ impl RenderOnce for ToolCalls {
         let action_id = run_id.clone();
         let on_action = self.on_action.clone();
         let elapsed = format_working_elapsed(self.elapsed_seconds);
+        let tool_count = self
+            .events
+            .iter()
+            .filter(|event| matches!(event, ActivityEvent::ToolCall(_)))
+            .count();
+        let tool_count_label = (tool_count > 0).then(|| {
+            format!(
+                "· {tool_count} {}",
+                if tool_count == 1 {
+                    "tool call"
+                } else {
+                    "tool calls"
+                }
+            )
+        });
         let summary = if self.working {
             None
         } else {
@@ -910,11 +925,20 @@ impl RenderOnce for ToolCalls {
             });
 
         if self.working {
-            header = header.child(WorkingIndicator::new(
-                self.started_at
-                    .unwrap_or_else(|| chrono::Utc::now().timestamp()),
-                theme,
-            ));
+            header = header
+                .child(WorkingIndicator::new(
+                    self.started_at
+                        .unwrap_or_else(|| chrono::Utc::now().timestamp()),
+                    theme,
+                ))
+                .when_some(tool_count_label, |element, label| {
+                    element.child(
+                        div()
+                            .text_size(px(11.5))
+                            .text_color(theme.text_ghost)
+                            .child(label),
+                    )
+                });
         } else if let Some(summary) = summary {
             header = header
                 .child(
@@ -923,6 +947,14 @@ impl RenderOnce for ToolCalls {
                         .text_color(theme.text_tertiary)
                         .child(summary),
                 )
+                .when_some(tool_count_label, |element, label| {
+                    element.child(
+                        div()
+                            .text_size(px(11.5))
+                            .text_color(theme.text_ghost)
+                            .child(label),
+                    )
+                })
                 .child(app_icon(
                     if expanded {
                         IconName::ChevronUp

@@ -21,9 +21,14 @@ fun formatModelName(modelId: String?): String {
 fun formatDurationMs(ms: Long): String {
     val seconds = maxOf(0L, Math.round(ms / 1000.0))
     if (seconds < 60) return "${seconds}s"
-    val minutes = seconds / 60
-    val secs = (seconds % 60).toString().padStart(2, '0')
-    return "${minutes}m ${secs}s"
+    if (seconds < 3600) {
+        val minutes = seconds / 60
+        val secs = seconds % 60
+        return if (secs == 0L) "${minutes}m" else "${minutes}m ${secs}s"
+    }
+    val hours = seconds / 3600
+    val minutes = (seconds % 3600) / 60
+    return if (minutes == 0L) "${hours}h" else "${hours}h ${minutes}m"
 }
 
 /** Footer label for the server-computed output rate, e.g. "42.1 tok/s".

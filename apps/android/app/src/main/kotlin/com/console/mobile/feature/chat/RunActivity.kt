@@ -112,10 +112,10 @@ fun RunActivity(
     val elapsed = if (isWorking && activity.startedAt != null) now - activity.startedAt else activity.elapsedMs
     val toolCount = activity.events.count { it is ActivityEvent.ToolCallEvent }
     val summary = when {
-        isWorking -> "Working · ${formatDurationMs(elapsed)}"
-        activity.status == RunStatus.Aborted -> "Aborted · ${formatDurationMs(elapsed)}"
-        activity.status == RunStatus.Failed -> "Failed · ${formatDurationMs(elapsed)}"
-        else -> "Worked ${formatDurationMs(elapsed)}"
+        isWorking -> "Working for ${formatDurationMs(elapsed)}"
+        activity.status == RunStatus.Aborted -> "Aborted after ${formatDurationMs(elapsed)}"
+        activity.status == RunStatus.Failed -> "Failed after ${formatDurationMs(elapsed)}"
+        else -> "Worked for ${formatDurationMs(elapsed)}"
     }
     val dotColor = when {
         isWorking -> NewTheme.Accent
@@ -152,14 +152,14 @@ fun RunActivity(
             Text(summary, color = NewTheme.TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
             if (toolCount > 0) {
                 Text(
-                    " · $toolCount ${if (toolCount == 1) "tool" else "tools"}",
+                    " · $toolCount ${if (toolCount == 1) "tool call" else "tool calls"}",
                     color = NewTheme.TextMuted,
                     fontSize = 12.sp,
                 )
             }
             Spacer(Modifier.weight(1f))
             Icon(
-                if (expanded) TablerIcons.Outline.ChevronUp else TablerIcons.Outline.ChevronDown,
+                if (expanded) TablerIcons.Outline.ChevronUp else TablerIcons.Outline.ChevronRight,
                 contentDescription = null,
                 tint = NewTheme.TextMuted,
                 modifier = Modifier.size(14.dp),
