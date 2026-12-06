@@ -273,7 +273,7 @@ fun ToolGroupRow(
             }
             Spacer(Modifier.width(4.dp))
             Icon(
-                if (expanded) TablerIcons.Outline.ChevronUp else TablerIcons.Outline.ChevronDown,
+                if (expanded) TablerIcons.Outline.ChevronUp else TablerIcons.Outline.ChevronRight,
                 contentDescription = null,
                 tint = NewTheme.TextMuted,
                 modifier = Modifier.size(15.dp),
