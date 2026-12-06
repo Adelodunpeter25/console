@@ -395,7 +395,6 @@ impl RenderOnce for HtmlCard {
         let path_editor = self.artifact.path.clone();
         let on_open_editor = self.on_open_editor.clone();
         let on_open_browser = self.on_open_browser.clone();
-        let url_for_tab = url.clone();
 
         let header = div()
             .w_full()
@@ -440,7 +439,11 @@ impl RenderOnce for HtmlCard {
                                 .cursor_pointer()
                                 .text_size(px(11.5))
                                 .text_color(theme.text_secondary)
-                                .child(if expanded { "Collapse" } else { "Expand" })
+                                .child(if expanded {
+                                    "Collapse ▴"
+                                } else {
+                                    "Expand ▾"
+                                })
                                 .on_mouse_down(MouseButton::Left, move |_, _window, cx| {
                                     if let Ok(mut map) = CARDS.lock() {
                                         let entry = map.entry(row_toggle.clone()).or_default();
@@ -475,7 +478,7 @@ impl RenderOnce for HtmlCard {
                                 }),
                         )
                     })
-                    .when_some(url_for_tab.zip(on_open_browser), |el, (u, handler)| {
+                    .when_some(on_open_browser, |el, handler| {
                         el.child(
                             div()
                                 .id(ElementId::Name(format!("html-tab-{}", self.row).into()))
@@ -486,9 +489,12 @@ impl RenderOnce for HtmlCard {
                                 .cursor_pointer()
                                 .text_size(px(11.5))
                                 .text_color(theme.text_secondary)
-                                .child("Browser tab")
-                                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                                    handler(u.clone(), window, cx);
+                                .child("Open in browser")
+                                .on_mouse_down(MouseButton::Left, {
+                                    let path = self.artifact.path.clone();
+                                    move |_, window, cx| {
+                                        handler(path.clone(), window, cx);
+                                    }
                                 }),
                         )
                     }),
@@ -588,7 +594,7 @@ impl RenderOnce for HtmlCard {
                 .py(px(12.0))
                 .text_size(px(12.5))
                 .text_color(theme.text_secondary)
-                .child("Interactive HTML page — click Expand to load inline, or open in a browser tab.")
+                .child("HTML page · collapsed")
                 .into_any_element()
         };
 
