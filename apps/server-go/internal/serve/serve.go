@@ -232,8 +232,12 @@ func Run() error {
 	<-quit
 	slog.Info("shutting down")
 	stopTunnel()
+	// SSE streams never go idle on their own, and fasthttp's graceful
+	// shutdown waits for exactly that. Ending them first turns a shutdown
+	// that would sit out the full timeout into an immediate one.
+	routes.CloseStreams()
 	// The HTTP listener drains first, then everything the server owns stops.
-	_ = app.ShutdownWithTimeout(5 * time.Second)
+	_ = app.ShutdownWithTimeout(2 * time.Second)
 	// Stop the server means stop everything it owns: in-flight agent runs,
 	// detached background bash jobs, terminal PTYs, and managed project
 	// scripts — not just the HTTP listener.

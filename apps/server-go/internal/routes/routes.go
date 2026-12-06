@@ -208,6 +208,11 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	// managed project scripts. Called once, after the HTTP listener drains, so
 	// "stop the server" really means stop everything — not just the API.
 	shutdown := func() {
+		// Belt and braces: serve.Run ends the streams before the listener
+		// drains (a fasthttp shutdown waits for connections to go idle, and
+		// an SSE loop never does on its own), but any other caller of this
+		// shutdown must not leave the listener waiting on them either.
+		closeStreams()
 		stopAutomationScanner()
 		runSvc.AbortAll()
 		bashJobs.KillAll()

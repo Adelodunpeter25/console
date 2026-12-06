@@ -30,6 +30,7 @@ func Execute() {
 	startDaemon := true
 	startNoDaemon := false
 	startDev := false
+	startPair := false
 	startCmd := &cobra.Command{
 		Use:   "start",
 		Short: "Start the console agent daemon (reuses saved port/host from ~/.console/config.json when flags are omitted)",
@@ -37,6 +38,7 @@ func Execute() {
 			daemon := startDaemon && !startNoDaemon
 			return commands.StartDaemon(commands.StartOptions{
 				Port: startPort, Host: startHost, Daemon: daemon, Dev: startDev,
+				Pair: startPair,
 			})
 		},
 	}
@@ -45,6 +47,7 @@ func Execute() {
 	startCmd.Flags().BoolVar(&startDaemon, "daemon", true, "Run as background daemon")
 	startCmd.Flags().BoolVar(&startNoDaemon, "no-daemon", false, "Run in foreground")
 	startCmd.Flags().BoolVar(&startDev, "dev", false, "Use dev storage (~/.console-dev) instead of production (~/.console)")
+	startCmd.Flags().BoolVar(&startPair, "pair", true, "Print a pairing code once the daemon is up (--pair=false to skip; 'console pair' prints one on demand)")
 	root.AddCommand(startCmd)
 
 	root.AddCommand(&cobra.Command{

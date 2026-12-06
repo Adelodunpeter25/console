@@ -141,9 +141,17 @@ func RegisterScriptRoutes(app *fiber.App, scripts *projectssvc.ProjectScriptsSer
 				}
 				return sse.Send(name, string(raw))
 			}
-			for event := range events {
-				if err := sendEvent(event); err != nil {
+			for {
+				select {
+				case <-sse.Done():
 					return
+				case event, ok := <-events:
+					if !ok {
+						return
+					}
+					if err := sendEvent(event); err != nil {
+						return
+					}
 				}
 			}
 		})

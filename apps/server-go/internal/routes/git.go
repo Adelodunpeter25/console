@@ -99,6 +99,8 @@ func RegisterGitRoutes(app *fiber.App, git *gitsvc.GitService, watch *fs.FsWatch
 			defer ticker.Stop()
 			for {
 				select {
+				case <-sse.Done():
+					return
 				case <-events:
 					if !pending {
 						pending = true
@@ -213,6 +215,8 @@ func RegisterGitRoutes(app *fiber.App, git *gitsvc.GitService, watch *fs.FsWatch
 			defer ticker.Stop()
 			for {
 				select {
+				case <-sse.Done():
+					return
 				case <-events:
 					if !pending {
 						pending = true

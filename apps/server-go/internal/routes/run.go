@@ -141,7 +141,7 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 		}
 		cursor := c.QueryInt("cursor", 0)
 		return streamSSE(c, func(sse *sseStream) {
-			_ = jobs.StreamOutput(jobID, sessionID, cursor,
+			_ = jobs.StreamOutput(sse.Context(), jobID, sessionID, cursor,
 				func(chunk terminalsvc.BashJobChunk) error {
 					frame := fiber.Map{
 						"stdout":     chunk.Stdout,
@@ -412,6 +412,8 @@ func pumpHub(sse *sseStream, hub *run.Hub, since *int64) {
 	for {
 		var f run.Frame
 		select {
+		case <-sse.Done():
+			return
 		case <-ping.C:
 			if err := sse.Ping(); err != nil {
 				return

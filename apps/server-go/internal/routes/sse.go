@@ -5,13 +5,39 @@ package routes
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
-	"github.com/MoeForge/moego/json"
 	"strconv"
+	"sync"
+
+	"github.com/MoeForge/moego/json"
 
 	"github.com/gofiber/fiber/v2"
 )
+
+// closing is closed once, when the server begins shutting down. Every stream
+// handler selects on it so a long-lived SSE connection (the event bus, fs/git
+// watches, run and script streams) returns instead of parking in its loop
+// forever. Without it fasthttp's graceful shutdown waits for connections that
+// can never go idle, and every restart pays the full shutdown timeout.
+var (
+	closing                 = make(chan struct{})
+	closeOnce               sync.Once
+	closingCtx, stopStreams = context.WithCancel(context.Background())
+)
+
+// CloseStreams ends every open SSE stream so the listener can drain. Exported
+// for serve.Run, which calls it before asking Fiber to shut down.
+func CloseStreams() { closeStreams() }
+
+// closeStreams ends every open stream. Safe to call more than once.
+func closeStreams() {
+	closeOnce.Do(func() {
+		close(closing)
+		stopStreams()
+	})
+}
 
 type sseStream struct {
 	w   *bufio.Writer
@@ -70,6 +96,14 @@ func (s *sseStream) SendSeqJSON(event string, seq int64, v any) error {
 func (s *sseStream) Flush() error {
 	return s.w.Flush()
 }
+
+// Done is closed when the server starts shutting down; stream loops select on
+// it to return promptly instead of holding the connection open.
+func (s *sseStream) Done() <-chan struct{} { return closing }
+
+// Context is cancelled when the server starts shutting down, for stream
+// helpers that take a context rather than a channel.
+func (s *sseStream) Context() context.Context { return closingCtx }
 
 // Ping writes an SSE comment heartbeat and flushes it.
 func (s *sseStream) Ping() error {

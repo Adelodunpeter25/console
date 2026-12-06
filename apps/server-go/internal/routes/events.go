@@ -39,6 +39,14 @@ func RegisterEventRoutes(app *fiber.App, authenticator authManager) {
 			snap := events.Default.Subscribe(since)
 			defer events.Default.Unsubscribe(snap.Sub.ID)
 
+			// One heartbeat before anything else: fasthttp writes the
+			// response headers on the first flush, so an idle bus would
+			// otherwise leave a client with no response at all until the
+			// first event or the ping interval — indistinguishable from a
+			// connection that never opened.
+			if err := sse.Ping(); err != nil {
+				return
+			}
 			if snap.Reset {
 				if err := sendBusJSON(sse, "reset", snap.Seq, &consolev1.BusReset{Seq: snap.Seq}); err != nil {
 					return
@@ -57,6 +65,8 @@ func RegisterEventRoutes(app *fiber.App, authenticator authManager) {
 			defer ping.Stop()
 			for {
 				select {
+				case <-sse.Done():
+					return
 				case <-ping.C:
 					if _, err := authenticator.Authenticate(credential); err != nil {
 						if !errors.Is(err, auth.ErrStorageUnavailable) {

@@ -3,6 +3,7 @@
 package terminal
 
 import (
+	"context"
 	"time"
 )
 
@@ -33,9 +34,9 @@ type BashJobChunk struct {
 // at cursor. The first chunk always goes out (it carries the current status),
 // then one per batch of new output or status change, and a closing chunk once
 // the job is no longer running. ping is called every BashStreamPingInterval
-// while nothing happens. A non-nil error from emit or ping (client gone) ends
-// the stream.
-func (m *BashJobManager) StreamOutput(jobID, ownerSessionID string, cursor int, emit func(BashJobChunk) error, ping func() error) error {
+// while nothing happens. A non-nil error from emit or ping (client gone), or a
+// cancelled ctx (server shutdown), ends the stream.
+func (m *BashJobManager) StreamOutput(ctx context.Context, jobID, ownerSessionID string, cursor int, emit func(BashJobChunk) error, ping func() error) error {
 	rec, err := m.getOwned(jobID, ownerSessionID)
 	if err != nil {
 		return err
@@ -49,6 +50,9 @@ func (m *BashJobManager) StreamOutput(jobID, ownerSessionID string, cursor int, 
 		lastStatus BashJobStatus
 	)
 	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		// Take the wake channel before reading so a write that lands between
 		// the read and the wait is never missed.
 		wake := rec.changedCh()
@@ -104,6 +108,8 @@ func (m *BashJobManager) StreamOutput(jobID, ownerSessionID string, cursor int, 
 				if err := ping(); err != nil {
 					return err
 				}
+			case <-ctx.Done():
+				return ctx.Err()
 			}
 		}
 	}

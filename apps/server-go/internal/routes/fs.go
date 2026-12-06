@@ -506,6 +506,8 @@ func RegisterFsRoutes(app *fiber.App, fs *fssvc.FsService, watch *fssvc.FsWatchS
 			defer ticker.Stop()
 			for {
 				select {
+				case <-sse.Done():
+					return
 				case evt := <-events:
 					msg := &consolev1.FsChangeEvent{Type: evt.Type, ProjectPath: evt.ProjectPath}
 					if evt.EventPath != "" {

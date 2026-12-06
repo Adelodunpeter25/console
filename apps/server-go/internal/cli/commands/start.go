@@ -2,6 +2,8 @@ package commands
 
 import (
 	"fmt"
+	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"time"
@@ -16,6 +18,10 @@ type StartOptions struct {
 	Host   string
 	Daemon bool
 	Dev    bool
+	// Pair prints a pairing code (and waits for the tunnel) after the daemon
+	// is up. A fresh start wants it; restart and upgrade do not - the device
+	// is already paired, and minting a grant plus rendering a QR is not free.
+	Pair bool
 }
 
 // serverLaunch is how to spawn the server process.
@@ -37,6 +43,39 @@ func resolveServerLaunch() (serverLaunch, error) {
 		return serverLaunch{}, fmt.Errorf("resolve server binary: %w", err)
 	}
 	return serverLaunch{cmd: exe, serveSelf: true}, nil
+}
+
+// waitHealthy blocks until the server answers /health on host:port, the
+// process exits, or the deadline passes. The exit error is returned so the
+// caller can report why the start failed; a timeout returns nil (the daemon is
+// running, just slow to answer).
+//
+// A wildcard bind ("0.0.0.0", "::", empty) is probed over loopback: that is the
+// same server, and it is always reachable from here.
+func waitHealthy(host, port string, exited <-chan error) error {
+	switch host {
+	case "", "0.0.0.0", "::", "[::]":
+		host = "127.0.0.1"
+	}
+	url := "http://" + net.JoinHostPort(host, port) + "/health"
+	client := &http.Client{Timeout: 500 * time.Millisecond}
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		select {
+		case err := <-exited:
+			if err == nil {
+				err = fmt.Errorf("daemon exited")
+			}
+			return err
+		default:
+		}
+		if resp, err := client.Get(url); err == nil {
+			resp.Body.Close()
+			return nil
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return nil
 }
 
 // mergedEnv returns the daemon environment: ~/.console/env under explicit
@@ -148,16 +187,13 @@ func StartDaemon(options StartOptions) error {
 		exited := make(chan error, 1)
 		go func() { exited <- child.Wait() }()
 
-		// Wait a moment and check the process is still running — a server
-		// that exits during the grace period is a failed start.
-		select {
-		case err := <-exited:
-			if err != nil {
-				fmt.Printf("Daemon exited during startup: %v\n", err)
-			}
+		// Wait for the server to answer /health instead of sleeping a fixed
+		// second: a healthy daemon is usually listening well before that, and
+		// one that dies is reported as soon as its process exits.
+		if err := waitHealthy(host, port, exited); err != nil {
+			fmt.Printf("Daemon exited during startup: %v\n", err)
 			fmt.Println("❌ Failed to start daemon")
 			os.Exit(1)
-		case <-time.After(time.Second):
 		}
 		// Keep draining so a later daemon exit is reaped (stale pid files
 		// are cleared lazily by GetStatus).
@@ -171,10 +207,13 @@ func StartDaemon(options StartOptions) error {
 		// bind or a tunnel means the two differ.
 		fmt.Printf("Server: %s\n", publicBaseURL(daemon.ConsoleDir()))
 		// The pairing URL is printed after the daemon is confirmed up, so
-		// the grant it carries is one the running server will honour. The
-		// first start also creates the tunnel, so give it a moment.
-		WaitForRemote(daemon.ConsoleDir(), 15*time.Second)
-		PrintPairing(daemon.ConsoleDir())
+		// the grant it carries is one the running server will honour. Only
+		// on request: minting a grant and drawing a QR is not free, and
+		// 'console pair' covers the case this used to serve on every start.
+		if options.Pair {
+			WaitForRemote(daemon.ConsoleDir(), 15*time.Second)
+			PrintPairing(daemon.ConsoleDir())
+		}
 		fmt.Println("Logs: ~/.console/logs/daemon.log")
 		fmt.Println("Run 'console logs' to view logs")
 		fmt.Println("Run 'console stop' to stop the daemon")
@@ -196,8 +235,10 @@ func StartDaemon(options StartOptions) error {
 	if err := child.Start(); err != nil {
 		return fmt.Errorf("start server: %w", err)
 	}
-	WaitForRemote(daemon.ConsoleDir(), 15*time.Second)
-	PrintPairing(daemon.ConsoleDir())
+	if options.Pair {
+		WaitForRemote(daemon.ConsoleDir(), 15*time.Second)
+		PrintPairing(daemon.ConsoleDir())
+	}
 	fmt.Println("Press Ctrl+C to stop")
 	_ = child.Wait()
 	os.Exit(0)
