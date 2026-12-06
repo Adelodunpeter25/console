@@ -1,6 +1,7 @@
 package com.console.mobile.feature.chat.html
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,7 +23,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -32,8 +32,6 @@ import com.console.mobile.ui.components.common.new.OverflowMenu
 import com.console.mobile.ui.components.common.new.OverflowMenuItem
 import com.console.mobile.ui.theme.NewTheme
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
-import io.github.lyxnx.compose.ui.tablericons.outline.ChevronDown
-import io.github.lyxnx.compose.ui.tablericons.outline.ChevronUp
 import io.github.lyxnx.compose.ui.tablericons.outline.Code
 import io.github.lyxnx.compose.ui.tablericons.outline.DotsVertical
 import io.github.lyxnx.compose.ui.tablericons.outline.Globe
@@ -74,9 +72,11 @@ fun HtmlResultCard(
         shape = RoundedCornerShape(NewTheme.CardRadius),
         border = BorderStroke(1.dp, NewTheme.Divider),
     ) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -95,14 +95,6 @@ fun HtmlResultCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).clickable { expanded = !expanded },
                 )
-                IconButton(onClick = { expanded = !expanded }, modifier = Modifier.size(28.dp)) {
-                    Icon(
-                        if (expanded) TablerIcons.Outline.ChevronUp else TablerIcons.Outline.ChevronDown,
-                        contentDescription = if (expanded) "Collapse" else "Expand",
-                        tint = NewTheme.TextSecondary,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
                 Box {
                     IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(32.dp)) {
                         Icon(
@@ -132,17 +124,20 @@ fun HtmlResultCard(
                     }
                 }
             }
-
             if (expanded) {
-                HtmlPreviewWebView(
-                    path = artifact.path,
-                    nestedInList = true,
-                    onContentHeight = { frameHeight = it.coerceIn(80, 6000) },
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(frameHeight.dp)
-                        .clip(RoundedCornerShape(8.dp)),
-                )
+                        .background(NewTheme.Card),
+                ) {
+                    HtmlPreviewWebView(
+                        path = artifact.path,
+                        nestedInList = true,
+                        onContentHeight = { frameHeight = it.coerceIn(80, 6000) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
         }
     }
