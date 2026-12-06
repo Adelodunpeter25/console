@@ -199,8 +199,54 @@ fun RunActivity(
                 }
             }
         }
-        if (isWorking) {
-            headerRow()
+    }
+}
+
+@Composable
+fun WorkingFooterRow(
+    startedAt: Long?,
+    toolCount: Int,
+) {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(startedAt) {
+        while (true) {
+            delay(1000)
+            now = System.currentTimeMillis()
+        }
+    }
+    val elapsed = if (startedAt != null) (now - startedAt).coerceAtLeast(0L) else 0L
+    val transition = rememberInfiniteTransition(label = "workingFooterPulse")
+    val pulseAlpha = transition.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.35f,
+        animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
+        label = "workingFooterPulseAlpha",
+    ).value
+
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp, horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .alpha(pulseAlpha)
+                .clip(CircleShape)
+                .background(NewTheme.Accent)
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            "Working for ${formatDurationMs(elapsed)}",
+            color = NewTheme.TextPrimary,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+        if (toolCount > 0) {
+            Text(
+                " · $toolCount ${if (toolCount == 1) "tool call" else "tool calls"}",
+                color = NewTheme.TextMuted,
+                fontSize = 12.sp,
+            )
         }
     }
 }

@@ -85,16 +85,9 @@ internal fun ChatTranscript(
                 )
             }
 
-            // Show the working header before the first activity event arrives.
-            val run = turn.run ?: if (isLastTurn && running) {
-                com.console.mobile.core.chat.RunActivityState(
-                    runId = "pending-${turn.id}",
-                    startedAt = turn.createdAt,
-                    status = RunStatus.Working,
-                )
-            } else null
+            val run = turn.run
             val hasToolCalls = run?.events?.any { it is ActivityEvent.ToolCallEvent } == true
-            if (run != null && (hasToolCalls || (isLastTurn && running))) {
+            if (run != null && hasToolCalls) {
                 val runWorking = isLastTurn && (running || run.status == RunStatus.Working)
                 RunActivity(
                     activity = run,
@@ -134,6 +127,15 @@ internal fun ChatTranscript(
                     createdAt = null,
                     onReply = onReply,
                 )
+            }
+        }
+        if (running) {
+            val tailTurn = turns.lastOrNull()
+            val tailRun = tailTurn?.run
+            val startedAt = tailRun?.startedAt ?: tailTurn?.createdAt
+            val toolCount = tailRun?.events?.count { it is ActivityEvent.ToolCallEvent } ?: 0
+            item(key = "working-footer") {
+                WorkingFooterRow(startedAt = startedAt, toolCount = toolCount)
             }
         }
     }

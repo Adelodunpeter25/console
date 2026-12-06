@@ -30,13 +30,33 @@ pub fn transcript_row(
     };
     let view_ref = view.read(cx);
 
-    // While a run is streaming without tool activity in the tail turn, the
-    // trailing row is the live working indicator.
+    // While a run is streaming, the trailing row is always the live working
+    // indicator so nothing can render below it.
     if index >= view_ref.turns.len() {
         let theme = Theme::current(cx);
-        let started_at = view_ref
-            .streaming_started_at
+        let tail_turn = view_ref.turns.last();
+        let started_at = tail_turn
+            .and_then(|turn| turn.run.as_ref().and_then(|run| run.started_at).or(turn.created_at))
+            .or(view_ref.streaming_started_at)
             .unwrap_or_else(|| chrono::Utc::now().timestamp());
+        let tool_count = tail_turn
+            .and_then(|turn| turn.run.as_ref())
+            .map_or(0, |run| {
+                run.events
+                    .iter()
+                    .filter(|event| matches!(event, ActivityEvent::ToolCall(_)))
+                    .count()
+            });
+        let tool_count_label = (tool_count > 0).then(|| {
+            format!(
+                "· {tool_count} {}",
+                if tool_count == 1 {
+                    "tool call"
+                } else {
+                    "tool calls"
+                }
+            )
+        });
         return div()
             .w_full()
             .px(px(20.0))
@@ -47,7 +67,19 @@ pub fn transcript_row(
                 div()
                     .w_full()
                     .max_w(px(768.0))
-                    .child(WorkingIndicator::new(started_at, theme)),
+                    .px(px(2.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(7.0))
+                    .child(WorkingIndicator::new(started_at, theme))
+                    .when_some(tool_count_label, |element, label| {
+                        element.child(
+                            div()
+                                .text_size(px(11.5))
+                                .text_color(theme.text_ghost)
+                                .child(label),
+                        )
+                    }),
             )
             .into_any_element();
     }

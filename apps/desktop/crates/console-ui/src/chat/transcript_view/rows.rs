@@ -38,19 +38,10 @@ impl TranscriptView {
         }
     }
 
-    /// List rows: one row per turn plus, while a run is streaming without
-    /// tool activity in the tail turn, the trailing "Working…" indicator.
+    /// List rows: one row per turn plus, while a run is streaming, the
+    /// trailing "Working…" indicator at the very bottom.
     pub(super) fn row_count(&self) -> usize {
-        let has_active_tool_activity = self
-            .turns
-            .last()
-            .and_then(|turn| turn.run.as_ref())
-            .is_some_and(|run| {
-                run.events
-                    .iter()
-                    .any(|event| matches!(event, ActivityEvent::ToolCall(_)))
-            });
-        self.turns.len() + usize::from(self.is_streaming && !has_active_tool_activity)
+        self.turns.len() + usize::from(self.is_streaming)
     }
 
     pub(crate) fn markdown_view_for(

@@ -973,22 +973,13 @@ impl RenderOnce for ToolCalls {
         let mut container = div().w_full();
         if !working {
             container = container.child(header.into_any_element());
-            if expanded {
-                container = container.child(
-                    div()
-                        .overflow_hidden()
-                        .children(self.timeline_children(theme, window, cx)),
-                );
-            }
-        } else {
-            if expanded {
-                container = container.child(
-                    div()
-                        .overflow_hidden()
-                        .children(self.timeline_children(theme, window, cx)),
-                );
-            }
-            container = container.child(header.into_any_element());
+        }
+        if expanded {
+            container = container.child(
+                div()
+                    .overflow_hidden()
+                    .children(self.timeline_children(theme, window, cx)),
+            );
         }
 
         container.into_any_element()
