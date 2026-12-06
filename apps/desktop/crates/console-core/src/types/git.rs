@@ -44,6 +44,9 @@ pub struct ChangesRow {
     /// The file's patch, filled in when its row expands. Empty until then:
     /// expanded rows in the review tab are the only consumer.
     pub diff_text: Option<String>,
+    /// The patch was asked for and did not arrive. Distinguishes a failed
+    /// fetch from one still in flight, which an empty patch cannot.
+    pub diff_failed: bool,
 }
 
 impl ChangesRow {
@@ -78,6 +81,7 @@ pub fn git_change_rows(files: &[GitFileEntry], repo_path: Option<&str>) -> Vec<C
                 additions: f.additions.unwrap_or(0),
                 deletions: f.deletions.unwrap_or(0),
                 diff_text: None,
+                diff_failed: false,
             }
         })
         .collect()

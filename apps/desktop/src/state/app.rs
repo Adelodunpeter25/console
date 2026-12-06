@@ -693,6 +693,7 @@ impl ConsoleDesktopApp {
             changes_review_status_watch: None,
             changes_review_commit_files: std::collections::HashMap::new(),
             changes_review_diffs: std::collections::HashMap::new(),
+            changes_review_diff_errors: std::collections::HashSet::new(),
             changes_review_commits: std::collections::HashMap::new(),
             changes_review_more: std::collections::HashMap::new(),
             changes_review_paging: std::collections::HashSet::new(),

@@ -149,6 +149,8 @@ internal fun GitDiffBody(
 ) {
     val key = "${sha ?: "-"}|${row.path}"
     var text by remember(key) { mutableStateOf(cache[key]) }
+    // Still in flight, tracked apart from the text so a fetch that comes back
+    // empty is not mistaken for one that never finished.
     var loading by remember(key) { mutableStateOf(text == null) }
     var error by remember(key) { mutableStateOf<String?>(null) }
 
@@ -156,15 +158,10 @@ internal fun GitDiffBody(
         if (text != null || repoPath == null) { loading = false; return@LaunchedEffect }
         loading = true
         error = null
-        try {
-            val d = AppContainer.gitRepository.getDiff(repoPath, row.path, sha, sessionId, serverId)
-            cache[key] = d.orEmpty()
-            text = d.orEmpty()
-        } catch (e: Exception) {
-            error = e.message ?: "Failed to load diff."
-        } finally {
-            loading = false
-        }
+        val d = AppContainer.gitRepository.getDiff(repoPath, row.path, sha, sessionId, serverId)
+        cache[key] = d.orEmpty()
+        text = d.orEmpty()
+        loading = false
     }
 
     DiffBodyShell(loading = loading, error = error, body = text, path = row.path)

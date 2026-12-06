@@ -755,6 +755,7 @@ fn render_review_entry(
     let additions = entry.additions;
     let deletions = entry.deletions;
     let untracked = entry.status == "?";
+    let failed = entry.diff_failed;
 
     // One cached editor diff view per file. The key carries the row's update
     // time and diff length, so a changed diff builds a fresh view.
@@ -929,15 +930,21 @@ fn render_review_entry(
                 ),
         )
         .when(!is_collapsed && editor_diff.is_none(), |el| {
-            // Expanded before the patch arrived: say so rather than leaving an
-            // expanded header with nothing under it, which reads as broken.
+            // Expanded with no patch to show. A failed fetch says so: it used to
+            // read "Loading patch…" forever, waiting on something that was never
+            // coming. Anything else is genuinely still in flight.
+            let (label, color) = if failed {
+                ("Could not load this patch", theme.danger)
+            } else {
+                ("Loading patch…", theme.text_tertiary)
+            };
             el.child(
                 div()
                     .px(px(14.0))
                     .py(px(6.0))
                     .text_size(px(11.0))
-                    .text_color(theme.text_tertiary)
-                    .child("Loading patch…"),
+                    .text_color(color)
+                    .child(label),
             )
         })
         .when_some(editor_diff, |el, diff| {

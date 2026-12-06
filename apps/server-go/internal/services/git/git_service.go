@@ -315,16 +315,27 @@ func worktreeStamp(repoPath, filePath string) string {
 
 func (s *GitService) readDiff(repoPath string, filePath string) (string, error) {
 	cwd := repoPath
+	if filePath != "" && repoPath == "" {
+		abs, _ := filepath.Abs(filePath)
+		if root, err := RunGit(filepath.Dir(abs), "rev-parse", "--show-toplevel"); err == nil {
+			cwd = strings.TrimSpace(root)
+		} else {
+			cwd = filepath.Dir(abs)
+		}
+	}
+
+	// Untracked is decided first, not as a fallback. HEAD has never seen such a
+	// file, so there is no commit-ranged diff to find, and asking for one only
+	// tells us nothing. It used to be reached only when the whole-tree diff came
+	// back empty — which is never true in a repo with any other edit — so the
+	// row showed an unrelated file's patch, or nothing at all.
+	if filePath != "" && isUntracked(cwd, filePath) {
+		return untrackedDiff(cwd, filePath)
+	}
+
 	args := []string{"diff", "HEAD"}
 	if filePath != "" {
 		abs, _ := filepath.Abs(filePath)
-		if repoPath == "" {
-			if root, err := RunGit(filepath.Dir(abs), "rev-parse", "--show-toplevel"); err == nil {
-				cwd = strings.TrimSpace(root)
-			} else {
-				cwd = filepath.Dir(abs)
-			}
-		}
 		// A separate argv element: "HEAD -- \"<path>\"" as one string is not
 		// a revision, so git refused it and the caller silently fell through to
 		// the whole-tree diff below.
@@ -333,19 +344,36 @@ func (s *GitService) readDiff(repoPath string, filePath string) (string, error) 
 	if out, err := RunGit(cwd, args...); err == nil && out != "" {
 		return out, nil
 	}
-	out, err := RunGit(cwd, "diff")
+	// Only a whole-tree request (no path) falls back to the repo diff. With a
+	// path, "nothing differs" is the answer, and handing back every other
+	// modified file would misattribute them to this row.
+	if filePath != "" {
+		return "", nil
+	}
+	return RunGit(cwd, "diff")
+}
+
+// isUntracked reports whether git has never seen this path.
+func isUntracked(cwd, filePath string) bool {
+	status, err := RunGit(cwd, "status", "--porcelain", "--", filePath)
 	if err != nil {
-		return "", err
+		return false
 	}
-	if out == "" && filePath != "" {
-		// Untracked file: synthesize a whole-file diff.
-		if status, err := RunGit(cwd, "status", "--porcelain", "--", filePath); err == nil && strings.TrimSpace(status) != "" {
-			if noIndex, err := RunGit(cwd, "diff", "--no-index", "/dev/null", filePath); err == nil {
-				return noIndex, nil
-			}
-		}
+	return strings.HasPrefix(strings.TrimSpace(status), "??")
+}
+
+// untrackedDiff renders a file HEAD does not know as a whole-file addition.
+//
+// `git diff --no-index` is the tool for this: with /dev/null as the old side
+// every line reads as added, which is exactly what "new file" means. It exits 1
+// when the files differ — that is its documented "differences found" signal,
+// not a failure — so the output is taken whatever the exit code.
+func untrackedDiff(cwd, filePath string) (string, error) {
+	out, err := RunGit(cwd, "diff", "--no-index", "/dev/null", filePath)
+	if out != "" {
+		return out, nil
 	}
-	return out, nil
+	return "", err
 }
 
 // ListBranches lists local branches with the checked-out one marked, then

@@ -308,18 +308,29 @@ impl ConsoleDesktopApp {
         // Claimed before the fetch, so a re-render during the round-trip does
         // not spawn a second call for the same file.
         self.changes_review_diffs.insert(key.clone(), String::new());
+        self.changes_review_diff_errors.remove(&key);
         let client = self.changes_review_client(server_id);
         cx.spawn(async move |entity, cx| {
-            let diff = client
+            let result = client
                 .git
                 .get_diff(Some(&repo_path), Some(&path), commit.as_deref())
                 .await
-                .map(|resp| resp.diff)
-                .unwrap_or_default();
+                .map(|resp| resp.diff);
             cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
-                        this.changes_review_diffs.insert(key, diff);
+                        match result {
+                            Ok(diff) => {
+                                this.changes_review_diffs.insert(key, diff);
+                            }
+                            Err(err) => {
+                                log::warn!("Failed to fetch patch for {path}: {err}");
+                                // Recorded, not left as an empty string: the
+                                // row renders "could not load" instead of
+                                // spinning on a patch that will never arrive.
+                                this.changes_review_diff_errors.insert(key);
+                            }
+                        }
                         cx.notify();
                     });
                 }

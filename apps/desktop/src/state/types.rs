@@ -377,6 +377,10 @@ pub struct ConsoleDesktopApp {
     /// expand rather than with the file list, so opening the tab costs one
     /// request regardless of how many files changed.
     pub(crate) changes_review_diffs: std::collections::HashMap<String, String>,
+    /// Patches whose fetch failed, keyed like `changes_review_diffs`. Without
+    /// this a failure is indistinguishable from "still loading", and the row
+    /// spins forever waiting for a patch that is never coming.
+    pub(crate) changes_review_diff_errors: std::collections::HashSet<String>,
     /// Commit history per repository, newest page first. Shared by every review
     /// tab reading that checkout.
     pub(crate) changes_review_commits:
