@@ -30,11 +30,8 @@
   // Status is edge-triggered, not per frame: it crosses into the host app over
   // IPC, so repeating it 60 times a second is pure overhead.
   let reportedStatus = null;
-  // A decoder that falls behind only adds latency and memory. Past this many
-  // queued chunks, drop deltas and resume on the next key frame.
-  const MAX_DECODE_QUEUE = 4;
+  // The first decoded frame reports "streaming" to the host app.
   let waitingForKey = false;
-  let lastResetAt = 0;
   let ignoreClipboardEvents = false;
   let clipboardSync = false;
 
@@ -236,7 +233,6 @@
       releaseButtons(true);
       setStatus(null, 'waiting for video');
       canvas.focus();
-      requestKeyFrame();
     };
 
     ws.onclose = () => {
@@ -275,27 +271,10 @@
       const flags = view.getUint8(1);
       const isKey = (flags & 0x01) !== 0;
 
-      // A decoder that falls behind only accumulates latency and memory: the
-      // queue is unbounded, so the picture eventually stops updating while
-      // everything drains. Drop deltas until a key frame arrives instead.
-      if (!isKey && decoder.decodeQueueSize > MAX_DECODE_QUEUE) {
-        needKey = true;
-        if (!waitingForKey) {
-          waitingForKey = true;
-          setStatus('Catching up…', 'waiting for video');
-        }
-        // Recovery must be driven by us: drop deltas and ask for the cached
-        // key frame, rather than waiting for the encoder's next IDR. Throttled
-        // by time, not by a latch: the replayed frame can itself be dropped
-        // while the socket is busy, and retrying is what gets us out.
-        const now = Date.now();
-        if (now - lastResetAt > 1000) {
-          lastResetAt = now;
-          requestKeyFrame();
-        }
-        return;
-      }
-
+      // Every frame is decoded in order. H.264 deltas reference the frames
+      // before them, so skipping one corrupts the picture until the next key
+      // frame; the stream is never thinned here.
+      //
       // The first chunk after configure() must be a key frame.
       if (needKey && !isKey) return;
       needKey = false;
@@ -325,13 +304,6 @@
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify(msg));
     }
-  }
-
-  // Ask the server to replay its cached key frame. Called once on connect and
-  // whenever the decoder falls behind, so recovery never depends on waiting
-  // for the encoder to emit an IDR of its own.
-  function requestKeyFrame() {
-    sendInput({ type: 'reset' });
   }
 
   canvas.addEventListener('mousemove', (e) => {
