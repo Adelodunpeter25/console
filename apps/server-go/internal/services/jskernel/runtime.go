@@ -357,13 +357,26 @@ func (r *Runtime) resultObject(result *Result) (moejs.Value, error) {
 
 var topLevelDeclRegex = regexp.MustCompile(`(?m)^\s*(?:(?:var|let|const)\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\s*=|(?:\basync\s+)?\bfunction(?:\s*\*)?\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\()`)
 
+var destructuredDeclRegex = regexp.MustCompile(`(?m)^\s*(?:var|let|const)\s+[{\[]([^}\]=]*)[}\]]\s*=`)
+
+var identRegex = regexp.MustCompile(`^[a-zA-Z_$][a-zA-Z0-9_$]*$`)
+
 func globalExportEpilogue(code string) string {
 	matches := topLevelDeclRegex.FindAllStringSubmatch(code, -1)
-	if len(matches) == 0 {
-		return ""
-	}
 	var exports []string
 	seen := make(map[string]bool)
+	for _, m := range destructuredDeclRegex.FindAllStringSubmatch(code, -1) {
+		for _, part := range strings.Split(m[1], ",") {
+			if i := strings.LastIndex(part, ":"); i >= 0 {
+				part = part[i+1:]
+			}
+			name := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(part), "..."))
+			if identRegex.MatchString(name) && !seen[name] {
+				seen[name] = true
+				exports = append(exports, fmt.Sprintf("try { globalThis.%s = %s; } catch (_) {}", name, name))
+			}
+		}
+	}
 	for _, m := range matches {
 		name := m[1]
 		if name == "" {
@@ -403,6 +416,7 @@ func wrapTopLevelAwait(code string) (*moejs.Script, error) {
 	if sExpr, errExpr := moejs.CompileScript("eval.js", "(async () => (\n"+trimmed+"\n))()"); errExpr == nil {
 		return sExpr, nil
 	}
+	trimmed = relaxTopLevelDecls(trimmed)
 	epilogue := globalExportEpilogue(trimmed)
 	statements := strings.Split(trimmed, "\n")
 	if len(statements) > 0 {
@@ -417,14 +431,14 @@ func wrapTopLevelAwait(code string) (*moejs.Script, error) {
 				statementsCopy := make([]string, len(statements))
 				copy(statementsCopy, statements)
 				statementsCopy[lastIdx] = "return (" + lastWithoutSemi + ");"
-				wrapped := "(async () => {\n" + strings.Join(statementsCopy[:lastIdx], "\n") + epilogue + statementsCopy[lastIdx] + "\n})()"
+				wrapped := "(async () => {\ntry {\n" + strings.Join(statementsCopy, "\n") + "\n} finally {" + epilogue + "}\n})()"
 				if sRet, errRet := moejs.CompileScript("eval.js", wrapped); errRet == nil {
 					return sRet, nil
 				}
 			}
 		}
 	}
-	if sBlock, errBlock := moejs.CompileScript("eval.js", "(async () => {\n"+trimmed+epilogue+"\n})()"); errBlock == nil {
+	if sBlock, errBlock := moejs.CompileScript("eval.js", "(async () => {\ntry {\n"+trimmed+"\n} finally {"+epilogue+"}\n})()"); errBlock == nil {
 		return sBlock, nil
 	}
 	return nil, err
