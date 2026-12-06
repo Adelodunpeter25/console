@@ -9,9 +9,10 @@
 use std::rc::Rc;
 
 use console_core::GithubRepo;
-use gpui::{App, Window};
+use gpui::{App, IntoElement, ParentElement, Styled, Window, div, px};
 
-use crate::primitives::{IconName, MenuItem};
+use crate::primitives::{IconName, MenuItem, icon};
+use crate::theme::Theme;
 
 #[allow(clippy::type_complexity)]
 pub fn github_menu_section(
@@ -32,15 +33,52 @@ pub fn github_menu_section(
             items.push(MenuItem::new("No repositories found", |_, _| {}).disabled(true));
         }
         for repo in repos.iter().take(20) {
-            let repo = repo.clone();
+            let repo_for_render = repo.clone();
+            let repo_for_click = repo.clone();
+            let on_open = on_open.clone();
             items.push(
-                MenuItem::new(repo.name.clone(), {
-                    let on_open = on_open.clone();
-                    move |window, cx| {
-                        (on_open)(repo.clone(), window, cx);
-                    }
+                MenuItem::custom(move |_window, cx| {
+                    let theme = Theme::current(cx);
+                    let label = match repo_for_render.full_name.split_once('/') {
+                        Some((owner, name)) => div()
+                            .flex()
+                            .items_center()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .text_color(theme.text_tertiary)
+                                    .child(format!("{owner}/")),
+                            )
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_color(theme.text_secondary)
+                                    .child(name.to_owned()),
+                            ),
+                        None => div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_color(theme.text_secondary)
+                            .child(repo_for_render.name.clone()),
+                    };
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .flex_1()
+                        .min_w_0()
+                        .child(icon(IconName::Github.path(), 12.0, theme.text_secondary))
+                        .child(label)
+                        .into_any_element()
                 })
-                .icon(IconName::Github.path()),
+                .on_click(move |window, cx| {
+                    (on_open)(repo_for_click.clone(), window, cx);
+                }),
             );
         }
         items.push(
