@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -63,6 +64,9 @@ internal fun ChatTranscript(
     bottomClearance: Dp = 120.dp,
 ) {
     val expandedRuns = remember(sessionId) { mutableStateMapOf<String, Boolean>() }
+    LaunchedEffect(running) {
+        if (running) expandedRuns.clear()
+    }
     CompositionLocalProvider(LocalBringIntoViewSpec provides NoBringIntoView) {
     LazyColumn(
         state = listState,
@@ -96,8 +100,7 @@ internal fun ChatTranscript(
             val run = turn.run
             val hasToolCalls = run?.events?.any { it is ActivityEvent.ToolCallEvent } == true
             if (run != null && hasToolCalls) {
-                val runWorking = isLastTurn && (running || run.status == RunStatus.Working)
-                val isWorking = runWorking && run.status == RunStatus.Working
+                val isWorking = isLastTurn && running && run.status == RunStatus.Working
                 val expanded = if (isWorking) {
                     expandedRuns[run.runId] ?: true
                 } else {

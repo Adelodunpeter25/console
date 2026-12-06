@@ -27,7 +27,7 @@ pub fn run_block_for_turn(
     if !has_tool_call {
         return None;
     }
-    let working = is_last_turn && (is_streaming || run.working);
+    let working = is_last_turn && is_streaming;
     let started_at = run.started_at.or(turn.created_at);
     let elapsed = if run.elapsed_ms > 0 {
         (run.elapsed_ms / 1000) as u64
