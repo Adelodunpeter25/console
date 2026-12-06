@@ -28,6 +28,7 @@ func (s *Service) SendKey(uint32, bool) error                  { return errUnsup
 func (s *Service) Resize(uint32, uint32) error                 { return errUnsupported }
 func (s *Service) SetClipboard(string) error                   { return errUnsupported }
 func (s *Service) ClipboardSupported() bool                    { return false }
-func (s *Service) LastClipboard() (string, bool)                { return "", false }
+func (s *Service) LastClipboard() (string, bool)               { return "", false }
+func (s *Service) LastKeyFrame() []byte                        { return nil }
 func HasClipboardLibrary() bool                                { return false }
 func (s *Service) Close()                                      {}

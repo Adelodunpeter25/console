@@ -26,6 +26,10 @@ type Service struct {
 	running       bool
 	clipAvailable bool
 	lastClipboard *string
+	// lastKeyFrame is the newest IDR frame seen, replayed to a viewer that
+	// joins or falls behind so it can resync without waiting for the encoder
+	// to happen to emit one.
+	lastKeyFrame []byte
 }
 
 var (
@@ -76,6 +80,9 @@ func (s *Service) Subscribe(ctx context.Context, handler FrameHandler, clip Clip
 
 		err = sess.Start(func(kind uint32, data []byte) {
 			s.mu.Lock()
+			if isKeyFrame(data) {
+				s.lastKeyFrame = append(s.lastKeyFrame[:0], data...)
+			}
 			subs := make([]FrameHandler, 0, len(s.subscribers))
 			for _, h := range s.subscribers {
 				subs = append(subs, h)
@@ -130,6 +137,25 @@ func (s *Service) Subscribe(ctx context.Context, handler FrameHandler, clip Clip
 	}
 
 	return unsubscribe, nil
+}
+
+// isKeyFrame reports whether a wire frame carries an IDR access unit. Frame
+// layout matches the player: tag byte 0x01, then a flags byte whose low bit
+// marks a key frame.
+func isKeyFrame(data []byte) bool {
+	return len(data) > 16 && data[0] == 0x01 && data[1]&0x01 != 0
+}
+
+// LastKeyFrame returns a copy of the newest key frame, or nil before the first
+// one arrives. A viewer replays this so it can start decoding immediately
+// instead of waiting for the encoder's next one.
+func (s *Service) LastKeyFrame() []byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.lastKeyFrame == nil {
+		return nil
+	}
+	return append([]byte(nil), s.lastKeyFrame...)
 }
 
 // SendMouse forwards mouse motion and button events to the desktop session.

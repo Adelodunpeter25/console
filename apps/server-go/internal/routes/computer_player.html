@@ -27,6 +27,14 @@
   let streamW = 1920, streamH = 1080;
   let needKey = true, currentUrl = null;
   let lastSharedClipboard = null;
+  // Status is edge-triggered, not per frame: it crosses into the host app over
+  // IPC, so repeating it 60 times a second is pure overhead.
+  let reportedStatus = null;
+  // A decoder that falls behind only adds latency and memory. Past this many
+  // queued chunks, drop deltas and resume on the next key frame.
+  const MAX_DECODE_QUEUE = 4;
+  let waitingForKey = false;
+  let lastResetAt = 0;
   let ignoreClipboardEvents = false;
   let clipboardSync = false;
 
@@ -108,6 +116,8 @@
   }
 
   function postStatus(s) {
+    if (s === reportedStatus) return;
+    reportedStatus = s;
     if (window.AndroidBridge && window.AndroidBridge.postMessage) {
       try { window.AndroidBridge.postMessage(JSON.stringify({ type: 'status', status: s })); } catch(e) {}
     }
@@ -128,12 +138,16 @@
 
   function resizeCanvas() {
     const stage = document.getElementById('stage');
-    const stageW = stage.clientWidth;
-    const stageH = stage.clientHeight;
+    // The canvas backing store is in device pixels, so the stage has to be
+    // converted before the two are compared — otherwise the CSS box is twice
+    // the video on a 2x display and the rest of it is clipped.
+    const dpr = window.devicePixelRatio || 1;
+    const stageW = stage.clientWidth * dpr;
+    const stageH = stage.clientHeight * dpr;
     if (!stageW || !stageH || !streamW || !streamH) return;
     const scale = Math.min(stageW / streamW, stageH / streamH);
-    canvas.style.width = (streamW * scale) + 'px';
-    canvas.style.height = (streamH * scale) + 'px';
+    canvas.style.width = (streamW * scale / dpr) + 'px';
+    canvas.style.height = (streamH * scale / dpr) + 'px';
   }
   window.addEventListener('resize', resizeCanvas);
   window.addEventListener('blur', releaseInput);
@@ -146,6 +160,8 @@
       try { decoder.close(); } catch(e) {}
     }
     needKey = true;
+    // The first decoded frame reports "streaming" to the host app.
+    waitingForKey = true;
     decoder = new VideoDecoder({
       output: (frame) => {
         if (canvas.width !== frame.displayWidth || canvas.height !== frame.displayHeight) {
@@ -157,7 +173,11 @@
         }
         ctx.drawImage(frame, 0, 0);
         frame.close();
-        setStatus(null, 'streaming');
+        // Recovered: report "streaming" once, not once per frame.
+        if (waitingForKey) {
+          waitingForKey = false;
+          setStatus(null, 'streaming');
+        }
       },
       error: (e) => {
         console.error('decoder error', e);
@@ -175,6 +195,8 @@
     releaseInput();
     if (retry) { clearTimeout(retry); retry = null; }
     currentUrl = null;
+    reportedStatus = null;
+    waitingForKey = false;
     if (ws) {
       try { ws.onclose = null; ws.close(); } catch(e) {}
       ws = null;
@@ -214,6 +236,7 @@
       releaseButtons(true);
       setStatus(null, 'waiting for video');
       canvas.focus();
+      requestKeyFrame();
     };
 
     ws.onclose = () => {
@@ -252,6 +275,28 @@
       const flags = view.getUint8(1);
       const isKey = (flags & 0x01) !== 0;
 
+      // A decoder that falls behind only accumulates latency and memory: the
+      // queue is unbounded, so the picture eventually stops updating while
+      // everything drains. Drop deltas until a key frame arrives instead.
+      if (!isKey && decoder.decodeQueueSize > MAX_DECODE_QUEUE) {
+        needKey = true;
+        if (!waitingForKey) {
+          waitingForKey = true;
+          setStatus('Catching up…', 'waiting for video');
+        }
+        // Recovery must be driven by us: drop deltas and ask for the cached
+        // key frame, rather than waiting for the encoder's next IDR. Throttled
+        // by time, not by a latch: the replayed frame can itself be dropped
+        // while the socket is busy, and retrying is what gets us out.
+        const now = Date.now();
+        if (now - lastResetAt > 1000) {
+          lastResetAt = now;
+          requestKeyFrame();
+        }
+        return;
+      }
+
+      // The first chunk after configure() must be a key frame.
       if (needKey && !isKey) return;
       needKey = false;
 
@@ -280,6 +325,13 @@
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify(msg));
     }
+  }
+
+  // Ask the server to replay its cached key frame. Called once on connect and
+  // whenever the decoder falls behind, so recovery never depends on waiting
+  // for the encoder to emit an IDR of its own.
+  function requestKeyFrame() {
+    sendInput({ type: 'reset' });
   }
 
   canvas.addEventListener('mousemove', (e) => {

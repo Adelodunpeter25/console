@@ -79,14 +79,66 @@ func RegisterComputerRoutes(app *fiber.App, svc *computer.Service) {
 				write(websocket.TextMessage, msg)
 			}
 
+			// Frames arrive on the encoder's callback. Writing them straight to
+			// the socket there would let one slow viewer stall capture for
+			// every other viewer, so the writer owns its own goroutine and the
+			// pair swap below keeps the buffer shallow: a viewer that cannot
+			// keep up loses frames (it re-syncs on the next key frame) instead
+			// of applying backpressure to the encoder.
+			frames := make(chan []byte, 1)
+			writerDone := make(chan struct{})
+			go func() {
+				defer close(writerDone)
+				for {
+					select {
+					case <-ctx.Done():
+						return
+					case frame, ok := <-frames:
+						if !ok {
+							return
+						}
+						write(websocket.BinaryMessage, frame)
+					}
+				}
+			}()
+
+			pushFrame := func(data []byte) {
+				select {
+				case <-ctx.Done():
+					return
+				default:
+				}
+				// Keep only the newest frame. Dropping a delta here is safe:
+				// the player asks for a key frame when its queue backs up.
+				select {
+				case frames <- data:
+				default:
+					select {
+					case <-frames:
+					default:
+					}
+					select {
+					case frames <- data:
+					default:
+					}
+				}
+			}
+
 			unsub, err := svc.Subscribe(ctx, func(kind uint32, data []byte) {
-				write(websocket.BinaryMessage, data)
+				pushFrame(data)
 			}, writeText)
 			if err != nil {
 				slog.Error("computer: subscribe failed", "err", err)
 				return
 			}
-			defer unsub()
+			// Stop new frames first, then drop the subscriber so nothing else is
+			// pushed, and only then stop the writer: closing before the last
+			// push would panic on a send to a closed channel.
+			defer func() {
+				cancel()
+				unsub()
+				<-writerDone
+			}()
 			if text, ok := svc.LastClipboard(); ok {
 				writeText(text)
 			}
@@ -111,6 +163,12 @@ func RegisterComputerRoutes(app *fiber.App, svc *computer.Service) {
 					case "resize":
 						if in.Width > 0 && in.Height > 0 {
 							_ = svc.Resize(in.Width, in.Height)
+						}
+					case "reset":
+						// The viewer fell behind and dropped deltas; replay the
+						// newest key frame so it can resume immediately.
+						if frame := svc.LastKeyFrame(); frame != nil {
+							pushFrame(frame)
 						}
 					case "clipboard":
 						if svc.ClipboardSupported() {
