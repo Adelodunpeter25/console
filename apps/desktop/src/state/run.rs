@@ -581,6 +581,11 @@ impl ConsoleDesktopApp {
             return;
         }
         let active_session = self.active_session_for_pane(&run_pane_id);
+        // Chips belong to the finished turn: drop them as soon as the next
+        // prompt is sent rather than waiting for the server's sessionStart.
+        if let Some(sid) = &active_session {
+            self.clear_suggestions(sid, cx);
+        }
         if !keep_draft {
             self.clear_draft_for_session(active_session.as_deref(), cx);
             if let Some(ref sid) = active_session {
