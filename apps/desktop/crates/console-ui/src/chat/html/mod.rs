@@ -68,6 +68,8 @@ struct CardState {
     measured_height: Option<f32>,
     url: Option<String>,
     url_loading: bool,
+    page_loading: bool,
+    nav_error: bool,
 }
 
 static CARDS: LazyLock<Mutex<HashMap<String, CardState>>> =
@@ -221,12 +223,47 @@ fn ensure_host(
             }
         })),
     };
+    let on_start_key = row_key.clone();
+    let on_finish_key = row_key.clone();
+    let on_error_key = row_key.clone();
+    let start_cx = cx.to_async();
+    let finish_cx = cx.to_async();
+    let error_cx = cx.to_async();
     let callbacks = HostCallbacks {
         on_responder_change: Box::new(|_| {}),
-        on_nav_start: Box::new(|| {}),
-        on_nav_finish: Box::new(|| {}),
-        on_nav_error: Box::new(|_| {}),
+        on_nav_start: Box::new(move || {
+            if let Ok(mut map) = CARDS.lock()
+                && let Some(entry) = map.get_mut(&on_start_key)
+            {
+                entry.page_loading = true;
+                entry.nav_error = false;
+            }
+            let _ = start_cx.update(|cx| cx.refresh_windows());
+        }),
+        on_nav_finish: Box::new(move || {
+            if let Ok(mut map) = CARDS.lock()
+                && let Some(entry) = map.get_mut(&on_finish_key)
+            {
+                entry.page_loading = false;
+                entry.nav_error = false;
+            }
+            let _ = finish_cx.update(|cx| cx.refresh_windows());
+        }),
+        on_nav_error: Box::new(move |_| {
+            if let Ok(mut map) = CARDS.lock()
+                && let Some(entry) = map.get_mut(&on_error_key)
+            {
+                entry.page_loading = false;
+                entry.nav_error = true;
+            }
+            let _ = error_cx.update(|cx| cx.refresh_windows());
+        }),
     };
+    if let Ok(mut map) = CARDS.lock()
+        && let Some(entry) = map.get_mut(&row_key)
+    {
+        entry.page_loading = true;
+    }
     let host = WebviewHost::create(window, content, callbacks).ok()?;
     host.load_url(url);
     let rc = Rc::new(host);
@@ -288,11 +325,14 @@ impl RenderOnce for HtmlCard {
             theme.is_dark,
             cx,
         );
-        let (expanded, measured_height) = CARDS
+        let (expanded, measured_height, page_loading, nav_error) = CARDS
             .lock()
             .ok()
-            .and_then(|m| m.get(&self.row).map(|s| (!s.collapsed, s.measured_height)))
-            .unwrap_or((true, None));
+            .and_then(|m| {
+                m.get(&self.row)
+                    .map(|s| (!s.collapsed, s.measured_height, s.page_loading, s.nav_error))
+            })
+            .unwrap_or((true, None, false, false));
 
         let display_title = if self.artifact.title.trim().is_empty() {
             std::path::Path::new(&self.artifact.path)
@@ -513,6 +553,25 @@ impl RenderOnce for HtmlCard {
                 .into_any_element()
         };
 
+        let mut body = body;
+        if expanded && url.is_some() && (page_loading || nav_error) {
+            body = div()
+                .w_full()
+                .h(px(frame_height))
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap(px(8.0))
+                .bg(theme.surface)
+                .text_size(px(12.5))
+                .text_color(theme.text_tertiary)
+                .child(if nav_error {
+                    "Page failed to load."
+                } else {
+                    "Loading page…"
+                })
+                .into_any_element();
+        }
         div()
             .w_full()
             .my(px(6.0))
