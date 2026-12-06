@@ -895,45 +895,47 @@ impl RenderOnce for AssistantMessageBubble {
             // single streaming signal, rendered as the transcript's trailing
             // row — no per-bubble "Working…" here.
             // Footer: this turn's changed-file chips (always visible), then
-            // time + copy (hover only).
-            .child(
-                div().flex().flex_col().gap(px(4.0)).children(chips).child(
-                    div()
-                        .h(px(27.0))
-                        .flex()
-                        .items_center()
-                        .gap(px(1.0))
-                        .invisible()
-                        .group_hover(group_name, |element| element.visible())
-                        .when_some(timestamp, |element, timestamp| {
-                            element.child(
-                                div()
-                                    .px(px(4.0))
-                                    .text_size(px(11.5))
-                                    .text_color(theme.text_ghost)
-                                    .child(timestamp),
-                            )
-                        })
-                        .when_some(throughput, |element, throughput| {
-                            element.child(
-                                div()
-                                    .px(px(4.0))
-                                    .text_size(px(11.5))
-                                    .text_color(theme.text_ghost)
-                                    .child(throughput),
-                            )
-                        })
-                        .when_some(fork_action, |element, (message_id, on_fork)| {
-                            element.child(fork_button(message_id, on_fork, theme, cx))
-                        })
-                        .child(copy_button(
-                            format!("copy-assistant-message-{}", self.selection_row),
-                            content_for_copy,
-                            theme,
-                            cx,
-                        )),
-                ),
-            )
+            // time + copy (hover only). Hidden while streaming.
+            .when(!is_streaming, |element| {
+                element.child(
+                    div().flex().flex_col().gap(px(4.0)).children(chips).child(
+                        div()
+                            .h(px(27.0))
+                            .flex()
+                            .items_center()
+                            .gap(px(1.0))
+                            .invisible()
+                            .group_hover(group_name, |element| element.visible())
+                            .when_some(timestamp, |element, timestamp| {
+                                element.child(
+                                    div()
+                                        .px(px(4.0))
+                                        .text_size(px(11.5))
+                                        .text_color(theme.text_ghost)
+                                        .child(timestamp),
+                                )
+                            })
+                            .when_some(throughput, |element, throughput| {
+                                element.child(
+                                    div()
+                                        .px(px(4.0))
+                                        .text_size(px(11.5))
+                                        .text_color(theme.text_ghost)
+                                        .child(throughput),
+                                )
+                            })
+                            .when_some(fork_action, |element, (message_id, on_fork)| {
+                                element.child(fork_button(message_id, on_fork, theme, cx))
+                            })
+                            .child(copy_button(
+                                format!("copy-assistant-message-{}", self.selection_row),
+                                content_for_copy,
+                                theme,
+                                cx,
+                            )),
+                    ),
+                )
+            })
     }
 }
 
