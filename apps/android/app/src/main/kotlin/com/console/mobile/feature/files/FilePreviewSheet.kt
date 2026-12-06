@@ -5,10 +5,20 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.console.mobile.AppContainer
+import com.console.mobile.core.util.closestMatch
+import com.console.mobile.core.util.isBareFileName
+import com.console.mobile.core.util.stripLineSuffix
 import com.console.mobile.data.model.FilePreviewKind
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.console.mobile.data.model.filePreviewKind
 import com.console.mobile.data.store.SheetFile
 import com.console.mobile.ui.components.common.new.BaseSheet
@@ -24,9 +34,28 @@ fun FilePreviewSheet(
     val context = rememberFilePreviewContext()
     val preview = rememberFilePreviewState()
     val scope = rememberCoroutineScope()
-    val resolvedPath = context.resolve(file.path)
-    LaunchedEffect(resolvedPath, context.serverId, context.sessionId, file.line) {
-        preview.select(path = resolvedPath, context = context, line = file.line)
+    var resolvedPath by remember(file.path, context.sessionCwd, context.projectRoot) {
+        mutableStateOf(context.resolve(file.path))
+    }
+    LaunchedEffect(file.path, context.projectRoot, context.sessionCwd, context.serverId, context.sessionId, file.line) {
+        val trimmed = file.path.trim()
+        val isAbsolute = trimmed.startsWith("/") || trimmed.startsWith("~") || trimmed.startsWith("file://", ignoreCase = true)
+        val root = context.projectRoot
+        if (!isAbsolute && root == null) return@LaunchedEffect
+        var target = context.resolve(file.path)
+        val serverId = context.serverId
+        if (isBareFileName(file.path) && !trimmed.startsWith("~") && root != null && serverId != null) {
+            val name = stripLineSuffix(trimmed)
+            val found = withContext(Dispatchers.IO) {
+                runCatching { AppContainer.fsRepository.searchFiles(serverId, root, name, 20, false) }
+                    .getOrDefault(emptyList())
+            }
+                .filter { !it.is_dir && it.absolute_path.substringAfterLast('/').equals(name, ignoreCase = true) }
+                .map { it.absolute_path }
+            if (target !in found) closestMatch(context.sessionCwd ?: root, found)?.let { target = it }
+        }
+        resolvedPath = target
+        preview.select(path = target, context = context, line = file.line)
     }
 
     val fileName = resolvedPath.substringAfterLast('/')
