@@ -42,13 +42,12 @@ const (
 
 // Reset codes the client sends.
 const (
-	codeUnknownRoute  = "unknown_route"
-	codeTooManyConns  = "too_many_connections"
-	codeUpstreamConn  = "upstream_connect_failed"
-	codeUpstreamIO    = "upstream_io_error"
-	codeAttachBadTok  = "bad_token"
-	codeAttachNoCert  = "cert_not_ready"
-	codeRouteConflict = "route_conflict"
+	codeUnknownRoute = "unknown_route"
+	codeTooManyConns = "too_many_connections"
+	codeUpstreamConn = "upstream_connect_failed"
+	codeUpstreamIO   = "upstream_io_error"
+	codeAttachBadTok = "bad_token"
+	codeAttachNoCert = "cert_not_ready"
 	// codeGone is ours: the handshake itself was refused as unknown.
 	codeGone = "gone"
 )

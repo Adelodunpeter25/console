@@ -62,10 +62,9 @@ var cloudflareMessages = map[int]string{
 }
 
 type tunnelInfo struct {
-	ID            string `json:"id"`
-	Hostname      string `json:"hostname"`
-	State         string `json:"state"`
-	CertificateID string `json:"certificateID,omitempty"`
+	ID       string `json:"id"`
+	Hostname string `json:"hostname"`
+	State    string `json:"state"`
 }
 
 type createResponse struct {

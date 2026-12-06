@@ -225,15 +225,9 @@ const (
 
 // Status codes from the header's CuaDriverStatus enum.
 const (
-	statusOK                 = 0
-	statusInvalidArgument    = 1
-	statusNullPointer        = 2
-	statusRuntimeUnavailable = 3
-	statusShutdown           = 4
-	statusCancelled          = 5
-	statusInternal           = 6
-	statusPanic              = 7
-	statusRuntimeConflict    = 8
+	statusOK        = 0
+	statusShutdown  = 4
+	statusCancelled = 5
 )
 
 // cancelPollInterval matches the reference hosts' completion wait, which
@@ -501,48 +495,12 @@ type ToolResult struct {
 	ErrorCode         string          `json:"error_code,omitempty"`
 }
 
-// Risk is Cua's own assessment of one tool. The class is per tool and per
-// operation: the inventory advertises the strongest shipped enforcement for any
-// typed operation, and the exact call is narrowed at dispatch. Cua's classes do
-// not follow name prefixes — kill_app has no exec-ish prefix but is r3 — so this
-// is what Console's own tiering must read rather than guessing from the name.
-type Risk struct {
-	Class              string `json:"class"`
-	Enforcement        string `json:"enforcement"`
-	OperationSensitive bool   `json:"operation_sensitive"`
-	Version            string `json:"version,omitempty"`
-}
-
-// Annotations are the standard MCP tool hints the driver advertises.
-type Annotations struct {
-	Title           string `json:"title,omitempty"`
-	ReadOnlyHint    *bool  `json:"readOnlyHint,omitempty"`
-	DestructiveHint *bool  `json:"destructiveHint,omitempty"`
-	IdempotentHint  *bool  `json:"idempotentHint,omitempty"`
-	OpenWorldHint   *bool  `json:"openWorldHint,omitempty"`
-}
-
 // ToolDef is one entry of the driver's advertised inventory.
 type ToolDef struct {
 	Name         string          `json:"name"`
 	Description  string          `json:"description,omitempty"`
 	InputSchema  json.RawMessage `json:"inputSchema,omitempty"`
-	Risk         Risk            `json:"risk"`
-	Annotations  Annotations     `json:"annotations"`
 	Capabilities []string        `json:"capabilities,omitempty"`
-}
-
-// RiskClass returns the advertised risk class, or "" when the driver did not
-// classify the tool.
-func (t ToolDef) RiskClass() string { return strings.ToLower(strings.TrimSpace(t.Risk.Class)) }
-
-// ReadOnly reports the driver's readOnlyHint, which is authoritative for
-// observation tools and is why get_window_state is a read rather than a write.
-func (t ToolDef) ReadOnly() bool {
-	if t.Annotations.ReadOnlyHint == nil {
-		return false
-	}
-	return *t.Annotations.ReadOnlyHint
 }
 
 // ToolInventory is the parsed `tools/list` payload.

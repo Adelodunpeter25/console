@@ -2,12 +2,11 @@
 package types
 
 type FsTreeEntry struct {
-	Name      string        `json:"name"`
-	Path      string        `json:"path"`
-	IsDir     bool          `json:"isDir"`
-	Size      *int64        `json:"size,omitempty"`
-	GitStatus *string       `json:"gitStatus,omitempty"`
-	Children  []FsTreeEntry `json:"children,omitempty"`
+	Name     string        `json:"name"`
+	Path     string        `json:"path"`
+	IsDir    bool          `json:"isDir"`
+	Size     *int64        `json:"size,omitempty"`
+	Children []FsTreeEntry `json:"children,omitempty"`
 }
 
 type FsBrowseResult struct {
