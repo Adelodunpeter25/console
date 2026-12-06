@@ -8,6 +8,7 @@
 //! can fetch and zoom without plumbing.
 
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 
@@ -365,6 +366,26 @@ fn decode_data_uri(uri: &str) -> WorkspaceImageState {
         .unwrap_or(WorkspaceImageState::Failed)
 }
 
+fn data_uri_cache_key(uri: &str) -> String {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    uri.hash(&mut hasher);
+    format!("data:{:016x}", hasher.finish())
+}
+
+fn cached_data_uri_state(uri: &str) -> (String, WorkspaceImageState) {
+    let key = data_uri_cache_key(uri);
+    if let Ok(reg) = REGISTRY.lock()
+        && let Some(state) = reg.states.get(&key)
+    {
+        return (key, state.clone());
+    }
+    let state = decode_data_uri(uri);
+    if let Ok(mut reg) = REGISTRY.lock() {
+        reg.states.insert(key.clone(), state.clone());
+    }
+    (key, state)
+}
+
 fn is_remote_url(s: &str) -> bool {
     let lower = s.trim().to_ascii_lowercase();
     lower.starts_with("http://") || lower.starts_with("https://")
@@ -380,7 +401,8 @@ impl RenderOnce for ChatImage {
         let (display_key, state) = if is_remote {
             (trimmed.clone(), None)
         } else if is_data {
-            (trimmed.clone(), Some(decode_data_uri(&trimmed)))
+            let (key, st) = cached_data_uri_state(&trimmed);
+            (key, Some(st))
         } else {
             let target = workspace_image_target(&trimmed).unwrap_or_else(|| trimmed.clone());
             let abs = resolve_workspace_path(&target, self.cwd.as_deref());
