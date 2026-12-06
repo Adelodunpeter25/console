@@ -399,13 +399,11 @@ impl ToolCalls {
                     .flex()
                     .items_center()
                     .gap(px(8.0))
-                    .px(px(10.0))
-                    .py(px(6.0))
+                    .px(px(2.0))
+                    .py(px(5.0))
                     .cursor_pointer()
                     .rounded(px(6.0))
-                    .bg(theme.inset)
-                    .border_1()
-                    .border_color(transparent_black())
+                    .hover(|s| s.bg(theme.inset))
                     .id(ElementId::Name(
                         format!("tool-call-header-{call_id}").into(),
                     ))
@@ -541,8 +539,12 @@ impl ToolCalls {
             };
             row = row.child(
                 div()
-                    .px(px(10.0))
-                    .pb(px(8.0))
+                    .ml(px(8.0))
+                    .pl(px(10.0))
+                    .my(px(2.0))
+                    .pb(px(6.0))
+                    .border_l_2()
+                    .border_color(theme.border)
                     .flex()
                     .flex_col()
                     .gap(px(6.0))
@@ -636,13 +638,11 @@ impl ToolCalls {
                     .flex()
                     .items_center()
                     .gap(px(8.0))
-                    .px(px(10.0))
-                    .py(px(6.0))
+                    .px(px(2.0))
+                    .py(px(5.0))
                     .cursor_pointer()
                     .rounded(px(6.0))
-                    .bg(theme.inset)
-                    .border_1()
-                    .border_color(transparent_black())
+                    .hover(|s| s.bg(theme.inset))
                     .id(ElementId::Name(
                         format!("tool-group-header-{group_key}").into(),
                     ))
@@ -919,15 +919,26 @@ impl RenderOnce for ToolCalls {
             header = header.child(div().ml_auto());
         }
 
+        let working = self.working;
         let mut container = div().w_full();
-        container = container.children([header.into_any_element()]);
-
-        if expanded {
-            container = container.child(
-                div()
-                    .overflow_hidden()
-                    .children(self.timeline_children(theme, window, cx)),
-            );
+        if !working {
+            container = container.child(header.into_any_element());
+            if expanded {
+                container = container.child(
+                    div()
+                        .overflow_hidden()
+                        .children(self.timeline_children(theme, window, cx)),
+                );
+            }
+        } else {
+            if expanded {
+                container = container.child(
+                    div()
+                        .overflow_hidden()
+                        .children(self.timeline_children(theme, window, cx)),
+                );
+            }
+            container = container.child(header.into_any_element());
         }
 
         container.into_any_element()

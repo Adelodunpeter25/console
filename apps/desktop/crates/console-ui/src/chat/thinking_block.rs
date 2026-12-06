@@ -97,7 +97,13 @@ impl RenderOnce for ThinkingBlock {
         let collapsed = self.collapsed;
         let on_toggle = self.on_toggle;
         let id = self.id;
-        let word_count = thinking_word_count(&self.text);
+        let _word_count = thinking_word_count(&self.text);
+        let preview: String = self
+            .text
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        let has_preview = !preview.is_empty();
         let text = self.text;
         let markdown_view = self.markdown_view;
         let is_streaming = self.is_streaming;
@@ -107,46 +113,43 @@ impl RenderOnce for ThinkingBlock {
         let header = div()
             .id(ElementId::Name(header_id.into()))
             .w_full()
-            .min_h(px(16.0))
+            .min_h(px(18.0))
             .flex()
             .items_center()
-            .justify_between()
             .gap(px(6.0))
+            .px(px(2.0))
+            .py(px(3.0))
+            .rounded(px(6.0))
             .cursor_pointer()
+            .hover(|s| s.bg(theme.inset))
             .on_click(move |_, window, cx| {
                 if let Some(on_toggle) = &on_toggle {
-                    // `collapsed` is the current collapsed flag, which is
-                    // exactly the next value for the `expanded` callback. The
-                    // previous implementation sent `!collapsed` and made
-                    // every click request the current state again.
                     on_toggle(collapsed, window, cx);
                 }
             })
+            .child(app_icon(IconName::Sparkle, 12.0, theme.accent))
             .child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.0))
-                    .child(app_icon(IconName::Sparkle, 12.0, theme.accent))
-                    .child(
-                        div()
-                            .text_size(px(11.0))
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(theme.text_tertiary)
-                            .child("THINKING"),
-                    )
-                    .when(word_count > 0, |element| {
-                        element.child(
-                            div()
-                                .text_size(px(10.5))
-                                .text_color(theme.text_ghost)
-                                .child(format!(
-                                    "({word_count} {})",
-                                    if word_count == 1 { "word" } else { "words" }
-                                )),
-                        )
-                    }),
+                    .flex_none()
+                    .text_size(px(12.0))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(theme.text_secondary)
+                    .child(if is_streaming { "Thinking" } else { "Thought" }),
             )
+            .when(collapsed && has_preview, |element| {
+                element.child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(12.0))
+                        .text_color(theme.text_ghost)
+                        .child(preview),
+                )
+            })
+            .when(!collapsed || !has_preview, |element| {
+                element.child(div().flex_1())
+            })
             .child(app_icon(
                 if collapsed {
                     IconName::ChevronDown
@@ -160,23 +163,19 @@ impl RenderOnce for ThinkingBlock {
         div()
             .id(ElementId::Name(block_id.into()))
             .w_full()
-            .px(px(12.0))
-            .py(px(6.0))
-            .rounded(px(9.0))
-            .bg(theme.inset)
-            .border_1()
-            .border_color(theme.border)
             .flex()
             .flex_col()
             .gap(px(4.0))
             .child(header)
             .when(!collapsed, |element| {
-                element.child(render_selectable_markdown(
-                    &text,
-                    markdown_view.as_ref(),
-                    &markdown_ctx,
-                    is_streaming,
-                ))
+                element.child(
+                    div().pl(px(18.0)).child(render_selectable_markdown(
+                        &text,
+                        markdown_view.as_ref(),
+                        &markdown_ctx,
+                        is_streaming,
+                    )),
+                )
             })
     }
 }

@@ -133,7 +133,7 @@ fun RunActivity(
         1f
     }
 
-    Column(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+    val headerRow: @Composable () -> Unit = {
         Row(
             modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(vertical = 5.dp, horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -162,6 +162,12 @@ fun RunActivity(
                 modifier = Modifier.size(14.dp),
             )
         }
+    }
+
+    Column(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+        if (!isWorking) {
+            headerRow()
+        }
         if (expanded) {
             val groups = groupEvents(activity.events)
             groups.forEach { g ->
@@ -189,6 +195,9 @@ fun RunActivity(
                     }
                 }
             }
+        }
+        if (isWorking) {
+            headerRow()
         }
     }
 }
