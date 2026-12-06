@@ -75,6 +75,20 @@ struct CardState {
 static CARDS: LazyLock<Mutex<HashMap<String, CardState>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
+/// Called when a transcript is (re)loaded. Every card returns to collapsed and
+/// its native surface is released, so old renders cannot repaint over a new chat.
+pub fn reset_cards() {
+    #[cfg(target_os = "macos")]
+    HOSTS.with(|h| {
+        for (_, host) in h.borrow_mut().drain() {
+            host.set_visible(false);
+        }
+    });
+    if let Ok(mut map) = CARDS.lock() {
+        map.clear();
+    }
+}
+
 #[cfg(target_os = "macos")]
 thread_local! {
     static HOSTS: RefCell<HashMap<String, Rc<WebviewHost>>> = RefCell::new(HashMap::new());
@@ -148,6 +162,10 @@ fn ensure_host(
     }
     let base_page = url.split('#').next().unwrap_or(url).to_string();
     let row_key = row.to_string();
+    let ipc_key = row_key.clone();
+    let on_start_key = row_key.clone();
+    let on_finish_key = row_key.clone();
+    let on_error_key = row_key.clone();
     let nav_cx = cx.to_async();
     let ipc_cx = cx.to_async();
     let win_cx = cx.to_async();
@@ -182,7 +200,7 @@ fn ensure_host(
                     {
                         let clamped = (h as f32).clamp(80.0, 4000.0);
                         if let Ok(mut map) = CARDS.lock()
-                            && let Some(entry) = map.get_mut(&row_key) {
+                            && let Some(entry) = map.get_mut(&ipc_key) {
                                 entry.measured_height = Some(clamped);
                             }
                         let _ = ipc_cx.update(|cx| cx.refresh_windows());
@@ -223,9 +241,6 @@ fn ensure_host(
             }
         })),
     };
-    let on_start_key = row_key.clone();
-    let on_finish_key = row_key.clone();
-    let on_error_key = row_key.clone();
     let start_cx = cx.to_async();
     let finish_cx = cx.to_async();
     let error_cx = cx.to_async();
@@ -282,6 +297,7 @@ pub struct HtmlCard {
     on_open_browser: Option<HtmlActionHandler>,
     on_open_editor: Option<HtmlActionHandler>,
     on_wheel: Option<WheelHandler>,
+    live: bool,
 }
 
 /// Receives vertical wheel deltas the page could not use, in pixels (positive scrolls down).
@@ -296,6 +312,7 @@ impl HtmlCard {
             on_open_browser: None,
             on_open_editor: None,
             on_wheel: None,
+            live: false,
         }
     }
 
@@ -313,26 +330,48 @@ impl HtmlCard {
         self.on_wheel = handler;
         self
     }
+
+    /// A result that just arrived in a live run opens itself; history stays collapsed.
+    pub fn live(mut self, live: bool) -> Self {
+        self.live = live;
+        self
+    }
 }
 
 impl RenderOnce for HtmlCard {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::current(cx);
-        let url = ensure_url(
-            &self.row,
-            self.session_id.as_deref(),
-            &self.artifact.path,
-            theme.is_dark,
-            cx,
-        );
-        let (expanded, measured_height, page_loading, nav_error) = CARDS
+        let mut expanded = CARDS
+            .lock()
+            .ok()
+            .and_then(|m| m.get(&self.row).map(|s| !s.collapsed))
+            .unwrap_or(false);
+        if self.live && !expanded {
+            expanded = true;
+            if let Ok(mut map) = CARDS.lock() {
+                map.entry(self.row.clone()).or_default().collapsed = false;
+            }
+        }
+        // Do not resolve an auth URL or mount a native surface until the user expands.
+        let url = if expanded {
+            ensure_url(
+                &self.row,
+                self.session_id.as_deref(),
+                &self.artifact.path,
+                theme.is_dark,
+                cx,
+            )
+        } else {
+            None
+        };
+        let (measured_height, page_loading, nav_error) = CARDS
             .lock()
             .ok()
             .and_then(|m| {
                 m.get(&self.row)
-                    .map(|s| (!s.collapsed, s.measured_height, s.page_loading, s.nav_error))
+                    .map(|s| (s.measured_height, s.page_loading, s.nav_error))
             })
-            .unwrap_or((true, None, false, false));
+            .unwrap_or((None, false, false));
 
         let display_title = if self.artifact.title.trim().is_empty() {
             std::path::Path::new(&self.artifact.path)

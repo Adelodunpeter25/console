@@ -1,6 +1,7 @@
 package com.console.mobile.feature.chat.html
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,6 +33,8 @@ import com.console.mobile.ui.components.common.new.OverflowMenu
 import com.console.mobile.ui.components.common.new.OverflowMenuItem
 import com.console.mobile.ui.theme.NewTheme
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
+import io.github.lyxnx.compose.ui.tablericons.outline.ChevronDown
+import io.github.lyxnx.compose.ui.tablericons.outline.ChevronUp
 import io.github.lyxnx.compose.ui.tablericons.outline.Code
 import io.github.lyxnx.compose.ui.tablericons.outline.DotsVertical
 import io.github.lyxnx.compose.ui.tablericons.outline.Globe
@@ -43,12 +47,18 @@ import io.github.lyxnx.compose.ui.tablericons.outline.Maximize
 @Composable
 fun HtmlResultCard(
     artifact: HtmlArtifact,
+    sessionId: String = "",
+    live: Boolean = false,
     onOpenPreview: (HtmlArtifact) -> Unit,
     onOpenEditor: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val displayTitle = artifact.title.ifBlank { artifact.path.substringAfterLast('/') }
     var menuOpen by remember { mutableStateOf(false) }
+    var expanded by remember(sessionId, artifact.path) { mutableStateOf(false) }
+    LaunchedEffect(live) {
+        if (live) expanded = true
+    }
     // Sized to the page so it never scrolls inside the card; the hint is only
     // used until the page reports its real height.
     var frameHeight by remember(artifact.path) {
@@ -88,8 +98,16 @@ fun HtmlResultCard(
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).clickable { expanded = !expanded },
                 )
+                IconButton(onClick = { expanded = !expanded }, modifier = Modifier.size(28.dp)) {
+                    Icon(
+                        if (expanded) TablerIcons.Outline.ChevronUp else TablerIcons.Outline.ChevronDown,
+                        contentDescription = if (expanded) "Collapse" else "Expand",
+                        tint = NewTheme.TextSecondary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
                 Box {
                     IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(32.dp)) {
                         Icon(
@@ -120,15 +138,17 @@ fun HtmlResultCard(
                 }
             }
 
-            HtmlPreviewWebView(
-                path = artifact.path,
-                nestedInList = true,
-                onContentHeight = { frameHeight = it.coerceIn(80, 6000) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(frameHeight.dp)
-                    .clip(RoundedCornerShape(8.dp)),
-            )
+            if (expanded) {
+                HtmlPreviewWebView(
+                    path = artifact.path,
+                    nestedInList = true,
+                    onContentHeight = { frameHeight = it.coerceIn(80, 6000) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(frameHeight.dp)
+                        .clip(RoundedCornerShape(8.dp)),
+                )
+            }
         }
     }
 }

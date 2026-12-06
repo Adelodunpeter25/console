@@ -366,6 +366,7 @@ fn render_run_block(
         }))
         .children(htmls.into_iter().map(|(call_id, html)| {
             crate::chat::html::HtmlCard::new(call_id, view_ref.session_id.clone(), html)
+                .live(block.working)
                 .on_open_browser(on_open_browser.clone())
                 .on_open_editor(on_open_editor.clone())
                 .on_wheel(Some(on_wheel.clone()))

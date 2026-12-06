@@ -334,6 +334,8 @@ private fun CollapsibleThinking(text: String) {
 @Composable
 fun RunVisuals(
     activity: RunActivityState,
+    sessionId: String = "",
+    live: Boolean = false,
     onOpenHtmlPreview: (com.console.mobile.data.model.HtmlArtifact) -> Unit = {},
     onOpenHtmlEditor: (String) -> Unit = {},
 ) {
@@ -343,6 +345,8 @@ fun RunVisuals(
             e.result?.html?.let {
                 com.console.mobile.feature.chat.html.HtmlResultCard(
                     artifact = it,
+                    sessionId = sessionId,
+                    live = live,
                     onOpenPreview = onOpenHtmlPreview,
                     onOpenEditor = onOpenHtmlEditor,
                 )
