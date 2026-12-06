@@ -302,6 +302,8 @@ fun ChatScreen(
     var scriptsSheet by remember { mutableStateOf(false) }
     val chatProjects = projectState.projectsForChat(sessionId, AppContainer.chatServerRouter.serverOrDefault(sessionId))
     val scriptProject = projectForSession(chatProjects, view?.projectId, cwd)
+    val chatServer = com.console.mobile.ui.components.common.new.rememberChatServer()
+    val headerSubtitle = listOfNotNull(scriptProject?.name, chatServer.name).filter { it.isNotBlank() }.joinToString(" · ").ifEmpty { null }
 
     // Prompt list for the pill's sheet: the server's full list, cached per chat
     // and refetched only when a new prompt changes the newest user message.
@@ -422,6 +424,7 @@ fun ChatScreen(
 
         ChatHeader(
             title = chatTitle,
+            subtitle = headerSubtitle,
             onBack = { leave() },
             onOpenFiles = { jumpToProjectTab(MobileTab.Files) },
             onOpenChanges = { jumpToProjectTab(MobileTab.Changes) },

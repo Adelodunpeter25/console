@@ -25,6 +25,7 @@ import io.github.lyxnx.compose.ui.tablericons.outline.Terminal2
 @Composable
 internal fun ChatHeader(
     title: String,
+    subtitle: String?,
     onBack: () -> Unit,
     onOpenFiles: () -> Unit,
     onOpenChanges: () -> Unit,
@@ -39,6 +40,7 @@ internal fun ChatHeader(
     var overflowMenu by remember { mutableStateOf(false) }
     PageHeader(
         title = title,
+        subtitle = subtitle,
         blurred = true,
         modifier = modifier,
         onBack = onBack,
