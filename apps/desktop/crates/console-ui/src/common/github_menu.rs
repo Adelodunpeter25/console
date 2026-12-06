@@ -45,6 +45,7 @@ pub fn github_menu_section(
                             .items_center()
                             .flex_1()
                             .min_w_0()
+                            .max_w(px(206.0))
                             .overflow_hidden()
                             .child(
                                 div()
@@ -62,6 +63,7 @@ pub fn github_menu_section(
                         None => div()
                             .flex_1()
                             .min_w_0()
+                            .max_w(px(206.0))
                             .truncate()
                             .text_color(theme.text_secondary)
                             .child(repo_for_render.name.clone()),
