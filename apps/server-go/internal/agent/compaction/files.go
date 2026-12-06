@@ -140,18 +140,6 @@ func splitDir(file string) (dir, name string) {
 	return "", file
 }
 
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	var digits []byte
-	for n > 0 {
-		digits = append([]byte{byte('0' + n%10)}, digits...)
-		n /= 10
-	}
-	return string(digits)
-}
-
 func assistantContent(m any) []any {
 	switch msg := m.(type) {
 	case loop.AssistantMessage:

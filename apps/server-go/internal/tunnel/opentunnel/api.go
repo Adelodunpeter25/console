@@ -136,12 +136,6 @@ func (a *api) certificate(ctx context.Context, id, token string) (certificateInf
 	return out, err
 }
 
-func (a *api) tunnel(ctx context.Context, id, token string) (tunnelInfo, error) {
-	var out tunnelInfo
-	err := a.do(ctx, http.MethodGet, "/api/tunnel/"+url.PathEscape(id), token, nil, true, &out, http.StatusOK)
-	return out, err
-}
-
 // do sends one request, retrying transient failures with jittered
 // exponential backoff. idempotent requests may be repeated after any network
 // error or 5xx; the others only when the request cannot have arrived.

@@ -4,8 +4,6 @@ package loop
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"log/slog"
 	"sync"
 
@@ -165,16 +163,6 @@ func (e *Executor) errResult(call tools.ToolCall, errMsg string) tools.ToolResul
 		IsError:    true,
 		Args:       call.Arguments,
 	}
-}
-
-// newRequestID mints a unique id per permission prompt, so concurrent
-// sessions can never collide on one map key.
-func newRequestID() string {
-	b := make([]byte, 8)
-	if _, err := rand.Read(b); err != nil {
-		panic(err)
-	}
-	return "perm_" + hex.EncodeToString(b)
 }
 
 // deniedMessage explains a deny so the model does not retry. In plan mode it

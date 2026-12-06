@@ -249,14 +249,6 @@ type toolCallState struct {
 	finalized bool
 }
 
-// usageWire mirrors the Anthropic usage block shape.
-type usageWire struct {
-	InputTokens              *int `json:"input_tokens"`
-	OutputTokens             *int `json:"output_tokens"`
-	CacheCreationInputTokens *int `json:"cache_creation_input_tokens"`
-	CacheReadInputTokens     *int `json:"cache_read_input_tokens"`
-}
-
 // NormalizeUsage maps Anthropic usage blocks to agent TurnUsage. Missing
 // usage → cacheStatus "unknown", never a forced miss; retention "none"
 // with no cache fields → "unsupported".

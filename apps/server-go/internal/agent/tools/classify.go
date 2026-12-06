@@ -219,20 +219,6 @@ func scriptRootCalls(code string) string {
 	return codeTruncate(strings.Join(roots, ", "), 50)
 }
 
-// codeScriptSummary extracts the calls a console or computer script makes.
-func codeScriptSummary(rawArgs json.RawMessage) string {
-	if len(rawArgs) == 0 {
-		return ""
-	}
-	var in struct {
-		Code string `json:"code"`
-	}
-	if err := json.Unmarshal(rawArgs, &in); err != nil || in.Code == "" {
-		return ""
-	}
-	return scriptRootCalls(in.Code)
-}
-
 // ToolCallLabel renders the display label for a tool call.
 func ToolCallLabel(name string, arguments json.RawMessage) string {
 	return ToolLabel(name)

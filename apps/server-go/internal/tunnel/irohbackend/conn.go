@@ -36,7 +36,6 @@ type streamConn struct {
 	recv *iroh.RecvStream
 	send *iroh.SendStream
 
-	readMu    sync.Mutex
 	writeMu   sync.Mutex
 	deadline  time.Time
 	closeOnce sync.Once

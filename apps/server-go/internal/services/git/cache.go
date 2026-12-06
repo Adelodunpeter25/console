@@ -30,7 +30,6 @@ const (
 
 	commitLogMaxEntries    = 32
 	commitObjectMaxEntries = 256
-	worktreeDiffMaxEntries = 64
 )
 
 // valueCache is a bounded TTL map with per-key coalescing: concurrent callers
@@ -116,11 +115,4 @@ func (c *valueCache[V]) put(key, stamp string, value V) {
 		}
 	}
 	c.entries[key] = cacheEntry[V]{value: value, at: time.Now(), stamp: stamp}
-}
-
-// forget drops every entry, for when a repo is known to have changed shape.
-func (c *valueCache[V]) forget() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.entries = make(map[string]cacheEntry[V])
 }

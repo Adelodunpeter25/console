@@ -186,20 +186,6 @@ func capabilityNames(list []Capability) []string {
 	return names
 }
 
-// capabilitySetup is the references to append to setup for a session. An
-// always-loaded capability's reference is only included once the user asked for
-// it (typed it, or the agent read it), keeping the default turn small.
-func (s *Service) capabilitySetup(sessionID string) []string {
-	var out []string
-	on, _ := s.sessions.Capabilities(sessionID)
-	for _, c := range Capabilities {
-		if contains(on, c.Name) {
-			out = append(out, c.Text())
-		}
-	}
-	return out
-}
-
 // loadCapabilities adds the tools of every capability that is on.
 func (s *Service) loadCapabilities(lc *loadContext, registry *tools.Registry) []string {
 	var failures []string

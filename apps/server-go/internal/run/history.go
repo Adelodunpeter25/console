@@ -235,12 +235,3 @@ func assistantText(assistant loop.AssistantMessage) string {
 	}
 	return strings.Join(parts, " ")
 }
-
-func decodeAssistant(raw json.RawMessage) (loop.AssistantMessage, bool) {
-	msg, err := loop.MessageFromProtoBytes(raw)
-	if err != nil {
-		return loop.AssistantMessage{}, false
-	}
-	assistant, ok := msg.(loop.AssistantMessage)
-	return assistant, ok
-}

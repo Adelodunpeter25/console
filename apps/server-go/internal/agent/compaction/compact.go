@@ -64,13 +64,6 @@ func (o Options) maxToolChars() int {
 	return 8000
 }
 
-func (o Options) emergencyChars() int {
-	if o.EmergencyChars > 0 {
-		return o.EmergencyChars
-	}
-	return EmergencyChars
-}
-
 // Compaction triggers at 75% of the window, but never above 600k tokens. The
 // ratio leaves headroom for the reply (up to 64k output tokens) on small
 // windows, and the cap keeps 1M-window models from running at 850k, where they

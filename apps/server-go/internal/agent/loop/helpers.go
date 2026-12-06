@@ -5,8 +5,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"github.com/MoeForge/moego/json"
-
-	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 )
 
 func newMessageID() string {
@@ -36,13 +34,4 @@ func jsonAny(raw json.RawMessage) any {
 		return map[string]any{}
 	}
 	return out
-}
-
-// asToolError is errors.As for *tools.ToolError.
-func asToolError(err error, target **tools.ToolError) bool {
-	if te, ok := err.(*tools.ToolError); ok {
-		*target = te
-		return true
-	}
-	return false
 }

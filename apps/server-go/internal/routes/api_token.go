@@ -12,25 +12,11 @@
 package routes
 
 import (
-	"strings"
-
 	"github.com/gofiber/fiber/v2"
 )
 
 // DeviceIDKey is the Fiber local the authenticated device id lands in.
 const DeviceIDKey = "authenticatedDeviceID"
-
-// bearerToken extracts a bearer credential. The scheme matches
-// case-insensitively per RFC 9110; anything else (including a bare token
-// with no scheme) is rejected so callers cannot accidentally send one form
-// while the server reads another.
-func bearerToken(header string) string {
-	scheme, credentials, ok := strings.Cut(header, " ")
-	if !ok || !strings.EqualFold(strings.TrimSpace(scheme), "bearer") {
-		return ""
-	}
-	return strings.TrimSpace(credentials)
-}
 
 // DeviceIDFromContext reads the device id the middleware stored.
 func DeviceIDFromContext(c *fiber.Ctx) (string, bool) {

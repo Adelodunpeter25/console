@@ -134,15 +134,6 @@ func (o *OAuthCoordinator) Close() {
 	}
 }
 
-// fetcher waits for the OAuth callback for one connect attempt, reporting
-// the pending URL through onURL. The server box auto-opens the browser
-// only when the redirect comes back to it (server-owned loopback); for a
-// client-supplied redirect the client opens the URL itself and forwards the
-// result via ResolveWaiter.
-func (o *OAuthCoordinator) fetcher(onURL func(string)) auth.AuthorizationCodeFetcher {
-	return o.fetcherForRedirect(onURL, "")
-}
-
 func (o *OAuthCoordinator) fetcherForRedirect(onURL func(string), redirectURL string) auth.AuthorizationCodeFetcher {
 	return func(ctx context.Context, args *auth.AuthorizationArgs) (*auth.AuthorizationResult, error) {
 		u, err := url.Parse(args.URL)

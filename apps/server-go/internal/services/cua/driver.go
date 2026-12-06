@@ -661,13 +661,6 @@ func (d *Driver) Metadata() (json.RawMessage, error) {
 	})
 }
 
-// rawListTools returns the undecoded tools/list payload.
-func (d *Driver) rawListTools() (json.RawMessage, error) {
-	return d.callJSON(func(handle unsafe.Pointer, out, errBuf *C.CuaDriverBuffer) C.CuaDriverStatus {
-		return C.go_list_tools_json(handle, out, errBuf)
-	})
-}
-
 // ListTools returns the canonical advertised tool inventory.
 func (d *Driver) ListTools() ([]ToolDef, error) {
 	raw, err := d.callJSON(func(handle unsafe.Pointer, out, errBuf *C.CuaDriverBuffer) C.CuaDriverStatus {

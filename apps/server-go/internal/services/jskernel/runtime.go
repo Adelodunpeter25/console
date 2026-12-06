@@ -103,8 +103,6 @@ type Options struct {
 	// that returned only text or images still gets the wrapper, so nothing is
 	// lost. Off by default: computer use relies on the wrapper for images.
 	PlainResults bool
-	// AsyncMessage is deprecated and unused. Async code and Promises are supported.
-	AsyncMessage string
 	// MemoryLimit caps JavaScript heap allocation in bytes. Default is 128 MiB (DefaultMemoryLimit). Negative value means unbounded.
 	MemoryLimit int64
 }
