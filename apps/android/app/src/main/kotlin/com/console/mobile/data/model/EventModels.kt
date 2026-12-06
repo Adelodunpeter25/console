@@ -145,6 +145,9 @@ data class AgentSessionEvent(
     val queuedPrompt: JsonElement? = null,
     // The whole queue, next to run first; the first entry is what the chat shows.
     val queuedPrompts: List<JsonElement>? = null,
+    // queueUpdated only: the front prompt just started running rather than the
+    // queue being edited, so the new turn opens on this same stream.
+    val drained: Boolean = false,
     val reason: String? = null,
     // Background work lifecycle events: a single record on start/progress/completed/cancelled,
     // or a list on backgroundWorkContinue.

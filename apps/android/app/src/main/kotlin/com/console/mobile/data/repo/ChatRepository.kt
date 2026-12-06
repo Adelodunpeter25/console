@@ -889,8 +889,24 @@ class ChatRepository(
                     withContext(Dispatchers.IO) { apiFor(sessionId).queuePrompt(sessionId, body) }
                     throw e
                 }
+                // Do not re-read the queue here: the steered prompt is the staged
+                // head until its turn drains it, so the fetch would put the card
+                // straight back.
                 chats.update(sessionId) { it.copy(queuedPrompt = null) }
-                loadQueuedPrompt(sessionId)
+                if (controllers[sessionId]?.isActive != true) {
+                    // The old run's stream is already gone, so the aborted turn's
+                    // end was the last frame this device received. Re-subscribe
+                    // from the start of the run buffer: the replay carries the
+                    // steered turnStart, so its bubble paints now instead of only
+                    // after the chat is reopened.
+                    chats.update(sessionId) { it.copy(running = false) }
+                    attachServerRun(sessionId)
+                } else {
+                    // Still streaming: the server opens the steered turn on this
+                    // same hub, so keep the chat working until it arrives.
+                    chats.update(sessionId) { it.copy(running = true) }
+                    sessions.setStatus(sessionId, SessionStatus.Working)
+                }
             } catch (_: Exception) {}
         }
     }

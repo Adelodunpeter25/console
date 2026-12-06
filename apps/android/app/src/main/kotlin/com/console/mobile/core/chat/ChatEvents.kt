@@ -241,7 +241,14 @@ fun applyChatEvent(session: ChatSessionState, event: AgentSessionEvent): ChatSes
         }
         "queueUpdated" -> {
             val queued = (event.queuedPrompts?.firstOrNull() ?: event.queuedPrompt)?.let { runCatching { queuedPromptJson.fromJson(it.toString()) }.getOrNull() }
-            session.copy(queuedPrompt = queued)
+            // A queued, edited, deleted or cleared queue is the server's list.
+            if (!event.drained) return session.copy(queuedPrompt = queued)
+            // Drained: the front prompt just started running as the next turn on
+            // this same stream (a steer, or a queued prompt the settle drained).
+            // The card is gone and the chat keeps working until that turn's
+            // turnStart paints its bubble, so running must stay true — the
+            // stream still has events to deliver.
+            session.copy(queuedPrompt = null, running = true)
         }
         "subagentStart" -> {
             val sid = event.subagentId ?: return session
