@@ -32,6 +32,10 @@
   let reportedStatus = null;
   // The first decoded frame reports "streaming" to the host app.
   let waitingForKey = false;
+  // A decoder that falls behind only accumulates latency and memory. Past
+  // this many queued chunks, stop feeding it until it drains: the queue is
+  // unbounded, which is what freezes the picture.
+  const MAX_DECODE_QUEUE = 4;
   let ignoreClipboardEvents = false;
   let clipboardSync = false;
 
@@ -271,10 +275,22 @@
       const flags = view.getUint8(1);
       const isKey = (flags & 0x01) !== 0;
 
-      // Every frame is decoded in order. H.264 deltas reference the frames
-      // before them, so skipping one corrupts the picture until the next key
-      // frame; the stream is never thinned here.
+      // A decoder that falls behind must not be fed more work. Skip deltas
+      // while the queue is deep and resume on the next key frame, so a repeat
+      // always starts from a clean reference.
       //
+      // This is deliberately client-side only: the server never drops frames
+      // out of a stream, because a missing delta in the middle of a GOP
+      // corrupts every frame after it until the next key frame.
+      if (!isKey && decoder.decodeQueueSize > MAX_DECODE_QUEUE) {
+        needKey = true;
+        if (!waitingForKey) {
+          waitingForKey = true;
+          setStatus('Catching up…', 'waiting for video');
+        }
+        return;
+      }
+
       // The first chunk after configure() must be a key frame.
       if (needKey && !isKey) return;
       needKey = false;
