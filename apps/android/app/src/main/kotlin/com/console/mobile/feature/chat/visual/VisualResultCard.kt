@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -31,8 +32,23 @@ fun VisualResultCard(artifact: VisualArtifact, modifier: Modifier = Modifier) {
             ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    parsed.spec.title?.takeIf { it.isNotBlank() }?.let { title ->
+                        Text(
+                            title,
+                            color = NewTheme.TextPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                    parsed.spec.subtitle?.takeIf { it.isNotBlank() }?.let { subtitle ->
+                        Text(
+                            subtitle,
+                            color = NewTheme.TextMuted,
+                            fontSize = 12.sp,
+                        )
+                    }
                     parsed.spec.blocks.forEach { block ->
                         when (block) {
                             is VisualBlock.Image -> WorkspaceImage(path = block.path, alt = block.alt)

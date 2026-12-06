@@ -134,6 +134,13 @@ const bootstrapScript = `
     globalThis.render = async function(input) {
         return await bridge.call({ tool: "render", input: input });
     };
+    globalThis.renderImage = async function(pathOrOpts, opts) {
+        const input = typeof pathOrOpts === "object" && pathOrOpts !== null
+            ? pathOrOpts
+            : Object.assign({ path: String(pathOrOpts || "") }, opts || {});
+        return await bridge.call({ tool: "renderImage", input: input });
+    };
+    globalThis.showImage = globalThis.renderImage;
     globalThis.renderPreview = async function(input) {
         return await bridge.call({ tool: "preview", input: input });
     };

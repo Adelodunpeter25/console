@@ -448,6 +448,8 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 			toolList = append(toolList, tools.NewBashJobTool(s.bashJobManager(), sessionID))
 		case "readFile", "read_file":
 			toolList = append(toolList, tools.NewReadFileTool(s.ReadFileToolOptions(model, providerID, modelID, header.Cwd, pins)))
+		case "renderImage":
+			toolList = append(toolList, tools.NewRenderImageTool(header.Cwd))
 		default:
 			toolList = append(toolList, t)
 		}

@@ -39,9 +39,16 @@ val LocalChatSessionId = androidx.compose.runtime.compositionLocalOf<String?> { 
 @Composable
 fun WorkspaceImage(path: String, alt: String?, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val absPath = chatImagePath(path) ?: path
+    val trimmed = path.trim()
+    val lower = trimmed.lowercase()
+    val isDirectModel = lower.startsWith("http://") || lower.startsWith("https://") || lower.startsWith("data:")
+    val absPath = if (isDirectModel) trimmed else (chatImagePath(trimmed) ?: trimmed)
     val chatId = LocalChatSessionId.current
-    val bytes by produceState<ByteArray?>(initialValue = null, absPath, chatId) {
+    val bytes by produceState<ByteArray?>(initialValue = null, absPath, chatId, isDirectModel) {
+        if (isDirectModel) {
+            value = null
+            return@produceState
+        }
         value = withContext(Dispatchers.IO) {
             runCatching {
                 if (chatId != null) AppContainer.fsRepository.readFileRawForChat(chatId, absPath)
@@ -50,11 +57,11 @@ fun WorkspaceImage(path: String, alt: String?, modifier: Modifier = Modifier) {
         }
     }
     val caption = alt?.takeIf { it.isNotBlank() }
-        ?: absPath.substringAfterLast('/')
-    var preview by remember { mutableStateOf<ByteArray?>(null) }
+        ?: if (isDirectModel) "" else absPath.substringAfterLast('/')
+    var preview by remember { mutableStateOf<Any?>(null) }
 
     Column(modifier = modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        val data = bytes
+        val data: Any? = if (isDirectModel) trimmed else bytes
         if (data != null) {
             AsyncImage(
                 model = ImageRequest.Builder(context)
