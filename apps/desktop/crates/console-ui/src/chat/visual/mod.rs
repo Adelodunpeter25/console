@@ -36,7 +36,24 @@ impl RenderOnce for VisualCard {
         let theme = Theme::current(cx);
         let body = match parse_visual(&self.artifact) {
             VisualParse::Ok(spec) => {
-                let mut col = div().w_full().flex().flex_col().gap(px(12.0));
+                let mut col = div().w_full().flex().flex_col().gap(px(8.0));
+                if let Some(title) = spec.title.filter(|t| !t.trim().is_empty()) {
+                    col = col.child(
+                        div()
+                            .text_size(px(13.0))
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .text_color(theme.text)
+                            .child(title),
+                    );
+                }
+                if let Some(subtitle) = spec.subtitle.filter(|s| !s.trim().is_empty()) {
+                    col = col.child(
+                        div()
+                            .text_size(px(12.0))
+                            .text_color(theme.text_secondary)
+                            .child(subtitle),
+                    );
+                }
                 for block in spec.blocks {
                     match block {
                         VisualBlock::Image { path, alt } => {

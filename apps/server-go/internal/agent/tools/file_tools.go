@@ -126,24 +126,20 @@ func readFileExecute(ctx context.Context, in readFileInput, opts ReadFileOptions
 		if err != nil {
 			return nil, NewToolError("Cannot read %s: %v (limit %d bytes).", in.Path, err, imageutil.MaxBase64)
 		}
-		// The VisualArtifact carries the workspace path so the transcript can
-		// show the image after StripImagePayloads removes the inline bytes.
-		visual := imageVisual(in.Path, opts.Cwd, imageTextLine(in.Path, payload))
 		if opts.CanSeeImages {
 			return Envelope{
 				Content: []map[string]any{
 					imagePart(payload.Mime, payload.Data),
 					{"type": "text", "text": imageTextLine(in.Path, payload)},
 				},
-				Visual: visual,
 			}, nil
 		}
 		if opts.Describer != nil {
 			if desc, ok := opts.Describer.Describe(ctx, payload.Mime, payload.Data, in.Path); ok && strings.TrimSpace(desc) != "" {
-				return Envelope{Content: textResult(describeImageText(in.Path, payload, opts.VisionModel, desc)), Visual: visual}, nil
+				return Envelope{Content: textResult(describeImageText(in.Path, payload, opts.VisionModel, desc))}, nil
 			}
 		}
-		return Envelope{Content: textResult(placeholderImageText(in.Path, payload, opts.RunModel)), Visual: visual}, nil
+		return Envelope{Content: textResult(placeholderImageText(in.Path, payload, opts.RunModel))}, nil
 	}
 
 	// Binary detection runs before the line splitter so a binary file is never
@@ -602,5 +598,5 @@ func globToRegex(glob string) string {
 // kernel) is not here: it loads through the always-loaded browser-use
 // capability, which needs the run's desktop handler.
 func DefaultTools() []Tool {
-	return []Tool{ReadFile, WriteFile, ListDir, Glob, Grep, EditFile, BatchWrite, ReadSkill, Fetch, WebSearch, Ask, AskMany, Bash, BashJob, Subagent}
+	return []Tool{ReadFile, WriteFile, ListDir, Glob, Grep, EditFile, BatchWrite, ReadSkill, Fetch, WebSearch, Ask, AskMany, Bash, BashJob, Subagent, RenderImage}
 }
