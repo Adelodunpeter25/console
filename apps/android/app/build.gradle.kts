@@ -208,7 +208,7 @@ dependencies {
     implementation("org.jetbrains:markdown:0.7.9")
 
     // Code viewer — sora-editor read-only (Phase 4). Added now so viewer spike can compile.
-    implementation("io.github.Rosemoe.sora-editor:editor:0.21.1")
+    implementation("com.github.Adelodunpeter25:sora-editor:nested-scroll-3")
     // LaTeX typesetting: RaTeX, the same KaTeX-compatible Rust engine the desktop
     // client uses, so formulas look identical on both. Ships the native library
     // (arm64-v8a, armeabi-v7a, x86_64) and the KaTeX fonts.
