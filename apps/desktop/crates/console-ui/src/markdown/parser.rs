@@ -38,7 +38,6 @@ static BARE_FILE_PATH: LazyLock<Regex> = LazyLock::new(|| {
         .expect("bare file path regex should compile")
 });
 
-
 /// Inline styling threaded through nested emphasis and links.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct InlineStyle {
@@ -150,7 +149,6 @@ pub struct TopBlock {
 pub struct BlockTree {
     pub blocks: Vec<TopBlock>,
 }
-
 
 fn options() -> Options {
     Options::ENABLE_TABLES
@@ -867,7 +865,6 @@ fn merge_runs(runs: Vec<InlineRun>) -> Vec<InlineRun> {
     }
     merged
 }
-
 
 /// Streaming parser over an append-only source.
 ///

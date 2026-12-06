@@ -14,7 +14,6 @@ fn thinking_word_count(text: &str) -> usize {
     text.split_whitespace().count()
 }
 
-
 /// A collapsible assistant reasoning section.
 ///
 /// The caller owns the disclosure state so it survives transcript

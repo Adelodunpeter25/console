@@ -82,7 +82,6 @@ pub fn merge_history(entries: &[BrowserHistoryEntry]) {
     init_history(merged);
 }
 
-
 #[cfg(target_os = "macos")]
 pub fn inject_cookies(cookies: &[console_core::types::ChromeCookie]) -> Result<usize, String> {
     cookies::inject_cookies(cookies)

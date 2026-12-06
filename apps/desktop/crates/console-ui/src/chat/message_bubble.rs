@@ -56,8 +56,6 @@ fn selection_row_for_part(row: &str, part_index: usize) -> String {
     format!("{row}-part-{part_index}")
 }
 
-
-
 /// Fold threshold for user message text: parity with mobile's 4-line fold,
 /// scaled up since desktop lines hold ~2x the characters of a phone line.
 const USER_FOLDED_LINES: usize = 8;
@@ -518,7 +516,6 @@ impl RenderOnce for UserMessageBubble {
             )
     }
 }
-
 
 /// Fork handler: the server-assigned id of the assistant message to fork
 /// through (inclusive).

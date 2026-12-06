@@ -136,7 +136,6 @@ fn heading_metrics(level: u8, metrics: &Metrics) -> (f32, f32, FontWeight) {
     (size, (size * 1.42).round(), weight)
 }
 
-
 /// Colors for markdown paint, resolved once per render from the theme.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
@@ -222,7 +221,6 @@ fn rgb_of(color: Hsla) -> [u8; 3] {
 fn hue(is_dark: bool, dark: u32, light: u32) -> Hsla {
     gpui::rgb(if is_dark { dark } else { light }).into()
 }
-
 
 /// One block's inline content, ready to shape: a flat string, the `TextRun`s
 /// that tile it exactly, plus the byte ranges that need paint-only decoration.
@@ -540,7 +538,6 @@ pub fn highlighted_code(code: impl Into<SharedString>, lang_tag: &str, ctx: &Ctx
     text_element(&flat, key, ctx)
 }
 
-
 /// Everything the renderer keeps between frames for one markdown body.
 ///
 /// The flatten cache is keyed by element ordinal and pruned only back to the
@@ -740,7 +737,6 @@ impl MarkdownView {
     }
 }
 
-
 /// Everything a render pass needs, plus the element counter that assigns
 /// document-ordered keys. Keys stay stable frame to frame as long as the block
 /// structure does, which is what lets a selection survive scrolling.
@@ -836,7 +832,6 @@ impl<'a> Ctx<'a> {
         }
     }
 }
-
 
 /// One selectable, decorated text element.
 ///
@@ -1239,7 +1234,6 @@ pub fn frame_reset(selection: TranscriptSelection) -> impl IntoElement {
     .h(px(0.0))
 }
 
-
 /// Wash boxes for one byte range: one box per visual row the range covers, in
 /// window coordinates, from the laid-out text's own geometry. `pad_x` overhangs
 /// horizontally (inline code) and `inset_y` shrinks vertically; a selection
@@ -1586,7 +1580,6 @@ pub fn install_selection_input(
         }
     });
 }
-
 
 /// Per-top-level-block ordinal stride: an element's ordinal is
 /// `block_index << 16 | position_within_block`. Deriving keys from the

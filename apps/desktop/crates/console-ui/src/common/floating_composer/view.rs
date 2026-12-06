@@ -670,7 +670,6 @@ impl FloatingComposerView {
             )
             .child(div().text_size(px(11.0)).text_color(hint_color).child("↵"));
 
-
         let on_pick = self.on_pick_image.clone();
         let attach_button = div()
             .id("floating-attach")
