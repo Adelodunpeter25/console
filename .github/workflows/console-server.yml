@@ -122,6 +122,9 @@ jobs:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: 1
+        # No -buildvcs=false: Go stamps vcs.revision and vcs.time from the
+        # checkout, which is what `console --version` reports. That is the
+        # whole build identity here — the rolling release has no version tags.
         run: >
           go -C apps/server-go build -trimpath -ldflags="-s -w"
           -o ../../${{ matrix.bin }} ./cmd/console

@@ -33,6 +33,21 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
 
+// logLevelFromEnv honours LOG_LEVEL (debug|info|warn|error) so a debugging
+// session does not need a rebuild. An unset or unrecognised value keeps info.
+func logLevelFromEnv() slog.Level {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("LOG_LEVEL"))) {
+	case "debug":
+		return slog.LevelDebug
+	case "warn", "warning":
+		return slog.LevelWarn
+	case "error":
+		return slog.LevelError
+	default:
+		return slog.LevelInfo
+	}
+}
+
 // startDeletedChatSweep soft-deletes chats settled past retention and purges
 // soft-deleted chats past retention, once immediately, then daily. It returns
 // a stop func for shutdown.
@@ -99,7 +114,9 @@ func Run() error {
 	// not a reason to take the daemon down.
 	signal.Ignore(syscall.SIGPIPE)
 
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
+		Level: logLevelFromEnv(),
+	}))
 	slog.SetDefault(logger)
 
 	// The per-machine env file holds provider keys and harness flags.

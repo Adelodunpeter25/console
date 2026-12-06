@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/cli/daemon"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/sysproc"
 )
 
 // StartOptions configures start: port/host save-and-reuse and daemon
@@ -52,7 +53,7 @@ func resolveServerLaunch() (serverLaunch, error) {
 //
 // A wildcard bind ("0.0.0.0", "::", empty) is probed over loopback: that is the
 // same server, and it is always reachable from here.
-func waitHealthy(host, port string, exited <-chan error) error {
+func waitHealthy(host, port string, childPid int, exited <-chan error) error {
 	switch host {
 	case "", "0.0.0.0", "::", "[::]":
 		host = "127.0.0.1"
@@ -71,6 +72,21 @@ func waitHealthy(host, port string, exited <-chan error) error {
 		}
 		if resp, err := client.Get(url); err == nil {
 			resp.Body.Close()
+			// A healthy endpoint is not proof this child is serving it: an
+			// older daemon on the same port answers the probe while the new
+			// process dies of "address already in use". Only a live child
+			// makes the answer ours.
+			select {
+			case err := <-exited:
+				if err == nil {
+					err = fmt.Errorf("daemon exited")
+				}
+				return err
+			default:
+			}
+			if !sysproc.Alive(childPid) {
+				return fmt.Errorf("daemon exited before it could serve")
+			}
 			return nil
 		}
 		time.Sleep(50 * time.Millisecond)
@@ -164,7 +180,7 @@ func StartDaemon(options StartOptions) error {
 		fmt.Printf("Host: %s\n", host)
 		fmt.Println(firecrawlStatus)
 
-		logFile, err := os.OpenFile(daemon.LogFilePath(), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+		logFile, err := daemon.OpenLogFile()
 		if err != nil {
 			return fmt.Errorf("open log file: %w", err)
 		}
@@ -190,7 +206,7 @@ func StartDaemon(options StartOptions) error {
 		// Wait for the server to answer /health instead of sleeping a fixed
 		// second: a healthy daemon is usually listening well before that, and
 		// one that dies is reported as soon as its process exits.
-		if err := waitHealthy(host, port, exited); err != nil {
+		if err := waitHealthy(host, port, pid, exited); err != nil {
 			fmt.Printf("Daemon exited during startup: %v\n", err)
 			fmt.Println("❌ Failed to start daemon")
 			os.Exit(1)
@@ -206,13 +222,15 @@ func StartDaemon(options StartOptions) error {
 		// The address a client should use, not the bind address: a wildcard
 		// bind or a tunnel means the two differ.
 		fmt.Printf("Server: %s\n", publicBaseURL(daemon.ConsoleDir()))
-		// The pairing URL is printed after the daemon is confirmed up, so
-		// the grant it carries is one the running server will honour. Only
-		// on request: minting a grant and drawing a QR is not free, and
-		// 'console pair' covers the case this used to serve on every start.
+		// The pairing block is printed after the daemon is confirmed up, so
+		// the grant it carries is one the running server will honour. Only on
+		// request: minting a grant and drawing a QR writes to the database,
+		// and 'console pair' is the command that exists for exactly this.
 		if options.Pair {
 			WaitForRemote(daemon.ConsoleDir(), 15*time.Second)
 			PrintPairing(daemon.ConsoleDir())
+		} else {
+			fmt.Println("Pair a device with 'console pair'.")
 		}
 		fmt.Println("Logs: ~/.console/logs/daemon.log")
 		fmt.Println("Run 'console logs' to view logs")

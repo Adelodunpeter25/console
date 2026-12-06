@@ -12,9 +12,21 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/cli/daemon"
 )
+
+// upgradeClient bounds a download. The zero-value client waits forever on a
+// stalled connection, which is how `console upgrade` would hang with no
+// explanation.
+var upgradeClient = &http.Client{Timeout: 10 * time.Minute}
+
+// downloadAttempts is how many times a failed asset download is retried. The
+// release assets sit behind a CDN that occasionally drops a connection
+// mid-body; one retry turns that from a failed upgrade into a slow one.
+const downloadAttempts = 3
 
 const (
 	upgradeRepo    = "Adelodunpeter25/console"
@@ -132,8 +144,27 @@ func isGoBuildTemp(exe string) bool {
 		strings.Contains(exe, string(filepath.Separator)+"Temp"+string(filepath.Separator))
 }
 
+// downloadTo fetches url into dest atomically: the bytes land in a temporary
+// file beside it and only replace dest once the whole body has arrived, so a
+// dropped connection can never leave a truncated binary in place.
 func downloadTo(url, dest string, mode os.FileMode) error {
-	resp, err := http.Get(url) //nolint:gosec // release asset URL is a fixed constant + suffix
+	var lastErr error
+	for attempt := 0; attempt < downloadAttempts; attempt++ {
+		if attempt > 0 {
+			// A short backoff: the usual cause is a transient CDN blip.
+			time.Sleep(time.Duration(attempt) * 2 * time.Second)
+			fmt.Printf("Retrying %s (attempt %d/%d)...\n", filepath.Base(dest), attempt+1, downloadAttempts)
+		}
+		lastErr = downloadOnce(url, dest, mode)
+		if lastErr == nil {
+			return nil
+		}
+	}
+	return lastErr
+}
+
+func downloadOnce(url, dest string, mode os.FileMode) error {
+	resp, err := upgradeClient.Get(url) //nolint:gosec // release asset URL is a fixed constant + suffix
 	if err != nil {
 		return err
 	}
@@ -159,7 +190,38 @@ func downloadTo(url, dest string, mode os.FileMode) error {
 		_ = os.Remove(tmp)
 		return closeErr
 	}
-	return os.Rename(tmp, dest)
+	return replaceFile(tmp, dest)
+}
+
+// replaceFile moves src over dest atomically where the platform allows it.
+//
+// On Unix a rename over a running executable is fine (the kernel keeps the
+// old inode alive for the running process). Windows refuses to replace a file
+// that is open — and the running daemon has itself open — so there the target
+// is renamed aside first and cleaned up afterwards.
+func replaceFile(src, dest string) error {
+	renameErr := os.Rename(src, dest)
+	if renameErr == nil {
+		return nil
+	}
+	if runtime.GOOS != "windows" {
+		return renameErr
+	}
+	old := dest + ".old"
+	_ = os.Remove(old)
+	if err := os.Rename(dest, old); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if err := os.Rename(src, dest); err != nil {
+		// Put the original back so a failed upgrade does not leave the
+		// operator without a binary.
+		_ = os.Rename(old, dest)
+		return err
+	}
+	// The old image is still mapped by the running daemon; deleting it now
+	// may fail and is not an error. Cleanup happens on the next upgrade.
+	_ = os.Remove(old)
+	return nil
 }
 
 // UpgradeDaemon downloads the latest binary + fff sidecar and restarts.
@@ -183,19 +245,44 @@ func UpgradeDaemon() error {
 	}
 
 	fmt.Printf("Upgrading Console (%s)...\n", target.suffix)
-	if err := downloadTo(upgradeBaseURL+"/"+target.binAsset, target.binPath, 0o755); err != nil {
-		return err
+
+	// Everything downloads in parallel: the four assets are independent, and
+	// serially they turn one slow CDN response into a four-times-longer wait.
+	// The main binary is mandatory; the sidecars are best-effort, because a
+	// server without the computer-use driver is degraded but usable.
+	type asset struct {
+		url, dest string
+		mode      os.FileMode
+		required  bool
+		note      string
 	}
-	if err := downloadTo(upgradeBaseURL+"/"+target.libAsset, target.libPath, 0o644); err != nil {
-		return err
-	}
-	if err := downloadTo(upgradeBaseURL+"/"+target.cuaAsset, target.cuaPath, 0o644); err != nil {
-		return err
+	assets := []asset{
+		{upgradeBaseURL + "/" + target.binAsset, target.binPath, 0o755, true, ""},
+		{upgradeBaseURL + "/" + target.libAsset, target.libPath, 0o644, true, ""},
+		{upgradeBaseURL + "/" + target.cuaAsset, target.cuaPath, 0o644, false, "computer-use will be unavailable"},
 	}
 	if target.voxlPath != "" {
-		if err := downloadTo(upgradeBaseURL+"/"+target.voxlAsset, target.voxlPath, 0o644); err != nil {
-			fmt.Printf("NOTE: voxl streaming library not updated (%v); Computer tab may be unavailable.\n", err)
+		assets = append(assets, asset{upgradeBaseURL + "/" + target.voxlAsset, target.voxlPath, 0o644, false, "Computer tab may be unavailable"})
+	}
+
+	errs := make([]error, len(assets))
+	var wg sync.WaitGroup
+	for i, a := range assets {
+		wg.Add(1)
+		go func(i int, a asset) {
+			defer wg.Done()
+			errs[i] = downloadTo(a.url, a.dest, a.mode)
+		}(i, a)
+	}
+	wg.Wait()
+	for i, a := range assets {
+		if errs[i] == nil {
+			continue
 		}
+		if a.required {
+			return errs[i]
+		}
+		fmt.Printf("NOTE: %s not updated (%v); %s.\n", filepath.Base(a.dest), errs[i], a.note)
 	}
 	fmt.Println("Binary swapped.")
 

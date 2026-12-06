@@ -131,7 +131,23 @@ func Pairing(dir string) (PairingInfo, error) {
 	return info, nil
 }
 
-// PrintPairing writes the pairing details to stdout.
+// PrintPairingURL writes just the pairing URL, one line, and nothing else.
+//
+// This is the machine-friendly form: `console status --url` pipes into a
+// clipboard or another script, so stdout stays one bare line. A failure is
+// reported by the caller on stderr and leaves stdout empty, so
+// $(console status --url) is empty rather than a sentence.
+func PrintPairingURL(dir string) error {
+	info, err := Pairing(dir)
+	if err != nil {
+		return err
+	}
+	fmt.Println(info.URL)
+	return nil
+}
+
+// PrintPairing writes the full pairing block: host, remote address, code, URL
+// and a scannable QR.
 //
 // The code is the thing a user types; the URL is the thing a user copies;
 // the QR is the thing a user scans. All three carry the same one-time
@@ -139,6 +155,9 @@ func Pairing(dir string) (PairingInfo, error) {
 //
 // The URL comes before the QR on purpose: a QR is a picture, and a user
 // who wants to copy something needs a line of text above it.
+//
+// Minting a grant is a write, so this belongs to `console pair` and to an
+// explicit `status --pair`, never to a plain status read.
 func PrintPairing(dir string) {
 	info, err := Pairing(dir)
 	if err != nil {

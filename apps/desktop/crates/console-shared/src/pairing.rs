@@ -1,6 +1,6 @@
 //! The pairing URL: the one string a user copies and pastes to connect.
 //!
-//! Shape (produced by `console pair` / `console status`):
+//! Shape (produced by `console pair` and `console status --url`):
 //!
 //! ```text
 //! http://server.example:3000/console/pair#v=1&server=<server-id>&grant=<one-time-grant>
