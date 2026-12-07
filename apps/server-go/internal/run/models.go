@@ -32,7 +32,7 @@ func (s *Service) generateTitle(sessionID, prompt, providerID, modelID string, h
 	titleModel := roles.ResolveRoleModel(roles.Smol, s.resolveModel(context.Background(), providerID, modelID), s.roleRef(roles.Smol))
 	title := ""
 	if provider, err := s.Lookup(titleModel.Provider); err == nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
 		title = titles.Generate(ctx, provider, titleModel.ID, prompt, pins.forProvider(titleModel.Provider))
 	}
