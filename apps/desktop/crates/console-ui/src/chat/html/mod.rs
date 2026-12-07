@@ -347,18 +347,16 @@ impl RenderOnce for HtmlCard {
             .ok()
             .and_then(|m| m.get(&self.row).map(|s| !s.collapsed))
             .unwrap_or(false);
-        // Do not resolve an auth URL or mount a native surface until the user expands.
-        let url = if expanded {
-            ensure_url(
-                &self.row,
-                self.session_id.as_deref(),
-                &self.artifact.path,
-                theme.is_dark,
-                cx,
-            )
-        } else {
-            None
-        };
+        // Resolve the auth URL up front (cheap) so the first Expand click can
+        // mount the native surface in one pass. The surface itself stays unmounted
+        // until the card is actually expanded.
+        let url = ensure_url(
+            &self.row,
+            self.session_id.as_deref(),
+            &self.artifact.path,
+            theme.is_dark,
+            cx,
+        );
         let (measured_height, page_loading, nav_error) = CARDS
             .lock()
             .ok()
