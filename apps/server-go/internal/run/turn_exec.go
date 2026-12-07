@@ -231,7 +231,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 			return err
 		}
 		// Bash is sandboxed read-only in plan mode; swap in the real one.
-		registry.Replace(tools.NewBashTool(s.bashJobManager(), sessionID, runID))
+		registry.Replace(tools.NewBashToolWithCwd(s.bashJobManager(), header.Cwd, sessionID, runID))
 		executor.SetMode(permissions.FullAccess)
 		hub.Broadcast(loop.Event{
 			Kind:         loop.EventSessionApprovalModeUpdated,
