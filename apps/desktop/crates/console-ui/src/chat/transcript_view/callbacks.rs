@@ -85,7 +85,7 @@ impl TranscriptView {
     /// Wire HTML page links to the embedded browser, passing workspace paths.
     pub fn set_on_open_html_browser(
         &mut self,
-        handler: impl Fn(String, &mut Window, &mut App) + 'static,
+        handler: impl Fn(String, Option<String>, &mut Window, &mut App) + 'static,
     ) {
         self.on_open_html_browser = Some(Rc::new(handler));
     }

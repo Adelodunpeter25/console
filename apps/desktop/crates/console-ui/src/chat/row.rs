@@ -36,7 +36,12 @@ pub fn transcript_row(
         let theme = Theme::current(cx);
         let tail_turn = view_ref.turns.last();
         let started_at = tail_turn
-            .and_then(|turn| turn.run.as_ref().and_then(|run| run.started_at).or(turn.created_at))
+            .and_then(|turn| {
+                turn.run
+                    .as_ref()
+                    .and_then(|run| run.started_at)
+                    .or(turn.created_at)
+            })
             .or(view_ref.streaming_started_at)
             .unwrap_or_else(|| chrono::Utc::now().timestamp());
         let tool_count = tail_turn

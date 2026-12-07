@@ -216,11 +216,11 @@ fn wire_open_url(transcript: &mut TranscriptView, entity: WeakEntity<ConsoleDesk
         }
     });
     let app_html_browser = entity.clone();
-    transcript.set_on_open_html_browser(move |path, _window, cx| {
+    transcript.set_on_open_html_browser(move |path, session_id, _window, cx| {
         if let Some(app) = app_html_browser.upgrade() {
             app.update(cx, |this, cx| {
                 let target_pane = this.target_subtab_pane_id();
-                this.open_html_in_browser_tab(&target_pane, path, cx);
+                this.open_html_in_browser_tab_for_session(&target_pane, path, session_id, cx);
             });
         }
     });

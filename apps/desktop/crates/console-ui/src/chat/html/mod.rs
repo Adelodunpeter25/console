@@ -287,6 +287,8 @@ fn ensure_host(
 }
 
 pub type HtmlActionHandler = Rc<dyn Fn(String, &mut Window, &mut App)>;
+/// Browser handler takes the page path and the chat session that owns it.
+pub type HtmlBrowserHandler = Rc<dyn Fn(String, Option<String>, &mut Window, &mut App)>;
 
 /// One inline card for a `render` tool result.
 #[derive(IntoElement)]
@@ -294,7 +296,7 @@ pub struct HtmlCard {
     row: String,
     session_id: Option<String>,
     artifact: HtmlArtifact,
-    on_open_browser: Option<HtmlActionHandler>,
+    on_open_browser: Option<HtmlBrowserHandler>,
     on_open_editor: Option<HtmlActionHandler>,
     on_wheel: Option<WheelHandler>,
 }
@@ -314,7 +316,7 @@ impl HtmlCard {
         }
     }
 
-    pub fn on_open_browser(mut self, handler: Option<HtmlActionHandler>) -> Self {
+    pub fn on_open_browser(mut self, handler: Option<HtmlBrowserHandler>) -> Self {
         self.on_open_browser = handler;
         self
     }
@@ -425,25 +427,34 @@ impl RenderOnce for HtmlCard {
                                 .cursor_pointer()
                                 .text_size(px(11.5))
                                 .text_color(theme.text_secondary)
-                                .child(if expanded {
-                                    "Collapse"
-                                } else {
-                                    "Expand"
-                                })
-                                .on_mouse_down(MouseButton::Left, move |_, _window, cx| {
-                                    if let Ok(mut map) = CARDS.lock() {
-                                        let entry = map.entry(row_toggle.clone()).or_default();
-                                        entry.collapsed = !entry.collapsed;
+                                .child(if expanded { "Collapse" } else { "Expand" })
+                                .on_mouse_down(MouseButton::Left, {
+                                    let focus_key = row_toggle.clone();
+                                    move |_, _window, cx| {
+                                        // The native surface can hold first responder and
+                                        // swallow the first click on this GPUI button.
                                         #[cfg(target_os = "macos")]
-                                        if entry.collapsed {
-                                            HOSTS.with(|h| {
-                                                if let Some(host) = h.borrow().get(&row_toggle) {
-                                                    host.set_visible(false);
-                                                }
-                                            });
+                                        HOSTS.with(|h| {
+                                            if let Some(host) = h.borrow().get(&focus_key)
+                                                && host.native_focus_within()
+                                            {
+                                                host.focus_parent();
+                                            }
+                                        });
+                                        if let Ok(mut map) = CARDS.lock() {
+                                            let entry = map.entry(focus_key.clone()).or_default();
+                                            entry.collapsed = !entry.collapsed;
+                                            #[cfg(target_os = "macos")]
+                                            if entry.collapsed {
+                                                HOSTS.with(|h| {
+                                                    if let Some(host) = h.borrow().get(&focus_key) {
+                                                        host.set_visible(false);
+                                                    }
+                                                });
+                                            }
                                         }
+                                        cx.refresh_windows();
                                     }
-                                    cx.refresh_windows();
                                 }),
                         )
                     })
@@ -478,8 +489,9 @@ impl RenderOnce for HtmlCard {
                                 .child("Open in browser")
                                 .on_mouse_down(MouseButton::Left, {
                                     let path = self.artifact.path.clone();
+                                    let sid = self.session_id.clone();
                                     move |_, window, cx| {
-                                        handler(path.clone(), window, cx);
+                                        handler(path.clone(), sid.clone(), window, cx);
                                     }
                                 }),
                         )

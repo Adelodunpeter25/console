@@ -129,6 +129,50 @@ impl ConsoleDesktopApp {
         self.open_file_tab_in_pane_force_editor(pane_id, path, cx);
     }
 
+    /// Open an HTML page in the embedded browser, resolving its URL against
+    /// the server that owns the chat session (the active pane may show another chat).
+    pub fn open_html_in_browser_tab_for_session(
+        &mut self,
+        pane_id: &str,
+        path: String,
+        session_id: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let is_dark = console_ui::theme::Theme::current(cx).is_dark;
+        let pane_id = pane_id.to_string();
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        tokio::spawn(async move {
+            let _ = tx.send(
+                console_ui::chat::resolve_html_url_for_session(
+                    &path,
+                    session_id.as_deref(),
+                    is_dark,
+                )
+                .await,
+            );
+        });
+        cx.spawn(async move |entity, cx| {
+            let Some(url) = rx.await.ok().flatten() else {
+                return;
+            };
+            let _ = cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        let (browser_id, tab) =
+                            this.new_browser_tab(Some(url), None, None, &pane_id);
+                        workspace_ops::open_tab(&mut this.workspace_root, &pane_id, tab);
+                        this.active_pane_id = Some(pane_id);
+                        this.sync_workspace_webviews(cx);
+                        this.persist_workspaces();
+                        let _ = browser_id;
+                        cx.notify();
+                    });
+                }
+            });
+        })
+        .detach();
+    }
+
     pub fn open_html_in_browser_tab(
         &mut self,
         pane_id: &str,
