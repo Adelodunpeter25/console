@@ -426,9 +426,9 @@ impl RenderOnce for HtmlCard {
                                 .text_size(px(11.5))
                                 .text_color(theme.text_secondary)
                                 .child(if expanded {
-                                    "Collapse ▴"
+                                    "Collapse"
                                 } else {
-                                    "Expand ▾"
+                                    "Expand"
                                 })
                                 .on_mouse_down(MouseButton::Left, move |_, _window, cx| {
                                     if let Ok(mut map) = CARDS.lock() {
