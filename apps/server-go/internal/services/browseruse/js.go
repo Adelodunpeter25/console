@@ -93,6 +93,8 @@ type JSRuntime struct {
 	// re-runs the find, so it survives re-renders but not navigation.
 	handles    map[string]handleRec
 	nextHandle int
+	// traceOptIn records the caller's {trace:true} request for this evaluation.
+	traceOptIn bool
 }
 
 // handleRec is one browser.find result: the encoded locator the driver
@@ -144,6 +146,8 @@ func (r *JSRuntime) methods() []jskernel.Method {
 	}
 	// Every method refuses keys it does not take, so a typo such as
 	// {projectId: ...} fails with the accepted names instead of being ignored.
+	// "trace" is the one universal opt-in: it is removed before validation and
+	// turns on the action trace for the whole evaluation.
 	for i := range methods {
 		allowed, known := methodArgs[methods[i].Name]
 		if !known {
@@ -151,10 +155,22 @@ func (r *JSRuntime) methods() []jskernel.Method {
 		}
 		call := methods[i].Call
 		methods[i].Call = func(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
-			if err := jskernel.OnlyArgs(args, allowed...); err != nil {
+			cleaned := make(map[string]any, len(args))
+			for key, value := range args {
+				if key == "trace" {
+					if enabled, ok := value.(bool); ok && enabled {
+						r.mu.Lock()
+						r.traceOptIn = true
+						r.mu.Unlock()
+					}
+					continue
+				}
+				cleaned[key] = value
+			}
+			if err := jskernel.OnlyArgs(cleaned, allowed...); err != nil {
 				return nil, err
 			}
-			return call(ctx, args)
+			return call(ctx, cleaned)
 		}
 	}
 	return methods
@@ -205,6 +221,7 @@ func (r *JSRuntime) Eval(ctx context.Context, code string, timeout time.Duration
 	r.mu.Lock()
 	r.actions = 0
 	r.trace = nil
+	r.traceOptIn = false
 	r.mu.Unlock()
 	out, err := r.kernel.Eval(ctx, code, timeout)
 	if err != nil {
@@ -214,11 +231,17 @@ func (r *JSRuntime) Eval(ctx context.Context, code string, timeout time.Duration
 		}
 		return nil, err
 	}
-	// The trace rides the result as one text part: the model sees what ran,
-	// including the identity lookups, without re-printing it in code.
-	if trace := r.traceText(); trace != "" {
-		if parts, ok := out.([]map[string]any); ok {
-			out = append(parts, map[string]any{"type": "text", "text": trace})
+	// Traces are opt-in ({trace:true} on any browser call). A successful run
+	// stays quiet; failures still carry the trace so an uncaught browser error
+	// shows what already ran.
+	r.mu.Lock()
+	showTrace := r.traceOptIn
+	r.mu.Unlock()
+	if showTrace {
+		if trace := r.traceText(); trace != "" {
+			if parts, ok := out.([]map[string]any); ok {
+				out = append(parts, map[string]any{"type": "text", "text": trace})
+			}
 		}
 	}
 	return out, nil
@@ -454,6 +477,13 @@ func (r *JSRuntime) gotoTab(ctx context.Context, args map[string]any) (any, erro
 		return nil, jskernel.Errorf("browser.goto needs {url: \"https://...\"} and optionally {tabId}")
 	}
 	tabID := argStringOr(args, "tabId", "")
+	// No explicit target and no tab to act on: make goto behave like open so
+	// the first navigation in a fresh session does not fail on tab state.
+	if tabID == "" {
+		if rows, listErr := r.tabsJSON(ctx); listErr == nil && len(rows) == 0 {
+			return r.open(ctx, map[string]any{"url": url})
+		}
+	}
 	row, err := r.resolveTarget(ctx, tabID)
 	if err != nil {
 		return nil, err

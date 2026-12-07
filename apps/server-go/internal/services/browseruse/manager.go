@@ -6,6 +6,8 @@
 package browseruse
 
 import (
+	"context"
+	"log/slog"
 	"sync"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
@@ -114,4 +116,20 @@ func (m *Manager) DropSession(sessionID string) {
 	m.mu.Lock()
 	delete(m.owned, sessionID)
 	m.mu.Unlock()
+}
+
+// CloseOwnedTabs closes every tab this session's kernel opened. It keeps the
+// runtime and its variables: cleanup is about tabs, not the script session.
+// Failed closes stay owned so browser_reset or the next run can retry.
+func (m *Manager) CloseOwnedTabs(ctx context.Context, sessionID string, handler tools.BrowserHandler) {
+	if handler == nil {
+		return
+	}
+	for _, id := range m.ownedTabs(sessionID) {
+		if _, err := handler(ctx, tools.BrowserActionRequest{Action: "close_tab", TabID: id}); err != nil {
+			slog.Warn("browseruse: close owned tab on run end", "session", sessionID, "tab", id, "error", err)
+			continue
+		}
+		m.forgetTab(sessionID, id)
+	}
 }

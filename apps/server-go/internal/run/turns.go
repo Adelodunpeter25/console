@@ -55,6 +55,14 @@ func (s *Service) finishRun(sessionID, status string) {
 func (s *Service) execute(ctx context.Context, sessionID, runID string, first Prompt, firstProvider loop.Provider, firstProviderID string, hub *Hub, done chan struct{}) {
 	defer close(done)
 	defer func() {
+		// Browser tabs opened by this run's browser kernel are run-scoped:
+		// close them here instead of relying on the model to remember. The
+		// handler bound to this run is the one that can reach its tabs.
+		if s.browseruseManager != nil && s.browserManager != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			s.browseruseManager.CloseOwnedTabs(ctx, sessionID, s.browserManager.HandlerFor(sessionID))
+			cancel()
+		}
 		// Pre-write snapshots are only meaningful for the run that captured
 		// them; release them with the run so the map cannot grow unbounded
 		// across a long-lived server.

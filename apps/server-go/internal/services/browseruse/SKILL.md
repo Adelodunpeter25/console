@@ -10,6 +10,8 @@ actions too, since every low-level operation is a method here.
 
 - Methods wait for their result, and modern JavaScript features such as
   `async`, `await`, and Promises are supported.
+- Traces are off by default: successful calls are quiet. Add `trace: true` to
+  any browser call to include the action trace; failed calls include it automatically.
 - The **final expression is the result**. No top-level `return`; `print()`
   narrates intermediate values.
 - **Never** complete a purchase, send a message or email, change
@@ -38,7 +40,7 @@ tool that closes user tabs.
 
 All of these act on the active tab; pass `{tabId}` to target another:
 
-- `browser.goto({url})` → `{tabId, url, title, requestedUrl, redirected}` — navigates the active tab.
+- `browser.goto({url})` → `{tabId, url, title, requestedUrl, redirected}` — navigates the active tab; if none is open, opens a new owned tab like `browser.open`.
 - `browser.snapshot({selector?})` → the accessibility tree as text, with refs like `e12`. Scope with `{selector}` to keep it small.
 - `browser.content({selector?})` → page text (or one selector's text).
 - `browser.query({selector})` → structured JSON `{count, items}` for up to 30 visible matches — use for cards, tables, lists.
@@ -136,11 +138,6 @@ rows.items.map(function (r) { return r.text; });
 
 ## Cleanup
 
-Tabs the kernel opened stay open after the workflow: they are for the user to
-see the result. But **close them without being asked once the work is done** —
-when you call the `browser_reset` tool, it closes the tabs the kernel opened.
-Do this automatically at the end of a browsing workflow, before reporting the
-result, and after a workflow the user has abandoned (for example, the task
-changed and the tabs are no longer relevant). A full reset also forgets the
-variables. Only tabs from `browser.open` are ever closed; tabs the user opened
-another way are never touched.
+Tabs the kernel opened are closed automatically when the run finishes, so you
+do not have to remember cleanup at the end of a workflow. Use `browser_reset`
+for manual cleanup mid-run, or `browser.close` for one owned tab.
