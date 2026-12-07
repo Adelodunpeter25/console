@@ -802,6 +802,9 @@
   // --- actions ------------------------------------------------------------
 
   const click = async (el) => {
+    // A pointer settles briefly before pressing; the same pause gives
+    // behavioral checks a non-instant sequence instead of one JS tick.
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 45 + Math.random() * 85));
     if (el.disabled || el.getAttribute('aria-disabled') === 'true') {
       return { error: 'Element is disabled.' };
     }
@@ -817,9 +820,6 @@
     }
     if (!covers(el, hit)) return { error: hitError(el, hit) };
     const win = (el.ownerDocument && el.ownerDocument.defaultView) || window;
-    // A pointer settles briefly before pressing; the same pause gives
-    // behavioral checks a non-instant sequence instead of one JS tick.
-    const settle = () => new Promise((resolve) => setTimeout(resolve, 45 + Math.random() * 85));
     const base = {
       bubbles: true,
       cancelable: true,
