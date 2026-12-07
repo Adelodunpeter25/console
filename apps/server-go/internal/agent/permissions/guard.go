@@ -160,8 +160,10 @@ func (g *Guard) withDefaultRoot(call tools.ToolCall) (json.RawMessage, error) {
 // containment. Symlinks are resolved so neither a link planted inside the
 // project nor a path swapped after the check can redirect the write.
 func (g *Guard) resolveWrite(path string) (string, error) {
+	// Resolve relative paths against the session project, while retaining the
+	// same symlink and containment checks used for absolute paths.
 	if !filepath.IsAbs(path) {
-		return "", fmt.Errorf("write path %q must be absolute; this session's project is %q, so re-send it as an absolute path inside that directory.", path, g.root)
+		path = filepath.Join(g.root, path)
 	}
 	resolved, err := resolveDeepest(path)
 	if err != nil {
