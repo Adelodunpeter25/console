@@ -232,6 +232,12 @@ const bootstrapScript = `
         return bridge.call({ tool: "browser", input: { code: code } });
     });
 
+    // github capability: dynamically proxies github.pr.<method>() into the kernel.
+    globalThis.github = makeSubkernelProxy("github", function(codeOrOpts) {
+        const code = typeof codeOrOpts === "string" ? codeOrOpts : (codeOrOpts && codeOrOpts.code ? codeOrOpts.code : String(codeOrOpts));
+        return bridge.call({ tool: "github", input: { code: code } });
+    });
+
     // console desktop control plane: dynamically proxies any console.<path>() method
     // while preserving standard console.log and console.print intact.
     if (globalThis.console) {

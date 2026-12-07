@@ -35,24 +35,24 @@ func array(required bool, doc string) ArgSpec {
 // domain. Handlers are method expressions on *Runtime, so the catalog stays
 // data: adding a capability means adding one entry here plus its handler.
 func consoleCatalog() []methodDef {
-	return []methodDef{
-		{name: "ports.list", description: "List the ports forwarded for this project.", handler: (*Runtime).portsList},
-		{name: "ports.forward", description: "Forward a local port so it is reachable.", requiresFullAccess: true, args: map[string]ArgSpec{"port": integer(true, "local port number, 1-65535")}, handler: (*Runtime).portsForward},
-		{name: "ports.unforward", description: "Remove a port forward.", requiresFullAccess: true, args: map[string]ArgSpec{"port": integer(true, "local port number")}, handler: (*Runtime).portsUnforward},
+	primaries := []methodDef{
+		{name: "port.list", description: "List the ports forwarded for this project.", handler: (*Runtime).portsList},
+		{name: "port.forward", description: "Forward a local port so it is reachable.", requiresFullAccess: true, args: map[string]ArgSpec{"port": integer(true, "local port number, 1-65535")}, handler: (*Runtime).portsForward},
+		{name: "port.unforward", description: "Remove a port forward.", requiresFullAccess: true, args: map[string]ArgSpec{"port": integer(true, "local port number")}, handler: (*Runtime).portsUnforward},
 
-		{name: "scripts.list", description: "List the project's runnable scripts.", handler: (*Runtime).scriptsList},
-		{name: "scripts.run", description: "Run a project script by id.", requiresFullAccess: true, args: map[string]ArgSpec{
+		{name: "script.list", description: "List the project's runnable scripts.", handler: (*Runtime).scriptsList},
+		{name: "script.run", description: "Run a project script by id.", requiresFullAccess: true, args: map[string]ArgSpec{
 			"id":      str(true, "script id from scripts.list"),
 			"wait_ms": integer(false, "milliseconds to wait for the run, capped at 10000"),
 		}, handler: (*Runtime).scriptsRun},
-		{name: "scripts.status", description: "Inspect one script run, or list recent runs when run_id is omitted.", args: map[string]ArgSpec{"run_id": str(false, "run id from scripts.run")}, handler: (*Runtime).scriptsStatus},
-		{name: "scripts.output", description: "Read a run's output in pages; pass next back as cursor for only new output.", args: map[string]ArgSpec{
+		{name: "script.status", description: "Inspect one script run, or list recent runs when run_id is omitted.", args: map[string]ArgSpec{"run_id": str(false, "run id from scripts.run")}, handler: (*Runtime).scriptsStatus},
+		{name: "script.output", description: "Read a run's output in pages; pass next back as cursor for only new output.", args: map[string]ArgSpec{
 			"run_id": str(true, "run id"),
 			"stream": str(false, "stdout (default) or stderr"),
 			"cursor": integer(false, "byte offset to resume from"),
 			"limit":  integer(false, "max bytes to return"),
 		}, handler: (*Runtime).scriptsOutput},
-		{name: "scripts.stop", description: "Stop a running script.", requiresFullAccess: true, args: map[string]ArgSpec{"run_id": str(true, "run id")}, handler: (*Runtime).scriptsStop},
+		{name: "script.stop", description: "Stop a running script.", requiresFullAccess: true, args: map[string]ArgSpec{"run_id": str(true, "run id")}, handler: (*Runtime).scriptsStop},
 
 		{name: "models", description: "List available providers and models, including thinking levels.", handler: (*Runtime).models},
 		{name: "approvalModes", description: "List valid approval modes, their descriptions and the restriction order.", handler: (*Runtime).approvalModes},
@@ -64,24 +64,24 @@ func consoleCatalog() []methodDef {
 			"name": str(true, "method name, e.g. sessions.create or console.sessions.create"),
 		}, handler: describeHandler},
 
-		{name: "projects.list", description: "List registered projects.", handler: (*Runtime).projectsList},
-		{name: "projects.add", description: "Register a project directory.", requiresFullAccess: true, args: map[string]ArgSpec{
+		{name: "project.list", description: "List registered projects.", handler: (*Runtime).projectsList},
+		{name: "project.add", description: "Register a project directory.", requiresFullAccess: true, args: map[string]ArgSpec{
 			"directory": str(true, "absolute or relative path to the project directory"),
 			"name":      str(false, "display name; defaults to the directory base name"),
 		}, handler: (*Runtime).projectsAdd},
 
-		{name: "sessions.list", description: "List persisted, non-deleted sessions, optionally filtered by project or directory.", args: map[string]ArgSpec{
+		{name: "session.list", description: "List persisted, non-deleted sessions, optionally filtered by project or directory.", args: map[string]ArgSpec{
 			"project_id": str(false, "only sessions of this project"),
 			"cwd":        str(false, "only sessions with this working directory"),
 		}, handler: (*Runtime).sessionsList},
-		{name: "sessions.read", description: "Read a session's header and transcript; use limit/before to page.", args: map[string]ArgSpec{
+		{name: "session.read", description: "Read a session's header and transcript; use limit/before to page.", args: map[string]ArgSpec{
 			"session_id":      str(true, "session id"),
 			"limit":           integer(false, "only the most recent N messages"),
 			"before":          integer(false, "cursor from a previous read's nextCursor"),
 			"include_deleted": boolean(false, "read a soft-deleted session"),
 		}, handler: (*Runtime).sessionsRead},
-		{name: "sessions.delete", description: "Soft-delete a session; it must not be running.", requiresFullAccess: true, args: map[string]ArgSpec{"session_id": str(true, "session id")}, handler: (*Runtime).sessionsDelete},
-		{name: "sessions.search", description: "Find messages containing every word of a query across sessions.", args: map[string]ArgSpec{
+		{name: "session.delete", description: "Soft-delete a session; it must not be running.", requiresFullAccess: true, args: map[string]ArgSpec{"session_id": str(true, "session id")}, handler: (*Runtime).sessionsDelete},
+		{name: "session.search", description: "Find messages containing every word of a query across sessions.", args: map[string]ArgSpec{
 			"query":           str(true, "words to search for, case-insensitive"),
 			"session_id":      str(false, "search one session"),
 			"project_id":      str(false, "search one project's sessions"),
@@ -92,12 +92,12 @@ func consoleCatalog() []methodDef {
 			"per_session":     integer(false, "max hits per session"),
 			"include_deleted": boolean(false, "also search soft-deleted sessions"),
 		}, handler: (*Runtime).sessionsSearch},
-		{name: "sessions.fork", description: "Copy a session's history through a message into a new idle session.", args: map[string]ArgSpec{
+		{name: "session.fork", description: "Copy a session's history through a message into a new idle session.", args: map[string]ArgSpec{
 			"session_id": str(true, "source session id"),
 			"message_id": str(true, "message id from sessions.read; history is copied through it"),
 		}, handler: (*Runtime).sessionsFork},
 
-		{name: "sessions.create", description: "Create a persistent session; with prompt it also starts a run.", args: map[string]ArgSpec{
+		{name: "session.create", description: "Create a persistent session; with prompt it also starts a run.", args: map[string]ArgSpec{
 			"prompt":         str(false, "first prompt; starts the session working when given"),
 			"project_id":     str(false, "project to run in; its path becomes cwd"),
 			"cwd":            str(false, "working directory"),
@@ -107,7 +107,7 @@ func consoleCatalog() []methodDef {
 			"approval_mode":  str(false, "plan-mode or full-access; clamped to this run's ceiling"),
 			"worktree":       object(false, "optional {branch, base_branch} to create a git worktree"),
 		}, handler: (*Runtime).sessionsCreate},
-		{name: "sessions.prompt", description: "Send a follow-up prompt to a session; it runs now or queues behind the current run.", args: map[string]ArgSpec{
+		{name: "session.prompt", description: "Send a follow-up prompt to a session; it runs now or queues behind the current run.", args: map[string]ArgSpec{
 			"session_id":     str(true, "target session id"),
 			"prompt":         str(true, "the prompt text"),
 			"model":          str(false, "per-turn model override"),
@@ -115,23 +115,23 @@ func consoleCatalog() []methodDef {
 			"thinking_level": str(false, "per-turn thinking level"),
 			"approval_mode":  str(false, "per-turn mode, capped at this run's ceiling"),
 		}, handler: (*Runtime).sessionsPrompt},
-		{name: "sessions.wait", description: "Block until sessions finish their current run, or return a background ticket with background:true.", args: map[string]ArgSpec{
+		{name: "session.wait", description: "Block until sessions finish their current run, or return a background ticket with background:true.", args: map[string]ArgSpec{
 			"session_id":  str(false, "one session to wait on"),
 			"session_ids": array(false, "up to 20 session ids to wait on"),
 			"mode":        str(false, "all (default) or any"),
 			"timeout_ms":  integer(false, "wait budget; default 30000, capped at 60000 (foreground)"),
 			"background":  boolean(false, "return immediately and be notified when done"),
 		}, handler: (*Runtime).sessionsWait},
-		{name: "sessions.abort", description: "Stop a session's active run and clear its queued prompts.", args: map[string]ArgSpec{"session_id": str(true, "session id")}, handler: (*Runtime).sessionsAbort},
-		{name: "sessions.queue", description: "Show the prompt waiting to run on a session, if any.", args: map[string]ArgSpec{"session_id": str(true, "session id")}, handler: (*Runtime).sessionsQueue},
-		{name: "sessions.clear_queue", description: "Discard every prompt waiting on a session.", args: map[string]ArgSpec{"session_id": str(true, "session id")}, handler: (*Runtime).sessionsClearQueue},
+		{name: "session.abort", description: "Stop a session's active run and clear its queued prompts.", args: map[string]ArgSpec{"session_id": str(true, "session id")}, handler: (*Runtime).sessionsAbort},
+		{name: "session.queue", description: "Show the prompt waiting to run on a session, if any.", args: map[string]ArgSpec{"session_id": str(true, "session id")}, handler: (*Runtime).sessionsQueue},
+		{name: "session.clear_queue", description: "Discard every prompt waiting on a session.", args: map[string]ArgSpec{"session_id": str(true, "session id")}, handler: (*Runtime).sessionsClearQueue},
 
-		{name: "sessions.set_model", description: "Change a session's model for future runs.", args: map[string]ArgSpec{
+		{name: "session.set_model", description: "Change a session's model for future runs.", args: map[string]ArgSpec{
 			"session_id": str(true, "session id"),
 			"model":      str(true, "model id; check console.models()"),
 			"provider":   str(false, "provider; defaults to the session's current one"),
 		}, handler: (*Runtime).sessionsSetModel},
-		{name: "sessions.set_approval", description: "Change a session's approval mode; never above this run's ceiling.", args: map[string]ArgSpec{
+		{name: "session.set_approval", description: "Change a session's approval mode; never above this run's ceiling.", args: map[string]ArgSpec{
 			"session_id": str(true, "session id"),
 			"mode":       str(true, "plan-mode or full-access"),
 		}, handler: (*Runtime).sessionsSetApproval},
@@ -164,7 +164,7 @@ func consoleCatalog() []methodDef {
 			"id": str(true, "automation id"),
 		}, handler: (*Runtime).automationDelete},
 
-		{name: "webhooks.subscribe", description: "Subscribe this session to incoming webhook events on a topic; wakes the session when a matching event arrives.", args: map[string]ArgSpec{
+		{name: "webhook.subscribe", description: "Subscribe this session to incoming webhook events on a topic; wakes the session when a matching event arrives.", args: map[string]ArgSpec{
 			"topic":              str(true, "event topic slug, e.g. github, ci, deploy, custom"),
 			"prompt":             str(true, "prompt to run when a matching webhook arrives"),
 			"filter":             object(false, `optional JSON dot-path matchers, e.g. {"action":"completed","conclusion":["failure","timed_out"]}`),
@@ -172,11 +172,11 @@ func consoleCatalog() []methodDef {
 			"expires_in_seconds": integer(false, "optional TTL in seconds before the subscription expires"),
 			"secret":             str(false, "optional shared secret / HMAC key; generated automatically when omitted"),
 		}, handler: (*Runtime).webhooksSubscribe},
-		{name: "webhooks.list", description: "List all webhook subscriptions on this session.", handler: (*Runtime).webhooksList},
-		{name: "webhooks.get", description: "Read one webhook subscription on this session by id.", args: map[string]ArgSpec{
+		{name: "webhook.list", description: "List all webhook subscriptions on this session.", handler: (*Runtime).webhooksList},
+		{name: "webhook.get", description: "Read one webhook subscription on this session by id.", args: map[string]ArgSpec{
 			"id": str(true, "subscription id"),
 		}, handler: (*Runtime).webhooksGet},
-		{name: "webhooks.unsubscribe", description: "Delete a webhook subscription on this session.", args: map[string]ArgSpec{
+		{name: "webhook.unsubscribe", description: "Delete a webhook subscription on this session.", args: map[string]ArgSpec{
 			"id": str(true, "subscription id"),
 		}, handler: (*Runtime).webhooksUnsubscribe},
 
@@ -250,6 +250,39 @@ func consoleCatalog() []methodDef {
 		{name: "pr.reopen", description: "Reopen a closed pull request.", args: prTarget(true, nil), handler: (*Runtime).prReopen},
 		{name: "pr.ready", description: "Mark a draft pull request ready for review.", args: prTarget(true, nil), handler: (*Runtime).prReady},
 	}
+	return withPluralAliases(primaries)
+}
+
+// withPluralAliases keeps old plural calls working while the canonical names
+// stay singular. Aliases are registered as methods but omitted from the
+// model-facing method list, so both spellings cost no extra prompt space.
+func withPluralAliases(defs []methodDef) []methodDef {
+	prefixes := []struct{ singular, plural string }{
+		{"port.", "ports."},
+		{"script.", "scripts."},
+		{"project.", "projects."},
+		{"session.", "sessions."},
+		{"webhook.", "webhooks."},
+	}
+	out := append([]methodDef{}, defs...)
+	for i := range out {
+		if strings.HasPrefix(out[i].name, "pr.") {
+			out[i].alias = true
+		}
+	}
+	for _, def := range defs {
+		for _, p := range prefixes {
+			if !strings.HasPrefix(def.name, p.singular) {
+				continue
+			}
+			alias := def
+			alias.name = p.plural + strings.TrimPrefix(def.name, p.singular)
+			alias.alias = true
+			out = append(out, alias)
+			break
+		}
+	}
+	return out
 }
 
 // kernelMethods renders the catalog as jskernel methods. Every call is
@@ -356,6 +389,9 @@ func helpHandler(_ *Runtime, _ context.Context, args map[string]any) (*jskernel.
 
 	var matches []methodDef
 	for _, def := range consoleCatalog() {
+		if def.alias {
+			continue
+		}
 		if namespace != "" && def.namespace() != namespace {
 			continue
 		}

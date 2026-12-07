@@ -440,7 +440,7 @@ Label every line: **keep / rewrite / delete / move**. Planned changes:
 | "You MUST follow the context files below for all tasks:" | rewrite | → "Project rules from AGENTS.md and similar files:" |
 | "Context files above are loaded automatically. Do not waste tools grepping for AGENTS.md…" | rewrite | → "These files are already loaded." (a quirk we've seen, so keep it as a fact) |
 | `<critical>` "Each response MUST advance the task." | delete | Capable models do this already; emphasis. |
-| `<critical>` "Default to informed action; do not ask for confirmation…" | rewrite, keep | Real quirk (stopping to ask permission). → "When tools or the repo can answer a question, use them instead of asking the user." |
+| `<critical>` "Default to informed action; do not ask for confirmation…" | kept as a plain stable sentence | Real quirk (stopping to ask permission). → "Use tools or the repo to answer questions instead of asking the user." The `<critical>` wrapper and the duplicate shell-search line were removed (2026-12-07). |
 | Plan-mode `<critical>` | keep, rewrite | The mode depends on it. → "Plan mode: discuss and ask questions; no file writes." |
 | "Today is X. Working directory is Y." | **deleted (2026-11-13)** | Repeated the workstation block. The workstation block itself now holds only session-stable facts: **date and git branch were removed too** (2026-11-13) — they went stale in the cached prompt over multi-day sessions, and the model can run `date` / `git branch` when a task needs them. No midnight cache invalidation needed. |
 | Skills header sentence | keep | Tells the model the skill lookup exists. |

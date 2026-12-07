@@ -24,6 +24,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/browseruse"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/console"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/cua"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/github"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/mcp"
 	projectssvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/projects"
 	terminalsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/terminal"
@@ -105,6 +106,8 @@ type Service struct {
 	cuaManager *cua.Manager
 	// consoleManager owns the console kernel runtime.
 	consoleManager *console.Manager
+	// githubManager owns the github kernel runtime used by Code Mode.
+	githubManager *github.Manager
 	// browserManager owns the server-side headless Chromium instance and tabs.
 	browserManager *browser.Manager
 	// browseruseManager owns the /browser-use kernels and their owned tabs.
@@ -139,7 +142,7 @@ type Service struct {
 }
 
 func NewService(sessions *services.SessionService) *Service {
-	s := &Service{active: map[string]*activeRun{}, pending: map[string]Prompt{}, sessions: sessions, decisions: newDecisions(), Lookup: providers.Lookup, snapshots: newWriteSnapshots(), cuaManager: cua.NewManager(), consoleManager: console.NewManager(), browserManager: browser.NewManager(), previewBrowserManager: browser.NewManagerWithDir(""), browseruseManager: browseruse.NewManager(), codemodeManager: codemode.NewManager(nil, nil), background: background.NewManager()}
+	s := &Service{active: map[string]*activeRun{}, pending: map[string]Prompt{}, sessions: sessions, decisions: newDecisions(), Lookup: providers.Lookup, snapshots: newWriteSnapshots(), cuaManager: cua.NewManager(), consoleManager: console.NewManager(), githubManager: github.NewManager(), browserManager: browser.NewManager(), previewBrowserManager: browser.NewManagerWithDir(""), browseruseManager: browseruse.NewManager(), codemodeManager: codemode.NewManager(nil, nil), background: background.NewManager()}
 	s.background.SetListener(s.backgroundWorkListener)
 	s.decisions.Notify = func(ctx context.Context, sessionID string, event loop.Event) {
 		s.notifyEvent(ctx, sessionID, event)
@@ -299,14 +302,17 @@ func (s *Service) SetMCP(m *mcp.Manager) {
 	}
 }
 
-// SetPullRequests attaches the pull-request service backing the console
-// kernel's pr methods (the HTTP routes serve the same service).
+// SetPullRequests attaches the pull-request service backing the console and
+// github kernels' pr methods (the HTTP routes serve the same service).
 func (s *Service) SetPullRequests(pulls *pullrequest.Service) {
 	s.mu.Lock()
-	manager := s.consoleManager
+	consoleManager, githubManager := s.consoleManager, s.githubManager
 	s.mu.Unlock()
-	if manager != nil {
-		manager.SetPullRequests(pulls)
+	if consoleManager != nil {
+		consoleManager.SetPullRequests(pulls)
+	}
+	if githubManager != nil {
+		githubManager.SetPullRequests(pulls)
 	}
 }
 

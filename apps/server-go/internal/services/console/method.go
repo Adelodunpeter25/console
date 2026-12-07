@@ -25,6 +25,7 @@ type methodDef struct {
 	name               string
 	description        string
 	requiresFullAccess bool
+	alias              bool
 	args               map[string]ArgSpec
 	handler            func(*Runtime, context.Context, map[string]any) (*jskernel.Result, error)
 }

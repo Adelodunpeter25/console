@@ -54,11 +54,19 @@ var builtinCatalog = []builtinDoc{
 
 	{name: "browser", group: "browser", signature: "browser.open({url}) | browser.snapshot() | browser(code)", doc: "Drive the built-in browser: navigate, observe, extract, and clean up. Also browser.tabs(), browser.close({tabId})."},
 
+	{name: "github", group: "github", signature: "github.pr.<method>(args)", doc: "Operate GitHub pull requests through github.pr.list/read/comments/threads/create/update/comment/merge/close/reopen/ready. Use github.help({query}) and github.describe({name}) to discover methods and arguments."},
+
 	{name: "console", group: "console", signature: "console.<method>(args)", doc: "Operate the app: ports, scripts, sessions, projects, MCP servers. Discover methods with console.help({query}) and console.describe({name}). console.log/print still work for narration."},
 
-	{name: "mcp.servers", group: "mcp", signature: "mcp.servers()", doc: "List configured MCP servers."},
+	{name: "mcp.servers", group: "mcp", signature: "mcp.servers() | mcp.list()", doc: "List configured MCP servers with status."},
 	{name: "mcp.tools", group: "mcp", signature: "mcp.tools({id})", doc: "Discover an MCP server's tools."},
 	{name: "mcp.call", group: "mcp", signature: "mcp.call({id, tool, args})", doc: "Call an MCP tool directly. Do NOT use fetch/webSearch for configured MCP services."},
+	{name: "mcp.connect", group: "mcp", signature: "mcp.connect({id})", doc: "Connect an MCP server and report when it is ready or needs user sign-in."},
+	{name: "mcp.add", group: "mcp", signature: "mcp.add({id, transport, ...})", doc: "Register an MCP server. Needs full-access; tokens are managed in Settings, never passed here."},
+	{name: "mcp.update", group: "mcp", signature: "mcp.update({id, ...})", doc: "Change a server's config; absent keys keep their stored value. Needs full-access."},
+	{name: "mcp.remove", group: "mcp", signature: "mcp.remove({id})", doc: "Delete a server's config. Needs full-access."},
+	{name: "mcp.disconnect", group: "mcp", signature: "mcp.disconnect({id})", doc: "Close a server's live session without deleting its config."},
+	{name: "mcp.reset_auth", group: "mcp", signature: "mcp.reset_auth({id})", doc: "Drop a server's stored credential so the next connect signs in afresh."},
 
 	{name: "tools", group: "tools", signature: "tools.<name>(input)", doc: "Invoke any registered harness tool directly; results with JSON text are auto-parsed."},
 	{name: "listTools", group: "tools", signature: "listTools()", doc: "List all registered harness and MCP tools with summaries."},

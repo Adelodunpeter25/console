@@ -16,7 +16,7 @@ import (
 )
 
 type consoleInput struct {
-	Code      string `json:"code" jsonschema:"description=JavaScript to run with the preinstalled console object, e.g. console.ports.list(). Variables persist between calls; use print() for narration."`
+	Code      string `json:"code" jsonschema:"description=JavaScript to run with the preinstalled console object, e.g. console.port.list(). Variables persist between calls; use print() for narration."`
 	TimeoutMs int    `json:"timeout_ms,omitempty" jsonschema:"description=Execution budget in milliseconds. Defaults to 300000 (5 minutes); a runaway script is stopped and reported as unknown completion."`
 }
 
@@ -36,7 +36,7 @@ type consoleTool struct {
 // its variables never leak into another session's kernel.
 func NewConsoleTool(manager *Manager, sessionID, projectID, cwd, mode string) tools.Tool {
 	inner := tools.NewTool("console",
-		"Run JavaScript against the console API (console.ports.list(), console.sessions.read({session_id}), ...). One call can manage ports, run scripts, and control sessions. Methods return their data directly. Valid model ids, providers and thinking levels come from console.models(); valid approval modes from console.approvalModes(). Variables persist until console_reset. The console-control instructions in this conversation document the methods.",
+		"Run JavaScript against the console API (console.port.list(), console.session.read({session_id}), ...). One call can manage ports, run scripts, and control sessions. Methods return their data directly. Valid model ids, providers and thinking levels come from console.models(); valid approval modes from console.approvalModes(). Variables persist until console_reset. The console-control instructions in this conversation document the methods.",
 		tools.TierExec,
 		func(ctx context.Context, in consoleInput) (any, error) {
 			return nil, tools.NewToolError("console requires call context")
@@ -51,6 +51,9 @@ func MethodSignatures() []string {
 	catalog := consoleCatalog()
 	out := make([]string, 0, len(catalog))
 	for _, def := range catalog {
+		if def.alias {
+			continue
+		}
 		out = append(out, "console."+def.name+def.signatureArgs())
 	}
 	return out

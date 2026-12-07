@@ -12,6 +12,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/automations"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/background"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/github"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jskernel"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/mcp"
 	projectssvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/projects"
@@ -27,6 +28,7 @@ type Runtime struct {
 	sessions       *services.SessionService
 	projects       *projectssvc.ProjectService
 	pulls          *pullrequest.Service
+	githubRuntime  *github.Runtime
 	mcp            *mcp.Manager
 	automations    *automations.Service
 	webhooks       *webhooks.Service
@@ -50,7 +52,7 @@ func NewRuntime(ports *terminalsvc.PortRegistry, scripts *projectssvc.ProjectScr
 	kernel, err := jskernel.New(jskernel.Options{
 		Root:             "console",
 		PlainResults:     true,
-		InterruptMessage: "console stopped (timed out or cancelled); any call that was already in flight may have taken effect, but variables from earlier calls are kept. Check what happened before retrying: console.sessions.list() or console.sessions.read({session_id}) for sessions, console.scripts.status() for scripts, console.ports.list() for ports.",
+		InterruptMessage: "console stopped (timed out or cancelled); any call that was already in flight may have taken effect, but variables from earlier calls are kept. Check what happened before retrying: console.session.list() or console.session.read({session_id}) for sessions, console.script.status() for scripts, console.port.list() for ports.",
 	}, methods)
 	if err != nil {
 		return nil, err

@@ -3,9 +3,8 @@
 //
 // The prompt has two parts. StableSystem holds what never changes within a
 // session and is sent as the system prompt: identity/SYSTEM.md,
-// what skills are for, the
-// <critical> block, and any appended prompt. Setup holds the per-session
-// context sent as a leading user message: skills list, rules, slash
+// what skills are for, one tool-use fact, and any appended prompt. Setup holds
+// the per-session context sent as a leading user message: skills list, rules, slash
 // commands, repo context files (AGENTS.md, …), and workstation info
 // (date/cwd/OS/git/model).
 package systemprompt
@@ -211,15 +210,6 @@ func renderWorkstation(env EnvironmentInfo) string {
 	return strings.Join(out, "\n")
 }
 
-func renderCritical() string {
-	return strings.Join([]string{
-		"<critical>",
-		"- When tools or the repo can answer a question, use them instead of asking the user.",
-		"- Search with grep(), glob() and list(). Never run grep, rg, find or ls in the shell; the built-ins are much faster.",
-		"</critical>",
-	}, "\n")
-}
-
 func renderCommands(commands []SlashCommand) string {
 	lines := []string{fmt.Sprintf("- /%s: %s. %s", InitCommandName, InitCommandDescription, InitCommandDetails)}
 	for _, c := range commands {
@@ -261,7 +251,7 @@ func BuildSystemPrompt(opts BuildOptions) Result {
 	}
 	add(&stable, section("identity", identity))
 	add(&stable, section("skills-guide", renderSkillsGuide(context.Skills)))
-	add(&stable, section("critical", renderCritical()))
+	add(&stable, section("tool-use", "Use tools or the repo to answer questions instead of asking the user."))
 	add(&stable, section("append", opts.AppendPrompt))
 
 	add(&setup, section("skills", renderSkills(context.Skills)))

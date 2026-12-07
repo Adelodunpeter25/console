@@ -46,7 +46,7 @@ type Runtime struct {
 
 // Options configures optional capabilities installed in the REPL.
 type Options struct {
-	// MCP exposes mcp.servers/tools/call when a manager is configured.
+	// MCP installs the unified mcp.* namespace when a manager is configured.
 	MCP *mcp.Manager
 	// Mode supplies the run's current approval mode for MCP tier checks.
 	Mode func() permissions.Mode
@@ -60,12 +60,9 @@ func NewRuntime(caller Caller, opts Options) (*Runtime, error) {
 		store:  make(map[string]any),
 	}
 
-	methods := []jskernel.Method{
-		{Name: "mcp.servers", Call: (&mcpBridge{manager: opts.MCP, mode: opts.Mode}).servers},
-		{Name: "mcp.tools", Call: (&mcpBridge{manager: opts.MCP, mode: opts.Mode}).tools},
-		{Name: "mcp.call", Call: (&mcpBridge{manager: opts.MCP, mode: opts.Mode}).call},
-		{
-			Name: "call",
+	methods := (&mcpBridge{manager: opts.MCP, mode: opts.Mode}).methods()
+	methods = append(methods, []jskernel.Method{
+		{Name: "call",
 			Call: func(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
 				return r.dispatchCall(ctx, args)
 			},
@@ -106,7 +103,7 @@ func NewRuntime(caller Caller, opts Options) (*Runtime, error) {
 				return r.getStore(ctx, args)
 			},
 		},
-	}
+	}...)
 
 	kernelOpts := jskernel.Options{
 		Root:         "__harness",

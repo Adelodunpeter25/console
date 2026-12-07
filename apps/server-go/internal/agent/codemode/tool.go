@@ -17,7 +17,7 @@ type codeResetInput struct{}
 func NewCodeTool(rt *Runtime) tools.Tool {
 	return tools.NewTool(
 		"code",
-		"Execute JavaScript in the session REPL to orchestrate file operations, shell commands, searches, and tools. Built-ins include $`cmd`, file, write, edit, glob, grep, list, fetch, webSearch, ask, browser, console, mcp, tools, store, spawnContext — call help({query}) to search their docs or describe({name}) for one.",
+		"Execute JavaScript in the session REPL to orchestrate file operations, shell commands, searches, and tools. Chain related steps in one call: read, decide, edit and verify together; REPL variables persist across calls, so do not open a new call per step. Built-ins include $`cmd`, file, write, edit, glob, grep, list, fetch, webSearch, ask, browser, github, console, mcp, tools, store, spawnContext — call help({query}) to search their docs or describe({name}) for one.",
 		tools.TierRead,
 		func(ctx context.Context, in codeInput) (any, error) {
 			timeout := time.Duration(in.TimeoutMs) * time.Millisecond
@@ -50,12 +50,13 @@ func NewCodeResetTool(rt *Runtime) tools.Tool {
 const SetupHint = `# Code Mode Active
 You interact with the workspace and tools through the ` + "`code`" + ` tool (JavaScript REPL).
 Direct tools are replaced by asynchronous JavaScript functions inside the script.
+Chain related steps in one call: read, decide, edit and verify together. Variables persist across calls; do not open a new code call for each step.
 PLAN MODE: if the user asks for changes, call await requestFullAccess("short reason") inside code FIRST — before any write attempt.
 
 - Reading: file(path) is formatted for display (header + line numbers); to modify a file use fileRaw(path) or edit(), never write(p, await file(p)).
-- Builtins ($` + "`cmd`" + `, file, write, edit, glob, grep, list, fetch, webSearch, ask, askMany, browser, console, mcp, tools, store, load, log, render, renderImage, renderPreview, readChat, readSkill, writePlan, requestFullAccess, spawnContext): call help({query: "shell"}) to search or help() to list all; describe({name: "edit"}) for full docs on one.
+- Builtins ($` + "`cmd`" + `, file, write, edit, glob, grep, list, fetch, webSearch, ask, askMany, browser, github, console, mcp, tools, store, load, log, render, renderImage, renderPreview, readChat, readSkill, writePlan, requestFullAccess, spawnContext): call help({query: "shell"}) to search or help() to list all; describe({name: "edit"}) for full docs on one.
 - Harness tools: listTools(), searchTools(query), describeTool(name), tools.<name>(input).
-- MCP servers: mcp.servers(), mcp.tools({id}), mcp.call({id, tool, args}). Do NOT use fetch/webSearch for configured MCP services.
+- MCP servers: mcp.servers(), mcp.tools({id}), mcp.call({id, tool, args}); config is mcp.add/update/remove/connect/disconnect/reset_auth. Do NOT use fetch/webSearch for configured MCP services.
 - Subagents: spawnContext({prompt, role}).
 
 Pattern example:

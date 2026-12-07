@@ -15,6 +15,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/browseruse"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/console"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/cua"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/github"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/htmlrender"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
@@ -93,7 +94,6 @@ var Capabilities = []Capability{
 		AgentMayEnable: true,
 		AlwaysLoaded:   true,
 		Tier:           tools.TierRead,
-		GatedTools:     []string{"render", "preview"},
 		Load: func(s *Service, c *loadContext, registry *tools.Registry) error {
 			storageDir := ""
 			if s != nil && s.sessions != nil {
@@ -106,6 +106,22 @@ var Capabilities = []Capability{
 			}
 			_, err := htmlrender.NewLoader(htmlrender.Options{Cwd: c.cwd, ScratchDir: scratchDir}, previewBrowser).Load(registry)
 			return err
+		},
+	},
+	{
+		Name:           "github",
+		Description:    "Operate GitHub pull requests, comments and reviews through the github API",
+		Text:           github.SkillText,
+		AgentMayEnable: true,
+		AlwaysLoaded:   true,
+		Tier:           tools.TierRead,
+		Methods:        github.MethodSignatures,
+		Load: func(s *Service, c *loadContext, registry *tools.Registry) error {
+			if s == nil || s.githubManager == nil {
+				return fmt.Errorf("github is unavailable")
+			}
+			registry.Add(github.NewGitHubTool(s.githubManager, c.sessionID, c.projectID, c.mode), github.NewGitHubResetTool(s.githubManager, c.sessionID))
+			return nil
 		},
 	},
 	{
@@ -247,8 +263,8 @@ func (c Capability) allowedIn(mode string) bool {
 }
 
 // builtinSkillsSetup lists the built-in skills usable in a mode, so the model
-// knows they exist and that its tools need the skill read first. It is names
-// and one line each; the references load on demand.
+// knows they exist and can read the full reference when a task needs it.
+// Gated tools are named in their line; the reference loads on demand.
 func builtinSkillsSetup(mode string) string {
 	var lines []string
 	for _, c := range Capabilities {
@@ -257,7 +273,7 @@ func builtinSkillsSetup(mode string) string {
 		}
 		line := fmt.Sprintf("- %s: %s", c.Name, c.Description)
 		if len(c.GatedTools) > 0 {
-			line += fmt.Sprintf(" (tool: %s)", strings.Join(c.GatedTools, ", "))
+			line += fmt.Sprintf(" (gated tool: %s)", strings.Join(c.GatedTools, ", "))
 		} else if !c.AgentMayEnable {
 			line += " (only the user can switch it on: ask them to type /" + c.Name + ")"
 		}
@@ -266,7 +282,7 @@ func builtinSkillsSetup(mode string) string {
 	if len(lines) == 0 {
 		return ""
 	}
-	return "# Built-in skills\nCall readSkill with the name before first using a built-in skill or its tool; the tool refuses to run until you have.\n<builtin-skills>\n" +
+	return "# Built-in skills\nBuilt-in skills are available from the first turn. Call readSkill with the name for full rules. Gated tools refuse a first call until you have read the skill.\n<builtin-skills>\n" +
 		strings.Join(lines, "\n") + "\n</builtin-skills>"
 }
 
