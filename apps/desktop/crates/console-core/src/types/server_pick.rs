@@ -29,15 +29,12 @@ pub fn starting_server<'a>(
 ) -> Option<&'a str> {
     let preference = [picked, filter, last_chat];
     let usable = |live_only: bool| {
-        preference
-            .iter()
-            .flatten()
-            .find_map(|id| {
-                servers
-                    .iter()
-                    .find(|s| s.id == *id && (s.online || (!live_only && s.pending)))
-                    .map(|s| s.id)
-            })
+        preference.iter().flatten().find_map(|id| {
+            servers
+                .iter()
+                .find(|s| s.id == *id && (s.online || (!live_only && s.pending)))
+                .map(|s| s.id)
+        })
     };
     usable(true)
         .or_else(|| usable(false))
@@ -47,11 +44,6 @@ pub fn starting_server<'a>(
                 .find(|s| (s.online || s.pending) && s.is_local)
                 .map(|s| s.id)
         })
-        .or_else(|| {
-            servers
-                .iter()
-                .find(|s| s.online || s.pending)
-                .map(|s| s.id)
-        })
+        .or_else(|| servers.iter().find(|s| s.online || s.pending).map(|s| s.id))
         .or_else(|| servers.first().map(|s| s.id))
 }
