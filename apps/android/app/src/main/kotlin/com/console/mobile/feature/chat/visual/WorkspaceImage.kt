@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -16,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
@@ -69,13 +71,13 @@ fun WorkspaceImage(path: String, alt: String?, modifier: Modifier = Modifier) {
                     .build(),
                 contentDescription = caption,
                 contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).clickable { preview = data },
+                modifier = Modifier.widthIn(max = 480.dp).heightIn(max = 360.dp).clickable { preview = data },
             )
             if (caption.isNotBlank()) {
-                Text(caption, color = NewTheme.TextMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                Text(caption, color = NewTheme.TextMuted, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
             }
         } else if (caption.isNotBlank()) {
-            Text(caption, color = NewTheme.TextMuted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 8.dp))
+            Text(caption, color = NewTheme.TextMuted, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
         }
     }
     preview?.let { ImagePreviewDialog(image = it, onDismiss = { preview = null }) }

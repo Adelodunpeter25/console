@@ -329,6 +329,7 @@ pub struct ChatImage {
     alt: Option<String>,
     cwd: Option<String>,
     preview: Option<ImagePreviewHandler>,
+    centered: bool,
 }
 
 impl ChatImage {
@@ -338,6 +339,7 @@ impl ChatImage {
             alt: None,
             cwd,
             preview: None,
+            centered: false,
         }
     }
 
@@ -348,6 +350,13 @@ impl ChatImage {
 
     pub fn preview(mut self, handler: Option<ImagePreviewHandler>) -> Self {
         self.preview = handler;
+        self
+    }
+
+    /// Center the image and its caption in the available width. Visual cards
+    /// and assistant markdown images use this; composer bubbles stay left-aligned.
+    pub fn centered(mut self) -> Self {
+        self.centered = true;
         self
     }
 }
@@ -433,7 +442,8 @@ impl RenderOnce for ChatImage {
             .min_w_0()
             .flex()
             .flex_col()
-            .items_start()
+            .when(self.centered, |el| el.items_center())
+            .when(!self.centered, |el| el.items_start())
             .gap(px(4.0));
         match state {
             Some(WorkspaceImageState::Ready { .. }) => {
@@ -536,6 +546,7 @@ impl RenderOnce for ChatImage {
                 div()
                     .text_size(px(12.0))
                     .text_color(theme.text_tertiary)
+                    .when(self.centered, |el| el.text_center())
                     .child(caption),
             );
         }
@@ -558,6 +569,7 @@ pub fn workspace_chat_image(
         ChatImage::new(abs, None)
             .alt(Some(alt.to_string()))
             .preview(preview)
+            .centered()
             .into_any_element(),
     )
 }

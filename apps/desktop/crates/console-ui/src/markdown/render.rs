@@ -1906,6 +1906,7 @@ fn render_image(url: &str, alt: &str, ctx: &Ctx) -> AnyElement {
         .min_w_0()
         .flex()
         .flex_col()
+        .items_center()
         .gap(px(4.0))
         .child(
             image
@@ -1920,6 +1921,7 @@ fn render_image(url: &str, alt: &str, ctx: &Ctx) -> AnyElement {
                     .text_size(px(ctx.metrics.text_size - 2.0))
                     .line_height(px(ctx.metrics.line_height - 4.0))
                     .text_color(ctx.palette.ghost)
+                    .text_center()
                     .child(SharedString::from(alt.to_owned())),
             )
         })

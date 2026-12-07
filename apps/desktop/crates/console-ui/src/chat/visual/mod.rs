@@ -61,8 +61,11 @@ impl RenderOnce for VisualCard {
                 for block in spec.blocks {
                     match block {
                         VisualBlock::Image { path, alt } => {
-                            col =
-                                col.child(crate::chat::image::ChatImage::new(path, None).alt(alt));
+                            col = col.child(
+                                crate::chat::image::ChatImage::new(path, None)
+                                    .alt(alt)
+                                    .centered(),
+                            );
                         }
                     }
                 }

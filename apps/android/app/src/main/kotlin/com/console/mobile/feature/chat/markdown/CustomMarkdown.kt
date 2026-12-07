@@ -255,9 +255,9 @@ private fun MarkdownImage(url: String, alt: String) {
             model = url,
             contentDescription = alt.ifBlank { null },
             contentScale = ContentScale.Fit,
-            modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
+            modifier = Modifier.widthIn(max = 480.dp).heightIn(max = 360.dp),
         )
-        if (alt.isNotBlank()) Text(alt, color = NewTheme.TextMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+        if (alt.isNotBlank()) Text(alt, color = NewTheme.TextMuted, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
     }
 }
 
