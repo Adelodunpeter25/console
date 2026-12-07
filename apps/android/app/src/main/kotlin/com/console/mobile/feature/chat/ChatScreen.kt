@@ -65,6 +65,10 @@ import kotlinx.coroutines.launch
  * Header (title + files/changes/terminal shortcuts) → message list with run
  * activity + streaming footer → interaction panel or composer.
  */
+// Seeds the first frame of the next chat opened: starting from zero lays the list out with
+// almost no bottom padding, then shifts it once the composer has been measured.
+private var lastBottomChromeHeight = 0.dp
+
 @Composable
 fun ChatScreen(
     onBackToHome: () -> Unit,
@@ -90,7 +94,7 @@ fun ChatScreen(
     // so the list reserves its live height as scroll padding: a fixed pad left
     // the newest row sitting under the expanded composer once the keyboard
     // opened and the bubble grew.
-    var bottomChromeHeight by remember { mutableStateOf(0.dp) }
+    var bottomChromeHeight by remember { mutableStateOf(lastBottomChromeHeight) }
 
     val isNewChat = com.console.mobile.core.chat.isNewChatId(sessionId)
     var sending by remember { mutableStateOf(false) }
@@ -342,6 +346,13 @@ fun ChatScreen(
         },
     )
 
+    // The composer is measured after the list's first layout; keep the newest row clear of it.
+    LaunchedEffect(bottomChromeHeight, transcriptScroll) {
+        if (transcriptScroll.following && !transcriptScroll.listState.isScrollInProgress) {
+            try { transcriptScroll.listState.scrollToBottom() } catch (_: Exception) {}
+        }
+    }
+
     // Scroll to the prompt that is `fromEnd` user messages back from the newest
     // (0 = newest), paging older history in first when it is not loaded. Counting
     // from the end needs no message id, which this session's own prompts lack.
@@ -441,7 +452,10 @@ fun ChatScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .onSizeChanged { bottomChromeHeight = with(density) { it.height.toDp() } },
+                .onSizeChanged {
+                    bottomChromeHeight = with(density) { it.height.toDp() }
+                    lastBottomChromeHeight = bottomChromeHeight
+                },
         ) {
             Column {
                 if (subagentPanelOpen && subagents.isNotEmpty()) {
