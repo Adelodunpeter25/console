@@ -252,7 +252,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	frozenCaps := capabilityNames(enabled)
 	setup := s.prompts.frozenSetup(sessionID, frozenCaps, func() string {
 		text := strings.TrimSpace(prompt.Setup + "\n\n" + codemode.SetupHint)
-		if list := builtinSkillsSetup(string(permissions.FullAccess)); list != "" {
+		if list := BuiltinSkillsSetup(string(permissions.FullAccess)); list != "" {
 			text = strings.TrimSpace(text + "\n\n" + list)
 		}
 		for _, c := range enabled {

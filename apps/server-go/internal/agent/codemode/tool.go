@@ -46,11 +46,14 @@ func NewCodeResetTool(rt *Runtime) tools.Tool {
 	)
 }
 
+// ChainingHint is the one setup line under evaluation in the bench A/B.
+const ChainingHint = "Chain related steps in one call: read, decide, edit and verify together. Variables persist across calls; do not open a new code call for each step."
+
 // SetupHint is included in the model's setup instructions when Code Mode is active.
 const SetupHint = `# Code Mode Active
 You interact with the workspace and tools through the ` + "`code`" + ` tool (JavaScript REPL).
 Direct tools are replaced by asynchronous JavaScript functions inside the script.
-Chain related steps in one call: read, decide, edit and verify together. Variables persist across calls; do not open a new code call for each step.
+` + ChainingHint + `
 PLAN MODE: if the user asks for changes, call await requestFullAccess("short reason") inside code FIRST — before any write attempt.
 
 - Reading: file(path) is formatted for display (header + line numbers); to modify a file use fileRaw(path) or edit(), never write(p, await file(p)).

@@ -262,10 +262,10 @@ func (c Capability) allowedIn(mode string) bool {
 	return permissions.Resolve(permissions.Mode(mode), c.Tier) != permissions.Deny
 }
 
-// builtinSkillsSetup lists the built-in skills usable in a mode, so the model
+// BuiltinSkillsSetup lists the built-in skills usable in a mode, so the model
 // knows they exist and can read the full reference when a task needs it.
 // Gated tools are named in their line; the reference loads on demand.
-func builtinSkillsSetup(mode string) string {
+func BuiltinSkillsSetup(mode string) string {
 	var lines []string
 	for _, c := range Capabilities {
 		if !c.allowedIn(mode) {

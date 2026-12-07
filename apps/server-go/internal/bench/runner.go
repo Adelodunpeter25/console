@@ -11,10 +11,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/codemode"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/permissions"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/systemprompt"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/run"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/browser"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/browseruse"
 )
@@ -39,6 +41,11 @@ type Options struct {
 	Log io.Writer
 	// BrowserFixtureURL is exported to browser task setup/check shells.
 	BrowserFixtureURL string
+	// CodeMode loads the production Code Mode setup, tools and capability
+	// gates instead of the base tool list.
+	CodeMode bool
+	// NoChainHint removes the chaining line from the setup A/B.
+	NoChainHint bool
 	// OnProgress, when set, receives the results after every run so a
 	// crash or stop never loses finished work.
 	OnProgress func(*Results)
@@ -62,14 +69,16 @@ type RunResult struct {
 
 // Results is a full bench run, written as JSON.
 type Results struct {
-	Provider   string            `json:"provider"`
-	Model      string            `json:"model"`
-	Commit     string            `json:"commit"`
-	Flags      map[string]string `json:"flags,omitempty"`
-	Started    time.Time         `json:"started"`
-	Aborted    string            `json:"aborted,omitempty"`
-	PriceKnown bool              `json:"priceKnown"`
-	Runs       []RunResult       `json:"runs"`
+	Provider    string            `json:"provider"`
+	Model       string            `json:"model"`
+	Commit      string            `json:"commit"`
+	Flags       map[string]string `json:"flags,omitempty"`
+	CodeMode    bool              `json:"codeMode,omitempty"`
+	NoChainHint bool              `json:"noChainHint,omitempty"`
+	Started     time.Time         `json:"started"`
+	Aborted     string            `json:"aborted,omitempty"`
+	PriceKnown  bool              `json:"priceKnown"`
+	Runs        []RunResult       `json:"runs"`
 }
 
 // ErrBudget marks a run stopped by the usage guard.
@@ -119,6 +128,7 @@ func Run(ctx context.Context, opts Options) (*Results, error) {
 	_, known := PriceFor(opts.Model)
 	results := &Results{
 		Provider: opts.ProviderID, Model: opts.Model, Commit: commit, Flags: opts.Flags,
+		CodeMode: opts.CodeMode, NoChainHint: opts.NoChainHint,
 		Started: time.Now().UTC(), PriceKnown: known,
 	}
 	for _, task := range opts.Tasks {
@@ -200,7 +210,8 @@ func runOne(parent context.Context, opts Options, commit string, task Task, run 
 	if task.Browser {
 		agentPrompt = strings.ReplaceAll(agentPrompt, "$BENCH_BROWSER_URL", opts.BrowserFixtureURL)
 	}
-	agent, toolDefs := buildAgent(opts, dir, task, browserMgr, browseruseMgr)
+	sessionID := fmt.Sprintf("bench-%s-%d", task.ID, run)
+	agent, toolDefs := buildAgent(opts, dir, task, browserMgr, browseruseMgr, sessionID)
 	agent.OnRequest = func(b loop.Breakdown) { addSources(result.Sources, b) }
 	events, err := agent.Run(ctx, "bench-"+task.ID, agentPrompt, toolDefs)
 	answer := ""
@@ -242,7 +253,7 @@ func runOne(parent context.Context, opts Options, commit string, task Task, run 
 
 // buildAgent mirrors the app's run setup (run/turns.go): same system
 // prompt builder and default tools, full-access mode, auto-answered asks.
-func buildAgent(opts Options, dir string, task Task, browserMgr *browser.Manager, browseruseMgr *browseruse.Manager) (*loop.Agent, []tools.Definition) {
+func buildAgent(opts Options, dir string, task Task, browserMgr *browser.Manager, browseruseMgr *browseruse.Manager, sessionID string) (*loop.Agent, []tools.Definition) {
 	prompt := systemprompt.BuildSystemPrompt(systemprompt.BuildOptions{
 		Cwd: dir, Model: opts.Model,
 	})
@@ -282,16 +293,52 @@ func buildAgent(opts Options, dir string, task Task, browserMgr *browser.Manager
 		}
 	}
 	registry := tools.NewRegistry(toolList...)
-	agent := loop.New(opts.Provider, loop.NewExecutor(registry, permissions.FullAccess), nil)
+	executor := loop.NewExecutor(registry, permissions.FullAccess)
+	setup := prompt.Setup
+	hint := codemode.SetupHint
+	if opts.CodeMode {
+		state := &parityState{}
+		if err := loadParityTools(registry, state, sessionID, "", dir); err != nil {
+			fmt.Fprintf(os.Stderr, "bench parity load failed: %v\n", err)
+		}
+		if opts.NoChainHint {
+			hint = strings.ReplaceAll(hint, codemode.ChainingHint+"\n", "")
+		}
+		setup = paritySetup(prompt.Setup, hint)
+	}
+
+	agent := loop.New(opts.Provider, executor, nil)
 	agent.Usage = usage
 	agent.SystemPrompt = prompt.StableSystem
-	agent.Setup = prompt.Setup
+	agent.Setup = setup
 	for _, s := range prompt.Sections {
 		agent.SystemSections = append(agent.SystemSections, loop.NamedText{Name: s.Name, Content: s.Content})
 	}
+	if opts.CodeMode {
+		agent.SystemSections = append(agent.SystemSections,
+			loop.NamedText{Name: "code-mode-setup", Content: hint},
+			loop.NamedText{Name: "builtin-skills", Content: run.BuiltinSkillsSetup(string(permissions.FullAccess))},
+		)
+		cm := codemode.NewManager(nil, func() permissions.Mode { return permissions.FullAccess })
+		if rt, err := cm.Get(sessionID, executor); err == nil {
+			registry.Add(codemode.NewCodeTool(rt), codemode.NewCodeResetTool(rt))
+		} else {
+			fmt.Fprintf(os.Stderr, "bench codemode init failed: %v\n", err)
+		}
+		agent.ToolDefs = func() []tools.Definition {
+			var defs []tools.Definition
+			for _, def := range registry.Definitions() {
+				switch def.Name {
+				case "code", "codeReset", "code_reset":
+					defs = append(defs, def)
+				}
+			}
+			return defs
+		}
+	}
 	agent.Model = opts.Model
 	agent.CacheRetention = loop.CacheShort
-	agent.ConversationID = fmt.Sprintf("bench-%s-%d:%s:%s", task.ID, time.Now().UnixNano(), opts.ProviderID, opts.Model)
+	agent.ConversationID = fmt.Sprintf("%s:%s:%s", sessionID, opts.ProviderID, opts.Model)
 	return agent, registry.Definitions()
 }
 

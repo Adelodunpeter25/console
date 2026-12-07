@@ -19,6 +19,7 @@ const (
 	ErrClassTimeout     = "timeout"
 	ErrClassAborted     = "aborted"
 	ErrClassDenied      = "denied"
+	ErrClassGated       = "gated"
 	ErrClassUnknownTool = "unknown_tool"
 	ErrClassUnknown     = "unknown"
 )
@@ -30,6 +31,7 @@ var errorPatterns = []struct {
 	patterns []string
 }{
 	{ErrClassAborted, []string{"cancelled by user abort", "context canceled", "run ended"}},
+	{ErrClassGated, []string{"before reading the", "not run:"}},
 	{ErrClassUnknownTool, []string{"unknown tool:"}},
 	{ErrClassDenied, []string{"denied permission", "is denied in", "requires approval"}},
 	{ErrClassTimeout, []string{"timed out", "timeout", "deadline exceeded"}},
@@ -62,6 +64,7 @@ type ToolStat struct {
 	Calls       int            `json:"calls"`
 	Errors      int            `json:"errors"`
 	ErrorsBy    map[string]int `json:"errorsBy,omitempty"`
+	Inner       map[string]int `json:"inner,omitempty"`
 	ResultBytes int            `json:"resultBytes"`
 }
 
@@ -90,6 +93,15 @@ func (s *ToolStats) Record(result tools.ToolResult) {
 	}
 	stat.Calls++
 	stat.ResultBytes += len(text)
+	for _, call := range result.Calls {
+		if call.Tool == "" {
+			continue
+		}
+		if stat.Inner == nil {
+			stat.Inner = map[string]int{}
+		}
+		stat.Inner[call.Tool]++
+	}
 	if !result.IsError {
 		return
 	}
@@ -119,6 +131,12 @@ func (s *ToolStats) Snapshot() map[string]ToolStat {
 			copyStat.ErrorsBy = make(map[string]int, len(stat.ErrorsBy))
 			for k, v := range stat.ErrorsBy {
 				copyStat.ErrorsBy[k] = v
+			}
+		}
+		if stat.Inner != nil {
+			copyStat.Inner = make(map[string]int, len(stat.Inner))
+			for k, v := range stat.Inner {
+				copyStat.Inner[k] = v
 			}
 		}
 		out[name] = copyStat

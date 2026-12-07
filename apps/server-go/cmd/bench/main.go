@@ -60,6 +60,8 @@ func run() error {
 	out := flag.String("out", "", "results JSON path")
 	prev := flag.String("prev", "", "previous results file for the cost estimate")
 	yes := flag.Bool("yes", false, "skip the cost-estimate confirmation")
+	codeMode := flag.Bool("code-mode", false, "run with production Code Mode setup, tools and gates")
+	noChainHint := flag.Bool("no-chain-hint", false, "remove the chaining line from Code Mode setup (A/B control)")
 	commit := flag.String("commit", "HEAD", "commit to check out for every run")
 	flag.Parse()
 
@@ -119,7 +121,7 @@ func run() error {
 	results, runErr := bench.Run(ctx, bench.Options{
 		Provider: provider, ProviderID: *providerID, Model: *model,
 		Tasks: tasks, Runs: *runs, Repo: repo, Commit: *commit,
-		Flags: flags, Budget: budget, OnProgress: save,
+		Flags: flags, CodeMode: *codeMode, NoChainHint: *noChainHint, Budget: budget, OnProgress: save,
 	})
 	if results != nil {
 		save(results)
