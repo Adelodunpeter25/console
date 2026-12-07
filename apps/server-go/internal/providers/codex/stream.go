@@ -21,6 +21,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/stream"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/shared"
+	imageutil "github.com/Adelodunpeter25/console/apps/server-go/internal/utils/image"
 )
 
 // Provider streams Codex Responses turns. HTTPClient and BaseURL are
@@ -73,9 +74,13 @@ func ConvertInput(messages []any) []map[string]any {
 		case loop.UserMessage:
 			content := []map[string]any{{"type": "input_text", "text": msg.Content}}
 			for _, a := range msg.Attachments {
+				mime := imageutil.NormalizeProviderMime(a.MimeType)
+				if mime == "" {
+					continue
+				}
 				content = append(content, map[string]any{
 					"type":      "input_image",
-					"image_url": fmt.Sprintf("data:%s;base64,%s", a.MimeType, a.Data),
+					"image_url": fmt.Sprintf("data:%s;base64,%s", mime, a.Data),
 					"detail":    "auto",
 				})
 			}

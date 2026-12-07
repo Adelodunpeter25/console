@@ -22,12 +22,8 @@ fn image_mime_from_path(path: &Path) -> Option<&'static str> {
         Some("jpg") | Some("jpeg") => Some("image/jpeg"),
         Some("gif") => Some("image/gif"),
         Some("webp") => Some("image/webp"),
-        Some("bmp") => Some("image/bmp"),
-        Some("svg") => Some("image/svg+xml"),
-        Some("tif") | Some("tiff") => Some("image/tiff"),
-        Some("ico") => Some("image/x-icon"),
-        Some("avif") => Some("image/avif"),
-        Some("heic") | Some("heif") => Some("image/heic"),
+        // Providers support these formats inconsistently. Reject them at the
+        // boundary instead of letting the upstream API return a 400.
         _ => None,
     }
 }
@@ -51,6 +47,17 @@ fn image_attachment_from_clipboard(image: &gpui::Image) -> ImageAttachment {
     ImageAttachment {
         data: base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &image.bytes),
         mime_type: image.format.mime_type().to_string(),
+    }
+}
+
+/// Normalize a client MIME label once, before the image becomes a chip.
+fn normalize_client_image_mime(mime: &str) -> Option<&'static str> {
+    match mime.to_ascii_lowercase().as_str() {
+        "image/png" => Some("image/png"),
+        "image/jpeg" | "image/jpg" => Some("image/jpeg"),
+        "image/gif" => Some("image/gif"),
+        "image/webp" => Some("image/webp"),
+        _ => None,
     }
 }
 
@@ -219,9 +226,26 @@ impl ConsoleDesktopApp {
         if items.is_empty() {
             return;
         }
+        let mut supported = Vec::with_capacity(items.len());
+        let mut rejected = 0;
+        for item in items {
+            match normalize_client_image_mime(&item.mime_type) {
+                Some(mime) => supported.push(ImageAttachment {
+                    data: item.data,
+                    mime_type: mime.to_string(),
+                }),
+                None => rejected += 1,
+            }
+        }
+        if rejected > 0 {
+            self.set_error("Unsupported image format. Use PNG, JPEG, GIF, or WebP.", cx);
+        }
+        if supported.is_empty() {
+            return;
+        }
         let first = self.attachments_for_pane(key).len() + 1;
-        let count = items.len();
-        self.append_attachments_for_pane(key, items);
+        let count = supported.len();
+        self.append_attachments_for_pane(key, supported);
         self.composer_for_attachment_key(key)
             .update(cx, |input, cx| {
                 for number in first..first + count {

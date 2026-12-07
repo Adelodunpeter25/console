@@ -23,6 +23,8 @@ import (
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/mcp"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
+	imageutil "github.com/Adelodunpeter25/console/apps/server-go/internal/utils/image"
+	"github.com/MoeForge/moego/base64"
 )
 
 // setStatus persists the indexed session status that session lists and the
@@ -190,6 +192,45 @@ func (s *Service) persistRunError(sessionID string, err error) {
 	}); appendErr != nil {
 		slog.Warn("run: persist error message failed", "session", sessionID, "error", appendErr)
 	}
+}
+
+// normalizePromptAttachments narrows client image formats to the four types
+// accepted by the model providers. It sniffs the bytes so a wrong MIME label
+// cannot smuggle an unsupported payload upstream; BMP/TIFF are re-encoded,
+// while formats without a standard decoder are rejected before any HTTP call.
+func normalizePromptAttachments(items []Attachment) ([]Attachment, error) {
+	out := make([]Attachment, 0, len(items))
+	for i, item := range items {
+		raw, err := base64.StdEncoding.DecodeString(item.Data)
+		if err != nil || len(raw) == 0 {
+			return nil, fmt.Errorf("attachment %d is not valid base64 image data", i+1)
+		}
+		mime := imageutil.SniffMime(raw)
+		label := strings.TrimSpace(strings.ToLower(item.MimeType))
+		if mime == "" {
+			switch label {
+			case "image/bmp", "image/x-ms-bmp", "image/tiff":
+				mime = label
+			case "image/jpg":
+				mime = "image/jpeg"
+			default:
+				return nil, fmt.Errorf("attachment %d has unsupported MIME type %q", i+1, item.MimeType)
+			}
+		}
+		if normalized := imageutil.NormalizeProviderMime(mime); normalized != "" {
+			out = append(out, Attachment{Data: item.Data, MimeType: normalized})
+			continue
+		}
+		payload, err := imageutil.Fit(raw, mime)
+		if err != nil || payload.Mime == "" {
+			return nil, fmt.Errorf("attachment %d has format %q that cannot be converted", i+1, item.MimeType)
+		}
+		out = append(out, Attachment{
+			Data:     base64.StdEncoding.EncodeToString(payload.Data),
+			MimeType: imageutil.NormalizeProviderMime(payload.Mime),
+		})
+	}
+	return out, nil
 }
 
 // nextTurn decides whether a staged prompt drains as the next turn. A clean
@@ -393,6 +434,12 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	if dto.Synthetic {
 		wakeLabel = wakeMessage(dto.woken)
 	}
+	attachments, err := normalizePromptAttachments(dto.Attachments)
+	if err != nil {
+		err = fmt.Errorf("Unsupported image format: %w", err)
+		hub.Broadcast(loop.Event{Kind: loop.EventError, Text: err.Error()})
+		return err
+	}
 	user := loop.UserMessage{
 		Role:         loop.RoleUser,
 		Content:      dto.Text,
@@ -403,7 +450,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		ApprovalMode: string(mode),
 		WakeLabel:    wakeLabel,
 	}
-	for _, a := range dto.Attachments {
+	for _, a := range attachments {
 		user.Attachments = append(user.Attachments, loop.ImageAttachment{Data: a.Data, MimeType: a.MimeType})
 	}
 

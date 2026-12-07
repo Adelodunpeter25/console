@@ -14,6 +14,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	exav1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/exa/v1"
+	imageutil "github.com/Adelodunpeter25/console/apps/server-go/internal/utils/image"
 )
 
 // deterministicUUID formats the leading 128 bits of seed's SHA-256 as a
@@ -88,7 +89,9 @@ func userPrompt(msg loop.UserMessage, messageID string) *exav1.ChatMessagePrompt
 		if a.Data == "" {
 			continue
 		}
-		p.Images = append(p.Images, &exav1.ImageData{Base64Data: a.Data, MimeType: a.MimeType})
+		if mime := imageutil.NormalizeProviderMime(a.MimeType); mime != "" {
+			p.Images = append(p.Images, &exav1.ImageData{Base64Data: a.Data, MimeType: mime})
+		}
 	}
 	return p
 }

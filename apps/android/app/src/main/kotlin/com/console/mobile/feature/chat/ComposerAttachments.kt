@@ -76,8 +76,15 @@ fun rememberAttachmentPicker(sessionId: String, hold: ComposerHold? = null): () 
     }
 }
 
+private val supportedImageMimes = setOf("image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp")
+
 private fun readAttachment(context: Context, uri: Uri): ImageAttachment? = try {
-    val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
+    val rawMime = context.contentResolver.getType(uri)?.lowercase() ?: "image/jpeg"
+    val mime = when (rawMime) {
+        "image/jpg" -> "image/jpeg"
+        in supportedImageMimes -> rawMime
+        else -> return null
+    }
     context.contentResolver.openInputStream(uri)?.use { stream ->
         val bytes = stream.readBytes()
         // A memory guard, not a product limit: one oversized photo should not

@@ -9,6 +9,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/shared"
+	imageutil "github.com/Adelodunpeter25/console/apps/server-go/internal/utils/image"
 )
 
 // ConvertChatMessages maps the loop's typed and JSON-decoded history to
@@ -59,9 +60,13 @@ func ConvertResponsesMessages(messages []any) []map[string]any {
 			}
 			content := []map[string]any{{"type": "input_text", "text": user.Content}}
 			for _, attachment := range user.Attachments {
+				mime := imageutil.NormalizeProviderMime(attachment.MimeType)
+				if mime == "" {
+					continue
+				}
 				content = append(content, map[string]any{
 					"type":      "input_image",
-					"image_url": fmt.Sprintf("data:%s;base64,%s", attachment.MimeType, attachment.Data),
+					"image_url": fmt.Sprintf("data:%s;base64,%s", mime, attachment.Data),
 				})
 			}
 			out = append(out, map[string]any{"role": "user", "content": content})
@@ -227,10 +232,14 @@ func chatUserContent(user loop.UserMessage) any {
 	}
 	content := []map[string]any{{"type": "text", "text": user.Content}}
 	for _, attachment := range user.Attachments {
+		mime := imageutil.NormalizeProviderMime(attachment.MimeType)
+		if mime == "" {
+			continue
+		}
 		content = append(content, map[string]any{
 			"type": "image_url",
 			"image_url": map[string]any{
-				"url": fmt.Sprintf("data:%s;base64,%s", attachment.MimeType, attachment.Data),
+				"url": fmt.Sprintf("data:%s;base64,%s", mime, attachment.Data),
 			},
 		})
 	}

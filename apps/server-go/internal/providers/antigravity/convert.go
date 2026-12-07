@@ -10,6 +10,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/shared"
+	imageutil "github.com/Adelodunpeter25/console/apps/server-go/internal/utils/image"
 )
 
 // LegacyThoughtSignature is used only for legacy histories created before
@@ -141,7 +142,9 @@ func ConvertMessages(messages []any, opts ConvertMessagesOptions) []GeminiConten
 				parts = append(parts, textPart(text, ""))
 			}
 			for _, att := range msg.Attachments {
-				parts = append(parts, inlineDataPart(att.Data, att.MimeType))
+				if mime := imageutil.NormalizeProviderMime(att.MimeType); mime != "" {
+					parts = append(parts, inlineDataPart(att.Data, mime))
+				}
 			}
 			rawTurns = append(rawTurns, GeminiContent{Role: "user", Parts: parts})
 

@@ -8,10 +8,13 @@ import (
 	"image"
 	_ "image/gif"
 	"image/jpeg"
+	"strings"
 
 	"github.com/MoeForge/moego/base64"
 	"github.com/MoeForge/moego/png"
+	_ "golang.org/x/image/bmp"
 	"golang.org/x/image/draw"
+	_ "golang.org/x/image/tiff"
 )
 
 const (
@@ -43,12 +46,30 @@ func SniffMime(prefix []byte) string {
 		return "image/png"
 	case bytes.HasPrefix(prefix, []byte{0xff, 0xd8, 0xff}):
 		return "image/jpeg"
-	case bytes.HasPrefix(prefix, []byte{0x47, 0x49, 0x46, 0x38}):
+	case bytes.HasPrefix(prefix, []byte("GIF8")):
 		return "image/gif"
 	case len(prefix) >= 12 && bytes.HasPrefix(prefix, []byte("RIFF")) && bytes.Equal(prefix[8:12], []byte("WEBP")):
 		return "image/webp"
+	case bytes.HasPrefix(prefix, []byte("BM")):
+		return "image/bmp"
+	case bytes.HasPrefix(prefix, []byte("II*")) || bytes.HasPrefix(prefix, []byte("MM*")):
+		return "image/tiff"
 	}
 	return ""
+}
+
+// NormalizeProviderMime maps a client or stored MIME label to one of the four
+// image formats accepted by the model APIs. Nothing else is passed through:
+// unsupported formats become a text placeholder at the provider boundary.
+func NormalizeProviderMime(mime string) string {
+	switch strings.TrimSpace(strings.ToLower(mime)) {
+	case "image/jpg":
+		return "image/jpeg"
+	case "image/jpeg", "image/png", "image/gif", "image/webp":
+		return strings.TrimSpace(strings.ToLower(mime))
+	default:
+		return ""
+	}
 }
 
 // Payload is a sniffed, size-checked image ready for passthrough or encode.
