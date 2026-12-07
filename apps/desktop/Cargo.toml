@@ -5,6 +5,7 @@ members = [
     "crates/console-proto",
     "crates/console-shared",
     "crates/console-ui",
+    "crates/console-zgx",
     "src",
 ]
 resolver = "2"
@@ -41,6 +42,10 @@ console-ui = { path = "crates/console-ui" }
 # Update together with the zed gpui rev in Cargo.lock — see the gpui note above.
 syntax = { git = "https://github.com/Adelodunpeter25/gpui-editor.git", rev = "27cba26750ee9ebe88789a170ef46438a78e2fd8" }
 editor-ui = { git = "https://github.com/Adelodunpeter25/gpui-editor.git", rev = "27cba26750ee9ebe88789a170ef46438a78e2fd8" }
+
+# zgx port: exact releases, no git patches until one of the documented gaps bites.
+zgx = "=0.2.1"
+zgx-desktop = "=0.2.1"
 
 # Serialization & Networking
 serde = { version = "1.0", features = ["derive"] }
