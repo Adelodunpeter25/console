@@ -40,7 +40,7 @@ type Manager struct {
 // NewManager creates a browser manager with a persistent profile directory.
 // Chromium is started lazily on first use.
 func NewManager() *Manager {
-	return NewManagerWithDir(filepath.Join(utils.ConsoleStorageDir(), "browser-profile"))
+	return NewManagerWithDir(filepath.Join(utils.ProjectsDir(), "browser-profile"))
 }
 
 // NewManagerWithDir creates a browser manager using userDataDir for Chromium's
