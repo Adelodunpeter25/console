@@ -262,7 +262,7 @@ func chatAssistant(parts []any) (map[string]any, bool) {
 	if len(textParts) > 0 {
 		message["content"] = strings.Join(textParts, "")
 	} else {
-		message["content"] = nil
+		message["content"] = ""
 	}
 	if len(toolCalls) > 0 {
 		message["tool_calls"] = toolCalls
