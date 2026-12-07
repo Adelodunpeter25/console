@@ -2,7 +2,7 @@ use zgx::{compose::prelude::*, theme::token};
 
 use crate::icons::{IconName, app_icon};
 
-pub const ROW_HEIGHT: f32 = 44.;
+pub const ROW_HEIGHT: f32 = 48.;
 pub const ROW_PADDING_X: f32 = 6.;
 pub const ROW_RADIUS: f32 = 6.;
 pub const ROW_GAP: f32 = 6.;

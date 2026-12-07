@@ -54,10 +54,12 @@ pub fn session_row(state: &AppState, session: &RemoteSession) -> View {
 
     let meta = session.server.clone();
     let title = session.display_title();
+    let settled = session.settled;
 
     row_container(row_id, move || {
         selected_for_row.get().as_deref() == Some(row_match.as_str())
     })
+    .opacity(if settled { 0.7 } else { 1. })
     .child(status_view)
     .child(
         column()

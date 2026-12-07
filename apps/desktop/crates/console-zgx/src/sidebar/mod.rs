@@ -94,11 +94,40 @@ fn rows(state: &AppState) -> Vec<Row> {
         return rows;
     }
 
+    let visible: Vec<RemoteSession> = sessions
+        .into_iter()
+        .filter(|session| {
+            filter.is_none_or(|selected| {
+                state
+                    .servers
+                    .get(selected)
+                    .is_some_and(|server| server.name == session.server)
+            })
+        })
+        .collect();
+
+    let pinned: Vec<_> = visible
+        .iter()
+        .filter(|session| session.pinned)
+        .cloned()
+        .collect();
+    if !pinned.is_empty() {
+        let key = "@pinned".to_string();
+        rows.push(Row::Section {
+            key: key.clone(),
+            label: "Pinned",
+            count: pinned.len(),
+        });
+        if !is_collapsed(&collapsed, &key) {
+            rows.extend(pinned.into_iter().map(|session| Row::Session(session.id)));
+        }
+    }
+
     for (server_index, server) in state.servers.iter().enumerate() {
         if filter.is_some_and(|selected| selected != server_index) {
             continue;
         }
-        let owned = sessions_for_server(&sessions, &server.name);
+        let owned = sessions_for_server(&visible, &server.name);
         if owned.is_empty() {
             continue;
         }
@@ -109,6 +138,9 @@ fn rows(state: &AppState) -> Vec<Row> {
 
         let mut projects: Vec<String> = Vec::new();
         for session in &owned {
+            if session.pinned || session.settled {
+                continue;
+            }
             let project = session.project();
             if !projects.contains(&project) {
                 projects.push(project);
@@ -118,9 +150,14 @@ fn rows(state: &AppState) -> Vec<Row> {
         for project in projects {
             let group: Vec<RemoteSession> = owned
                 .iter()
-                .filter(|session| session.project() == project)
+                .filter(|session| {
+                    !session.pinned && !session.settled && session.project() == project
+                })
                 .cloned()
                 .collect();
+            if group.is_empty() {
+                continue;
+            }
             let key = format!("{server_index}:{project}");
             rows.push(Row::Project {
                 server: server_index,
@@ -128,46 +165,26 @@ fn rows(state: &AppState) -> Vec<Row> {
                 name: project,
                 count: group.len(),
             });
-            if is_collapsed(&collapsed, &key) {
-                continue;
+            if !is_collapsed(&collapsed, &key) {
+                rows.extend(group.into_iter().map(|session| Row::Session(session.id)));
             }
+        }
+    }
 
-            let pinned: Vec<_> = group.iter().filter(|s| s.pinned).cloned().collect();
-            let settled: Vec<_> = group
-                .iter()
-                .filter(|s| !s.pinned && s.settled)
-                .cloned()
-                .collect();
-            let active: Vec<_> = group
-                .iter()
-                .filter(|s| !s.pinned && !s.settled)
-                .cloned()
-                .collect();
-
-            let pinned_key = format!("{key}:pinned");
-            if !pinned.is_empty() {
-                rows.push(Row::Section {
-                    key: pinned_key.clone(),
-                    label: "Pinned",
-                    count: pinned.len(),
-                });
-                if !is_collapsed(&collapsed, &pinned_key) {
-                    rows.extend(pinned.into_iter().map(|s| Row::Session(s.id)));
-                }
-            }
-            rows.extend(active.into_iter().map(|s| Row::Session(s.id)));
-
-            let settled_key = format!("{key}:settled");
-            if !settled.is_empty() {
-                rows.push(Row::Section {
-                    key: settled_key.clone(),
-                    label: "Settled",
-                    count: settled.len(),
-                });
-                if !is_collapsed(&collapsed, &settled_key) {
-                    rows.extend(settled.into_iter().map(|s| Row::Session(s.id)));
-                }
-            }
+    let settled: Vec<_> = visible
+        .iter()
+        .filter(|session| !session.pinned && session.settled)
+        .cloned()
+        .collect();
+    if !settled.is_empty() {
+        let key = "@settled".to_string();
+        rows.push(Row::Section {
+            key: key.clone(),
+            label: "Settled",
+            count: settled.len(),
+        });
+        if !is_collapsed(&collapsed, &key) {
+            rows.extend(settled.into_iter().map(|session| Row::Session(session.id)));
         }
     }
 
@@ -190,7 +207,7 @@ fn create_session(state: &AppState, tasks: &TaskSpawner, server_index: usize) {
 fn row_height(row: &Row) -> f32 {
     match row {
         Row::Server { .. } | Row::Project { .. } | Row::Section { .. } | Row::Search(_) => 36.,
-        Row::Session(_) => 48.,
+        Row::Session(_) => 55.,
     }
 }
 
@@ -317,7 +334,7 @@ pub fn sidebar(state: &AppState, cx: &WindowContext) -> View {
     let build_tasks = tasks.clone();
     let list = virtual_list(
         state.sidebar_offset.clone(),
-        48.,
+        55.,
         4,
         move || rows(&list_state).len(),
         |index| index,
