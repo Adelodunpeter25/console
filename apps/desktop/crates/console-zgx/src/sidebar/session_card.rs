@@ -1,6 +1,6 @@
 use zgx::{compose::prelude::*, theme::token};
 
-use crate::{backend::RemoteSession, icons::provider_app_icon};
+use crate::{icons::provider_app_icon, state::sessions::RemoteSession};
 
 pub fn session_card(session: &RemoteSession) -> View {
     column()

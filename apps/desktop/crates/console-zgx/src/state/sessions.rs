@@ -1,4 +1,4 @@
-use console_core::{ConsoleClient, CreateSessionDto};
+use console_core::{ConsoleClient, CreateSessionDto, UpdateSessionDto};
 
 use crate::server_config::ServerConfig;
 
@@ -34,15 +34,16 @@ impl RemoteSession {
     }
 }
 
-/// One client per configured server, with its own device token. Session rows
-/// stay attached to the server that returned them; no voting or merging by id.
-pub async fn load_sessions(servers: Vec<ServerConfig>) -> (Vec<RemoteSession>, Vec<String>) {
+pub fn client(server: &ServerConfig) -> ConsoleClient {
+    ConsoleClient::new_with_auth(Some(server.url.clone()), Some(server.token.clone()))
+}
+
+pub async fn load(servers: &[ServerConfig]) -> (Vec<RemoteSession>, Vec<String>) {
     let mut sessions = Vec::new();
     let mut errors = Vec::new();
 
     for server in servers {
-        let client =
-            ConsoleClient::new_with_auth(Some(server.url.clone()), Some(server.token.clone()));
+        let client = client(server);
         match client.sessions.list(None, None).await {
             Ok(rows) => {
                 for row in rows {
@@ -78,12 +79,11 @@ pub async fn load_sessions(servers: Vec<ServerConfig>) -> (Vec<RemoteSession>, V
     (sessions, errors)
 }
 
-pub async fn create_session(server: &ServerConfig) -> Result<(), String> {
-    let client = ConsoleClient::new_with_auth(Some(server.url.clone()), Some(server.token.clone()));
+pub async fn create(server: &ServerConfig) -> Result<(), String> {
     let cwd = std::env::current_dir()
         .ok()
         .and_then(|path| path.to_str().map(str::to_owned));
-    client
+    client(server)
         .sessions
         .create(CreateSessionDto {
             cwd,
@@ -98,4 +98,50 @@ pub async fn create_session(server: &ServerConfig) -> Result<(), String> {
         .await
         .map(|_| ())
         .map_err(|error| format!("{}: {error}", server.name))
+}
+
+pub async fn set_pinned(server: &ServerConfig, id: &str, pinned: bool) -> Result<(), String> {
+    client(server)
+        .sessions
+        .update(
+            id,
+            UpdateSessionDto {
+                pinned: Some(pinned),
+                ..Default::default()
+            },
+        )
+        .await
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
+pub async fn mark_read(server: &ServerConfig, id: &str) -> Result<(), String> {
+    client(server)
+        .sessions
+        .mark_read(id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+pub async fn settle(server: &ServerConfig, id: &str) -> Result<(), String> {
+    client(server)
+        .sessions
+        .settle(id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+pub async fn rename(server: &ServerConfig, id: &str, title: &str) -> Result<(), String> {
+    client(server)
+        .sessions
+        .update(
+            id,
+            UpdateSessionDto {
+                title: Some(title.to_owned()),
+                ..Default::default()
+            },
+        )
+        .await
+        .map(|_| ())
+        .map_err(|error| error.to_string())
 }

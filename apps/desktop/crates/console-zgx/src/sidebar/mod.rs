@@ -8,9 +8,11 @@ use zgx::{compose::prelude::*, reactive::Signal, theme::token};
 use zgx_desktop::{TaskSpawner, WindowContext};
 
 use crate::{
-    backend::{self, RemoteSession},
     icons::{IconName, app_icon},
-    state::AppState,
+    state::{
+        AppState, layout,
+        sessions::{self, RemoteSession},
+    },
 };
 
 #[derive(Clone)]
@@ -35,19 +37,11 @@ enum Row {
 }
 
 fn collapse_key(signal: Signal<Vec<String>>, key: String) -> impl FnMut() + 'static {
-    move || {
-        signal.update(|keys| {
-            if let Some(at) = keys.iter().position(|each| each == &key) {
-                keys.remove(at);
-            } else {
-                keys.push(key.clone());
-            }
-        });
-    }
+    move || layout::toggle_section(signal.clone(), key.clone())
 }
 
 fn is_collapsed(keys: &[String], key: &str) -> bool {
-    keys.iter().any(|each| each == key)
+    layout::is_collapsed(keys, key)
 }
 
 fn sessions_for_server(sessions: &[RemoteSession], server: &str) -> Vec<RemoteSession> {
@@ -197,7 +191,7 @@ fn create_session(state: &AppState, tasks: &TaskSpawner, server_index: usize) {
     };
     let refresh = state.clone();
     tasks.spawn(async move {
-        if let Err(error) = backend::create_session(&server).await {
+        if let Err(error) = sessions::create(&server).await {
             refresh.error.set(error);
         }
         refresh.refresh().await;

@@ -1523,6 +1523,7 @@ name = "console-zgx"
 version = "0.1.0"
 dependencies = [
  "console-core",
+ "futures-util",
  "libc",
  "rust-embed",
  "tokio",

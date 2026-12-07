@@ -7,6 +7,7 @@ publish = false
 
 [dependencies]
 console-core = { workspace = true }
+futures-util = { workspace = true }
 rust-embed = { workspace = true }
 tokio = { workspace = true }
 zgx = { workspace = true }

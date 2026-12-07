@@ -1,7 +1,6 @@
 //! zgx desktop shell backed by the real Console servers. The GPUI app stays
 //! the `console` binary until the later waves replace it.
 
-mod backend;
 mod icons;
 mod logging;
 mod server_config;
@@ -97,6 +96,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     }
                 }
             });
+            for index in 0..servers.len() {
+                let watcher = state.clone();
+                cx.tasks.spawn(async move {
+                    watcher.watch_events(index).await;
+                });
+            }
         }
 
         if print_bounds {

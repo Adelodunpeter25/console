@@ -2,7 +2,7 @@ use zgx::{compose::prelude::*, theme::token};
 
 use crate::{
     icons::{IconName, app_icon},
-    state::AppState,
+    state::{AppState, workspace as workspace_state},
 };
 
 #[derive(Clone)]
@@ -71,20 +71,7 @@ fn tab_strip(state: &AppState) -> View {
                         .child(text(drag.title.clone()))
                 })
                 .on_drop(move |drag: &TabDrag, _| {
-                    reorder.update(|tabs| {
-                        if drag.id == id {
-                            return;
-                        }
-                        let Some(from) = tabs.iter().position(|tab| tab.id == drag.id) else {
-                            return;
-                        };
-                        let moved = tabs.remove(from);
-                        let to = tabs
-                            .iter()
-                            .position(|tab| tab.id == id)
-                            .unwrap_or(tabs.len());
-                        tabs.insert(to, moved);
-                    });
+                    reorder.update(|tabs| workspace_state::reorder(tabs, drag.id, id));
                 })
         },
     );
@@ -248,12 +235,9 @@ pub fn workspace(state: &AppState) -> View {
         .on_click(move || {
             let next = add_tabs
                 .tabs
-                .with_untracked(|tabs| tabs.iter().map(|tab| tab.id).max().unwrap_or(0) + 1);
+                .with_untracked(|tabs| workspace_state::next_id(tabs));
             add_tabs.tabs.update(|tabs| {
-                tabs.push(crate::state::Tab {
-                    id: next,
-                    title: format!("Tab {}", next + 1),
-                });
+                workspace_state::add(tabs, format!("Tab {}", next + 1));
             });
             add_tabs.active_tab.set(next);
         });

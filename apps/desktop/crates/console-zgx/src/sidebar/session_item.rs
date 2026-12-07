@@ -4,9 +4,8 @@ use zgx::{
 };
 
 use crate::{
-    backend::RemoteSession,
     icons::{IconName, app_icon},
-    state::AppState,
+    state::{AppState, sessions::RemoteSession},
 };
 
 use super::{
