@@ -6,6 +6,8 @@ license.workspace = true
 publish = false
 
 [dependencies]
+console-core = { workspace = true }
+tokio = { workspace = true }
 zgx = { workspace = true }
 zgx-desktop = { workspace = true }
 

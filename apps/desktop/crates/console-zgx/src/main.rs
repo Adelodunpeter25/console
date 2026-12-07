@@ -1,42 +1,20 @@
-//! Wave 0 skeleton: a native zgx window with Console's theme, logging,
-//! single-instance guard and restored frame. The GPUI app remains the `console`
-//! binary until the later waves replace it.
+//! zgx desktop shell backed by the real Console servers. The GPUI app stays
+//! the `console` binary until the later waves replace it.
 
+mod backend;
+mod icons;
 mod logging;
+mod server_config;
+mod shell;
+mod sidebar;
 mod single_instance;
+mod state;
+mod theme;
+mod workspace;
 
 use std::sync::Arc;
 
-use zgx::{
-    compose::prelude::*,
-    scene::Color,
-    theme::{DARK, Theme, ThemeKind, tok, token},
-};
 use zgx_desktop::{Application, FontData, Titlebar, WindowContext, WindowOptions};
-
-const THEME: &str = "console-dark";
-
-fn register_theme(cx: &mut WindowContext) {
-    let themes = cx.ui.theme();
-    themes.declare(token("console.canvas"), Color(0x1A, 0x1A, 0x1A, 255));
-    themes.declare(token("console.chat"), Color(0, 0, 0, 255));
-    themes.declare(token("console.sidebar"), Color(0x18, 0x18, 0x18, 255));
-    themes.declare(token("console.accent"), Color(0xE2, 0x79, 0x5B, 255));
-    themes.register(
-        Theme::new(THEME, ThemeKind::Dark)
-            .extending(DARK)
-            .with(tok::BACKGROUND, Color(0x1A, 0x1A, 0x1A, 255))
-            .with(tok::SURFACE_BASE, Color(0x23, 0x23, 0x23, 255))
-            .with(tok::TEXT_PRIMARY, Color(0xE2, 0xE2, 0xE2, 255))
-            .with(tok::BORDER, Color(0x2A, 0x2A, 0x2A, 255))
-            .with(tok::ACCENT, Color(0xE2, 0x79, 0x5B, 255))
-            .with(token("console.canvas"), Color(0x1A, 0x1A, 0x1A, 255))
-            .with(token("console.chat"), Color(0, 0, 0, 255))
-            .with(token("console.sidebar"), Color(0x18, 0x18, 0x18, 255))
-            .with(token("console.accent"), Color(0xE2, 0x79, 0x5B, 255)),
-    );
-    themes.set(THEME).expect("the Console theme is registered");
-}
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     logging::install();
@@ -45,7 +23,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     };
 
+    let servers = match server_config::load() {
+        Ok(servers) => servers,
+        Err(error) => {
+            eprintln!("{error}");
+            Vec::new()
+        }
+    };
+    let config_error = if servers.is_empty() {
+        Some(format!(
+            "Pair a server and write it to {}",
+            server_config::path().display()
+        ))
+    } else {
+        None
+    };
+
+    let tokio_runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?;
+    let _tokio_guard = tokio_runtime.enter();
+
     let print_bounds = std::env::args().any(|arg| arg == "--print-bounds");
+    let print_sessions = std::env::args().any(|arg| arg == "--print-sessions");
     let mut app = Application::new();
     for bytes in [
         &include_bytes!("../../../assets/fonts/Geist.ttf")[..],
@@ -65,9 +65,39 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         frame_autosave: Some("console.zgx.main".into()),
         ..Default::default()
     })
-    .run(move |cx| {
-        register_theme(cx);
-        cx.render(column().w_full().h_full().bg(tok::BACKGROUND));
+    .run(move |cx: &mut WindowContext| {
+        theme::register(cx);
+        let state = state::AppState::new(&mut cx.ui, servers.clone());
+        let view = shell::shell(&state, cx);
+        cx.render(view);
+
+        if let Some(error) = config_error.clone() {
+            state.error.set(error);
+            state.loading.set(false);
+        } else {
+            let refresh = state.clone();
+            cx.tasks.spawn(async move {
+                refresh.refresh().await;
+                if print_sessions {
+                    refresh.sessions.with_untracked(|sessions| {
+                        for session in sessions {
+                            println!(
+                                "SESSION server={} id={} title={:?} provider={:?} status={}",
+                                session.server,
+                                session.id,
+                                session.display_title(),
+                                session.provider,
+                                session.status
+                            );
+                        }
+                    });
+                    let error = refresh.error.get();
+                    if !error.is_empty() {
+                        println!("SERVER_ERRORS {error}");
+                    }
+                }
+            });
+        }
 
         if print_bounds {
             let bounds = cx.window_info.bounds.clone();
