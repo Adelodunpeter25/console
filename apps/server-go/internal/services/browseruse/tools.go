@@ -51,6 +51,7 @@ func MethodSignatures() []string {
 		"browser.snapshot({tabId?})",
 		"browser.content({tabId?})",
 		"browser.query({selector, tabId?})",
+		"browser.screenshot({tabId?})",
 		"browser.click({selector? | text? | ref?})",
 		"browser.type({text, selector? | ref?})",
 		"browser.waitFor({selector? | text? | url?})",

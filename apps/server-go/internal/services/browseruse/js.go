@@ -136,6 +136,7 @@ func (r *JSRuntime) methods() []jskernel.Method {
 		{Name: "waitFor", Call: r.method(r.waitFor)},
 		{Name: "extract", Call: r.method(r.extract)},
 		{Name: "scroll", Call: r.method(r.scroll)},
+		{Name: "screenshot", Call: r.method(r.screenshot)},
 		{Name: "paginate", Call: r.method(r.paginate)},
 		{Name: "find", Call: r.method(r.find)},
 		{Name: "close", Call: r.method(r.close)},
@@ -162,22 +163,23 @@ func (r *JSRuntime) methods() []jskernel.Method {
 // methodArgs lists the arguments each browser method accepts. Every method
 // must be listed; kernel_test pins the coverage.
 var methodArgs = map[string][]string{
-	"open":     {"url"},
-	"page":     {"tabId"},
-	"tabs":     {},
-	"goto":     {"url", "tabId"},
-	"snapshot": {"selector", "tabId"},
-	"content":  {"selector", "tabId"},
-	"query":    {"selector", "tabId"},
-	"click":    {"ref", "selector", "text", "role", "name", "handle", "tabId"},
-	"type":     {"text", "ref", "selector", "role", "name", "handle", "submit", "tabId"},
-	"waitFor":  {"selector", "text", "url", "timeoutMs", "tabId"},
-	"extract":  {"scope", "items", "fields", "limit", "waitForNew", "waitMs", "tabId"},
-	"scroll":   {"direction", "amount", "tabId"},
-	"paginate": {"itemSelector", "next", "maxPages", "extract", "scope", "tabId"},
-	"find":     {"text", "selector", "role", "name", "tabId"},
-	"close":    {"tabId"},
-	"closeAll": {},
+	"open":       {"url"},
+	"page":       {"tabId"},
+	"tabs":       {},
+	"goto":       {"url", "tabId"},
+	"snapshot":   {"selector", "tabId"},
+	"content":    {"selector", "tabId"},
+	"query":      {"selector", "tabId"},
+	"click":      {"ref", "selector", "text", "role", "name", "handle", "tabId"},
+	"type":       {"text", "ref", "selector", "role", "name", "handle", "submit", "tabId"},
+	"waitFor":    {"selector", "text", "url", "timeoutMs", "tabId"},
+	"extract":    {"scope", "items", "fields", "limit", "waitForNew", "waitMs", "tabId"},
+	"scroll":     {"direction", "amount", "tabId"},
+	"screenshot": {"tabId"},
+	"paginate":   {"itemSelector", "next", "maxPages", "extract", "scope", "tabId"},
+	"find":       {"text", "selector", "role", "name", "tabId"},
+	"close":      {"tabId"},
+	"closeAll":   {},
 }
 
 // method adapts one API function to the kernel's method signature and counts
@@ -297,6 +299,8 @@ func traceTarget(req tools.BrowserActionRequest) string {
 			return req.Ref
 		}
 		return req.Selector
+	case "screenshot":
+		return req.TabID
 	case "close_tab", "switch_tab":
 		return req.TabID
 	}
@@ -523,6 +527,40 @@ func (r *JSRuntime) query(ctx context.Context, args map[string]any) (any, error)
 		return nil, jskernel.Errorf("browser.query could not read its result: %v", err)
 	}
 	return decoded, nil
+}
+
+// screenshot captures the target tab's visible viewport and returns the PNG
+// as an image object. jskernel promotes image-shaped objects in the completion
+// to provider image parts, so the model receives the picture, not base64 text.
+func (r *JSRuntime) screenshot(ctx context.Context, args map[string]any) (any, error) {
+	row, err := r.resolveTarget(ctx, argStringOr(args, "tabId", ""))
+	if err != nil {
+		return nil, err
+	}
+	res, err := r.callAction(ctx, tools.BrowserActionRequest{Action: "screenshot", TabID: row.ID})
+	if err != nil {
+		return nil, err
+	}
+	if res.ImageBase64 == "" {
+		return nil, jskernel.Errorf("browser.screenshot returned no image data")
+	}
+	_, title, liveURL := parseHeader(res.Result)
+	if liveURL == "" {
+		liveURL = row.URL
+	}
+	if title == "" {
+		title = row.Title
+	}
+	return map[string]any{
+		"tabId": row.ID,
+		"url":   liveURL,
+		"title": title,
+		"image": map[string]any{
+			"type":     "image",
+			"data":     res.ImageBase64,
+			"mimeType": "image/png",
+		},
+	}, nil
 }
 
 func (r *JSRuntime) click(ctx context.Context, args map[string]any) (any, error) {

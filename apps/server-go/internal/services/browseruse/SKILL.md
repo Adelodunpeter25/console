@@ -42,6 +42,7 @@ All of these act on the active tab; pass `{tabId}` to target another:
 - `browser.snapshot({selector?})` → the accessibility tree as text, with refs like `e12`. Scope with `{selector}` to keep it small.
 - `browser.content({selector?})` → page text (or one selector's text).
 - `browser.query({selector})` → structured JSON `{count, items}` for up to 30 visible matches — use for cards, tables, lists.
+- `browser.screenshot({tabId?})` → capture the target tab's visible viewport as a PNG image attached to the result, plus the tab id, URL and title. Make it the final expression (or return it) so the image is attached; printing only its metadata will not attach the picture.
 - `browser.scroll({direction: "up" | "down" | "top" | "bottom", amount?})` → `{scrollY, scrollHeight, viewportHeight, atTop, atBottom, tabId}` — scrolls the page; `amount` is pixels (default: most of a viewport).
 - `browser.click({ref | selector | text | role, name | handle})` → `{tabId, url, title}`.
 - `browser.type({ref | selector | role, name | handle, text, submit?})` → identity — clears and fills a text field; `submit: true` presses Enter.
