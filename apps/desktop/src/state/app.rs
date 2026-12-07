@@ -360,7 +360,19 @@ impl ConsoleDesktopApp {
                         )
                     });
                     if away || needs_check {
-                        this.reconnect_after_inactivity(cx);
+                        // Restarting streams is not needed to draw the frame
+                        // that just came back; let it paint first so the
+                        // reconnect work cannot stall the window on return.
+                        let entity = cx.entity().downgrade();
+                        window.on_next_frame(move |_, cx| {
+                            if let Some(app) = entity.upgrade() {
+                                app.update(cx, |this, cx| {
+                                    if this.is_window_active {
+                                        this.reconnect_after_inactivity(cx);
+                                    }
+                                });
+                            }
+                        });
                     }
                     // The chat in front of the user is seen the moment the
                     // window returns, whatever finished while they were away.
