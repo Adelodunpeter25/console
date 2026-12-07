@@ -523,9 +523,8 @@ impl ConsoleDesktopApp {
                             this.sync_bus_streams(cx);
                             // Scoped to this server: a chat created on another
                             // server must not make this answer look fresh.
-                            let created_meanwhile = sessions
-                                .iter()
-                                .any(|s| !known_at_request.contains(&s.id));
+                            let created_meanwhile =
+                                sessions.iter().any(|s| !known_at_request.contains(&s.id));
                             let same = this
                                 .sessions_by_env
                                 .get(&env_id)

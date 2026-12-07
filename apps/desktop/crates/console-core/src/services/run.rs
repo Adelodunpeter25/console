@@ -13,8 +13,7 @@ pub struct RunStreamItem {
 }
 
 /// Agent run events as one owned stream type.
-pub type RunEventStream =
-    Pin<Box<dyn futures_util::Stream<Item = Result<RunStreamItem>> + Send>>;
+pub type RunEventStream = Pin<Box<dyn futures_util::Stream<Item = Result<RunStreamItem>> + Send>>;
 
 #[derive(Clone)]
 pub struct RunService {

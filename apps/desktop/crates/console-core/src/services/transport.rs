@@ -4,8 +4,8 @@
 //! service directly.
 
 use crate::ConsoleClient;
-use crate::services::terminal::{TerminalHandle, TerminalService};
 use crate::services::run::RunStreamItem;
+use crate::services::terminal::{TerminalHandle, TerminalService};
 use crate::types::terminal::{TerminalSize, TerminalSpawnParams};
 use crate::types::{FsChangeEvent, GitCommitsResponse, GitStatusSummary, RunPromptDto};
 use anyhow::Result;

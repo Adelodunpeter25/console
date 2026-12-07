@@ -144,11 +144,7 @@ impl ConsoleDesktopApp {
         // Every server has answered and none of them holds these chats, so they
         // are not coming: say so instead of leaving the pane loading forever.
         if !self.servers_still_unanswered() {
-            let orphans: Vec<(String, String)> = self
-                .pending_chat_loads
-                .iter()
-                .cloned()
-                .collect();
+            let orphans: Vec<(String, String)> = self.pending_chat_loads.iter().cloned().collect();
             for (pane_id, session_id) in orphans {
                 self.pending_chat_loads
                     .remove(&(pane_id.clone(), session_id.clone()));

@@ -165,10 +165,7 @@ impl ConsoleDesktopApp {
         // load resolves its chat's own server from the saved owners, so a chat
         // on a server that has not listed anything yet is waited for rather
         // than fetched from the wrong one.
-        if matches!(
-            target,
-            crate::window::WindowLaunchTarget::RestorePersisted
-        ) {
+        if matches!(target, crate::window::WindowLaunchTarget::RestorePersisted) {
             let mut to_load = Vec::new();
             let mut empty_panes = Vec::new();
             for leaf in self.workspace_root.leaves() {

@@ -1503,8 +1503,7 @@ impl ConsoleDesktopApp {
                             cx.update(|cx| {
                                 if let Some(app) = entity.upgrade() {
                                     app.update(cx, |this, _cx| {
-                                        this.run_last_seq
-                                            .insert(run_session_id.clone(), seq);
+                                        this.run_last_seq.insert(run_session_id.clone(), seq);
                                     });
                                 }
                             });

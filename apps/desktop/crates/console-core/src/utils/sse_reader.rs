@@ -17,9 +17,7 @@ pub struct NamedEvent {
 }
 
 impl SseStreamReader {
-    pub fn parse_stream(
-        response: Response,
-    ) -> impl Stream<Item = Result<AgentSessionEvent>> {
+    pub fn parse_stream(response: Response) -> impl Stream<Item = Result<AgentSessionEvent>> {
         Self::parse_typed_stream::<AgentSessionEvent>(response)
     }
 
@@ -36,7 +34,9 @@ impl SseStreamReader {
                     Ok(event) => event,
                     Err(err) => return Some(Err(err)),
                 };
-                let seq = (!event.id.is_empty()).then(|| event.id.clone()).and_then(|id| id.parse().ok());
+                let seq = (!event.id.is_empty())
+                    .then(|| event.id.clone())
+                    .and_then(|id| id.parse().ok());
                 decode_frame::<AgentSessionEvent>(&event.data)
                     .await
                     .map(|event| Ok((seq, event)))
@@ -54,18 +54,14 @@ impl SseStreamReader {
                     Ok(event) => event,
                     Err(err) => return Some(Err(err)),
                 };
-                decode_frame::<T>(&event.data)
-                    .await
-                    .map(Ok)
+                decode_frame::<T>(&event.data).await.map(Ok)
             })
     }
 
     /// One SSE frame with its event name and cursor kept. Multi-event streams
     /// (the server-wide bus sends `bus` and `reset`) need the name to pick a
     /// payload type; [`parse_typed_stream`] flattens it away.
-    pub fn parse_named_stream(
-        response: Response,
-    ) -> impl Stream<Item = Result<NamedEvent>> {
+    pub fn parse_named_stream(response: Response) -> impl Stream<Item = Result<NamedEvent>> {
         response
             .bytes_stream()
             .eventsource()
@@ -81,7 +77,6 @@ impl SseStreamReader {
                 }))
             })
     }
-
 }
 
 /// Decode one frame's payload. A frame the client cannot parse is skipped
