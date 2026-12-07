@@ -6,9 +6,9 @@
 use std::collections::{HashMap, HashSet};
 
 use console_core::{
-    ConsoleClient, DiffResult, Model, ProviderCatalogEntry,
-    QueuedPrompt, SelectedModel, SessionFileChange, SessionListItem, ThinkingLevel,
-    WorkspaceNode, WorkspaceTabConfig, parse_unified_diff,
+    ConsoleClient, DiffResult, Model, ProviderCatalogEntry, QueuedPrompt, SelectedModel,
+    SessionFileChange, SessionListItem, ThinkingLevel, WorkspaceNode, WorkspaceTabConfig,
+    parse_unified_diff,
 };
 
 use super::panes::{DeskMap, now_ms};
@@ -29,7 +29,11 @@ pub fn chat_tab(
     }
 }
 
-pub fn file_tab(path: impl Into<String>, title: impl Into<String>, project_id: Option<String>) -> WorkspaceTabConfig {
+pub fn file_tab(
+    path: impl Into<String>,
+    title: impl Into<String>,
+    project_id: Option<String>,
+) -> WorkspaceTabConfig {
     let path = path.into();
     WorkspaceTabConfig::File {
         title: title.into(),
@@ -48,7 +52,11 @@ pub fn file_tab_for_path(path: &str, project_id: Option<String>) -> WorkspaceTab
     file_tab(path.to_owned(), title, project_id)
 }
 
-pub fn diff_tab(path: impl Into<String>, title: impl Into<String>, project_id: Option<String>) -> WorkspaceTabConfig {
+pub fn diff_tab(
+    path: impl Into<String>,
+    title: impl Into<String>,
+    project_id: Option<String>,
+) -> WorkspaceTabConfig {
     WorkspaceTabConfig::Diff {
         path: path.into(),
         title: title.into(),
@@ -103,13 +111,33 @@ pub fn changes_review_tab(
     }
 }
 
-pub fn single_tab(kind: TabKind, title: impl Into<String>, project_id: Option<String>) -> WorkspaceTabConfig {
+pub fn single_tab(
+    kind: TabKind,
+    title: impl Into<String>,
+    project_id: Option<String>,
+) -> WorkspaceTabConfig {
     let title = title.into();
     match kind {
-        TabKind::FileTree => WorkspaceTabConfig::FileTree { title, project_id, last_active_at_ms: Some(now_ms()) },
-        TabKind::Device => WorkspaceTabConfig::Device { title, project_id, last_active_at_ms: Some(now_ms()) },
-        TabKind::Computer => WorkspaceTabConfig::Computer { title, project_id, last_active_at_ms: Some(now_ms()) },
-        TabKind::Settings => WorkspaceTabConfig::Settings { title, active_tab: None, last_active_at_ms: Some(now_ms()) },
+        TabKind::FileTree => WorkspaceTabConfig::FileTree {
+            title,
+            project_id,
+            last_active_at_ms: Some(now_ms()),
+        },
+        TabKind::Device => WorkspaceTabConfig::Device {
+            title,
+            project_id,
+            last_active_at_ms: Some(now_ms()),
+        },
+        TabKind::Computer => WorkspaceTabConfig::Computer {
+            title,
+            project_id,
+            last_active_at_ms: Some(now_ms()),
+        },
+        TabKind::Settings => WorkspaceTabConfig::Settings {
+            title,
+            active_tab: None,
+            last_active_at_ms: Some(now_ms()),
+        },
     }
 }
 
@@ -142,19 +170,43 @@ pub enum NewTabKind {
 }
 
 fn kbd(mac: &'static str, other: &'static str) -> Option<&'static str> {
-    Some(if cfg!(target_os = "macos") { mac } else { other })
+    Some(if cfg!(target_os = "macos") {
+        mac
+    } else {
+        other
+    })
 }
 
 /// Computer and Devices belong to a chat's server, so they are disabled
 /// without one.
 pub fn new_tab_items(has_chat: bool) -> Vec<NewTabItem> {
     let mut items = vec![
-        NewTabItem { kind: NewTabKind::Chat, label: "Chat", shortcut: kbd("⌘N", "Ctrl+N"), enabled: true },
-        NewTabItem { kind: NewTabKind::Files, label: "Files", shortcut: None, enabled: true },
+        NewTabItem {
+            kind: NewTabKind::Chat,
+            label: "Chat",
+            shortcut: kbd("⌘N", "Ctrl+N"),
+            enabled: true,
+        },
+        NewTabItem {
+            kind: NewTabKind::Files,
+            label: "Files",
+            shortcut: None,
+            enabled: true,
+        },
     ];
     #[cfg(target_os = "macos")]
-    items.push(NewTabItem { kind: NewTabKind::Devices, label: "Devices", shortcut: None, enabled: has_chat });
-    items.push(NewTabItem { kind: NewTabKind::Changes, label: "Changes", shortcut: None, enabled: has_chat });
+    items.push(NewTabItem {
+        kind: NewTabKind::Devices,
+        label: "Devices",
+        shortcut: None,
+        enabled: has_chat,
+    });
+    items.push(NewTabItem {
+        kind: NewTabKind::Changes,
+        label: "Changes",
+        shortcut: None,
+        enabled: has_chat,
+    });
     #[cfg(not(target_os = "windows"))]
     items.push(NewTabItem {
         kind: NewTabKind::Browser,
@@ -169,7 +221,12 @@ pub fn new_tab_items(has_chat: bool) -> Vec<NewTabItem> {
         enabled: true,
     });
     #[cfg(target_os = "macos")]
-    items.push(NewTabItem { kind: NewTabKind::Computer, label: "Computer", shortcut: None, enabled: has_chat });
+    items.push(NewTabItem {
+        kind: NewTabKind::Computer,
+        label: "Computer",
+        shortcut: None,
+        enabled: has_chat,
+    });
     items
 }
 
@@ -199,7 +256,12 @@ pub fn supported_thinking_levels_for_model(
         providers
             .iter()
             .find(|entry| entry.name == selected.provider)
-            .and_then(|entry| entry.models.iter().find(|model| model.id == selected.model_id)),
+            .and_then(|entry| {
+                entry
+                    .models
+                    .iter()
+                    .find(|model| model.id == selected.model_id)
+            }),
     ] {
         if let Some(model) = candidate {
             let levels = console_core::model_thinking_levels(model);
@@ -231,7 +293,11 @@ pub fn supported_thinking_levels_for_model(
             ThinkingLevel::Medium,
             ThinkingLevel::High,
         ],
-        _ => vec![ThinkingLevel::Low, ThinkingLevel::Medium, ThinkingLevel::High],
+        _ => vec![
+            ThinkingLevel::Low,
+            ThinkingLevel::Medium,
+            ThinkingLevel::High,
+        ],
     }
 }
 
@@ -398,9 +464,8 @@ impl FileCaches {
         self.image_bytes.retain(|path, _| open.contains(path));
         self.diffs.retain(|path, _| open.contains(path));
         self.etags.retain(|path, _| open.contains(path));
-        self.viewer_keys.retain(|key| {
-            viewer_key_is_open(key, open) || run_key_is_live(key, live_runs)
-        });
+        self.viewer_keys
+            .retain(|key| viewer_key_is_open(key, open) || run_key_is_live(key, live_runs));
     }
 }
 
@@ -422,7 +487,10 @@ pub async fn fetch_file(client: &ConsoleClient, path: &str) -> Result<FetchedFil
     })
 }
 
-pub async fn fetch_file_bytes(client: &ConsoleClient, path: &str) -> Result<(Vec<u8>, String), String> {
+pub async fn fetch_file_bytes(
+    client: &ConsoleClient,
+    path: &str,
+) -> Result<(Vec<u8>, String), String> {
     client
         .fs
         .read_file_bytes(path)
@@ -440,10 +508,15 @@ pub async fn fetch_diff(
     session_id: Option<&str>,
     turn_index: Option<u32>,
 ) -> (DiffResult, String) {
-    let mut raw = diff_override.filter(|diff| !diff.trim().is_empty()).unwrap_or_default();
+    let mut raw = diff_override
+        .filter(|diff| !diff.trim().is_empty())
+        .unwrap_or_default();
     if raw.trim().is_empty()
         && let (Some(id), Some(turn)) = (session_id, turn_index)
-        && let Ok(text) = client.sessions.get_change_diff(id, path, u64::from(turn)).await
+        && let Ok(text) = client
+            .sessions
+            .get_change_diff(id, path, u64::from(turn))
+            .await
     {
         raw = text;
     }

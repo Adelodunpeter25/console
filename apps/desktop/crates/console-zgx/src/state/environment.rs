@@ -150,7 +150,10 @@ impl EnvironmentState {
     /// Bind the shell's saved servers, keeping the configured fallback when
     /// no server is saved.
     pub fn from_servers(servers: &[ServerConfig]) -> Self {
-        let saved: Vec<_> = servers.iter().map(Environment::from_server_config).collect();
+        let saved: Vec<_> = servers
+            .iter()
+            .map(Environment::from_server_config)
+            .collect();
         Self::new(PersistedEnvironmentState {
             environments: saved,
             ..Default::default()
@@ -171,7 +174,11 @@ impl EnvironmentState {
                 id: env.id.clone(),
                 name: env.name.clone(),
                 url: env.url.clone(),
-                probe_state: self.probes.get(&env.id).copied().unwrap_or(ProbeState::Unknown),
+                probe_state: self
+                    .probes
+                    .get(&env.id)
+                    .copied()
+                    .unwrap_or(ProbeState::Unknown),
             })
             .collect()
     }
@@ -346,7 +353,9 @@ impl EnvironmentState {
             .flat_map(|(env, list)| list.iter().map(move |s| (s.id.clone(), env.id.clone())))
             .collect();
         for (session, server) in &self.chat_servers {
-            owners.entry(session.clone()).or_insert_with(|| server.clone());
+            owners
+                .entry(session.clone())
+                .or_insert_with(|| server.clone());
         }
         owners
     }
@@ -360,11 +369,17 @@ impl EnvironmentState {
     pub fn add_session(&mut self, server_id: &str, session: SessionListItem) {
         self.record_chat_server(&session.id, server_id);
         self.note_last_chat_server(server_id);
-        self.sessions.entry(server_id.to_owned()).or_default().insert(0, session);
+        self.sessions
+            .entry(server_id.to_owned())
+            .or_default()
+            .insert(0, session);
     }
 
     pub fn add_project(&mut self, server_id: &str, project: ProjectInfo) {
-        self.projects.entry(server_id.to_owned()).or_default().push(project);
+        self.projects
+            .entry(server_id.to_owned())
+            .or_default()
+            .push(project);
     }
 
     pub fn sessions(&self) -> impl Iterator<Item = &SessionListItem> {
@@ -451,7 +466,9 @@ impl EnvironmentState {
             .max_by_key(|(at, _, _)| *at);
         match newest {
             Some((_, server, project)) => Some((server, project)),
-            None => members.first().map(|(server, project)| ((*server).clone(), project.id.clone())),
+            None => members
+                .first()
+                .map(|(server, project)| ((*server).clone(), project.id.clone())),
         }
     }
 
@@ -465,8 +482,14 @@ impl EnvironmentState {
             .map(|env| ServerLists {
                 id: &env.id,
                 name: &env.name,
-                sessions: self.sessions.get(&env.id).map_or(&empty_sessions[..], |l| l.as_slice()),
-                projects: self.projects.get(&env.id).map_or(&empty_projects[..], |l| l.as_slice()),
+                sessions: self
+                    .sessions
+                    .get(&env.id)
+                    .map_or(&empty_sessions[..], |l| l.as_slice()),
+                projects: self
+                    .projects
+                    .get(&env.id)
+                    .map_or(&empty_projects[..], |l| l.as_slice()),
             })
             .collect();
         console_core::merge_server_lists(&lists, filter)

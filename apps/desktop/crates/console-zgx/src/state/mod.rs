@@ -1,11 +1,34 @@
+// The state layer is assembled ahead of the views that will consume it.
+#![allow(dead_code)]
+
+pub mod actions;
+pub mod attachments;
+pub mod auth;
+pub mod automation;
+pub mod chat;
+pub mod composer;
+pub mod device;
+pub mod drafts;
+pub mod environment;
 pub mod errors;
 pub mod events;
+pub mod file_saves;
+pub mod integrations;
 pub mod layout;
+pub mod notifications;
+pub mod onboarding;
+pub mod panes;
+pub mod persistence;
 pub mod projects;
 pub mod providers;
 pub mod sessions;
 pub mod settings;
+pub mod tabs;
+pub mod updates;
+pub mod usage;
+pub mod viewers;
 pub mod workspace;
+pub mod workspace_snapshot;
 
 use std::collections::HashMap;
 
@@ -14,6 +37,27 @@ use zgx::{reactive::Signal, widgets::Ui};
 
 pub use sessions::RemoteSession;
 pub use workspace::Tab;
+
+use self::{
+    actions::GlobalActionState,
+    attachments::AttachmentStore,
+    auth::AuthState,
+    automation::AutomationState,
+    chat::ChatState,
+    composer::{AutocompleteState, ExecutionState, FloatingComposer},
+    device::PortForwardState,
+    drafts::DraftStore,
+    environment::{Environment, EnvironmentState, PersistedEnvironmentState},
+    file_saves::FileSaveState,
+    integrations::IntegrationsState,
+    notifications::NotificationState,
+    onboarding::OnboardingState,
+    panes::PaneState,
+    persistence::PersistedState,
+    updates::UpdateState,
+    usage::UsageState,
+    viewers::{AnnotationState, ChangesReviewState, FileCommentStore},
+};
 
 use crate::server_config::ServerConfig;
 
@@ -40,10 +84,33 @@ pub struct AppState {
     pub sidebar_offset: Signal<f32>,
     pub sidebar_width: Signal<f32>,
     pub split_width: Signal<f32>,
+    pub chat: ChatState,
+    pub panes: PaneState,
+    pub environments: EnvironmentState,
+    pub drafts: DraftStore,
+    pub attachments: AttachmentStore,
+    pub file_saves: FileSaveState,
+    pub auth: AuthState,
+    pub usage: UsageState,
+    pub integrations: IntegrationsState,
+    pub updates: UpdateState,
+    pub onboarding: OnboardingState,
+    pub automation: AutomationState,
+    pub composer: FloatingComposer,
+    pub autocomplete: AutocompleteState,
+    pub execution: ExecutionState,
+    pub viewers: ChangesReviewState,
+    pub annotations: AnnotationState,
+    pub comments: FileCommentStore,
+    pub ports: PortForwardState,
+    pub notifications: NotificationState,
+    pub actions: GlobalActionState,
+    pub persisted: PersistedState,
 }
 
 impl AppState {
     pub fn new(ui: &mut Ui, servers: Vec<ServerConfig>) -> Self {
+        let persisted_environments = servers.iter().map(Environment::from).collect();
         Self {
             servers,
             server_filter: ui.signal(None),
@@ -79,6 +146,31 @@ impl AppState {
             sidebar_offset: ui.signal(0.),
             sidebar_width: ui.signal(layout::SIDEBAR_DEFAULT_WIDTH),
             split_width: ui.signal(0.),
+            chat: ChatState::new(),
+            panes: PaneState::new(None, layout::SIDEBAR_DEFAULT_WIDTH),
+            environments: EnvironmentState::new(PersistedEnvironmentState {
+                environments: persisted_environments,
+                ..Default::default()
+            }),
+            drafts: DraftStore::new(),
+            attachments: AttachmentStore::new(),
+            file_saves: FileSaveState::new(),
+            auth: AuthState::default(),
+            usage: UsageState::default(),
+            integrations: IntegrationsState::default(),
+            updates: UpdateState::default(),
+            onboarding: OnboardingState::default(),
+            automation: AutomationState::default(),
+            composer: FloatingComposer::default(),
+            autocomplete: AutocompleteState::default(),
+            execution: ExecutionState::default(),
+            viewers: ChangesReviewState::default(),
+            annotations: AnnotationState::default(),
+            comments: FileCommentStore::default(),
+            ports: PortForwardState::default(),
+            notifications: NotificationState::default(),
+            actions: GlobalActionState::default(),
+            persisted: PersistedState::default(),
         }
     }
 

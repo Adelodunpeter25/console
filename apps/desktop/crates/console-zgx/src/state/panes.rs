@@ -82,7 +82,11 @@ impl PaneState {
 
     /// Restore saved desks, dropping foreign and legacy Settings tabs and
     /// namespacing old pane ids under their desk key.
-    pub fn restored(desks: Vec<RestoredDesk>, selected_key: Option<String>, sidebar_width: f32) -> Self {
+    pub fn restored(
+        desks: Vec<RestoredDesk>,
+        selected_key: Option<String>,
+        sidebar_width: f32,
+    ) -> Self {
         let mut state = Self::new(selected_key.clone(), sidebar_width);
         for desk in desks {
             let mut root = desk.root;
@@ -114,7 +118,12 @@ impl PaneState {
     }
 
     fn reindex_panes(&mut self) {
-        self.known_panes = self.root.leaves().iter().map(|leaf| leaf.id.clone()).collect();
+        self.known_panes = self
+            .root
+            .leaves()
+            .iter()
+            .map(|leaf| leaf.id.clone())
+            .collect();
         self.zoomed.retain(|id| self.known_panes.contains(id));
     }
 
@@ -133,7 +142,8 @@ impl PaneState {
 
     pub fn remember_active_pane(&mut self) {
         if let Some(id) = &self.active_pane_id {
-            self.active_panes.insert(self.selected_key.clone(), id.clone());
+            self.active_panes
+                .insert(self.selected_key.clone(), id.clone());
         }
     }
 
@@ -143,7 +153,8 @@ impl PaneState {
             return;
         }
         self.remember_active_pane();
-        self.desks.insert(self.selected_key.clone(), self.root.clone());
+        self.desks
+            .insert(self.selected_key.clone(), self.root.clone());
         self.root = self
             .desks
             .get(&next)
@@ -203,10 +214,12 @@ impl PaneState {
     /// Pane that holds the selected chat, whether or not its tab is in front.
     pub fn chat_pane_for_session(&self, session_id: &str) -> Option<String> {
         let tab_id = format!("chat:{session_id}");
-        self.root
-            .leaves()
-            .iter()
-            .find_map(|leaf| leaf.tabs.iter().any(|tab| tab.id() == tab_id).then(|| leaf.id.clone()))
+        self.root.leaves().iter().find_map(|leaf| {
+            leaf.tabs
+                .iter()
+                .any(|tab| tab.id() == tab_id)
+                .then(|| leaf.id.clone())
+        })
     }
 
     /// Pane for secondary tabs: the other side of the chat, creating a split
@@ -230,10 +243,17 @@ impl PaneState {
             }
             return chat_pane;
         }
-        self.active_pane_id.clone().unwrap_or_else(|| MAIN_PANE.to_string())
+        self.active_pane_id
+            .clone()
+            .unwrap_or_else(|| MAIN_PANE.to_string())
     }
 
-    pub fn open_tab(&mut self, pane_id: &str, tab: WorkspaceTabConfig, now_ms: i64) -> Option<String> {
+    pub fn open_tab(
+        &mut self,
+        pane_id: &str,
+        tab: WorkspaceTabConfig,
+        now_ms: i64,
+    ) -> Option<String> {
         self.unzoom();
         let pane = active_leaf(&mut self.root, Some(pane_id));
         let id = open_tab_at(pane, tab, now_ms);
@@ -254,7 +274,10 @@ impl PaneState {
             self.select_tab(&pane, &format!("chat:{session_id}"), now_ms);
             return Some(pane);
         }
-        let pane_id = self.active_pane_id.clone().unwrap_or_else(|| MAIN_PANE.to_string());
+        let pane_id = self
+            .active_pane_id
+            .clone()
+            .unwrap_or_else(|| MAIN_PANE.to_string());
         self.open_tab(&pane_id, tab, now_ms)
     }
 
@@ -271,7 +294,11 @@ impl PaneState {
         self.select_tab(&pane_id, &tab_id, now_ms).then_some(tab_id)
     }
 
-    pub fn close_tab(&mut self, pane_id: &str, tab_id: &str) -> Option<(WorkspaceTabConfig, Option<String>)> {
+    pub fn close_tab(
+        &mut self,
+        pane_id: &str,
+        tab_id: &str,
+    ) -> Option<(WorkspaceTabConfig, Option<String>)> {
         let closed = find_tab(&self.root, tab_id);
         let active = close_tab(&mut self.root, pane_id, tab_id);
         for desk in self.desks.values_mut() {
@@ -283,7 +310,13 @@ impl PaneState {
     pub fn close_session_tabs(&mut self, session_id: &str) -> Vec<WorkspaceTabConfig> {
         let tab_id = format!("chat:{session_id}");
         let mut closed = Vec::new();
-        for pane_id in self.root.leaves().iter().map(|leaf| leaf.id.clone()).collect::<Vec<_>>() {
+        for pane_id in self
+            .root
+            .leaves()
+            .iter()
+            .map(|leaf| leaf.id.clone())
+            .collect::<Vec<_>>()
+        {
             if let Some((tab, _)) = self.close_tab(&pane_id, &tab_id) {
                 closed.push(tab);
             }
@@ -346,7 +379,12 @@ impl PaneState {
         {
             self.collapse_emptied_source_pane(source);
         }
-        self.known_panes = self.root.leaves().iter().map(|leaf| leaf.id.clone()).collect();
+        self.known_panes = self
+            .root
+            .leaves()
+            .iter()
+            .map(|leaf| leaf.id.clone())
+            .collect();
         self.active_pane_id = Some(target.clone());
         self.remember_active_pane();
         Some(target)
@@ -384,7 +422,12 @@ impl PaneState {
 
     pub fn visible_leaves(&self) -> Vec<&LeafPaneNode> {
         match self.zoomed_pane_id() {
-            Some(id) => self.root.leaves().into_iter().filter(|leaf| leaf.id == id).collect(),
+            Some(id) => self
+                .root
+                .leaves()
+                .into_iter()
+                .filter(|leaf| leaf.id == id)
+                .collect(),
             None => self.root.leaves(),
         }
     }
@@ -412,16 +455,21 @@ impl PaneState {
         let live: HashSet<String> = sessions
             .iter()
             .filter(|session| session.settled_at.is_none())
-            .filter_map(|session| workspace_key_for_session(session, projects, owner_of(session).as_deref()))
+            .filter_map(|session| {
+                workspace_key_for_session(session, projects, owner_of(session).as_deref())
+            })
             .collect();
         let candidates: Vec<Option<String>> = self.desks.keys().cloned().collect();
         let keys: Vec<&str> = candidates.iter().filter_map(|key| key.as_deref()).collect();
-        let mut dead: HashSet<Option<String>> = console_core::dead_worktree_workspace_keys(keys, &live)
-            .into_iter()
-            .map(Some)
-            .collect();
+        let mut dead: HashSet<Option<String>> =
+            console_core::dead_worktree_workspace_keys(keys, &live)
+                .into_iter()
+                .map(Some)
+                .collect();
         for key in &candidates {
-            if key.as_deref().is_some_and(|key| console_core::is_session_workspace_key(key))
+            if key
+                .as_deref()
+                .is_some_and(|key| console_core::is_session_workspace_key(key))
                 && !key.as_deref().is_some_and(|key| live.contains(key))
             {
                 dead.insert(key.clone());
@@ -433,9 +481,10 @@ impl PaneState {
             self.active_panes.remove(key);
         }
         if removed.contains(&self.selected_key) {
-            let project = self.selected_key.as_deref().map(|key| {
-                console_core::project_id_of_workspace_key(key).to_owned()
-            });
+            let project = self
+                .selected_key
+                .as_deref()
+                .map(|key| console_core::project_id_of_workspace_key(key).to_owned());
             self.switch_desk(project);
         }
         removed
@@ -488,7 +537,10 @@ impl PaneState {
 pub fn workspace_path_for_key(key: &str, projects: &[ProjectInfo]) -> Option<String> {
     match console_core::split_workspace_key(key) {
         (_, Some(path)) => Some(path.to_owned()),
-        (project_id, None) => projects.iter().find(|p| p.id == project_id).map(|p| p.path.clone()),
+        (project_id, None) => projects
+            .iter()
+            .find(|p| p.id == project_id)
+            .map(|p| p.path.clone()),
     }
 }
 
@@ -562,17 +614,35 @@ pub fn active_pane_target(
         leaf.tabs.iter().find(|tab| tab.id() == id)
     });
     match active {
-        Some(WorkspaceTabConfig::Chat { session_id, project_id, .. })
-        | Some(WorkspaceTabConfig::ChangesReview { session_id, project_id, .. }) => (
+        Some(WorkspaceTabConfig::Chat {
+            session_id,
+            project_id,
+            ..
+        })
+        | Some(WorkspaceTabConfig::ChangesReview {
+            session_id,
+            project_id,
+            ..
+        }) => (
             Some(session_id.clone()),
-            session_cwd(sessions, projects, session_id, project_id.as_deref(), pane_path),
+            session_cwd(
+                sessions,
+                projects,
+                session_id,
+                project_id.as_deref(),
+                pane_path,
+            ),
         ),
         Some(WorkspaceTabConfig::Settings { .. }) => (None, None),
         Some(tab) => {
             let session_id = leaf.and_then(|leaf| active_session_for_leaf(leaf));
-            let cwd = session_id.as_deref().and_then(|id| {
-                session_cwd(sessions, projects, id, tab.project_id(), pane_path)
-            }).or_else(|| tab.project_id().and_then(|key| workspace_path_for_key(key, projects)))
+            let cwd = session_id
+                .as_deref()
+                .and_then(|id| session_cwd(sessions, projects, id, tab.project_id(), pane_path))
+                .or_else(|| {
+                    tab.project_id()
+                        .and_then(|key| workspace_path_for_key(key, projects))
+                })
                 .or_else(|| pane_path.map(str::to_owned));
             (session_id, cwd)
         }
@@ -640,7 +710,8 @@ pub fn replace_or_open_tab(
 ) -> String {
     let leaf = active_leaf(root, Some(pane_id));
     let id = tab.id();
-    if let Some(at) = replace_tab_id.and_then(|target| leaf.tabs.iter().position(|t| t.id() == target))
+    if let Some(at) =
+        replace_tab_id.and_then(|target| leaf.tabs.iter().position(|t| t.id() == target))
         && std::mem::discriminant(&leaf.tabs[at]) == std::mem::discriminant(&tab)
     {
         leaf.tabs[at] = tab;
@@ -681,7 +752,12 @@ pub fn close_matching_tabs(
     let to_close: Vec<(String, String)> = root
         .leaves()
         .iter()
-        .flat_map(|leaf| leaf.tabs.iter().filter(|tab| predicate(tab)).map(move |tab| (leaf.id.clone(), tab.id())))
+        .flat_map(|leaf| {
+            leaf.tabs
+                .iter()
+                .filter(|tab| predicate(tab))
+                .map(move |tab| (leaf.id.clone(), tab.id()))
+        })
         .collect();
     for (pane_id, tab_id) in to_close {
         let _ = close_tab(root, &pane_id, &tab_id);
@@ -710,7 +786,11 @@ pub fn select_tab(root: &mut WorkspaceNode, pane_id: &str, tab_id: &str, now_ms:
 
 pub fn set_tab_project(root: &mut WorkspaceNode, tab_id: &str, project_id: Option<String>) -> bool {
     let mut updated = false;
-    for tab in root.leaves_mut().iter_mut().flat_map(|leaf| leaf.tabs.iter_mut()) {
+    for tab in root
+        .leaves_mut()
+        .iter_mut()
+        .flat_map(|leaf| leaf.tabs.iter_mut())
+    {
         if tab.id() == tab_id {
             tab.set_project_id(project_id.clone());
             updated = true;
@@ -730,7 +810,12 @@ pub fn chat_pane(root: &WorkspaceNode) -> Option<(String, String)> {
     let mut best: Option<(i64, String, String)> = None;
     for leaf in root.leaves() {
         for tab in &leaf.tabs {
-            if let WorkspaceTabConfig::Chat { session_id, last_active_at_ms, .. } = tab {
+            if let WorkspaceTabConfig::Chat {
+                session_id,
+                last_active_at_ms,
+                ..
+            } = tab
+            {
                 let ts = last_active_at_ms.unwrap_or(0);
                 if best.as_ref().is_none_or(|(current, _, _)| ts > *current) {
                     best = Some((ts, leaf.id.clone(), session_id.clone()));
@@ -754,9 +839,11 @@ pub fn active_session_for_leaf(leaf: &LeafPaneNode) -> Option<String> {
     leaf.tabs
         .iter()
         .filter_map(|tab| match tab {
-            WorkspaceTabConfig::Chat { session_id, last_active_at_ms, .. } => {
-                Some((last_active_at_ms.unwrap_or(0), session_id))
-            }
+            WorkspaceTabConfig::Chat {
+                session_id,
+                last_active_at_ms,
+                ..
+            } => Some((last_active_at_ms.unwrap_or(0), session_id)),
             _ => None,
         })
         .max_by_key(|(ts, _)| *ts)
@@ -777,7 +864,10 @@ pub fn visible_chat_pane(root: &WorkspaceNode, session_id: &str) -> Option<Strin
         .map(|leaf| leaf.id.clone())
 }
 
-pub fn zoomed_pane<'a>(root: &'a WorkspaceNode, zoomed: &HashSet<String>) -> Option<&'a LeafPaneNode> {
+pub fn zoomed_pane<'a>(
+    root: &'a WorkspaceNode,
+    zoomed: &HashSet<String>,
+) -> Option<&'a LeafPaneNode> {
     let leaves = root.leaves();
     if leaves.len() < 2 {
         return None;
@@ -822,12 +912,16 @@ pub fn open_file_paths(root: &WorkspaceNode) -> Vec<String> {
 
 /// Drop tabs whose stored project differs from the desk's key.
 pub fn retain_project_tabs(root: &mut WorkspaceNode, project_id: &Option<String>) {
-    close_matching_tabs(root, |tab| tab.project_id().map(str::to_owned) != *project_id);
+    close_matching_tabs(root, |tab| {
+        tab.project_id().map(str::to_owned) != *project_id
+    });
 }
 
 /// Settings took over the window; old saved Settings tabs must not return.
 pub fn retain_non_settings_tabs(root: &mut WorkspaceNode) {
-    close_matching_tabs(root, |tab| matches!(tab, WorkspaceTabConfig::Settings { .. }));
+    close_matching_tabs(root, |tab| {
+        matches!(tab, WorkspaceTabConfig::Settings { .. })
+    });
 }
 
 /// Remove a pane, collapsing its parent split into the sibling. The last
@@ -873,7 +967,11 @@ fn unique_suffix() -> String {
 }
 
 /// Create a new empty pane next to `pane_id`, returning its id.
-pub fn split_pane(root: &mut WorkspaceNode, pane_id: &str, direction: SplitDirection) -> Option<String> {
+pub fn split_pane(
+    root: &mut WorkspaceNode,
+    pane_id: &str,
+    direction: SplitDirection,
+) -> Option<String> {
     let new_id = format!("pane-{}", unique_suffix());
     let split_id = format!("split-{}", unique_suffix());
     let new_leaf = WorkspaceNode::leaf(new_id.clone());
@@ -892,8 +990,19 @@ pub fn split_pane(root: &mut WorkspaceNode, pane_id: &str, direction: SplitDirec
             }
             WorkspaceNode::Leaf(_) => false,
             WorkspaceNode::Split(split) => {
-                inject(&mut split.children[0], pane_id, split_id, direction, new_leaf.clone())
-                    || inject(&mut split.children[1], pane_id, split_id, direction, new_leaf)
+                inject(
+                    &mut split.children[0],
+                    pane_id,
+                    split_id,
+                    direction,
+                    new_leaf.clone(),
+                ) || inject(
+                    &mut split.children[1],
+                    pane_id,
+                    split_id,
+                    direction,
+                    new_leaf,
+                )
             }
         }
     }
@@ -967,13 +1076,34 @@ pub fn move_tab_to_split(
             }
             WorkspaceNode::Leaf(_) => false,
             WorkspaceNode::Split(split) => {
-                inject(&mut split.children[0], target, split_id, direction, insert_first, new_leaf.clone())
-                    || inject(&mut split.children[1], target, split_id, direction, insert_first, new_leaf)
+                inject(
+                    &mut split.children[0],
+                    target,
+                    split_id,
+                    direction,
+                    insert_first,
+                    new_leaf.clone(),
+                ) || inject(
+                    &mut split.children[1],
+                    target,
+                    split_id,
+                    direction,
+                    insert_first,
+                    new_leaf,
+                )
             }
         }
     }
 
-    inject(root, target_pane_id, &split_id, direction, insert_first, new_leaf).then_some(new_id)
+    inject(
+        root,
+        target_pane_id,
+        &split_id,
+        direction,
+        insert_first,
+        new_leaf,
+    )
+    .then_some(new_id)
 }
 
 pub fn resize_split(root: &mut WorkspaceNode, split_id: &str, size_0: f32) -> bool {
