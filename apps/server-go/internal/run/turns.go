@@ -22,6 +22,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/mcp"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 )
 
 // setStatus persists the indexed session status that session lists and the
@@ -91,6 +92,7 @@ func (s *Service) execute(ctx context.Context, sessionID, runID string, first Pr
 		runErr = turnErr
 		if turnErr != nil && !errors.Is(turnErr, context.Canceled) {
 			slog.Warn("run turn error", "session", sessionID, "error", turnErr)
+			s.persistRunError(sessionID, turnErr)
 		}
 		next, hasNext := s.nextTurn(currentCtx, turnErr, sessionID, hub)
 		if !hasNext {
@@ -156,6 +158,37 @@ func (s *Service) execute(ctx context.Context, sessionID, runID string, first Pr
 		}
 		s.mu.Unlock()
 		current, currentCtx = next, nextCtx
+	}
+}
+
+// persistRunError writes a terminal failure as an assistant message so it
+// survives reloads and appears on every client. Aborts are user actions rather
+// than failures; context.Canceled also covers a steer into a staged prompt.
+func (s *Service) persistRunError(sessionID string, err error) {
+	if s.sessions == nil || errors.Is(err, context.Canceled) {
+		return
+	}
+	text := strings.TrimSpace(err.Error())
+	if text == "" {
+		return
+	}
+	msg := loop.AssistantMessage{
+		ID:         "msg_" + randomHex(16),
+		Role:       loop.RoleAssistant,
+		StopReason: loop.StopError,
+		Content:    []any{loop.TextPart{Type: "text", Text: text}},
+	}
+	raw, marshalErr := loop.ToProtoBytes(msg)
+	if marshalErr != nil {
+		slog.Warn("run: encode error message failed", "session", sessionID, "error", marshalErr)
+		return
+	}
+	if appendErr := s.sessions.AppendMessage(sessionID, types.AgentMessage{
+		ID:   msg.ID,
+		Role: string(loop.RoleAssistant),
+		Data: raw,
+	}); appendErr != nil {
+		slog.Warn("run: persist error message failed", "session", sessionID, "error", appendErr)
 	}
 }
 

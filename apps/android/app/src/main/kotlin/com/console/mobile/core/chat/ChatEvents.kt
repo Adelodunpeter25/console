@@ -416,7 +416,7 @@ fun applyChatEvent(session: ChatSessionState, event: AgentSessionEvent): ChatSes
                 }
                 val committed = commitStreamingBuffer(withRun)
                 updateTailTurn(committed) { turn ->
-                    turn.copy(responses = turn.responses + AssistantMessage(id = newMessageId(), content = listOf(TextPart("Error: $msg"))))
+                    turn.copy(responses = turn.responses + AssistantMessage(id = newMessageId(), content = listOf(TextPart("Error: $msg")), stopReason = "error"))
                 }
             }
         }

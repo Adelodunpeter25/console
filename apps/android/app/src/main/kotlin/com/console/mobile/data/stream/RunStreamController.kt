@@ -13,6 +13,8 @@ class RunStreamController(
     interface Deps {
         fun handleEvent(event: AgentSessionEvent)
         fun markError(message: String)
+        /** Client-only failures: server-persisted errors arrive as transcript rows. */
+        fun markError(message: String, persistent: Boolean) = markError(message)
         fun finalize(hadError: Boolean)
         /** The server accepted the run request; render the pending prompt now. */
         fun onRunOpened()

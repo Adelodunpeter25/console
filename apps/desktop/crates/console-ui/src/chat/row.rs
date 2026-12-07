@@ -183,6 +183,7 @@ pub fn transcript_row(
             created_at,
             id,
             tok_per_sec,
+            stop_reason,
             ..
         } = response
         else {
@@ -203,6 +204,7 @@ pub fn transcript_row(
             id.clone(),
             *tok_per_sec,
             changes,
+            stop_reason.as_deref(),
             false,
             preview_handler.clone(),
             link_handler.clone(),
@@ -216,6 +218,7 @@ pub fn transcript_row(
             index,
             response_count,
             &view_ref.live,
+            None,
             None,
             None,
             None,
@@ -247,6 +250,7 @@ fn render_assistant_bubble(
     id: Option<String>,
     tok_per_sec: Option<f64>,
     turn_changes: Option<std::rc::Rc<crate::chat::change_chips::TurnChanges>>,
+    stop_reason: Option<&str>,
     streaming: bool,
     preview_handler: Option<
         std::rc::Rc<dyn Fn(std::sync::Arc<gpui::Image>, &mut gpui::Window, &mut App) + 'static>,
@@ -311,6 +315,7 @@ fn render_assistant_bubble(
         )
         .markdown_views(markdown_views)
         .streaming(streaming)
+        .is_error(stop_reason == Some("error"))
         .when_some(preview_handler, |bubble, handler| {
             bubble.on_preview_image(handler)
         })

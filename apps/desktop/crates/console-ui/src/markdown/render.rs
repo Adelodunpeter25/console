@@ -156,6 +156,11 @@ pub struct Palette {
 }
 
 impl Palette {
+    pub fn with_text_color(mut self, color: Hsla) -> Self {
+        self.text = color;
+        self
+    }
+
     pub fn from_theme(theme: &Theme) -> Self {
         Self {
             text: theme.text,

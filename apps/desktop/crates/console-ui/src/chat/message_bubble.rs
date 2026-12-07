@@ -546,6 +546,7 @@ pub struct AssistantMessageBubble {
     load_diff: Option<LoadDiffHandler>,
     changes_expanded: bool,
     on_toggle_changes: Option<ToggleChangesHandler>,
+    is_error: bool,
 }
 
 impl AssistantMessageBubble {
@@ -571,6 +572,7 @@ impl AssistantMessageBubble {
             load_diff: None,
             changes_expanded: false,
             on_toggle_changes: None,
+            is_error: false,
         }
     }
 
@@ -671,6 +673,11 @@ impl AssistantMessageBubble {
         self.cwd = cwd.filter(|c| !c.is_empty());
         self
     }
+
+    pub fn is_error(mut self, is_error: bool) -> Self {
+        self.is_error = is_error;
+        self
+    }
 }
 
 impl RenderOnce for AssistantMessageBubble {
@@ -694,6 +701,11 @@ impl RenderOnce for AssistantMessageBubble {
         let throughput = format_tokens_per_second(self.tok_per_sec);
         let group_name = format!("assistant-message-{}", self.selection_row);
         let palette = Palette::from_theme(&theme);
+        let palette = if self.is_error {
+            palette.with_text_color(theme.danger)
+        } else {
+            palette
+        };
         let selection = self.selection.clone().unwrap_or_default();
         let markdown_views = self.markdown_views;
         let content_parts = self.content_parts;
@@ -777,6 +789,15 @@ impl RenderOnce for AssistantMessageBubble {
             .flex()
             .flex_col()
             .gap(px(6.0))
+            .when(self.is_error, |element| {
+                element
+                    .rounded(px(8.0))
+                    .border_1()
+                    .border_color(theme.danger)
+                    .bg(theme.danger_soft)
+                    .px(px(10.0))
+                    .py(px(8.0))
+            })
             .group(group_name.clone())
             .children(
                 coalesced_parts

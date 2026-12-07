@@ -49,11 +49,18 @@ fun AssistantBubble(
     onFork: ((String) -> Unit)? = null,
     tokPerSec: Double? = null,
     onReply: ((String) -> Unit)? = null,
+    isError: Boolean = false,
 ) {
     val context = LocalContext.current
     val hasContent = !textContent.isNullOrEmpty() || !thinkingContent.isNullOrEmpty()
     val showTyping = isStreaming && !hasContent
-    Column(modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+    Column(modifier = Modifier
+        .fillMaxWidth()
+        .padding(bottom = 10.dp)
+        .then(if (isError) Modifier
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+            .background(NewTheme.Danger.copy(alpha = 0.1f))
+            .padding(8.dp) else Modifier)) {
         if (showTyping) {
             TypingDots()
         }

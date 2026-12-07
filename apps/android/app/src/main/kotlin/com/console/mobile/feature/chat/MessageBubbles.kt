@@ -37,7 +37,7 @@ fun MessageBubbleItem(
             if (hasToolCalls) return
             val text = item.content.filterIsInstance<TextPart>().joinToString("\n\n") { it.text }
             val thinking = item.content.filterIsInstance<ThinkingPart>().joinToString("\n\n") { it.text }
-            if (text.isBlank() && thinking.isBlank() && fileChanges.isEmpty()) return
+            if (text.isBlank() && thinking.isBlank() && fileChanges.isEmpty() && item.stopReason != "error") return
             AssistantBubble(
                 textContent = text.ifBlank { null },
                 thinkingContent = thinking.ifBlank { null },
@@ -49,6 +49,7 @@ fun MessageBubbleItem(
                 onFork = onFork,
                 tokPerSec = item.tokPerSec,
                 onReply = onReply,
+                isError = item.stopReason == "error",
             )
         }
     }

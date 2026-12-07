@@ -971,6 +971,7 @@ class ChatRepository(
         val controller = RunStreamController(sessionId, object : RunStreamController.Deps {
             override fun handleEvent(event: AgentSessionEvent) = this@ChatRepository.handleEvent(sessionId, event)
             override fun markError(message: String) = markError(sessionId, message)
+            override fun markError(message: String, persistent: Boolean) = markError(sessionId, message, persistent)
             override fun finalize(hadError: Boolean) {
                 this@ChatRepository.finalize(sessionId, hadError)
                 controllers.remove(sessionId)
@@ -1000,12 +1001,13 @@ class ChatRepository(
         chats.update(sessionId) { it.copy(turns = it.turns + turn) }
     }
 
-    private fun markError(sessionId: String, msg: String) {
+    private fun markError(sessionId: String, msg: String, persistent: Boolean = false) {
         chats.update(sessionId) { s ->
             val errMsg = com.console.mobile.data.model.AssistantMessage(
                 id = newMessageId(),
                 createdAt = System.currentTimeMillis(),
                 content = listOf(com.console.mobile.data.model.TextPart("Error: $msg")),
+                stopReason = "error".takeIf { persistent },
             )
             val turns = s.turns.toMutableList()
             if (turns.isEmpty()) {
