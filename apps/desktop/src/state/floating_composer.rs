@@ -1346,10 +1346,9 @@ impl ConsoleDesktopApp {
     }
 
     /// Poll a pending worktree launch until it leaves provisioning. Ready →
-    /// refresh the header (the worktree re-pointed the cwd) and attach to the
-    /// auto-started run — the same reattach used when opening a session that
-    /// already has a run. Failed → persistent error in the pane; its Retry
-    /// and Discard render from the banner.
+    /// reopen the chat in its worktree desk and attach to the auto-started run
+    /// through the normal transcript load. Failed → persistent error in the
+    /// pane; its Retry and Discard render from the banner.
     fn watch_worktree_launch(&mut self, pane_id: &str, session_id: String, cx: &mut Context<Self>) {
         let client = self.client_for_session(&session_id);
         let pane_id = pane_id.to_string();
@@ -1393,20 +1392,12 @@ impl ConsoleDesktopApp {
                         Some(_) => false,
                         None => {
                             this.apply_session_header_for_pane(&pane_id, &detail.header, cx);
-                            if this.active_session_for_pane(&pane_id).as_deref()
-                                == Some(session_id.as_str())
-                                && !detail.turns.is_empty()
-                            {
-                                this.transcript_for_pane(&pane_id).update(cx, |t, cx| {
-                                    t.set_turns(detail.turns, cx);
-                                });
+                            // The worktree moves this chat to its own desk. Reopen it
+                            // there before the run streams, so live and final updates
+                            // land in the transcript the user is looking at.
+                            if this.pane_showing_session(&session_id).is_some() {
+                                this.select_and_open_session(session_id.clone(), cx);
                             }
-                            this.attach_session_run_for_pane(
-                                pane_id.clone(),
-                                session_id.clone(),
-                                None,
-                                cx,
-                            );
                             true
                         }
                     })
