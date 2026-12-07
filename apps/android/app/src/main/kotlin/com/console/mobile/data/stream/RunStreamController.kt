@@ -16,6 +16,8 @@ class RunStreamController(
         fun finalize(hadError: Boolean)
         /** The server accepted the run request; render the pending prompt now. */
         fun onRunOpened()
+        /** The server's replay buffer no longer covers our cursor; refetch the transcript. */
+        fun onStreamReset()
         fun baseUrl(): String
         fun authToken(): String?
         fun runBodyJson(): String
@@ -76,6 +78,12 @@ class RunStreamController(
     fun onEvent(event: AgentSessionEvent, seq: Long?) {
         if (userCancelled || finished) return
         if (seq != null) lastSeq = seq
+        if (event.type == "streamReset") {
+            // Frames the buffer evicted are gone; the refetch covers them and
+            // the replayed frames after this dedupe against it by id.
+            deps.onStreamReset()
+            return
+        }
         if (event.type == "done" || event.type == "aborted") {
             finish(false)
             return

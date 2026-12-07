@@ -662,6 +662,9 @@ impl ConsoleDesktopApp {
                 }
             });
             self.set_session_running(sid, Some(run_started_at));
+            // A fresh run's hub numbers its frames from one; a cursor left by
+            // the previous run would resume past every new frame.
+            self.run_last_seq.remove(sid);
             self.next_run_token_for_session(sid)
         };
         cx.notify();
@@ -722,7 +725,19 @@ impl ConsoleDesktopApp {
                     }
 
                     match event_res {
-                        Ok(event) => cx.update(|cx| {
+                        Ok(item) => {
+                            if let Some(seq) = item.seq {
+                                cx.update(|cx| {
+                                    if let Some(app) = entity.upgrade() {
+                                        app.update(cx, |this, _cx| {
+                                            this.run_last_seq
+                                                .insert(run_session_id.clone(), seq);
+                                        });
+                                    }
+                                });
+                            }
+                            let event = item.event;
+                            cx.update(|cx| {
                             if let Some(app) = entity.upgrade() {
                                 app.update(cx, |this, cx| {
                                     if !this.is_session_running(&run_session_id) {
@@ -761,7 +776,8 @@ impl ConsoleDesktopApp {
                                     }
                                 });
                             }
-                        }),
+                            });
+                        }
                         Err(error) => {
                             let message = format!("Agent stream error: {error}");
                             cx.update(|cx| {
@@ -794,6 +810,15 @@ impl ConsoleDesktopApp {
             match client.sessions.wait_until_settled(&session_id).await {
                 Ok(detail) => {
                     server_run_may_be_active = detail.header.status == "working";
+                    if !server_run_may_be_active {
+                        cx.update(|cx| {
+                            if let Some(app) = entity.upgrade() {
+                                app.update(cx, |this, _cx| {
+                                    this.run_last_seq.remove(&session_id);
+                                });
+                            }
+                        });
+                    }
                     cx.update(|cx| {
                         if let Some(app) = entity.upgrade() {
                             app.update(cx, |this, cx| {
@@ -1422,6 +1447,11 @@ impl ConsoleDesktopApp {
 
         let client = self.client_for_session(&session_id);
         let transport = self.transport;
+        // Resume from this client's last seen frame when it streamed this run
+        // before; the server answers a cursor it can no longer honor with a
+        // reset frame, and a cursor from an older run with None-equivalent
+        // behavior was cleared when the new run started.
+        let since = self.run_last_seq.get(&session_id).copied();
         let entity = cx.entity().downgrade();
         let run_pane_id = pane_id.clone();
         let run_session_id = session_id.clone();
@@ -1433,7 +1463,7 @@ impl ConsoleDesktopApp {
         }
 
         cx.spawn(async move |_, cx| {
-            let mut stream = match transport.attach_run(&client, &session_id, None).await {
+            let mut stream = match transport.attach_run(&client, &session_id, since).await {
                 Ok(stream) => stream,
                 Err(_) => {
                     cx.update(|cx| {
@@ -1468,7 +1498,18 @@ impl ConsoleDesktopApp {
                 }
 
                 match event_res {
-                    Ok(event) => {
+                    Ok(item) => {
+                        if let Some(seq) = item.seq {
+                            cx.update(|cx| {
+                                if let Some(app) = entity.upgrade() {
+                                    app.update(cx, |this, _cx| {
+                                        this.run_last_seq
+                                            .insert(run_session_id.clone(), seq);
+                                    });
+                                }
+                            });
+                        }
+                        let event = item.event;
                         cx.update(|cx| {
                             if let Some(app) = entity.upgrade() {
                                 app.update(cx, |this, cx| {
@@ -1513,6 +1554,15 @@ impl ConsoleDesktopApp {
             }
 
             if let Ok(detail) = client.sessions.wait_until_settled(&session_id).await {
+                if detail.header.status != "working" {
+                    cx.update(|cx| {
+                        if let Some(app) = entity.upgrade() {
+                            app.update(cx, |this, _cx| {
+                                this.run_last_seq.remove(&session_id);
+                            });
+                        }
+                    });
+                }
                 cx.update(|cx| {
                     if let Some(app) = entity.upgrade() {
                         app.update(cx, |this, cx| {

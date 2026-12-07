@@ -5,14 +5,14 @@
 
 use crate::ConsoleClient;
 use crate::services::terminal::{TerminalHandle, TerminalService};
-use crate::types::events::AgentSessionEvent;
+use crate::services::run::RunStreamItem;
 use crate::types::terminal::{TerminalSize, TerminalSpawnParams};
 use crate::types::{FsChangeEvent, GitCommitsResponse, GitStatusSummary, RunPromptDto};
 use anyhow::Result;
 use futures_util::Stream;
 use std::pin::Pin;
 
-pub type ChatEventStream = Pin<Box<dyn Stream<Item = Result<AgentSessionEvent>> + Send>>;
+pub type ChatEventStream = Pin<Box<dyn Stream<Item = Result<RunStreamItem>> + Send>>;
 
 /// Shared streaming plumbing. Cloning is a refcount bump; it carries no
 /// connection state — every stream is its own HTTP connection.

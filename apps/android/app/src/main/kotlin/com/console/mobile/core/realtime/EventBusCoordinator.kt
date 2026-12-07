@@ -158,10 +158,15 @@ class EventBusCoordinator(
             }
             val deviceId = deviceIdFor(connection.url)
             var failure: Throwable = IOException("Event stream ended")
+            // Frames at or below the cursor this connection resumed from are
+            // replay, not live: an own-origin replay must still be applied,
+            // because the local state it would have echoed may never have
+            // seen it (the stream died while the app was backgrounded).
+            val replayCutoff = cursors.get(serverId)
             try {
                 // No cursor yet is fine: the stream starts from now and the
                 // connect handler fetches the list that seeds it.
-                busFrames(connection, cursors.get(serverId)).collect { frame ->
+                busFrames(connection, replayCutoff).collect { frame ->
                     when (frame) {
                         BusFrame.Connected -> {
                             backoffMs = RECONNECT_BASE_MS
@@ -175,8 +180,11 @@ class EventBusCoordinator(
                             val event = frame.event
                             cursors.note(serverId, event.seq)
                             // Our own write already showed locally; skip its
-                            // echo but still advance the cursor.
-                            if (!SharedNative.isOwnOrigin(event.origin, deviceId)) {
+                            // echo but still advance the cursor. Replayed
+                            // own-origin events were missed while disconnected
+                            // and must be applied.
+                            val replayed = replayCutoff != null && event.seq <= replayCutoff
+                            if (replayed || !SharedNative.isOwnOrigin(event.origin, deviceId)) {
                                 handle(serverId, event)
                             }
                         }

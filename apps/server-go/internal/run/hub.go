@@ -175,6 +175,27 @@ func (h *Hub) Broadcast(event loop.Event) {
 	h.mu.Unlock()
 }
 
+// BufferedFrom reports the oldest frame the ring still holds. A client
+// resuming from an older seq missed frames the hub can no longer replay, so
+// the pump can tell it to refetch instead of silently showing a hole.
+func (h *Hub) BufferedFrom() (int64, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.buf) == 0 {
+		return 0, false
+	}
+	return h.buf[0].Seq, true
+}
+
+// LatestSeq reports the highest assigned sequence. A client cursor above it
+// came from a previous run's hub (each run numbers from one), so replaying
+// nothing would look like "no events yet" when the run is already underway.
+func (h *Hub) LatestSeq() int64 {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.seq
+}
+
 // Subscribe registers a live subscriber. When since != nil the buffered
 // frames newer than since are returned for replay first.
 func (h *Hub) Subscribe(since *int64) (id string, ch <-chan Frame, replay []Frame) {

@@ -396,6 +396,18 @@ func pumpHub(sse *sseStream, hub *run.Hub, since *int64) {
 		return
 	}
 	defer hub.Unsubscribe(id)
+	// A cursor that cannot be replayed tells the client to refetch instead
+	// of leaving a silent hole: below the ring's start (frames were evicted)
+	// or above the latest seq (left over from a previous run's hub, since
+	// each run numbers from one).
+	if since != nil {
+		oldest, hasBuf := hub.BufferedFrom()
+		if *since > hub.LatestSeq() || (hasBuf && *since < oldest-1) {
+			if err := sse.Send("streamReset", `{"type":"streamReset"}`); err != nil {
+				return
+			}
+		}
+	}
 	for _, f := range replay {
 		if err := sendFrame(sse, f); err != nil {
 			return

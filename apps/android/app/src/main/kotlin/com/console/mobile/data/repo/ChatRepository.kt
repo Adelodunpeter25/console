@@ -58,6 +58,13 @@ class ChatRepository(
 ) {
     private val controllers = mutableMapOf<String, RunStreamController>()
 
+    /**
+     * Refetch path for `streamReset`, wired by SessionRepository to loadDetail:
+     * the run hub's replay buffer evicted frames our cursor can no longer
+     * cover, so the transcript is refetched while the stream keeps running.
+     */
+    var refetchOnStreamReset: ((String) -> Unit)? = null
+
     // A bootstrap fetched before an answer landed can still list the question.
     private val answeredQuestionIds = mutableSetOf<String>()
 
@@ -969,6 +976,9 @@ class ChatRepository(
                 controllers.remove(sessionId)
             }
             override fun onRunOpened() = this@ChatRepository.onRunOpened(sessionId)
+            override fun onStreamReset() {
+                refetchOnStreamReset?.invoke(sessionId)
+            }
             override fun baseUrl(): String = router.baseUrl(sessionId)
             override fun authToken(): String? = router.authToken(sessionId)
             override fun runBodyJson(): String = bodyJson

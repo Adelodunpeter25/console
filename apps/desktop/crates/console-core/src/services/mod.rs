@@ -47,7 +47,7 @@ pub use project::{
 };
 pub use project_scripts::ProjectScriptsService;
 pub use provider::ProviderService;
-pub use run::RunService;
+pub use run::{RunService, RunStreamItem};
 pub use server_auth::{
     DeviceInfo, PairingData, PairingGrantData, PairingGrantRequest, PairingRequest,
     ServerAuthService, ServerDevice, ServerDevicesResponse,

@@ -317,7 +317,15 @@ object AppContainer {
         terminalStateHolder = TerminalStateHolder()
         environmentsStateHolder = EnvironmentsStateHolder()
 
-        val streamClient = ChatStreamClient(httpClient)
+        // Run and shell-output SSE need an idle timeout like the bus: the
+        // shared client reads forever, so a silently dead socket would park
+        // the run's reader with no error and no reconnect. The server pings
+        // every 15s, so the bus idle timeout safely spans quiet stretches.
+        val streamClient = ChatStreamClient(
+            httpClient.newBuilder()
+                .readTimeout(SharedNative.busIdleTimeoutSeconds(), TimeUnit.SECONDS)
+                .build(),
+        )
 
         serverConnections = ServerConnections(
             callClient = httpCallClient,

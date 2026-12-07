@@ -55,6 +55,12 @@ class SessionRepository(
     private val onSessionGone: (String) -> Unit = {},
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
 ) {
+    init {
+        // A run stream that reconnects past the server's replay buffer asks for
+        // a transcript refetch; loadDetail merges it without disturbing the
+        // live stream (loadTurns dedupes by turn id and keeps the local tail).
+        chatRepo.refetchOnStreamReset = { sessionId -> scope.launch { loadDetail(sessionId) } }
+    }
     companion object {
         /**
          * Newest-page size when a bootstrap fetch fails and the chat is loaded

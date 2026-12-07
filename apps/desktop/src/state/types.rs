@@ -307,6 +307,10 @@ pub struct ConsoleDesktopApp {
     /// Monotonic token per session incremented on each prompt submission.
     /// Ensures out-of-order or late settling calls cannot overwrite newer runs.
     pub session_run_tokens: std::collections::HashMap<String, u64>,
+    /// Last hub sequence seen on a session's run stream. A re-attach resumes
+    /// from it (`?since=`) instead of replaying the whole buffer; the server
+    /// answers a cursor that fell out of its buffer with a reset frame.
+    pub run_last_seq: std::collections::HashMap<String, u64>,
     /// A stream burst can contain many provider chunks. The render loop uses
     /// this latch to publish at most one transcript repaint per cadence window.
     pub(crate) stream_render_pending: std::collections::HashMap<String, bool>,

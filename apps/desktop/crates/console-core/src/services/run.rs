@@ -1,11 +1,20 @@
 use crate::types::*;
 use crate::utils::{HttpTransport, SseStreamReader};
 use anyhow::{Context, Result, anyhow};
+use futures_util::StreamExt;
 use std::pin::Pin;
+
+/// One agent run event with the hub sequence it arrived under (`id:` line).
+/// The sequence is the resume cursor for `?since=` on a reconnect.
+#[derive(Clone, Debug)]
+pub struct RunStreamItem {
+    pub seq: Option<u64>,
+    pub event: AgentSessionEvent,
+}
 
 /// Agent run events as one owned stream type.
 pub type RunEventStream =
-    Pin<Box<dyn futures_util::Stream<Item = Result<AgentSessionEvent>> + Send>>;
+    Pin<Box<dyn futures_util::Stream<Item = Result<RunStreamItem>> + Send>>;
 
 #[derive(Clone)]
 pub struct RunService {
@@ -142,7 +151,9 @@ impl RunService {
             return Err(anyhow!("Run failed with status: {}", err_text));
         }
 
-        Ok(Box::pin(SseStreamReader::parse_stream(resp)))
+        Ok(Box::pin(SseStreamReader::parse_run_stream(resp).map(
+            |item| item.map(|(seq, event)| RunStreamItem { seq, event }),
+        )))
     }
 
     /// Attach to a run in flight and stream its events over SSE. Returns an
@@ -177,7 +188,9 @@ impl RunService {
             ));
         }
 
-        Ok(Box::pin(SseStreamReader::parse_stream(resp)))
+        Ok(Box::pin(SseStreamReader::parse_run_stream(resp).map(
+            |item| item.map(|(seq, event)| RunStreamItem { seq, event }),
+        )))
     }
 
     pub async fn queue_prompt(
