@@ -4,6 +4,7 @@ package routes
 
 import (
 	"errors"
+	"strconv"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/background"
 	"github.com/MoeForge/moego/json"
 	"strings"
@@ -477,13 +478,18 @@ func sendFrame(sse *sseStream, f run.Frame) error {
 	return sse.SendSeqJSON(name, f.Seq, body)
 }
 
+// parseSince reads a non-negative integer cursor. Digit checks keep "+1" out;
+// ParseInt rejects values that would overflow int64 instead of silently
+// wrapping one into a negative that replays the whole ring.
 func parseSince(raw string) (int64, error) {
-	var v int64
 	for i := 0; i < len(raw); i++ {
 		if raw[i] < '0' || raw[i] > '9' {
 			return 0, errors.New("not a non-negative integer")
 		}
-		v = v*10 + int64(raw[i]-'0')
+	}
+	v, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil {
+		return 0, errors.New("cursor out of range")
 	}
 	return v, nil
 }

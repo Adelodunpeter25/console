@@ -108,16 +108,27 @@ class ChatStreamClient(
                         }
                         val reader = BufferedReader(InputStreamReader(body.byteStream(), Charsets.UTF_8))
                         var line: String?
+                        var data = StringBuilder()
                         while (reader.readLine().also { line = it } != null) {
                             if (call.isCanceled()) break
-                            val current = line?.trim() ?: continue
-                            if (!current.startsWith("data:")) continue // heartbeats, event names
-                            val raw = current.substring(5).trim()
-                            if (raw.isEmpty()) continue
-                            try {
-                                trySend(json.decodeFromString<BackgroundWorkOutputFrame>(raw))
-                            } catch (_: Exception) {
-                                // a malformed frame is skipped, like the run stream
+                            when (val current = line?.trim() ?: continue) {
+                                // A blank line terminates one SSE frame; join its
+                                // data lines so a wrapped payload still decodes.
+                                "" -> {
+                                    val payload = data.toString()
+                                    data = StringBuilder()
+                                    if (payload.isNotEmpty()) {
+                                        try {
+                                            trySend(json.decodeFromString<BackgroundWorkOutputFrame>(payload))
+                                        } catch (_: Exception) {
+                                            // a malformed frame is skipped, like the run stream
+                                        }
+                                    }
+                                }
+                                else -> if (current.startsWith("data:")) {
+                                    if (data.isNotEmpty()) data.append('\n')
+                                    data.append(current.substring(5).trim())
+                                } // other lines: heartbeats, event names
                             }
                         }
                         close()
@@ -187,28 +198,35 @@ class ChatStreamClient(
                         var line: String?
                         var aborted = false
                         var lastId: Long? = null
+                        var data = StringBuilder()
                         while (reader.readLine().also { line = it } != null) {
                             if (call.isCanceled()) {
                                 aborted = true
                                 break
                             }
                             val current = line?.trim() ?: continue
-                            if (current.isEmpty()) continue
-                            if (current.startsWith(":")) continue // heartbeat comment
-                            if (current.startsWith("event:")) continue // type is inside data JSON
-                            if (current.startsWith("id:")) {
-                                lastId = current.substring(3).trim().toLongOrNull()
-                                continue
-                            }
-                            if (!current.startsWith("data:")) continue
-                            val raw = current.substring(5).trim()
-                            if (raw.isEmpty()) continue
-                            try {
-                                val event = json.decodeFromString<AgentSessionEvent>(raw)
-                                // Fall back to seq from inline id when the event has none.
-                                trySend(StreamOutcome.Frame(SseStreamFrame(lastId, event)))
-                            } catch (_: Exception) {
-                                // ignore malformed frame (parity with TS/bridge behavior)
+                            when {
+                                // A blank line terminates one SSE frame; join its
+                                // data lines so a wrapped payload still decodes.
+                                current.isEmpty() -> {
+                                    val raw = data.toString()
+                                    data = StringBuilder()
+                                    if (raw.isEmpty()) continue
+                                    try {
+                                        val event = json.decodeFromString<AgentSessionEvent>(raw)
+                                        // Fall back to seq from inline id when the event has none.
+                                        trySend(StreamOutcome.Frame(SseStreamFrame(lastId, event)))
+                                    } catch (_: Exception) {
+                                        // ignore malformed frame (parity with TS/bridge behavior)
+                                    }
+                                }
+                                current.startsWith(":") -> {} // heartbeat comment
+                                current.startsWith("event:") -> {} // type is inside data JSON
+                                current.startsWith("id:") -> lastId = current.substring(3).trim().toLongOrNull()
+                                current.startsWith("data:") -> {
+                                    if (data.isNotEmpty()) data.append('\n')
+                                    data.append(current.substring(5).trim())
+                                }
                             }
                         }
                         trySend(StreamOutcome.End(if (aborted) StreamEnd.Aborted else StreamEnd.Completed))
