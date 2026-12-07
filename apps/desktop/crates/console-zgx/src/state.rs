@@ -20,6 +20,8 @@ pub struct AppState {
     pub error: Signal<String>,
     pub query: Signal<String>,
     pub selected_session: Signal<Option<String>>,
+    pub workspaces_collapsed: Signal<bool>,
+    pub collapsed_projects: Signal<Vec<String>>,
     pub tabs: Signal<Vec<Tab>>,
     pub active_tab: Signal<usize>,
     pub sidebar_offset: Signal<f32>,
@@ -37,6 +39,8 @@ impl AppState {
             error: ui.signal(String::new()),
             query: ui.signal(String::new()),
             selected_session: ui.signal(None),
+            workspaces_collapsed: ui.signal(false),
+            collapsed_projects: ui.signal(Vec::new()),
             tabs: ui.signal(vec![
                 Tab {
                     id: 0,

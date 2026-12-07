@@ -26,6 +26,9 @@ pub fn register(cx: &mut WindowContext) {
         "console.text",
         "console.text_secondary",
         "console.text_tertiary",
+        "console.text_ghost",
+        "console.overlay",
+        "console.overlay_strong",
         "console.accent",
         "console.badge",
         "console.success",
@@ -51,6 +54,9 @@ pub fn register(cx: &mut WindowContext) {
             .with(token("console.text"), color(0xE2, 0xE2, 0xE2))
             .with(token("console.text_secondary"), color(0xA3, 0xA3, 0xA3))
             .with(token("console.text_tertiary"), color(0x7D, 0x7D, 0x7D))
+            .with(token("console.text_ghost"), color(0x57, 0x57, 0x57))
+            .with(token("console.overlay"), Color(0xFF, 0xFF, 0xFF, 13))
+            .with(token("console.overlay_strong"), Color(0xFF, 0xFF, 0xFF, 23))
             .with(token("console.accent"), color(0xE2, 0x79, 0x5B))
             .with(token("console.badge"), color(0xE2, 0x72, 0x6A))
             .with(token("console.success"), color(0x62, 0xC9, 0x87)),
@@ -74,6 +80,9 @@ pub fn register(cx: &mut WindowContext) {
             .with(token("console.text"), color(0x24, 0x24, 0x24))
             .with(token("console.text_secondary"), color(0x66, 0x66, 0x66))
             .with(token("console.text_tertiary"), color(0x85, 0x85, 0x85))
+            .with(token("console.text_ghost"), color(0xA4, 0xA4, 0xA4))
+            .with(token("console.overlay"), Color(0, 0, 0, 13))
+            .with(token("console.overlay_strong"), Color(0, 0, 0, 23))
             .with(token("console.accent"), color(0xC8, 0x5F, 0x44))
             .with(token("console.badge"), color(0xC6, 0x4A, 0x42))
             .with(token("console.success"), color(0x2F, 0x8F, 0x52)),

@@ -1,7 +1,12 @@
 use zgx::{compose::prelude::*, theme::token};
 use zgx_desktop::WindowContext;
 
-use crate::{icons, sidebar::sidebar, state::AppState, workspace::workspace};
+use crate::{
+    icons::{IconName, app_icon},
+    sidebar::sidebar,
+    state::AppState,
+    workspace::workspace,
+};
 
 fn title_bar(state: &AppState) -> View {
     let title = text_signal({
@@ -34,9 +39,9 @@ fn title_bar(state: &AppState) -> View {
         .bg(token("console.sidebar"))
         .border(1.)
         .border_color(token("console.border"))
-        .child(svg("menu", icons::chevron()).w(14.).h(14.))
+        .child(app_icon(IconName::Menu, 14.))
         .child(title)
-        .child(svg("more", icons::settings()).w(14.).h(14.))
+        .child(app_icon(IconName::Ellipsis, 14.))
 }
 
 pub fn shell(state: &AppState, cx: &mut WindowContext) -> View {

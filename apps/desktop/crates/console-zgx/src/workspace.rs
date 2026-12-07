@@ -1,6 +1,9 @@
 use zgx::{compose::prelude::*, theme::token};
 
-use crate::{icons, state::AppState};
+use crate::{
+    icons::{IconName, app_icon},
+    state::AppState,
+};
 
 #[derive(Clone)]
 struct TabDrag {
@@ -54,7 +57,7 @@ fn tab_strip(state: &AppState) -> View {
                 })
                 .child(text("◦").text_size(10.))
                 .child(text(title.clone()))
-                .child(svg("close tab", icons::close()).w(10.).h(10.))
+                .child(app_icon(IconName::Close, 10.))
                 .on_click(move || {
                     choose.set(id);
                 })
@@ -199,7 +202,7 @@ fn servers_pane(state: &AppState) -> View {
                                 row()
                                     .gap(6.)
                                     .items_center()
-                                    .child(svg("server", icons::server()).w(14.).h(14.))
+                                    .child(app_icon(IconName::Server, 14.))
                                     .child(text(server.name.clone()).text_size(12.)),
                             )
                             .child(

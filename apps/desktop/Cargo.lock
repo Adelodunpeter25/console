@@ -1524,6 +1524,7 @@ version = "0.1.0"
 dependencies = [
  "console-core",
  "libc",
+ "rust-embed",
  "tokio",
  "windows-sys 0.60.2",
  "zgx",
