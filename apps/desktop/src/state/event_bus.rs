@@ -76,6 +76,11 @@ impl ConsoleDesktopApp {
                         .upgrade()
                         .and_then(|app| app.read(cx).bus_cursors.get(&env_id).copied())
                 });
+                // Frames at or below the cursor this connection resumed from
+                // are replay, not live: an own-origin replay must still be
+                // applied, because the local state it would have echoed may
+                // never have seen it (the stream died while disconnected).
+                let replay_cutoff = since;
                 let client = super::environments::client_for_env(&env_id, &url).await;
                 let connections = console_core::connections::shared();
 
@@ -131,8 +136,16 @@ impl ConsoleDesktopApp {
                                 Ok(BusFrame::Event(event)) => {
                                     // Our own write already showed locally; skip
                                     // its echo but keep the cursor moving so a
-                                    // reconnect does not replay it.
-                                    if is_own_origin(event.origin.as_deref(), device_id.as_deref())
+                                    // reconnect does not replay it. Replayed
+                                    // own-origin events were missed while
+                                    // disconnected and must be applied.
+                                    let replayed =
+                                        replay_cutoff.is_some_and(|cutoff| event.seq <= cutoff);
+                                    if !replayed
+                                        && is_own_origin(
+                                            event.origin.as_deref(),
+                                            device_id.as_deref(),
+                                        )
                                     {
                                         let _ = cx.update(|cx| {
                                             if let Some(app) = entity.upgrade() {
