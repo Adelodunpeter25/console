@@ -1,14 +1,10 @@
 package com.console.mobile.feature.files
 
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.gestures.BringIntoViewSpec
-import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,17 +23,9 @@ import kotlinx.coroutines.withContext
 import com.console.mobile.data.model.filePreviewKind
 import com.console.mobile.data.store.SheetFile
 import com.console.mobile.ui.components.common.new.BaseSheet
-
-/**
- * Selection and focus in a preview must not pull the sheet around mid-drag.
- */
-@OptIn(ExperimentalFoundationApi::class)
-private val NoBringIntoView = object : BringIntoViewSpec {
-    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
-}
+import com.console.mobile.ui.components.common.new.ProvideStillScroll
 
 /** Preview a single file in a bottom sheet without leaving the current screen. */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FilePreviewSheet(
     file: SheetFile,
@@ -75,7 +63,7 @@ fun FilePreviewSheet(
     val fileName = resolvedPath.substringAfterLast('/')
     val kind = filePreviewKind(fileName)
     BaseSheet(onDismiss = onDismiss, title = fileName, scrollable = false) {
-        CompositionLocalProvider(LocalBringIntoViewSpec provides NoBringIntoView) {
+        ProvideStillScroll {
         if (kind == FilePreviewKind.HTML) {
             // A WebView cannot live in this sheet: use the full-screen page or
             // go straight to its source.

@@ -1,14 +1,8 @@
 package com.console.mobile.feature.home
 
-import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.horizontalScroll
@@ -44,10 +38,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -72,6 +62,7 @@ import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.components.common.new.PageHeaderHeight
 import com.console.mobile.ui.components.common.new.PageBottomPadding
 import com.console.mobile.ui.components.common.new.PageHeaderRowHeight
+import com.console.mobile.ui.components.common.new.ProvideStillScroll
 import androidx.compose.foundation.lazy.items
 import com.console.mobile.ui.components.common.new.hideKeyboardOnScroll
 import com.console.mobile.ui.theme.NewTheme
@@ -305,6 +296,9 @@ fun HomeScreen(
                             .drop(1)
                             .collect { listState.scrollToItem(0) }
                     }
+                    // Tapping a row must not finish scrolling it into view:
+                    // rows under the finger stay where they are.
+                    ProvideStillScroll {
                     LazyColumn(
                         state = listState,
                         contentPadding = PaddingValues(top = PageHeaderHeight, bottom = PageBottomPadding),
@@ -441,6 +435,7 @@ fun HomeScreen(
                                 }
                             }
                         }
+                    }
                     }
                 }
             }
