@@ -31,6 +31,14 @@ pub struct PersistedEnvironmentsState {
     /// pages start next launch.
     #[serde(default)]
     pub last_chat_server_id: Option<String>,
+    /// Which server owns each chat the app has opened, keyed by chat id.
+    ///
+    /// A restored workspace names its chats before any server has answered, so
+    /// without this a chat the app has not listed yet has no known server and
+    /// cannot be fetched at launch. Rebuilt from the live lists too, so a stale
+    /// entry is harmless: the lists win.
+    #[serde(default, skip_serializing_if = "std::collections::HashMap::is_empty")]
+    pub chat_servers: std::collections::HashMap<String, String>,
 }
 
 /// Which servers have already been shown the first-run setup panel.

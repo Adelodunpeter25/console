@@ -161,6 +161,39 @@ impl ConsoleDesktopApp {
             }
             crate::window::WindowLaunchTarget::Fresh { .. } => {}
         }
+        // Restore every desk's chat now, before any server has answered. Each
+        // load resolves its chat's own server from the saved owners, so a chat
+        // on a server that has not listed anything yet is waited for rather
+        // than fetched from the wrong one.
+        if matches!(
+            target,
+            crate::window::WindowLaunchTarget::RestorePersisted
+        ) {
+            let mut to_load = Vec::new();
+            let mut empty_panes = Vec::new();
+            for leaf in self.workspace_root.leaves() {
+                match self.active_session_for_pane(&leaf.id) {
+                    Some(session_id) => to_load.push((leaf.id.clone(), session_id)),
+                    None => empty_panes.push(leaf.id.clone()),
+                }
+            }
+            for pane_id in empty_panes {
+                self.ensure_transcript_for_pane(&pane_id, cx)
+                    .update(cx, |t, cx| {
+                        t.set_loading(false, cx);
+                    });
+                self.restore_draft_for_pane(&pane_id, None, cx);
+            }
+            for (pane_id, session_id) in to_load {
+                if self.active_pane_id.as_deref() == Some(&pane_id)
+                    || self.selected_session_id.is_none()
+                {
+                    self.selected_session_id = Some(session_id.clone());
+                }
+                self.restore_draft_for_pane(&pane_id, Some(&session_id), cx);
+                self.load_session_messages_for_pane(pane_id, session_id, cx);
+            }
+        }
         let fallback_client = self.client.clone();
         // The server the first screen reads from: the starting rule's pick. The
         // rest are refreshed right after, all the same way.
@@ -188,46 +221,13 @@ impl ConsoleDesktopApp {
                                 }
                                 this.load_all_environment_sessions(cx);
                                 this.refresh_draft_session_ids(cx);
-                                if matches!(
-                                    target_for_bootstrap,
-                                    crate::window::WindowLaunchTarget::RestorePersisted
-                                ) {
-                                    let mut to_load = Vec::new();
-                                    let mut empty_panes = Vec::new();
-                                    for leaf in this.workspace_root.leaves() {
-                                        if let Some(session_id) =
-                                            this.active_session_for_pane(&leaf.id)
-                                        {
-                                            to_load.push((leaf.id.clone(), session_id));
-                                        } else {
-                                            empty_panes.push(leaf.id.clone());
-                                        }
-                                    }
-                                    for pane_id in empty_panes {
-                                        this.ensure_transcript_for_pane(&pane_id, cx).update(
-                                            cx,
-                                            |t, cx| {
-                                                t.set_loading(false, cx);
-                                            },
-                                        );
-                                        this.restore_draft_for_pane(&pane_id, None, cx);
-                                    }
-                                    for (pane_id, session_id) in to_load {
-                                        if this.active_pane_id.as_deref() == Some(&pane_id)
-                                            || this.selected_session_id.is_none()
-                                        {
-                                            this.selected_session_id = Some(session_id.clone());
-                                        }
-                                        this.restore_draft_for_pane(
-                                            &pane_id,
-                                            Some(&session_id),
-                                            cx,
-                                        );
-                                        this.load_session_messages_for_pane(
-                                            pane_id, session_id, cx,
-                                        );
-                                    }
-                                }
+                                // The panes' chats were loaded before this
+                                // request left: naming one of them here would
+                                // make the restore depend on this server
+                                // answering, and a restored chat may live on
+                                // another one. A list that arrives late only
+                                // resumes whichever load was still waiting.
+                                this.resume_pending_chat_loads(cx);
                                 match target_for_bootstrap {
                                     crate::window::WindowLaunchTarget::Fresh { .. } => {
                                         // Blank independent canvas, no session opened by default.

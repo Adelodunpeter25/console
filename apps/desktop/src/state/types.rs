@@ -712,9 +712,22 @@ pub struct ConsoleDesktopApp {
     /// Highest applied version per (server, entity, id), so replayed or older
     /// events are ignored.
     pub(crate) bus_versions: std::collections::HashMap<(String, String, String), i64>,
-    /// Which server a chat from a notification banner belongs to, for chats the
-    /// sidebar has not listed yet.
+    /// Which server a chat belongs to, for chats no list holds yet: restored
+    /// desks, notification banners, and chats whose server has not answered.
+    /// Persisted, because a restart restores the workspace before any server
+    /// has said anything.
     pub session_env_hint: std::collections::HashMap<String, String>,
+    /// Servers whose chat list has answered at least once this run. The dead
+    /// workspace sweep and the scroll-position prune read every server's list,
+    /// so they must wait until every saved server has had its say.
+    pub(crate) answered_servers: std::collections::HashSet<String>,
+    /// Chats whose pane is waiting for an owner: a restored or linked chat whose
+    /// server has not listed it yet. Keyed by (pane id, chat id) so the load
+    /// resumes into the pane that asked for it.
+    pub(crate) pending_chat_loads: std::collections::HashSet<(String, String)>,
+    /// Chats already retried once after a failed load, so a chat that keeps
+    /// failing is not refetched on every list refresh.
+    pub(crate) chat_load_retried: std::collections::HashSet<String>,
     /// Servers whose chat list is being fetched now, and those asked again while
     /// it was: a burst of events from one server costs one request and one more,
     /// not one each.

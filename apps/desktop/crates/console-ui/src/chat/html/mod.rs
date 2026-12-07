@@ -42,6 +42,13 @@ pub fn set_session_html_client(session_id: &str, client: &ConsoleClient) {
     }
 }
 
+/// Forget the server bound to a chat that no longer exists.
+pub fn clear_session_html_client(session_id: &str) {
+    if let Ok(mut map) = SESSION_CLIENTS.lock() {
+        map.remove(session_id);
+    }
+}
+
 /// Build the authenticated `/api/fs/file/html` URL for `path` if a client is wired.
 /// `session_id` selects the chat's own server; `None` uses the shared client.
 pub async fn resolve_html_url_for_session(

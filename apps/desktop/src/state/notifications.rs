@@ -138,8 +138,7 @@ impl ConsoleDesktopApp {
         let body = event.body.clone();
         // A banner click must find its server even for a chat the sidebar has
         // not listed yet, and a chat that just finished should show up there.
-        self.session_env_hint
-            .insert(session_id.clone(), env_id.to_string());
+        self.record_chat_server(&session_id, env_id);
         self.load_environment_sessions(env_id.to_string(), cx);
         // Suppress the banner when the user is already viewing this session and
         // the window is active: silent in-app update, matching mobile. If the

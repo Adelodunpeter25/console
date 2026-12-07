@@ -349,6 +349,14 @@ impl ConsoleDesktopApp {
         if self.projects_iter().next().is_none() {
             return;
         }
+        // "No live chat maps to this desk" is only true once every saved server
+        // has answered: one that is slow or offline at launch reports no chats,
+        // and its desks — with their tabs and terminals — would be swept as
+        // dead. Callers that fire before a full load are not sweeping anything
+        // real, so leave the desks alone until then.
+        if self.servers_still_unanswered() {
+            return;
+        }
         let live: std::collections::HashSet<String> = self
             .sessions_iter()
             // A settled chat is filed away, and its workspace with it.

@@ -54,11 +54,24 @@ impl ConsoleDesktopApp {
             .and_then(|id| console_core::connections::shared().get(&id))
     }
 
-    /// The client of the server that owns a chat. A chat no list holds yet
-    /// falls back to the server in front.
-    pub(crate) fn client_for_session(&self, session_id: &str) -> console_core::ConsoleClient {
+    /// The client of the server that owns a chat, or `None` while nothing says
+    /// which server that is. Callers must not fall back to "the server in front":
+    /// a restored chat whose own server has not listed it yet would be fetched
+    /// from a different server, which answers 404 and leaves a blank transcript.
+    /// Wait for the owner instead (see `pending_chat_loads`).
+    pub(crate) fn maybe_client_for_session(
+        &self,
+        session_id: &str,
+    ) -> Option<console_core::ConsoleClient> {
         self.env_id_for_session(session_id)
             .and_then(|id| console_core::connections::shared().get(&id))
+    }
+
+    /// The client of the server that owns a chat. Only for callers that act on a
+    /// chat already on screen, whose header supplied its server; a chat with no
+    /// known server falls back to the server in front.
+    pub(crate) fn client_for_session(&self, session_id: &str) -> console_core::ConsoleClient {
+        self.maybe_client_for_session(session_id)
             .unwrap_or_else(|| self.client.clone())
     }
 
@@ -126,8 +139,7 @@ impl ConsoleDesktopApp {
     ) {
         match server_id {
             Some(id) => {
-                self.session_env_hint
-                    .insert(session.id.clone(), id.to_string());
+                self.record_chat_server(&session.id, id);
                 self.note_last_chat_server(id);
                 rc_slice_edit(
                     self.sessions_by_env
@@ -178,13 +190,25 @@ impl ConsoleDesktopApp {
         let choices: Vec<console_core::ServerChoice> = self
             .environments
             .iter()
-            .map(|env| console_core::ServerChoice {
-                id: &env.id,
-                online: matches!(
-                    connections.status(&env.id),
-                    console_core::ServerStatus::Online | console_core::ServerStatus::Unauthorized
-                ),
-                is_local: env.id == "default-local",
+            .map(|env| {
+                let status = connections.status(&env.id);
+                console_core::ServerChoice {
+                    id: &env.id,
+                    online: matches!(
+                        status,
+                        console_core::ServerStatus::Online
+                            | console_core::ServerStatus::Unauthorized
+                    ),
+                    // Nothing has been probed yet on the first frame, and a
+                    // reconnect is not a failure: neither rules a server out.
+                    pending: matches!(
+                        status,
+                        console_core::ServerStatus::Unknown
+                            | console_core::ServerStatus::Probing
+                            | console_core::ServerStatus::Reconnecting
+                    ),
+                    is_local: env.id == "default-local",
+                }
             })
             .collect();
         console_core::starting_server(

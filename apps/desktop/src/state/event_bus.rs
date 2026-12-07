@@ -479,7 +479,7 @@ impl ConsoleDesktopApp {
     ) {
         let item = session_list_item_from_header(&header);
         let id = item.id.clone();
-        self.session_env_hint.insert(id.clone(), env_id.to_string());
+        self.record_chat_server(&id, env_id);
         self.edit_server_sessions(env_id, |list| {
             if let Some(current) = list.iter().find(|s| s.id == id)
                 && current.updated_at > item.updated_at

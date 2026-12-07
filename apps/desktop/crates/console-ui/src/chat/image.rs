@@ -83,6 +83,14 @@ pub fn set_session_image_client(session_id: &str, client: &ConsoleClient) {
     }
 }
 
+/// Forget the server bound to a chat: its refs belong to a server that is gone
+/// (or was re-pointed), and the next chat shown here re-binds them.
+pub fn clear_session_image_client(session_id: &str) {
+    if let Ok(mut reg) = REGISTRY.lock() {
+        reg.session_clients.remove(session_id);
+    }
+}
+
 /// The transcript's image-preview modal handler, shared so markdown and
 /// visual cards can offer click-to-zoom without prop drilling.
 pub fn set_workspace_image_preview(handler: Option<ImagePreviewHandler>) {

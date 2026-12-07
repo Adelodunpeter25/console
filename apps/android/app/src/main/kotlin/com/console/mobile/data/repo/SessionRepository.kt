@@ -110,6 +110,18 @@ class SessionRepository(
 
     fun envIdForSession(sessionId: String): String? = router.serverIdFor(sessionId)
 
+    /**
+     * A chat reopened before its server's list has arrived has no owner yet.
+     * Asking "the first server" would fetch a chat that lives elsewhere and
+     * leave the screen empty, so wait for the owner instead. False means no
+     * saved server lists this chat, and the caller must not fetch it at all.
+     */
+    private suspend fun awaitOwner(sessionId: String): Boolean {
+        if (com.console.mobile.core.chat.isNewChatId(sessionId)) return true
+        if (router.serverIdFor(sessionId) != null) return true
+        return router.awaitServerId(sessionId) != null
+    }
+
     /** The bus stream connected; the server is reachable. */
     fun markServerOnline(serverId: String) {
         projectState.setServerHealth(serverId, ServerHealth.Online)
@@ -598,6 +610,7 @@ class SessionRepository(
      * Fails soft: a failed fetch returns null and leaves existing state alone.
      */
     suspend fun loadDetail(sessionId: String, limit: Int = FIRST_PAGE): SessionHeader? {
+        if (!awaitOwner(sessionId)) return null
         return try {
             val detail: SessionDetailResponse = withContext(Dispatchers.IO) { router.apiFor(sessionId).getSession(sessionId, limit, null) }
             applyDetail(sessionId, detail)
@@ -617,6 +630,7 @@ class SessionRepository(
      * other failure also falls back rather than leaving the chat empty.
      */
     suspend fun loadBootstrap(sessionId: String): SessionHeader? {
+        if (!awaitOwner(sessionId)) return null
         return try {
             val b = withContext(Dispatchers.IO) { router.apiFor(sessionId).getSessionBootstrap(sessionId) }
             applyDetail(sessionId, b.detail)

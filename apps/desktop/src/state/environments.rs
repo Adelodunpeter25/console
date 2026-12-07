@@ -63,6 +63,10 @@ impl ConsoleDesktopApp {
         // Only write back when something actually changed: this runs on every
         // launch and a save is a full store read + rewrite.
         let mut mutated = false;
+        let saved_chat_servers = persisted
+            .as_ref()
+            .map(|state| state.chat_servers.clone())
+            .unwrap_or_default();
         if let Some(state) = persisted
             && !state.environments.is_empty()
         {
@@ -75,6 +79,15 @@ impl ConsoleDesktopApp {
                     url: e.url,
                 })
                 .collect();
+        }
+        // Which server each chat lives on, restored before anything is fetched:
+        // a restored workspace names its chats, and no server has answered yet
+        // at this point. A server removed since is skipped, so a stale entry
+        // can only say "unknown", never "the wrong one".
+        for (session_id, server_id) in saved_chat_servers {
+            if self.environments.iter().any(|e| e.id == server_id) {
+                self.session_env_hint.insert(session_id, server_id);
+            }
         }
         if self.environments.is_empty()
             && let Some(env) = Environment::from_configured_url()
@@ -165,6 +178,7 @@ impl ConsoleDesktopApp {
         save_environments(PersistedEnvironmentsState {
             environments,
             last_chat_server_id: self.last_chat_server_id.clone(),
+            chat_servers: self.known_chat_servers(),
         });
     }
 
@@ -369,6 +383,20 @@ impl ConsoleDesktopApp {
         self.session_env_hint.retain(|_, hinted| hinted != &env_id);
         self.session_layouts_cache
             .retain(|(env, _), _| env != &env_id);
+        self.answered_servers.remove(&env_id);
+        // The chat->server map and the per-chat media clients named a server
+        // that is gone; the next chat shown re-binds them.
+        self.session_env_hint.retain(|_, hinted| hinted != &env_id);
+        let orphaned: Vec<String> = self
+            .pending_chat_loads
+            .iter()
+            .map(|(_, session)| session.clone())
+            .collect();
+        for session in orphaned {
+            console_ui::chat::clear_session_image_client(&session);
+            console_ui::chat::clear_session_html_client(&session);
+        }
+        self.pending_chat_loads.clear();
         self.sync_bus_streams(cx);
         if self.sidebar_env_filter.as_deref() == Some(&env_id) {
             self.sidebar_env_filter = None;
@@ -493,8 +521,10 @@ impl ConsoleDesktopApp {
                                 this.advance_bus_cursor(&env_id, seq);
                             }
                             this.sync_bus_streams(cx);
-                            let created_meanwhile = this
-                                .sessions_iter()
+                            // Scoped to this server: a chat created on another
+                            // server must not make this answer look fresh.
+                            let created_meanwhile = sessions
+                                .iter()
                                 .any(|s| !known_at_request.contains(&s.id));
                             let same = this
                                 .sessions_by_env
@@ -505,14 +535,23 @@ impl ConsoleDesktopApp {
                             this.set_session_list(&env_id, sessions, cx);
                             if !same {
                                 changed = true;
-                                // Chats that no longer exist cannot be restored to,
-                                // so their remembered positions are dropped.
-                                this.prune_transcript_scroll_positions(cx);
-                                // A worktree whose chats are all gone loses its
-                                // workspace too, unless the response may predate a
-                                // chat just created (it would look dead).
-                                if !created_meanwhile {
-                                    this.sweep_dead_workspaces(cx);
+                                // Both sweeps read every server's lists, so they
+                                // wait for all of them: a server that is slow or
+                                // offline at launch would otherwise look like it
+                                // has no chats, and its desks and remembered
+                                // positions would be dropped for good.
+                                if !this.servers_still_unanswered() {
+                                    // Chats that no longer exist cannot be
+                                    // restored to, so their positions are
+                                    // dropped.
+                                    this.prune_transcript_scroll_positions(cx);
+                                    // A worktree whose chats are all gone loses
+                                    // its workspace too, unless the response may
+                                    // predate a chat just created (it would look
+                                    // dead).
+                                    if !created_meanwhile {
+                                        this.sweep_dead_workspaces(cx);
+                                    }
                                 }
                             }
                         }
@@ -540,19 +579,72 @@ impl ConsoleDesktopApp {
     pub(crate) fn forget_session_caches(&mut self, env_id: &str, session_id: &str) {
         self.session_layouts_cache
             .remove(&(env_id.to_string(), session_id.to_string()));
-        self.session_env_hint.remove(session_id);
+        self.pending_chat_loads
+            .retain(|(_, pending)| pending != session_id);
+        self.chat_load_retried.remove(session_id);
+        console_ui::chat::clear_session_image_client(session_id);
+        console_ui::chat::clear_session_html_client(session_id);
+        if self.session_env_hint.remove(session_id).is_some() {
+            self.save_persisted_environments();
+        }
     }
 
+    /// Which server owns a chat. The saved server order decides, not map order:
+    /// two runs of the app must answer the same question the same way, and the
+    /// lists are searched before the hint so a stale hint never outlives the
+    /// truth.
     pub fn env_id_for_session(&self, session_id: &str) -> Option<String> {
-        for (env_id, sessions) in &self.sessions_by_env {
-            if sessions.iter().any(|s| s.id == session_id) {
-                return Some(env_id.clone());
-            }
+        self.environments
+            .iter()
+            .find(|env| {
+                self.sessions_by_env
+                    .get(&env.id)
+                    .is_some_and(|sessions| sessions.iter().any(|s| s.id == session_id))
+            })
+            .map(|env| env.id.clone())
+            .or_else(|| {
+                self.session_env_hint
+                    .get(session_id)
+                    .filter(|env_id| self.environments.iter().any(|e| &&e.id == env_id))
+                    .cloned()
+            })
+    }
+
+    /// Remember which server owns a chat, and save it so the next launch can
+    /// fetch the chat before any server has listed it.
+    pub(crate) fn record_chat_server(&mut self, session_id: &str, server_id: &str) {
+        if self.session_env_hint.get(session_id).map(String::as_str) == Some(server_id) {
+            return;
         }
         self.session_env_hint
-            .get(session_id)
-            .filter(|env_id| self.environments.iter().any(|e| &&e.id == env_id))
-            .cloned()
+            .insert(session_id.to_string(), server_id.to_string());
+        self.save_persisted_environments();
+    }
+
+    /// Every chat id with a known server: the live lists first, then the hints
+    /// for chats no list holds yet.
+    fn known_chat_servers(&self) -> std::collections::HashMap<String, String> {
+        let mut owners: std::collections::HashMap<String, String> = self
+            .environments
+            .iter()
+            .filter_map(|env| self.sessions_by_env.get(&env.id).map(|list| (env, list)))
+            .flat_map(|(env, list)| list.iter().map(move |s| (s.id.clone(), env.id.clone())))
+            .collect();
+        for (session_id, server_id) in &self.session_env_hint {
+            owners
+                .entry(session_id.clone())
+                .or_insert_with(|| server_id.clone());
+        }
+        owners
+    }
+
+    /// True while some saved server has not answered with its chat list yet.
+    /// Pruning that reads every server's list must wait: a slow or offline
+    /// server's chats look deleted until it answers.
+    pub(crate) fn servers_still_unanswered(&self) -> bool {
+        self.environments
+            .iter()
+            .any(|env| !self.answered_servers.contains(&env.id))
     }
 
     /// Open a chat from any server. Nothing is switched, parked or reloaded: the

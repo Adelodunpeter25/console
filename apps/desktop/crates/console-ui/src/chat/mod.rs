@@ -18,12 +18,12 @@ pub mod working_indicator;
 pub use change_chips::ChangesSummary;
 pub use console_core::{ActivityEvent, ToolCallEntry};
 pub use html::{
-    HtmlCard, resolve_html_url, resolve_html_url_for_session, set_html_render_client,
-    set_session_html_client,
+    HtmlCard, clear_session_html_client, resolve_html_url, resolve_html_url_for_session,
+    set_html_render_client, set_session_html_client,
 };
 pub use image::{
-    ChatImage, ImagePreviewHandler, set_session_image_client, set_workspace_image_client,
-    set_workspace_image_preview, workspace_chat_image,
+    ChatImage, ImagePreviewHandler, clear_session_image_client, set_session_image_client,
+    set_workspace_image_client, set_workspace_image_preview, workspace_chat_image,
 };
 pub use interaction_card::QuestionInteractionCard;
 pub use message_bubble::{AssistantMessageBubble, UserMessageBubble};

@@ -63,6 +63,21 @@ impl ConsoleDesktopApp {
             self.is_window_active,
         );
         let titles_changed = self.sync_session_titles_in_panes(&sessions);
+        // This server has now said what it holds, so the sweeps that read every
+        // server's list may trust it, and its chats are known to live here —
+        // which is what lets the next launch fetch them before any list answers.
+        self.answered_servers.insert(env_id.to_string());
+        let mut owners_changed = false;
+        for session in &sessions {
+            if self.session_env_hint.get(&session.id).map(String::as_str) != Some(env_id) {
+                self.session_env_hint
+                    .insert(session.id.clone(), env_id.to_string());
+                owners_changed = true;
+            }
+        }
+        if owners_changed {
+            self.save_persisted_environments();
+        }
         self.sessions_by_env
             .insert(env_id.to_string(), Rc::from(sessions));
         if titles_changed {
@@ -80,9 +95,71 @@ impl ConsoleDesktopApp {
         {
             self.refresh_open_session_transcript(active, cx);
         }
-        if read_active && let Some(active) = active {
+        if read_active && let Some(active) = active.as_deref() {
             // The refresh this triggers returns the chat read, so it ends there.
-            self.force_session_read(&active, cx);
+            self.force_session_read(active, cx);
+        }
+        // A chat whose last load failed has a banner and an empty transcript.
+        // Its server having just answered is the moment to try once more: the
+        // failure was very likely that server not being reachable yet.
+        if let Some(active) = active
+            && self.session_errors.contains_key(&active)
+            && self.chat_load_retried.insert(active.clone())
+            && let Some(pane) = self.pane_showing_session(&active)
+        {
+            self.clear_error_for_session(&active, cx);
+            self.load_session_messages_for_pane(pane, active, cx);
+        }
+        // A list landed, so a chat waiting for its owner may be loadable now.
+        self.resume_pending_chat_loads(cx);
+    }
+
+    /// Load every pane's chat that was waiting for its server to be known.
+    /// Chats waiting on a pane that no longer shows them are dropped: the load
+    /// would overwrite another chat's transcript.
+    pub(crate) fn resume_pending_chat_loads(&mut self, cx: &mut Context<Self>) {
+        if self.pending_chat_loads.is_empty() {
+            return;
+        }
+        let shown: Vec<(String, String)> = self
+            .pending_chat_loads
+            .iter()
+            .filter(|(pane_id, session_id)| {
+                self.active_session_for_pane(pane_id).as_deref() == Some(session_id.as_str())
+            })
+            .cloned()
+            .collect();
+        self.pending_chat_loads = shown.into_iter().collect();
+        let ready: Vec<(String, String)> = self
+            .pending_chat_loads
+            .iter()
+            .filter(|(_, session_id)| self.env_id_for_session(session_id).is_some())
+            .cloned()
+            .collect();
+        for (pane_id, session_id) in ready {
+            self.pending_chat_loads
+                .remove(&(pane_id.clone(), session_id.clone()));
+            self.load_session_messages_for_pane(pane_id, session_id, cx);
+        }
+        // Every server has answered and none of them holds these chats, so they
+        // are not coming: say so instead of leaving the pane loading forever.
+        if !self.servers_still_unanswered() {
+            let orphans: Vec<(String, String)> = self
+                .pending_chat_loads
+                .iter()
+                .cloned()
+                .collect();
+            for (pane_id, session_id) in orphans {
+                self.pending_chat_loads
+                    .remove(&(pane_id.clone(), session_id.clone()));
+                self.ensure_transcript_for_pane(&pane_id, cx)
+                    .update(cx, |t, cx| t.set_loading(false, cx));
+                self.set_error_for_session(
+                    &session_id,
+                    "Unable to load session: its server did not list it.",
+                    cx,
+                );
+            }
         }
     }
 
@@ -1721,7 +1798,23 @@ impl ConsoleDesktopApp {
             .update(cx, |t, cx| {
                 t.set_loading(true, cx);
             });
-        let client = self.client_for_session(&session_id);
+        // Nothing says which server owns this chat yet. Restored desks and
+        // linked chats are named before any server has listed them, and asking
+        // "the server in front" would fetch a chat that lives elsewhere and get
+        // a 404. Stay loading and resume as soon as the owner is known.
+        let Some(client) = self.maybe_client_for_session(&session_id) else {
+            self.pending_chat_loads
+                .insert((pane_id.clone(), session_id.clone()));
+            return;
+        };
+        self.pending_chat_loads
+            .remove(&(pane_id.clone(), session_id.clone()));
+        // Bind this chat's media fetches to its server before a single row is
+        // rendered: the header binding below lands only after the reply, so a
+        // restored transcript painted meanwhile fetched from whichever server
+        // was in front.
+        console_ui::chat::set_session_image_client(&session_id, &client);
+        console_ui::chat::set_session_html_client(&session_id, &client);
         let saved_position = self.transcript_scroll_positions.get(&session_id).cloned();
         cx.spawn(async move |entity, cx| {
             // One round-trip carries the header, first message page and the
@@ -1740,6 +1833,7 @@ impl ConsoleDesktopApp {
                                 {
                                     return;
                                 }
+                                this.chat_load_retried.remove(&session_id);
                                 this.apply_session_header_for_pane(&pane_id, &detail.header, cx);
                                 let composer = this.composer_for_pane(&pane_id);
                                 let transcript = this.ensure_transcript_for_pane(&pane_id, cx);

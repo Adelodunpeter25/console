@@ -6,6 +6,7 @@ import com.console.mobile.data.api.ServerConnection
 import com.console.mobile.data.api.ServerConnections
 import com.console.mobile.data.store.EnvironmentsStateHolder
 import com.console.mobile.data.store.ProjectStateHolder
+import com.console.mobile.core.chat.isNewChatId
 import console.v1.SessionListItem
 
 /**
@@ -19,10 +20,11 @@ fun owningServerId(
     sessionsByServer: Map<String, List<SessionListItem>>,
     hint: String? = null,
 ): String? {
+    // Only saved servers decide, in saved order: an entry whose server has since
+    // been removed is not an owner, and map order is not an answer two devices
+    // must agree on.
     val ordered = serverOrder.firstOrNull { id -> sessionsByServer[id]?.any { it.id == sessionId } == true }
-    return ordered
-        ?: sessionsByServer.entries.firstOrNull { (_, list) -> list.any { it.id == sessionId } }?.key
-        ?: hint
+    return ordered ?: hint
 }
 
 /** A chat's header from whichever server's list has it. */
@@ -181,7 +183,11 @@ class ChatServerRouter(
         sessionId?.let { serverIdFor(it) } ?: serverForNewChat()
 
     private fun connectionFor(sessionId: String): ServerConnection? {
-        val id = serverIdFor(sessionId) ?: serverForNewChat() ?: return null
+        // A draft's own id is the one case that may still be unassigned; every
+        // other chat must name its server. Falling back to the new-chat server
+        // for a real chat sends the request to a server that does not hold it,
+        // and the user sees an empty transcript instead of the chat.
+        val id = serverIdFor(sessionId) ?: if (isNewChatId(sessionId)) serverForNewChat() else null
         val env = environmentsState.state.value.environments.firstOrNull { it.id == id } ?: return null
         return connections.upsert(env)
     }
@@ -197,6 +203,22 @@ class ChatServerRouter(
     /** Every saved server's api, for a shared draft that may live on any of them. */
     fun allApis(): List<ConsoleApi> =
         environmentsState.state.value.environments.mapNotNull { apiForServer(it.id) }
+
+    /**
+     * The chat's server, waiting while no server lists it yet. A restored chat
+     * is opened before its server's list has arrived, and a request sent now
+     * would either fail or — worse — go to whichever server happens to be
+     * first. Waiting a moment is what makes a reopened chat load on its own.
+     */
+    suspend fun awaitServerId(sessionId: String, timeoutMs: Long = 8_000): String? {
+        serverIdFor(sessionId)?.let { return it }
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            kotlinx.coroutines.delay(150)
+            serverIdFor(sessionId)?.let { return it }
+        }
+        return null
+    }
 
     fun apiFor(sessionId: String): ConsoleApi = (connectionFor(sessionId) ?: throw ApiException("No server is saved.")).api
     fun baseUrl(sessionId: String): String = (connectionFor(sessionId) ?: throw ApiException("No server is saved.")).baseUrl()

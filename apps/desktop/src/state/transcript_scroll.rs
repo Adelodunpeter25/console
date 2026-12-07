@@ -113,6 +113,12 @@ impl ConsoleDesktopApp {
     /// ones a returning user is least likely to want back, and their
     /// positions are the cheapest to lose.
     pub(crate) fn prune_transcript_scroll_positions(&mut self, cx: &mut Context<Self>) {
+        // The live set is every server's chats, so a server that has not
+        // answered yet would make its chats look deleted and their positions
+        // would be lost.
+        if self.servers_still_unanswered() {
+            return;
+        }
         let live: std::collections::HashSet<String> = self
             .sessions_iter()
             .map(|session| session.id.clone())
