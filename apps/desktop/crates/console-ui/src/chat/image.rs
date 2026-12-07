@@ -352,7 +352,10 @@ fn decode_data_uri(uri: &str) -> WorkspaceImageState {
         return WorkspaceImageState::Failed;
     };
     let mime = meta.split(';').next().unwrap_or("").trim();
-    if !meta.split(';').any(|p| p.trim().eq_ignore_ascii_case("base64")) {
+    if !meta
+        .split(';')
+        .any(|p| p.trim().eq_ignore_ascii_case("base64"))
+    {
         return WorkspaceImageState::Failed;
     }
     let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(payload.trim()) else {
@@ -438,7 +441,9 @@ impl RenderOnce for ChatImage {
                     Some((lw * s, lh * s))
                 });
                 let tile = div()
-                    .id(gpui::ElementId::Name(format!("chat-image-{display_key}").into()))
+                    .id(gpui::ElementId::Name(
+                        format!("chat-image-{display_key}").into(),
+                    ))
                     .max_w(gpui::relative(1.0))
                     .max_h(px(320.0))
                     .rounded(px(6.0))
