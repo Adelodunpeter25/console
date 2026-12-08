@@ -69,6 +69,7 @@ reference/
 # compiled server binary (make build-server)
 console-server
 console-server-*
+.harness-model-chip/
 
 # `make build-server` output & source maps (root-level byproducts)
 /console
