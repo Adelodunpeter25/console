@@ -17,7 +17,7 @@ use crate::icons::{IconName, app_icon};
 
 use super::change_chips::{OpenChangeHandler, TurnChanges};
 use super::message_bubble::{AssistantMessageBubble, CopyHandler, ForkHandler, UserMessageBubble};
-use super::toolcalls::{OnToolCallsAction, ToolCallsState};
+use super::toolcalls::{OnToolCallsAction, ToolCalls, ToolCallsState};
 use super::turn_changes::turn_changes_for_turn;
 use super::working_indicator::WorkingIndicator;
 use super::{TEXT_GHOST, TEXT_TERTIARY, annotation_label};
@@ -89,6 +89,21 @@ pub fn transcript_row(turns: &[Turn], index: usize, state: &TranscriptRowState<'
             )
             .on_copy(state.on_copy.clone());
         column_view = column_view.child(bubble.view());
+    }
+
+    if let Some(run) = turn.run.as_ref() {
+        let mut tc = ToolCalls::new(
+            run.run_id.clone(),
+            run.events.clone(),
+            run.working,
+            run.started_at,
+            (run.elapsed_ms.max(0) / 1000) as u64,
+            state.tool_calls_state.clone(),
+        );
+        if let Some(on_action) = state.on_tool_calls_action.clone() {
+            tc = tc.on_action(move |action| on_action(action));
+        }
+        column_view = column_view.child(tc.view());
     }
 
     let turn_changes = turn_changes_for_turn(turns, state.turn_changes, index);

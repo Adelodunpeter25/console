@@ -359,7 +359,66 @@ fn content_for(state: &AppState, tab: Option<&WorkspaceTabConfig>) -> View {
         Some(WorkspaceTabConfig::File { path, .. }) => {
             let cached = state.open_files.with_untracked(|map| map.get(path).cloned());
             match cached {
-                Some(Ok(content)) => editor::file_viewer(path, content, false),
+                Some(Ok(content)) => {
+                    let is_md = path.ends_with(".md") || path.ends_with(".markdown");
+                    if is_md {
+                        let p = path.clone();
+                        component(move |cx| {
+                            let preview = cx.state(true);
+                            let is_preview = preview.get();
+                            let toggle_preview = preview.clone();
+                            let toggle_source = preview.clone();
+                            let header = row()
+                                .w_full()
+                                .items_center()
+                                .justify_between()
+                                .pr(12.)
+                                .bg(zgx::scene::Color(0, 0, 0, 255))
+                                .child(div().grow().min_w(0.).child(crate::components::viewer::file_path_header(&p)))
+                                .child(
+                                    row()
+                                        .shrink_0()
+                                        .gap(4.)
+                                        .p(2.)
+                                        .rounded(6.)
+                                        .bg(token("console.surface"))
+                                        .child(
+                                            text("Preview")
+                                                .px(8.)
+                                                .py(3.)
+                                                .rounded(4.)
+                                                .text_size(11.5)
+                                                .when(is_preview, |s| s.bg(token("console.overlay_strong")).text_color(token("console.text")))
+                                                .when(!is_preview, |s| s.text_color(token("console.text_tertiary")))
+                                                .on_click(move || { toggle_preview.set(true); }),
+                                        )
+                                        .child(
+                                            text("Source")
+                                                .px(8.)
+                                                .py(3.)
+                                                .rounded(4.)
+                                                .text_size(11.5)
+                                                .when(!is_preview, |s| s.bg(token("console.overlay_strong")).text_color(token("console.text")))
+                                                .when(is_preview, |s| s.text_color(token("console.text_tertiary")))
+                                                .on_click(move || { toggle_source.set(false); }),
+                                        ),
+                                );
+                            let body = if is_preview {
+                                crate::components::viewer::MarkdownViewer::new(&p, content.clone()).view()
+                            } else {
+                                editor::file_viewer(&p, content.clone(), false)
+                            };
+                            column()
+                                .w_full()
+                                .h_full()
+                                .min_h(0.)
+                                .child(header)
+                                .child(div().w_full().grow().min_h(0.).child(body))
+                        })
+                    } else {
+                        editor::file_viewer(path, content, false)
+                    }
+                }
                 Some(Err(err)) => common::empty_state(IconName::File, path.clone(), err),
                 None => {
                     let load_state = state.clone();
@@ -370,11 +429,25 @@ fn content_for(state: &AppState, tab: Option<&WorkspaceTabConfig>) -> View {
                         cx.tasks().spawn(async move {
                             app.load_file(&p).await;
                         });
-                        common::empty_state(
-                            IconName::File,
-                            load_path.clone(),
-                            "Loading file…",
-                        )
+                        column()
+                            .w_full()
+                            .h_full()
+                            .min_h(0.)
+                            .child(crate::components::viewer::file_path_header(&load_path))
+                            .child(
+                                column()
+                                    .w_full()
+                                    .grow()
+                                    .p(18.)
+                                    .gap(10.)
+                                    .children([0.45_f32, 0.72, 0.60, 0.85, 0.38, 0.66].into_iter().map(|w| {
+                                        div()
+                                            .w_percent(w * 100.)
+                                            .h(12.)
+                                            .rounded(4.)
+                                            .bg(zgx::scene::Color(0x20, 0x20, 0x24, 0x99))
+                                    })),
+                            )
                     })
                 }
             }

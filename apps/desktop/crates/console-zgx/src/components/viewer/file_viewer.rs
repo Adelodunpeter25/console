@@ -3,7 +3,7 @@
 use zgx::{compose::prelude::*, scene::Color, theme::token};
 
 use super::text_color_token;
-use crate::icons::{IconName, app_icon};
+use crate::icons::{FileTypeIcon, file_type_color_icon};
 
 /// Render a path header row (directory + filename).
 pub fn file_path_header(path: &str) -> View {
@@ -11,6 +11,10 @@ pub fn file_path_header(path: &str) -> View {
         Some(index) => (path[..=index].to_string(), path[index + 1..].to_string()),
         None => (String::new(), path.to_string()),
     };
+    let key = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    let icon = FileTypeIcon::from_key(&key)
+        .filter(|_| key != name.to_ascii_lowercase())
+        .unwrap_or(FileTypeIcon::File);
     div()
         .shrink_0()
         .w_full()
@@ -19,22 +23,30 @@ pub fn file_path_header(path: &str) -> View {
         .bg(Color(0, 0, 0, 255))
         .child(
             row()
+                .w_full()
                 .items_center()
                 .gap(8.)
-                .max_w_percent(100.)
+                .min_w(0.)
                 .py(4.)
-                .child(app_icon(IconName::File, 16.))
+                .child(file_type_color_icon(icon, 16.))
                 .child(
                     row()
+                        .grow()
                         .min_w(0.)
                         .overflow_hidden()
                         .text_size(13.)
                         .child(
                             text(dir)
                                 .min_w(0.)
+                                .truncate()
                                 .text_color(token("console.text_tertiary")),
                         )
-                        .child(text(name).shrink_0().text_color(text_color_token())),
+                        .child(
+                            text(name)
+                                .min_w(0.)
+                                .truncate()
+                                .text_color(text_color_token()),
+                        ),
                 ),
         )
 }

@@ -396,19 +396,27 @@ impl WorkspaceTabBar {
                             })
                             .tooltip("Close tab")
                             .cursor(Cursor::Pointer)
-                            .on_click({
+                            .on_event({
                                 let pane_id = pane_id.clone();
                                 let tab_id = tab_id.clone();
                                 let on_cls = on_cls.clone();
-                                move || {
-                                    on_cls(&pane_id, &tab_id)
+                                move |cx| {
+                                    if cx.phase == EventPhase::Capture {
+                                        return;
+                                    }
+                                    if matches!(
+                                        cx.event,
+                                        InputEvent::PointerUp {
+                                            button: PointerButton::Primary,
+                                            ..
+                                        }
+                                    ) {
+                                        cx.stop_propagation();
+                                        on_cls(&pane_id, &tab_id);
+                                    }
                                 }
                             })
-                            .child(
-                                text("×")
-                                    .text_size(14.)
-                                    .text_color(token("console.text_secondary")),
-                            )
+                            .child(app_icon(IconName::X, 12.))
                     };
                     tab_view = tab_view.child(close_button);
 

@@ -53,6 +53,7 @@ impl MarkdownViewer {
                                 .px(32.)
                                 .pt(24.)
                                 .pb(24.)
+                                .selectable(true)
                                 .child(render_markdown(&markdown, MarkdownMetrics::BODY)),
                         ),
                 )

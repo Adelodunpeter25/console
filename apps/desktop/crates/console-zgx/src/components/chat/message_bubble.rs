@@ -622,29 +622,33 @@ impl AssistantMessageBubble {
 /// Fork icon button matching [`copy_button`]'s size and hover treatment.
 /// Clicking forks the session through `message_id`; no clipboard involved.
 fn fork_button(message_id: String, on_fork: ForkHandler) -> View {
-    text("Fork")
+    row()
         .id(format!("fork-assistant-message-{message_id}"))
+        .w(24.)
         .h(24.)
-        .px(6.)
+        .items_center()
+        .justify_center()
         .rounded(6.)
-        .text_size(10.5)
         .text_color(token(TEXT_GHOST))
-        .hover(|style| style.bg(token(OVERLAY_STRONG)))
+        .hover(|style| style.bg(token(OVERLAY_STRONG)).text_color(token(TEXT_SECONDARY)))
         .tooltip("Fork from this message")
+        .child(crate::icons::app_icon(crate::icons::IconName::Fork, 13.))
         .on_click(move || (on_fork)(message_id.clone()))
 }
 
 /// Copy icon button: ghost-coloured until hover, then copies `content` via
 /// the workspace-provided clipboard handler.
 fn copy_button(id: String, content: String, on_copy: CopyHandler) -> View {
-    text("Copy")
+    row()
         .id(id)
+        .w(24.)
         .h(24.)
-        .px(6.)
+        .items_center()
+        .justify_center()
         .rounded(6.)
-        .text_size(10.5)
         .text_color(token(TEXT_GHOST))
-        .hover(|style| style.bg(token(OVERLAY_STRONG)))
+        .hover(|style| style.bg(token(OVERLAY_STRONG)).text_color(token(TEXT_SECONDARY)))
         .tooltip("Copy message")
+        .child(crate::icons::app_icon(crate::icons::IconName::Copy, 13.))
         .on_click(move || (on_copy)(content.clone()))
 }
