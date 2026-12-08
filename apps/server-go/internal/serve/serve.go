@@ -26,6 +26,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/codex"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/routes"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/run"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services"
 	fssvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/fs"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/terminal"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/tunnel"
@@ -183,6 +184,7 @@ func Run() error {
 		DB: manager, Watch: watch, Ports: ports, Notifications: notifications,
 		TokenIssuer: tokenIssuer, Identity: identity,
 	})
+	sessionSvc := services.NewSessionService(manager)
 
 	// Chats settled for 7 days are soft-deleted; deleted chats stay
 	// restorable for 7 days, then the backend purges them permanently. The
@@ -235,7 +237,7 @@ func Run() error {
 		}
 	}()
 
-	routes.RegisterDebugRoutes(app, notifications)
+	routes.RegisterDebugRoutes(app, notifications, sessionSvc)
 	startDebugPprof()
 
 	// Remote access: a permanent public HTTPS address through OpenTunnel,

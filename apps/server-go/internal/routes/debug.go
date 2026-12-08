@@ -13,6 +13,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services"
+	consoletypes "github.com/Adelodunpeter25/console/apps/server-go/internal/types"
+
 	"github.com/gofiber/fiber/v2"
 
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
@@ -20,7 +23,7 @@ import (
 
 // RegisterDebugRoutes wires /api/debug/*. Statistics are plain process
 // snapshots; the WT session counters went away with WebTransport.
-func RegisterDebugRoutes(app *fiber.App, notifications *notification.Service) {
+func RegisterDebugRoutes(app *fiber.App, notifications *notification.Service, sessions *services.SessionService) {
 	h := app.Group("/api/debug")
 
 	h.Get("/stats", func(c *fiber.Ctx) error {
@@ -32,6 +35,23 @@ func RegisterDebugRoutes(app *fiber.App, notifications *notification.Service) {
 			"heapAlloc":    mem.HeapAlloc,
 			"heapSys":      mem.HeapSys,
 		}})
+	})
+
+	h.Post("/seed/messages", func(c *fiber.Ctx) error {
+		var req struct {
+			SessionID string                      `json:"sessionId"`
+			Messages  []consoletypes.AgentMessage `json:"messages"`
+		}
+		if err := c.BodyParser(&req); err != nil {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": "Invalid request body."})
+		}
+		if req.SessionID == "" {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": "sessionId is required."})
+		}
+		if err := sessions.AppendMessages(req.SessionID, req.Messages); err != nil {
+			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": err.Error()})
+		}
+		return c.JSON(fiber.Map{"success": true})
 	})
 
 	h.Post("/notify", func(c *fiber.Ctx) error {

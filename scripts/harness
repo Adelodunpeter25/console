@@ -131,6 +131,59 @@ launch_mobile() {
     echo started > "$RUN_DIR/mobile.started"
 }
 
+seed_profile() {
+    local PORT="$PORT"
+    local host_url="http://127.0.0.1:$PORT"
+    local source_dir="${HARNESS_SEED_FROM:-$HOME/.console}"
+    local seed_dir="$SERVER_DIR/seed-copy"
+
+    # Only OpenCode and Devin are copied. No account registry: this harness
+    # deliberately seeds the single-credential setup most agents expect.
+    mkdir -p "$seed_dir"
+    for name in opencode-creds.json devin-creds.json; do
+        if [[ -f "$source_dir/$name" ]]; then
+            cp "$source_dir/$name" "$SERVER_DIR/$name"
+            chmod 600 "$SERVER_DIR/$name"
+            cp "$source_dir/$name" "$seed_dir/$name"
+            chmod 600 "$seed_dir/$name"
+        fi
+    done
+
+    local token
+    token="$(jq -r '.data.token // empty' "$RUN_DIR/device.json" 2>/dev/null || true)"
+    [[ -n "$token" ]] || return 0
+
+    local auth=(-H "Authorization: Bearer $token" -H "Content-Type: application/json")
+    local project_json project_id
+    project_json="$(curl -fsS --max-time 5 "${auth[@]}" -X POST "$host_url/api/projects" \
+        --data '{"path":"'"$REPO_ROOT"'"}' 2>/dev/null || echo null)"
+    project_id="$(jq -r '.data.id // empty' <<<"$project_json" 2>/dev/null || true)"
+    [[ -n "$project_id" ]] || return 0
+
+    local title cwd body body_json title_json cwd_json project_json_q session_json session_id
+    while IFS='|' read -r title cwd body; do
+        [[ -z "$title" ]] && continue
+        body_json="$(printf '%s' "$body" | jq -Rs .)"
+        title_json="$(printf '%s' "$title" | jq -Rs .)"
+        cwd_json="$(printf '%s' "$cwd" | jq -Rs .)"
+        project_json_q="$(printf '%s' "$project_id" | jq -Rs .)"
+        session_json="$(curl -fsS --max-time 5 "${auth[@]}" -X POST "$host_url/api/sessions" \
+            --data '{"title":'"$title_json"',"cwd":'"$cwd_json"',"projectId":'"$project_json_q"',"provider":"opencode","modelId":"opencode"}' 2>/dev/null || echo null)"
+        session_id="$(jq -r '.data.id // empty' <<<"$session_json" 2>/dev/null || true)"
+        [[ -n "$session_id" ]] || continue
+        local msg_json user_id assistant_id
+        user_id="harness-user-$(printf '%s' "$session_id" | cut -c1-8)"
+        assistant_id="harness-assistant-$(printf '%s' "$session_id" | cut -c1-8)"
+        msg_json="$(printf '%s' "$body" | jq -Rs '{id:"seed-user",role:"user",data:{content:.}}')"
+        curl -fsS --max-time 5 -X POST "$host_url/api/debug/seed/messages" \
+            "${auth[@]}" --data "$(jq -n --arg sid "$session_id" --argjson messages "[$msg_json]" '{sessionId:$sid,messages:$messages}')" >/dev/null 2>&1 || true
+        printf 'harness: created seeded session %s\n' "$title" >&2
+    done <<EOF
+Harness welcome|${REPO_ROOT}|Hello from the harness seed. Ask me about this repository.
+Harness project tour|${REPO_ROOT}|Show me how the server, desktop and mobile apps connect.
+EOF
+}
+
 cmd_start() {
     local interactive=false no_desktop=false mobile=false
     while (( $# )); do
@@ -195,6 +248,22 @@ cmd_start() {
     printf '%s' "$grant" > "$RUN_DIR/grant"
     chmod 600 "$RUN_DIR/grant"
 
+    # Pair this harness as a server device so seeding can use the real API.
+    # The grant printed to the user is one-time and has just been handed to
+    # the desktop/mobile app, so mint a separate grant for the seed device.
+    local device_json seed_grant
+    local host_url="http://127.0.0.1:$PORT"
+    seed_grant="$(env -u CONSOLE_SERVE -u CONSOLE_DAEMON \
+        CONSOLE_ENV=dev CONSOLE_STORAGE_DIR="$SERVER_DIR" CONSOLE_REMOTE="$REMOTE" \
+        CONSOLE_RELAY="$RELAY" PORT="$PORT" \
+        "$SERVER_BIN" pair --json 2>"$LOG_DIR/pair.err" | jq -r '.code')"
+    device_json="$(curl -fsS --max-time 5 -X POST "$host_url/api/auth/pair" \
+        -H 'Content-Type: application/json' \
+        --data "$(jq -n --arg grant "$seed_grant" '{grant:$grant,device_name:"harness-seed",platform:"harness"}')" 2>/dev/null || echo null)"
+    printf '%s' "$device_json" > "$RUN_DIR/device.json"
+    chmod 600 "$RUN_DIR/device.json"
+    seed_profile
+
     if [[ "$no_desktop" == false ]]; then
         build_desktop
         log "Launching desktop app with a pre-paired profile..."
@@ -239,6 +308,15 @@ cmd_pair() {
     pair_json
 }
 
+cmd_set_provider() {
+    local provider="$1" value="$2" token
+    token="$(jq -r '.data.token // empty' "$RUN_DIR/device.json" 2>/dev/null || true)"
+    [[ -n "$token" ]] || die "harness is not running"
+    curl -fsS --max-time 5 -X PUT "http://127.0.0.1:$PORT/api/providers/$provider/credential" \\
+        -H "Authorization: Bearer $token" -H "Content-Type: application/json" \\
+        --data "$(jq -n --arg value "$value" '{value:$value}')"
+}
+
 cmd_stop() {
     local pid dpid i
     dpid="$(desktop_pid)"
@@ -271,6 +349,7 @@ case "${1:-}" in
     status) cmd_status ;;
     pair) shift; cmd_pair "$@" ;;
     stop) cmd_stop ;;
+  set-provider) shift; cmd_set_provider "${1:?provider}" "${2:?value}" ;;
     -h|--help|help|'') usage ;;
     *) usage >&2; exit 2 ;;
 esac

@@ -49,6 +49,20 @@ scripts/harness start --port 3200 --mobile --remote on --relay iroh
 
 Prerequisites: `adb` on PATH, an authorized device or emulator (`adb devices`), and `apps/android/key.properties` if the debug build requires the shared signing key. Verify with `logcat -s ConsoleHarness` for `Paired harness mobile with ...`, or call the server's `/api/auth/devices` with a server token. `stop` force-stops the mobile package when `adb` was used.
 
+## Seed profile
+
+By default, `start` seeds the isolated server with a realistic profile:
+
+- only `opencode-creds.json` and `devin-creds.json` are copied from `$HOME/.console` (override with `HARNESS_SEED_FROM`); no account registry is copied
+- the current repo is registered as a project
+- two labeled sessions with transcript content are created
+
+The harness pairs a private `harness-seed` device so seeding uses the real API. To add or replace a provider credential after startup:
+
+```sh
+scripts/harness set-provider opencode '<api-key>'
+```
+
 ## Cleanup
 
 Always stop the harness when done:
