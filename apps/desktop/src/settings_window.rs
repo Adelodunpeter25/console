@@ -106,6 +106,10 @@ impl SettingsWindow {
             cx.observe(&app_entity.read(cx).chrome.clone(), |_, _, cx| cx.notify())
         });
 
+        let update_subscription = app.upgrade().map(|app_entity| {
+            cx.observe(&app_entity.read(cx).update.clone(), |_, _, cx| cx.notify())
+        });
+
         let new_env_name_input = cx.new(|cx| {
             let mut input = ComposerInput::new(window, cx).search_field();
             input.set_placeholder("e.g. Production Daemon", cx);
@@ -196,6 +200,7 @@ impl SettingsWindow {
         subscriptions.extend(github_subscription);
         subscriptions.extend(credentials_subscription);
         subscriptions.extend(stt_subscription);
+        subscriptions.extend(update_subscription);
         subscriptions.extend(chrome_subscription);
         subscriptions.extend(integrations_subscription);
         // A pasted pairing line is the whole connection: the host and the
@@ -1334,7 +1339,7 @@ impl Render for SettingsWindow {
                     });
                 UpdatesPage {
                     installed_build: crate::state::updates::installed_build(),
-                    status: app.update_status.clone(),
+                    status: app.update.read(cx).status.clone(),
                     on_check,
                     on_install,
                 }

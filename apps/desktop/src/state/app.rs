@@ -804,7 +804,7 @@ impl ConsoleDesktopApp {
             usage_reports: None,
             usage_loading: false,
             chrome: cx.new(|_| super::ChromeImportSettings::default()),
-            update_status: Default::default(),
+            update: cx.new(|_| super::updates::UpdateSettings::default()),
             usage_last_fetched: None,
             context_usage: std::collections::HashMap::new(),
             environments: Vec::new(),

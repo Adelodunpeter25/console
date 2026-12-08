@@ -741,7 +741,7 @@ pub struct ConsoleDesktopApp {
     /// Chrome import state for the Browser settings tab. See
     /// state/chrome_import.rs.
     pub chrome: Entity<super::chrome_import::ChromeImportSettings>,
-    pub update_status: console_ui::settings::UpdateStatus,
+    pub update: Entity<super::updates::UpdateSettings>,
     pub drafts: std::collections::HashMap<String, InMemoryDraft>,
     /// Session IDs whose draft is confirmed for sidebar display.
     /// Only updated when a tab closes (or submit). Typing never touches this —

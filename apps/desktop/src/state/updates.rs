@@ -12,33 +12,48 @@ pub fn installed_build() -> Option<u64> {
     option_env!("CONSOLE_BUILD_NUMBER").and_then(|n| n.parse().ok())
 }
 
+/// Update-check state for the Updates settings tab. Its own entity, so a
+/// download-progress tick repaints the settings page instead of the whole app.
+#[derive(Default)]
+pub struct UpdateSettings {
+    pub status: UpdateStatus,
+}
+
 impl ConsoleDesktopApp {
     pub fn check_for_update(&mut self, cx: &mut Context<Self>) {
         let Some(installed) = installed_build() else {
             return;
         };
-        if matches!(
-            self.update_status,
-            UpdateStatus::Checking | UpdateStatus::Downloading(_)
-        ) {
+        let started = self.update.update(cx, |update, cx| {
+            if matches!(
+                update.status,
+                UpdateStatus::Checking | UpdateStatus::Downloading(_)
+            ) {
+                return false;
+            }
+            update.status = UpdateStatus::Checking;
+            cx.notify();
+            true
+        });
+        if !started {
             return;
         }
-        self.update_status = UpdateStatus::Checking;
-        cx.notify();
 
         cx.spawn(async move |entity, cx| {
             let result = update::check(installed).await;
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
-                        this.update_status = match result {
-                            Ok(Some(manifest)) => UpdateStatus::Available {
-                                build: manifest.build,
+                        this.set_update_status(
+                            match result {
+                                Ok(Some(manifest)) => UpdateStatus::Available {
+                                    build: manifest.build,
+                                },
+                                Ok(None) => UpdateStatus::UpToDate,
+                                Err(error) => UpdateStatus::Failed(format!("{error:#}")),
                             },
-                            Ok(None) => UpdateStatus::UpToDate,
-                            Err(error) => UpdateStatus::Failed(format!("{error:#}")),
-                        };
-                        cx.notify();
+                            cx,
+                        );
                     });
                 }
             });
@@ -48,11 +63,10 @@ impl ConsoleDesktopApp {
 
     /// Downloads the update, then quits so the helper can swap it in.
     pub fn install_update(&mut self, cx: &mut Context<Self>) {
-        if !matches!(self.update_status, UpdateStatus::Available { .. }) {
+        if !matches!(self.update.read(cx).status, UpdateStatus::Available { .. }) {
             return;
         }
-        self.update_status = UpdateStatus::Downloading(0.0);
-        cx.notify();
+        self.set_update_status(UpdateStatus::Downloading(0.0), cx);
 
         cx.spawn(async move |entity, cx| {
             let progress_entity = entity.clone();
@@ -61,8 +75,7 @@ impl ConsoleDesktopApp {
                 let _ = progress_cx.update(|cx| {
                     if let Some(app) = progress_entity.upgrade() {
                         app.update(cx, |this, cx| {
-                            this.update_status = UpdateStatus::Downloading(progress);
-                            cx.notify();
+                            this.set_update_status(UpdateStatus::Downloading(progress), cx);
                         });
                     }
                 });
@@ -74,13 +87,22 @@ impl ConsoleDesktopApp {
                 Err(error) => {
                     if let Some(app) = entity.upgrade() {
                         app.update(cx, |this, cx| {
-                            this.update_status = UpdateStatus::Failed(format!("{error:#}"));
-                            cx.notify();
+                            this.set_update_status(
+                                UpdateStatus::Failed(format!("{error:#}")),
+                                cx,
+                            );
                         });
                     }
                 }
             });
         })
         .detach();
+    }
+
+    fn set_update_status(&mut self, status: UpdateStatus, cx: &mut Context<Self>) {
+        self.update.update(cx, |update, cx| {
+            update.status = status;
+            cx.notify();
+        });
     }
 }
