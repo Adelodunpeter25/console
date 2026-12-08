@@ -10,13 +10,14 @@ import (
 )
 
 // builtinDoc is one JavaScript builtin's model-facing documentation. The
-// catalog is the single source of truth for help() and describe() in the
-// REPL, so builtin docs cannot drift from what the bootstrap installs.
+// catalog is the single source of truth for help(), describe(), the code tool
+// description and the setup inventory, so those views cannot drift apart.
 type builtinDoc struct {
-	name      string
-	group     string
-	signature string
-	doc       string
+	name            string
+	group           string
+	signature       string
+	doc             string
+	omitFromSummary bool
 }
 
 // builtinCatalog documents every global the bootstrap script installs, plus
@@ -72,7 +73,7 @@ var builtinCatalog = []builtinDoc{
 	{name: "listTools", group: "tools", signature: "listTools()", doc: "List all registered harness and MCP tools with summaries."},
 	{name: "searchTools", group: "tools", signature: "searchTools(query)", doc: "Find tools by keyword."},
 	{name: "describeTool", group: "tools", signature: "describeTool(name)", doc: "Inspect one tool's full schema."},
-	{name: "tools.loadTools", group: "tools", signature: "tools.loadTools({group:\"mcp:<id>\"})", doc: "Legacy way to add MCP tools to tools.X; mcp.* is preferred."},
+	{name: "tools.loadTools", group: "tools", signature: "tools.loadTools({group:\"mcp:<id>\"})", doc: "Legacy way to add MCP tools to tools.X; mcp.* is preferred.", omitFromSummary: true},
 
 	{name: "store", group: "session", signature: "store(key, value)", doc: "Persist a value in the session store across evaluations."},
 	{name: "load", group: "session", signature: "load(key)", doc: "Read a value from the session store."},
@@ -80,6 +81,42 @@ var builtinCatalog = []builtinDoc{
 	{name: "spawnContext", group: "subagents", signature: "spawnContext({prompt, role})", doc: "Run a subagent."},
 	{name: "help", group: "core", signature: "help([query]) | help({query, group})", doc: "Search builtin docs by keyword, or list a group's builtins. help() lists everything."},
 	{name: "describe", group: "core", signature: "describe(name | {name})", doc: "Full documentation for one builtin."},
+}
+
+// catalogGroups returns advertised groups in first-appearance order, so adding
+// an entry needs no second ordering list.
+func catalogGroups() []string {
+	order := make([]string, 0)
+	seen := map[string]bool{}
+	for _, d := range builtinCatalog {
+		if d.omitFromSummary || seen[d.group] {
+			continue
+		}
+		seen[d.group] = true
+		order = append(order, d.group)
+	}
+	return order
+}
+
+// builtinGroupLabels gives the code tool description a compact inventory.
+func builtinGroupLabels() string {
+	return strings.Join(catalogGroups(), ", ")
+}
+
+// builtinGroupLines renders the same catalog as grouped discovery lines.
+func builtinGroupLines() string {
+	byGroup := map[string][]string{}
+	for _, d := range builtinCatalog {
+		if d.omitFromSummary {
+			continue
+		}
+		byGroup[d.group] = append(byGroup[d.group], d.name)
+	}
+	lines := make([]string, 0, len(byGroup))
+	for _, group := range catalogGroups() {
+		lines = append(lines, "- "+group+": "+strings.Join(byGroup[group], ", "))
+	}
+	return strings.Join(lines, "\n")
 }
 
 // helpArgs reads the optional query/group arguments help() accepts.

@@ -14,10 +14,15 @@ type codeInput struct {
 
 type codeResetInput struct{}
 
+// ChainingHint is the one setup line under evaluation in the bench A/B.
+const ChainingHint = "Chain related steps in one call: read, decide, edit and verify together. Variables persist across calls; do not open a new code call for each step."
+
 func NewCodeTool(rt *Runtime) tools.Tool {
+	description := "Execute JavaScript in the session REPL to orchestrate file operations, shell commands, searches, and tools. " + ChainingHint +
+		" Built-in groups: " + builtinGroupLabels() + ". Call help({query}) for docs or describe({name}) for one."
 	return tools.NewTool(
 		"code",
-		"Execute JavaScript in the session REPL to orchestrate file operations, shell commands, searches, and tools. Chain related steps in one call: read, decide, edit and verify together; REPL variables persist across calls, so do not open a new call per step. Built-ins include $`cmd`, file, write, edit, glob, grep, list, fetch, webSearch, ask, browser, github, console, mcp, tools, store, spawnContext — call help({query}) to search their docs or describe({name}) for one.",
+		description,
 		tools.TierRead,
 		func(ctx context.Context, in codeInput) (any, error) {
 			timeout := time.Duration(in.TimeoutMs) * time.Millisecond
@@ -46,21 +51,22 @@ func NewCodeResetTool(rt *Runtime) tools.Tool {
 	)
 }
 
-// ChainingHint is the one setup line under evaluation in the bench A/B.
-const ChainingHint = "Chain related steps in one call: read, decide, edit and verify together. Variables persist across calls; do not open a new code call for each step."
+// SetupHint is generated from builtinCatalog so its inventory cannot drift
+// from help(), describe(), or the code tool description.
+var SetupHint = buildSetupHint()
 
-// SetupHint is included in the model's setup instructions when Code Mode is active.
-const SetupHint = `# Code Mode Active
+func buildSetupHint() string {
+	return `# Code Mode Active
 You interact with the workspace and tools through the ` + "`code`" + ` tool (JavaScript REPL).
 Direct tools are replaced by asynchronous JavaScript functions inside the script.
 ` + ChainingHint + `
 PLAN MODE: if the user asks for changes, call await requestFullAccess("short reason") inside code FIRST — before any write attempt.
 
 - Reading: file(path) is formatted for display (header + line numbers); to modify a file use fileRaw(path) or edit(), never write(p, await file(p)).
-- Builtins ($` + "`cmd`" + `, file, write, edit, glob, grep, list, fetch, webSearch, ask, askMany, browser, github, console, mcp, tools, store, load, log, render, renderImage, renderPreview, readChat, readSkill, writePlan, requestFullAccess, spawnContext): call help({query: "shell"}) to search or help() to list all; describe({name: "edit"}) for full docs on one.
-- Harness tools: listTools(), searchTools(query), describeTool(name), tools.<name>(input).
-- MCP servers: mcp.servers(), mcp.tools({id}), mcp.call({id, tool, args}); config is mcp.add/update/remove/connect/disconnect/reset_auth. Do NOT use fetch/webSearch for configured MCP services.
-- Subagents: spawnContext({prompt, role}).
+- Builtins by group:
+` + builtinGroupLines() + `
+- Discovery: call help({query}) for docs, describe({name}) for one, and tools.<name>() for harness tools.
+- MCP: use the mcp group above for configured services; do not use fetch/webSearch for them.
 
 Pattern example:
 ` + "```js" + `
@@ -71,3 +77,4 @@ const test = await $` + "`npm test`" + `.nothrow();
 if (!test.ok) throw new Error("Tests failed: " + test.stderr);
 ` + "```" + `
 `
+}
