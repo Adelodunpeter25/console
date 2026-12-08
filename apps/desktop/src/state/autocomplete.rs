@@ -6,7 +6,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use console_core::{FileSearchResult, SessionListItem, SlashCommandInfo};
+use console_core::{FileSearchResult, Model, SessionListItem, SlashCommandInfo};
 use console_ui::{
     AutocompleteItem, AutocompleteTrigger, AutocompleteView, ComposerInput, detect_trigger,
     filter_items,
@@ -24,6 +24,7 @@ pub(crate) struct PaneAutocompleteState {
     file_key: Option<(String, String, String)>,
     file_loading: bool,
     chats: Vec<SessionListItem>,
+    models: Vec<(String, Model)>,
     chat_key: Option<String>,
     trigger: Option<AutocompleteTrigger>,
     highlighted: usize,
@@ -93,6 +94,20 @@ impl ConsoleDesktopApp {
         };
 
         let active_sessions = self.all_sessions();
+        // The # picker shares the catalog with the model picker: prefer
+            // live-fetched models per provider, fall back to the static snapshot.
+            {
+                let state = self.autocomplete_states.entry(owner.to_owned()).or_default();
+                state.models.clear();
+                for provider in self.providers.iter() {
+                    let models = self.models_by_provider.get(&provider.name)
+                        .map(Vec::as_slice)
+                        .unwrap_or(&provider.models);
+                    for model in models {
+                        state.models.push((provider.name.clone(), model.clone()));
+                    }
+                }
+            }
         let state = self
             .autocomplete_states
             .entry(owner.to_owned())
@@ -219,12 +234,13 @@ impl ConsoleDesktopApp {
                 console_ui::AutocompleteKind::Command => state.command_loading,
                 console_ui::AutocompleteKind::File => state.file_loading,
                 console_ui::AutocompleteKind::Chat => false,
+                console_ui::AutocompleteKind::Model => false,
             };
             // Borrow straight from state — cloning the whole files vec (potentially
             // thousands of FileSearchResult with paths) per frame was the hot path
             // for jank. `filter_items` caps to MAX_AUTOCOMPLETE_ITEMS and short-
             // circuits, so we only clone the ~80 that will be painted.
-            let items = filter_items(&state.commands, &state.files, &state.chats, &trigger);
+            let items = filter_items(&state.commands, &state.files, &state.chats, &state.models, &trigger);
             (
                 state.highlighted,
                 state.anchor_bounds.clone(),
@@ -276,7 +292,7 @@ impl ConsoleDesktopApp {
         if state.dismissed {
             return;
         }
-        let items = filter_items(&state.commands, &state.files, &state.chats, &trigger);
+        let items = filter_items(&state.commands, &state.files, &state.chats, &state.models, &trigger);
         if items.is_empty() {
             return;
         }
@@ -309,7 +325,7 @@ impl ConsoleDesktopApp {
         let Some(trigger) = state.trigger.clone() else {
             return;
         };
-        let items = filter_items(&state.commands, &state.files, &state.chats, &trigger);
+        let items = filter_items(&state.commands, &state.files, &state.chats, &state.models, &trigger);
         let Some(item) = items
             .get(state.highlighted.min(items.len().saturating_sub(1)))
             .cloned()
@@ -373,6 +389,9 @@ impl ConsoleDesktopApp {
                 }
                 // `$` chat refs become chips (like file mentions); the
                 // buffer keeps the plain `$slug` the server parses.
+                AutocompleteItem::Model { model, .. } => {
+                    input.insert_model_mention(range, &model.id, cx);
+                }
                 AutocompleteItem::Chat(session) => {
                     let slug = console_ui::slugify_chat_title(&session.title);
                     let slug = if slug.is_empty() {

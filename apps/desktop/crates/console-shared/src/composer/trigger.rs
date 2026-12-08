@@ -5,6 +5,7 @@ pub enum ComposerTriggerKind {
     Slash,
     File,
     Chat,
+    Model,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -69,6 +70,20 @@ pub fn detect_trigger(text: &str, cursor: usize) -> Option<ComposerTrigger> {
         }
     }
 
+    if let Some(hash) = before.char_indices().rev().find_map(|(index, character)| (character == '#').then_some(index)) {
+        let previous = before[..hash].chars().next_back();
+        let query = &text[hash + 1..cursor];
+        if (previous.is_none() || previous.is_some_and(char::is_whitespace))
+            && query.chars().all(valid_model_character)
+        {
+            return Some(ComposerTrigger {
+                kind: ComposerTriggerKind::Model,
+                start: hash,
+                query: query.to_owned(),
+            });
+        }
+    }
+
     let at_start = before
         .char_indices()
         .rev()
@@ -98,6 +113,10 @@ fn valid_ref_character(character: char) -> bool {
 
 fn valid_file_character(character: char) -> bool {
     character.is_ascii_alphanumeric() || matches!(character, '_' | '-' | '.' | '/')
+}
+
+fn valid_model_character(character: char) -> bool {
+    character.is_ascii_alphanumeric() || matches!(character, '_' | '-' | '.')
 }
 
 /// Chat-title slug, mirroring the server's SlugifyTitle: lowercase, every run

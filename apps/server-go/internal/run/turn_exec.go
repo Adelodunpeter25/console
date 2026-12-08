@@ -264,8 +264,10 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	// transcript content, and never for synthetic wake turns whose text the
 	// user did not write.
 	var chatRefs string
+	var modelRef string
 	if !dto.Synthetic {
 		chatRefs = s.chatRefSetup(sessionID, dto.Text)
+		modelRef = modelRefHint(ctx, dto.Text)
 	}
 	toolList = replaceTool(toolList, "subagent", loop.NewSubagentTool(&loop.SubagentContext{
 		Provider: provider,
@@ -393,6 +395,9 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		}
 		if chatRefs != "" {
 			parts = append(parts, chatRefs)
+		}
+		if modelRef != "" {
+			parts = append(parts, modelRef)
 		}
 		if work := s.backgroundContext(sessionID); work != "" {
 			parts = append(parts, "<background-work>\n"+work+"\n</background-work>")

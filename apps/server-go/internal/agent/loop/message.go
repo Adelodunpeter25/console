@@ -141,7 +141,7 @@ func contextFileRefs(paths []string) []string {
 	for _, path := range paths {
 		// Skill, chat and image chips are already in the prompt text; the prefix
 		// only lets clients redraw them.
-		if strings.HasPrefix(path, "skill:") || strings.HasPrefix(path, "chat:") || strings.HasPrefix(path, "image:") {
+		if strings.HasPrefix(path, "skill:") || strings.HasPrefix(path, "chat:") || strings.HasPrefix(path, "image:") || strings.HasPrefix(path, "model:") {
 			continue
 		}
 		refs = append(refs, "   "+path+" ")

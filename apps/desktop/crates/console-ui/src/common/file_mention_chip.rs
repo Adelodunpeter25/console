@@ -69,7 +69,9 @@ pub fn file_mention_chip(path: &str, label: impl Into<String>, theme: Theme) -> 
 /// The icon a mention chip paints: a file-type icon for files, one generic
 /// icon for skills.
 pub(crate) fn mention_icon(path: &str, size: f32, theme: Theme) -> gpui::AnyElement {
-    if path.starts_with(console_shared::composer::mentions::CHAT_PATH_PREFIX) {
+    if path.starts_with(console_shared::composer::mentions::MODEL_PATH_PREFIX) {
+        crate::primitives::app_icon(crate::primitives::IconName::Sparkle, size, theme.accent).into_any_element()
+    } else if path.starts_with(console_shared::composer::mentions::CHAT_PATH_PREFIX) {
         crate::primitives::app_icon(
             crate::primitives::IconName::ChatRoundLine,
             size,

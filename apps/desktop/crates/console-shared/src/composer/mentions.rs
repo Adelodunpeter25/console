@@ -25,6 +25,10 @@ pub const CHAT_PATH_PREFIX: &str = "chat:";
 /// images keep their order.
 pub const IMAGE_PATH_PREFIX: &str = "image:";
 
+/// Path prefix marking a mention as a model reference chip. The chip text
+/// is the #model-id the server resolves across every configured provider.
+pub const MODEL_PATH_PREFIX: &str = "model:";
+
 impl ComposerMention {
     /// An image chip over `range`, whose text is `[Image <number>]`.
     pub fn image(range: Range<usize>, number: usize) -> Self {
@@ -37,6 +41,19 @@ impl ComposerMention {
 
     pub fn is_image(&self) -> bool {
         self.path.starts_with(IMAGE_PATH_PREFIX)
+    }
+
+    /// Insert an accepted model reference as an inline chip.
+    pub fn model(range: Range<usize>, model_id: &str) -> Self {
+        Self {
+            range,
+            path: format!("{MODEL_PATH_PREFIX}{model_id}"),
+            label: format!("#{model_id}"),
+        }
+    }
+
+    pub fn is_model(&self) -> bool {
+        self.path.starts_with(MODEL_PATH_PREFIX)
     }
 
     /// The 1-based attachment number, when this is an image chip.
@@ -117,7 +134,7 @@ pub fn parse_chat_refs(text: &str) -> Vec<ChatRef> {
 pub fn context_file_paths(mentions: &[ComposerMention]) -> Vec<String> {
     mentions
         .iter()
-        .filter(|mention| !mention.is_skill() && !mention.is_chat() && !mention.is_image())
+        .filter(|mention| !mention.is_skill() && !mention.is_chat() && !mention.is_image() && !mention.is_model())
         .map(|mention| mention.path.clone())
         .collect()
 }
@@ -141,6 +158,8 @@ pub fn mention_label(path: &str) -> String {
         format!("${slug}")
     } else if let Some(number) = path.strip_prefix(IMAGE_PATH_PREFIX) {
         format!("[Image {number}]")
+    } else if let Some(model_id) = path.strip_prefix(MODEL_PATH_PREFIX) {
+        format!("#{model_id}")
     } else {
         let clean = path.trim_end_matches(['/', '\\']);
         std::path::Path::new(clean)

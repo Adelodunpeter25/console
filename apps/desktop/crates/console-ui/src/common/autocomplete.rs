@@ -4,7 +4,7 @@
 //! popup presentation. The desktop app owns the backend requests and keeps the
 //! results scoped to each workspace pane/session.
 
-use console_core::{FileSearchResult, SessionListItem, SlashCommandInfo};
+use console_core::{FileSearchResult, Model, SessionListItem, SlashCommandInfo};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -15,6 +15,7 @@ use gpui::{
 };
 
 use crate::primitives::{IconName, app_icon, file_type_icon};
+use crate::common::model_picker::format_model_name;
 use crate::theme::Theme;
 
 actions!(
@@ -57,6 +58,7 @@ pub enum AutocompleteKind {
     Command,
     File,
     Chat,
+    Model,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -73,6 +75,8 @@ pub enum AutocompleteItem {
     Command(SlashCommandInfo),
     File(FileSearchResult),
     Chat(Box<SessionListItem>),
+    /// A model reference: provider and id come from the catalog picker.
+    Model { provider: String, model: Model },
 }
 
 /// Comparable identity of an [`AutocompleteView`]'s content. See
@@ -101,6 +105,7 @@ impl AutocompleteItem {
                 };
                 format!("{} ", path)
             }
+            Self::Model { model, .. } => format!("#{} ", model.id),
             Self::Chat(session) => {
                 let slug = slugify_chat_title(&session.title);
                 let slug = if slug.is_empty() {
@@ -125,6 +130,7 @@ pub fn detect_trigger(value: &str, cursor: usize) -> Option<AutocompleteTrigger>
         ComposerTriggerKind::Slash => AutocompleteKind::Command,
         ComposerTriggerKind::File => AutocompleteKind::File,
         ComposerTriggerKind::Chat => AutocompleteKind::Chat,
+        ComposerTriggerKind::Model => AutocompleteKind::Model,
     };
     Some(AutocompleteTrigger {
         kind,
@@ -154,6 +160,7 @@ pub fn filter_items(
     commands: &[SlashCommandInfo],
     files: &[FileSearchResult],
     chats: &[SessionListItem],
+    models: &[(String, Model)],
     trigger: &AutocompleteTrigger,
 ) -> Vec<AutocompleteItem> {
     let query = trigger.query.to_ascii_lowercase();
@@ -211,6 +218,24 @@ pub fn filter_items(
                 .into_iter()
                 .map(|(_, session)| AutocompleteItem::Chat(Box::new(session.clone())))
                 .collect()
+        }
+        AutocompleteKind::Model => {
+            let mut out = Vec::with_capacity(MAX_AUTOCOMPLETE_ITEMS.min(models.len()));
+            for (provider, model) in models {
+                if query.is_empty()
+                    || model.id.to_ascii_lowercase().contains(&query)
+                    || provider.to_ascii_lowercase().contains(&query)
+                {
+                    out.push(AutocompleteItem::Model {
+                        provider: provider.clone(),
+                        model: model.clone(),
+                    });
+                    if out.len() >= MAX_AUTOCOMPLETE_ITEMS {
+                        break;
+                    }
+                }
+            }
+            out
         }
         AutocompleteKind::File => {
             // The backend returns one list already ranked by score, with
@@ -303,6 +328,7 @@ impl AutocompleteView {
                     }
                 }
                 AutocompleteItem::Chat(session) => &session.id,
+                AutocompleteItem::Model { model, .. } => &model.id,
             };
             for byte in id.as_bytes() {
                 ids = ids.wrapping_mul(31).wrapping_add(*byte as u64);
@@ -493,6 +519,38 @@ impl RenderOnce for AutocompleteView {
                     )
                     .into_any_element()
                 }
+                AutocompleteItem::Model { provider, model } => row
+                    .child(
+                        crate::primitives::app_icon(
+                            crate::primitives::IconName::Sparkle,
+                            13.0,
+                            theme.text_tertiary,
+                        )
+                        .into_any_element(),
+                    )
+                    .child(
+                        div()
+                            .min_w(px(0.0))
+                            .flex_1()
+                            .truncate()
+                            .text_size(px(12.5))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(if selected {
+                                theme.text
+                            } else {
+                                theme.text_secondary
+                            })
+                            .child(format!("#{}", model.id)),
+                    )
+                    .child(
+                        div()
+                            .min_w(px(0.0))
+                            .truncate()
+                            .text_size(px(11.5))
+                            .text_color(theme.text_tertiary)
+                            .child(format!("{} · {}", provider, format_model_name(&model.id))),
+                    )
+                    .into_any_element(),
                 AutocompleteItem::File(file) => row
                     .child(if file.is_dir {
                         app_icon(IconName::Folder, 13.0, theme.text_tertiary).into_any_element()
