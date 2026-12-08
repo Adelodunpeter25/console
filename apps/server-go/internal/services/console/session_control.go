@@ -234,7 +234,17 @@ func (r *Runtime) sessionsPrompt(ctx context.Context, args map[string]any) (*jsk
 	provider, _ := args["provider"].(string)
 	thinking, _ := args["thinking_level"].(string)
 	requested, _ := args["approval_mode"].(string)
-	source, _ := args["source"].(string)
+	// Tag the prompt with the calling session's title so the receiving chat
+	// shows who sent it. The model never supplies this — it is a fact about
+	// the caller, not a claim the caller makes.
+	source := ""
+	if caller, cerr := r.sessions.Header(r.sessionID); cerr == nil && caller != nil {
+		title := caller.Title
+		if title == "" {
+			title = "Untitled session"
+		}
+		source = "Message from " + title
+	}
 
 	if thinking != "" {
 		checkModel, checkProvider := model, provider

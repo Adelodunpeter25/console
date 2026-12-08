@@ -114,7 +114,6 @@ func consoleCatalog() []methodDef {
 			"provider":       str(false, "per-turn provider override"),
 			"thinking_level": str(false, "per-turn thinking level"),
 			"approval_mode":  str(false, "per-turn mode, capped at this run's ceiling"),
-			"source":         str(false, "label shown above the user message card, e.g. a thread title"),
 		}, handler: (*Runtime).sessionsPrompt},
 		{name: "session.wait", description: "Block until sessions finish their current run, or return a background ticket with background:true.", args: map[string]ArgSpec{
 			"session_id":  str(false, "one session to wait on"),

@@ -78,6 +78,7 @@ fun UserBubble(
     LaunchedEffect(Unit) {
         if (settle.value < 1f) settle.animateTo(1f, tween(SEND_ANIMATION_MS, easing = LinearOutSlowInEasing))
     }
+    val messageFromTitle = source?.removePrefix("Message from ")?.takeIf { it.isNotEmpty() && source != it }
     Column(
         modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp).graphicsLayer {
             alpha = settle.value
@@ -85,6 +86,33 @@ fun UserBubble(
         },
         horizontalAlignment = Alignment.End,
     ) {
+        if (messageFromTitle != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(bottom = 6.dp, end = 2.dp),
+            ) {
+                Text(
+                    "Message from",
+                    color = NewTheme.TextMuted,
+                    fontSize = 12.sp,
+                )
+                Icon(
+                    TablerIcons.Outline.Bolt,
+                    contentDescription = null,
+                    tint = NewTheme.Accent,
+                    modifier = Modifier.size(13.dp).padding(start = 5.dp),
+                )
+                Text(
+                    messageFromTitle,
+                    color = NewTheme.TextPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 5.dp),
+                )
+            }
+        }
         BoxWithConstraints(modifier = Modifier.align(Alignment.End)) {
             Column(
                 modifier = Modifier.widthIn(min = 64.dp, max = maxWidth * 0.85f).clip(RoundedCornerShape(20.dp))
@@ -92,10 +120,10 @@ fun UserBubble(
                     .then(if (planMode) Modifier.planModeStripes() else Modifier)
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
-                val sourceBadge = when (source) {
-                    "automation" -> TablerIcons.Outline.Calendar to "Scheduled run"
-                    "webhook" -> TablerIcons.Outline.Bolt to "Webhook event"
-                    null, "" -> null
+                val sourceBadge = when {
+                    source == "automation" -> TablerIcons.Outline.Calendar to "Scheduled run"
+                    source == "webhook" -> TablerIcons.Outline.Bolt to "Webhook event"
+                    source.isNullOrEmpty() || source.startsWith("Message from ") -> null
                     else -> TablerIcons.Outline.Bell to source
                 }
                 if (sourceBadge != null) {

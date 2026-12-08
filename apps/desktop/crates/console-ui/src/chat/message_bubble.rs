@@ -188,10 +188,18 @@ impl RenderOnce for UserMessageBubble {
         let timestamp = format_message_time(self.created_at);
 
         let preview_handler = self.on_preview_image.clone();
+        const FROM_PREFIX: &str = "Message from ";
+        let message_from_title = self
+            .source
+            .as_deref()
+            .and_then(|src| src.strip_prefix(FROM_PREFIX))
+            .filter(|title| !title.is_empty());
+        // Server-initiated sources keep the small badge inside the bubble.
         let source_badge = self.source.as_deref().and_then(|src| match src {
             "automation" => Some((IconName::Calendar, "Scheduled run")),
             "webhook" => Some((IconName::Zap, "Webhook event")),
             "" => None,
+            other if other.starts_with(FROM_PREFIX) => None,
             other => Some((IconName::Bell, other)),
         });
 
@@ -280,6 +288,31 @@ impl RenderOnce for UserMessageBubble {
             .items_end()
             .gap(px(3.0))
             .group(group_name.clone())
+            .when_some(message_from_title, |el, title| {
+                el.child(
+                    div()
+                        .max_w(px(540.0))
+                        .flex()
+                        .items_center()
+                        .gap(px(6.0))
+                        .child(
+                            div()
+                                .text_size(px(12.0))
+                                .text_color(theme.text_ghost)
+                                .child("Message from"),
+                        )
+                        .child(app_icon(IconName::Sparkle, 14.0, theme.text_secondary))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(13.0))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(theme.text)
+                                .child(title.to_string()),
+                        ),
+                )
+            })
             // Message: image(s) pinned to the top, user bubble card below.
             .child(
                 div()
