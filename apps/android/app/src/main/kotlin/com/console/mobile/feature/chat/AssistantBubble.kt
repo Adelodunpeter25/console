@@ -23,7 +23,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.console.mobile.core.util.formatMessageTime
@@ -54,13 +57,7 @@ fun AssistantBubble(
     val context = LocalContext.current
     val hasContent = !textContent.isNullOrEmpty() || !thinkingContent.isNullOrEmpty()
     val showTyping = isStreaming && !hasContent
-    Column(modifier = Modifier
-        .fillMaxWidth()
-        .padding(bottom = 10.dp)
-        .then(if (isError) Modifier
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
-            .background(NewTheme.Danger.copy(alpha = 0.1f))
-            .padding(8.dp) else Modifier)) {
+    Column(modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
         if (showTyping) {
             TypingDots()
         }
@@ -68,7 +65,7 @@ fun AssistantBubble(
             ThinkingBlock(text = thinkingContent, isStreaming = isStreaming)
         }
         if (!textContent.isNullOrEmpty()) {
-            CustomMarkdown(content = textContent, streaming = isStreaming, onReply = onReply)
+            CustomMarkdown(content = textContent, streaming = isStreaming, onReply = onReply, color = if (isError) NewTheme.Danger else null)
         }
         if (!isStreaming && !showTyping && textContent.isNullOrEmpty() && thinkingContent.isNullOrEmpty()) {
             Row(verticalAlignment = Alignment.CenterVertically) {

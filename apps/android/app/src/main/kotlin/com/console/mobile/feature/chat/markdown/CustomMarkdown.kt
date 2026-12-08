@@ -111,6 +111,7 @@ fun CustomMarkdown(
     modifier: Modifier = Modifier,
     streaming: Boolean = false,
     onReply: ((String) -> Unit)? = null,
+    color: Color? = null,
 ) {
     if (content.isBlank()) return
     val view = LocalView.current
@@ -136,7 +137,7 @@ fun CustomMarkdown(
                 if (!streaming) bareWebUrls(content).forEach(PageTitles::request)
             }
             Column(Modifier.fillMaxWidth()) {
-                MdBlocks(blocks, NewTheme.TextPrimary, 15.sp, 22.sp, 6.dp)
+                MdBlocks(blocks, color ?: NewTheme.TextPrimary, 15.sp, 22.sp, 6.dp)
                 if (streaming) Text("▍", color = NewTheme.TextMuted, fontSize = 14.sp)
             }
         }

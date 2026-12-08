@@ -1396,13 +1396,8 @@ impl ConsoleDesktopApp {
                     }
                 }
             }
-            AgentSessionEvent::Error { error } => {
+            AgentSessionEvent::Error { .. } => {
                 self.set_session_running(run_session_id, None);
-                self.set_error_for_session(
-                    run_session_id,
-                    format!("Agent error: {}", error.message),
-                    cx,
-                );
                 if pane_shows_run {
                     self.transcript_for_pane(run_pane_id).update(cx, |t, cx| {
                         t.finish_streaming(cx);

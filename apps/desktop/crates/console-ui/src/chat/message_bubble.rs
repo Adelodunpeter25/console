@@ -822,15 +822,6 @@ impl RenderOnce for AssistantMessageBubble {
             .flex()
             .flex_col()
             .gap(px(6.0))
-            .when(self.is_error, |element| {
-                element
-                    .rounded(px(8.0))
-                    .border_1()
-                    .border_color(theme.danger)
-                    .bg(theme.danger_soft)
-                    .px(px(10.0))
-                    .py(px(8.0))
-            })
             .group(group_name.clone())
             .children(
                 coalesced_parts
