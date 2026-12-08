@@ -298,8 +298,9 @@ impl ToolCalls {
                 row()
                     .w(13.)
                     .shrink_0()
+                    .items_center()
                     .justify_center()
-                    .child(column().items_center().child(glyph).child(open_chevron)),
+                    .child(if open { open_chevron } else { glyph }),
             )
             .child(
                 text(label)
@@ -369,19 +370,15 @@ impl ToolCalls {
             .id(format!("tool-call-{call_id}"))
             .w_full()
             .child(header);
-        if !first {
-            row_view = row_view.border(1.).border_color(token(BORDER));
-        }
+        let _ = first;
 
         if open {
             let mut body = column()
-                .ml(8.)
+                .grow()
+                .min_w(0.)
                 .pl(10.)
-                .my(2.)
                 .pb(6.)
-                .gap(6.)
-                .border(2.)
-                .border_color(token(BORDER));
+                .gap(6.);
             if has_diff {
                 for change in &changes {
                     body = body.child(
@@ -444,7 +441,14 @@ impl ToolCalls {
                     body = body.child(self.section(&call_id, "Result", raw));
                 }
             }
-            row_view = row_view.child(body);
+            row_view = row_view.child(
+                row()
+                    .w_full()
+                    .ml(8.)
+                    .my(2.)
+                    .child(div().w(2.).shrink_0().bg(token(BORDER)))
+                    .child(body),
+            );
         }
         row_view
     }
@@ -521,8 +525,9 @@ impl ToolCalls {
                         row()
                             .w(13.)
                             .shrink_0()
+                            .items_center()
                             .justify_center()
-                            .child(column().items_center().child(glyph).child(open_chevron)),
+                            .child(if open { open_chevron } else { glyph }),
                     )
                     .child(
                         text(label)
