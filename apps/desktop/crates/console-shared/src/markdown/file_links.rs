@@ -54,6 +54,33 @@ pub fn is_known_bare_name(name: &str) -> bool {
         .any(|known| name.eq_ignore_ascii_case(known))
 }
 
+/// True for a dotted authority prefix such as `api.example.com/v1/Thing.Info`.
+/// Dots inside directory names (`docs/v1.2/guide.md`) and leading-dot folders
+/// (`.github/workflows/ci.yml`) are still paths.
+fn has_dotted_authority(link: &str) -> bool {
+    let Some((authority, tail)) = link.trim().split_once('/') else {
+        return false;
+    };
+    !authority.is_empty()
+        && authority.contains('.')
+        && !authority.starts_with('.')
+        && !tail.is_empty()
+        && authority.split('.').last().is_some_and(|label| {
+            label.len() >= 2 && label.chars().all(|c| c.is_ascii_alphabetic())
+        })
+}
+
+/// True for a non-file URI scheme. A Windows drive (`C:\...`) and a line
+/// suffix (`foo.rs:12`) are not schemes.
+fn has_uri_scheme(link: &str) -> bool {
+    let Some((scheme, rest)) = link.trim().split_once(':') else {
+        return false;
+    };
+    scheme.len() > 1
+        && scheme.chars().all(|c| c.is_ascii_alphabetic())
+        && !rest.starts_with(|c: char| c.is_ascii_digit())
+}
+
 /// True when `link` should open as a workspace file instead of a browser URL.
 /// Covers `file://` URLs plus anything that looks like a path with a file
 /// extension (bare linkified paths and `[label](path)` markdown destinations).
@@ -64,6 +91,9 @@ pub fn is_file_link(link: &str) -> bool {
     }
     if link.starts_with("file://") || is_known_bare_name(link) {
         return true;
+    }
+    if has_dotted_authority(link) || has_uri_scheme(link) {
+        return false;
     }
     // Strip the :line:col suffix before checking for an extension.
     let path = strip_line_suffix(link);

@@ -63,7 +63,7 @@ fun stripLineSuffix(path: String): String = SharedNative.strippedLineSuffix(path
 fun filePathOrNull(text: String): String? {
     val path = stripLineSuffix(text.trim())
     if (path.isEmpty() || path.length > 240) return null
-    if (path.contains("://") || !PATH_CHARS.matches(path)) return null
+    if (path.contains("://") || !PATH_CHARS.matches(path) || !isFileLink(path)) return null
     val name = path.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\')
     if (name.isEmpty() || name.endsWith(".")) return null
     if (path.endsWith("/") || path.endsWith("\\")) return null

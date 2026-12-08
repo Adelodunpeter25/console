@@ -273,25 +273,11 @@ const ICON_SIZE: f32 = 11.0;
 fn link_icon_kind(url: &str) -> Option<IconKind> {
     if is_http_url(url) {
         Some(IconKind::Favicon(url.to_owned()))
-    } else if !has_other_scheme(url) && is_file_link(url) {
+    } else if is_file_link(url) {
         Some(IconKind::File(url.to_owned()))
     } else {
         None
     }
-}
-
-/// `mailto:a@b.com` and friends look like `name.ext` to the file-link check,
-/// so rule out any alphabetic scheme (but not `C:\\path` or `a.rs:12`).
-fn has_other_scheme(url: &str) -> bool {
-    let url = url.trim();
-    if url.starts_with("file://") {
-        return false;
-    }
-    url.split_once(':').is_some_and(|(scheme, rest)| {
-        scheme.len() > 1
-            && scheme.chars().all(|c| c.is_ascii_alphabetic())
-            && !rest.starts_with(|c: char| c.is_ascii_digit())
-    })
 }
 
 /// Flatten inline runs for shaping at the body text size.
