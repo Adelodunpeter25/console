@@ -54,20 +54,32 @@ pub fn is_known_bare_name(name: &str) -> bool {
         .any(|known| name.eq_ignore_ascii_case(known))
 }
 
-/// True for a dotted authority prefix such as `api.example.com/v1/Thing.Info`.
-/// Dots inside directory names (`docs/v1.2/guide.md`) and leading-dot folders
-/// (`.github/workflows/ci.yml`) are still paths.
-fn has_dotted_authority(link: &str) -> bool {
-    let Some((authority, tail)) = link.trim().split_once('/') else {
+/// True for an authority prefix such as `api.example.com/v1/Thing.Info`,
+/// `127.0.0.1/src/main.rs`, or `[::1]/src/main.rs`. Dots inside directory
+/// names (`docs/v1.2/guide.md`) and leading-dot folders (`.github/workflows/ci.yml`)
+/// are still paths.
+fn has_authority_prefix(link: &str) -> bool {
+    let Some((raw_authority, tail)) = link.trim().split_once('/') else {
         return false;
     };
-    !authority.is_empty()
-        && authority.contains('.')
-        && !authority.starts_with('.')
-        && !tail.is_empty()
-        && authority.split('.').last().is_some_and(|label| {
-            label.len() >= 2 && label.chars().all(|c| c.is_ascii_alphabetic())
-        })
+    if raw_authority.is_empty() || tail.is_empty() {
+        return false;
+    }
+    if raw_authority.starts_with('[') {
+        return raw_authority.contains(']');
+    }
+    let host = match raw_authority.rsplit_once(':') {
+        Some((host, port)) if !port.is_empty() && port.chars().all(|c| c.is_ascii_digit()) => host,
+        _ => raw_authority,
+    };
+    let host = host.rsplit_once('@').map_or(host, |(_, host)| host);
+    !host.is_empty()
+        && !host.starts_with('.')
+        && (host.contains('.') || host.chars().all(|c| c.is_ascii_digit()))
+        && host
+            .split('.')
+            .last()
+            .is_some_and(|label| !label.is_empty() && label.chars().all(|c| c.is_ascii_alphanumeric()))
 }
 
 /// True for a non-file URI scheme. A Windows drive (`C:\...`) and a line
@@ -92,7 +104,7 @@ pub fn is_file_link(link: &str) -> bool {
     if link.starts_with("file://") || is_known_bare_name(link) {
         return true;
     }
-    if has_dotted_authority(link) || has_uri_scheme(link) {
+    if has_authority_prefix(link) || has_uri_scheme(link) {
         return false;
     }
     // Strip the :line:col suffix before checking for an extension.
