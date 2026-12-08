@@ -646,7 +646,7 @@ private fun formatMath(text: String): String {
     listOf("\\rightarrow" to "→", "\\leftarrow" to "←", "\\Rightarrow" to "⇒", "\\Leftarrow" to "⇐", "\\leftrightarrow" to "↔", "\\to" to "→", "\\leq" to "≤", "\\geq" to "≥", "\\neq" to "≠", "\\approx" to "≈", "\\times" to "×", "\\cdot" to "·", "\\pm" to "±", "\\dots" to "…", "\\infty" to "∞").forEach { (from, to) -> out = out.replace(from, to) }
     return out
 }
-private val BARE_WEB_URL_REGEX = Regex("https?://[^\\s<>\"`]+")
+private val BARE_WEB_URL_REGEX = Regex("(?:https?|wss?)://[^\\s<>\"`]+")
 
 private fun trimmedBareUrl(raw: String): String {
     var end = raw.length
@@ -677,6 +677,8 @@ private fun AnnotatedString.Builder.appendLinkifiedText(src: String, start: Int,
         val rest = when {
             trimmed.startsWith("https://", ignoreCase = true) -> trimmed.substring(8)
             trimmed.startsWith("http://", ignoreCase = true) -> trimmed.substring(7)
+            trimmed.startsWith("wss://", ignoreCase = true) -> trimmed.substring(6)
+            trimmed.startsWith("ws://", ignoreCase = true) -> trimmed.substring(5)
             else -> ""
         }
         if (rest.isEmpty()) continue

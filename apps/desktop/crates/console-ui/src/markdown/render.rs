@@ -30,7 +30,7 @@ use gpui::{
     relative, size,
 };
 
-use super::file_links::{is_file_link, is_html_link, is_http_url, strip_line_suffix};
+use super::file_links::{is_file_link, is_html_link, is_http_url, is_web_url, strip_line_suffix};
 use super::highlight::TokenClass;
 use super::math::{self, MathMode};
 use super::mend::PENDING_LINK_URL;
@@ -271,7 +271,7 @@ const ICON_SIZE: f32 = 11.0;
 
 /// The icon a link deserves, or `None` for plain destinations.
 fn link_icon_kind(url: &str) -> Option<IconKind> {
-    if is_http_url(url) {
+    if is_web_url(url) {
         Some(IconKind::Favicon(url.to_owned()))
     } else if is_file_link(url) {
         Some(IconKind::File(url.to_owned()))

@@ -16,6 +16,16 @@ pub fn is_http_url(link: &str) -> bool {
     starts("http://") || starts("https://")
 }
 
+/// True for `http(s)://` and `ws(s)://` destinations.
+pub fn is_web_url(link: &str) -> bool {
+    let link = link.trim_start();
+    let starts = |prefix: &str| {
+        link.get(..prefix.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
+    };
+    is_http_url(link) || starts("ws://") || starts("wss://")
+}
+
 /// True when `link` targets an HTML file (`.html` or `.htm`).
 pub fn is_html_link(link: &str) -> bool {
     let path = strip_line_suffix(link.trim());
@@ -98,7 +108,7 @@ fn has_uri_scheme(link: &str) -> bool {
 /// extension (bare linkified paths and `[label](path)` markdown destinations).
 pub fn is_file_link(link: &str) -> bool {
     let link = link.trim();
-    if link.is_empty() || is_http_url(link) {
+    if link.is_empty() || is_web_url(link) {
         return false;
     }
     if link.starts_with("file://") || is_known_bare_name(link) {
