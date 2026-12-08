@@ -515,7 +515,7 @@ fn content_for(state: &AppState, tab: Option<&WorkspaceTabConfig>) -> View {
                             let body = if is_preview {
                                 crate::components::viewer::MarkdownViewer::new(&p, content.clone()).view()
                             } else {
-                                editor::file_viewer(&p, content.clone(), false)
+                                editor::file_viewer_body(&p, content.clone(), false)
                             };
                             column()
                                 .w_full()

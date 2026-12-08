@@ -145,34 +145,19 @@ pub fn highlight_line(line: &str, state: u32) -> (Vec<(Range<usize>, Color)>, u3
     highlight_with_language(line, state, &syntax::RUST)
 }
 
-fn path_header(path: &str) -> View {
-    let (dir, name) = match path.rfind('/') {
-        Some(index) => (&path[..=index], &path[index + 1..]),
-        None => ("", path),
-    };
-    row()
-        .h(30.)
-        .w_full()
-        .shrink_0()
-        .px(12.)
-        .gap(6.)
-        .items_center()
-        .bg(token("console.canvas"))
-        .child(
-            text(dir.to_owned())
-                .text_size(11.)
-                .text_color(token("console.text_tertiary")),
-        )
-        .child(
-            text(name.to_owned())
-                .text_size(12.)
-                .text_color(token("console.text")),
-        )
-}
-
 /// A syntax-coloured, scrollable file view with a path header.
 pub fn file_viewer(path: &str, text: String, read_only: bool) -> View {
-    let header = path_header(path);
+    let header = crate::components::viewer::file_path_header(path);
+    column()
+        .w_full()
+        .h_full()
+        .min_h(0.)
+        .child(header)
+        .child(file_viewer_body(path, text, read_only))
+}
+
+/// Syntax-coloured, scrollable editor body without a path header.
+pub fn file_viewer_body(path: &str, text: String, read_only: bool) -> View {
     let language =
         syntax::LanguageRegistry::for_path(Path::new(path)).unwrap_or(&syntax::PLAIN_TEXT);
     let label = format!("File: {path}");
@@ -196,7 +181,9 @@ pub fn file_viewer(path: &str, text: String, read_only: bool) -> View {
             .min_h(0.)
             .overflow_hidden()
             .bg(token("console.chat"))
-            .child(header)
             .child(editor.grow())
     })
+    .w_full()
+    .grow()
+    .min_h(0.)
 }
