@@ -1,70 +1,82 @@
-# Namespace Cleanup: `github`, Unified `mcp`, and Singular `console` Aliases
+# Namespace Cleanup: `github`, Unified `mcp`, and Singular `console` Names
+
+Status: implementation complete as of 2026-12-08. Build checks pass. The live
+Code Mode verification at the end of this document is still pending.
 
 ## Goals
-1. **Extract `github` out of `console`** into its own top-level namespace (`github.pr.*`, ready for `github.ci.*`), always available in Code Mode and backed by a `github` skill that points to `github.help()` and `github.describe()`.
-2. **Unify `mcp`** in top-level `mcp.*`. The old `console.mcp.*` alias was removed after the live path landed; no saved scripts or automations in this repo used it.
-3. **Standardize `console` on singular namespaces** (`console.session.*`, `console.script.*`, `console.port.*`, `console.project.*`, `console.automation.*`, `console.webhook.*`) while keeping the existing plural names as aliases.
 
----
+- [x] Extract `github` from `console` into the top-level `github.pr.*` namespace.
+  It is always available in Code Mode and backed by a `github` skill that points
+  to `github.help()` and `github.describe()`.
+- [x] Unify MCP under top-level `mcp.*`. The old `console.mcp.*` alias was
+  removed after the live path landed. No saved scripts or automations in this
+  repo used it.
+- [x] Standardize `console` on singular namespaces (`console.session.*`,
+  `console.script.*`, `console.port.*`, `console.project.*`,
+  `console.automation.*`, `console.webhook.*`). Plural names remain as hidden
+  aliases.
 
-## 1. `github` Namespace & Skill
+## 1. `github` Namespace and Skill
 
-### Package & Kernel
-- Create `apps/server-go/internal/services/github/` (mirroring `services/console/` and `services/browseruse/`):
-  - `runtime.go`: `jskernel.New` with `Root: "github"`, `PlainResults: true`, holding `*pullrequest.Service` and `projectID`.
-  - `pr.go`: move `prList`, `prRead`, `prComments`, `prThreads`, `prCreate`, `prUpdate`, `prComment`, `prMerge`, `prClose`, `prReopen`, `prReady` from `services/console/pull_requests.go`.
-  - `registry.go`: catalog for `pr.*` plus `help` and `describe` (`github.help({query?, namespace?})`, `github.describe({name})`), with `OnlyArgs` validation and `requiresFullAccess` checks where appropriate.
-  - `tools.go`: `NewGitHubTool` (`github`, `PlanSafe() bool { return true }`) and `MethodSignatures()`.
-  - `SKILL.md` + `skill.go`: concise skill doc explaining `github.pr.*` (and future `github.ci.*`), pointing the model to `github.help()` and `github.describe({name})` for discovery, plus the PR rules (draft by default, `pr.comments` / `pr.threads` pagination, `pr.merge` head check).
+### Implementation
 
-### Wiring & Availability
-- `apps/server-go/internal/run/capabilities.go`:
-  - Register `github` in `Capabilities` (`AlwaysLoaded: true`, `AgentMayEnable: true`, `Tier: tools.TierRead`, `GatedTools: []string{"github"}` or ungated if `github` is always-on in Code Mode—note: if `github` is ungated in Code Mode, omit `GatedTools` so `github.pr.list()` works on turn 1 while `readSkill("github")` remains available for full rules).
-- `apps/server-go/internal/agent/codemode/bootstrap.go`:
-  - Add `globalThis.github = makeSubkernelProxy("github", ...)`.
-- `apps/server-go/internal/agent/codemode/tool.go` & `help.go`:
-  - Add `github` to `SetupHint`, `NewCodeTool` description, and `builtinCatalog` (`github.<namespace>.<method>(args)`, pointing to `github.help()` / `github.describe()`).
-- `console.pr.*` was removed from `consoleCatalog()` after `github.pr.*` landed. The HTTP routes and the GitHub namespace share the `services/pull_request` service.
-
----
+- [x] Create `apps/server-go/internal/services/github/`:
+  - `runtime.go`: `jskernel.New` with `Root: "github"` and `PlainResults: true`,
+    holding `*pullrequest.Service` and `projectID`.
+  - `pr.go`: `prList`, `prRead`, `prComments`, `prThreads`, `prCreate`,
+    `prUpdate`, `prComment`, `prMerge`, `prClose`, `prReopen`, and `prReady`.
+  - `registry.go`: catalog for `pr.*` plus `help` and `describe`, with
+    `OnlyArgs` validation and full-access checks on write methods.
+  - `tools.go`: `github` tool and `githubReset`, with `MethodSignatures()`.
+  - `SKILL.md` and `skill.go`: instructions for `github.pr.*`, discovery through
+    `github.help()` and `github.describe({name})`, draft by default, comment and
+    thread pagination, and the merge head check.
+- [x] Wire `github` into `run/capabilities.go` as always loaded, read tier, and
+  ungated. `readSkill("github")` remains available for full rules.
+- [x] Add `globalThis.github` to `codemode/bootstrap.go`.
+- [x] Add `github` to `builtinCatalog`. Generated summaries now feed
+  `SetupHint` and the `code` tool description, so there is no second list to
+  update.
+- [x] Remove `console.pr.*` from `consoleCatalog()`, its handlers, and its
+  wiring. The HTTP routes and the GitHub namespace share
+  `services/pull_request`.
 
 ## 2. Unified `mcp` Namespace
 
-### Current State
-- `codemode/mcp.go` exposes `mcp.servers()`, `mcp.tools({id})`, `mcp.call({id, tool, args})`.
-- The old `services/console/registry.go` exposed `console.mcp.*`; the live path is now `codemode/mcp.go`.
+### Implementation
 
-### Target State
-- Expand `codemode/mcp.go` (`mcpBridge`) to expose the full unified set at top-level `mcp.*`:
-  - Read/discovery: `mcp.servers()` (alias `mcp.list()`), `mcp.tools({id})`, `mcp.call({id, tool, args})`, `mcp.connect({id})`.
-  - Config/lifecycle (enforcing `permissions.FullAccess` via `b.mode()`): `mcp.add`, `mcp.update`, `mcp.remove`, `mcp.disconnect`, `mcp.reset_auth`.
-- Update `codemode/help.go` (`builtinCatalog`) and `codemode/tool.go` (`SetupHint`) to document the unified `mcp.*` methods.
-- The `console.mcp.*` aliases were removed after the top-level methods landed.
+- [x] Expand `codemode/mcp.go` to expose `mcp.servers()`, `mcp.list()`,
+  `mcp.tools({id})`, `mcp.call({id, tool, args})`, `mcp.connect({id})`,
+  `mcp.add`, `mcp.update`, `mcp.remove`, `mcp.disconnect`, and
+  `mcp.reset_auth`. Config and lifecycle methods require full access.
+- [x] Share MCP config parsing through `services/mcp/config_args.go`.
+- [x] Update `builtinCatalog` for the unified `mcp.*` methods. Generated
+  summaries feed `SetupHint` and the `code` tool description.
+- [x] Remove `console.mcp.*` from the console registry, handlers, manager, and
+  runtime. Code Mode receives the MCP manager directly from the run service.
 
----
+## 3. Singular Names Inside `console`
 
-## 3. Singular Aliases Inside `console`
+### Implementation
 
-### Catalog & Registry (`apps/server-go/internal/services/console/registry.go`)
-- Standardize primary names on singular `noun.verb`:
-  - `session.*` (alias `sessions.*`)
-  - `script.*` (alias `scripts.*`)
-  - `port.*` (alias `ports.*`)
-  - `project.*` (alias `projects.*`)
-  - `automation.*` (already singular)
-  - `webhook.*` (alias `webhooks.*`)
-- Implementation approach:
-  - Register both singular and plural method names in `kernelMethods(r)` pointing to the same handler and `ArgSpec`.
-  - Keep `helpHandler` / `MethodSignatures()` clean by listing the canonical singular names (and accepting either singular or plural in `describeHandler` and `help({namespace})`).
-- Update `apps/server-go/internal/services/console/SKILL.md` and `runtime.go` (`InterruptMessage`) to use the singular names.
-
----
+- [x] Make singular names canonical in `consoleCatalog()`:
+  `session.*`, `script.*`, `port.*`, `project.*`, `automation.*`, and
+  `webhook.*`.
+- [x] Register plural aliases through `withPluralAliases()`. Aliases work when
+  called but are omitted from `MethodSignatures()`, `help()`, and the skill
+  doc, so they cost no model-facing prompt space.
+- [x] Update `console/SKILL.md` and the runtime interrupt message to use the
+  singular names.
 
 ## Verification
-- `make check` (`go vet`)
-- `make build-server`
-- Verify in Code Mode:
-  - `github.help()`, `github.describe({name: "pr.list"})`, `github.pr.list()`
-  - `mcp.servers()`, `mcp.list()`
-  - `console.session.list()` and `console.sessions.list()`
-  - `github.pr.list()`; `console.pr.list()` is no longer available
+
+- [x] `make check` (`go vet`).
+- [x] `make build-server`.
+- [x] Code Mode parity bench runs with catalog-generated docs, real `code`
+  calls, inner call counts, and a real gated refusal.
+- [ ] Live Code Mode check after the alias removal:
+  - `github.help()`, `github.describe({name: "pr.list"})`, and
+    `github.pr.list()`.
+  - `mcp.servers()` and `mcp.list()`.
+  - `console.session.list()` and `console.sessions.list()`.
+  - `console.pr.list()` and `console.mcp.list()` are unavailable.
