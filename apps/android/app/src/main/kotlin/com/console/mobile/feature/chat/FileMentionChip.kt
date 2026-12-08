@@ -54,13 +54,12 @@ fun mentionAnnotatedString(
             Placeholder(width = 0.85.em, height = 0.85.em, placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter),
         ) {
             if (item.kind == MentionKind.Model) {
-                androidx.compose.material3.Icon(
-                    TablerIcons.Outline.Sparkles,
-                    contentDescription = null,
-                    tint = MentionAccent,
-                    modifier = Modifier.size(12.dp),
-                )
-            } else             if (item.kind == MentionKind.Skill) {
+                if (item.provider != null) {
+                    com.console.mobile.ui.components.ProviderIcon(provider = item.provider, sizeDp = 12)
+                } else {
+                    com.console.mobile.ui.components.SkillIcon(sizeDp = 12, modifier = Modifier.size(12.dp))
+                }
+            } else if (item.kind == MentionKind.Skill) {
                 com.console.mobile.ui.components.SkillIcon(sizeDp = 12, modifier = Modifier.size(12.dp))
             } else if (item.kind == MentionKind.Chat) {
                 androidx.compose.material3.Icon(
@@ -120,6 +119,7 @@ internal data class TransformedMention(
     val tEnd: Int,
     val path: String,
     val kind: MentionKind = MentionKind.File,
+    val provider: String? = null,
 ) {
     val label: String get() = if (kind == MentionKind.Skill) path else path.substringAfterLast('/')
 }
@@ -145,6 +145,7 @@ internal data class MentionItem(
     val text: String,
     val displayText: String,
     val kind: MentionKind,
+    val provider: String? = null,
 )
 
 internal fun buildMentionVisual(
@@ -152,6 +153,7 @@ internal fun buildMentionVisual(
     fileMentions: List<FileMention>,
     skillMentions: List<com.console.mobile.core.util.SkillMention> = emptyList(),
     chatMentions: List<com.console.mobile.core.util.ChatMention> = emptyList(),
+    modelMentions: List<com.console.mobile.core.util.ModelMention> = emptyList(),
 ): MentionVisual {
     val items = mutableListOf<MentionItem>()
     for (m in fileMentions) {
@@ -165,8 +167,8 @@ internal fun buildMentionVisual(
     for (c in chatMentions) {
         items += MentionItem(c.range, "\${c.slug}", c.slug, MentionKind.Chat)
     }
-    for (m in com.console.mobile.core.util.parseModelMentions(original)) {
-        items += MentionItem(m.range, "#${m.modelId}", "#${m.modelId}", MentionKind.Model)
+    for (m in modelMentions) {
+        items += MentionItem(m.range, "#${m.modelId}", "#${m.modelId}", MentionKind.Model, m.provider)
     }
     items.sortBy { it.range.first }
     if (items.isEmpty() || original.isEmpty()) {
@@ -188,7 +190,7 @@ internal fun buildMentionVisual(
         out.append(MENTION_ICON_SLOT)
         val tStart = out.length
         out.append(m.displayText)
-        segs += TransformedMention(s, e, tSlot, tStart, out.length, m.text, m.kind)
+        segs += TransformedMention(s, e, tSlot, tStart, out.length, m.text, m.kind, m.provider)
         cursor = e
     }
     out.append(original, cursor, original.length)

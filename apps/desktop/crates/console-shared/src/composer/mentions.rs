@@ -43,17 +43,31 @@ impl ComposerMention {
         self.path.starts_with(IMAGE_PATH_PREFIX)
     }
 
-    /// Insert an accepted model reference as an inline chip.
-    pub fn model(range: Range<usize>, model_id: &str) -> Self {
+    /// Insert an accepted model reference as an inline chip. The provider
+    /// rides in the path so the chip can paint its icon; the visible label
+    /// stays the #model-id the server resolves.
+    pub fn model(range: Range<usize>, provider: Option<&str>, model_id: &str) -> Self {
         Self {
             range,
-            path: format!("{MODEL_PATH_PREFIX}{model_id}"),
+            path: match provider {
+                Some(provider) => format!("{MODEL_PATH_PREFIX}{provider}:{model_id}"),
+                None => format!("{MODEL_PATH_PREFIX}{model_id}"),
+            },
             label: format!("#{model_id}"),
         }
     }
 
     pub fn is_model(&self) -> bool {
         self.path.starts_with(MODEL_PATH_PREFIX)
+    }
+
+    /// Provider and model id carried by a model chip.
+    pub fn model_parts(&self) -> Option<(&str, &str)> {
+        let rest = self.path.strip_prefix(MODEL_PATH_PREFIX)?;
+        match rest.split_once(':') {
+            Some((provider, model_id)) => Some((provider, model_id)),
+            None => Some(("", rest)),
+        }
     }
 
     /// The 1-based attachment number, when this is an image chip.
@@ -158,8 +172,8 @@ pub fn mention_label(path: &str) -> String {
         format!("${slug}")
     } else if let Some(number) = path.strip_prefix(IMAGE_PATH_PREFIX) {
         format!("[Image {number}]")
-    } else if let Some(model_id) = path.strip_prefix(MODEL_PATH_PREFIX) {
-        format!("#{model_id}")
+    } else if let Some(model) = path.strip_prefix(MODEL_PATH_PREFIX) {
+        format!("#{}", model.split_once(':').map_or(model, |(_, id)| id))
     } else {
         let clean = path.trim_end_matches(['/', '\\']);
         std::path::Path::new(clean)

@@ -389,8 +389,8 @@ impl ConsoleDesktopApp {
                 }
                 // `$` chat refs become chips (like file mentions); the
                 // buffer keeps the plain `$slug` the server parses.
-                AutocompleteItem::Model { model, .. } => {
-                    input.insert_model_mention(range, &model.id, cx);
+                AutocompleteItem::Model { provider, model } => {
+                    input.insert_model_mention(range, &provider, &model.id, cx);
                 }
                 AutocompleteItem::Chat(session) => {
                     let slug = console_ui::slugify_chat_title(&session.title);

@@ -521,12 +521,16 @@ impl RenderOnce for AutocompleteView {
                 }
                 AutocompleteItem::Model { provider, model } => row
                     .child(
-                        crate::primitives::app_icon(
-                            crate::primitives::IconName::Sparkle,
-                            13.0,
-                            theme.text_tertiary,
-                        )
-                        .into_any_element(),
+                        if let Some(icon) = crate::primitives::provider_color_icon(&provider, 13.0) {
+                            icon.into_any_element()
+                        } else {
+                            crate::primitives::provider_app_icon(
+                                &provider,
+                                13.0,
+                                crate::primitives::provider_color(&theme, &provider),
+                            )
+                            .into_any_element()
+                        },
                     )
                     .child(
                         div()

@@ -233,7 +233,7 @@ fn add_model_ref_mentions(text: &str, mentions: &mut Vec<ComposerMention>) {
         if mentions.iter().any(|m| m.range.start < range.end && m.range.end > range.start) {
             continue;
         }
-        mentions.push(ComposerMention::model(range, id));
+        mentions.push(ComposerMention::model(range, None, id));
     }
 }
 

@@ -45,7 +45,7 @@ fun parseFileMentions(text: String): List<FileMention> {
  * `#model-id` references in composer text. Mirrors the server parseModelRef:
  * a # at a word boundary followed by id characters (letters, digits, -, _, .).
  */
-data class ModelMention(val range: IntRange, val modelId: String)
+data class ModelMention(val range: IntRange, val provider: String?, val modelId: String)
 
 fun parseModelMentions(text: String): List<ModelMention> {
     val out = mutableListOf<ModelMention>()
@@ -54,7 +54,7 @@ fun parseModelMentions(text: String): List<ModelMention> {
         if (text[i] == '#' && (i == 0 || text[i - 1].isWhitespace())) {
             var j = i + 1
             while (j < text.length && (text[j].isLetterOrDigit() || text[j] in "-_.")) j++
-            if (j > i + 1) out += ModelMention(i until j, text.substring(i + 1, j))
+            if (j > i + 1) out += ModelMention(i until j, null, text.substring(i + 1, j))
             i = j
         } else i++
     }
@@ -143,4 +143,4 @@ fun mentionPaths(text: String): List<String> =
     (parseFileMentions(text).map { it.path } +
         parseSkillMentions(text).filter { '/' !in it.name }.map { "skill:${it.name}" } +
         parseChatMentions(text).map { "chat:${it.slug}" } +
-        parseModelMentions(text).map { "model:${it.modelId}" }).distinct()
+        parseModelMentions(text).map { "model:" + (it.provider?.let { p -> p + ":" } ?: "") + it.modelId }).distinct()

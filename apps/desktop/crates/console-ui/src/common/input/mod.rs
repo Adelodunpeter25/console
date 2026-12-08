@@ -676,8 +676,8 @@ impl ComposerInput {
 
     /// Insert an accepted model reference as an inline chip. The buffer
     /// keeps the plain `#model-id` the server resolves against the catalog.
-    pub fn insert_model_mention(&mut self, range: Range<usize>, model_id: &str, cx: &mut Context<Self>) {
-        let chip = ComposerMention::model(0..0, model_id);
+    pub fn insert_model_mention(&mut self, range: Range<usize>, provider: &str, model_id: &str, cx: &mut Context<Self>) {
+        let chip = ComposerMention::model(0..0, Some(provider), model_id);
         self.insert_mention_chip(range, chip.label, chip.path, cx);
     }
 

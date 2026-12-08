@@ -204,6 +204,7 @@ fun Composer(
     var confirmedSkills by remember(sessionId) { mutableStateOf(setOf<String>()) }
     var confirmedChatRefs by remember(sessionId) { mutableStateOf(setOf<String>()) }
     var confirmedModelRefs by remember(sessionId) { mutableStateOf(setOf<String>()) }
+    var confirmedModelProviders by remember(sessionId) { mutableStateOf<Map<String, String>>(emptyMap()) }
     var fieldCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val trigger = remember(fieldValue) { detectComposerTrigger(fieldValue.text, fieldValue.selection.start) }
     // Accent-wash styling for @-mention ranges (desktop file_mention_chip parity).
@@ -241,8 +242,10 @@ fun Composer(
             all
         }
     }
-    val mentionVisual = remember(fieldValue.text, confirmedMentions, confirmedSkillMentions, confirmedChatMentions) {
-        buildMentionVisual(fieldValue.text, confirmedMentions, confirmedSkillMentions, confirmedChatMentions)
+    val mentionVisual = remember(fieldValue.text, confirmedMentions, confirmedSkillMentions, confirmedChatMentions, confirmedModelProviders) {
+        val modelMentions = com.console.mobile.core.util.parseModelMentions(fieldValue.text)
+            .map { it.copy(provider = confirmedModelProviders[it.modelId]) }
+        buildMentionVisual(fieldValue.text, confirmedMentions, confirmedSkillMentions, confirmedChatMentions, modelMentions)
     }
 
     var slashCommands by remember(sessionId) { mutableStateOf<List<SlashCommandInfo>>(emptyList()) }
@@ -293,8 +296,9 @@ fun Composer(
         applySuggestion("@$path ", replaceFrom)
     }
 
-    fun applyModelSuggestion(modelId: String, replaceFrom: Int) {
+    fun applyModelSuggestion(provider: String, modelId: String, replaceFrom: Int) {
         confirmedModelRefs = confirmedModelRefs + modelId
+        confirmedModelProviders = confirmedModelProviders + (modelId to provider)
         applySuggestion("#" + modelId + " ", replaceFrom)
     }
 
@@ -492,6 +496,7 @@ fun Composer(
                         }
 
                         if (targetModel != null) confirmedModelRefs = confirmedModelRefs - targetModel.modelId
+                        if (targetModel != null) confirmedModelProviders = confirmedModelProviders - targetModel.modelId
                         if (targetStart != null && targetEnd != null) {
                             nextText = old.text.removeRange(targetStart, targetEnd)
                             nextSelection = TextRange(targetStart)
@@ -503,6 +508,7 @@ fun Composer(
                 confirmedSkills = confirmedSkills.filter { "/$it" in nextText }.toSet()
                 confirmedChatRefs = confirmedChatRefs.filter { "\$$it" in nextText }.toSet()
                 confirmedModelRefs = confirmedModelRefs.filter { "#" + it in nextText }.toSet()
+                confirmedModelProviders = confirmedModelProviders.filterKeys { it in confirmedModelRefs }
                 fieldValue = if (nextSelection != null) {
                     TextFieldValue(text = nextText, selection = nextSelection)
                 } else {
@@ -581,7 +587,7 @@ fun Composer(
                         ComposerAutocompletePopup(anchor = anchor) {
                             items.take(20).forEach { (prov, modelId) ->
                                 ModelReferenceSuggestionRow(provider = prov, modelId = modelId) {
-                                    applyModelSuggestion(modelId, t.start)
+                                    applyModelSuggestion(prov, modelId, t.start)
                                 }
                             }
                         }
@@ -750,11 +756,11 @@ private fun ComposerInput(
                                 .size(12.dp),
                         ) {
                             if (seg.kind == MentionKind.Model) {
-                                androidx.compose.material3.Icon(
-                                    TablerIcons.Outline.Sparkles,
-                                    contentDescription = null,
-                                    tint = MentionAccent,
-                                )
+                                if (seg.provider != null) {
+                                    com.console.mobile.ui.components.ProviderIcon(provider = seg.provider, sizeDp = 12)
+                                } else {
+                                    com.console.mobile.ui.components.SkillIcon(sizeDp = 12)
+                                }
                             } else if (seg.kind == MentionKind.Skill) {
                                 com.console.mobile.ui.components.SkillIcon(sizeDp = 12)
                             } else if (seg.kind == MentionKind.Chat) {
