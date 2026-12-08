@@ -54,6 +54,18 @@ pub struct Span {
     pub block_break: bool,
 }
 
+/// How a selection extends past its initial span.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum SelectionMode {
+    #[default]
+    /// Per character: a plain single-click drag.
+    Char,
+    /// Per word: a double-click's word grows by whole words while dragging.
+    Word,
+    /// Per line: a triple-click's line grows by whole lines while dragging.
+    Line,
+}
+
 /// The selection state for one transcript.
 #[derive(Debug, Default)]
 pub struct Selection {
@@ -62,8 +74,11 @@ pub struct Selection {
     /// Byte offset of the anchor within its element.
     anchor_offset: usize,
     dragging: bool,
-    /// Resolved spans in document order. Empty until a drag moves.
+    /// The resolved spans in document order. Empty until a drag moves.
     spans: Vec<Span>,
+    /// How the drag extends: per character after a single click, per word
+    /// after a double-click, per line after a triple-click.
+    mode: SelectionMode,
     /// Keyboard-selection head: `(element, byte offset)`. Mouse interactions
     /// clear it; shift+arrows move it and re-resolve the spans.
     caret: Option<(TextKey, usize)>,
@@ -100,15 +115,24 @@ impl Selection {
         self.anchor = Some(key);
         self.anchor_offset = offset;
         self.dragging = true;
+        self.mode = SelectionMode::Char;
         self.spans.clear();
         self.caret = None;
     }
 
     /// Begin with an immediate span: double- or triple-click in one element.
-    pub fn begin_with_span(&mut self, key: TextKey, text: Rc<str>, range: Range<usize>) {
+    /// `mode` says how a following drag extends it.
+    pub fn begin_with_span(
+        &mut self,
+        key: TextKey,
+        text: Rc<str>,
+        range: Range<usize>,
+        mode: SelectionMode,
+    ) {
         self.anchor = Some(key.clone());
         self.anchor_offset = range.start;
         self.dragging = true;
+        self.mode = mode;
         self.caret = None;
         self.spans = vec![Span {
             key,
@@ -143,6 +167,7 @@ impl Selection {
         self.anchor = Some(anchor.0);
         self.anchor_offset = anchor.1;
         self.dragging = false;
+        self.mode = SelectionMode::Char;
         self.spans.clear();
         self.caret = Some(caret);
     }
@@ -175,6 +200,11 @@ impl Selection {
     /// drag has settled.
     pub fn is_dragging(&self) -> bool {
         self.dragging
+    }
+
+    /// How the current drag extends past its initial span.
+    pub fn mode(&self) -> SelectionMode {
+        self.mode
     }
 
     /// The keyboard-selection head: `(element, byte offset)`.
@@ -509,4 +539,29 @@ pub fn line_range(text: &str, offset: usize) -> Range<usize> {
         .find('\n')
         .map_or(text.len(), |newline| offset + newline);
     start..end
+}
+
+/// Snap a drag head so word- and line-seeded selections grow by whole units:
+/// forward of the anchor the head lands on a unit end, backward on a unit
+/// start. A character drag is untouched.
+pub fn snap_head(text: &str, offset: usize, mode: SelectionMode, forward: bool) -> usize {
+    match mode {
+        SelectionMode::Char => offset,
+        SelectionMode::Word => {
+            let range = word_range(text, offset);
+            if forward {
+                range.end
+            } else {
+                range.start
+            }
+        }
+        SelectionMode::Line => {
+            let range = line_range(text, offset);
+            if forward {
+                range.end
+            } else {
+                range.start
+            }
+        }
+    }
 }

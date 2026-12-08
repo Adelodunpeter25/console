@@ -7,8 +7,8 @@ impl TranscriptView {
     /// The first press anchors at the selection's head — or, with no
     /// selection, at the visible edge the user presses away from — and moves
     /// a caret one step. When the caret reaches the visible registry's edge,
-    /// the list scrolls one line instead; the next press continues into the
-    /// newly revealed text.
+    /// the list scrolls one line and one deferred retry rides the newly
+    /// revealed text in the same press.
     pub fn extend_selection_keyboard(
         &mut self,
         key: &str,
@@ -22,6 +22,19 @@ impl TranscriptView {
             "down" => render::CaretDirection::Down,
             _ => return false,
         };
+        self.keyboard_step(direction, true, window, cx)
+    }
+
+    /// One step of the keyboard selection driver. `allow_edge_scroll` is set
+    /// for a real keypress; the deferred retry runs with it clear so a chain
+    /// of edge hits cannot keep scrolling on its own.
+    fn keyboard_step(
+        &mut self,
+        direction: render::CaretDirection,
+        allow_edge_scroll: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let registry = self.selection.registry.borrow();
         let entries = registry.entries();
         if entries.is_empty() {
@@ -76,12 +89,16 @@ impl TranscriptView {
             }
         };
 
-        let Some((new_ix, new_offset)) = render::move_caret(&registry, (caret_ix, caret.1), direction)
+        let Some((new_ix, new_offset)) =
+            render::move_caret(&registry, (caret_ix, caret.1), direction)
         else {
             drop(selection);
             drop(registry);
-            // At the visible edge: scroll one line so the next press moves
-            // into the newly revealed text.
+            if !allow_edge_scroll {
+                return true;
+            }
+            // At the visible edge: scroll one line so the caret can ride the
+            // newly revealed text, then retry once next frame.
             let dy = match direction {
                 render::CaretDirection::Up | render::CaretDirection::Left => -20.0,
                 _ => 20.0,
@@ -90,6 +107,21 @@ impl TranscriptView {
                 scroller(dy, window, cx);
             }
             window.refresh();
+            let entity = cx.entity().downgrade();
+            let window_handle = window.window_handle();
+            cx.spawn(async move |_, cx| {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(16))
+                    .await;
+                let _ = cx.update_window(window_handle, |_, window, cx| {
+                    if let Some(entity) = entity.upgrade() {
+                        entity.update(cx, |this, cx| {
+                            this.keyboard_step(direction, false, window, cx);
+                        });
+                    }
+                });
+            })
+            .detach();
             return true;
         };
 

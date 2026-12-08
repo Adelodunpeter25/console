@@ -38,8 +38,8 @@ use super::parser::{
     Block, IncrementalParser, InlineRun, ListItem, TableAlign, TopBlock, format_math,
 };
 use super::selection::{
-    ICON_GAP, PressAction, RegisteredText, Selection, SelectionRegistry, SelectionState, TextKey,
-    clamp_boundary, format_cite_quote, line_range, word_range,
+    ICON_GAP, PressAction, RegisteredText, Selection, SelectionMode, SelectionRegistry,
+    SelectionState, TextKey, clamp_boundary, format_cite_quote, line_range, snap_head, word_range,
 };
 use super::veil::{RowVeil, apply_veil};
 use crate::browser::{
@@ -1449,11 +1449,13 @@ pub fn install_selection_input(
                             entry.key.clone(),
                             entry.text.clone(),
                             word_range(&entry.text, offset),
+                            SelectionMode::Word,
                         ),
                         count if count >= 3 => selection.begin_with_span(
                             entry.key.clone(),
                             entry.text.clone(),
                             line_range(&entry.text, offset),
+                            SelectionMode::Line,
                         ),
                         _ => selection.begin(entry.key.clone(), offset),
                     }
@@ -1632,6 +1634,20 @@ pub(crate) fn resolve_drag(state: &TranscriptSelection, position: Point<Pixels>)
     };
     let Some(head) = registry_point(&registry, position) else {
         return false;
+    };
+    // Word- and line-seeded drags grow by whole units: snap the head outward
+    // in the direction it moved past the anchor.
+    let head = {
+        let (head_index, head_offset) = head;
+        let mode = state.selection.borrow().mode();
+        if mode == SelectionMode::Char {
+            head
+        } else {
+            let forward = head_index > anchor_index
+                || (head_index == anchor_index && head_offset >= anchor_offset);
+            let text = registry.entries()[head_index].text.clone();
+            (head_index, clamp_boundary(&text, snap_head(&text, head_offset, mode, forward)))
+        }
     };
     let spans = registry.resolve((anchor_index, anchor_offset), head);
     drop(registry);
@@ -2547,10 +2563,16 @@ fn render_table(
         return div().into_any_element();
     }
     let widths = column_widths(header, rows, columns);
+    let scroll_id = ctx.next_key();
 
+    // A table wider than its container scrolls rather than crushing its
+    // columns: each column keeps a readable minimum, so the content width can
+    // exceed the viewport and the wrapper scrolls it. The wrapper needs an id
+    // — scroll styling lives on stateful divs only.
+    const MIN_COLUMN: f32 = 110.0;
     let mut table = div()
         .w_full()
-        .min_w_0()
+        .min_w(px(columns as f32 * MIN_COLUMN))
         .rounded(px(8.0))
         .border_1()
         .border_color(ctx.palette.border)
@@ -2574,7 +2596,15 @@ fn render_table(
             index + 1 < rows.len(),
         ));
     }
-    table.into_any_element()
+    div()
+        .id(gpui::ElementId::Name(
+            format!("table-scroll-{}-{}", scroll_id.row, scroll_id.index).into(),
+        ))
+        .w_full()
+        .min_w_0()
+        .overflow_x_scroll()
+        .child(table)
+        .into_any_element()
 }
 
 fn table_row(
