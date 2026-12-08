@@ -1,188 +1,56 @@
-mod group_header;
-mod item_row;
-mod session_card;
-mod session_item;
-mod sidebar_loading;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
-use zgx::{compose::prelude::*, reactive::Signal, theme::token};
+use console_core::ProjectInfo;
+use zgx::compose::{View, prelude::*};
 use zgx_desktop::{TaskSpawner, WindowContext};
 
 use crate::{
-    icons::{IconName, app_icon},
-    state::{
-        AppState, layout,
-        sessions::{self, RemoteSession},
-    },
+    components::layout::{Action, Action1, DraftSummary, EnvironmentRow, SidebarView},
+    state::{AppState, layout, sessions},
 };
 
-#[derive(Clone)]
-enum Row {
-    Server {
-        index: usize,
-        count: usize,
-    },
-    Project {
-        server: usize,
-        key: String,
-        name: String,
-        count: usize,
-    },
-    Section {
-        key: String,
-        label: &'static str,
-        count: usize,
-    },
-    Session(String),
-    Search(String),
+#[derive(Clone, Copy)]
+enum SessionAction {
+    TogglePin,
+    Pin(bool),
+    Settle,
+    Unsettle,
+    MarkRead,
+    Delete,
 }
 
-fn collapse_key(signal: Signal<Vec<String>>, key: String) -> impl FnMut() + 'static {
-    move || layout::toggle_section(signal.clone(), key.clone())
-}
-
-fn is_collapsed(keys: &[String], key: &str) -> bool {
-    layout::is_collapsed(keys, key)
-}
-
-fn sessions_for_server(sessions: &[RemoteSession], server: &str) -> Vec<RemoteSession> {
-    sessions
-        .iter()
-        .filter(|session| session.server == server)
-        .cloned()
-        .collect()
-}
-
-fn rows(state: &AppState) -> Vec<Row> {
-    let query = state.query.get().trim().to_ascii_lowercase();
-    let filter = state.server_filter.get();
-    let sessions = state.sessions.get();
-    let collapsed = state.collapsed_projects.get();
-    let collapsed_all = state.workspaces_collapsed.get();
-    let mut rows = Vec::new();
-
-    if !query.is_empty() {
-        rows.push(Row::Search("Search Results".into()));
-        for session in sessions {
-            if filter.is_some_and(|selected| {
-                state
-                    .servers
-                    .get(selected)
-                    .is_none_or(|server| server.name != session.server)
-            }) {
-                continue;
-            }
-            if session
-                .display_title()
-                .to_ascii_lowercase()
-                .contains(&query)
-                || session.project().to_ascii_lowercase().contains(&query)
-                || session.server.to_ascii_lowercase().contains(&query)
-            {
-                rows.push(Row::Session(session.id));
-            }
-        }
-        return rows;
-    }
-
-    if collapsed_all {
-        return rows;
-    }
-
-    let visible: Vec<RemoteSession> = sessions
-        .into_iter()
-        .filter(|session| {
-            filter.is_none_or(|selected| {
-                state
-                    .servers
-                    .get(selected)
-                    .is_some_and(|server| server.name == session.server)
-            })
-        })
-        .collect();
-
-    let pinned: Vec<_> = visible
-        .iter()
-        .filter(|session| session.pinned)
-        .cloned()
-        .collect();
-    if !pinned.is_empty() {
-        let key = "@pinned".to_string();
-        rows.push(Row::Section {
-            key: key.clone(),
-            label: "Pinned",
-            count: pinned.len(),
-        });
-        if !is_collapsed(&collapsed, &key) {
-            rows.extend(pinned.into_iter().map(|session| Row::Session(session.id)));
-        }
-    }
-
-    for (server_index, server) in state.servers.iter().enumerate() {
-        if filter.is_some_and(|selected| selected != server_index) {
-            continue;
-        }
-        let owned = sessions_for_server(&visible, &server.name);
-        if owned.is_empty() {
-            continue;
-        }
-        rows.push(Row::Server {
-            index: server_index,
-            count: owned.len(),
-        });
-
-        let mut projects: Vec<String> = Vec::new();
-        for session in &owned {
-            if session.pinned || session.settled {
-                continue;
-            }
-            let project = session.project();
-            if !projects.contains(&project) {
-                projects.push(project);
-            }
-        }
-
-        for project in projects {
-            let group: Vec<RemoteSession> = owned
-                .iter()
-                .filter(|session| {
-                    !session.pinned && !session.settled && session.project() == project
-                })
-                .cloned()
-                .collect();
-            if group.is_empty() {
-                continue;
-            }
-            let key = format!("{server_index}:{project}");
-            rows.push(Row::Project {
-                server: server_index,
-                key: key.clone(),
-                name: project,
-                count: group.len(),
+fn run_session_action(state: &AppState, tasks: &TaskSpawner, id: String, action: SessionAction) {
+    let Some(server) = state.server_for_session(&id) else {
+        return;
+    };
+    let action = match action {
+        SessionAction::TogglePin => {
+            let pinned = state.sessions.with_untracked(|sessions| {
+                sessions
+                    .iter()
+                    .find(|session| session.id == id)
+                    .is_some_and(|session| session.pinned)
             });
-            if !is_collapsed(&collapsed, &key) {
-                rows.extend(group.into_iter().map(|session| Row::Session(session.id)));
-            }
+            SessionAction::Pin(!pinned)
         }
-    }
-
-    let settled: Vec<_> = visible
-        .iter()
-        .filter(|session| !session.pinned && session.settled)
-        .cloned()
-        .collect();
-    if !settled.is_empty() {
-        let key = "@settled".to_string();
-        rows.push(Row::Section {
-            key: key.clone(),
-            label: "Settled",
-            count: settled.len(),
-        });
-        if !is_collapsed(&collapsed, &key) {
-            rows.extend(settled.into_iter().map(|session| Row::Session(session.id)));
+        other => other,
+    };
+    let refresh = state.clone();
+    tasks.spawn(async move {
+        let result = match action {
+            SessionAction::Pin(pinned) => sessions::set_pinned(&server, &id, pinned).await,
+            SessionAction::Settle => sessions::settle(&server, &id).await,
+            SessionAction::Unsettle => sessions::unsettle(&server, &id).await,
+            SessionAction::MarkRead => sessions::mark_read(&server, &id).await,
+            SessionAction::Delete => sessions::delete(&server, &id).await,
+            SessionAction::TogglePin => Ok(()),
+        };
+        if let Err(error) = result {
+            refresh.error.set(error);
         }
-    }
-
-    rows
+        refresh.refresh().await;
+    });
 }
 
 fn create_session(state: &AppState, tasks: &TaskSpawner, server_index: usize) {
@@ -198,197 +66,311 @@ fn create_session(state: &AppState, tasks: &TaskSpawner, server_index: usize) {
     });
 }
 
-fn row_height(row: &Row) -> f32 {
-    match row {
-        Row::Server { .. } | Row::Project { .. } | Row::Section { .. } | Row::Search(_) => 36.,
-        Row::Session(_) => 55.,
-    }
-}
-
-fn build_row(state: &AppState, tasks: &TaskSpawner, row: Row) -> View {
-    match row {
-        Row::Server { index, count } => {
-            let name = state.servers[index].name.clone();
-            group_header::server_header(name, count)
-        }
-        Row::Project {
-            server,
-            key,
-            name,
-            count,
-        } => group_header::project_header(
-            key.clone(),
-            name,
-            count,
-            collapse_key(state.collapsed_projects.clone(), key),
-            {
-                let created = state.clone();
-                let tasks = tasks.clone();
-                move || create_session(&created, &tasks, server)
-            },
-        ),
-        Row::Section { key, label, count } => group_header::section_header(
-            label,
-            count,
-            collapse_key(state.collapsed_projects.clone(), key),
-        ),
-        Row::Session(id) => {
-            let sessions = state.sessions.get();
-            match sessions.iter().find(|session| session.id == id) {
-                Some(session) => session_item::session_row(state, session),
-                None => div().h(row_height(&Row::Session(id))),
-            }
-        }
-        Row::Search(label) => group_header::search_results_header(label),
-    }
-}
-
-fn action_row(state: &AppState, tasks: &TaskSpawner) -> View {
-    let search = text_input("Search", state.query.clone())
-        .h(32.)
-        .grow()
-        .px(6.)
-        .rounded(7.)
-        .bg(token("console.surface"))
-        .text_size(13.)
-        .text_color(token("console.text"));
-    let created = state.clone();
-    let tasks = tasks.clone();
-    let compose = row()
-        .w(32.)
-        .h(32.)
-        .shrink_0()
-        .items_center()
-        .justify_center()
-        .rounded(7.)
-        .bg(token("console.surface"))
-        .text_color(token("console.text_secondary"))
-        .hover(|style| style.bg(token("console.sidebar_item")))
-        .tooltip("New chat")
-        .child(app_icon(IconName::Compose, 16.))
-        .on_click(move || {
-            let server = created.server_filter.get().unwrap_or(0);
-            create_session(&created, &tasks, server);
-        });
-
-    row()
-        .h(38.)
-        .gap(6.)
-        .items_center()
-        .text_color(token("console.text_secondary"))
-        .child(app_icon(IconName::Search, 14.))
-        .child(search)
-        .child(compose)
-}
-
-fn server_filter(state: &AppState) -> View {
-    let toggle = state.clone();
-    let label = text_signal({
-        let servers = state.servers.clone();
-        let filter = state.server_filter.clone();
-        move || match filter.get() {
-            Some(index) => servers
-                .get(index)
-                .map(|server| server.name.clone())
-                .unwrap_or_else(|| "Server".into()),
-            None => "All servers".into(),
-        }
-    })
-    .text_size(11.)
-    .text_color(token("console.text_secondary"));
-
-    row()
-        .h(24.)
-        .px(8.)
-        .gap(5.)
-        .items_center()
-        .rounded(6.)
-        .bg(token("console.overlay"))
-        .text_color(token("console.text_secondary"))
-        .hover(|style| style.bg(token("console.overlay_strong")))
-        .child(app_icon(IconName::Server, 11.))
-        .child(label)
-        .child(app_icon(IconName::ChevronDown, 11.))
-        .on_click(move || {
-            let count = toggle.servers.len();
-            toggle.server_filter.update(|filter| {
-                *filter = match *filter {
-                    None => Some(0),
-                    Some(index) if index + 1 < count => Some(index + 1),
-                    Some(_) => None,
-                };
-            });
+fn environments(state: &AppState) -> Vec<EnvironmentRow> {
+    let errors = state.error.get();
+    state
+        .servers
+        .iter()
+        .map(|server| EnvironmentRow {
+            id: server.name.clone(),
+            name: server.name.clone(),
+            reachable: !errors.contains(&server.name),
         })
+        .collect()
+}
+
+fn draft_summaries(state: &AppState) -> Vec<DraftSummary> {
+    state
+        .drafts
+        .by_key
+        .values()
+        .filter(|draft| !draft.text.trim().is_empty())
+        .map(|draft| DraftSummary {
+            session_id: Some(draft.key.clone()),
+            title: draft
+                .text
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .to_owned(),
+            preview: draft.text.clone(),
+            project_name: None,
+            updated_at: draft.updated_at,
+        })
+        .collect()
+}
+
+fn toggle_collapsed(state: &AppState, key: &str) -> Action {
+    let collapsed = state.collapsed_projects.clone();
+    let key = key.to_owned();
+    Rc::new(move || layout::toggle_section(collapsed.clone(), key.clone()))
+}
+
+fn sidebar_key(state: &AppState) -> String {
+    let sessions = state
+        .sessions
+        .get()
+        .iter()
+        .map(|session| {
+            format!(
+                "{}:{}:{}:{}",
+                session.id, session.status, session.pinned, session.settled
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    let projects = state
+        .projects
+        .get()
+        .iter()
+        .map(|project| format!("{}:{}", project.id, project.name))
+        .collect::<Vec<_>>()
+        .join(",");
+    format!(
+        "{sessions}|{projects}|{}|{:?}|{}|{}|{}|{}|{:?}",
+        state.error.get(),
+        state.selected_session.get(),
+        state.query.get(),
+        state.search_active.get(),
+        state.workspaces_collapsed.get(),
+        state.server_filter.get().unwrap_or(usize::MAX),
+        state.collapsed_projects.get()
+    )
 }
 
 pub fn sidebar(state: &AppState, cx: &WindowContext) -> View {
     let tasks = cx.tasks.clone();
-    let list_state = state.clone();
     let build_state = state.clone();
     let build_tasks = tasks.clone();
-    let list = virtual_list(
-        state.sidebar_offset.clone(),
-        55.,
-        4,
-        move || rows(&list_state).len(),
-        |index| index,
-        move |_, index, _| match rows(&build_state).get(index).cloned() {
-            Some(row) => build_row(&build_state, &build_tasks, row),
-            None => div().h(48.),
-        },
-    );
+    let key_state = state.clone();
 
-    let footer = row()
-        .h(40.)
-        .w_full()
-        .shrink_0()
-        .px(6.)
-        .items_center()
-        .justify_between()
-        .child(
-            row()
-                .w(26.)
-                .h(26.)
-                .items_center()
-                .justify_center()
-                .rounded(6.)
-                .text_color(token("console.text_tertiary"))
-                .hover(|style| style.bg(token("console.overlay")))
-                .tooltip("Settings")
-                .child(app_icon(IconName::Settings, 15.)),
-        )
-        .child(
-            text_signal({
-                let filter = state.server_filter.clone();
-                let servers = state.servers.clone();
-                move || match filter.get() {
-                    Some(index) => servers
-                        .get(index)
-                        .map(|server| server.url.clone())
-                        .unwrap_or_default(),
-                    None => format!("{} servers", servers.len()),
-                }
-            })
-            .text_size(10.)
-            .text_color(token("console.text_ghost")),
+    keyed(
+        move || vec![sidebar_key(&key_state)],
+        move |_key: String, _| build_sidebar(&build_state, &build_tasks),
+    )
+    .w_full()
+    .h_full()
+}
+
+fn build_sidebar(state: &AppState, tasks: &TaskSpawner) -> View {
+    let state = state.clone();
+    let tasks = tasks.clone();
+    let rows: Rc<[console_core::SessionListItem]> = state
+        .sessions
+        .get()
+        .iter()
+        .map(|session| session.row.clone())
+        .collect::<Vec<_>>()
+        .into();
+    let project_rows: Rc<[ProjectInfo]> = state.projects.get().into();
+    let collapsed_vec = state.collapsed_projects.get();
+    let collapsed: Rc<HashSet<String>> = Rc::new(collapsed_vec.iter().cloned().collect());
+    let selected = state.selected_session.get();
+    let environments = environments(&state);
+    let env_filter = state
+        .server_filter
+        .get()
+        .and_then(|index| state.servers.get(index).map(|server| server.name.clone()));
+    let (automation_sessions, webhook_sessions) = state.automation.scheduled_session_sets();
+    let running_sessions: HashMap<String, i64> = rows
+        .iter()
+        .filter(|row| row.row_status == "running" || row.row_status == "working")
+        .map(|row| (row.id.clone(), row.updated_at))
+        .collect();
+    let waiting_sessions: HashSet<String> = rows
+        .iter()
+        .filter(|row| row.row_status == "needs_attention")
+        .map(|row| row.id.clone())
+        .collect();
+
+    let state_for_select = state.clone();
+    let tasks_for_select = tasks.clone();
+    let on_select: Action1<String> = Rc::new(move |id| {
+        state_for_select.selected_session.set(Some(id.clone()));
+        if let Some(server) = state_for_select.server_for_session(&id) {
+            let refresh = state_for_select.clone();
+            tasks_for_select.spawn(async move {
+                let _ = sessions::mark_read(&server, &id).await;
+                refresh.refresh().await;
+            });
+        }
+    });
+
+    let state_for_new = state.clone();
+    let tasks_for_new = tasks.clone();
+    let on_new_chat: Action = Rc::new(move || {
+        let server = state_for_new.server_filter.get().unwrap_or(0);
+        create_session(&state_for_new, &tasks_for_new, server);
+    });
+
+    let state_for_project = state.clone();
+    let tasks_for_project = tasks.clone();
+    let on_new_chat_in_project: Action1<String> = Rc::new(move |_project| {
+        let server = state_for_project.server_filter.get().unwrap_or(0);
+        create_session(&state_for_project, &tasks_for_project, server);
+    });
+
+    let state_for_search = state.clone();
+    let on_search: Action = Rc::new(move || {
+        state_for_search.search_active.set(true);
+    });
+    let state_for_start_search = state.clone();
+    let on_start_search: Action = Rc::new(move || {
+        state_for_start_search.search_active.set(true);
+    });
+    let state_for_clear_search = state.clone();
+    let on_clear_search: Action = Rc::new(move || {
+        if state_for_clear_search
+            .query
+            .with_untracked(|query| query.trim().is_empty())
+        {
+            state_for_clear_search.search_active.set(false);
+        } else {
+            state_for_clear_search.query.set(String::new());
+        }
+    });
+    let state_for_close_search = state.clone();
+    let on_close_search: Action = Rc::new(move || {
+        state_for_close_search.query.set(String::new());
+        state_for_close_search.search_active.set(false);
+    });
+
+    let state_for_toggle_workspaces = state.clone();
+    let on_toggle_workspaces: Action = Rc::new(move || {
+        let next = !state_for_toggle_workspaces.workspaces_collapsed.get();
+        state_for_toggle_workspaces.workspaces_collapsed.set(next);
+    });
+    let on_toggle_project: Action1<String> = {
+        let collapsed = state.collapsed_projects.clone();
+        Rc::new(move |key| layout::toggle_section(collapsed.clone(), key))
+    };
+    let on_toggle_pinned = toggle_collapsed(&state, "@pinned");
+    let on_toggle_settled = toggle_collapsed(&state, "@settled");
+
+    let state_for_pin = state.clone();
+    let tasks_for_pin = tasks.clone();
+    let on_toggle_pin: Action1<String> = Rc::new(move |id| {
+        run_session_action(&state_for_pin, &tasks_for_pin, id, SessionAction::TogglePin);
+    });
+    let state_for_settle = state.clone();
+    let tasks_for_settle = tasks.clone();
+    let on_settle: Action1<String> = Rc::new(move |id| {
+        run_session_action(
+            &state_for_settle,
+            &tasks_for_settle,
+            id,
+            SessionAction::Settle,
         );
+    });
+    let state_for_unsettle = state.clone();
+    let tasks_for_unsettle = tasks.clone();
+    let on_unsettle: Action1<String> = Rc::new(move |id| {
+        run_session_action(
+            &state_for_unsettle,
+            &tasks_for_unsettle,
+            id,
+            SessionAction::Unsettle,
+        );
+    });
+    let state_for_read = state.clone();
+    let tasks_for_read = tasks.clone();
+    let on_read: Action1<String> = Rc::new(move |id| {
+        run_session_action(
+            &state_for_read,
+            &tasks_for_read,
+            id,
+            SessionAction::MarkRead,
+        );
+    });
+    let state_for_delete = state.clone();
+    let tasks_for_delete = tasks.clone();
+    let on_delete: Action1<String> = Rc::new(move |id| {
+        run_session_action(
+            &state_for_delete,
+            &tasks_for_delete,
+            id,
+            SessionAction::Delete,
+        );
+    });
 
-    let list = list.grow().scrollbar(true);
+    let state_for_retry = state.clone();
+    let tasks_for_retry = tasks.clone();
+    let retry: Action = Rc::new(move || {
+        let state = state_for_retry.clone();
+        let tasks = tasks_for_retry.clone();
+        tasks.spawn(async move {
+            state.refresh().await;
+        });
+    });
 
-    column()
-        .w_full()
-        .h_full()
-        .px(12.)
-        .pt(4.)
-        .pb(2.)
-        .gap(4.)
-        .bg(token("console.sidebar"))
-        .child(action_row(state, &tasks))
-        .child(server_filter(state))
-        .child(sidebar_loading::status_line(state))
-        .child(group_header::workspaces_label(
-            state.workspaces_collapsed.clone(),
-        ))
-        .child(list)
-        .child(footer)
+    let on_open_in_new_window: Action1<String> = Rc::new(|_| {});
+    let on_rename: Action1<String> = Rc::new(|_| {});
+    let noop: Action = Rc::new(|| {});
+    let on_resize_start: Action1<f32> = Rc::new(|_| {});
+    let on_open_settings: Action = Rc::new(|| {});
+
+    let env_filter_open = state.env_filter_open.clone();
+    let state_for_env = state.clone();
+    let on_select_env: Action1<Option<String>> = Rc::new(move |name| {
+        let index = name.and_then(|name| {
+            state_for_env
+                .servers
+                .iter()
+                .position(|server| server.name == name)
+        });
+        state_for_env.server_filter.set(index);
+        state_for_env.env_filter_open.set(false);
+    });
+
+    SidebarView::new(
+        true,
+        state.sidebar_width.get(),
+        rows,
+        project_rows,
+        selected,
+        collapsed,
+        running_sessions,
+        waiting_sessions,
+        draft_summaries(&state),
+        collapsed_vec.iter().any(|key| key == "@pinned"),
+        state.workspaces_collapsed.get(),
+        collapsed_vec.iter().any(|key| key == "@settled"),
+        environments,
+        on_select,
+        on_open_in_new_window,
+        on_new_chat,
+        on_new_chat_in_project,
+        on_search,
+        on_toggle_project,
+        on_toggle_pinned,
+        on_toggle_workspaces,
+        on_toggle_settled,
+        on_rename,
+        noop.clone(),
+        noop.clone(),
+        on_toggle_pin,
+        on_settle,
+        on_unsettle,
+        on_read,
+        on_delete,
+        None,
+        None,
+        on_resize_start,
+        on_open_settings,
+    )
+    .search(
+        state.search_active.get(),
+        state.query.get(),
+        Some(state.query.clone()),
+        on_start_search,
+        on_clear_search,
+        on_close_search,
+    )
+    .scheduled_sessions(automation_sessions, webhook_sessions)
+    .multihost(HashMap::new(), env_filter, env_filter_open, on_select_env)
+    .retry_unreachable(retry)
+    .render(state.sidebar_offset.clone())
+    .w_full()
+    .h_full()
 }

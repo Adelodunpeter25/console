@@ -345,6 +345,7 @@ impl WorkspaceTabBar {
                         .child(Self::tab_icon(&tab, is_active))
                         .child(
                             text(title)
+                                .min_w(40.)
                                 .max_w(140.)
                                 .truncate()
                                 .text_size(12.)

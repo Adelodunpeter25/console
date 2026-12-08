@@ -616,8 +616,6 @@ impl SidebarView {
             .min_h(0.)
             .child(column().w_full().children(session_list_rows));
 
-        let target_width = if self.visible { self.width } else { 0.0 };
-
         let compose_button = row()
             .id("btn-new-chat")
             .w(32.)
@@ -737,7 +735,7 @@ impl SidebarView {
 
         let mut content = column()
             .id("console-sidebar")
-            .w(target_width)
+            .w_full()
             .h_full()
             .relative()
             .px(12.)

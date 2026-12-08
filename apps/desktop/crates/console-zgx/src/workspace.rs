@@ -1,92 +1,138 @@
+use std::{collections::HashSet, rc::Rc};
+
+use console_core::{LeafPaneNode, WorkspaceTabConfig};
 use zgx::{compose::prelude::*, theme::token};
 
 use crate::{
-    components::{common, editor, markdown, terminal::TerminalPane},
+    components::{
+        common, editor, markdown,
+        terminal::TerminalPane,
+        workspace::{MenuAction, NewTabMenuProvider, WorkspaceTabBar},
+    },
     icons::{IconName, app_icon},
     state::{AppState, workspace as workspace_state},
 };
 use zgx::terminal::TerminalOptions;
 
-#[derive(Clone)]
-struct TabDrag {
-    id: usize,
-    title: String,
+fn tab_config(tab: &workspace_state::Tab) -> WorkspaceTabConfig {
+    match tab.title.as_str() {
+        "Terminal" => WorkspaceTabConfig::Terminal {
+            terminal_id: tab.id.to_string(),
+            title: tab.title.clone(),
+            project_id: None,
+            last_active_at_ms: None,
+        },
+        "Changes" => WorkspaceTabConfig::ChangesReview {
+            session_id: tab.id.to_string(),
+            commit: None,
+            server_id: None,
+            title: tab.title.clone(),
+            project_id: None,
+            last_active_at_ms: None,
+        },
+        _ => WorkspaceTabConfig::Chat {
+            session_id: tab.id.to_string(),
+            title: tab.title.clone(),
+            provider: None,
+            project_id: None,
+            last_active_at_ms: None,
+        },
+    }
+}
+
+fn tab_index(tab_id: &str) -> Option<usize> {
+    tab_id.rsplit(':').next()?.parse().ok()
+}
+
+fn add_tab(state: &AppState, title: &str) {
+    let next = state
+        .tabs
+        .with_untracked(|tabs| workspace_state::next_id(tabs));
+    state.tabs.update(|tabs| {
+        workspace_state::add(tabs, title.to_owned());
+    });
+    state.active_tab.set(next);
+}
+
+fn close_tab(state: &AppState, id: usize) {
+    state.tabs.update(|tabs| workspace_state::close(tabs, id));
+    let remaining = state
+        .tabs
+        .with_untracked(|tabs| tabs.iter().map(|tab| tab.id).collect::<Vec<_>>());
+    if state.active_tab.with_untracked(|active| *active == id) {
+        if let Some(first) = remaining.first() {
+            state.active_tab.set(*first);
+        } else {
+            add_tab(state, "Chat");
+        }
+    }
 }
 
 fn tab_strip(state: &AppState) -> View {
-    let keys = state.clone();
     let build = state.clone();
-    let tabs = keyed(
-        move || keys.tabs.get().iter().map(|tab| tab.id).collect::<Vec<_>>(),
-        move |id, _| {
-            let titles = build.tabs.clone();
-            let title = titles.with_untracked(|tabs| {
-                tabs.iter()
-                    .find(|tab| tab.id == id)
-                    .map(|tab| tab.title.clone())
-                    .unwrap_or_else(|| "Tab".into())
-            });
-            let active = build.active_tab.clone();
-            let choose = build.active_tab.clone();
-            let reorder = build.tabs.clone();
-            let payload = TabDrag {
-                id,
-                title: title.clone(),
-            };
+    component(move |_| {
+        let tabs = build.tabs.get();
+        let active = build.active_tab.get();
+        let configs: Vec<WorkspaceTabConfig> = tabs.iter().map(tab_config).collect();
+        let active_id = configs
+            .iter()
+            .find(|config| tab_index(&config.id()) == Some(active))
+            .map(WorkspaceTabConfig::id);
+        let pane = LeafPaneNode {
+            id: "main".to_owned(),
+            tabs: configs,
+            active_tab_id: active_id,
+        };
 
-            row()
-                .id(format!("tab-{id}"))
-                .h(30.)
-                .shrink_0()
-                .px(10.)
-                .gap(6.)
-                .items_center()
-                .rounded(6.)
-                .text_size(12.)
-                .reactive_style(move || {
-                    let selected = active.get() == id;
-                    Styles::new()
-                        .bg(if selected {
-                            token("console.raised")
-                        } else {
-                            token("console.canvas")
-                        })
-                        .text_color(if selected {
-                            token("console.text")
-                        } else {
-                            token("console.text_tertiary")
-                        })
-                })
-                .child(text("◦").text_size(10.))
-                .child(text(title.clone()))
-                .child(app_icon(IconName::Close, 10.))
-                .on_click(move || {
-                    choose.set(id);
-                })
-                .on_drag(move || payload.clone())
-                .drag_preview(|drag: &TabDrag| {
-                    row()
-                        .h(28.)
-                        .px(12.)
-                        .rounded(6.)
-                        .bg(token("console.raised"))
-                        .child(text(drag.title.clone()))
-                })
-                .on_drop(move |drag: &TabDrag, _| {
-                    reorder.update(|tabs| workspace_state::reorder(tabs, drag.id, id));
-                })
-        },
-    );
+        let select_state = build.clone();
+        let on_select = move |_pane: &str, tab_id: &str| {
+            if let Some(index) = tab_index(tab_id) {
+                select_state.active_tab.set(index);
+            }
+        };
+        let close_state = build.clone();
+        let on_close = move |_pane: &str, tab_id: &str| {
+            if let Some(index) = tab_index(tab_id) {
+                close_tab(&close_state, index);
+            }
+        };
+        let close_pane = |_: &str| {};
+        let new_menu_state = build.clone();
+        let new_tab_menu: NewTabMenuProvider = Rc::new(move |pane_id| {
+            if pane_id != "main" {
+                return None;
+            }
+            let chat = new_menu_state.clone();
+            let changes = new_menu_state.clone();
+            let terminal = new_menu_state.clone();
+            let items: Vec<(String, MenuAction)> = vec![
+                ("Chat".into(), Rc::new(move || add_tab(&chat, "Chat"))),
+                (
+                    "Changes".into(),
+                    Rc::new(move || add_tab(&changes, "Changes")),
+                ),
+                (
+                    "Terminal".into(),
+                    Rc::new(move || add_tab(&terminal, "Terminal")),
+                ),
+            ];
+            Some(items)
+        });
 
-    row()
-        .h(38.)
-        .w_full()
-        .shrink_0()
-        .px(4.)
-        .gap(2.)
-        .items_center()
-        .bg(token("console.canvas"))
-        .child(tabs.grow())
+        WorkspaceTabBar::new(
+            pane,
+            true,
+            on_select,
+            on_close,
+            false,
+            close_pane,
+            build.tab_dragging.clone(),
+        )
+        .with_new_tab_menu(Some(new_tab_menu))
+        .with_dirty_paths(HashSet::new())
+        .render()
+    })
+    .w_full()
 }
 
 fn chat_content(state: &AppState) -> View {
@@ -249,27 +295,6 @@ fn servers_pane(state: &AppState) -> View {
 }
 
 pub fn workspace(state: &AppState) -> View {
-    let add_tabs = state.clone();
-    let new_tab = row()
-        .h(22.)
-        .w(22.)
-        .shrink_0()
-        .items_center()
-        .justify_center()
-        .rounded(4.)
-        .text_size(14.)
-        .text_color(token("console.text_tertiary"))
-        .child(text("+"))
-        .on_click(move || {
-            let next = add_tabs
-                .tabs
-                .with_untracked(|tabs| workspace_state::next_id(tabs));
-            add_tabs.tabs.update(|tabs| {
-                workspace_state::add(tabs, format!("Tab {}", next + 1));
-            });
-            add_tabs.active_tab.set(next);
-        });
-
     let split_toggle_width = state.split_width.clone();
     let split_label_width = split_toggle_width.clone();
     let split_button = row()
@@ -305,7 +330,6 @@ pub fn workspace(state: &AppState) -> View {
         .px(4.)
         .bg(token("console.canvas"))
         .child(tab_strip(state).grow())
-        .child(new_tab)
         .child(split_button);
 
     let active = state.active_tab.clone();

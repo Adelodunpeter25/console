@@ -1,10 +1,11 @@
-use console_core::{ConsoleClient, CreateSessionDto, UpdateSessionDto};
+use console_core::{ConsoleClient, CreateSessionDto, SessionListItem, UpdateSessionDto};
 
 use crate::server_config::ServerConfig;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RemoteSession {
     pub server: String,
+    pub row: SessionListItem,
     pub id: String,
     pub title: String,
     pub cwd: String,
@@ -55,6 +56,7 @@ pub async fn load(servers: &[ServerConfig]) -> (Vec<RemoteSession>, Vec<String>)
                         .unwrap_or_default();
                     sessions.push(RemoteSession {
                         server: server.name.clone(),
+                        row: row.clone(),
                         id: row.id,
                         title: row.title,
                         cwd: row.cwd,
@@ -127,6 +129,30 @@ pub async fn settle(server: &ServerConfig, id: &str) -> Result<(), String> {
     client(server)
         .sessions
         .settle(id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+pub async fn unsettle(server: &ServerConfig, id: &str) -> Result<(), String> {
+    client(server)
+        .sessions
+        .unsettle(id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+pub async fn mark_unread(server: &ServerConfig, id: &str) -> Result<(), String> {
+    client(server)
+        .sessions
+        .mark_unread(id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+pub async fn delete(server: &ServerConfig, id: &str) -> Result<(), String> {
+    client(server)
+        .sessions
+        .delete(id)
         .await
         .map_err(|error| error.to_string())
 }
