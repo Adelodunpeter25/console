@@ -807,3 +807,52 @@ impl FileCommentStore {
         self.pending_staged.remove(pane_id).unwrap_or_default()
     }
 }
+
+impl super::AppState {
+    pub async fn load_diff(&self, path: &str, turn_index: Option<u32>) {
+        let already = self.loading_diffs.with_untracked(|set| set.contains(path));
+        if already {
+            return;
+        }
+        let selected = self.selected_session.get();
+        let Some(server) = selected
+            .as_deref()
+            .and_then(|id| self.server_for_session(id))
+            .or_else(|| self.servers.first().cloned())
+        else {
+            return;
+        };
+        self.loading_diffs.update(|set| {
+            set.insert(path.to_owned());
+        });
+        let client = super::sessions::client(&server);
+        let result = if let (Some(session_id), Some(turn)) = (selected.as_deref(), turn_index) {
+            client
+                .sessions
+                .get_change_diff(session_id, path, u64::from(turn))
+                .await
+                .map_err(|err| err.to_string())
+        } else {
+            let cwd = selected.as_deref().and_then(|id| {
+                self.sessions.with_untracked(|sessions| {
+                    sessions
+                        .iter()
+                        .find(|s| s.id == id)
+                        .map(|s| s.cwd.clone())
+                })
+            });
+            client
+                .git
+                .get_diff(cwd.as_deref(), Some(path), None)
+                .await
+                .map(|d| d.diff)
+                .map_err(|err| err.to_string())
+        };
+        self.open_diffs.update(|map| {
+            map.insert(path.to_owned(), result);
+        });
+        self.loading_diffs.update(|set| {
+            set.remove(path);
+        });
+    }
+}

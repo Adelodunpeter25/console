@@ -605,11 +605,20 @@ fn content_for(state: &AppState, tab: Option<&WorkspaceTabConfig>) -> View {
                 }
             }
         }
-        Some(WorkspaceTabConfig::Browser { .. }) => common::empty_state(
-            IconName::Globe,
-            "Browser",
-            "The browser tab is available through the workspace model.",
-        ),
+        Some(WorkspaceTabConfig::Browser { url, .. }) => {
+            let initial_url = url.clone();
+            component(move |cx| {
+                let browser = crate::components::browser::BrowserView::new(cx);
+                browser.sync_native_state(true);
+                if !initial_url.trim().is_empty() {
+                    browser.navigate_to_url(initial_url.clone());
+                }
+                browser.view()
+            })
+            .w_full()
+            .h_full()
+            .min_h(0.)
+        }
         Some(WorkspaceTabConfig::Device { .. }) => common::empty_state(
             IconName::Smartphone,
             "Devices",
@@ -686,6 +695,7 @@ fn new_tab_menu(state: &AppState) -> NewTabMenuProvider {
         let files = state.clone();
         let changes = state.clone();
         let terminal = state.clone();
+        let browser = state.clone();
         let items: Vec<(String, MenuAction)> = vec![
             ("Chat".into(), Rc::new(move || add_chat_tab(&chat))),
             (
@@ -716,6 +726,19 @@ fn new_tab_menu(state: &AppState) -> NewTabMenuProvider {
                     terminal.open_secondary_tab(WorkspaceTabConfig::Terminal {
                         terminal_id: format!("terminal-{}", now_ms()),
                         title: "Terminal".into(),
+                        project_id: None,
+                        last_active_at_ms: Some(now_ms()),
+                    });
+                }),
+            ),
+            (
+                "Browser".into(),
+                Rc::new(move || {
+                    browser.open_secondary_tab(WorkspaceTabConfig::Browser {
+                        browser_id: format!("browser-{}", now_ms()),
+                        url: "https://example.com".into(),
+                        title: "Browser".into(),
+                        session_id: None,
                         project_id: None,
                         last_active_at_ms: Some(now_ms()),
                     });

@@ -47,3 +47,61 @@ pub async fn load_entries(server: &ServerConfig, cwd: &str) -> Result<Vec<FsTree
         .await
         .map_err(|error| error.to_string())
 }
+
+impl super::AppState {
+    pub async fn load_file(&self, path: &str) {
+        let already = self.loading_files.with_untracked(|set| set.contains(path));
+        if already {
+            return;
+        }
+        let Some(server) = self
+            .selected_session
+            .get()
+            .as_deref()
+            .and_then(|id| self.server_for_session(id))
+            .or_else(|| self.servers.first().cloned())
+        else {
+            return;
+        };
+        self.loading_files.update(|set| {
+            set.insert(path.to_owned());
+        });
+        let client = sessions::client(&server);
+        let result = client
+            .fs
+            .read_file(path)
+            .await
+            .map(|file| file.content)
+            .map_err(|err| err.to_string());
+        self.open_files.update(|map| {
+            map.insert(path.to_owned(), result);
+        });
+        self.loading_files.update(|set| {
+            set.remove(path);
+        });
+    }
+
+    pub async fn load_file_tree(&self) {
+        let Some(session) = self.selected_session.with_untracked(|selected| {
+            selected.as_deref().and_then(|id| {
+                self.sessions.with_untracked(|sessions| {
+                    sessions.iter().find(|session| session.id == id).cloned()
+                })
+            })
+        }) else {
+            self.file_tree.clear();
+            return;
+        };
+        if session.cwd.trim().is_empty() {
+            self.file_tree.clear();
+            return;
+        }
+        let Some(server) = self.server_for_session(&session.id) else {
+            return;
+        };
+        match load_entries(&server, &session.cwd).await {
+            Ok(entries) => self.file_tree.apply(entries),
+            Err(error) => self.file_tree.fail(error),
+        }
+    }
+}

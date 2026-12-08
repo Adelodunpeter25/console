@@ -64,5 +64,5 @@ pub fn shell(state: &AppState, cx: &mut WindowContext) -> View {
         .bg(token("console.canvas"))
         .text_color(token("console.text_secondary"))
         .child(title_bar(state))
-        .child(body.grow())
+        .child(body.grow().min_h(0.))
 }
