@@ -98,6 +98,10 @@ impl SettingsWindow {
             })
         });
 
+        let integrations_subscription = app.upgrade().map(|app_entity| {
+            cx.observe(&app_entity.read(cx).integrations.clone(), |_, _, cx| cx.notify())
+        });
+
         let new_env_name_input = cx.new(|cx| {
             let mut input = ComposerInput::new(window, cx).search_field();
             input.set_placeholder("e.g. Production Daemon", cx);
@@ -188,6 +192,7 @@ impl SettingsWindow {
         subscriptions.extend(github_subscription);
         subscriptions.extend(credentials_subscription);
         subscriptions.extend(stt_subscription);
+        subscriptions.extend(integrations_subscription);
         // A pasted pairing line is the whole connection: the host and the
         // code travel together, separated by a "#". Splitting it here means
         // the user pastes one line and the two fields fill themselves.
@@ -608,6 +613,7 @@ impl Render for SettingsWindow {
         let app = app_entity.read(cx);
         let github = app.github.read(cx);
         let stt = app.stt.read(cx);
+        let integrations = app.integrations.read(cx);
 
         let on_select_tab: Rc<dyn Fn(SettingsTab, &mut Window, &mut App) + 'static> = {
             let entity = cx.entity();
@@ -1195,9 +1201,9 @@ impl Render for SettingsWindow {
                     })
                 };
                 IntegrationsPage {
-                    integrations: app.integrations.clone(),
-                    loading: app.integrations_loading,
-                    error: app.integrations_error.clone(),
+                    integrations: integrations.rows.clone(),
+                    loading: integrations.loading,
+                    error: integrations.error.clone(),
                     on_refresh,
                     on_install,
                 }

@@ -9,6 +9,21 @@
 use super::ConsoleDesktopApp;
 use gpui::Context;
 
+/// Integration rows for the Integrations page. Its own entity, so a refresh
+/// repaints the settings page instead of the whole app.
+#[derive(Default)]
+pub struct IntegrationSettings {
+    /// Binary integration rows from `/api/integrations` (gh CLI, ...). Empty
+    /// with no error means "not fetched yet", not "none".
+    pub rows: Vec<console_core::types::IntegrationStatus>,
+    /// True while a refresh is in flight, so the button goes inert rather
+    /// than stacking requests.
+    pub loading: bool,
+    /// Fetch failure text. Kept apart from the rows so a transient failure
+    /// keeps the last known list instead of blanking the page.
+    pub error: Option<String>,
+}
+
 impl ConsoleDesktopApp {
     /// Ask the server for the current integration rows.
     ///
@@ -18,12 +33,9 @@ impl ConsoleDesktopApp {
     /// beside them — blanking the page on a transient failure would read as
     /// "everything uninstalled".
     pub fn refresh_integrations(&mut self, cx: &mut Context<Self>) {
-        if self.integrations_loading {
+        if !self.begin_integration_call(cx) {
             return;
         }
-        self.integrations_loading = true;
-        self.integrations_error = None;
-        cx.notify();
 
         let client = self.client_for_selected_server();
         let server = self.settings_server_id();
@@ -35,17 +47,7 @@ impl ConsoleDesktopApp {
                         if !this.settings_still_shows(&server) {
                             return;
                         }
-                        this.integrations_loading = false;
-                        match result {
-                            Ok(rows) => {
-                                this.integrations = rows;
-                                this.integrations_error = None;
-                            }
-                            Err(error) => {
-                                this.integrations_error = Some(error.to_string());
-                            }
-                        }
-                        cx.notify();
+                        this.finish_integration_call(result, cx);
                     });
                 }
             });
@@ -60,12 +62,9 @@ impl ConsoleDesktopApp {
     /// both mean "the rows may be stale". Success replaces the rows, so the
     /// button flips to Installed with no extra fetch.
     pub fn install_integration(&mut self, id: &str, cx: &mut Context<Self>) {
-        if self.integrations_loading {
+        if !self.begin_integration_call(cx) {
             return;
         }
-        self.integrations_loading = true;
-        self.integrations_error = None;
-        cx.notify();
 
         let client = self.client_for_selected_server();
         let id = id.to_string();
@@ -73,22 +72,40 @@ impl ConsoleDesktopApp {
             let result = client.integrations.install(&id).await;
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
-                    app.update(cx, |this, cx| {
-                        this.integrations_loading = false;
-                        match result {
-                            Ok(rows) => {
-                                this.integrations = rows;
-                                this.integrations_error = None;
-                            }
-                            Err(error) => {
-                                this.integrations_error = Some(error.to_string());
-                            }
-                        }
-                        cx.notify();
-                    });
+                    app.update(cx, |this, cx| this.finish_integration_call(result, cx));
                 }
             });
         })
         .detach();
+    }
+
+    fn begin_integration_call(&mut self, cx: &mut Context<Self>) -> bool {
+        self.integrations.update(cx, |integrations, cx| {
+            if integrations.loading {
+                return false;
+            }
+            integrations.loading = true;
+            integrations.error = None;
+            cx.notify();
+            true
+        })
+    }
+
+    fn finish_integration_call<E: std::fmt::Display>(
+        &mut self,
+        result: Result<Vec<console_core::types::IntegrationStatus>, E>,
+        cx: &mut Context<Self>,
+    ) {
+        self.integrations.update(cx, |integrations, cx| {
+            integrations.loading = false;
+            match result {
+                Ok(rows) => {
+                    integrations.rows = rows;
+                    integrations.error = None;
+                }
+                Err(error) => integrations.error = Some(error.to_string()),
+            }
+            cx.notify();
+        });
     }
 }

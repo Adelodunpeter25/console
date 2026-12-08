@@ -35,9 +35,11 @@ impl ConsoleDesktopApp {
             github.status = None;
             github.error = None;
         });
-        self.integrations.clear();
-        self.integrations_loading = false;
-        self.integrations_error = None;
+        self.integrations.update(cx, |integrations, _| {
+            integrations.rows.clear();
+            integrations.loading = false;
+            integrations.error = None;
+        });
         self.chrome_profiles.clear();
         self.chrome_selected_profile = None;
         self.chrome_profiles_loading = false;

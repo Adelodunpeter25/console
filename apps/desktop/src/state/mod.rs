@@ -59,6 +59,7 @@ mod app;
 pub mod types;
 
 pub(crate) use github::GithubSettings;
+pub(crate) use integrations::IntegrationSettings;
 pub(crate) use provider_credentials::ProviderCredentialSettings;
 pub(crate) use stt::SttSettings;
 pub(crate) use sidebar_sections::SidebarSections;
