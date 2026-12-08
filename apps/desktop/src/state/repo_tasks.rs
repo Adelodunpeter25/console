@@ -73,7 +73,7 @@ impl ConsoleDesktopApp {
                             Err(error) if console_core::is_github_not_connected(&error) => {
                                 this.github_repos = None;
                                 this.github_repos_error = None;
-                                this.github_status = None;
+                                this.clear_github_status(cx);
                                 if mirror {
                                     this.floating_composer.github_repos = None;
                                     this.floating_composer.github_repos_loading = false;
@@ -120,7 +120,7 @@ impl ConsoleDesktopApp {
                         match result {
                             Ok(task) => this.adopt_repo_task(task, cx),
                             Err(error) if console_core::is_github_not_connected(&error) => {
-                                this.github_status = None;
+                                this.clear_github_status(cx);
                                 this.github_repos = None;
                                 this.open_github_settings(cx);
                             }
@@ -185,7 +185,7 @@ impl ConsoleDesktopApp {
                                 this.floating_project_changed(project.id, cx);
                             }
                             Err(error) if console_core::is_github_not_connected(&error) => {
-                                this.github_status = None;
+                                this.clear_github_status(cx);
                                 this.github_repos = None;
                                 this.open_github_settings(cx);
                             }

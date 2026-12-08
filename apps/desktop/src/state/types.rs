@@ -588,17 +588,10 @@ pub struct ConsoleDesktopApp {
     /// (provider, account id). The provider row highlights it briefly so a
     /// second login that lands in a NEW account is visible immediately.
     pub recent_login_account: Option<(String, String)>,
-    /// GitHub git-credential state. Separate from `auth_status` because
-    /// GitHub authenticates by pasted token rather than OAuth — see
-    /// state/github.rs.
-    pub github_status: Option<console_core::types::GitHubAuthStatus>,
-    /// True while a PAT is being validated or removed, so the row can disable
-    /// its buttons rather than firing duplicate requests.
-    pub github_busy: bool,
-    /// Whether the token input is showing. Hidden once connected.
-    pub github_form_open: bool,
-    /// Server-authored failure text, shown verbatim. Cleared on any new action.
-    pub github_error: Option<String>,
+    /// GitHub git-credential state for the Providers page. Separate from
+    /// `auth_status` because GitHub authenticates by pasted token rather than
+    /// OAuth — see state/github.rs.
+    pub github: Entity<super::github::GithubSettings>,
     /// The connected GitHub account's repositories for the project menu's
     /// GitHub section. None until the first fetch; a failed fetch surfaces
     /// `github_repos_error` instead, so "none" never means "unreachable".

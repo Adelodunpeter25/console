@@ -79,6 +79,12 @@ impl SettingsWindow {
             })
         });
 
+        // The GitHub row repaints from its own entity, so a status fetch no
+        // longer has to notify the whole app to reach this page.
+        let github_subscription = app
+            .upgrade()
+            .map(|app_entity| cx.observe(&app_entity.read(cx).github.clone(), |_, _, cx| cx.notify()));
+
         let new_env_name_input = cx.new(|cx| {
             let mut input = ComposerInput::new(window, cx).search_field();
             input.set_placeholder("e.g. Production Daemon", cx);
@@ -166,6 +172,7 @@ impl SettingsWindow {
 
         let mut subscriptions = Vec::new();
         subscriptions.extend(subscription);
+        subscriptions.extend(github_subscription);
         // A pasted pairing line is the whole connection: the host and the
         // code travel together, separated by a "#". Splitting it here means
         // the user pastes one line and the two fields fill themselves.
@@ -581,6 +588,7 @@ impl Render for SettingsWindow {
         };
 
         let app = app_entity.read(cx);
+        let github = app.github.read(cx);
 
         let on_select_tab: Rc<dyn Fn(SettingsTab, &mut Window, &mut App) + 'static> = {
             let entity = cx.entity();
@@ -797,7 +805,7 @@ impl Render for SettingsWindow {
                     Rc::new(move |_w: &mut Window, cx: &mut App| {
                         if let Some(app) = app_handle.upgrade() {
                             app.update(cx, |app_state, cx| {
-                                let next = !app_state.github_form_open;
+                                let next = !app_state.github.read(cx).form_open;
                                 app_state.set_github_form_open(next, cx);
                             });
                         }
@@ -920,10 +928,10 @@ impl Render for SettingsWindow {
                     }),
                     api_keys,
                     github: Some(console_ui::settings::GitHubSection {
-                        status: app.github_status.clone(),
-                        busy: app.github_busy,
-                        form_open: app.github_form_open,
-                        error: app.github_error.clone(),
+                        status: github.status.clone(),
+                        busy: github.busy,
+                        form_open: github.form_open,
+                        error: github.error.clone(),
                         token_input: Some(self.github_token_input.clone()),
                         on_toggle_form: on_github_toggle,
                         on_submit: on_github_submit,

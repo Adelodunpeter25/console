@@ -28,11 +28,13 @@ impl ConsoleDesktopApp {
         self.models_by_provider = Rc::new(std::collections::HashMap::new());
         self.loading_models.clear();
         self.provider_credentials.clear();
-        self.github_status = None;
+        self.github.update(cx, |github, _| {
+            github.status = None;
+            github.error = None;
+        });
         self.integrations.clear();
         self.integrations_loading = false;
         self.integrations_error = None;
-        self.github_error = None;
         self.provider_credential_error = None;
         self.stt_error = None;
         self.chrome_profiles.clear();
