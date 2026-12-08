@@ -804,7 +804,7 @@ pub extern "system" fn Java_com_console_mobile_SharedNative_nativeDetectComposer
             ComposerTriggerKind::Slash => 0,
             ComposerTriggerKind::File => 1,
             ComposerTriggerKind::Chat => 2,
-            ComposerTriggerKind::Model => return std::ptr::null_mut(),
+            ComposerTriggerKind::Model => 3,
         };
         out.u8(kind)
         .u32(start)

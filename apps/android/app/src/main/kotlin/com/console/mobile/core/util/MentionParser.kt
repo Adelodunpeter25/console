@@ -41,6 +41,25 @@ fun parseFileMentions(text: String): List<FileMention> {
  * slug, and a digit-led token only counts when it looks like an id (contains
  * `-`, at least 8 long), so prices stay plain text.
  */
+/**
+ * `#model-id` references in composer text. Mirrors the server parseModelRef:
+ * a # at a word boundary followed by id characters (letters, digits, -, _, .).
+ */
+data class ModelMention(val range: IntRange, val modelId: String)
+
+fun parseModelMentions(text: String): List<ModelMention> {
+    val out = mutableListOf<ModelMention>()
+    var i = 0
+    while (i < text.length) {
+        if (text[i] == '#' && (i == 0 || text[i - 1].isWhitespace())) {
+            var j = i + 1
+            while (j < text.length && (text[j].isLetterOrDigit() || text[j] in "-_.")) j++
+            if (j > i + 1) out += ModelMention(i until j, text.substring(i + 1, j))
+            i = j
+        } else i++
+    }
+    return out
+}
 data class ChatMention(val range: IntRange, val slug: String)
 
 fun parseChatMentions(text: String): List<ChatMention> =
@@ -123,4 +142,5 @@ fun resolveBubbleMentions(content: String, contextFiles: List<String>): BubbleMe
 fun mentionPaths(text: String): List<String> =
     (parseFileMentions(text).map { it.path } +
         parseSkillMentions(text).filter { '/' !in it.name }.map { "skill:${it.name}" } +
-        parseChatMentions(text).map { "chat:${it.slug}" }).distinct()
+        parseChatMentions(text).map { "chat:${it.slug}" } +
+        parseModelMentions(text).map { "model:${it.modelId}" }).distinct()

@@ -39,6 +39,7 @@ import com.console.mobile.ui.theme.NewTheme
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.MessageChatbot
 import io.github.lyxnx.compose.ui.tablericons.outline.Folder
+import io.github.lyxnx.compose.ui.tablericons.outline.Sparkles
 import androidx.compose.foundation.layout.size
 import com.console.mobile.ui.theme.ConsoleMonoFamily
 
@@ -150,5 +151,31 @@ fun FileMentionSuggestionRow(file: FileSearchResult, onClick: () -> Unit) {
         if (file.relative_path != filename) {
             Text(file.relative_path, color = NewTheme.TextMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
         }
+    }
+}
+/** `#model-id` suggestion row — provider and model label, mirroring the desktop picker. */
+@Composable
+fun ModelReferenceSuggestionRow(provider: String, modelId: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(4.dp))
+                .background(MentionAccent.copy(alpha = 0.10f))
+                .border(1.dp, MentionAccent.copy(alpha = 0.28f), RoundedCornerShape(4.dp))
+                .padding(horizontal = 6.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            androidx.compose.material3.Icon(
+                TablerIcons.Outline.Sparkles,
+                contentDescription = null,
+                tint = MentionAccent,
+                modifier = Modifier.size(12.dp),
+            )
+            Text("#$modelId", color = MentionAccent, fontSize = 12.sp, fontFamily = ConsoleMonoFamily, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 4.dp))
+        }
+        Text(provider, color = NewTheme.TextMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
     }
 }

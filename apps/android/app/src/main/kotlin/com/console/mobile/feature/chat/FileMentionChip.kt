@@ -22,6 +22,7 @@ import com.console.mobile.core.util.FileMention
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.MessageChatbot
 import io.github.lyxnx.compose.ui.tablericons.outline.Folder
+import io.github.lyxnx.compose.ui.tablericons.outline.Sparkles
 import com.console.mobile.ui.components.FileIcon
 import com.console.mobile.ui.theme.ConsoleMonoFamily
 import com.console.mobile.ui.theme.NewTheme
@@ -44,7 +45,7 @@ fun mentionAnnotatedString(
     val items = mutableListOf<MentionItem>()
     for (m in fileMentions) items += MentionItem(m.range, m.path, m.path.trimEnd('/').substringAfterLast('/'), MentionKind.File)
     for (s in skillMentions) items += MentionItem(s.range, "/${s.name}", s.name, MentionKind.Skill)
-    for (c in chatMentions) items += MentionItem(c.range, "\$${c.slug}", c.slug, MentionKind.Chat)
+    for (c in chatMentions) items += MentionItem(c.range, "\${c.slug}", c.slug, MentionKind.Chat)
     items.sortBy { it.range.first }
 
     val inlineContent = items.mapIndexed { index, item ->
@@ -52,7 +53,14 @@ fun mentionAnnotatedString(
         key to InlineTextContent(
             Placeholder(width = 0.85.em, height = 0.85.em, placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter),
         ) {
-            if (item.kind == MentionKind.Skill) {
+            if (item.kind == MentionKind.Model) {
+                androidx.compose.material3.Icon(
+                    TablerIcons.Outline.Sparkles,
+                    contentDescription = null,
+                    tint = MentionAccent,
+                    modifier = Modifier.size(12.dp),
+                )
+            } else             if (item.kind == MentionKind.Skill) {
                 com.console.mobile.ui.components.SkillIcon(sizeDp = 12, modifier = Modifier.size(12.dp))
             } else if (item.kind == MentionKind.Chat) {
                 androidx.compose.material3.Icon(
@@ -102,7 +110,7 @@ fun mentionAnnotatedString(
  * One collapsed mention in transformed composer text: original `@path`
  * range plus the transformed slot (icon space) and filename range.
  */
-enum class MentionKind { File, Skill, Chat }
+enum class MentionKind { File, Skill, Chat, Model }
 
 internal data class TransformedMention(
     val oStart: Int,
@@ -155,7 +163,10 @@ internal fun buildMentionVisual(
         items += MentionItem(s.range, "/${s.name}", s.name, MentionKind.Skill)
     }
     for (c in chatMentions) {
-        items += MentionItem(c.range, "\$${c.slug}", c.slug, MentionKind.Chat)
+        items += MentionItem(c.range, "\${c.slug}", c.slug, MentionKind.Chat)
+    }
+    for (m in com.console.mobile.core.util.parseModelMentions(original)) {
+        items += MentionItem(m.range, "#${m.modelId}", "#${m.modelId}", MentionKind.Model)
     }
     items.sortBy { it.range.first }
     if (items.isEmpty() || original.isEmpty()) {

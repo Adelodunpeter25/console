@@ -78,6 +78,7 @@ import io.github.lyxnx.compose.ui.tablericons.outline.Microphone
 import io.github.lyxnx.compose.ui.tablericons.outline.PlayerStop
 import io.github.lyxnx.compose.ui.tablericons.outline.Plus
 import io.github.lyxnx.compose.ui.tablericons.outline.ArrowUp
+import io.github.lyxnx.compose.ui.tablericons.outline.Sparkles
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -105,6 +106,7 @@ fun Composer(
     val canSend = value.trim().isNotEmpty() || attachments.isNotEmpty()
     val sessionViews by AppContainer.sessionStateHolder.views.collectAsStateWithLifecycle()
     val projectState by AppContainer.projectStateHolder.state.collectAsStateWithLifecycle()
+    val providerState by AppContainer.providerStateHolder.flowFor(AppContainer.chatServerRouter.serverOrDefault(sessionId)).collectAsStateWithLifecycle(com.console.mobile.data.store.ProviderState())
     val sessionCwd = sessionViews[sessionId]?.sessionCwd
     val projectRoot = projectState.projectsForChat(sessionId, AppContainer.chatServerRouter.serverOrDefault(sessionId)).firstOrNull { p -> sessionCwd != null && (p.path == sessionCwd || sessionCwd.startsWith(p.path + "/")) }?.path ?: sessionCwd
     // Speech-to-text dictation. Enabled only when the server has a
@@ -201,6 +203,7 @@ fun Composer(
     var confirmedPaths by remember(sessionId) { mutableStateOf(setOf<String>()) }
     var confirmedSkills by remember(sessionId) { mutableStateOf(setOf<String>()) }
     var confirmedChatRefs by remember(sessionId) { mutableStateOf(setOf<String>()) }
+    var confirmedModelRefs by remember(sessionId) { mutableStateOf(setOf<String>()) }
     var fieldCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val trigger = remember(fieldValue) { detectComposerTrigger(fieldValue.text, fieldValue.selection.start) }
     // Accent-wash styling for @-mention ranges (desktop file_mention_chip parity).
@@ -288,6 +291,11 @@ fun Composer(
         val path = if (file.is_dir && !file.relative_path.endsWith('/')) "${file.relative_path}/" else file.relative_path
         confirmedPaths = confirmedPaths + path
         applySuggestion("@$path ", replaceFrom)
+    }
+
+    fun applyModelSuggestion(modelId: String, replaceFrom: Int) {
+        confirmedModelRefs = confirmedModelRefs + modelId
+        applySuggestion("#" + modelId + " ", replaceFrom)
     }
 
     fun applySkillSuggestion(command: SlashCommandInfo, replaceFrom: Int) {
@@ -449,8 +457,18 @@ fun Composer(
                         val mentions = parseFileMentions(old.text)
                         val skills = com.console.mobile.core.util.parseSkillMentions(old.text)
                         val chats = com.console.mobile.core.util.parseChatMentions(old.text)
+                        val models = com.console.mobile.core.util.parseModelMentions(old.text)
                         var targetStart: Int? = null
                         var targetEnd: Int? = null
+                        var targetModel: com.console.mobile.core.util.ModelMention? = null
+
+                        val modelTarget = models.firstOrNull { deletedAt in it.range && it.modelId in confirmedModelRefs }
+                            ?: if (old.text[deletedAt].isWhitespace()) models.firstOrNull { it.range.last + 1 == deletedAt && it.modelId in confirmedModelRefs } else null
+                        if (modelTarget != null) {
+                            targetStart = modelTarget.range.first
+                            targetEnd = if (old.text[deletedAt].isWhitespace() && modelTarget.range.last + 1 == deletedAt) deletedAt + 1 else modelTarget.range.last + 1
+                            targetModel = modelTarget
+                        }
 
                         val fileTarget = mentions.firstOrNull { deletedAt in it.range && it.path in confirmedPaths }
                             ?: if (old.text[deletedAt].isWhitespace()) mentions.firstOrNull { it.range.last + 1 == deletedAt && it.path in confirmedPaths } else null
@@ -473,6 +491,7 @@ fun Composer(
                             }
                         }
 
+                        if (targetModel != null) confirmedModelRefs = confirmedModelRefs - targetModel.modelId
                         if (targetStart != null && targetEnd != null) {
                             nextText = old.text.removeRange(targetStart, targetEnd)
                             nextSelection = TextRange(targetStart)
@@ -483,6 +502,7 @@ fun Composer(
                 confirmedPaths = confirmedPaths.filter { "@$it" in nextText }.toSet()
                 confirmedSkills = confirmedSkills.filter { "/$it" in nextText }.toSet()
                 confirmedChatRefs = confirmedChatRefs.filter { "\$$it" in nextText }.toSet()
+                confirmedModelRefs = confirmedModelRefs.filter { "#" + it in nextText }.toSet()
                 fieldValue = if (nextSelection != null) {
                     TextFieldValue(text = nextText, selection = nextSelection)
                 } else {
@@ -540,6 +560,28 @@ fun Composer(
                             items.take(20).forEach { session ->
                                 ChatRefSuggestionRow(session = session) {
                                     applyChatSuggestion(session, t.start)
+                                }
+                            }
+                        }
+                    }
+                }
+                is ComposerTrigger.Model -> {
+                    // Same catalog the model picker uses: live models per provider
+                    // when loaded, static catalog entries otherwise.
+                    val items = mutableListOf<Pair<String, String>>()
+                    for (prov in providerState.providers) {
+                        val models = providerState.modelsByProvider[prov.name] ?: prov.models
+                        for (m in models) {
+                            if (t.query.isEmpty() || m.id.contains(t.query, ignoreCase = true) || prov.name.contains(t.query, ignoreCase = true)) {
+                                items += prov.name to m.id
+                            }
+                        }
+                    }
+                    if (items.isNotEmpty()) {
+                        ComposerAutocompletePopup(anchor = anchor) {
+                            items.take(20).forEach { (prov, modelId) ->
+                                ModelReferenceSuggestionRow(provider = prov, modelId = modelId) {
+                                    applyModelSuggestion(modelId, t.start)
                                 }
                             }
                         }
@@ -707,7 +749,13 @@ private fun ComposerInput(
                                 }
                                 .size(12.dp),
                         ) {
-                            if (seg.kind == MentionKind.Skill) {
+                            if (seg.kind == MentionKind.Model) {
+                                androidx.compose.material3.Icon(
+                                    TablerIcons.Outline.Sparkles,
+                                    contentDescription = null,
+                                    tint = MentionAccent,
+                                )
+                            } else if (seg.kind == MentionKind.Skill) {
                                 com.console.mobile.ui.components.SkillIcon(sizeDp = 12)
                             } else if (seg.kind == MentionKind.Chat) {
                                 androidx.compose.material3.Icon(

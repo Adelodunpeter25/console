@@ -15,6 +15,7 @@ sealed class ComposerTrigger {
     data class Slash(override val start: Int, override val query: String) : ComposerTrigger()
     data class Mention(override val start: Int, override val query: String) : ComposerTrigger()
     data class Chat(override val start: Int, override val query: String) : ComposerTrigger()
+    data class Model(override val start: Int, override val query: String) : ComposerTrigger()
 }
 
 /**
@@ -30,6 +31,7 @@ fun detectComposerTrigger(text: String, cursor: Int): ComposerTrigger? {
         SharedNative.ComposerTriggerKind.SLASH -> ComposerTrigger.Slash(range.first, found.query)
         SharedNative.ComposerTriggerKind.FILE -> ComposerTrigger.Mention(range.first, found.query)
         SharedNative.ComposerTriggerKind.CHAT -> ComposerTrigger.Chat(range.first, found.query)
+        SharedNative.ComposerTriggerKind.MODEL -> ComposerTrigger.Model(range.first, found.query)
     }
 }
 

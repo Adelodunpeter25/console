@@ -311,7 +311,7 @@ object SharedNative {
 
     // ── Composer ──────────────────────────────────────────────────────────
 
-    enum class ComposerTriggerKind { SLASH, FILE, CHAT }
+    enum class ComposerTriggerKind { SLASH, FILE, CHAT, MODEL }
 
     /** A trigger ending at the caret; [start] and [end] are Kotlin text indices. */
     data class ComposerTrigger(val kind: ComposerTriggerKind, val start: Int, val end: Int, val query: String)
@@ -358,7 +358,8 @@ object SharedNative {
             val kind = when (u8()) {
                 0 -> ComposerTriggerKind.SLASH
                 1 -> ComposerTriggerKind.FILE
-                else -> ComposerTriggerKind.CHAT
+                2 -> ComposerTriggerKind.CHAT
+                else -> ComposerTriggerKind.MODEL
             }
             val start = scalarToUtf16(text, u32())
             val end = scalarToUtf16(text, u32())
@@ -375,6 +376,7 @@ object SharedNative {
         path.startsWith("skill:") -> "/" + path.removePrefix("skill:")
         path.startsWith("chat:") -> "$" + path.removePrefix("chat:")
         path.startsWith("image:") -> "[Image " + path.removePrefix("image:") + "]"
+        path.startsWith("model:") -> "#" + path.removePrefix("model:")
         else -> path.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\')
     }
 
