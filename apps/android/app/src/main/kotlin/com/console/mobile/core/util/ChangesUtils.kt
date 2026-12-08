@@ -25,7 +25,16 @@ fun stripRepoPrefix(path: String, repoPath: String?): String {
     return path
 }
 
-data class ChangeTotals(val files: Int, val additions: Int, val deletions: Int)
+data class ChangeTotals(val files: Int, val additions: Int, val deletions: Int) {
+    /**
+     * Nothing to draw in the pill: no files, or files whose churn cannot be
+     * counted. A binary file reports neither count, so the ring had no arcs and
+     * both numbers were omitted, leaving an empty pill that read as broken. An
+     * empty file, or one changed only by a rename or mode change, is the same.
+     * The file list still shows them; only the pill steps aside.
+     */
+    val isDrawable: Boolean get() = files > 0 && (additions > 0 || deletions > 0)
+}
 
 /**
  * Totals for a changes summary: one file per unique path (a file edited over

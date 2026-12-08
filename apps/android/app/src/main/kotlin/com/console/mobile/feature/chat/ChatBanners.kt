@@ -181,7 +181,7 @@ fun ComposerPills(
     onEditSuggestion: (String) -> Unit = {},
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    if (subagents.isEmpty() && shellCount == 0 && automationCount == 0 && webhookCount == 0 && changes.files == 0 && suggestions.isEmpty() && trailing == null) return
+    if (subagents.isEmpty() && shellCount == 0 && automationCount == 0 && webhookCount == 0 && !changes.isDrawable && suggestions.isEmpty() && trailing == null) return
     val scroll = rememberScrollState()
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp).padding(bottom = 8.dp),
@@ -193,7 +193,7 @@ fun ComposerPills(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (changes.files > 0) {
+            if (changes.isDrawable) {
                 ChangesPill(changes = changes, onClick = onChanges)
             }
             if (subagents.isNotEmpty()) {

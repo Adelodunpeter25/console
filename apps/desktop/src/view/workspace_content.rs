@@ -1347,9 +1347,9 @@ impl ConsoleDesktopApp {
                 );
                 changes_summary_of(&files)
             })
-            // Nothing changed in what is selected: no pill at all, rather than
-            // an empty ring with no numbers beside it.
-            .filter(|summary| !summary.is_empty());
+            // Nothing countable in what is selected: no pill at all, rather
+            // than an empty ring with no numbers beside it.
+            .filter(|summary| summary.is_drawable());
         let on_open_changes: Option<Rc<dyn Fn(&mut Window, &mut App) + 'static>> =
             pane_session_id.as_ref().map(|session_id| {
                 let entity = entity.clone();

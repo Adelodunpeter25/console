@@ -41,6 +41,19 @@ impl ChangesSummary {
     pub fn is_empty(&self) -> bool {
         self.files == 0
     }
+
+    /// Nothing to draw in the pill: no files, or files whose churn cannot be
+    /// counted.
+    ///
+    /// The pill is a ring split by added and removed lines with `+N -N` beside
+    /// it. A binary file reports neither — git sends `-`/`-`, which arrives as
+    /// zero — so the ring had no arcs to draw and both numbers were omitted,
+    /// leaving an empty rounded rectangle that read as a broken control. An
+    /// empty file, or one changed only by a rename or a mode change, lands in
+    /// the same place. The file list still shows them; only the pill steps aside.
+    pub fn is_drawable(&self) -> bool {
+        !self.is_empty() && (self.additions > 0 || self.deletions > 0)
+    }
 }
 
 /// One changed file of a turn, copied out of the server row once when the
