@@ -8,6 +8,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.console.mobile.ui.components.common.new.HeaderIconButton
 import com.console.mobile.ui.components.common.new.OverflowMenu
@@ -15,6 +17,7 @@ import com.console.mobile.ui.components.common.new.OverflowMenuItem
 import com.console.mobile.ui.components.common.new.PageHeader
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.BrandGit
+import io.github.lyxnx.compose.ui.tablericons.outline.Clipboard
 import io.github.lyxnx.compose.ui.tablericons.outline.DeviceMobile
 import io.github.lyxnx.compose.ui.tablericons.outline.DotsVertical
 import io.github.lyxnx.compose.ui.tablericons.outline.Folder
@@ -24,6 +27,7 @@ import io.github.lyxnx.compose.ui.tablericons.outline.Terminal2
 /** Chat title bar with the shortcuts into the project's other tabs. */
 @Composable
 internal fun ChatHeader(
+    sessionId: String,
     title: String,
     subtitle: String?,
     onBack: () -> Unit,
@@ -38,6 +42,7 @@ internal fun ChatHeader(
     modifier: Modifier = Modifier,
 ) {
     var overflowMenu by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
     PageHeader(
         title = title,
         subtitle = subtitle,
@@ -49,6 +54,14 @@ internal fun ChatHeader(
             Box(modifier = Modifier.padding(start = 4.dp)) {
                 HeaderIconButton(TablerIcons.Outline.DotsVertical, "More options", onClick = { overflowMenu = true })
                 OverflowMenu(expanded = overflowMenu, onDismissRequest = { overflowMenu = false }) {
+                    OverflowMenuItem(
+                        label = "Copy session ID",
+                        icon = TablerIcons.Outline.Clipboard,
+                        onClick = {
+                            overflowMenu = false
+                            clipboard.setText(AnnotatedString(sessionId))
+                        },
+                    )
                     OverflowMenuItem(
                         label = "Open diff",
                         icon = TablerIcons.Outline.BrandGit,

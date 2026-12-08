@@ -434,6 +434,7 @@ fun ChatScreen(
         }
 
         ChatHeader(
+            sessionId = sessionId,
             title = chatTitle,
             subtitle = headerSubtitle,
             onBack = { leave() },

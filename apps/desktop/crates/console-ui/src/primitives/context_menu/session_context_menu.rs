@@ -7,7 +7,7 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, ElementId, InteractiveElement, IntoElement, ParentElement, Styled, Window,
+    AnyElement, App, ClipboardItem, ElementId, InteractiveElement, IntoElement, ParentElement, Styled, Window,
 };
 
 use crate::layout::sidebar::session_item::{
@@ -43,6 +43,7 @@ pub enum ReadAction {
 pub fn session_context_menu<E>(
     element: E,
     id: impl Into<ElementId>,
+    session_id: &str,
     window: &mut Window,
     cx: &mut App,
     on_open_in_new_window: impl Fn(&mut Window, &mut App) + 'static,
@@ -60,6 +61,7 @@ where
     E: InteractiveElement + ParentElement + Styled + IntoElement + 'static,
 {
     let id: ElementId = id.into();
+    let session_id = session_id.to_owned();
     let handle = menu_handle(&id, window, cx);
     let on_open_in_new_window = Rc::new(on_open_in_new_window);
     let on_rename = Rc::new(on_rename);
@@ -103,6 +105,13 @@ where
                 .shortcut(PIN_SHORTCUT_LABEL),
             MenuItem::new("Rename", move |window, cx| on_rename(window, cx))
                 .icon(IconName::Pencil.path()),
+            {
+                let id_for_copy = session_id.clone();
+                MenuItem::new("Copy Session ID", move |_, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(id_for_copy.clone()))
+                })
+            }
+            .icon(IconName::Copy.path()),
             MenuItem::new(settle_label, move |window, cx| {
                 if settled {
                     on_unsettle(window, cx)

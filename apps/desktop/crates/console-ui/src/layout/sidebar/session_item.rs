@@ -476,6 +476,7 @@ impl RenderOnce for SidebarSessionItem {
             session_context_menu(
                 row,
                 menu_id,
+                &session.id,
                 window,
                 cx,
                 move |window, cx| (on_open_in_new_window)(window, cx),
