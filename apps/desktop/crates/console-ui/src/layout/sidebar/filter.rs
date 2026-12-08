@@ -93,60 +93,63 @@ pub fn filter_button(
     popover(
         trigger,
         &filter.menu,
-        MenuAlign::BelowRight,
+        MenuAlign::BelowLeft,
         move |handle, _window, _cx| {
-            let card = div()
-                .id("sidebar-filter-card")
-                .w(px(240.0))
-                .py(px(4.0))
-                .rounded(px(10.0))
-                .bg(theme.menu)
-                .border_1()
-                .border_color(theme.border_strong)
-                .shadow_lg()
-                .flex()
-                .flex_col();
-            match section {
-                None => {
-                    let env_value = env
-                        .as_deref()
-                        .and_then(|id| environments.iter().find(|e| e.id == id))
-                        .map(|e| e.name.clone());
-                    let project_value = project
-                        .as_deref()
-                        .and_then(|id| projects.iter().find(|p| p.id == id))
-                        .map(|p| p.name.clone());
-                    let go = |target: FilterSection| {
-                        let on_section = on_section.clone();
-                        move |window: &mut Window, cx: &mut App| {
-                            (on_section)(Some(target), window, cx)
-                        }
-                    };
-                    card.when(environments.len() > 1, |card| {
-                        card.child(parent_row(
-                            "filter-env",
-                            theme,
-                            IconName::Server,
-                            "Environment",
-                            env_value,
-                            go(FilterSection::Environment),
-                        ))
-                    })
-                    .when(!projects.is_empty(), |card| {
-                        card.child(parent_row(
-                            "filter-project",
-                            theme,
-                            IconName::Folder,
-                            "Project",
-                            project_value,
-                            go(FilterSection::Project),
-                        ))
-                    })
-                    .into_any_element()
+            let panel = || {
+                div()
+                    .w(px(240.0))
+                    .py(px(4.0))
+                    .rounded(px(10.0))
+                    .bg(theme.menu)
+                    .border_1()
+                    .border_color(theme.border_strong)
+                    .shadow_lg()
+                    .flex()
+                    .flex_col()
+            };
+            let env_value = env
+                .as_deref()
+                .and_then(|id| environments.iter().find(|e| e.id == id))
+                .map(|e| e.name.clone());
+            let project_value = project
+                .as_deref()
+                .and_then(|id| projects.iter().find(|p| p.id == id))
+                .map(|p| p.name.clone());
+            let show_env = environments.len() > 1;
+            let open = |target: FilterSection| {
+                let on_section = on_section.clone();
+                move |window: &mut Window, cx: &mut App| {
+                    (on_section)(Some(target), window, cx)
                 }
-                Some(FilterSection::Environment) => {
-                    let mut card = card.child(back_row(theme, "Environment", on_section.clone()));
-                    card = card.child(choice_row(
+            };
+
+            let main = panel()
+                .when(show_env, |card| {
+                    card.child(parent_row(
+                        "filter-env",
+                        theme,
+                        IconName::Server,
+                        "Environment",
+                        env_value,
+                        section == Some(FilterSection::Environment),
+                        open(FilterSection::Environment),
+                    ))
+                })
+                .when(!projects.is_empty(), |card| {
+                    card.child(parent_row(
+                        "filter-project",
+                        theme,
+                        IconName::Folder,
+                        "Project",
+                        project_value,
+                        section == Some(FilterSection::Project),
+                        open(FilterSection::Project),
+                    ))
+                });
+
+            let flyout = section.map(|which| match which {
+                FilterSection::Environment => {
+                    let mut card = panel().child(choice_row(
                         "env-all",
                         theme,
                         None,
@@ -181,9 +184,9 @@ pub fn filter_button(
                             move |w, cx| (on_env)(Some(id.clone()), w, cx),
                         ));
                     }
-                    card.into_any_element()
+                    card
                 }
-                Some(FilterSection::Project) => {
+                FilterSection::Project => {
                     let mut list = div()
                         .id("filter-project-list")
                         .max_h(px(220.0))
@@ -218,7 +221,7 @@ pub fn filter_button(
                             move |w, cx| (on_project)(Some(id.clone()), w, cx),
                         ));
                     }
-                    card.child(back_row(theme, "Project", on_section.clone()))
+                    panel()
                         .child(
                             div()
                                 .flex_none()
@@ -237,9 +240,26 @@ pub fn filter_button(
                                 .child(div().flex_1().min_w_0().child(search.clone())),
                         )
                         .child(list)
-                        .into_any_element()
                 }
-            }
+            });
+            // Lines the flyout up with the row that opened it.
+            let flyout_offset = if show_env && section == Some(FilterSection::Project) {
+                30.0
+            } else {
+                0.0
+            };
+
+            // One element, so the outside-click test covers the flyout too.
+            div()
+                .id("sidebar-filter-card")
+                .flex()
+                .items_start()
+                .gap(px(4.0))
+                .child(main)
+                .when_some(flyout, |row, flyout| {
+                    row.child(div().mt(px(flyout_offset)).child(flyout))
+                })
+                .into_any_element()
         },
     )
 }
@@ -266,11 +286,22 @@ fn parent_row(
     icon: IconName,
     label: &str,
     value: Option<String>,
-    on_click: impl Fn(&mut Window, &mut App) + 'static,
+    open: bool,
+    on_open: impl Fn(&mut Window, &mut App) + 'static,
 ) -> AnyElement {
+    let on_open = Rc::new(on_open);
     row_base(id, theme)
+        .when(open, |el| el.bg(theme.overlay))
+        .on_hover({
+            let on_open = on_open.clone();
+            move |hovered, window, cx| {
+                if *hovered && !open {
+                    on_open(window, cx);
+                }
+            }
+        })
         .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-            on_click(window, cx);
+            on_open(window, cx);
             cx.stop_propagation();
         })
         .child(app_icon(icon, 14.0, theme.text_secondary))
@@ -286,27 +317,6 @@ fn parent_row(
                 .child(value.unwrap_or_else(|| "All".to_string())),
         )
         .child(app_icon(IconName::ChevronRight, 12.0, theme.text_tertiary))
-        .into_any_element()
-}
-
-fn back_row(
-    theme: Theme,
-    title: &str,
-    on_section: Rc<dyn Fn(Option<FilterSection>, &mut Window, &mut App)>,
-) -> AnyElement {
-    row_base("filter-back", theme)
-        .mb(px(2.0))
-        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-            (on_section)(None, window, cx);
-            cx.stop_propagation();
-        })
-        .child(app_icon(IconName::ChevronLeft, 12.0, theme.text_tertiary))
-        .child(
-            div()
-                .text_size(px(12.0))
-                .text_color(theme.text_secondary)
-                .child(title.to_string()),
-        )
         .into_any_element()
 }
 

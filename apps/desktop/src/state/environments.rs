@@ -674,7 +674,22 @@ impl ConsoleDesktopApp {
     /// Projects the filter menu offers: every project of the servers in view,
     /// whatever project is currently picked.
     pub fn sidebar_filter_projects(&self) -> Vec<console_core::ProjectInfo> {
-        self.merged_lists().projects
+        let mut projects = self.merged_lists().projects;
+        // A project picked before the environment narrowed the list still has
+        // to resolve to a name for the chip and the menu.
+        if let Some(id) = self.sidebar_project_filter.as_deref()
+            && !projects.iter().any(|p| p.id == id)
+        {
+            if let Some(picked) = self
+                .projects_by_env
+                .values()
+                .flat_map(|list| list.iter())
+                .find(|p| p.id == id)
+            {
+                projects.push(picked.clone());
+            }
+        }
+        projects
     }
 
     pub fn merged_sidebar_data(
@@ -686,14 +701,20 @@ impl ConsoleDesktopApp {
     ) {
         use console_core::ProjectInfoExt;
         let mut merged = self.merged_lists();
-        let picked = self
-            .sidebar_project_filter
-            .as_deref()
-            .and_then(|id| merged.projects.iter().find(|p| p.id == id))
-            .cloned();
-        if let Some(project) = picked {
-            merged.sessions.retain(|s| project.matches_session(s));
-            merged.projects.retain(|p| p.id == project.id);
+        if let Some(id) = self.sidebar_project_filter.as_deref() {
+            // Not on the server in view: nothing matches, rather than the
+            // project filter silently turning off.
+            let picked = merged.projects.iter().find(|p| p.id == id).cloned();
+            match picked {
+                Some(project) => {
+                    merged.sessions.retain(|s| project.matches_session(s));
+                    merged.projects.retain(|p| p.id == project.id);
+                }
+                None => {
+                    merged.sessions.clear();
+                    merged.projects.clear();
+                }
+            }
         }
         let meta = merged
             .sessions

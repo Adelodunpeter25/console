@@ -845,7 +845,9 @@ impl RenderOnce for SidebarView {
 
         let filter_button = filter
             .as_ref()
-            .filter(|f| environments.len() > 1 || !f.projects.is_empty())
+            .filter(|f| {
+                !self.search_active && (environments.len() > 1 || !f.projects.is_empty())
+            })
             .map(|f| filter::filter_button(theme, f, &environments));
         let filter_chips = filter
             .as_ref()
