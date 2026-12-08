@@ -17,7 +17,7 @@ tokio = { workspace = true }
 tokio-tungstenite = { workspace = true }
 urlencoding = { workspace = true }
 zgx = { workspace = true }
-zgx-desktop = { workspace = true, features = ["terminal"] }
+zgx-desktop = { workspace = true, features = ["terminal", "webkitgtk"] }
 zgx-terminal = "=0.2.1"
 
 [target.'cfg(unix)'.dependencies]
