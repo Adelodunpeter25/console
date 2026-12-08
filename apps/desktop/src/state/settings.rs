@@ -38,12 +38,14 @@ impl ConsoleDesktopApp {
         self.integrations.clear();
         self.integrations_loading = false;
         self.integrations_error = None;
-        self.stt_error = None;
         self.chrome_profiles.clear();
         self.chrome_selected_profile = None;
         self.chrome_profiles_loading = false;
         self.chrome_status = None;
-        self.stt_status = None;
+        self.stt.update(cx, |stt, _| {
+            stt.status = None;
+            stt.error = None;
+        });
         self.deleted_sessions.clear();
         self.refresh_auth_status(cx);
         self.refresh_stt_status(cx);

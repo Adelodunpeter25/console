@@ -74,7 +74,7 @@ impl SettingsWindow {
                 // entity, where reading the app entity through the map would
                 // panic with "already being updated".
                 this.rename_form_open = app.read(cx).rename_form.is_some();
-                this.stt_form_open = app.read(cx).stt_form_open;
+                this.stt_form_open = app.read(cx).stt.read(cx).form_open;
                 cx.notify();
             })
         });
@@ -87,6 +87,15 @@ impl SettingsWindow {
 
         let credentials_subscription = app.upgrade().map(|app_entity| {
             cx.observe(&app_entity.read(cx).provider_credentials.clone(), |_, _, cx| cx.notify())
+        });
+
+        let stt_subscription = app.upgrade().map(|app_entity| {
+            cx.observe(&app_entity.read(cx).stt.clone(), |this, stt, cx| {
+                // The dialog's open flag is mirrored for `modal_open`, which
+                // cannot read the app entity from inside its own callbacks.
+                this.stt_form_open = stt.read(cx).form_open;
+                cx.notify();
+            })
         });
 
         let new_env_name_input = cx.new(|cx| {
@@ -178,6 +187,7 @@ impl SettingsWindow {
         subscriptions.extend(subscription);
         subscriptions.extend(github_subscription);
         subscriptions.extend(credentials_subscription);
+        subscriptions.extend(stt_subscription);
         // A pasted pairing line is the whole connection: the host and the
         // code travel together, separated by a "#". Splitting it here means
         // the user pastes one line and the two fields fill themselves.
@@ -597,6 +607,7 @@ impl Render for SettingsWindow {
 
         let app = app_entity.read(cx);
         let github = app.github.read(cx);
+        let stt = app.stt.read(cx);
 
         let on_select_tab: Rc<dyn Fn(SettingsTab, &mut Window, &mut App) + 'static> = {
             let entity = cx.entity();
@@ -946,9 +957,9 @@ impl Render for SettingsWindow {
                         on_disconnect: on_github_disconnect,
                     }),
                     stt: Some(console_ui::settings::SttSection {
-                        status: app.stt_status.clone(),
-                        busy: app.stt_busy,
-                        error: app.stt_error.clone(),
+                        status: stt.status.clone(),
+                        busy: stt.busy,
+                        error: stt.error.clone(),
                         on_connect: on_stt_connect,
                         on_disconnect: on_stt_disconnect,
                         on_use: on_stt_use,
@@ -1473,10 +1484,10 @@ impl Render for SettingsWindow {
             .map(|app| {
                 let app = app.read(cx);
                 (
-                    app.stt_busy,
-                    app.stt_error.clone(),
-                    app.stt_form_open,
-                    app.stt_provider.clone(),
+                    app.stt.read(cx).busy,
+                    app.stt.read(cx).error.clone(),
+                    app.stt.read(cx).form_open,
+                    app.stt.read(cx).provider.clone(),
                 )
             })
             .unwrap_or((false, None, false, "cloudflare".to_string()));
@@ -1513,7 +1524,7 @@ impl Render for SettingsWindow {
                 let key_input = self.stt_token_input.clone();
                 Rc::new(move |_w: &mut Window, cx: &mut App| {
                     if let Some(app) = app_handle.upgrade() {
-                        let provider = app.read(cx).stt_provider.clone();
+                        let provider = app.read(cx).stt.read(cx).provider.clone();
                         let account_id = account_input.read(cx).content().trim().to_string();
                         let key = key_input.read(cx).content().trim().to_string();
                         if key.is_empty() || (provider == "cloudflare" && account_id.is_empty()) {
@@ -1583,7 +1594,7 @@ impl Render for SettingsWindow {
                     if this
                         .app
                         .upgrade()
-                        .map(|app| app.read(cx).stt_form_open)
+                        .map(|app| app.read(cx).stt.read(cx).form_open)
                         .unwrap_or(false)
                     {
                         if let Some(app) = this.app.upgrade() {

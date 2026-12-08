@@ -386,7 +386,7 @@ impl ConsoleDesktopApp {
         let mic_recording =
             self.stt_recorder.is_some() && self.stt_recording_pane.as_deref() == Some(FLOATING_KEY);
         let mic = (
-            self.stt_enabled(),
+            self.stt_enabled(cx),
             mic_recording,
             if mic_recording {
                 self.stt_recording_secs

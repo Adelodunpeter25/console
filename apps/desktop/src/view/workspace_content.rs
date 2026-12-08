@@ -2165,7 +2165,7 @@ impl ConsoleDesktopApp {
         .attachments(attachments.clone())
         .comments(comments)
         .annotations(annotations)
-        .mic_enabled(self.stt_enabled())
+        .mic_enabled(self.stt_enabled(cx))
         .mic_recording(self.stt_recorder.is_some())
         .mic_transcribing(self.stt_transcribing)
         .mic_elapsed_secs(self.stt_recording_secs)

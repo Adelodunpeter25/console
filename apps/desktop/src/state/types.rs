@@ -615,16 +615,7 @@ pub struct ConsoleDesktopApp {
     /// Speech-to-text account state. Separate from provider credentials
     /// because these keys are stored server-side for transcription, not chat.
     /// See state/stt.rs.
-    pub stt_status: Option<console_core::types::SttStatus>,
-    /// Provider selected in the connect sheet: "cloudflare" or "groq".
-    pub stt_provider: String,
-    /// True while a credential is being saved, switched or removed, so the row
-    /// can disable its buttons rather than firing duplicate requests.
-    pub stt_busy: bool,
-    /// Whether the credentials form is showing.
-    pub stt_form_open: bool,
-    /// Server-authored failure text, shown verbatim. Cleared on any new action.
-    pub stt_error: Option<String>,
+    pub stt: Entity<super::stt::SttSettings>,
     /// The live microphone capture. `Some` while recording; the stream keeps
     /// running until `stop_speech_recording` takes it.
     pub stt_recorder: Option<crate::recording::Recorder>,

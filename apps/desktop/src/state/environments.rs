@@ -320,7 +320,7 @@ impl ConsoleDesktopApp {
                     .retain(|(server, _, _), _| server != &env_id);
                 let was_selected = self.starting_server_id().as_deref() == Some(env_id.as_str());
                 if was_selected {
-                    self.stt_status = None;
+                    self.stt.update(cx, |stt, _| stt.status = None);
                     self.github_repos = None;
                     self.github_repos_loaded = false;
                 }

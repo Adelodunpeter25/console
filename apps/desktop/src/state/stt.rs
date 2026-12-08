@@ -14,6 +14,33 @@ use super::ConsoleDesktopApp;
 use gpui::Context;
 use std::time::Duration;
 
+/// Speech-to-text credential state for the Providers page. Its own entity, so a
+/// credential save repaints the settings page instead of the whole app.
+pub struct SttSettings {
+    pub status: Option<console_core::types::SttStatus>,
+    /// Provider selected in the connect sheet: "cloudflare" or "groq".
+    pub provider: String,
+    /// True while a credential is being saved, switched or removed, so the row
+    /// can disable its buttons rather than firing duplicate requests.
+    pub busy: bool,
+    /// Whether the credentials form is showing.
+    pub form_open: bool,
+    /// Server-authored failure text, shown verbatim. Cleared on any new action.
+    pub error: Option<String>,
+}
+
+impl Default for SttSettings {
+    fn default() -> Self {
+        Self {
+            status: None,
+            provider: "cloudflare".to_string(),
+            busy: false,
+            form_open: false,
+            error: None,
+        }
+    }
+}
+
 impl ConsoleDesktopApp {
     /// Ask the server for the stored speech-to-text account state.
     ///
@@ -31,15 +58,17 @@ impl ConsoleDesktopApp {
                         if !this.settings_still_shows(&server) {
                             return;
                         }
-                        match result {
-                            Ok(status) => {
-                                this.stt_status = Some(status);
-                                this.stt_error = None;
+                        this.stt.update(cx, |stt, cx| {
+                            match result {
+                                Ok(status) => {
+                                    stt.status = Some(status);
+                                    stt.error = None;
+                                }
+                                Err(error) => stt.error = Some(error.to_string()),
                             }
-                            Err(error) => {
-                                this.stt_error = Some(error.to_string());
-                            }
-                        }
+                            cx.notify();
+                        });
+                        // The composer's mic button follows the status.
                         cx.notify();
                     });
                 }
@@ -61,32 +90,37 @@ impl ConsoleDesktopApp {
         let provider = provider.trim().to_lowercase();
         let mut account_id = account_id.trim().to_string();
         let api_key = api_key.trim().to_string();
-        if provider != "cloudflare" && provider != "groq" {
-            self.stt_error = Some("Unknown speech-to-text provider.".to_string());
+        let started = self.stt.update(cx, |stt, cx| {
+            if provider != "cloudflare" && provider != "groq" {
+                stt.error = Some("Unknown speech-to-text provider.".to_string());
+                cx.notify();
+                return false;
+            }
+            if api_key.is_empty() {
+                stt.error = Some("An API key is required.".to_string());
+                cx.notify();
+                return false;
+            }
+            if provider == "cloudflare" && account_id.is_empty() {
+                stt.error =
+                    Some("A Cloudflare account ID and API token are both required.".to_string());
+                cx.notify();
+                return false;
+            }
+            if provider == "groq" {
+                account_id.clear();
+            }
+            if stt.busy {
+                return false;
+            }
+            stt.busy = true;
+            stt.error = None;
             cx.notify();
+            true
+        });
+        if !started {
             return;
         }
-        if api_key.is_empty() {
-            self.stt_error = Some("An API key is required.".to_string());
-            cx.notify();
-            return;
-        }
-        if provider == "cloudflare" && account_id.is_empty() {
-            self.stt_error =
-                Some("A Cloudflare account ID and API token are both required.".to_string());
-            cx.notify();
-            return;
-        }
-        if provider == "groq" {
-            account_id.clear();
-        }
-        if self.stt_busy {
-            return;
-        }
-
-        self.stt_busy = true;
-        self.stt_error = None;
-        cx.notify();
 
         let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
@@ -97,22 +131,7 @@ impl ConsoleDesktopApp {
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
-                        match result {
-                            Ok(response) => {
-                                if let Some(status) = response.status {
-                                    this.stt_status = Some(status);
-                                }
-                                this.stt_error = None;
-                            }
-                            // The server's wording is already written to be
-                            // shown as-is, so pass it through rather than
-                            // rewriting it.
-                            Err(error) => {
-                                this.stt_error = Some(error.to_string());
-                            }
-                        }
-                        this.stt_busy = false;
-                        cx.notify();
+                        this.finish_stt_change(result.map(|r| r.status), cx);
                     });
                 }
             });
@@ -122,12 +141,9 @@ impl ConsoleDesktopApp {
 
     /// Switch the active provider without resending its key.
     pub fn activate_stt_provider(&mut self, provider: String, cx: &mut Context<Self>) {
-        if self.stt_busy {
+        if !self.begin_stt_change(cx) {
             return;
         }
-        self.stt_busy = true;
-        self.stt_error = None;
-        cx.notify();
 
         let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
@@ -135,19 +151,7 @@ impl ConsoleDesktopApp {
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
-                        match result {
-                            Ok(response) => {
-                                if let Some(status) = response.status {
-                                    this.stt_status = Some(status);
-                                }
-                                this.stt_error = None;
-                            }
-                            Err(error) => {
-                                this.stt_error = Some(error.to_string());
-                            }
-                        }
-                        this.stt_busy = false;
-                        cx.notify();
+                        this.finish_stt_change(result.map(|r| r.status), cx);
                     });
                 }
             });
@@ -157,12 +161,9 @@ impl ConsoleDesktopApp {
 
     /// Remove the stored credentials. Safe to call when already disconnected.
     pub fn disconnect_stt(&mut self, cx: &mut Context<Self>) {
-        if self.stt_busy {
+        if !self.begin_stt_change(cx) {
             return;
         }
-        self.stt_busy = true;
-        self.stt_error = None;
-        cx.notify();
 
         let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
@@ -170,15 +171,18 @@ impl ConsoleDesktopApp {
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
-                        this.stt_busy = false;
-                        // Drop the cached status either way: if the remove
-                        // call failed but the credential is gone, a stale
-                        // "Connected" row would be worse than showing
-                        // disconnected.
-                        this.stt_status = None;
-                        if let Err(error) = result {
-                            this.stt_error = Some(error.to_string());
-                        }
+                        this.stt.update(cx, |stt, cx| {
+                            stt.busy = false;
+                            // Drop the cached status either way: if the remove
+                            // call failed but the credential is gone, a stale
+                            // "Connected" row would be worse than showing
+                            // disconnected.
+                            stt.status = None;
+                            if let Err(error) = result {
+                                stt.error = Some(error.to_string());
+                            }
+                            cx.notify();
+                        });
                         cx.notify();
                     });
                 }
@@ -187,36 +191,78 @@ impl ConsoleDesktopApp {
         .detach();
     }
 
+    /// Mark a credential call in flight. False when one already is.
+    fn begin_stt_change(&mut self, cx: &mut Context<Self>) -> bool {
+        self.stt.update(cx, |stt, cx| {
+            if stt.busy {
+                return false;
+            }
+            stt.busy = true;
+            stt.error = None;
+            cx.notify();
+            true
+        })
+    }
+
+    fn finish_stt_change<E: std::fmt::Display>(
+        &mut self,
+        result: Result<Option<console_core::types::SttStatus>, E>,
+        cx: &mut Context<Self>,
+    ) {
+        self.stt.update(cx, |stt, cx| {
+            match result {
+                Ok(status) => {
+                    if let Some(status) = status {
+                        stt.status = Some(status);
+                    }
+                    stt.error = None;
+                }
+                // The server's wording is already written to be shown as-is, so
+                // pass it through rather than rewriting it.
+                Err(error) => stt.error = Some(error.to_string()),
+            }
+            stt.busy = false;
+            cx.notify();
+        });
+        cx.notify();
+    }
+
     /// Show or hide the credentials form.
     pub fn set_stt_form_open(&mut self, open: bool, cx: &mut Context<Self>) {
-        self.stt_form_open = open;
-        // Closing the form must not leave the previous failure on screen.
-        if !open {
-            self.stt_error = None;
-        }
-        cx.notify();
+        self.stt.update(cx, |stt, cx| {
+            stt.form_open = open;
+            // Closing the form must not leave the previous failure on screen.
+            if !open {
+                stt.error = None;
+            }
+            cx.notify();
+        });
     }
 
     /// Open the sheet with a particular provider preselected.
     pub fn open_stt_config(&mut self, provider: String, cx: &mut Context<Self>) {
-        self.stt_provider = provider;
-        self.stt_error = None;
-        self.stt_form_open = true;
-        cx.notify();
+        self.stt.update(cx, |stt, cx| {
+            stt.provider = provider;
+            stt.error = None;
+            stt.form_open = true;
+            cx.notify();
+        });
     }
 
     /// The sheet's provider tabs share the two credential inputs, so the
-    /// selected provider is the only piece of form state kept in app state.
+    /// selected provider is the only piece of form state kept here.
     pub fn set_stt_provider(&mut self, provider: String, cx: &mut Context<Self>) {
-        self.stt_provider = provider;
-        cx.notify();
+        self.stt.update(cx, |stt, cx| {
+            stt.provider = provider;
+            cx.notify();
+        });
     }
 
     /// The composer's mic button is enabled only when the server can actually
     /// transcribe — an unconfigured button that fails on tap is worse than a
     /// visibly disabled one.
-    pub fn stt_enabled(&self) -> bool {
-        self.stt_status.as_ref().and_then(|s| s.configured) == Some(true)
+    pub fn stt_enabled(&self, cx: &gpui::App) -> bool {
+        self.stt.read(cx).status.as_ref().and_then(|s| s.configured) == Some(true)
     }
 
     /// Mic button click: start a take when idle, stop + transcribe when
@@ -229,7 +275,7 @@ impl ConsoleDesktopApp {
             self.stop_speech_recording(cx);
             return;
         }
-        if !self.stt_enabled() {
+        if !self.stt_enabled(cx) {
             return;
         }
         self.start_speech_recording(pane_id, cx);
