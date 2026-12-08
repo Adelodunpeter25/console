@@ -529,8 +529,7 @@ pub struct ConsoleDesktopApp {
         [f32; 2],
         gpui::Size<gpui::Pixels>,
     )>,
-    /// Collapsed project sections (project id, or "none"). Shared with the sidebar; cloned per frame as a refcount bump.
-    pub collapsed_projects: Rc<std::collections::HashSet<String>>,
+    pub sidebar_sections: super::SidebarSections,
     /// Last window frame known to be on disk. Seeded from storage at startup
     /// and compared in memory each render, so unchanged frames perform no I/O.
     pub(crate) saved_window_state: Option<persistence::window::PersistedWindowState>,
@@ -788,9 +787,6 @@ pub struct ConsoleDesktopApp {
     /// Only updated when a tab closes (or submit). Typing never touches this —
     /// so the sidebar stays frozen while a tab is open.
     pub sidebar_draft_ids: std::collections::HashSet<String>,
-    pub pinned_collapsed: bool,
-    pub workspaces_collapsed: bool,
-    pub settled_collapsed: bool,
     pub is_window_active: bool,
     /// When this window last lost focus, so a long absence can restart streams.
     pub(crate) last_inactive: Option<std::time::Instant>,

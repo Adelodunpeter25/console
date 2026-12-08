@@ -523,13 +523,13 @@ impl Render for ConsoleDesktopApp {
                                 // highlighted while a terminal, file, or
                                 // browser tab is in front.
                                 .or_else(|| self.focused_chat().map(|(_, sid)| sid.to_string())),
-                            self.collapsed_projects.clone(),
+                            self.sidebar_sections.projects.clone(),
                             self.running_sessions_snapshot(),
                             self.waiting_sessions_snapshot(),
                             self.draft_summaries(),
-                            self.pinned_collapsed,
-                            self.workspaces_collapsed,
-                            self.settled_collapsed,
+                            self.sidebar_sections.pinned,
+                            self.sidebar_sections.workspaces,
+                            self.sidebar_sections.settled,
                             self.sidebar_list_state.clone(),
                             self.environment_rows(),
                             {
@@ -617,7 +617,7 @@ impl Render for ConsoleDesktopApp {
                                 move |_w, cx| {
                                     if let Some(app) = entity.upgrade() {
                                         app.update(cx, |this, cx| {
-                                            this.settled_collapsed = !this.settled_collapsed;
+                                            this.sidebar_sections.toggle_settled();
                                             cx.notify();
                                         });
                                     }

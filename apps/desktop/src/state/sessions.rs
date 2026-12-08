@@ -1458,7 +1458,7 @@ impl ConsoleDesktopApp {
             return ids;
         }
         let mut ids = Vec::new();
-        if !self.pinned_collapsed && !self.workspaces_collapsed {
+        if !self.sidebar_sections.pinned && !self.sidebar_sections.workspaces {
             for (index, session) in sessions.iter().enumerate() {
                 // Settled chats are hidden from the sidebar, so they take no
                 // slot in the cmd+1-9 mapping either.
@@ -1486,11 +1486,11 @@ impl ConsoleDesktopApp {
             },
         );
         for (key, positions) in grouped {
-            if self.workspaces_collapsed {
+            if self.sidebar_sections.workspaces {
                 break;
             }
             let collapse_key = key.unwrap_or_else(|| "none".to_string());
-            if self.collapsed_projects.contains(&collapse_key) {
+            if self.sidebar_sections.projects.contains(&collapse_key) {
                 continue;
             }
             for idx in positions {

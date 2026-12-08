@@ -42,6 +42,7 @@ mod run;
 mod server_auth;
 mod server_lists;
 mod session_titles;
+mod sidebar_sections;
 mod sessions;
 mod settings;
 mod stt;
@@ -57,6 +58,7 @@ mod workspace_tabs;
 mod app;
 pub mod types;
 
+pub(crate) use sidebar_sections::SidebarSections;
 pub use types::{ConsoleDesktopApp, FileMediaDetails, ImageFileState};
 pub(crate) use workspace_snapshot::PaneChatSnapshot;
 pub(crate) use workspace_tabs::new_tab_menu::new_tab_menu_items;
