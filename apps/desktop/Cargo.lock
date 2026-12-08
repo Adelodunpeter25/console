@@ -1526,10 +1526,12 @@ dependencies = [
  "futures-util",
  "libc",
  "rust-embed",
+ "syntax",
  "tokio",
  "windows-sys 0.60.2",
  "zgx",
  "zgx-desktop",
+ "zgx-terminal",
 ]
 
 [[package]]
@@ -12859,6 +12861,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "zgx-alacritty-terminal"
+version = "0.26.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f2743104b9eff90472a2efb234168c432a786080934553ce01cef362c2e8e28a"
+dependencies = [
+ "base64 0.22.1",
+ "bitflags 2.13.1",
+ "home",
+ "libc",
+ "log",
+ "miow",
+ "parking_lot",
+ "piper",
+ "polling",
+ "regex-automata",
+ "rustix 1.1.4",
+ "rustix-openpty",
+ "signal-hook",
+ "smallvec",
+ "unicode-segmentation",
+ "unicode-width",
+ "windows-sys 0.59.0",
+ "zgx-vte",
+]
+
+[[package]]
 name = "zgx-arboard"
 version = "3.6.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -12874,7 +12902,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.59.0",
+ "windows-sys 0.60.2",
  "x11rb",
 ]
 
@@ -12949,6 +12977,7 @@ dependencies = [
  "zgx-arboard",
  "zgx-cosmic-text",
  "zgx-gpu",
+ "zgx-terminal",
 ]
 
 [[package]]
@@ -13029,6 +13058,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "zgx-terminal"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "50e9af1a86ed73099f137c947ae7ab4d76abee210e3585c715c9c4e2da999d61"
+dependencies = [
+ "base64 0.22.1",
+ "flate2",
+ "libc",
+ "memchr",
+ "png 0.18.1",
+ "polling",
+ "unicode-width",
+ "windows-sys 0.59.0",
+ "zgx",
+ "zgx-alacritty-terminal",
+]
+
+[[package]]
 name = "zgx-text"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -13040,6 +13087,19 @@ dependencies = [
  "unicode-segmentation",
  "zgx",
  "zgx-cosmic-text",
+]
+
+[[package]]
+name = "zgx-vte"
+version = "0.15.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d937df73ca9314961754d3107ae7bda7f01b2bb08ae532cfacdcea1d8e5d2545"
+dependencies = [
+ "arrayvec",
+ "bitflags 2.13.1",
+ "cursor-icon",
+ "log",
+ "memchr",
 ]
 
 [[package]]

@@ -1,9 +1,11 @@
 use zgx::{compose::prelude::*, theme::token};
 
 use crate::{
+    components::{common, editor, markdown, terminal::TerminalPane},
     icons::{IconName, app_icon},
     state::{AppState, workspace as workspace_state},
 };
+use zgx::terminal::TerminalOptions;
 
 #[derive(Clone)]
 struct TabDrag {
@@ -87,67 +89,54 @@ fn tab_strip(state: &AppState) -> View {
         .child(tabs.grow())
 }
 
-fn selected_session(state: &AppState) -> View {
+fn chat_content(state: &AppState) -> View {
+    let sessions = state.sessions.get();
+    let selected = state.selected_session.get();
+    let session = selected
+        .as_deref()
+        .and_then(|id| sessions.iter().find(|session| session.id == id));
+    let markdown_text = session
+        .map(|session| {
+            format!(
+                "# {}\n\n{} · {} · {}\n\n`{}`\n\nThis session is loaded from the Console server. The transcript views arrive in Wave 2.",
+                session.display_title(),
+                session.server,
+                session.project(),
+                session.status,
+                session.id
+            )
+        })
+        .unwrap_or_else(|| "## No session selected\n\nSelect a chat in the sidebar.".into());
     column()
         .w_full()
         .grow()
-        .p(22.)
-        .gap(12.)
+        .p(18.)
         .bg(token("console.chat"))
-        .child(
-            text_signal({
-                let sessions = state.sessions.clone();
-                let selected = state.selected_session.clone();
-                move || {
-                    selected
-                        .get()
-                        .and_then(|id| {
-                            sessions
-                                .get()
-                                .into_iter()
-                                .find(|session| session.id == id)
-                                .map(|session| session.display_title())
-                        })
-                        .unwrap_or_else(|| "Select a session".into())
-                }
-            })
-            .text_size(20.)
-            .font_weight(600)
-            .text_color(token("console.text")),
-        )
-        .child(
-            text_signal({
-                let sessions = state.sessions.clone();
-                let selected = state.selected_session.clone();
-                move || {
-                    selected
-                        .get()
-                        .and_then(|id| {
-                            sessions
-                                .get()
-                                .into_iter()
-                                .find(|session| session.id == id)
-                                .map(|session| {
-                                    format!(
-                                        "{} · {} · {} · {}",
-                                        session.server,
-                                        session.project(),
-                                        session.status,
-                                        session.id
-                                    )
-                                })
-                        })
-                        .unwrap_or_else(|| {
-                            "Sessions are read from the configured dev servers.".into()
-                        })
-                }
-            })
-            .text_wrap(true)
-            .text_size(12.)
-            .line_height(18.)
-            .text_color(token("console.text_secondary")),
-        )
-        .child(div().grow())
+        .child(markdown::render_blocks(markdown::parse_blocks(&markdown_text)).grow())
+}
+
+fn changes_content() -> View {
+    let path = "docs/plan/zgx-port.md";
+    let text = include_str!("../../../../../docs/plan/zgx-port.md");
+    editor::file_viewer(path, text.to_owned(), true)
+}
+
+fn terminal_content() -> View {
+    component(move |cx| {
+        let pane = TerminalPane::new(cx, TerminalOptions::default());
+        pane.view()
+    })
+    .w_full()
+    .h_full()
+}
+
+fn content_for(state: &AppState, tab: usize) -> View {
+    match tab {
+        0 => chat_content(state),
+        1 => changes_content(),
+        2 => terminal_content(),
+        _ => common::empty_state((), "Tab not found", "Close this tab and open another."),
+    }
 }
 
 fn servers_pane(state: &AppState) -> View {
@@ -280,6 +269,29 @@ pub fn workspace(state: &AppState) -> View {
         .child(new_tab)
         .child(split_button);
 
+    let active = state.active_tab.clone();
+    let selected = state.selected_session.clone();
+    let content = keyed(
+        move || {
+            vec![format!(
+                "{}:{}",
+                active.get(),
+                selected.get().unwrap_or_default()
+            )]
+        },
+        {
+            let content_state = state.clone();
+            move |key: String, _| {
+                let tab = key
+                    .split(':')
+                    .next()
+                    .and_then(|value| value.parse::<usize>().ok())
+                    .unwrap_or(0);
+                content_for(&content_state, tab)
+            }
+        },
+    );
+
     column()
         .w_full()
         .h_full()
@@ -295,7 +307,7 @@ pub fn workspace(state: &AppState) -> View {
                     label: Some("Servers pane".into()),
                     ..Default::default()
                 },
-                selected_session(state),
+                content,
                 servers_pane(state),
             )
             .grow(),

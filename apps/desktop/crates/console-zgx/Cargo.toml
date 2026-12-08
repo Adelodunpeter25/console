@@ -9,9 +9,11 @@ publish = false
 console-core = { workspace = true }
 futures-util = { workspace = true }
 rust-embed = { workspace = true }
+syntax = { workspace = true }
 tokio = { workspace = true }
 zgx = { workspace = true }
-zgx-desktop = { workspace = true }
+zgx-desktop = { workspace = true, features = ["terminal"] }
+zgx-terminal = "=0.2.1"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

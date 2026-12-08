@@ -1,6 +1,7 @@
 //! zgx desktop shell backed by the real Console servers. The GPUI app stays
 //! the `console` binary until the later waves replace it.
 
+mod components;
 mod icons;
 mod logging;
 mod server_config;
@@ -43,8 +44,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .build()?;
     let _tokio_guard = tokio_runtime.enter();
 
-    let print_bounds = std::env::args().any(|arg| arg == "--print-bounds");
-    let print_sessions = std::env::args().any(|arg| arg == "--print-sessions");
+    let args: Vec<String> = std::env::args().collect();
+    let print_bounds = args.iter().any(|arg| arg == "--print-bounds");
+    let print_sessions = args.iter().any(|arg| arg == "--print-sessions");
+    let initial_tab = args
+        .iter()
+        .position(|arg| arg == "--tab")
+        .and_then(|at| args.get(at + 1))
+        .and_then(|value| value.parse::<usize>().ok())
+        .unwrap_or(0);
     let mut app = Application::new();
     for bytes in [
         &include_bytes!("../../../assets/fonts/Geist.ttf")[..],
@@ -67,6 +75,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     .run(move |cx: &mut WindowContext| {
         theme::register(cx);
         let state = state::AppState::new(&mut cx.ui, servers.clone());
+        state.active_tab.set(initial_tab);
         let view = shell::shell(&state, cx);
         cx.render(view);
 
