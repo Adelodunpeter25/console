@@ -11,6 +11,7 @@
 package commands
 
 import (
+	"encoding/json"
 	"fmt"
 	"net"
 	"os"
@@ -27,24 +28,16 @@ import (
 )
 
 // PairingInfo is everything the operator needs to connect a device.
+// json tags keep the machine-readable form stable alongside the human forms.
 type PairingInfo struct {
-	// Host is the server's address as "host:port" — the form the client's
-	// host field takes.
-	Host string
-	// Code is the short pairing code.
-	Code string
-	// URL is the whole thing, with the code in the fragment.
-	URL string
-	// ServerName is the server's display name, for the confirmation prompt
-	// on the client.
-	ServerName string
-	// ServerID identifies the server the code came from.
-	ServerID string
-	// Remote is the server's permanent public address through the tunnel, or
-	// empty when remote access is off or has not been created yet.
-	Remote string
-	// RemoteReady is false while the tunnel's certificate is still being issued.
-	RemoteReady bool
+	Host        string `json:"host"`
+	Code        string `json:"code"`
+	URL         string `json:"url"`
+	ServerName  string `json:"serverName"`
+	ServerID    string `json:"serverId"`
+	Remote      string `json:"remote"`
+	RemoteReady bool   `json:"remoteReady"`
+	NodeID      string `json:"nodeId"`
 }
 
 // tunnelDir is where the server keeps its tunnel identity.
@@ -121,6 +114,7 @@ func Pairing(dir string) (PairingInfo, error) {
 	// URL (and its QR) carry the remote address whenever there is one.
 	if remote, ok := remoteInfo(dir); ok && strings.TrimSpace(os.Getenv("CONSOLE_PUBLIC_URL")) == "" {
 		info.Remote, info.RemoteReady = remote.URL, remote.Ready
+		info.NodeID = remote.NodeID
 		base = remote.URL
 		if remote.NodeID != "" {
 			base = auth.IrohBaseURL(remote.NodeID)
@@ -156,8 +150,17 @@ func PrintPairingURL(dir string) error {
 // The URL comes before the QR on purpose: a QR is a picture, and a user
 // who wants to copy something needs a line of text above it.
 //
-// Minting a grant is a write, so this belongs to `console pair` and to an
-// explicit `status --pair`, never to a plain status read.
+// PrintPairingJSON writes the pairing fields as one JSON object. Unlike the
+// human forms, it never draws a QR or prints prose, so a caller can parse it
+// without guessing where the code begins.
+func PrintPairingJSON(dir string) error {
+	info, err := Pairing(dir)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(info)
+}
+
 func PrintPairing(dir string) {
 	info, err := Pairing(dir)
 	if err != nil {

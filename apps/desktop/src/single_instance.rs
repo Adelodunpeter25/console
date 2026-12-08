@@ -63,8 +63,25 @@ mod linux_imp {
         let dir = std::env::var_os("XDG_RUNTIME_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(std::env::temp_dir);
-        let name = format!("{}.lock", console_shared::path::unix_folder_name());
+        // Include the state directory in the name so isolated harness profiles
+        // can run alongside a developer's own Console without stealing its
+        // single-instance lock.
+        let name = match std::env::var_os("CONSOLE_STATE_DIR") {
+            Some(dir) => format!(
+                "{}-{}.lock",
+                console_shared::path::unix_folder_name(),
+                stable_suffix(&dir.to_string_lossy()),
+            ),
+            None => format!("{}.lock", console_shared::path::unix_folder_name()),
+        };
         dir.join(name)
+    }
+
+    fn stable_suffix(value: &str) -> String {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        value.hash(&mut hasher);
+        format!("{:016x}", hasher.finish())
     }
 
     pub fn acquire() -> Option<InstanceGuard> {

@@ -29,6 +29,62 @@ pub struct ServerAuthSettings {
 }
 
 impl ConsoleDesktopApp {
+    /// Pair at startup from a harness-provided address and one-time grant.
+    ///
+    /// Hosted agents cannot drive the settings sheet, so the harness passes
+    /// the same two values an operator would type through the environment.
+    /// The token is persisted and installed on all client clones exactly as
+    /// the interactive flow does, before any startup probe runs.
+    pub fn pair_from_environment(&mut self, cx: &mut Context<Self>) {
+        let Ok(code) = std::env::var("CONSOLE_HARNESS_GRANT") else {
+            return;
+        };
+        let host = std::env::var("CONSOLE_HARNESS_HOST")
+            .or_else(|_| std::env::var("CONSOLE_BACKEND_URL"))
+            .unwrap_or_default();
+        if host.trim().is_empty() || code.trim().is_empty() {
+            return;
+        }
+        let base_url = match console_shared::pairing::normalize_backend_url(&host) {
+            Some(url) => url,
+            None => return,
+        };
+        cx.spawn(async move |entity, cx| {
+            let client = console_core::connections::shared()
+                .upsert("harness-desktop-server", &base_url, None)
+                .await;
+            let result = client
+                .server_auth
+                .pair_with_code(&base_url, &code, "harness-desktop")
+                .await;
+            let _ = cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| match result {
+                        Ok((data, url)) => {
+                            let device = data.device.clone();
+                            this.apply_paired_device(url.clone(), &data, device, cx);
+                            this.adopt_paired_server("Harness Server".to_string(), url.clone(), cx);
+                            if let Some(env_id) = this
+                                .environments
+                                .iter()
+                                .find(|env| env.url.trim_end_matches('/') == url.trim_end_matches('/'))
+                                .map(|env| env.id.clone())
+                            {
+                                this.probe_environment(env_id, cx);
+                            }
+                            this.load_all_environment_sessions(cx);
+                            this.sync_bus_streams(cx);
+                        }
+                        Err(error) => {
+                            log::error!("Harness pairing failed: {error:#}");
+                        }
+                    });
+                }
+            });
+        })
+        .detach();
+    }
+
     /// Pair this app with a server using a host and a pairing code.
     ///
     /// This is the flow the settings sheet drives: the operator copies a

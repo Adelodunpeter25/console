@@ -4,6 +4,7 @@ package daemon
 import (
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // Mode is the storage mode: which of ~/.console or ~/.console-dev is used.
@@ -44,7 +45,12 @@ func dirForMode(mode Mode) string {
 }
 
 // ConsoleDir is the active storage directory (~/.console or ~/.console-dev).
+// CONSOLE_STORAGE_DIR wins outright so a harness can keep each server's state
+// separate without touching the operator's home directory.
 func ConsoleDir() string {
+	if override := strings.TrimSpace(os.Getenv("CONSOLE_STORAGE_DIR")); override != "" {
+		return override
+	}
 	return dirForMode(ResolveMode())
 }
 

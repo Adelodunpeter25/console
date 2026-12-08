@@ -74,3 +74,5 @@ console-server-*
 /console
 /console.exe
 *.js.map
+# Agent harness runtime state
+.console-harness/

@@ -853,6 +853,7 @@ impl ConsoleDesktopApp {
         // was left rather than at the top.
         app.seed_transcript_scroll_positions(startup.transcript_scroll.as_ref());
         app.init_environments(startup.environments.clone(), cx);
+        app.pair_from_environment(cx);
 
         // Windows is a thin client: with no server configured there is nothing
         // to show, so go straight to the add-server form instead of a dead

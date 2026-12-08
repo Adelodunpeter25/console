@@ -40,7 +40,7 @@ func main() {
 		os.Exit(github.RunCredentialHelper(op, os.Stdin, os.Stdout))
 	}
 
-	if os.Getenv("CONSOLE_SERVE") == "1" {
+	if os.Getenv("CONSOLE_SERVE") == "1" && (len(os.Args) == 1 || os.Getenv("CONSOLE_DAEMON") == "true") {
 		if err := serve.Run(); err != nil {
 			os.Exit(1)
 		}

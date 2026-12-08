@@ -98,6 +98,7 @@ func Execute() {
 	pairWaitRemote := 0
 	pairURLOnly := false
 	pairNoQR := false
+	pairJSON := false
 	pairCmd := &cobra.Command{
 		Use:   "pair",
 		Short: "Print a pairing URL to connect a new device to this server",
@@ -119,6 +120,9 @@ func Execute() {
 			if pairWaitRemote > 0 {
 				commands.WaitForRemote(daemon.ConsoleDir(), time.Duration(pairWaitRemote)*time.Second)
 			}
+			if pairJSON {
+				return commands.PrintPairingJSON(daemon.ConsoleDir())
+			}
 			if pairURLOnly || pairNoQR {
 				return commands.PrintPairingURL(daemon.ConsoleDir())
 			}
@@ -127,6 +131,7 @@ func Execute() {
 		},
 	}
 	pairCmd.Flags().IntVar(&pairWaitRemote, "wait-remote", 0, "Wait up to this many seconds for the server to create its remote tunnel before printing")
+	pairCmd.Flags().BoolVar(&pairJSON, "json", false, "Print the pairing fields as one JSON object, for scripts")
 	pairCmd.Flags().BoolVar(&pairURLOnly, "url", false, "Print only the URL, one line, for scripts and clipboards")
 	pairCmd.Flags().BoolVar(&pairNoQR, "no-qr", false, "Print the URL instead of the full block with a QR code")
 	pairCmd.Flags().BoolVar(&pairDev, "dev", false, "Use dev storage (~/.console-dev) instead of production (~/.console)")

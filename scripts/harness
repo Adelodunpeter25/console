@@ -1,0 +1,228 @@
+#!/usr/bin/env bash
+# Boot an isolated Console server + desktop app for agents.
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$REPO_ROOT"
+
+PORT="${PORT:-3200}"
+HOST="${HOST:-127.0.0.1}"
+WORK_DIR="${HARNESS_DIR:-$REPO_ROOT/.console-harness}"
+RUN_DIR="$WORK_DIR/run"
+LOG_DIR="$WORK_DIR/logs"
+SERVER_DIR="$WORK_DIR/server"
+STATE_DIR="${HARNESS_STATE_DIR:-$WORK_DIR/desktop-state}"
+SERVER_BIN="${CONSOLE_SERVER_BIN:-$REPO_ROOT/console}"
+DESKTOP_BIN="${CONSOLE_DESKTOP_BIN:-}"
+REMOTE="${CONSOLE_REMOTE:-off}"
+RELAY="${CONSOLE_RELAY:-}"
+
+usage() {
+    cat <<'EOF'
+Usage: scripts/harness <command> [options]
+
+Commands:
+  start     Boot an isolated server and desktop app, then print JSON
+  status    Print JSON describing the running harness
+  pair      Mint a new one-time grant and print it as JSON
+  stop      Stop the harness processes
+
+Options (start):
+  --port N          Server port (default 3200)
+  --host HOST       Bind/dial host (default 127.0.0.1)
+  --dir PATH        Harness work dir (default .console-harness)
+  --desktop PATH    Desktop binary to launch (default: apps/desktop/target/debug/console)
+  --remote MODE     CONSOLE_REMOTE value: off (default) or on
+  --relay MODE      CONSOLE_RELAY value: iroh or 0 (off)
+  --no-desktop      Only start the server
+  --interactive     Stay in foreground; Ctrl+C stops the harness
+
+Iroh: pass --remote on --relay iroh to publish a node ID. The harness waits
+for it and passes console-iroh://<node-id> to the desktop as the backend URL.
+
+The iroh node ID, when the server publishes one, is included as "nodeId" and
+in the pairing address as console-iroh://<node-id>.
+EOF
+}
+
+log() { printf '[harness] %s\n' "$*" >&2; }
+die() { log "error: $*"; exit 1; }
+require() { command -v "$1" >/dev/null 2>&1 || die "missing $1"; }
+server_pid() { cat "$RUN_DIR/server.pid" 2>/dev/null || true; }
+desktop_pid() { cat "$RUN_DIR/desktop.pid" 2>/dev/null || true; }
+alive() { [[ -n "$1" ]] && kill -0 "$1" 2>/dev/null; }
+
+wait_http() {
+    local url="$1" pid="$2" wait_secs="$3"
+    for ((i=0; i<wait_secs*5; i++)); do
+        if alive "$pid" && curl -fsS --max-time 1 "$url" >/dev/null 2>&1; then return 0; fi
+        if ! alive "$pid"; then return 1; fi
+        sleep 0.2
+    done
+    return 1
+}
+
+pair_json() {
+    env -u CONSOLE_SERVE -u CONSOLE_DAEMON \
+        CONSOLE_ENV=dev CONSOLE_STORAGE_DIR="$SERVER_DIR" CONSOLE_REMOTE="$REMOTE" \
+        CONSOLE_RELAY="$RELAY" PORT="$PORT" \
+        "$SERVER_BIN" pair --json 2>"$LOG_DIR/pair.err"
+}
+
+server_json() {
+    local pid dpid pair dpid_json
+    pid="$(server_pid)"
+    dpid="$(desktop_pid)"
+    pair="$(pair_json)"
+    if [[ -n "$dpid" ]]; then dpid_json="$dpid"; else dpid_json=null; fi
+    jq -n --argjson pair "$pair" \
+        --arg host "http://127.0.0.1:$PORT" \
+        --arg workDir "$WORK_DIR" --arg stateDir "$STATE_DIR" \
+        --arg serverLog "$LOG_DIR/server.log" --arg desktopLog "$LOG_DIR/desktop.log" \
+        --argjson pid "${pid:-null}" \
+        --argjson dpid "$dpid_json" \
+        '{server:{pid:$pid,host:$host,port:($host|split(":")|last|tonumber),health:($host+"/health"),log:$serverLog},pair:$pair,desktop:{pid:$dpid,stateDir:$stateDir,log:$desktopLog},workDir:$workDir}'
+}
+
+build_server() {
+    if [[ -x "$SERVER_BIN" ]]; then return; fi
+    SERVER_BIN="$REPO_ROOT/console"
+    log "Building Go server..."
+    go -C apps/server-go build -ldflags="-s -w" -trimpath -o "$SERVER_BIN" ./cmd/console
+}
+
+build_desktop() {
+    [[ -n "$DESKTOP_BIN" && -x "$DESKTOP_BIN" ]] && return
+    DESKTOP_BIN="$REPO_ROOT/apps/desktop/target/debug/console"
+    [[ -x "$DESKTOP_BIN" ]] && return
+    DESKTOP_BIN="$REPO_ROOT/target/debug/console"
+    [[ -x "$DESKTOP_BIN" ]] && return
+    log "Building desktop app (first run may take a while)..."
+    cargo build --manifest-path apps/desktop/Cargo.toml -p console-app
+}
+
+cmd_start() {
+    local interactive=false no_desktop=false
+    while (( $# )); do
+        case "$1" in
+            --port) PORT="${2:?--port needs a value}"; shift 2 ;;
+            --host) HOST="${2:?--host needs a value}"; shift 2 ;;
+            --dir) WORK_DIR="${2:?--dir needs a value}"; shift 2 ;;
+            --desktop) DESKTOP_BIN="${2:?--desktop needs a value}"; shift 2 ;;
+            --remote) REMOTE="${2:?--remote needs a value}"; shift 2 ;;
+            --relay) RELAY="${2:?--relay needs a value}"; shift 2 ;;
+            --no-desktop) no_desktop=true; shift ;;
+            --interactive) interactive=true; shift ;;
+            *) die "unknown start option: $1" ;;
+        esac
+    done
+    require jq; require curl
+    RUN_DIR="$WORK_DIR/run"; LOG_DIR="$WORK_DIR/logs"
+    SERVER_DIR="$WORK_DIR/server"
+    STATE_DIR="${HARNESS_STATE_DIR:-$WORK_DIR/desktop-state}"
+
+    if alive "$(server_pid)"; then die "harness already running; use scripts/harness status or stop"; fi
+    mkdir -p "$RUN_DIR" "$LOG_DIR" "$SERVER_DIR" "$STATE_DIR"
+    build_server
+
+    log "Starting server on $HOST:$PORT"
+    env -u CONSOLE_SERVE -u CONSOLE_DAEMON \
+    CONSOLE_ENV=dev CONSOLE_STORAGE_DIR="$SERVER_DIR" CONSOLE_REMOTE="$REMOTE" \
+    CONSOLE_RELAY="$RELAY" PORT="$PORT" CONSOLE_SERVE=1 CONSOLE_DAEMON=true LOG_LEVEL=info \
+        "$SERVER_BIN" >"$LOG_DIR/server.log" 2>&1 &
+    echo $! > "$RUN_DIR/server.pid"
+    local server_pid_value
+    server_pid_value="$(server_pid)"
+    if ! wait_http "http://127.0.0.1:$PORT/health" "$server_pid_value" 30; then
+        die "server did not become healthy; see $LOG_DIR/server.log"
+    fi
+
+    # iroh publishes its node ID a moment after /health. Wait for it when the
+    # operator asked for iroh, so the desktop can dial the encrypted address
+    # rather than a loopback fallback.
+    if [[ "$REMOTE" != off && "${RELAY:-}" != 0 ]]; then
+        for ((i=0; i<100; i++)); do
+            [[ -f "$SERVER_DIR/tunnel/iroh.json" ]] && break
+            sleep 0.2
+        done
+    fi
+
+    local pair grant host
+    pair="$(pair_json)"
+    grant="$(jq -r '.code' <<<"$pair")"
+    [[ -n "$grant" && "$grant" != null ]] || die "no pairing grant; see $LOG_DIR/pair.err"
+    host="$(jq -r '.nodeId // "" | if . == "" then "" else "console-iroh://" + . end' <<<"$pair")"
+    [[ -n "$host" ]] || host="$HOST:$PORT"
+
+    printf '%s' "$host" > "$RUN_DIR/host"
+    printf '%s' "$grant" > "$RUN_DIR/grant"
+    chmod 600 "$RUN_DIR/grant"
+
+    if [[ "$no_desktop" == false ]]; then
+        build_desktop
+        log "Launching desktop app with a pre-paired profile..."
+        CONSOLE_ENV=dev CONSOLE_STATE_DIR="$STATE_DIR" CONSOLE_BACKEND_URL="$host" \
+        CONSOLE_HARNESS_HOST="$host" CONSOLE_HARNESS_GRANT="$grant" \
+            "$DESKTOP_BIN" >"$LOG_DIR/desktop.log" 2>&1 &
+        echo $! > "$RUN_DIR/desktop.pid"
+        sleep 1
+        if ! alive "$(desktop_pid)"; then
+            die "desktop exited immediately; see $LOG_DIR/desktop.log"
+        fi
+    fi
+
+    server_json
+    if [[ "$interactive" == true ]]; then
+        log "Press Ctrl+C to stop the harness"
+        trap 'cmd_stop >/dev/null 2>&1 || true; exit 0' INT TERM
+        wait
+    fi
+}
+
+cmd_status() {
+    require jq
+    local pid
+    pid="$(server_pid)"
+    if ! alive "$pid"; then
+        echo '{"running":false}'
+        return 1
+    fi
+    server_json | jq '. + {running:true}'
+}
+
+cmd_pair() {
+    require jq
+    local pid
+    pid="$(server_pid)"
+    alive "$pid" || die "harness is not running"
+    pair_json
+}
+
+cmd_stop() {
+    local pid dpid i
+    dpid="$(desktop_pid)"
+    if alive "$dpid"; then log "Stopping desktop $dpid"; kill "$dpid" 2>/dev/null || true; fi
+    pid="$(server_pid)"
+    if alive "$pid"; then log "Stopping server $pid"; kill -TERM "$pid" 2>/dev/null || true; fi
+    for ((i=0; i<50; i++)); do alive "$pid" || break; sleep 0.1; done
+    alive "$pid" && kill -KILL "$pid" 2>/dev/null || true
+    alive "$dpid" && kill -KILL "$dpid" 2>/dev/null || true
+    rm -f "$RUN_DIR/server.pid" "$RUN_DIR/desktop.pid" "$RUN_DIR/host" "$RUN_DIR/grant"
+    echo '{"stopped":true}'
+}
+
+# status/pair/stop accept --dir as their only option.
+if [[ "${2:-}" == --dir && -n "${3:-}" ]]; then
+    WORK_DIR="$3"
+    RUN_DIR="$WORK_DIR/run"
+    LOG_DIR="$WORK_DIR/logs"
+fi
+SERVER_DIR="$WORK_DIR/server"
+case "${1:-}" in
+    start) shift; cmd_start "$@" ;;
+    status) cmd_status ;;
+    pair) shift; cmd_pair "$@" ;;
+    stop) cmd_stop ;;
+    -h|--help|help|'') usage ;;
+    *) usage >&2; exit 2 ;;
+esac
