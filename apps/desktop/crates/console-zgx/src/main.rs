@@ -181,7 +181,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     })
     .run(move |cx: &mut WindowContext| {
         theme::register(cx);
-        let state = state::AppState::new(&mut cx.ui, servers.clone());
+        let state = state::AppState::new(&mut cx.ui, cx.tasks.clone(), servers.clone());
         state.active_tab.set(initial_tab);
         let view = shell::shell(&state, cx);
         cx.render(view);

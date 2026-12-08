@@ -34,6 +34,7 @@ pub mod toolcalls;
 pub mod turn_changes;
 pub mod working_indicator;
 
+pub use cite_overlay::cite_popup;
 pub use change_chips::{
     ChangesSummary, OpenChangeHandler, ToggleChangesHandler, TurnChange, TurnChanges,
     turn_change_chips,

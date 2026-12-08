@@ -70,6 +70,8 @@ use crate::server_config::ServerConfig;
 
 #[derive(Clone)]
 pub struct AppState {
+    pub ui: zgx::widgets::WeakUi,
+    pub tasks: zgx_desktop::TaskSpawner,
     pub servers: Vec<ServerConfig>,
     pub server_filter: Signal<Option<usize>>,
     pub env_filter_open: Signal<bool>,
@@ -102,6 +104,8 @@ pub struct AppState {
     pub composer_text: Signal<String>,
     pub open_files: Signal<HashMap<String, Result<String, String>>>,
     pub loading_files: Signal<HashSet<String>>,
+    pub open_diffs: Signal<HashMap<String, Result<String, String>>>,
+    pub loading_diffs: Signal<HashSet<String>>,
     pub tool_calls_state: Rc<RefCell<ToolCallsState>>,
     pub thinking_expanded: Rc<RefCell<HashSet<String>>>,
     pub expanded_user_messages: Rc<RefCell<HashSet<String>>>,
@@ -132,7 +136,7 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn new(ui: &mut Ui, servers: Vec<ServerConfig>) -> Self {
+    pub fn new(ui: &mut Ui, tasks: zgx_desktop::TaskSpawner, servers: Vec<ServerConfig>) -> Self {
         let persisted_environments = servers.iter().map(Environment::from).collect();
         let saved_workspace = persistence::load_workspace_layout();
         let workspace_seeded = saved_workspace.as_ref().is_some_and(|saved| {
@@ -143,6 +147,8 @@ impl AppState {
             })
         });
         Self {
+            ui: ui.downgrade(),
+            tasks,
             servers,
             server_filter: ui.signal(None),
             env_filter_open: ui.signal(false),
@@ -188,6 +194,8 @@ impl AppState {
             composer_text: ui.signal(String::new()),
             open_files: ui.signal(HashMap::new()),
             loading_files: ui.signal(HashSet::new()),
+            open_diffs: ui.signal(HashMap::new()),
+            loading_diffs: ui.signal(HashSet::new()),
             tool_calls_state: Rc::new(RefCell::new(ToolCallsState::default())),
             thinking_expanded: Rc::new(RefCell::new(HashSet::new())),
             expanded_user_messages: Rc::new(RefCell::new(HashSet::new())),
@@ -291,6 +299,53 @@ impl AppState {
         });
     }
 
+    pub async fn load_diff(&self, path: &str, turn_index: Option<u32>) {
+        let already = self.loading_diffs.with_untracked(|set| set.contains(path));
+        if already {
+            return;
+        }
+        let selected = self.selected_session.get();
+        let Some(server) = selected
+            .as_deref()
+            .and_then(|id| self.server_for_session(id))
+            .or_else(|| self.servers.first().cloned())
+        else {
+            return;
+        };
+        self.loading_diffs.update(|set| {
+            set.insert(path.to_owned());
+        });
+        let client = sessions::client(&server);
+        let result = if let (Some(session_id), Some(turn)) = (selected.as_deref(), turn_index) {
+            client
+                .sessions
+                .get_change_diff(session_id, path, u64::from(turn))
+                .await
+                .map_err(|err| err.to_string())
+        } else {
+            let cwd = selected.as_deref().and_then(|id| {
+                self.sessions.with_untracked(|sessions| {
+                    sessions
+                        .iter()
+                        .find(|s| s.id == id)
+                        .map(|s| s.cwd.clone())
+                })
+            });
+            client
+                .git
+                .get_diff(cwd.as_deref(), Some(path), None)
+                .await
+                .map(|d| d.diff)
+                .map_err(|err| err.to_string())
+        };
+        self.open_diffs.update(|map| {
+            map.insert(path.to_owned(), result);
+        });
+        self.loading_diffs.update(|set| {
+            set.remove(path);
+        });
+    }
+
     pub async fn load_file_tree(&self) {
         let Some(session) = self.selected_session.with_untracked(|selected| {
             selected.as_deref().and_then(|id| {
@@ -320,16 +375,74 @@ impl AppState {
             return;
         };
         let client = sessions::client(&server);
-        self.chat
-            .update(|chat| crate::state::chat::open(chat, session_id));
+        let switching = self
+            .chat
+            .with_untracked(|chat| chat.session_id.as_deref() != Some(session_id));
+        if switching {
+            self.chat
+                .update(|chat| crate::state::chat::open(chat, session_id));
+        }
         match crate::state::chat::load(&client, session_id).await {
-            Ok(snapshot) => self
-                .chat
-                .update(|chat| crate::state::chat::apply_snapshot(chat, session_id, snapshot)),
-            Err(error) => self
-                .chat
-                .update(|chat| crate::state::chat::set_error(chat, error)),
+            Ok(snapshot) => {
+                let working = snapshot.header.status == "working";
+                self.chat
+                    .update(|chat| crate::state::chat::apply_snapshot(chat, session_id, snapshot));
+                if working {
+                    let app = self.clone();
+                    let sid = session_id.to_owned();
+                    self.tasks.spawn(async move {
+                        app.attach_run_stream(&sid).await;
+                    });
+                }
+            }
+            Err(error) => {
+                self.chat
+                    .update(|chat| crate::state::chat::set_error(chat, error));
+            }
         };
+    }
+
+    pub async fn attach_run_stream(&self, session_id: &str) {
+        let Some(server) = self.server_for_session(session_id) else {
+            return;
+        };
+        let client = sessions::client(&server);
+        let Ok(mut stream) = client.runs.attach_run_stream(session_id, None).await else {
+            return;
+        };
+        use futures_util::StreamExt;
+        while let Some(item) = stream.next().await {
+            if self.selected_session.with_untracked(|s| s.as_deref() != Some(session_id)) {
+                break;
+            }
+            match item {
+                Ok(item) => {
+                    let should_reload = matches!(
+                        item.event,
+                        console_core::AgentSessionEvent::ModelStreamStart { .. }
+                            | console_core::AgentSessionEvent::ModelStreamEnd { .. }
+                            | console_core::AgentSessionEvent::ToolExecutionStart { .. }
+                            | console_core::AgentSessionEvent::ToolExecutionResult { .. }
+                            | console_core::AgentSessionEvent::ToolExecutionEnd { .. }
+                            | console_core::AgentSessionEvent::TurnEnd { .. }
+                            | console_core::AgentSessionEvent::SessionEnd
+                            | console_core::AgentSessionEvent::Error { .. }
+                    );
+                    if should_reload {
+                        if let Ok(snapshot) = crate::state::chat::load(&client, session_id).await {
+                            self.chat.update(|chat| {
+                                crate::state::chat::apply_snapshot(chat, session_id, snapshot)
+                            });
+                        }
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        if let Ok(snapshot) = crate::state::chat::load(&client, session_id).await {
+            self.chat
+                .update(|chat| crate::state::chat::apply_snapshot(chat, session_id, snapshot));
+        }
     }
 
     pub async fn send_prompt(&self, session_id: &str, prompt: String) {
@@ -486,7 +599,44 @@ impl AppState {
         }
     }
 
+    pub fn workspace_key_for_session(&self, session: &RemoteSession) -> Option<String> {
+        let project = self.projects.with_untracked(|projects| {
+            session
+                .row
+                .project_id
+                .as_deref()
+                .and_then(|id| projects.iter().find(|p| p.id == id))
+                .or_else(|| {
+                    (!session.cwd.is_empty())
+                        .then(|| projects.iter().find(|p| p.path == session.cwd))
+                        .flatten()
+                })
+                .cloned()
+        });
+        let raw_key = match project {
+            Some(project) => Some(
+                match console_core::session_checkout_path(&session.row, Some(&project.path)) {
+                    Some(path) => console_core::worktree_workspace_key(&project.id, path),
+                    None => console_core::session_workspace_key(&project.id, &session.id),
+                },
+            ),
+            None => console_core::workspace_key_for_session(&session.row, None),
+        };
+        raw_key.map(|key| format!("{}:{key}", session.server))
+    }
+
     pub fn open_chat_session(&self, session: &RemoteSession) {
+        let switching = self
+            .selected_session
+            .with_untracked(|s| s.as_deref() != Some(session.id.as_str()));
+        if switching {
+            self.tool_calls_state.borrow_mut().clear();
+            self.thinking_expanded.borrow_mut().clear();
+            self.expanded_user_messages.borrow_mut().clear();
+            self.changes_expanded.borrow_mut().clear();
+            self.transcript_ui_rev.update(|r| *r += 1);
+        }
+        let target_key = self.workspace_key_for_session(session);
         let tab = tabs::chat_tab(
             &session.id,
             session.display_title(),
@@ -494,15 +644,32 @@ impl AppState {
             session.row.project_id.clone(),
         );
         let tab_id = tab.id();
+        let mut needs_files_seed = false;
         self.panes.update(|panes| {
+            if target_key.is_some() {
+                panes.switch_desk(target_key.clone());
+            }
             if let Some(pane) = panes.chat_pane_for_session(&session.id) {
                 panes.select_tab(&pane, &tab_id, now_ms());
             } else {
                 panes.open_chat_tab(&session.id, tab, now_ms());
             }
+            needs_files_seed = !panes.root.leaves().iter().any(|leaf| {
+                leaf.tabs
+                    .iter()
+                    .any(|t| !matches!(t, WorkspaceTabConfig::Chat { .. }))
+            });
         });
         self.selected_session.set(Some(session.id.clone()));
-        self.save_workspace_layout();
+        if needs_files_seed {
+            self.open_secondary_tab(WorkspaceTabConfig::FileTree {
+                title: "Files".into(),
+                project_id: session.row.project_id.clone(),
+                last_active_at_ms: Some(now_ms()),
+            });
+        } else {
+            self.save_workspace_layout();
+        }
     }
 
     pub fn open_secondary_tab(&self, tab: WorkspaceTabConfig) {
@@ -583,24 +750,68 @@ impl AppState {
         let Some(server) = self.servers.get(index).cloned() else {
             return;
         };
-        let state = self.clone();
-        if let Err(error) = events::watch(&server, None, move |frame| {
-            let summary = events::summarize(&frame);
-            state.event_log.update(|log| {
-                log.push(summary);
-                if log.len() > 64 {
-                    log.remove(0);
+        let mut cursor: Option<i64> = None;
+        let mut backoff_ms: u64 = 1_000;
+        loop {
+            let state = self.clone();
+            let mut next_cursor = cursor;
+            let mut needs_refresh = false;
+            let mut reload_session: Option<String> = None;
+            let res = events::watch(&server, cursor, |frame| {
+                let summary = events::summarize(&frame);
+                state.event_log.update(|log| {
+                    log.push(summary);
+                    if log.len() > 64 {
+                        log.remove(0);
+                    }
+                });
+                match frame {
+                    console_core::BusFrame::Event(event) => {
+                        next_cursor = console_shared::cursors::advance(next_cursor, Some(event.seq));
+                        match event.entity.as_str() {
+                            "session" | "project" => {
+                                needs_refresh = true;
+                            }
+                            "message" => {
+                                if let Some(sid) = event
+                                    .data
+                                    .as_deref()
+                                    .and_then(console_shared::realtime::message_session_id)
+                                {
+                                    if state.selected_session.with_untracked(|s| s.as_deref() == Some(sid.as_str())) {
+                                        reload_session = Some(sid);
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    console_core::BusFrame::Reset(reset) => {
+                        next_cursor = Some(console_shared::cursors::reset(reset.seq));
+                        needs_refresh = true;
+                    }
                 }
-            });
-            if events::is_reset(&frame) {
-                state
-                    .event_log
-                    .update(|log| log.push("bus reset: refresh needed".into()));
+                if let Some(sid) = reload_session.take() {
+                    let app = state.clone();
+                    state.tasks.spawn(async move {
+                        app.load_chat(&sid).await;
+                    });
+                }
+                if needs_refresh {
+                    needs_refresh = false;
+                    let app = state.clone();
+                    state.tasks.spawn(async move {
+                        app.refresh().await;
+                    });
+                }
+            })
+            .await;
+            cursor = next_cursor;
+            if let Err(error) = res {
+                errors::push(self.error_log.clone(), error);
             }
-        })
-        .await
-        {
-            errors::push(self.error_log.clone(), error);
+            tokio::time::sleep(std::time::Duration::from_millis(backoff_ms)).await;
+            backoff_ms = console_shared::realtime::next_retry_delay_ms(backoff_ms);
         }
     }
 }

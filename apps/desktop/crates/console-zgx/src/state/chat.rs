@@ -7,8 +7,8 @@
 use std::collections::{HashMap, HashSet};
 
 use console_core::{
-    AskQuestionRequest, ConsoleClient, SessionDetailResponse, SessionHeader, SessionPrompt,
-    ToolResult, Turn, UpdateSessionDto,
+    AskQuestionRequest, ConsoleClient, SessionDetailResponse, SessionFileChange, SessionHeader,
+    SessionPrompt, ToolResult, Turn, UpdateSessionDto,
 };
 
 pub const OLDER_PAGE_SIZE: usize = 40;
@@ -19,6 +19,7 @@ pub struct ChatState {
     pub session_id: Option<String>,
     pub header: Option<SessionHeader>,
     pub turns: Vec<Turn>,
+    pub changes: Vec<SessionFileChange>,
     pub pagination: Option<Pagination>,
     pub prompts: Vec<SessionPrompt>,
     pub pending_question: Option<AskQuestionRequest>,
@@ -33,6 +34,7 @@ impl PartialEq for ChatState {
         self.session_id == other.session_id
             && self.header == other.header
             && self.turns.len() == other.turns.len()
+            && self.changes.len() == other.changes.len()
             && self.pagination == other.pagination
             && self.loading == other.loading
             && self.loading_older == other.loading_older
@@ -79,6 +81,7 @@ pub struct BootstrapDraft {
 pub struct ChatSnapshot {
     pub header: SessionHeader,
     pub turns: Vec<Turn>,
+    pub changes: Vec<SessionFileChange>,
     pub pagination: Pagination,
     pub suggestions: Vec<String>,
     pub pending_question: Option<AskQuestionRequest>,
@@ -91,6 +94,7 @@ impl ChatState {
             session_id: None,
             header: None,
             turns: Vec::new(),
+            changes: Vec::new(),
             pagination: None,
             prompts: Vec::new(),
             pending_question: None,
@@ -113,6 +117,7 @@ impl ChatState {
 pub fn open(state: &mut ChatState, session_id: &str) {
     state.session_id = Some(session_id.to_owned());
     state.turns.clear();
+    state.changes.clear();
     state.prompts.clear();
     state.pagination = None;
     state.pending_question = None;
@@ -126,6 +131,7 @@ pub fn apply_snapshot(state: &mut ChatState, session_id: &str, snapshot: ChatSna
     state.session_id = Some(session_id.to_owned());
     state.header = Some(snapshot.header);
     state.turns = snapshot.turns;
+    state.changes = snapshot.changes;
     state.pagination = Some(snapshot.pagination);
     state.pending_question = snapshot.pending_question;
     state.prompts.clear();
@@ -246,10 +252,16 @@ pub async fn load(client: &ConsoleClient, session_id: &str) -> Result<ChatSnapsh
         text: draft.text,
         updated_at: draft.updated_at,
     });
+    let changes = client
+        .sessions
+        .get_changes_without_diff(session_id)
+        .await
+        .unwrap_or_default();
 
     Ok(ChatSnapshot {
         header: detail.header,
         turns: detail.turns,
+        changes,
         pagination,
         suggestions: bootstrap.suggestions,
         pending_question: pending,

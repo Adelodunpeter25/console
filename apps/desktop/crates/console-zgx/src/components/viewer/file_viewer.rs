@@ -11,9 +11,7 @@ pub fn file_path_header(path: &str) -> View {
         Some(index) => (path[..=index].to_string(), path[index + 1..].to_string()),
         None => (String::new(), path.to_string()),
     };
-    let key = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
-    let icon = FileTypeIcon::from_key(&key)
-        .filter(|_| key != name.to_ascii_lowercase())
+    let icon = FileTypeIcon::from_key(console_shared::icons::file_icon_key(&name))
         .unwrap_or(FileTypeIcon::File);
     div()
         .shrink_0()

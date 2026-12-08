@@ -173,12 +173,7 @@ impl WorkspaceTabBar {
                     .file_name()
                     .and_then(|n| n.to_str())
                     .unwrap_or(path);
-                // console-shared's icon table is not a dependency here; the
-                // extension doubles as the icon key, falling back to a plain
-                // file mark.
-                let key = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
-                let icon = FileTypeIcon::from_key(&key)
-                    .filter(|_| key != name.to_ascii_lowercase())
+                let icon = FileTypeIcon::from_key(console_shared::icons::file_icon_key(name))
                     .unwrap_or(FileTypeIcon::File);
                 file_type_color_icon(icon, 13.)
             }

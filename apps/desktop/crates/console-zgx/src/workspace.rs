@@ -6,7 +6,10 @@ use zgx::{compose::prelude::*, platform::PlatformService, theme::token};
 
 use crate::{
     components::{
-        chat::{CopyHandler, ForkHandler, ToolCallsAction, TranscriptRowState, transcript_row},
+        chat::{
+            CopyHandler, ForkHandler, OpenChangeHandler, ToolCallsAction, TranscriptRowState,
+            cite_popup, group_turn_changes, transcript_row,
+        },
         common::{self, Action, ComposerInput, ComposerView},
         editor,
         inspector::{GitBadge, render_file_tree},
@@ -37,6 +40,7 @@ fn chat_content(state: &AppState, session_id: Option<&str>) -> View {
 
     let transcript = if showing_loaded_chat && !chat.turns.is_empty() {
         let turns = chat.turns.clone();
+        let changes = chat.changes.clone();
         let scroll_to = state.chat_scroll.clone();
         let app = state.clone();
         let fork_from = active_session.clone().unwrap_or_default();
@@ -58,7 +62,7 @@ fn chat_content(state: &AppState, session_id: Option<&str>) -> View {
                     app.fork_session(&session_id, &message_id).await;
                 });
             });
-            let turn_changes = HashMap::new();
+            let turn_changes = group_turn_changes(&changes);
             let expanded_user_messages = app.expanded_user_messages.borrow().clone();
             let changes_expanded = app.changes_expanded.borrow().clone();
 
@@ -134,6 +138,26 @@ fn chat_content(state: &AppState, session_id: Option<&str>) -> View {
                 ch_rev.update(|r| *r += 1);
             });
 
+            let open_change_app = app.clone();
+            let open_change_tasks = cx.tasks();
+            let on_open_change: OpenChangeHandler = Rc::new(move |path, turn_index, _diff| {
+                let title = std::path::Path::new(&path)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or(&path)
+                    .to_owned();
+                open_change_app.open_secondary_tab(WorkspaceTabConfig::Diff {
+                    path: path.clone(),
+                    title,
+                    project_id: None,
+                    last_active_at_ms: Some(now_ms()),
+                });
+                let load_app = open_change_app.clone();
+                open_change_tasks.spawn(async move {
+                    load_app.load_diff(&path, Some(turn_index)).await;
+                });
+            });
+
             let rows_state = TranscriptRowState {
                 turn_changes: &turn_changes,
                 expanded_user_messages: &expanded_user_messages,
@@ -142,7 +166,7 @@ fn chat_content(state: &AppState, session_id: Option<&str>) -> View {
                 changes_expanded,
                 on_toggle_user_expand: Some(on_toggle_user_expand),
                 on_toggle_turn_changes: Some(on_toggle_turn_changes),
-                on_open_change: None,
+                on_open_change: Some(on_open_change),
                 on_thinking_toggle: Some(on_thinking_toggle),
                 on_tool_calls_action: Some(on_tool_calls_action),
                 on_fork: Some(on_fork),
@@ -151,11 +175,96 @@ fn chat_content(state: &AppState, session_id: Option<&str>) -> View {
             let rows: Vec<View> = (0..turns.len())
                 .map(|index| transcript_row(&turns, index, &rows_state))
                 .collect();
-            scroll(scroll_to.clone())
+
+            let selection_popup = cx.state(None::<(f32, f32, String)>);
+            let popup_for_event = selection_popup.clone();
+            let ui_for_event = app.ui.clone();
+            let transcript_scroll = scroll(scroll_to.clone())
                 .grow()
                 .min_h(0.)
                 .scrollbar(true)
-                .child(column().w_full().gap(10.).p(18.).children(rows))
+                .selectable(true)
+                .on_event(move |cx| {
+                    if cx.phase == zgx::input::EventPhase::Capture {
+                        return;
+                    }
+                    if let zgx::input::InputEvent::PointerUp {
+                        x,
+                        y,
+                        button: zgx::input::PointerButton::Primary,
+                    } = cx.event
+                    {
+                        if let Some(ui) = ui_for_event.upgrade() {
+                            if ui.has_text_selection() {
+                                let selected = ui.selected_text();
+                                if !selected.trim().is_empty() {
+                                    let b = ui.scene.borrow().bounds(cx.current_target);
+                                    let origin = (b.x, b.y);
+                                    let rel_x = (x - origin.0 - 30.).max(8.);
+                                    let rel_y = (y - origin.1 - 40.).max(8.);
+                                    popup_for_event.set(Some((rel_x, rel_y, selected)));
+                                    return;
+                                }
+                            }
+                        }
+                        popup_for_event.set(None);
+                    }
+                })
+                .child(column().w_full().gap(10.).p(18.).children(rows));
+
+            let popup_state = selection_popup.get();
+            let mut container = div()
+                .relative()
+                .w_full()
+                .grow()
+                .min_h(0.)
+                .flex()
+                .flex_col()
+                .child(transcript_scroll);
+
+            if let Some((px, py, selected_text)) = popup_state {
+                let cite_app = app.clone();
+                let cite_popup_sig = selection_popup.clone();
+                let cite_ui = app.ui.clone();
+                let cite_text = selected_text.clone();
+                let on_cite: Rc<dyn Fn()> = Rc::new(move || {
+                    let quoted = cite_text
+                        .lines()
+                        .map(|line| format!("> {line}"))
+                        .collect::<Vec<_>>()
+                        .join("
+");
+                    cite_app.composer_text.update(|buf| {
+                        if !buf.is_empty() && !buf.ends_with('\n') {
+                            buf.push('\n');
+                        }
+                        buf.push_str(&quoted);
+                        buf.push_str("\n\n");
+                    });
+                    if let Some(ui) = cite_ui.upgrade() {
+                        ui.clear_text_selection();
+                    }
+                    cite_popup_sig.set(None);
+                });
+
+                let copy_platform = cx.try_service::<PlatformService>();
+                let copy_popup_sig = selection_popup.clone();
+                let copy_ui = app.ui.clone();
+                let copy_text = selected_text;
+                let on_copy_sel: Rc<dyn Fn()> = Rc::new(move || {
+                    if let Some(platform) = &copy_platform {
+                        platform.0.set_clipboard_text(copy_text.clone());
+                    }
+                    if let Some(ui) = copy_ui.upgrade() {
+                        ui.clear_text_selection();
+                    }
+                    copy_popup_sig.set(None);
+                });
+
+                container = container.child(cite_popup(px, py, on_cite, on_copy_sel));
+            }
+
+            container
         })
     } else if chat.error.is_empty() && (chat.loading || (!showing_loaded_chat && active_session.is_some())) {
         common::chat_loading_skeleton()
@@ -452,11 +561,50 @@ fn content_for(state: &AppState, tab: Option<&WorkspaceTabConfig>) -> View {
                 }
             }
         }
-        Some(WorkspaceTabConfig::Diff { path, .. }) => common::empty_state(
-            IconName::File,
-            path.clone(),
-            "The diff viewer is wired as a tab; server-backed diffs are next.",
-        ),
+        Some(WorkspaceTabConfig::Diff { path, .. }) => {
+            let cached = state.open_diffs.with_untracked(|map| map.get(path).cloned());
+            match cached {
+                Some(Ok(diff_text)) => {
+                    let parsed = console_core::parse_unified_diff(&diff_text);
+                    let lines: Rc<[crate::components::viewer::CodeViewerLine]> =
+                        crate::components::viewer::build_diff_lines(path, &parsed).into();
+                    crate::components::viewer::DiffViewer::new(lines)
+                        .path(path.clone())
+                        .view()
+                }
+                Some(Err(err)) => common::empty_state(IconName::FileDiff, path.clone(), err),
+                None => {
+                    let load_state = state.clone();
+                    let load_path = path.clone();
+                    component(move |cx| {
+                        let app = load_state.clone();
+                        let p = load_path.clone();
+                        cx.tasks().spawn(async move {
+                            app.load_diff(&p, None).await;
+                        });
+                        column()
+                            .w_full()
+                            .h_full()
+                            .min_h(0.)
+                            .child(crate::components::viewer::file_path_header(&load_path))
+                            .child(
+                                column()
+                                    .w_full()
+                                    .grow()
+                                    .p(18.)
+                                    .gap(10.)
+                                    .children([0.55_f32, 0.80, 0.42, 0.70].into_iter().map(|w| {
+                                        div()
+                                            .w_percent(w * 100.)
+                                            .h(12.)
+                                            .rounded(4.)
+                                            .bg(zgx::scene::Color(0x20, 0x20, 0x24, 0x99))
+                                    })),
+                            )
+                    })
+                }
+            }
+        }
         Some(WorkspaceTabConfig::Browser { .. }) => common::empty_state(
             IconName::Globe,
             "Browser",
@@ -472,11 +620,57 @@ fn content_for(state: &AppState, tab: Option<&WorkspaceTabConfig>) -> View {
             "Computer",
             "The computer tab is available through the workspace model.",
         ),
-        Some(WorkspaceTabConfig::Settings { .. }) => common::empty_state(
-            IconName::Settings,
-            "Settings",
-            "The ported settings view is ready to wire next.",
-        ),
+        Some(WorkspaceTabConfig::Settings { .. }) => {
+            let settings_state = state.clone();
+            component(move |cx| {
+                use crate::components::settings::{
+                    EnvironmentRow, ProbeState, ServersPage, SettingsShell, SettingsTab,
+                };
+                let active_tab = cx.state(SettingsTab::Servers);
+                let scroll_offset = cx.state(0.0_f32);
+                let tab = active_tab.get();
+                let envs: Vec<EnvironmentRow> = settings_state
+                    .servers
+                    .iter()
+                    .map(|s| EnvironmentRow {
+                        id: s.name.clone(),
+                        name: s.name.clone(),
+                        url: s.url.clone(),
+                        probe_state: ProbeState::Ok,
+                    })
+                    .collect();
+                let noop1: Rc<dyn Fn(String)> = Rc::new(|_| {});
+                let noop_bool: Rc<dyn Fn(bool)> = Rc::new(|_| {});
+                let noop: Rc<dyn Fn()> = Rc::new(|| {});
+                let content = match tab {
+                    SettingsTab::Servers => ServersPage {
+                        environments: envs,
+                        on_toggle_add: noop_bool,
+                        on_pair_device: noop,
+                        on_probe: noop1.clone(),
+                        on_edit: noop1.clone(),
+                        on_remove: noop1,
+                    }
+                    .view(),
+                    other => common::empty_state(
+                        IconName::Settings,
+                        other.title(),
+                        "Settings section ready.",
+                    ),
+                };
+                let set_tab = active_tab.clone();
+                SettingsShell {
+                    active_tab: tab,
+                    on_select_tab: Rc::new(move |next| {
+                        set_tab.set(next);
+                    }),
+                    content,
+                    server_selector: None,
+                    scroll_offset,
+                }
+                .view()
+            })
+        }
         None => common::empty_state(
             IconName::ChatRoundLine,
             "No tab open",
@@ -787,8 +981,9 @@ pub fn workspace(state: &AppState) -> View {
             let chat = keys.chat.get();
             let ui_rev = keys.transcript_ui_rev.get();
             let open_files_len = keys.open_files.get().len();
+            let open_diffs_len = keys.open_diffs.get().len();
             vec![format!(
-                "{:?}:{}:{:?}:{}:{}:{:?}:{file_error}:{}:{:?}:{}:{}:{}:{}",
+                "{:?}:{}:{:?}:{}:{}:{:?}:{file_error}:{}:{:?}:{}:{}:{}:{}:{}",
                 panes.root,
                 sessions.len(),
                 selected,
@@ -800,7 +995,8 @@ pub fn workspace(state: &AppState) -> View {
                 chat.error,
                 chat.loading,
                 ui_rev,
-                open_files_len
+                open_files_len,
+                open_diffs_len
             )]
         },
         move |_key: String, _| build_workspace(&build),

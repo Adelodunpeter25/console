@@ -213,6 +213,12 @@ fn build_sidebar(state: &AppState, tasks: &TaskSpawner) -> View {
         } else {
             state_for_select.selected_session.set(Some(id.clone()));
         }
+        let load_state = state_for_select.clone();
+        let load_id = id.clone();
+        tasks_for_select.spawn(async move {
+            load_state.load_chat(&load_id).await;
+            load_state.load_file_tree().await;
+        });
         if let Some(server) = state_for_select.server_for_session(&id) {
             let refresh = state_for_select.clone();
             tasks_for_select.spawn(async move {
@@ -333,7 +339,14 @@ fn build_sidebar(state: &AppState, tasks: &TaskSpawner) -> View {
     let on_rename: Action1<String> = Rc::new(|_| {});
     let noop: Action = Rc::new(|| {});
     let on_resize_start: Action1<f32> = Rc::new(|_| {});
-    let on_open_settings: Action = Rc::new(|| {});
+    let settings_state = state.clone();
+    let on_open_settings: Action = Rc::new(move || {
+        settings_state.open_secondary_tab(console_core::WorkspaceTabConfig::Settings {
+            title: "Settings".into(),
+            active_tab: None,
+            last_active_at_ms: Some(crate::state::panes::now_ms()),
+        });
+    });
 
     let env_filter_open = state.env_filter_open.clone();
     let state_for_env = state.clone();
