@@ -11,6 +11,7 @@ use gpui::{Hsla, Img, Styled, Svg, img, px, svg};
 pub enum IconName {
     TriangleAlert,
     Search,
+    Filter,
     ArrowDown,
     Queue,
     List,
@@ -336,6 +337,7 @@ impl IconName {
         match self {
             Self::TriangleAlert => "icons/triangle-alert.svg",
             Self::Search => "icons/search.svg",
+            Self::Filter => "icons/filter.svg",
             Self::ArrowDown => "icons/arrow-down.svg",
             Self::Queue => "icons/queue.svg",
             Self::List => "icons/list.svg",

@@ -640,6 +640,10 @@ pub struct ConsoleDesktopApp {
     pub sessions_by_env: std::collections::HashMap<String, Rc<[SessionListItem]>>,
     pub projects_by_env: std::collections::HashMap<String, Rc<[ProjectInfo]>>,
     pub sidebar_env_filter: Option<String>,
+    pub sidebar_project_filter: Option<String>,
+    /// Which side panel of the sidebar filter menu is open.
+    pub sidebar_filter_section: Option<console_ui::layout::sidebar::FilterSection>,
+    pub(crate) sidebar_filter_search: Entity<ComposerInput>,
     /// The server a settings page or a new chat starts on. A starting value the
     /// user can change in the page, never a mode: it gates nothing.
     pub selected_server_id: Option<String>,
@@ -678,7 +682,7 @@ pub struct ConsoleDesktopApp {
     /// those asked again while it was: a burst of messages costs one request.
     pub(crate) transcript_refresh_inflight: std::collections::HashSet<String>,
     pub(crate) transcript_refresh_queued: std::collections::HashSet<String>,
-    pub env_filter_menu: console_ui::primitives::ContextMenuHandle,
+    pub sidebar_filter_menu: console_ui::primitives::ContextMenuHandle,
     pub settings_server_menu: console_ui::primitives::ContextMenuHandle,
     /// Saved layouts keyed by (server id, chat id): two servers can hold a chat
     /// with the same id.

@@ -403,6 +403,7 @@ impl ConsoleDesktopApp {
         if self.sidebar_env_filter.as_deref() == Some(&env_id) {
             self.sidebar_env_filter = None;
         }
+        self.sidebar_project_filter = None;
         self.save_persisted_environments();
         crate::window::broadcast_settings_refresh(cx);
         cx.notify();
@@ -654,13 +655,7 @@ impl ConsoleDesktopApp {
         self.select_and_open_session(session_id, cx);
     }
 
-    pub fn merged_sidebar_data(
-        &self,
-    ) -> (
-        std::rc::Rc<[console_core::SessionListItem]>,
-        std::rc::Rc<[console_core::ProjectInfo]>,
-        std::collections::HashMap<String, console_ui::layout::sidebar::SessionRowMeta>,
-    ) {
+    fn merged_lists(&self) -> console_core::MergedLists {
         let empty: std::rc::Rc<[console_core::SessionListItem]> = std::rc::Rc::from([]);
         let empty_projects: std::rc::Rc<[console_core::ProjectInfo]> = std::rc::Rc::from([]);
         let lists: Vec<console_core::ServerLists> = self
@@ -673,7 +668,33 @@ impl ConsoleDesktopApp {
                 projects: self.projects_by_env.get(&env.id).unwrap_or(&empty_projects),
             })
             .collect();
-        let merged = console_core::merge_server_lists(&lists, self.sidebar_env_filter.as_deref());
+        console_core::merge_server_lists(&lists, self.sidebar_env_filter.as_deref())
+    }
+
+    /// Projects the filter menu offers: every project of the servers in view,
+    /// whatever project is currently picked.
+    pub fn sidebar_filter_projects(&self) -> Vec<console_core::ProjectInfo> {
+        self.merged_lists().projects
+    }
+
+    pub fn merged_sidebar_data(
+        &self,
+    ) -> (
+        std::rc::Rc<[console_core::SessionListItem]>,
+        std::rc::Rc<[console_core::ProjectInfo]>,
+        std::collections::HashMap<String, console_ui::layout::sidebar::SessionRowMeta>,
+    ) {
+        use console_core::ProjectInfoExt;
+        let mut merged = self.merged_lists();
+        let picked = self
+            .sidebar_project_filter
+            .as_deref()
+            .and_then(|id| merged.projects.iter().find(|p| p.id == id))
+            .cloned();
+        if let Some(project) = picked {
+            merged.sessions.retain(|s| project.matches_session(s));
+            merged.projects.retain(|p| p.id == project.id);
+        }
         let meta = merged
             .sessions
             .iter()

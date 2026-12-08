@@ -184,6 +184,11 @@ impl ConsoleDesktopApp {
                 .search_field()
                 .placeholder("Search sessions...")
         });
+        let sidebar_filter_search = cx.new(|cx| {
+            ComposerInput::new(window, cx)
+                .search_field()
+                .placeholder("Find project...")
+        });
         // Search field inside the model picker popover. Cleared each time the
         // popover opens and focused a couple of frames later, once the deferred
         // popover subtree has joined the dispatch tree.
@@ -220,6 +225,24 @@ impl ConsoleDesktopApp {
                 super::transcript_wiring::wire_cite_for_active_pane(transcript, transcript_entity);
             });
         }
+        let sidebar_filter_menu = ContextMenuHandle::new(cx).on_toggle({
+            let entity = entity.clone();
+            move |open, _window, cx| {
+                if open && let Some(app) = entity.upgrade() {
+                    cx.defer(move |cx| {
+                        if let Some(window) = cx.active_window() {
+                            let _ = window.update(cx, |_, _window, cx| {
+                                app.update(cx, |this, cx| {
+                                    this.sidebar_filter_section = None;
+                                    this.sidebar_filter_search.update(cx, |input, cx| input.clear(cx));
+                                    cx.notify();
+                                });
+                            });
+                        }
+                    });
+                }
+            }
+        });
         let model_menu = ContextMenuHandle::new(cx).on_toggle({
             let entity = entity.clone();
             let search = model_search.clone();
@@ -548,6 +571,13 @@ impl ConsoleDesktopApp {
             // The commit picker searches on the server, so typing debounces
             // into one query instead of one request per keystroke.
             cx.subscribe(
+                &sidebar_filter_search,
+                |_this, _input, event: &ComposerEvent, cx| match event {
+                    ComposerEvent::Edited | ComposerEvent::Focus => cx.notify(),
+                    _ => {}
+                },
+            ),
+            cx.subscribe(
                 &changes_review_search,
                 |this, _input, event: &ComposerEvent, cx| {
                     if let ComposerEvent::Edited = event {
@@ -802,6 +832,9 @@ impl ConsoleDesktopApp {
             sessions_by_env: std::collections::HashMap::new(),
             projects_by_env: std::collections::HashMap::new(),
             sidebar_env_filter: None,
+            sidebar_project_filter: None,
+            sidebar_filter_section: None,
+            sidebar_filter_search,
             selected_server_id: None,
             last_chat_server_id: None,
             bus_streams: std::collections::HashMap::new(),
@@ -815,7 +848,7 @@ impl ConsoleDesktopApp {
             session_reload_queued: std::collections::HashSet::new(),
             transcript_refresh_inflight: std::collections::HashSet::new(),
             transcript_refresh_queued: std::collections::HashSet::new(),
-            env_filter_menu: console_ui::primitives::ContextMenuHandle::new(cx),
+            sidebar_filter_menu,
             settings_server_menu: console_ui::primitives::ContextMenuHandle::new(cx),
             session_layouts_cache: std::collections::HashMap::new(),
             deleted_sessions: Vec::new(),
