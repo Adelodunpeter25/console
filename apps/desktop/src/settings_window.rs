@@ -85,6 +85,10 @@ impl SettingsWindow {
             .upgrade()
             .map(|app_entity| cx.observe(&app_entity.read(cx).github.clone(), |_, _, cx| cx.notify()));
 
+        let credentials_subscription = app.upgrade().map(|app_entity| {
+            cx.observe(&app_entity.read(cx).provider_credentials.clone(), |_, _, cx| cx.notify())
+        });
+
         let new_env_name_input = cx.new(|cx| {
             let mut input = ComposerInput::new(window, cx).search_field();
             input.set_placeholder("e.g. Production Daemon", cx);
@@ -173,6 +177,7 @@ impl SettingsWindow {
         let mut subscriptions = Vec::new();
         subscriptions.extend(subscription);
         subscriptions.extend(github_subscription);
+        subscriptions.extend(credentials_subscription);
         // A pasted pairing line is the whole connection: the host and the
         // code travel together, separated by a "#". Splitting it here means
         // the user pastes one line and the two fields fill themselves.
@@ -426,6 +431,7 @@ impl SettingsWindow {
             Option<String>,
         )> = {
             let app = app_entity.read(cx);
+            let creds = app.provider_credentials.read(cx);
             app.providers
                 .iter()
                 .filter(|p| p.auth_method == "api-key")
@@ -434,10 +440,10 @@ impl SettingsWindow {
                         p.name.clone(),
                         p.display_name.clone(),
                         p.description.clone(),
-                        app.provider_credentials.get(&p.name).cloned(),
-                        app.provider_credential_busy.contains(&p.name),
-                        app.provider_credential_forms_open.contains(&p.name),
-                        app.provider_credential_error.clone(),
+                        creds.statuses.get(&p.name).cloned(),
+                        creds.busy.contains(&p.name),
+                        creds.forms_open.contains(&p.name),
+                        creds.error.clone(),
                     )
                 })
                 .collect()
@@ -457,7 +463,9 @@ impl SettingsWindow {
                     if let Some(app) = app_handle.upgrade() {
                         app.update(cx, |app_state, cx| {
                             let next = !app_state
-                                .provider_credential_forms_open
+                                .provider_credentials
+                                .read(cx)
+                                .forms_open
                                 .contains(&provider_id);
                             app_state.set_provider_credential_form_open(
                                 provider_id.clone(),
@@ -1211,7 +1219,7 @@ impl Render for SettingsWindow {
                     reports: app.usage_reports.clone(),
                     providers: app.providers.clone(),
                     auth_status: app.auth_status.clone(),
-                    credentials: std::rc::Rc::new(app.provider_credentials.clone()),
+                    credentials: std::rc::Rc::new(app.provider_credentials.read(cx).statuses.clone()),
                     loading: app.usage_loading,
                     on_refresh,
                     on_login,

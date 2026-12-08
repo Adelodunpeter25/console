@@ -610,19 +610,8 @@ pub struct ConsoleDesktopApp {
     /// now, so the footer chip and the floating card can show "Cloning
     /// <name>…" and a second tap waits instead of firing a duplicate clone.
     pub repo_task_cloning: Option<String>,
-    /// Pasted provider API keys, keyed by provider id. Carries only whether a
-    /// key exists and where it came from — never the key, which lives on the
-    /// server and is not readable through any endpoint. See
-    /// state/provider_credentials.rs.
-    pub provider_credentials:
-        std::collections::HashMap<String, console_core::types::ProviderCredentialStatus>,
-    /// Provider ids with a key write or removal in flight, so a row can
-    /// disable its buttons rather than firing duplicate requests.
-    pub provider_credential_busy: std::collections::HashSet<String>,
-    /// Provider ids whose key field is currently showing.
-    pub provider_credential_forms_open: std::collections::HashSet<String>,
-    /// Server-authored failure text for the key fields, shown verbatim.
-    pub provider_credential_error: Option<String>,
+    /// Pasted provider API keys. See state/provider_credentials.rs.
+    pub provider_credentials: Entity<super::provider_credentials::ProviderCredentialSettings>,
     /// Speech-to-text account state. Separate from provider credentials
     /// because these keys are stored server-side for transcription, not chat.
     /// See state/stt.rs.

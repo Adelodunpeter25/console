@@ -27,7 +27,10 @@ impl ConsoleDesktopApp {
         self.usage_loading = false;
         self.models_by_provider = Rc::new(std::collections::HashMap::new());
         self.loading_models.clear();
-        self.provider_credentials.clear();
+        self.provider_credentials.update(cx, |creds, _| {
+            creds.statuses.clear();
+            creds.error = None;
+        });
         self.github.update(cx, |github, _| {
             github.status = None;
             github.error = None;
@@ -35,7 +38,6 @@ impl ConsoleDesktopApp {
         self.integrations.clear();
         self.integrations_loading = false;
         self.integrations_error = None;
-        self.provider_credential_error = None;
         self.stt_error = None;
         self.chrome_profiles.clear();
         self.chrome_selected_profile = None;

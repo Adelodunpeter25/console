@@ -12,6 +12,22 @@
 use super::ConsoleDesktopApp;
 use gpui::Context;
 
+/// Pasted-key state for the Providers page. Its own entity, so a key write
+/// repaints the settings page instead of the whole app.
+#[derive(Default)]
+pub struct ProviderCredentialSettings {
+    /// Whether each provider has a key and where it came from — never the key,
+    /// which lives on the server and is not readable through any endpoint.
+    pub statuses: std::collections::HashMap<String, console_core::types::ProviderCredentialStatus>,
+    /// Provider ids with a key write or removal in flight, so a row can
+    /// disable its buttons rather than firing duplicate requests.
+    pub busy: std::collections::HashSet<String>,
+    /// Provider ids whose key field is currently showing.
+    pub forms_open: std::collections::HashSet<String>,
+    /// Server-authored failure text for the key fields, shown verbatim.
+    pub error: Option<String>,
+}
+
 impl ConsoleDesktopApp {
     /// Ask the server which providers have a key stored.
     ///
@@ -29,16 +45,16 @@ impl ConsoleDesktopApp {
                         if !this.settings_still_shows(&server) {
                             return;
                         }
-                        match result {
-                            Ok(statuses) => {
-                                this.provider_credentials = statuses.providers;
-                                this.provider_credential_error = None;
+                        this.provider_credentials.update(cx, |creds, cx| {
+                            match result {
+                                Ok(statuses) => {
+                                    creds.statuses = statuses.providers;
+                                    creds.error = None;
+                                }
+                                Err(error) => creds.error = Some(error.to_string()),
                             }
-                            Err(error) => {
-                                this.provider_credential_error = Some(error.to_string());
-                            }
-                        }
-                        cx.notify();
+                            cx.notify();
+                        });
                     });
                 }
             });
@@ -59,18 +75,23 @@ impl ConsoleDesktopApp {
         cx: &mut Context<Self>,
     ) {
         let trimmed = api_key.trim().to_string();
-        if trimmed.is_empty() {
-            self.provider_credential_error = Some("Enter an API key.".to_string());
+        let started = self.provider_credentials.update(cx, |creds, cx| {
+            if trimmed.is_empty() {
+                creds.error = Some("Enter an API key.".to_string());
+                cx.notify();
+                return false;
+            }
+            if creds.busy.contains(&provider) {
+                return false;
+            }
+            creds.busy.insert(provider.clone());
+            creds.error = None;
             cx.notify();
+            true
+        });
+        if !started {
             return;
         }
-        if self.provider_credential_busy.contains(&provider) {
-            return;
-        }
-
-        self.provider_credential_busy.insert(provider.clone());
-        self.provider_credential_error = None;
-        cx.notify();
 
         let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
@@ -81,25 +102,25 @@ impl ConsoleDesktopApp {
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
-                        match result {
-                            Ok(response) => {
-                                this.provider_credentials.insert(
-                                    provider.clone(),
-                                    console_core::types::ProviderCredentialStatus {
-                                        configured: response.configured,
-                                        source: response.source,
-                                        updated_at: None,
-                                    },
-                                );
-                                this.provider_credential_error = None;
+                        this.provider_credentials.update(cx, |creds, cx| {
+                            match result {
+                                Ok(response) => {
+                                    creds.statuses.insert(
+                                        provider.clone(),
+                                        console_core::types::ProviderCredentialStatus {
+                                            configured: response.configured,
+                                            source: response.source,
+                                            updated_at: None,
+                                        },
+                                    );
+                                    creds.error = None;
+                                }
+                                // The server's wording is written to be shown as-is.
+                                Err(error) => creds.error = Some(error.to_string()),
                             }
-                            // The server's wording is written to be shown as-is.
-                            Err(error) => {
-                                this.provider_credential_error = Some(error.to_string());
-                            }
-                        }
-                        this.provider_credential_busy.remove(&provider);
-                        cx.notify();
+                            creds.busy.remove(&provider);
+                            cx.notify();
+                        });
                     });
                 }
             });
@@ -112,12 +133,18 @@ impl ConsoleDesktopApp {
     /// Cannot remove a key supplied by the server's environment variable, so
     /// the UI hides the action rather than offering one that does nothing.
     pub fn clear_provider_credential(&mut self, provider: String, cx: &mut Context<Self>) {
-        if self.provider_credential_busy.contains(&provider) {
+        let started = self.provider_credentials.update(cx, |creds, cx| {
+            if creds.busy.contains(&provider) {
+                return false;
+            }
+            creds.busy.insert(provider.clone());
+            creds.error = None;
+            cx.notify();
+            true
+        });
+        if !started {
             return;
         }
-        self.provider_credential_busy.insert(provider.clone());
-        self.provider_credential_error = None;
-        cx.notify();
 
         let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
@@ -125,22 +152,24 @@ impl ConsoleDesktopApp {
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
-                        // Drop the cached status either way: if the call failed
-                        // but the key is gone, a stale "Using your API key" row
-                        // would be worse than showing the free tier.
-                        this.provider_credentials.insert(
-                            provider.clone(),
-                            console_core::types::ProviderCredentialStatus {
-                                configured: None,
-                                source: None,
-                                updated_at: None,
-                            },
-                        );
-                        if let Err(error) = result {
-                            this.provider_credential_error = Some(error.to_string());
-                        }
-                        this.provider_credential_busy.remove(&provider);
-                        cx.notify();
+                        this.provider_credentials.update(cx, |creds, cx| {
+                            // Drop the cached status either way: if the call failed
+                            // but the key is gone, a stale "Using your API key" row
+                            // would be worse than showing the free tier.
+                            creds.statuses.insert(
+                                provider.clone(),
+                                console_core::types::ProviderCredentialStatus {
+                                    configured: None,
+                                    source: None,
+                                    updated_at: None,
+                                },
+                            );
+                            if let Err(error) = result {
+                                creds.error = Some(error.to_string());
+                            }
+                            creds.busy.remove(&provider);
+                            cx.notify();
+                        });
                     });
                 }
             });
@@ -155,15 +184,15 @@ impl ConsoleDesktopApp {
         open: bool,
         cx: &mut Context<Self>,
     ) {
-        if open {
-            self.provider_credential_forms_open.insert(provider);
-        } else {
-            self.provider_credential_forms_open.remove(&provider);
-        }
-        // Closing the form must not leave a previous failure on screen.
-        if !open {
-            self.provider_credential_error = None;
-        }
-        cx.notify();
+        self.provider_credentials.update(cx, |creds, cx| {
+            if open {
+                creds.forms_open.insert(provider);
+            } else {
+                creds.forms_open.remove(&provider);
+                // Closing the form must not leave a previous failure on screen.
+                creds.error = None;
+            }
+            cx.notify();
+        });
     }
 }

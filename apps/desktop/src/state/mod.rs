@@ -59,6 +59,7 @@ mod app;
 pub mod types;
 
 pub(crate) use github::GithubSettings;
+pub(crate) use provider_credentials::ProviderCredentialSettings;
 pub(crate) use sidebar_sections::SidebarSections;
 pub use types::{ConsoleDesktopApp, FileMediaDetails, ImageFileState};
 pub(crate) use workspace_snapshot::PaneChatSnapshot;
