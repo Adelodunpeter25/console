@@ -8,7 +8,7 @@ pub use group_header::{
     pinned_group_header, project_header, search_results_group_header, settled_group_header,
     workspaces_label,
 };
-pub use filter::{FilterSection, SidebarFilter};
+pub use filter::SidebarFilter;
 pub use item_row::SessionRowMeta;
 pub use session_card::{
     SidebarHoverManager, dismiss_card, on_card_hover, on_row_hover, render_session_card_content,

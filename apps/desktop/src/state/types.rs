@@ -641,8 +641,6 @@ pub struct ConsoleDesktopApp {
     pub projects_by_env: std::collections::HashMap<String, Rc<[ProjectInfo]>>,
     pub sidebar_env_filter: Option<String>,
     pub sidebar_project_filter: Option<String>,
-    /// Which side panel of the sidebar filter menu is open.
-    pub sidebar_filter_section: Option<console_ui::layout::sidebar::FilterSection>,
     pub(crate) sidebar_filter_search: Entity<ComposerInput>,
     /// The server a settings page or a new chat starts on. A starting value the
     /// user can change in the page, never a mode: it gates nothing.

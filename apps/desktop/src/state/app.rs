@@ -233,7 +233,6 @@ impl ConsoleDesktopApp {
                         if let Some(window) = cx.active_window() {
                             let _ = window.update(cx, |_, _window, cx| {
                                 app.update(cx, |this, cx| {
-                                    this.sidebar_filter_section = None;
                                     this.sidebar_filter_search.update(cx, |input, cx| input.clear(cx));
                                     cx.notify();
                                 });
@@ -833,7 +832,6 @@ impl ConsoleDesktopApp {
             projects_by_env: std::collections::HashMap::new(),
             sidebar_env_filter: None,
             sidebar_project_filter: None,
-            sidebar_filter_section: None,
             sidebar_filter_search,
             selected_server_id: None,
             last_chat_server_id: None,

@@ -730,25 +730,11 @@ impl Render for ConsoleDesktopApp {
                             row_meta,
                             console_ui::layout::sidebar::SidebarFilter {
                                 menu: self.sidebar_filter_menu.clone(),
-                                section: self.sidebar_filter_section,
                                 search: self.sidebar_filter_search.clone(),
                                 search_query: self.sidebar_filter_search.read(cx).content().to_string(),
                                 env: self.sidebar_env_filter.clone(),
                                 project: self.sidebar_project_filter.clone(),
                                 projects: self.sidebar_filter_projects(),
-                                on_section: {
-                                    let entity = entity.clone();
-                                    Rc::new(move |section, _w, cx| {
-                                        if let Some(app) = entity.upgrade() {
-                                            app.update(cx, |this, cx| {
-                                                this.sidebar_filter_section = section;
-                                                this.sidebar_filter_search
-                                                    .update(cx, |input, cx| input.clear(cx));
-                                                cx.notify();
-                                            });
-                                        }
-                                    })
-                                },
                                 on_env: {
                                     let entity = entity.clone();
                                     Rc::new(move |env: Option<String>, _w, cx| {

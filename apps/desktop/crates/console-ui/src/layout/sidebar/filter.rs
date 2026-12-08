@@ -1,4 +1,4 @@
-//! The sidebar's filter button, its two-level menu, and the active-filter chips.
+//! The sidebar's filter button, its menu, and the active-filter chips.
 
 use std::rc::Rc;
 
@@ -9,29 +9,21 @@ use gpui::{
 };
 
 use crate::input::ComposerInput;
-use crate::primitives::menu::{ContextMenuHandle, MenuAlign, popover};
+use crate::primitives::menu::{ContextMenuHandle, MenuAlign, MenuItem, dropdown_menu};
 use crate::primitives::tooltip::Tooltip;
 use crate::primitives::{IconName, app_icon};
 use crate::settings::{EnvironmentRow, ProbeState};
 use crate::theme::Theme;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum FilterSection {
-    Environment,
-    Project,
-}
-
 type Pick = Rc<dyn Fn(Option<String>, &mut Window, &mut App)>;
 
 pub struct SidebarFilter {
     pub menu: ContextMenuHandle,
-    pub section: Option<FilterSection>,
     pub search: Entity<ComposerInput>,
     pub search_query: String,
     pub env: Option<String>,
     pub project: Option<String>,
     pub projects: Vec<ProjectInfo>,
-    pub on_section: Rc<dyn Fn(Option<FilterSection>, &mut Window, &mut App)>,
     pub on_env: Pick,
     pub on_project: Pick,
 }
@@ -79,189 +71,199 @@ pub fn filter_button(
             )
         });
 
-    let section = filter.section;
     let search = filter.search.clone();
     let query = filter.search_query.trim().to_lowercase();
     let env = filter.env.clone();
     let project = filter.project.clone();
     let projects = filter.projects.clone();
     let environments = environments.to_vec();
-    let on_section = filter.on_section.clone();
     let on_env = filter.on_env.clone();
     let on_project = filter.on_project.clone();
 
-    popover(
+    dropdown_menu(
         trigger,
+        "sidebar-filter-menu",
         &filter.menu,
         MenuAlign::BelowLeft,
-        move |handle, _window, _cx| {
-            let panel = || {
-                div()
-                    .w(px(240.0))
-                    .py(px(4.0))
-                    .rounded(px(10.0))
-                    .bg(theme.menu)
-                    .border_1()
-                    .border_color(theme.border_strong)
-                    .shadow_lg()
-                    .flex()
-                    .flex_col()
-            };
-            let env_value = env
-                .as_deref()
-                .and_then(|id| environments.iter().find(|e| e.id == id))
-                .map(|e| e.name.clone());
-            let project_value = project
-                .as_deref()
-                .and_then(|id| projects.iter().find(|p| p.id == id))
-                .map(|p| p.name.clone());
-            let show_env = environments.len() > 1;
-            let open = |target: FilterSection| {
-                let on_section = on_section.clone();
-                move |window: &mut Window, cx: &mut App| {
-                    (on_section)(Some(target), window, cx)
-                }
-            };
-
-            let main = panel()
-                .when(show_env, |card| {
-                    card.child(parent_row(
-                        "filter-env",
-                        theme,
-                        IconName::Server,
-                        "Environment",
-                        env_value,
-                        section == Some(FilterSection::Environment),
-                        open(FilterSection::Environment),
-                    ))
+        move |_| {
+            let mut items = Vec::new();
+            if environments.len() > 1 {
+                let env_value = env
+                    .as_deref()
+                    .and_then(|id| environments.iter().find(|e| e.id == id))
+                    .map(|e| e.name.clone());
+                let (environments, env, on_env) = (environments.clone(), env.clone(), on_env.clone());
+                let item = MenuItem::submenu("Environment", move |handle, _, _| {
+                    environment_panel(theme, handle, &environments, env.as_deref(), &on_env)
                 })
-                .when(!projects.is_empty(), |card| {
-                    card.child(parent_row(
-                        "filter-project",
-                        theme,
-                        IconName::Folder,
-                        "Project",
-                        project_value,
-                        section == Some(FilterSection::Project),
-                        open(FilterSection::Project),
-                    ))
+                .icon(IconName::Server.path());
+                items.push(match env_value {
+                    Some(name) => item.value(name),
+                    None => item.value("All"),
                 });
-
-            let flyout = section.map(|which| match which {
-                FilterSection::Environment => {
-                    let mut card = panel().child(choice_row(
-                        "env-all",
+            }
+            if !projects.is_empty() {
+                let project_value = project
+                    .as_deref()
+                    .and_then(|id| projects.iter().find(|p| p.id == id))
+                    .map(|p| p.name.clone());
+                let (projects, project, on_project, search, query) = (
+                    projects.clone(),
+                    project.clone(),
+                    on_project.clone(),
+                    search.clone(),
+                    query.clone(),
+                );
+                let item = MenuItem::submenu("Project", move |handle, _, cx| {
+                    project_panel(
                         theme,
-                        None,
-                        "All environments",
-                        env.is_none(),
                         handle,
-                        {
-                            let on_env = on_env.clone();
-                            move |w, cx| (on_env)(None, w, cx)
-                        },
-                    ));
-                    for e in &environments {
-                        let id = e.id.clone();
-                        let on_env = on_env.clone();
-                        let dot = match e.probe_state {
-                            ProbeState::Ok => theme.success,
-                            ProbeState::Failed => theme.warning,
-                            _ => theme.text_ghost,
-                        };
-                        let label = if e.probe_state == ProbeState::Failed {
-                            format!("{} (unreachable)", e.name)
-                        } else {
-                            e.name.clone()
-                        };
-                        card = card.child(choice_row(
-                            ElementId::Name(format!("env-{}", e.id).into()),
-                            theme,
-                            Some(dot),
-                            &label,
-                            env.as_deref() == Some(e.id.as_str()),
-                            handle,
-                            move |w, cx| (on_env)(Some(id.clone()), w, cx),
-                        ));
-                    }
-                    card
-                }
-                FilterSection::Project => {
-                    let mut list = div()
-                        .id("filter-project-list")
-                        .max_h(px(220.0))
-                        .overflow_y_scroll()
-                        .flex()
-                        .flex_col()
-                        .child(choice_row(
-                            "project-all",
-                            theme,
-                            None,
-                            "All projects",
-                            project.is_none(),
-                            handle,
-                            {
-                                let on_project = on_project.clone();
-                                move |w, cx| (on_project)(None, w, cx)
-                            },
-                        ));
-                    for p in projects
-                        .iter()
-                        .filter(|p| query.is_empty() || p.name.to_lowercase().contains(&query))
-                    {
-                        let id = p.id.clone();
-                        let on_project = on_project.clone();
-                        list = list.child(choice_row(
-                            ElementId::Name(format!("project-{}", p.id).into()),
-                            theme,
-                            None,
-                            &p.name,
-                            project.as_deref() == Some(p.id.as_str()),
-                            handle,
-                            move |w, cx| (on_project)(Some(id.clone()), w, cx),
-                        ));
-                    }
-                    panel()
-                        .child(
-                            div()
-                                .flex_none()
-                                .mx(px(8.0))
-                                .mb(px(6.0))
-                                .h(px(28.0))
-                                .px(px(8.0))
-                                .rounded(px(7.0))
-                                .border_1()
-                                .border_color(theme.border_strong)
-                                .bg(theme.inset)
-                                .flex()
-                                .items_center()
-                                .gap(px(6.0))
-                                .child(app_icon(IconName::Search, 13.0, theme.text_ghost))
-                                .child(div().flex_1().min_w_0().child(search.clone())),
-                        )
-                        .child(list)
-                }
-            });
-            // Lines the flyout up with the row that opened it.
-            let flyout_offset = if show_env && section == Some(FilterSection::Project) {
-                30.0
-            } else {
-                0.0
-            };
-
-            // One element, so the outside-click test covers the flyout too.
-            div()
-                .id("sidebar-filter-card")
-                .flex()
-                .items_start()
-                .gap(px(4.0))
-                .child(main)
-                .when_some(flyout, |row, flyout| {
-                    row.child(div().mt(px(flyout_offset)).child(flyout))
+                        &projects,
+                        project.as_deref(),
+                        &on_project,
+                        &search,
+                        &query,
+                        cx,
+                    )
                 })
-                .into_any_element()
+                .icon(IconName::Folder.path());
+                items.push(match project_value {
+                    Some(name) => item.value(name),
+                    None => item.value("All"),
+                });
+            }
+            items
         },
     )
+}
+
+fn panel(theme: Theme) -> gpui::Div {
+    div()
+        .w(px(230.0))
+        .py(px(4.0))
+        .rounded(px(10.0))
+        .bg(theme.menu)
+        .border_1()
+        .border_color(theme.border_strong)
+        .shadow_lg()
+        .flex()
+        .flex_col()
+}
+
+fn environment_panel(
+    theme: Theme,
+    handle: &ContextMenuHandle,
+    environments: &[EnvironmentRow],
+    selected: Option<&str>,
+    on_env: &Pick,
+) -> AnyElement {
+    let mut card = panel(theme).child(choice_row(
+        "env-all",
+        theme,
+        None,
+        "All environments",
+        selected.is_none(),
+        handle,
+        {
+            let on_env = on_env.clone();
+            move |w, cx| (on_env)(None, w, cx)
+        },
+    ));
+    for e in environments {
+        let id = e.id.clone();
+        let on_env = on_env.clone();
+        let dot = match e.probe_state {
+            ProbeState::Ok => theme.success,
+            ProbeState::Failed => theme.warning,
+            _ => theme.text_ghost,
+        };
+        let label = if e.probe_state == ProbeState::Failed {
+            format!("{} (unreachable)", e.name)
+        } else {
+            e.name.clone()
+        };
+        card = card.child(choice_row(
+            ElementId::Name(format!("env-{}", e.id).into()),
+            theme,
+            Some(dot),
+            &label,
+            selected == Some(e.id.as_str()),
+            handle,
+            move |w, cx| (on_env)(Some(id.clone()), w, cx),
+        ));
+    }
+    card.into_any_element()
+}
+
+fn project_panel(
+    theme: Theme,
+    handle: &ContextMenuHandle,
+    projects: &[ProjectInfo],
+    selected: Option<&str>,
+    on_project: &Pick,
+    search: &Entity<ComposerInput>,
+    query: &str,
+    cx: &App,
+) -> AnyElement {
+    let mut list = div()
+        .id("filter-project-list")
+        .max_h(px(220.0))
+        .overflow_y_scroll()
+        .flex()
+        .flex_col()
+        .child(choice_row(
+            "project-all",
+            theme,
+            None,
+            "All projects",
+            selected.is_none(),
+            handle,
+            {
+                let on_project = on_project.clone();
+                move |w, cx| (on_project)(None, w, cx)
+            },
+        ));
+    for p in projects
+        .iter()
+        .filter(|p| query.is_empty() || p.name.to_lowercase().contains(query))
+    {
+        let id = p.id.clone();
+        let on_project = on_project.clone();
+        list = list.child(choice_row(
+            ElementId::Name(format!("project-{}", p.id).into()),
+            theme,
+            None,
+            &p.name,
+            selected == Some(p.id.as_str()),
+            handle,
+            move |w, cx| (on_project)(Some(id.clone()), w, cx),
+        ));
+    }
+    let focus = search.read(cx).focus();
+    panel(theme)
+        .child(
+            div()
+                .id("filter-project-find")
+                .flex_none()
+                .mx(px(8.0))
+                .mb(px(6.0))
+                .h(px(28.0))
+                .px(px(8.0))
+                .rounded(px(7.0))
+                .border_1()
+                .border_color(theme.border_strong)
+                .bg(theme.inset)
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                    window.focus(&focus, cx);
+                })
+                .child(app_icon(IconName::Search, 13.0, theme.text_ghost))
+                .child(div().flex_1().min_w_0().child(search.clone())),
+        )
+        .child(list)
+        .into_any_element()
 }
 
 fn row_base(id: impl Into<ElementId>, theme: Theme) -> gpui::Stateful<gpui::Div> {
@@ -278,46 +280,6 @@ fn row_base(id: impl Into<ElementId>, theme: Theme) -> gpui::Stateful<gpui::Div>
         .text_color(theme.text)
         .cursor_default()
         .hover(move |s| s.bg(theme.overlay))
-}
-
-fn parent_row(
-    id: &'static str,
-    theme: Theme,
-    icon: IconName,
-    label: &str,
-    value: Option<String>,
-    open: bool,
-    on_open: impl Fn(&mut Window, &mut App) + 'static,
-) -> AnyElement {
-    let on_open = Rc::new(on_open);
-    row_base(id, theme)
-        .when(open, |el| el.bg(theme.overlay))
-        .on_hover({
-            let on_open = on_open.clone();
-            move |hovered, window, cx| {
-                if *hovered && !open {
-                    on_open(window, cx);
-                }
-            }
-        })
-        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-            on_open(window, cx);
-            cx.stop_propagation();
-        })
-        .child(app_icon(icon, 14.0, theme.text_secondary))
-        .child(div().child(label.to_string()))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .text_right()
-                .text_size(px(11.5))
-                .text_color(if value.is_some() { theme.accent } else { theme.text_tertiary })
-                .child(value.unwrap_or_else(|| "All".to_string())),
-        )
-        .child(app_icon(IconName::ChevronRight, 12.0, theme.text_tertiary))
-        .into_any_element()
 }
 
 fn choice_row(
