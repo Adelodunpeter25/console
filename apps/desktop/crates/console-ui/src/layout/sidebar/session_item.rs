@@ -255,7 +255,7 @@ impl RenderOnce for SidebarSessionItem {
             sidebar::RowStatus::Done => status_slot()
                 .id(status_id())
                 .tooltip(Tooltip::text("Done"))
-                .child(app_icon(IconName::Done, 17.0, theme.success))
+                .child(app_icon(IconName::Done, 19.0, theme.success))
                 .into_any_element(),
             sidebar::RowStatus::Quiet => status_slot().into_any_element(),
         };

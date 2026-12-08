@@ -14,7 +14,7 @@ const ROW_HEIGHT: f32 = 36.0;
 const ROW_PADDING_X: f32 = 6.0;
 const ROW_RADIUS: f32 = 6.0;
 pub const ROW_GAP: f32 = 6.0;
-pub const STATUS_SLOT: f32 = 18.0;
+pub const STATUS_SLOT: f32 = 20.0;
 const TITLE_SIZE: f32 = 13.5;
 
 /// The row shell: fixed height, highlight when active or hovered, children laid
