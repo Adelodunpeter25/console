@@ -73,7 +73,7 @@ impl SettingsWindow {
                 // `modal_open` runs inside event callbacks keyed to the app
                 // entity, where reading the app entity through the map would
                 // panic with "already being updated".
-                this.rename_form_open = app.read(cx).rename_form.is_some();
+                this.rename_form_open = app.read(cx).auth.read(cx).rename_form.is_some();
                 this.stt_form_open = app.read(cx).stt.read(cx).form_open;
                 cx.notify();
             })
@@ -112,6 +112,14 @@ impl SettingsWindow {
 
         let server_auth_subscription = app.upgrade().map(|app_entity| {
             cx.observe(&app_entity.read(cx).server_auth.clone(), |_, _, cx| cx.notify())
+        });
+
+        let auth_subscription = app.upgrade().map(|app_entity| {
+            cx.observe(&app_entity.read(cx).auth.clone(), |this, auth, cx| {
+                // Mirrored for `modal_open`, like the speech-to-text dialog.
+                this.rename_form_open = auth.read(cx).rename_form.is_some();
+                cx.notify();
+            })
         });
 
         let new_env_name_input = cx.new(|cx| {
@@ -204,6 +212,7 @@ impl SettingsWindow {
         subscriptions.extend(github_subscription);
         subscriptions.extend(credentials_subscription);
         subscriptions.extend(stt_subscription);
+        subscriptions.extend(auth_subscription);
         subscriptions.extend(server_auth_subscription);
         subscriptions.extend(update_subscription);
         subscriptions.extend(chrome_subscription);
@@ -427,9 +436,7 @@ impl SettingsWindow {
         // The rename dialog belongs to the app state.
         if let Some(app) = self.app.upgrade() {
             app.update(cx, |app_state, cx| {
-                if app_state.rename_form.take().is_some() {
-                    cx.notify();
-                }
+                app_state.close_rename_form(cx);
                 app_state.set_stt_form_open(false, cx);
             });
         }
@@ -628,6 +635,7 @@ impl Render for SettingsWindow {
         let app = app_entity.read(cx);
         let github = app.github.read(cx);
         let stt = app.stt.read(cx);
+        let auth = app.auth.read(cx);
         let chrome = app.chrome.read(cx);
         let integrations = app.integrations.read(cx);
 
@@ -689,9 +697,7 @@ impl Render for SettingsWindow {
                         && let Some(app) = app_handle.upgrade()
                     {
                         app.update(cx, |app_state, cx| {
-                            if app_state.rename_form.take().is_some() {
-                                cx.notify();
-                            }
+                            app_state.close_rename_form(cx);
                         });
                     }
                     cx.notify();
@@ -908,11 +914,11 @@ impl Render for SettingsWindow {
 
                 ProvidersPage {
                     providers: app.providers.clone(),
-                    auth_status: app.auth_status.clone(),
-                    logging_in: app.auth_logging_in.clone(),
+                    auth_status: auth.status.clone(),
+                    logging_in: auth.logging_in.clone(),
                     on_login,
-                    account_busy: app.account_busy.clone(),
-                    recent_login_account: app.recent_login_account.clone(),
+                    account_busy: auth.account_busy.clone(),
+                    recent_login_account: auth.recent_login_account.clone(),
                     on_account_use: {
                         let app_handle = self.app.clone();
                         Rc::new(
@@ -953,17 +959,15 @@ impl Render for SettingsWindow {
                                 if let Some(app) = app_handle.upgrade() {
                                     input.update(cx, |input, cx| input.set_content(current, cx));
                                     app.update(cx, |app_state, cx| {
-                                        app_state.account_error = None;
-                                        app_state.rename_form = Some((provider, id));
-                                        cx.notify();
+                                        app_state.open_rename_form(provider, id, cx);
                                     });
                                 }
                             },
                         )
                     },
-                    account_error: app.account_error.clone(),
-                    login_error: app.auth_login_error.clone(),
-                    login_url: app.auth_login_url.clone(),
+                    account_error: auth.account_error.clone(),
+                    login_error: auth.login_error.clone(),
+                    login_url: auth.login_url.clone(),
                     on_copy_login_url: Rc::new(|url: String, _w: &mut Window, cx: &mut App| {
                         cx.write_to_clipboard(gpui::ClipboardItem::new_string(url));
                     }),
@@ -1251,7 +1255,7 @@ impl Render for SettingsWindow {
                 UsagePage {
                     reports: app.usage_reports.clone(),
                     providers: app.providers.clone(),
-                    auth_status: app.auth_status.clone(),
+                    auth_status: auth.status.clone(),
                     credentials: std::rc::Rc::new(app.provider_credentials.read(cx).statuses.clone()),
                     loading: app.usage_loading,
                     on_refresh,
@@ -1419,9 +1423,9 @@ impl Render for SettingsWindow {
             .map(|app| {
                 let app = app.read(cx);
                 (
-                    app.rename_form.clone(),
-                    app.account_busy.clone(),
-                    app.account_error.clone(),
+                    app.auth.read(cx).rename_form.clone(),
+                    app.auth.read(cx).account_busy.clone(),
+                    app.auth.read(cx).account_error.clone(),
                 )
             })
             .unwrap_or_default();
@@ -1444,8 +1448,7 @@ impl Render for SettingsWindow {
                 Rc::new(move |_w: &mut Window, cx: &mut App| {
                     if let Some(app) = app_handle.upgrade() {
                         app.update(cx, |app_state, cx| {
-                            app_state.rename_form = None;
-                            cx.notify();
+                            app_state.close_rename_form(cx);
                         });
                     }
                 })
@@ -1460,12 +1463,12 @@ impl Render for SettingsWindow {
                             return;
                         }
                         app.update(cx, |app_state, cx| {
-                            if let Some((provider, id)) = app_state.rename_form.clone() {
+                            // With nothing to apply (the dialog closed under us)
+                            // the field is just put away.
+                            if let Some((provider, id)) =
+                                app_state.auth.read(cx).rename_form.clone()
+                            {
                                 app_state.rename_account(provider, id, name, cx);
-                            } else {
-                                // Nothing to apply (the dialog closed under
-                                // us); just put the field away.
-                                app_state.rename_form = None;
                             }
                         });
                         input.update(cx, |input, cx| input.set_content("", cx));
@@ -1633,13 +1636,12 @@ impl Render for SettingsWindow {
                     if this
                         .app
                         .upgrade()
-                        .map(|app| app.read(cx).rename_form.is_some())
+                        .map(|app| app.read(cx).auth.read(cx).rename_form.is_some())
                         .unwrap_or(false)
                     {
                         if let Some(app) = this.app.upgrade() {
                             app.update(cx, |app_state, cx| {
-                                app_state.rename_form = None;
-                                cx.notify();
+                                app_state.close_rename_form(cx);
                             });
                         }
                         cx.stop_propagation();

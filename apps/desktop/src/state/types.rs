@@ -565,29 +565,8 @@ pub struct ConsoleDesktopApp {
     /// `WorkspaceTabConfig::Browser { browser_id }`. Separate from the
     /// inspector's singleton `browser_view`.
     pub browser_views: std::collections::HashMap<String, Entity<console_ui::BrowserView>>,
-    pub auth_status: Option<console_core::types::AuthStatusResponse>,
-    pub auth_logging_in: std::collections::HashSet<String>,
-    /// Last OAuth sign-in failure, shown verbatim on that provider's card.
-    /// (provider, text). Cleared when the next login for that provider starts.
-    pub auth_login_error: Option<(String, String)>,
-    /// The authorize URL for the in-flight sign-in, as (provider, url). Lets
-    /// the user copy the full link when the system browser opener misbehaves
-    /// (on Windows an old build truncated the URL at the first `&`).
-    pub auth_login_url: Option<(String, String)>,
-    /// One account mutation (Use/Remove) in flight, as (provider, account id),
-    /// so its row can disable its buttons rather than firing duplicates.
-    pub account_busy: Option<(String, String)>,
-    /// The account whose inline rename form is open, as (provider, account
-    /// id). Only one form at a time; the input's entity lives in the settings
-    /// window like the other settings inputs.
-    pub rename_form: Option<(String, String)>,
-    /// Server-authored failure text for account mutations, shown verbatim on
-    /// the affected provider row. (provider, text)
-    pub account_error: Option<(String, String)>,
-    /// The account the most recent OAuth callback landed in, as
-    /// (provider, account id). The provider row highlights it briefly so a
-    /// second login that lands in a NEW account is visible immediately.
-    pub recent_login_account: Option<(String, String)>,
+    /// Provider sign-in state for the Providers page. See state/auth.rs.
+    pub auth: Entity<super::auth::ProviderAuthSettings>,
     /// GitHub git-credential state for the Providers page. Separate from
     /// `auth_status` because GitHub authenticates by pasted token rather than
     /// OAuth — see state/github.rs.

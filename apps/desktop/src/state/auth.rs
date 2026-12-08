@@ -5,7 +5,48 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::time::Duration;
 
+/// Provider sign-in state for the Providers page. Its own entity, so a login
+/// or account change repaints the settings page instead of the whole app.
+#[derive(Default)]
+pub struct ProviderAuthSettings {
+    pub status: Option<console_core::types::AuthStatusResponse>,
+    pub logging_in: std::collections::HashSet<String>,
+    /// Last OAuth sign-in failure, shown verbatim on that provider's card.
+    /// (provider, text). Cleared when the next login for that provider starts.
+    pub login_error: Option<(String, String)>,
+    /// The authorize URL for the in-flight sign-in, as (provider, url). Lets
+    /// the user copy the full link when the system browser opener misbehaves
+    /// (on Windows an old build truncated the URL at the first `&`).
+    pub login_url: Option<(String, String)>,
+    /// One account mutation (Use/Remove) in flight, as (provider, account id),
+    /// so its row can disable its buttons rather than firing duplicates.
+    pub account_busy: Option<(String, String)>,
+    /// The account whose inline rename form is open, as (provider, account
+    /// id). Only one form at a time.
+    pub rename_form: Option<(String, String)>,
+    /// Server-authored failure text for account mutations, shown verbatim on
+    /// the affected provider row. (provider, text)
+    pub account_error: Option<(String, String)>,
+    /// The account the most recent OAuth callback landed in, as
+    /// (provider, account id). The provider row highlights it briefly so a
+    /// second login that lands in a NEW account is visible immediately.
+    pub recent_login_account: Option<(String, String)>,
+}
+
 impl ConsoleDesktopApp {
+    /// Change the sign-in state and repaint what watches it.
+    fn update_auth<R>(
+        &mut self,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&mut ProviderAuthSettings) -> R,
+    ) -> R {
+        self.auth.update(cx, |auth, cx| {
+            let result = f(auth);
+            cx.notify();
+            result
+        })
+    }
+
     pub fn refresh_auth_status(&mut self, cx: &mut Context<Self>) {
         let client = self.client_for_selected_server();
         let server = self.settings_server_id();
@@ -17,8 +58,7 @@ impl ConsoleDesktopApp {
                             if !this.settings_still_shows(&server) {
                                 return;
                             }
-                            this.auth_status = Some(status);
-                            cx.notify();
+                            this.update_auth(cx, |auth| auth.status = Some(status));
                         });
                     }
                 });
@@ -27,19 +67,61 @@ impl ConsoleDesktopApp {
         .detach();
     }
 
+    pub(crate) fn open_rename_form(
+        &mut self,
+        provider: String,
+        account_id: String,
+        cx: &mut Context<Self>,
+    ) {
+        self.update_auth(cx, |auth| {
+            auth.account_error = None;
+            auth.rename_form = Some((provider, account_id));
+        });
+    }
+
+    pub(crate) fn close_rename_form(&mut self, cx: &mut Context<Self>) {
+        self.update_auth(cx, |auth| auth.rename_form = None);
+    }
+
+    /// Mark one account mutation in flight. False when that same account's
+    /// call already is.
+    fn begin_account_call(
+        &mut self,
+        provider: &str,
+        account_id: &str,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.update_auth(cx, |auth| {
+            if auth
+                .account_busy
+                .as_ref()
+                .is_some_and(|(p, i)| p == provider && i == account_id)
+            {
+                return false;
+            }
+            auth.account_busy = Some((provider.to_string(), account_id.to_string()));
+            auth.account_error = None;
+            true
+        })
+    }
+
     pub fn login_provider(&mut self, provider_name: String, cx: &mut Context<Self>) {
-        if self.auth_logging_in.contains(&provider_name) {
+        let started = self.update_auth(cx, |auth| {
+            if auth.logging_in.contains(&provider_name) {
+                return false;
+            }
+            auth.logging_in.insert(provider_name.clone());
+            // A new login is starting: the previous callback's highlight no
+            // longer describes anything the user is looking at.
+            auth.recent_login_account = None;
+            // Same for the previous attempt's error and copyable link.
+            auth.login_error = None;
+            auth.login_url = None;
+            true
+        });
+        if !started {
             return;
         }
-
-        self.auth_logging_in.insert(provider_name.clone());
-        // A new login is starting: the previous callback's highlight no
-        // longer describes anything the user is looking at.
-        self.recent_login_account = None;
-        // Same for the previous attempt's error and copyable link.
-        self.auth_login_error = None;
-        self.auth_login_url = None;
-        cx.notify();
 
         let oauth_id = match provider_name.as_str() {
             "antigravity" => OAuthProviderId::Antigravity,
@@ -47,8 +129,7 @@ impl ConsoleDesktopApp {
             "claude" | "anthropic" => OAuthProviderId::Claude,
             "devin" => OAuthProviderId::Devin,
             _ => {
-                self.auth_logging_in.remove(&provider_name);
-                cx.notify();
+                self.update_auth(cx, |auth| auth.logging_in.remove(&provider_name));
                 return;
             }
         };
@@ -83,8 +164,9 @@ impl ConsoleDesktopApp {
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
-                        this.auth_login_url = Some((provider_name.clone(), auth_url.clone()));
-                        cx.notify();
+                        this.update_auth(cx, |auth| {
+                            auth.login_url = Some((provider_name.clone(), auth_url.clone()))
+                        });
                     });
                 }
             });
@@ -166,9 +248,11 @@ impl ConsoleDesktopApp {
                             if let Some(id) = resp.account_id {
                                 let _ = cx.update(|cx| {
                                     if let Some(app) = entity.upgrade() {
-                                        app.update(cx, |this, _cx| {
-                                            this.recent_login_account =
-                                                Some((provider_name.clone(), id));
+                                        app.update(cx, |this, cx| {
+                                            this.update_auth(cx, |auth| {
+                                                auth.recent_login_account =
+                                                    Some((provider_name.clone(), id));
+                                            });
                                         });
                                     }
                                 });
@@ -177,8 +261,7 @@ impl ConsoleDesktopApp {
                             let _ = cx.update(|cx| {
                                 if let Some(app) = entity.upgrade() {
                                     app.update(cx, |this, cx| {
-                                        this.auth_login_url = None;
-                                        cx.notify();
+                                        this.update_auth(cx, |auth| auth.login_url = None);
                                     });
                                 }
                             });
@@ -211,7 +294,7 @@ impl ConsoleDesktopApp {
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
-                        this.auth_logging_in.remove(&provider_name);
+                        this.update_auth(cx, |auth| auth.logging_in.remove(&provider_name));
                         // recent_login_account deliberately stays: it highlights
                         // the account the callback just landed in, and is
                         // cleared only when the NEXT login starts.
@@ -231,16 +314,9 @@ impl ConsoleDesktopApp {
     /// mutation response already carries the provider's post-mutation
     /// status, so the update applies it without a second status read.
     pub fn use_account(&mut self, provider: String, account_id: String, cx: &mut Context<Self>) {
-        if self
-            .account_busy
-            .as_ref()
-            .is_some_and(|(p, i)| *p == provider && *i == account_id)
-        {
+        if !self.begin_account_call(&provider, &account_id, cx) {
             return;
         }
-        self.account_busy = Some((provider.clone(), account_id.clone()));
-        self.account_error = None;
-        cx.notify();
 
         let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
@@ -250,21 +326,26 @@ impl ConsoleDesktopApp {
                 .await;
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
-                    app.update(cx, |this, _cx| match res {
+                    app.update(cx, |this, cx| match res {
                         Ok(mutated) => {
-                            if let Some(status) = this.auth_status.as_mut() {
-                                console_core::types::merge_provider_status(
-                                    status,
-                                    &mutated.provider,
-                                    mutated.status.unwrap_or_default(),
-                                );
-                            }
+                            this.update_auth(cx, |auth| {
+                                if let Some(status) = auth.status.as_mut() {
+                                    console_core::types::merge_provider_status(
+                                        status,
+                                        &mutated.provider,
+                                        mutated.status.unwrap_or_default(),
+                                    );
+                                }
+                            });
                             this.invalidate_provider_models(&provider);
-                            this.account_busy = None;
+                            this.update_auth(cx, |auth| auth.account_busy = None);
                         }
                         Err(err) => {
-                            this.account_busy = None;
-                            this.account_error = Some((provider.clone(), format!("{err:#}")));
+                            this.update_auth(cx, |auth| {
+                                auth.account_busy = None;
+                                auth.account_error =
+                                    Some((provider.clone(), format!("{err:#}")));
+                            });
                         }
                     });
                 }
@@ -285,16 +366,9 @@ impl ConsoleDesktopApp {
         label: String,
         cx: &mut Context<Self>,
     ) {
-        if self
-            .account_busy
-            .as_ref()
-            .is_some_and(|(p, i)| *p == provider && *i == account_id)
-        {
+        if !self.begin_account_call(&provider, &account_id, cx) {
             return;
         }
-        self.account_busy = Some((provider.clone(), account_id.clone()));
-        self.account_error = None;
-        cx.notify();
 
         let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
@@ -304,21 +378,28 @@ impl ConsoleDesktopApp {
                 .await;
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
-                    app.update(cx, |this, _cx| match res {
+                    app.update(cx, |this, cx| match res {
                         Ok(mutated) => {
-                            if let Some(status) = this.auth_status.as_mut() {
-                                console_core::types::merge_provider_status(
-                                    status,
-                                    &mutated.provider,
-                                    mutated.status.unwrap_or_default(),
-                                );
-                            }
-                            this.account_busy = None;
-                            this.rename_form = None;
+                            this.update_auth(cx, |auth| {
+                                if let Some(status) = auth.status.as_mut() {
+                                    console_core::types::merge_provider_status(
+                                        status,
+                                        &mutated.provider,
+                                        mutated.status.unwrap_or_default(),
+                                    );
+                                }
+                            });
+                            this.update_auth(cx, |auth| {
+                                auth.account_busy = None;
+                                auth.rename_form = None;
+                            });
                         }
                         Err(err) => {
-                            this.account_busy = None;
-                            this.account_error = Some((provider.clone(), format!("{err:#}")));
+                            this.update_auth(cx, |auth| {
+                                auth.account_busy = None;
+                                auth.account_error =
+                                    Some((provider.clone(), format!("{err:#}")));
+                            });
                             // The rename dialog stays open: it shows the
                             // error next to the name that failed, so the
                             // user fixes rather than retypes.
@@ -335,44 +416,44 @@ impl ConsoleDesktopApp {
     /// last account also clears its legacy file, so the row's status may
     /// drop to "Not connected" from the same response.
     pub fn remove_account(&mut self, provider: String, account_id: String, cx: &mut Context<Self>) {
-        if self
-            .account_busy
-            .as_ref()
-            .is_some_and(|(p, i)| *p == provider && *i == account_id)
-        {
+        if !self.begin_account_call(&provider, &account_id, cx) {
             return;
         }
-        self.account_busy = Some((provider.clone(), account_id.clone()));
-        self.account_error = None;
-        cx.notify();
 
         let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
             let res = client.auth.delete_account(&provider, &account_id).await;
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
-                    app.update(cx, |this, _cx| match res {
+                    app.update(cx, |this, cx| match res {
                         Ok(mutated) => {
-                            if let Some(status) = this.auth_status.as_mut() {
-                                console_core::types::merge_provider_status(
-                                    status,
-                                    &mutated.provider,
-                                    mutated.status.unwrap_or_default(),
-                                );
-                            }
-                            if this
-                                .recent_login_account
-                                .as_ref()
-                                .is_some_and(|(p, id)| *p == provider && id == &account_id)
-                            {
-                                this.recent_login_account = None;
-                            }
+                            this.update_auth(cx, |auth| {
+                                if let Some(status) = auth.status.as_mut() {
+                                    console_core::types::merge_provider_status(
+                                        status,
+                                        &mutated.provider,
+                                        mutated.status.unwrap_or_default(),
+                                    );
+                                }
+                            });
+                            this.update_auth(cx, |auth| {
+                                if auth
+                                    .recent_login_account
+                                    .as_ref()
+                                    .is_some_and(|(p, id)| *p == provider && id == &account_id)
+                                {
+                                    auth.recent_login_account = None;
+                                }
+                                auth.account_busy = None;
+                            });
                             this.invalidate_provider_models(&provider);
-                            this.account_busy = None;
                         }
                         Err(err) => {
-                            this.account_busy = None;
-                            this.account_error = Some((provider.clone(), format!("{err:#}")));
+                            this.update_auth(cx, |auth| {
+                                auth.account_busy = None;
+                                auth.account_error =
+                                    Some((provider.clone(), format!("{err:#}")));
+                            });
                         }
                     });
                 }
@@ -560,10 +641,11 @@ fn fail_login(
     let _ = cx.update(|cx| {
         if let Some(app) = entity.upgrade() {
             app.update(cx, |this, cx| {
-                this.auth_logging_in.remove(&provider);
-                this.auth_login_error = Some((provider, message));
+                this.update_auth(cx, |auth| {
+                    auth.logging_in.remove(&provider);
+                    auth.login_error = Some((provider, message));
+                });
                 this.refresh_auth_status(cx);
-                cx.notify();
             });
         }
     });
