@@ -121,9 +121,48 @@ fn changes_content() -> View {
     editor::file_viewer(path, text.to_owned(), true)
 }
 
-fn terminal_content() -> View {
+fn terminal_content(state: &AppState) -> View {
+    let selected = state.selected_session.get();
+    let cwd = state.sessions.with_untracked(|sessions| {
+        selected
+            .as_deref()
+            .and_then(|id| sessions.iter().find(|session| session.id == id))
+            .map(|session| session.cwd.clone())
+    });
+    let server = selected
+        .as_deref()
+        .and_then(|id| state.server_for_session(id))
+        .or_else(|| state.servers.first().cloned());
+    let Some(server) = server else {
+        return common::empty_state(
+            IconName::Terminal,
+            "No server selected",
+            "Pair a Console server before opening a terminal.",
+        );
+    };
+    let cwd = cwd
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::current_dir().ok());
+    let exe = std::env::current_exe()
+        .map(|path| path.display().to_string())
+        .unwrap_or_else(|_| "console-zgx".into());
+    let options = TerminalOptions {
+        command: Some(format!("{exe} --terminal-bridge")),
+        working_directory: cwd.clone(),
+        env: vec![
+            ("CONSOLE_ZGX_TERMINAL_URL".into(), server.url.clone()),
+            ("CONSOLE_ZGX_TERMINAL_TOKEN".into(), server.token.clone()),
+            (
+                "CONSOLE_ZGX_TERMINAL_CWD".into(),
+                cwd.map(|path| path.display().to_string())
+                    .unwrap_or_else(|| "/".into()),
+            ),
+        ],
+        font_size: Some(12.),
+    };
+
     component(move |cx| {
-        let pane = TerminalPane::new(cx, TerminalOptions::default());
+        let pane = TerminalPane::new(cx, options.clone());
         pane.view()
     })
     .w_full()
@@ -134,7 +173,7 @@ fn content_for(state: &AppState, tab: usize) -> View {
     match tab {
         0 => chat_content(state),
         1 => changes_content(),
-        2 => terminal_content(),
+        2 => terminal_content(state),
         _ => common::empty_state((), "Tab not found", "Close this tab and open another."),
     }
 }

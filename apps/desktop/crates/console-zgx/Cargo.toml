@@ -9,8 +9,11 @@ publish = false
 console-core = { workspace = true }
 futures-util = { workspace = true }
 rust-embed = { workspace = true }
+serde_json = { workspace = true }
 syntax = { workspace = true }
 tokio = { workspace = true }
+tokio-tungstenite = { workspace = true }
+urlencoding = { workspace = true }
 zgx = { workspace = true }
 zgx-desktop = { workspace = true, features = ["terminal"] }
 zgx-terminal = "=0.2.1"
