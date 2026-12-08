@@ -303,7 +303,16 @@ impl WorkspaceTabBar {
                                 h.bg(token("console.raised"))
                                     .text_color(token("console.text"))
                             })
-                        })
+                        });
+
+                    let tab_body = row()
+                        .shrink_0()
+                        .min_w(0.)
+                        .h_full()
+                        .pr(22.)
+                        .items_center()
+                        .gap_x(6.)
+                        .cursor(Cursor::Pointer)
                         .on_event({
                             // Double-click zooms, as the GPUI strip did via
                             // the mouse-down click count.
@@ -356,6 +365,7 @@ impl WorkspaceTabBar {
                                 .text_size(12.)
                                 .font_weight(400),
                         );
+                    tab_view = tab_view.child(tab_body);
 
                     // Close: a hover-only X on a clean tab; a dirty buffer
                     // shows a plain, always-visible dot instead. zgx has no
@@ -370,47 +380,35 @@ impl WorkspaceTabBar {
                                 .when(!is_active, |dot| dot.opacity(0.7)),
                         )
                     } else {
-                        div()
-                            .p(3.)
+                        row()
+                            .absolute()
+                            .right(0.)
+                            .top(0.)
+                            .w(28.)
+                            .h(30.)
+                            .items_center()
+                            .justify_center()
                             .rounded(4.)
-                            .cursor(Cursor::Pointer)
-                            .hover(|s| s.bg(token("console.overlay")))
+                            .text_color(token("console.text_secondary"))
+                            .hover(|s| {
+                                s.bg(token("console.overlay"))
+                                    .text_color(token("console.text"))
+                            })
                             .tooltip("Close tab")
-                            .child(app_icon(IconName::Close, 12.))
-                            .on_event({
-                                // Stopping the press keeps the tab's own
-                                // select and drag from taking it.
+                            .cursor(Cursor::Pointer)
+                            .on_click({
                                 let pane_id = pane_id.clone();
                                 let tab_id = tab_id.clone();
                                 let on_cls = on_cls.clone();
-                                move |cx| {
-                                    if cx.phase == EventPhase::Capture {
-                                        return;
-                                    }
-                                    match &cx.event {
-                                        InputEvent::PointerDown {
-                                            button: PointerButton::Primary,
-                                            ..
-                                        }
-                                        | InputEvent::PointerUp {
-                                            button: PointerButton::Primary,
-                                            ..
-                                        } => {
-                                            cx.stop_propagation();
-                                            if matches!(
-                                                cx.event,
-                                                InputEvent::PointerUp {
-                                                    button: PointerButton::Primary,
-                                                    ..
-                                                }
-                                            ) {
-                                                on_cls(&pane_id, &tab_id);
-                                            }
-                                        }
-                                        _ => {}
-                                    }
+                                move || {
+                                    on_cls(&pane_id, &tab_id)
                                 }
                             })
+                            .child(
+                                text("×")
+                                    .text_size(14.)
+                                    .text_color(token("console.text_secondary")),
+                            )
                     };
                     tab_view = tab_view.child(close_button);
 

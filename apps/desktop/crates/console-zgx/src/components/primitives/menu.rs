@@ -237,24 +237,37 @@ fn items_into_views(items: Vec<MenuItem>) -> Vec<View> {
                 destructive,
                 on_click,
             } => {
-                let mut row = menu_item(label);
+                let color = if destructive {
+                    token("console.badge")
+                } else {
+                    token("console.text")
+                };
+                let mut row = row()
+                    .h(30.)
+                    .px(9.)
+                    .rounded(6.)
+                    .items_center()
+                    .gap(8.)
+                    .text_size(12.5)
+                    .text_color(color)
+                    .hover(|s| s.bg(token("console.overlay_strong")));
                 if selected {
-                    row = row.menu_checked(true).font_weight(500);
+                    row = row.child(app_icon(IconName::Check, 12.).text_color(color));
+                } else if let Some(icon) = icon {
+                    row = row.child(app_icon(icon, 12.).text_color(color));
+                }
+                row = row.child(text(label).grow().min_w(0.).truncate().text_color(color));
+                if let Some(shortcut) = shortcut {
+                    row = row.child(
+                        text(shortcut)
+                            .shrink_0()
+                            .text_size(11.)
+                            .text_color(token("console.text_ghost")),
+                    );
                 }
                 if disabled {
-                    row = row.disabled(true);
-                }
-                if destructive {
-                    row = row.text_color(token("console.badge"));
-                }
-                if let Some(shortcut) = shortcut {
-                    row = row.shortcut(shortcut);
-                }
-                if let Some(icon) = icon {
-                    row = row.child(app_icon(icon, 12.));
-                }
-                if !disabled {
-                    let on_click = on_click.clone();
+                    row = row.opacity(0.5);
+                } else {
                     row = row.on_click(move || on_click());
                 }
                 row
@@ -265,6 +278,20 @@ fn items_into_views(items: Vec<MenuItem>) -> Vec<View> {
             },
         })
         .collect()
+}
+
+pub fn menu_items_view(items: Vec<MenuItem>) -> View {
+    column()
+        .min_w(210.)
+        .max_w(340.)
+        .p(4.)
+        .rounded(9.)
+        .border(1.)
+        .border_color(tok::BORDER_STRONG)
+        .bg(token("console.raised"))
+        .shadow(tok::SHADOW_LG)
+        .text_color(token("console.text"))
+        .children(items_into_views(items))
 }
 
 /// A dropdown menu anchored under its trigger, toggled by a left click.

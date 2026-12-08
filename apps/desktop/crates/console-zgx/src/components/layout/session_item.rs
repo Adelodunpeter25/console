@@ -9,9 +9,7 @@ use zgx::{
 };
 
 use crate::{
-    components::primitives::{
-        ContextMenuHandle, MenuAlign, MenuItem, dropdown_menu, motion::spin_slow,
-    },
+    components::primitives::motion::spin_slow,
     icons::{IconName, app_icon},
 };
 
@@ -306,9 +304,8 @@ impl SidebarSessionItem {
             let read_entry = read_action(session.read_action.as_deref()).is_some();
             row = component(move |cx| {
                 let open = cx.state(false);
-                let handle = ContextMenuHandle::from_signal(open.clone());
                 let open_row = open.clone();
-                let row = row.on_event(move |cx| {
+                let row_view = row.relative().on_event(move |cx| {
                     if cx.phase == EventPhase::Capture {
                         return;
                     }
@@ -324,79 +321,85 @@ impl SidebarSessionItem {
                     }
                 });
 
+                let open_watch = open.clone();
                 let close = open.clone();
-                let mut items = Vec::new();
-                items.push(MenuItem::new("Open in new window", {
-                    let action = on_open_in_new_window.clone();
+                let menu_row = {
                     let close = close.clone();
-                    move || {
-                        close.set(false);
-                        action();
-                    }
-                }));
-                items.push(MenuItem::new("Rename", {
-                    let action = on_rename.clone();
-                    let close = close.clone();
-                    move || {
-                        close.set(false);
-                        action();
-                    }
-                }));
-                items.push(MenuItem::new(if pinned { "Unpin" } else { "Pin" }, {
-                    let action = on_toggle_pin.clone();
-                    let close = close.clone();
-                    move || {
-                        close.set(false);
-                        action();
-                    }
-                }));
-                items.push(MenuItem::new(
-                    if settled {
-                        "Move back to active".to_string()
-                    } else {
-                        format!("Settle chat ({SETTLE_SHORTCUT_LABEL})")
-                    },
-                    {
-                        let settle = on_settle.clone();
-                        let unsettle = on_unsettle.clone();
+                    move |label: String, destructive: bool, action: Action| {
                         let close = close.clone();
-                        move || {
-                            close.set(false);
-                            if settled { unsettle() } else { settle() }
-                        }
-                    },
-                ));
-                if read_entry {
-                    items.push(MenuItem::new(
-                        if settled { "Mark unread" } else { "Mark read" },
-                        {
-                            let action = on_toggle_read.clone();
-                            let close = close.clone();
-                            move || {
+                        zgx::compose::row()
+                            .h(30.)
+                            .px(9.)
+                            .rounded(6.)
+                            .items_center()
+                            .text_size(12.5)
+                            .text_color(if destructive {
+                                token("console.badge")
+                            } else {
+                                token("console.text")
+                            })
+                            .hover(|s| s.bg(token("console.overlay_strong")))
+                            .child(text(label))
+                            .on_click(move || {
                                 close.set(false);
                                 action();
-                            }
-                        },
-                    ));
-                }
-                items.push(MenuItem::new(
-                    format!("Delete ({DELETE_SHORTCUT_LABEL})"),
-                    {
-                        let action = on_delete.clone();
-                        let close = close.clone();
-                        move || {
-                            close.set(false);
-                            action();
-                        }
-                    },
-                ));
+                            })
+                    }
+                };
 
-                dropdown_menu(
-                    row,
-                    "sidebar-session-menu",
-                    &handle,
-                    MenuAlign::BelowRight,
-                    items,
+                row_view.child_when(
+                    move || open_watch.get().then_some(()),
+                    move |(), _| {
+                        let mut items = Vec::new();
+                        items.push(menu_row(
+                            "Open in new window".into(),
+                            false,
+                            on_open_in_new_window.clone(),
+                        ));
+                        items.push(menu_row("Rename".into(), false, on_rename.clone()));
+                        items.push(menu_row(
+                            if pinned { "Unpin" } else { "Pin" }.into(),
+                            false,
+                            on_toggle_pin.clone(),
+                        ));
+                        items.push(menu_row(
+                            if settled {
+                                "Move back to active".into()
+                            } else {
+                                format!("Settle chat ({SETTLE_SHORTCUT_LABEL})")
+                            },
+                            false,
+                            if settled {
+                                on_unsettle.clone()
+                            } else {
+                                on_settle.clone()
+                            },
+                        ));
+                        if read_entry {
+                            items.push(menu_row(
+                                if settled { "Mark unread" } else { "Mark read" }.into(),
+                                false,
+                                on_toggle_read.clone(),
+                            ));
+                        }
+                        items.push(menu_row(
+                            format!("Delete ({DELETE_SHORTCUT_LABEL})"),
+                            true,
+                            on_delete.clone(),
+                        ));
+                        column()
+                            .w(220.)
+                            .p(4.)
+                            .absolute()
+                            .top(36.)
+                            .left(0.)
+                            .rounded(9.)
+                            .border(1.)
+                            .border_color(token("console.border"))
+                            .bg(token("console.raised"))
+                            .text_color(token("console.text"))
+                            .children(items)
+                    },
                 )
             });
         }
