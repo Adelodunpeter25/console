@@ -4,9 +4,8 @@
 // The prompt has two parts. StableSystem holds what never changes within a
 // session and is sent as the system prompt: identity/SYSTEM.md,
 // what skills are for, one tool-use fact, and any appended prompt. Setup holds
-// the per-session context sent as a leading user message: skills list, rules, slash
-// commands, repo context files (AGENTS.md, …), and workstation info
-// (date/cwd/OS/git/model).
+// the per-session context sent as a leading user message: skills list, rules,
+// repo context files (AGENTS.md, …), and workstation info (date/cwd/OS/git/model).
 package systemprompt
 
 import (
@@ -33,7 +32,6 @@ type DiscoveredContext struct {
 	SystemPromptFile *SystemPromptFile
 	Rules            []Rule
 	Skills           []Skill
-	Commands         []SlashCommand
 	Environment      EnvironmentInfo
 }
 
@@ -88,7 +86,6 @@ func DiscoverContext(opts BuildOptions) DiscoveredContext {
 		SystemPromptFile: DiscoverSystemPromptFile(roots),
 		Rules:            DiscoverRules(roots),
 		Skills:           DiscoverSkills(roots),
-		Commands:         DiscoverCommands(roots),
 		Environment:      CollectEnvironmentInfo(roots.Cwd, opts.Model),
 	}
 }
@@ -210,20 +207,6 @@ func renderWorkstation(env EnvironmentInfo) string {
 	return strings.Join(out, "\n")
 }
 
-func renderCommands(commands []SlashCommand) string {
-	lines := []string{fmt.Sprintf("- /%s: %s. %s", InitCommandName, InitCommandDescription, InitCommandDetails)}
-	for _, c := range commands {
-		desc := strings.TrimSpace(c.Description)
-		if desc == "" {
-			desc = "user-defined command"
-		}
-		lines = append(lines, fmt.Sprintf("- /%s: %s", c.Name, desc))
-	}
-	out := []string{"# Available slash commands (may be invoked by the user)"}
-	out = append(out, lines...)
-	return strings.Join(out, "\n")
-}
-
 // ModeNotice is the short instruction for a permission mode. It is attached to
 // the user message where the mode starts or changes, never to the system
 // prompt, so a mode change does not rewrite the cached prefix.
@@ -257,7 +240,6 @@ func BuildSystemPrompt(opts BuildOptions) Result {
 	add(&setup, section("skills", renderSkills(context.Skills)))
 	add(&setup, section("always-apply-rules", renderAlwaysApplyRules(context.Rules)))
 	add(&setup, section("domain-rules", renderDomainRules(context.Rules)))
-	add(&setup, section("commands", renderCommands(context.Commands)))
 	add(&setup, section("repo-rules", renderContextFiles(context.ContextFiles)))
 	add(&setup, section("workstation", renderWorkstation(context.Environment)))
 	for i := range setup {

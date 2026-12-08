@@ -65,7 +65,6 @@ func checkAssistListFixture(t *testing.T, name string, items []proto.Message) {
 // omits builtin:false, which is the correct shape for a discovered skill.
 func TestAssistCommandsFixture(t *testing.T) {
 	checkAssistListFixture(t, "commands.json", []proto.Message{
-		&consolev1.SlashCommandInfo{Name: "init", Description: "Generate a console.toml with project run scripts for the Run tab", Builtin: true},
 		&consolev1.SlashCommandInfo{Name: "computer-use", Description: "Drive the computer: read app windows and operate them with keyboard and mouse", Builtin: true},
 		&consolev1.SlashCommandInfo{Name: "find-skills", Description: "Helps users discover and install agent skills when they ask them to", Builtin: false},
 	})

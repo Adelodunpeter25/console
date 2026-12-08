@@ -1,6 +1,6 @@
 // Desktop assistant support routes (/api/assist/*): slash-command
-// autocomplete (init + discovered skills) and @-mention file search scoped
-// to the session cwd.
+// autocomplete (built-ins + discovered skills) and @-mention file search
+// scoped to the session cwd.
 package routes
 
 import (
@@ -18,17 +18,10 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 )
 
-const (
-	initCommandName        = "init"
-	initCommandDescription = "Generate a console.toml with project run scripts for the Run tab"
-)
-
 func registerAssistRoutes(app *fiber.App, sessions *services.SessionService, fs *fssvc.FsService, skills *skills.Service) {
 	handleCommands := func(c *fiber.Ctx) error {
 		cwd := resolveSessionCwd(c, sessions)
-		commands := []*consolev1.SlashCommandInfo{
-			{Name: initCommandName, Description: initCommandDescription, Builtin: true},
-		}
+		commands := []*consolev1.SlashCommandInfo{}
 		for _, c := range run.CapabilityDescriptions() {
 			commands = append(commands, &consolev1.SlashCommandInfo{Name: c[0], Description: c[1], Builtin: true})
 		}

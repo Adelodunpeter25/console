@@ -30,14 +30,12 @@ class AssistFixtureTest {
     @Test
     fun decodesGoldenCommandsFixture() {
         val cmds = listAdapter.fromJson(fixture("commands.json"))!!
-        assertEquals(3, cmds.size)
-        assertEquals("init", cmds[0].name)
+        assertEquals(2, cmds.size)
+        assertEquals("computer-use", cmds[0].name)
         assertTrue(cmds[0].builtin)
-        assertEquals("computer-use", cmds[1].name)
-        assertTrue(cmds[1].builtin)
         // A discovered skill omits `builtin` on the wire and reads as false.
-        assertEquals("find-skills", cmds[2].name)
-        assertFalse(cmds[2].builtin)
+        assertEquals("find-skills", cmds[1].name)
+        assertFalse(cmds[1].builtin)
     }
 
     @Test
