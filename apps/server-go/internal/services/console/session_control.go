@@ -197,7 +197,7 @@ func (r *Runtime) sessionsFork(_ context.Context, args map[string]any) (*jskerne
 // run when the session is idle, or stages the prompt to run when the current
 // run settles (queued=true). It lives behind a callback because the run
 // service imports this package.
-type PromptFunc func(sessionID, text, model, provider, approval, thinking string) (queued bool, err error)
+type PromptFunc func(sessionID, text, source, model, provider, approval, thinking string) (queued bool, err error)
 
 // sessionsPrompt sends a follow-up prompt to an existing session.
 //
@@ -234,6 +234,7 @@ func (r *Runtime) sessionsPrompt(ctx context.Context, args map[string]any) (*jsk
 	provider, _ := args["provider"].(string)
 	thinking, _ := args["thinking_level"].(string)
 	requested, _ := args["approval_mode"].(string)
+	source, _ := args["source"].(string)
 
 	if thinking != "" {
 		checkModel, checkProvider := model, provider
@@ -258,7 +259,7 @@ func (r *Runtime) sessionsPrompt(ctx context.Context, args map[string]any) (*jsk
 		return nil, err
 	}
 
-	queued, err := r.prompt(id, text, model, provider, approval, thinking)
+	queued, err := r.prompt(id, text, source, model, provider, approval, thinking)
 	if err != nil {
 		return nil, err
 	}

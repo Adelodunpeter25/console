@@ -278,7 +278,7 @@ func (s *Service) SetConsoleServices(projects *projectssvc.ProjectService) {
 	manager, sessions := s.consoleManager, s.sessions
 	s.mu.Unlock()
 	if manager != nil {
-		manager.SetSessions(sessions, projects, s.IsActive, s.abortAndClear, s.startConsoleSession, s.promptSession, console.QueueControl{Get: s.consoleQueued, Clear: s.ClearQueuedPrompt})
+		manager.SetSessions(sessions, projects, s.IsActive, s.abortAndClear, s.startConsoleSession, s.promptSessionWithSource, console.QueueControl{Get: s.consoleQueued, Clear: s.ClearQueuedPrompt})
 		manager.SetBackgroundWork(s.BackgroundWorkManager)
 		manager.SetAutomations(s.automationStore())
 		manager.SetWebhooks(s.webhookStore())
