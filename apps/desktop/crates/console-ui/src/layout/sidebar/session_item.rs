@@ -237,8 +237,8 @@ impl RenderOnce for SidebarSessionItem {
                 .id(status_id())
                 .tooltip(Tooltip::text("Running"))
                 .child(motion::spin_slow(
-                    IconName::LoaderCircle,
-                    15.0,
+                    IconName::LoadingDot,
+                    19.0,
                     theme.accent,
                 ))
                 .into_any_element(),

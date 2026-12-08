@@ -17,10 +17,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,6 +41,7 @@ import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.Bolt
 import io.github.lyxnx.compose.ui.tablericons.outline.Calendar
 import io.github.lyxnx.compose.ui.tablericons.outline.Pencil
+import com.console.mobile.ui.components.common.new.RollingDotSpinner
 import com.console.mobile.ui.components.common.new.ServerIconVector
 import kotlinx.coroutines.delay
 
@@ -74,11 +73,9 @@ internal fun SessionRow(
             contentAlignment = Alignment.Center,
         ) {
             when (rowStatus) {
-                SessionRowStatus.Running -> CircularProgressIndicator(
-                    color = NewTheme.Success,
-                    strokeWidth = 2.dp,
-                    strokeCap = StrokeCap.Round,
-                    modifier = Modifier.size(18.dp),
+                SessionRowStatus.Running -> RollingDotSpinner(
+                    color = NewTheme.Accent,
+                    modifier = Modifier.size(19.dp),
                 )
                 SessionRowStatus.NeedsAttention -> Icon(
                     TablerIcons.Outline.AlertTriangle,

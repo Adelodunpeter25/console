@@ -384,7 +384,7 @@ pub fn render_session_card_content(
                                 .into_any_element(),
                             CardStatusMark::Spinner => status_mark_slot()
                                 .child(motion::spin_slow(
-                                    IconName::LoaderCircle,
+                                    IconName::LoadingDot,
                                     14.0,
                                     status_color,
                                 ))
