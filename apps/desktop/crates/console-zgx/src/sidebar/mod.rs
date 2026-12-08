@@ -130,7 +130,8 @@ fn sidebar_key(state: &AppState) -> String {
         .collect::<Vec<_>>()
         .join(",");
     format!(
-        "{sessions}|{projects}|{}|{:?}|{}|{}|{}|{}|{:?}|{:?}|{}",
+        "{sessions}|{projects}|{}|{}|{:?}|{}|{}|{}|{}|{:?}|{:?}|{}",
+        state.loading.get(),
         state.error.get(),
         state.selected_session.get(),
         state.query.get(),
@@ -393,6 +394,7 @@ fn build_sidebar(state: &AppState, tasks: &TaskSpawner) -> View {
     )
     .scheduled_sessions(automation_sessions, webhook_sessions)
     .multihost(host_badges, env_filter, env_filter_open, on_select_env)
+    .loading(state.loading.get())
     .retry_unreachable(retry)
     .render(state.sidebar_offset.clone())
     .w_full()

@@ -143,6 +143,7 @@ pub fn group_indices_by_project(
 #[allow(clippy::too_many_arguments)]
 pub struct SidebarView {
     pub visible: bool,
+    pub loading: bool,
     pub width: f32,
     pub sessions: Rc<[SessionListItem]>,
     pub projects: Rc<[ProjectInfo]>,
@@ -248,6 +249,7 @@ impl SidebarView {
     ) -> Self {
         Self {
             visible,
+            loading: false,
             width,
             sessions,
             projects,
@@ -340,6 +342,11 @@ impl SidebarView {
     }
 
     /// The action behind the sidebar's "server offline" strip.
+    pub fn loading(mut self, loading: bool) -> Self {
+        self.loading = loading;
+        self
+    }
+
     pub fn retry_unreachable(mut self, retry: Action) -> Self {
         self.on_retry_unreachable = Some(retry);
         self
@@ -910,7 +917,30 @@ impl SidebarView {
                     .min_h(0.)
                     .relative()
                     .child(session_list)
-                    .when(!has_sessions, |el| {
+                    .when(!has_sessions && self.loading, |el| {
+                        el.child(
+                            column()
+                                .absolute()
+                                .top(0.)
+                                .bottom(0.)
+                                .left(0.)
+                                .right(0.)
+                                .pt(12.)
+                                .gap_y(8.)
+                                .children((0..5).map(|i| {
+                                    let w = if i % 2 == 0 { 160. } else { 120. };
+                                    row()
+                                        .h(28.)
+                                        .px(8.)
+                                        .rounded(6.)
+                                        .items_center()
+                                        .gap(8.)
+                                        .child(div().w(14.).h(14.).rounded(4.).bg(token("console.overlay")))
+                                        .child(div().w(w).h(10.).rounded(4.).bg(token("console.overlay")))
+                                }))
+                        )
+                    })
+                    .when(!has_sessions && !self.loading, |el| {
                         el.child(
                             column()
                                 .absolute()

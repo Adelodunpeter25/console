@@ -31,7 +31,9 @@ pub mod viewers;
 pub mod workspace;
 pub mod workspace_snapshot;
 
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use console_core::{
     ConsoleClient, ConsoleSettings, Model, ProjectInfo, ProviderCatalogEntry, WorkspaceTabConfig,
@@ -63,6 +65,7 @@ use self::{
     viewers::{AnnotationState, ChangesReviewState, FileCommentStore},
 };
 
+use crate::components::chat::ToolCallsState;
 use crate::server_config::ServerConfig;
 
 #[derive(Clone)]
@@ -96,6 +99,11 @@ pub struct AppState {
     pub split_width: Signal<f32>,
     pub chat: Signal<ChatState>,
     pub chat_scroll: Signal<f32>,
+    pub tool_calls_state: Rc<RefCell<ToolCallsState>>,
+    pub thinking_expanded: Rc<RefCell<HashSet<String>>>,
+    pub expanded_user_messages: Rc<RefCell<HashSet<String>>>,
+    pub changes_expanded: Rc<RefCell<HashSet<String>>>,
+    pub transcript_ui_rev: Signal<u64>,
     pub panes: Signal<PaneState>,
     pub environments: EnvironmentState,
     pub drafts: DraftStore,
@@ -174,6 +182,11 @@ impl AppState {
             split_width: ui.signal(0.),
             chat: ui.signal(ChatState::new()),
             chat_scroll: ui.signal(0.),
+            tool_calls_state: Rc::new(RefCell::new(ToolCallsState::default())),
+            thinking_expanded: Rc::new(RefCell::new(HashSet::new())),
+            expanded_user_messages: Rc::new(RefCell::new(HashSet::new())),
+            changes_expanded: Rc::new(RefCell::new(HashSet::new())),
+            transcript_ui_rev: ui.signal(0),
             panes: ui.signal({
                 let width = layout::SIDEBAR_DEFAULT_WIDTH;
                 match saved_workspace {

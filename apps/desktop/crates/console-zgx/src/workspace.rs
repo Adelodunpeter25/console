@@ -6,7 +6,7 @@ use zgx::{compose::prelude::*, platform::PlatformService, theme::token};
 
 use crate::{
     components::{
-        chat::{CopyHandler, ForkHandler, ToolCallsState, TranscriptRowState, transcript_row},
+        chat::{CopyHandler, ForkHandler, ToolCallsAction, TranscriptRowState, transcript_row},
         common::{self, Action, ComposerInput, ComposerView},
         editor,
         inspector::{GitBadge, render_file_tree},
@@ -59,18 +59,92 @@ fn chat_content(state: &AppState, session_id: Option<&str>) -> View {
                 });
             });
             let turn_changes = HashMap::new();
-            let expanded_user_messages = HashSet::new();
+            let expanded_user_messages = app.expanded_user_messages.borrow().clone();
+            let changes_expanded = app.changes_expanded.borrow().clone();
+
+            let tc_state = app.tool_calls_state.clone();
+            let tc_rev = app.transcript_ui_rev.clone();
+            let on_tool_calls_action = Rc::new(move |action: ToolCallsAction| {
+                let mut state = tc_state.borrow_mut();
+                match action {
+                    ToolCallsAction::ToggleRun { run_id, expanded } => {
+                        if expanded {
+                            state.expanded_runs.insert(run_id.clone());
+                            state.collapsed_runs.remove(&run_id);
+                        } else {
+                            state.expanded_runs.remove(&run_id);
+                            state.collapsed_runs.insert(run_id);
+                        }
+                    }
+                    ToolCallsAction::ShowAllRun { run_id } => {
+                        state.show_all_runs.insert(run_id);
+                    }
+                    ToolCallsAction::ToggleCall { call_id, expanded } => {
+                        if expanded {
+                            state.expanded_calls.insert(call_id);
+                        } else {
+                            state.expanded_calls.remove(&call_id);
+                        }
+                    }
+                    ToolCallsAction::ToggleThinking { id, expanded } => {
+                        if expanded {
+                            state.thinking_expanded.insert(id);
+                        } else {
+                            state.thinking_expanded.remove(&id);
+                        }
+                    }
+                    ToolCallsAction::ViewSubagentInPanel { .. } => {}
+                }
+                drop(state);
+                tc_rev.update(|r| *r += 1);
+            });
+
+            let th_state = app.thinking_expanded.clone();
+            let th_rev = app.transcript_ui_rev.clone();
+            let on_thinking_toggle = Rc::new(move |id: String, expanded: bool| {
+                let mut set = th_state.borrow_mut();
+                if expanded {
+                    set.insert(id);
+                } else {
+                    set.remove(&id);
+                }
+                drop(set);
+                th_rev.update(|r| *r += 1);
+            });
+
+            let um_state = app.expanded_user_messages.clone();
+            let um_rev = app.transcript_ui_rev.clone();
+            let on_toggle_user_expand = Rc::new(move |key: String| {
+                let mut set = um_state.borrow_mut();
+                if !set.remove(&key) {
+                    set.insert(key);
+                }
+                drop(set);
+                um_rev.update(|r| *r += 1);
+            });
+
+            let ch_state = app.changes_expanded.clone();
+            let ch_rev = app.transcript_ui_rev.clone();
+            let on_toggle_turn_changes = Rc::new(move |key: String| {
+                let mut set = ch_state.borrow_mut();
+                if !set.remove(&key) {
+                    set.insert(key);
+                }
+                drop(set);
+                ch_rev.update(|r| *r += 1);
+            });
+
             let rows_state = TranscriptRowState {
                 turn_changes: &turn_changes,
                 expanded_user_messages: &expanded_user_messages,
-                thinking_expanded: Rc::new(std::cell::RefCell::new(HashSet::new())),
-                tool_calls_state: Rc::new(std::cell::RefCell::new(ToolCallsState::default())),
-                changes_expanded: HashSet::new(),
-                on_toggle_user_expand: None,
-                on_toggle_turn_changes: None,
+                thinking_expanded: app.thinking_expanded.clone(),
+                tool_calls_state: app.tool_calls_state.clone(),
+                changes_expanded,
+                on_toggle_user_expand: Some(on_toggle_user_expand),
+                on_toggle_turn_changes: Some(on_toggle_turn_changes),
                 on_open_change: None,
-                on_thinking_toggle: None,
-                on_tool_calls_action: None,
+                on_thinking_toggle: Some(on_thinking_toggle),
+                on_tool_calls_action: Some(on_tool_calls_action),
                 on_fork: Some(on_fork),
                 on_copy: Some(on_copy),
             };
@@ -83,6 +157,8 @@ fn chat_content(state: &AppState, session_id: Option<&str>) -> View {
                 .scrollbar(true)
                 .child(column().w_full().gap(10.).p(18.).children(rows))
         })
+    } else if chat.error.is_empty() && (chat.loading || (!showing_loaded_chat && active_session.is_some())) {
+        common::chat_loading_skeleton()
     } else {
         let markdown_text = if !chat.error.is_empty() {
             format!("# Transcript failed to load\n\n{}", chat.error)
@@ -99,17 +175,7 @@ fn chat_content(state: &AppState, session_id: Option<&str>) -> View {
                 })
                 .unwrap_or_else(|| "## No session selected\n\nSelect a chat in the sidebar.".into())
         } else {
-            session
-                .map(|session| {
-                    format!(
-                        "# {}\n\n{} · {} · {}\n\nLoading the transcript from the Console server…",
-                        session.display_title(),
-                        session.server,
-                        session.project(),
-                        session.status
-                    )
-                })
-                .unwrap_or_else(|| "## No session selected\n\nSelect a chat in the sidebar.".into())
+            "## No session selected\n\nSelect a chat in the sidebar.".into()
         };
         column()
             .w_full()
@@ -578,8 +644,9 @@ pub fn workspace(state: &AppState) -> View {
             let file_selected = keys.file_tree.selected.get();
             let file_error = keys.file_tree.error.get();
             let chat = keys.chat.get();
+            let ui_rev = keys.transcript_ui_rev.get();
             vec![format!(
-                "{:?}:{}:{:?}:{}:{}:{:?}:{file_error}:{}:{:?}:{}:{}",
+                "{:?}:{}:{:?}:{}:{}:{:?}:{file_error}:{}:{:?}:{}:{}:{}",
                 panes.root,
                 sessions.len(),
                 selected,
@@ -589,7 +656,8 @@ pub fn workspace(state: &AppState) -> View {
                 chat.turns.len(),
                 chat.session_id,
                 chat.error,
-                chat.loading
+                chat.loading,
+                ui_rev
             )]
         },
         move |_key: String, _| build_workspace(&build),
