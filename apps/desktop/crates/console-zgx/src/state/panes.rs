@@ -45,7 +45,7 @@ pub fn now_ms() -> i64 {
 
 /// Pane-tree and desk selection state. UI-only per-pane entities are owned by
 /// the shell; this struct owns the layout, focus ids and zoom set.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PaneState {
     pub root: WorkspaceNode,
     pub desks: DeskMap,

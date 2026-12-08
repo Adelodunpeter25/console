@@ -6,7 +6,9 @@ use zgx::compose::{View, prelude::*};
 use zgx_desktop::{TaskSpawner, WindowContext};
 
 use crate::{
-    components::layout::{Action, Action1, DraftSummary, EnvironmentRow, SidebarView},
+    components::layout::{
+        Action, Action1, DraftSummary, EnvironmentRow, SessionRowMeta, SidebarView,
+    },
     state::{AppState, layout, sessions},
 };
 
@@ -183,11 +185,31 @@ fn build_sidebar(state: &AppState, tasks: &TaskSpawner) -> View {
         .filter(|row| row.row_status == "needs_attention")
         .map(|row| row.id.clone())
         .collect();
+    let host_badges: HashMap<String, SessionRowMeta> = state
+        .sessions
+        .get()
+        .iter()
+        .map(|session| {
+            (
+                session.id.clone(),
+                SessionRowMeta {
+                    host: Some(session.server.clone()),
+                },
+            )
+        })
+        .collect();
 
     let state_for_select = state.clone();
     let tasks_for_select = tasks.clone();
     let on_select: Action1<String> = Rc::new(move |id| {
-        state_for_select.selected_session.set(Some(id.clone()));
+        let session = state_for_select
+            .sessions
+            .with_untracked(|sessions| sessions.iter().find(|session| session.id == id).cloned());
+        if let Some(session) = session {
+            state_for_select.open_chat_session(&session);
+        } else {
+            state_for_select.selected_session.set(Some(id.clone()));
+        }
         if let Some(server) = state_for_select.server_for_session(&id) {
             let refresh = state_for_select.clone();
             tasks_for_select.spawn(async move {
@@ -368,7 +390,7 @@ fn build_sidebar(state: &AppState, tasks: &TaskSpawner) -> View {
         on_close_search,
     )
     .scheduled_sessions(automation_sessions, webhook_sessions)
-    .multihost(HashMap::new(), env_filter, env_filter_open, on_select_env)
+    .multihost(host_badges, env_filter, env_filter_open, on_select_env)
     .retry_unreachable(retry)
     .render(state.sidebar_offset.clone())
     .w_full()

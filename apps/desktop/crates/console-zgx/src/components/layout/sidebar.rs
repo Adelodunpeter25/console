@@ -614,6 +614,7 @@ impl SidebarView {
         let session_list = scroll(offset)
             .grow()
             .min_h(0.)
+            .scrollbar(true)
             .child(column().w_full().children(session_list_rows));
 
         let compose_button = row()

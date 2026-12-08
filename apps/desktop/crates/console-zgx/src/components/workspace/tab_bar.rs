@@ -349,7 +349,7 @@ impl WorkspaceTabBar {
                                 .max_w(140.)
                                 .truncate()
                                 .text_size(12.)
-                                .font_weight(if is_active { 500 } else { 400 }),
+                                .font_weight(400),
                         );
 
                     // Close: a hover-only X on a clean tab; a dirty buffer

@@ -1,146 +1,33 @@
-use std::{collections::HashSet, rc::Rc};
+use std::collections::HashSet;
+use std::rc::Rc;
 
-use console_core::{LeafPaneNode, WorkspaceTabConfig};
+use console_core::{SplitDirection, WorkspaceTabConfig};
 use zgx::{compose::prelude::*, theme::token};
 
 use crate::{
     components::{
         common, editor, markdown,
         terminal::TerminalPane,
-        workspace::{MenuAction, NewTabMenuProvider, WorkspaceTabBar},
+        workspace::{
+            ContentRenderer, MenuAction, NewTabMenuProvider, WorkspaceDrag, WorkspaceDropAction,
+            WorkspacePane, WorkspaceTabMenuAction,
+        },
     },
-    icons::{IconName, app_icon},
-    state::{AppState, workspace as workspace_state},
+    icons::IconName,
+    state::{AppState, panes::now_ms},
 };
 use zgx::terminal::TerminalOptions;
 
-fn tab_config(tab: &workspace_state::Tab) -> WorkspaceTabConfig {
-    match tab.title.as_str() {
-        "Terminal" => WorkspaceTabConfig::Terminal {
-            terminal_id: tab.id.to_string(),
-            title: tab.title.clone(),
-            project_id: None,
-            last_active_at_ms: None,
-        },
-        "Changes" => WorkspaceTabConfig::ChangesReview {
-            session_id: tab.id.to_string(),
-            commit: None,
-            server_id: None,
-            title: tab.title.clone(),
-            project_id: None,
-            last_active_at_ms: None,
-        },
-        _ => WorkspaceTabConfig::Chat {
-            session_id: tab.id.to_string(),
-            title: tab.title.clone(),
-            provider: None,
-            project_id: None,
-            last_active_at_ms: None,
-        },
-    }
-}
-
-fn tab_index(tab_id: &str) -> Option<usize> {
-    tab_id.rsplit(':').next()?.parse().ok()
-}
-
-fn add_tab(state: &AppState, title: &str) {
-    let next = state
-        .tabs
-        .with_untracked(|tabs| workspace_state::next_id(tabs));
-    state.tabs.update(|tabs| {
-        workspace_state::add(tabs, title.to_owned());
-    });
-    state.active_tab.set(next);
-}
-
-fn close_tab(state: &AppState, id: usize) {
-    state.tabs.update(|tabs| workspace_state::close(tabs, id));
-    let remaining = state
-        .tabs
-        .with_untracked(|tabs| tabs.iter().map(|tab| tab.id).collect::<Vec<_>>());
-    if state.active_tab.with_untracked(|active| *active == id) {
-        if let Some(first) = remaining.first() {
-            state.active_tab.set(*first);
-        } else {
-            add_tab(state, "Chat");
-        }
-    }
-}
-
-fn tab_strip(state: &AppState) -> View {
-    let build = state.clone();
-    component(move |_| {
-        let tabs = build.tabs.get();
-        let active = build.active_tab.get();
-        let configs: Vec<WorkspaceTabConfig> = tabs.iter().map(tab_config).collect();
-        let active_id = configs
-            .iter()
-            .find(|config| tab_index(&config.id()) == Some(active))
-            .map(WorkspaceTabConfig::id);
-        let pane = LeafPaneNode {
-            id: "main".to_owned(),
-            tabs: configs,
-            active_tab_id: active_id,
-        };
-
-        let select_state = build.clone();
-        let on_select = move |_pane: &str, tab_id: &str| {
-            if let Some(index) = tab_index(tab_id) {
-                select_state.active_tab.set(index);
-            }
-        };
-        let close_state = build.clone();
-        let on_close = move |_pane: &str, tab_id: &str| {
-            if let Some(index) = tab_index(tab_id) {
-                close_tab(&close_state, index);
-            }
-        };
-        let close_pane = |_: &str| {};
-        let new_menu_state = build.clone();
-        let new_tab_menu: NewTabMenuProvider = Rc::new(move |pane_id| {
-            if pane_id != "main" {
-                return None;
-            }
-            let chat = new_menu_state.clone();
-            let changes = new_menu_state.clone();
-            let terminal = new_menu_state.clone();
-            let items: Vec<(String, MenuAction)> = vec![
-                ("Chat".into(), Rc::new(move || add_tab(&chat, "Chat"))),
-                (
-                    "Changes".into(),
-                    Rc::new(move || add_tab(&changes, "Changes")),
-                ),
-                (
-                    "Terminal".into(),
-                    Rc::new(move || add_tab(&terminal, "Terminal")),
-                ),
-            ];
-            Some(items)
-        });
-
-        WorkspaceTabBar::new(
-            pane,
-            true,
-            on_select,
-            on_close,
-            false,
-            close_pane,
-            build.tab_dragging.clone(),
-        )
-        .with_new_tab_menu(Some(new_tab_menu))
-        .with_dirty_paths(HashSet::new())
-        .render()
-    })
-    .w_full()
-}
-
-fn chat_content(state: &AppState) -> View {
+fn chat_content(state: &AppState, session_id: Option<&str>) -> View {
     let sessions = state.sessions.get();
-    let selected = state.selected_session.get();
-    let session = selected
-        .as_deref()
-        .and_then(|id| sessions.iter().find(|session| session.id == id));
+    let session = session_id
+        .and_then(|id| sessions.iter().find(|session| session.id == id))
+        .or_else(|| {
+            let selected = state.selected_session.get();
+            selected
+                .as_deref()
+                .and_then(|id| sessions.iter().find(|session| session.id == id))
+        });
     let markdown_text = session
         .map(|session| {
             format!(
@@ -215,164 +102,356 @@ fn terminal_content(state: &AppState) -> View {
     .h_full()
 }
 
-fn content_for(state: &AppState, tab: usize) -> View {
+fn content_for(state: &AppState, tab: Option<&WorkspaceTabConfig>) -> View {
     match tab {
-        0 => chat_content(state),
-        1 => changes_content(),
-        2 => terminal_content(state),
-        _ => common::empty_state((), "Tab not found", "Close this tab and open another."),
+        Some(WorkspaceTabConfig::Chat { session_id, .. }) => {
+            chat_content(state, Some(session_id.as_str()))
+        }
+        Some(WorkspaceTabConfig::Terminal { .. }) => terminal_content(state),
+        Some(WorkspaceTabConfig::ChangesReview { .. }) => changes_content(),
+        Some(WorkspaceTabConfig::FileTree { .. }) => common::empty_state(
+            IconName::Folder,
+            "Files",
+            "The file tree tab is wired. Server-backed tree loading is the next step.",
+        ),
+        Some(WorkspaceTabConfig::File { path, .. })
+        | Some(WorkspaceTabConfig::Diff { path, .. }) => common::empty_state(
+            IconName::File,
+            path.clone(),
+            "The file viewer is wired as a tab; server-backed contents are next.",
+        ),
+        Some(WorkspaceTabConfig::Browser { .. }) => common::empty_state(
+            IconName::Globe,
+            "Browser",
+            "The browser tab is available through the workspace model.",
+        ),
+        Some(WorkspaceTabConfig::Device { .. }) => common::empty_state(
+            IconName::Smartphone,
+            "Devices",
+            "The device tab is available through the workspace model.",
+        ),
+        Some(WorkspaceTabConfig::Computer { .. }) => common::empty_state(
+            IconName::Computer,
+            "Computer",
+            "The computer tab is available through the workspace model.",
+        ),
+        Some(WorkspaceTabConfig::Settings { .. }) => common::empty_state(
+            IconName::Settings,
+            "Settings",
+            "The ported settings view is ready to wire next.",
+        ),
+        None => common::empty_state(
+            IconName::ChatRoundLine,
+            "No tab open",
+            "Open a chat from the sidebar or add a tab with +.",
+        ),
     }
 }
 
-fn servers_pane(state: &AppState) -> View {
-    column()
-        .w_full()
-        .h_full()
-        .p(16.)
-        .gap(10.)
-        .bg(token("console.sidebar"))
-        .child(
-            text("Servers")
-                .text_size(13.)
-                .font_weight(600)
-                .text_color(token("console.text")),
-        )
-        .child(
-            keyed(
-                {
-                    let servers = state.servers.clone();
-                    move || (0..servers.len()).collect::<Vec<_>>()
-                },
-                {
-                    let servers = state.servers.clone();
-                    let sessions = state.sessions.clone();
-                    let error = state.error.clone();
-                    move |index, _| {
-                        let server = servers[index].clone();
-                        let count = sessions
-                            .get()
-                            .iter()
-                            .filter(|s| s.server == server.name)
-                            .count();
-                        column()
-                            .p(10.)
-                            .gap(4.)
-                            .rounded(8.)
-                            .bg(token("console.surface"))
-                            .child(
-                                row()
-                                    .gap(6.)
-                                    .items_center()
-                                    .child(app_icon(IconName::Server, 14.))
-                                    .child(text(server.name.clone()).text_size(12.)),
-                            )
-                            .child(
-                                text(format!("{} · {}", count, server.url))
-                                    .text_size(10.)
-                                    .text_color(token("console.text_tertiary")),
-                            )
-                            .child(
-                                text_signal({
-                                    let error = error.clone();
-                                    let name = server.name.clone();
-                                    move || {
-                                        let error = error.get();
-                                        if error.contains(&name) {
-                                            "unavailable".into()
-                                        } else {
-                                            "online".into()
-                                        }
-                                    }
-                                })
-                                .text_size(10.)
-                                .text_color(token("console.text_tertiary")),
-                            )
-                    }
-                },
-            )
-            .grow(),
-        )
+fn new_tab_menu(state: &AppState) -> NewTabMenuProvider {
+    let state = state.clone();
+    Rc::new(move |_pane_id| {
+        let chat = state.clone();
+        let files = state.clone();
+        let changes = state.clone();
+        let terminal = state.clone();
+        let items: Vec<(String, MenuAction)> = vec![
+            ("Chat".into(), Rc::new(move || add_chat_tab(&chat))),
+            (
+                "Files".into(),
+                Rc::new(move || {
+                    let project = files
+                        .selected_session
+                        .get()
+                        .and_then(|id| {
+                            files
+                                .sessions
+                                .get()
+                                .into_iter()
+                                .find(|session| session.id == id)
+                        })
+                        .and_then(|session| session.row.project_id);
+                    files.open_secondary_tab(WorkspaceTabConfig::FileTree {
+                        title: "Files".into(),
+                        project_id: project,
+                        last_active_at_ms: Some(now_ms()),
+                    });
+                }),
+            ),
+            ("Changes".into(), Rc::new(move || open_changes(&changes))),
+            (
+                "Terminal".into(),
+                Rc::new(move || {
+                    terminal.open_secondary_tab(WorkspaceTabConfig::Terminal {
+                        terminal_id: format!("terminal-{}", now_ms()),
+                        title: "Terminal".into(),
+                        project_id: None,
+                        last_active_at_ms: Some(now_ms()),
+                    });
+                }),
+            ),
+        ];
+        Some(items)
+    })
+}
+
+fn add_chat_tab(state: &AppState) {
+    let selected = state.selected_session.get();
+    let session = selected.as_deref().and_then(|id| {
+        state
+            .sessions
+            .get()
+            .into_iter()
+            .find(|session| session.id == id)
+    });
+    let Some(session) = session else {
+        return;
+    };
+    let pane_id = state
+        .panes
+        .with_untracked(|panes| panes.active_pane_id.clone())
+        .unwrap_or_else(|| "pane-main".into());
+    let config = WorkspaceTabConfig::Chat {
+        session_id: session.id.clone(),
+        title: session.display_title(),
+        provider: (!session.provider.is_empty()).then(|| session.provider.clone()),
+        project_id: session.row.project_id.clone(),
+        last_active_at_ms: Some(now_ms()),
+    };
+    state.panes.update(|panes| {
+        panes.open_tab(&pane_id, config, now_ms());
+    });
+    state.save_workspace_layout();
+}
+
+fn open_changes(state: &AppState) {
+    let selected = state.selected_session.get();
+    let (session_id, server_id, project_id) = selected
+        .as_deref()
+        .and_then(|id| {
+            state
+                .sessions
+                .get()
+                .into_iter()
+                .find(|session| session.id == id)
+                .map(|session| {
+                    (
+                        session.id.clone(),
+                        Some(session.server.clone()),
+                        session.row.project_id.clone(),
+                    )
+                })
+        })
+        .unwrap_or_else(|| ("".into(), None, None));
+    state.open_secondary_tab(WorkspaceTabConfig::ChangesReview {
+        session_id,
+        commit: None,
+        server_id,
+        title: "Changes".into(),
+        project_id,
+        last_active_at_ms: Some(now_ms()),
+    });
+}
+
+fn tab_menu(state: &AppState) -> impl Fn(&str, &str, WorkspaceTabMenuAction) + 'static {
+    let state = state.clone();
+    move |pane_id, tab_id, action| {
+        let tab = state.panes.with_untracked(|panes| {
+            panes
+                .leaf(pane_id)
+                .and_then(|leaf| leaf.tabs.iter().find(|tab| tab.id() == tab_id).cloned())
+        });
+        let Some(tab) = tab else {
+            return;
+        };
+        state.panes.update(|panes| match action {
+            WorkspaceTabMenuAction::ToggleZoom => {
+                panes.toggle_zoom(pane_id);
+            }
+            WorkspaceTabMenuAction::MoveToCenter => {
+                if let Some((chat_pane, _)) = panes.workspace_chat() {
+                    panes.move_tab_to_pane(&chat_pane, Some(pane_id), tab);
+                }
+            }
+            WorkspaceTabMenuAction::SplitRight => {
+                panes.move_tab_to_split(
+                    pane_id,
+                    Some(pane_id),
+                    tab,
+                    SplitDirection::Horizontal,
+                    false,
+                );
+            }
+            WorkspaceTabMenuAction::SplitLeft => {
+                panes.move_tab_to_split(
+                    pane_id,
+                    Some(pane_id),
+                    tab,
+                    SplitDirection::Horizontal,
+                    true,
+                );
+            }
+            WorkspaceTabMenuAction::SplitUp => {
+                panes.move_tab_to_split(
+                    pane_id,
+                    Some(pane_id),
+                    tab,
+                    SplitDirection::Vertical,
+                    true,
+                );
+            }
+            WorkspaceTabMenuAction::SplitDown => {
+                panes.move_tab_to_split(
+                    pane_id,
+                    Some(pane_id),
+                    tab,
+                    SplitDirection::Vertical,
+                    false,
+                );
+            }
+        });
+        state.save_workspace_layout();
+    }
+}
+
+fn build_workspace(build: &AppState) -> View {
+    let state = build.clone();
+    let panes = state.panes.get();
+    let content_state = state.clone();
+    let render_content: ContentRenderer =
+        Rc::new(move |_pane_id, tab| content_for(&content_state, tab));
+
+    let select_state = state.clone();
+    let on_select = move |pane_id: &str, tab_id: &str| {
+        let chat = select_state.panes.with_untracked(|panes| {
+            panes
+                .leaf(pane_id)
+                .and_then(|leaf| leaf.tabs.iter().find(|tab| tab.id() == tab_id))
+                .and_then(|tab| match tab {
+                    WorkspaceTabConfig::Chat { session_id, .. } => Some(session_id.clone()),
+                    _ => None,
+                })
+        });
+        select_state.panes.update(|panes| {
+            panes.select_tab(pane_id, tab_id, now_ms());
+        });
+        if let Some(session_id) = chat {
+            select_state.selected_session.set(Some(session_id));
+        }
+        select_state.save_workspace_layout();
+    };
+
+    let close_state = state.clone();
+    let on_close = move |pane_id: &str, tab_id: &str| {
+        close_state.panes.update(|panes| {
+            panes.close_tab(pane_id, tab_id);
+        });
+        close_state.save_workspace_layout();
+    };
+
+    let drop_state = state.clone();
+    let on_drop = move |target_pane_id: &str, drag: WorkspaceDrag, action: WorkspaceDropAction| {
+        let source = drag.source_pane_id.clone();
+        let tab = drag.tab.clone();
+        drop_state.panes.update(|panes| match action {
+            WorkspaceDropAction::AddTab => {
+                panes.move_tab_to_pane(target_pane_id, source.as_deref(), tab);
+            }
+            WorkspaceDropAction::SplitLeft => {
+                panes.move_tab_to_split(
+                    target_pane_id,
+                    source.as_deref(),
+                    tab,
+                    SplitDirection::Horizontal,
+                    true,
+                );
+            }
+            WorkspaceDropAction::SplitRight => {
+                panes.move_tab_to_split(
+                    target_pane_id,
+                    source.as_deref(),
+                    tab,
+                    SplitDirection::Horizontal,
+                    false,
+                );
+            }
+            WorkspaceDropAction::SplitTop => {
+                panes.move_tab_to_split(
+                    target_pane_id,
+                    source.as_deref(),
+                    tab,
+                    SplitDirection::Vertical,
+                    true,
+                );
+            }
+            WorkspaceDropAction::SplitBottom => {
+                panes.move_tab_to_split(
+                    target_pane_id,
+                    source.as_deref(),
+                    tab,
+                    SplitDirection::Vertical,
+                    false,
+                );
+            }
+        });
+        drop_state.save_workspace_layout();
+    };
+
+    let close_pane_state = state.clone();
+    let on_close_pane = move |pane_id: &str| {
+        close_pane_state.panes.update(|panes| {
+            panes.close_pane(pane_id);
+        });
+        close_pane_state.save_workspace_layout();
+    };
+
+    let focus_state = state.clone();
+    let on_focus = move |pane_id: &str| {
+        focus_state.panes.update(|panes| {
+            panes.focus_pane(pane_id);
+        });
+    };
+
+    let menu = tab_menu(&state);
+    let provider = new_tab_menu(&state);
+    let new_tab = move |pane_id: &str| provider(pane_id);
+    let zoomed = panes.zoomed_pane_id();
+    WorkspacePane::new(
+        panes.root.clone(),
+        panes.active_pane_id.clone(),
+        render_content,
+        on_select,
+        on_close,
+        on_drop,
+        on_close_pane,
+        on_focus,
+    )
+    .with_new_tab_menu(new_tab)
+    .with_tab_menu(menu)
+    .with_zoomed_pane(zoomed)
+    .with_dirty_paths(HashSet::new())
+    .render()
+    .w_full()
+    .h_full()
 }
 
 pub fn workspace(state: &AppState) -> View {
-    let split_toggle_width = state.split_width.clone();
-    let split_label_width = split_toggle_width.clone();
-    let split_button = row()
-        .h(22.)
-        .shrink_0()
-        .px(6.)
-        .items_center()
-        .rounded(4.)
-        .text_size(10.)
-        .text_color(token("console.text_tertiary"))
-        .child(text_signal(move || {
-            if split_label_width.get() < 10. {
-                "Servers".into()
-            } else {
-                "Hide".into()
-            }
-        }))
-        .on_click(move || {
-            let next = if split_toggle_width.get() < 10. {
-                300.
-            } else {
-                0.
-            };
-            split_toggle_width.set(next);
-        });
-
-    let header = row()
-        .h(38.)
-        .w_full()
-        .shrink_0()
-        .items_center()
-        .gap(6.)
-        .px(4.)
-        .bg(token("console.canvas"))
-        .child(tab_strip(state).grow())
-        .child(split_button);
-
-    let active = state.active_tab.clone();
-    let selected = state.selected_session.clone();
-    let content = keyed(
+    let keys = state.clone();
+    let build = state.clone();
+    keyed(
         move || {
+            let panes = keys.panes.get();
+            let sessions = keys.sessions.get();
+            let selected = keys.selected_session.get();
             vec![format!(
-                "{}:{}",
-                active.get(),
-                selected.get().unwrap_or_default()
+                "{:?}:{}:{:?}",
+                panes.root,
+                sessions.len(),
+                selected
             )]
         },
-        {
-            let content_state = state.clone();
-            move |key: String, _| {
-                let tab = key
-                    .split(':')
-                    .next()
-                    .and_then(|value| value.parse::<usize>().ok())
-                    .unwrap_or(0);
-                content_for(&content_state, tab)
-            }
-        },
-    );
-
-    column()
-        .w_full()
-        .h_full()
-        .bg(token("console.chat"))
-        .child(header)
-        .child(
-            split(
-                state.split_width.clone(),
-                SplitOptions {
-                    second: true,
-                    max: 420.,
-                    min_rest: 320.,
-                    label: Some("Servers pane".into()),
-                    ..Default::default()
-                },
-                content,
-                servers_pane(state),
-            )
-            .grow(),
-        )
+        move |_key: String, _| build_workspace(&build),
+    )
+    .w_full()
+    .h_full()
 }

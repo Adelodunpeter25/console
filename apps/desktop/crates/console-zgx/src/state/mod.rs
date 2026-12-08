@@ -32,7 +32,9 @@ pub mod workspace_snapshot;
 
 use std::collections::HashMap;
 
-use console_core::{ConsoleClient, ConsoleSettings, Model, ProjectInfo, ProviderCatalogEntry};
+use console_core::{
+    ConsoleClient, ConsoleSettings, Model, ProjectInfo, ProviderCatalogEntry, WorkspaceTabConfig,
+};
 use zgx::{reactive::Signal, widgets::Ui};
 
 pub use sessions::RemoteSession;
@@ -52,7 +54,7 @@ use self::{
     integrations::IntegrationsState,
     notifications::NotificationState,
     onboarding::OnboardingState,
-    panes::PaneState,
+    panes::{PaneState, RestoredDesk, now_ms},
     persistence::PersistedState,
     updates::UpdateState,
     usage::UsageState,
@@ -73,6 +75,7 @@ pub struct AppState {
     pub query: Signal<String>,
     pub search_active: Signal<bool>,
     pub tab_dragging: Signal<bool>,
+    pub workspace_seeded: Signal<bool>,
     pub selected_session: Signal<Option<String>>,
     pub workspaces_collapsed: Signal<bool>,
     pub collapsed_projects: Signal<Vec<String>>,
@@ -88,7 +91,7 @@ pub struct AppState {
     pub sidebar_width: Signal<f32>,
     pub split_width: Signal<f32>,
     pub chat: ChatState,
-    pub panes: PaneState,
+    pub panes: Signal<PaneState>,
     pub environments: EnvironmentState,
     pub drafts: DraftStore,
     pub attachments: AttachmentStore,
@@ -114,6 +117,14 @@ pub struct AppState {
 impl AppState {
     pub fn new(ui: &mut Ui, servers: Vec<ServerConfig>) -> Self {
         let persisted_environments = servers.iter().map(Environment::from).collect();
+        let saved_workspace = persistence::load_workspace_layout();
+        let workspace_seeded = saved_workspace.as_ref().is_some_and(|saved| {
+            saved.root.leaves().iter().any(|leaf| {
+                leaf.tabs
+                    .iter()
+                    .any(|tab| !matches!(tab, WorkspaceTabConfig::Chat { .. }))
+            })
+        });
         Self {
             servers,
             server_filter: ui.signal(None),
@@ -125,6 +136,7 @@ impl AppState {
             query: ui.signal(String::new()),
             search_active: ui.signal(false),
             tab_dragging: ui.signal(false),
+            workspace_seeded: ui.signal(workspace_seeded),
             selected_session: ui.signal(None),
             workspaces_collapsed: ui.signal(false),
             collapsed_projects: ui.signal(Vec::new()),
@@ -153,7 +165,21 @@ impl AppState {
             sidebar_width: ui.signal(layout::SIDEBAR_DEFAULT_WIDTH),
             split_width: ui.signal(0.),
             chat: ChatState::new(),
-            panes: PaneState::new(None, layout::SIDEBAR_DEFAULT_WIDTH),
+            panes: ui.signal({
+                let width = layout::SIDEBAR_DEFAULT_WIDTH;
+                match saved_workspace {
+                    Some(saved) => PaneState::restored(
+                        vec![RestoredDesk {
+                            key: None,
+                            root: saved.root,
+                            active_pane_id: saved.active_pane_id,
+                        }],
+                        None,
+                        width,
+                    ),
+                    None => PaneState::new(None, width),
+                }
+            }),
             environments: EnvironmentState::new(PersistedEnvironmentState {
                 environments: persisted_environments,
                 ..Default::default()
@@ -204,6 +230,103 @@ impl AppState {
             .cloned()
     }
 
+    pub fn seed_default_files_tab(&self) {
+        if self.workspace_seeded.get() {
+            return;
+        }
+        self.workspace_seeded.set(true);
+        let has_secondary = self.panes.with_untracked(|panes| {
+            panes.root.leaves().iter().any(|leaf| {
+                leaf.tabs
+                    .iter()
+                    .any(|tab| !matches!(tab, WorkspaceTabConfig::Chat { .. }))
+            })
+        });
+        if has_secondary {
+            return;
+        }
+        let project = self.selected_session.get().and_then(|id| {
+            self.sessions
+                .with_untracked(|sessions| {
+                    sessions.iter().find(|session| session.id == id).cloned()
+                })
+                .and_then(|session| session.row.project_id.clone())
+        });
+        self.open_secondary_tab(WorkspaceTabConfig::FileTree {
+            title: "Files".into(),
+            project_id: project,
+            last_active_at_ms: Some(now_ms()),
+        });
+    }
+
+    pub fn save_workspace_layout(&self) {
+        let panes = self.panes.get();
+        let active_tab_id = panes
+            .active_pane_id
+            .as_deref()
+            .and_then(|pane_id| panes.leaf(pane_id))
+            .and_then(|leaf| leaf.active_tab_id.clone());
+        let selected = self.selected_session.with_untracked(Clone::clone);
+        let row = selected.as_deref().and_then(|id| {
+            self.sessions.with_untracked(|sessions| {
+                sessions.iter().find(|session| session.id == id).cloned()
+            })
+        });
+        let layout = persistence::PersistedWorkspaceLayout {
+            id: selected.clone().unwrap_or_else(|| "__default__".into()),
+            project_id: row
+                .as_ref()
+                .and_then(|session| session.row.project_id.clone()),
+            cwd: row.as_ref().map(|session| session.cwd.clone()),
+            name: row.as_ref().map(|session| session.display_title()),
+            root: panes.root.clone(),
+            active_tab_id,
+            active_pane_id: panes.active_pane_id.clone(),
+        };
+        persistence::save_workspace_layout(&layout);
+
+        if let (Some(session_id), Some(server)) =
+            (selected, self.server_for_session(layout.id.as_str()))
+        {
+            if let Ok(layout_json) = serde_json::to_string(&layout) {
+                tokio::spawn(async move {
+                    let client = sessions::client(&server);
+                    let _ = client
+                        .sessions
+                        .put_layout(&session_id, 0, &layout_json)
+                        .await;
+                });
+            }
+        }
+    }
+
+    pub fn open_chat_session(&self, session: &RemoteSession) {
+        let tab = tabs::chat_tab(
+            &session.id,
+            session.display_title(),
+            (!session.provider.is_empty()).then(|| session.provider.clone()),
+            session.row.project_id.clone(),
+        );
+        let tab_id = tab.id();
+        self.panes.update(|panes| {
+            if let Some(pane) = panes.chat_pane_for_session(&session.id) {
+                panes.select_tab(&pane, &tab_id, now_ms());
+            } else {
+                panes.open_chat_tab(&session.id, tab, now_ms());
+            }
+        });
+        self.selected_session.set(Some(session.id.clone()));
+        self.save_workspace_layout();
+    }
+
+    pub fn open_secondary_tab(&self, tab: WorkspaceTabConfig) {
+        self.panes.update(|panes| {
+            let pane = panes.target_subtab_pane_id();
+            panes.open_tab(&pane, tab, now_ms());
+        });
+        self.save_workspace_layout();
+    }
+
     pub async fn refresh(&self) {
         self.loading.set(true);
 
@@ -218,6 +341,16 @@ impl AppState {
                 self.sessions
                     .with_untracked(|sessions| sessions.first().map(|session| session.id.clone())),
             );
+        }
+        if let Some(session) = self.selected_session.with_untracked(|selected| {
+            selected.as_deref().and_then(|id| {
+                self.sessions.with_untracked(|sessions| {
+                    sessions.iter().find(|session| session.id == id).cloned()
+                })
+            })
+        }) {
+            self.open_chat_session(&session);
+            self.seed_default_files_tab();
         }
 
         let (project_rows, project_errors) = projects::load(&self.servers).await;

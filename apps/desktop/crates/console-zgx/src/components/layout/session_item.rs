@@ -7,7 +7,10 @@ use zgx::{
     theme::token,
 };
 
-use crate::icons::{IconName, app_icon};
+use crate::{
+    components::primitives::motion::spin_slow,
+    icons::{IconName, app_icon},
+};
 
 use super::{
     Action, Action1, ROW_GAP, RowStatus, STATUS_SLOT, SessionRowMeta, SidebarLoadingState,
@@ -180,7 +183,11 @@ impl SidebarSessionItem {
                 .child(app_icon(icon, 15.))
         };
         let status_indicator = match row_status {
-            RowStatus::Running => status(IconName::LoaderCircle, "Running"),
+            RowStatus::Running => status_slot()
+                .id(format!("status-{}", session_id))
+                .tooltip("Running")
+                .text_color(token("console.accent"))
+                .child(spin_slow(IconName::LoaderCircle, 15.)),
             RowStatus::NeedsAttention => status(IconName::Alert, "Needs attention"),
             RowStatus::Unread => status(IconName::Unread, "Unread"),
             RowStatus::Done => status(IconName::Done, "Done"),

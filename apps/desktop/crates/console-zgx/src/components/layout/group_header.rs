@@ -37,6 +37,7 @@ fn header_label(label: impl Into<String>, count: usize) -> View {
         .child(
             text(label.into())
                 .truncate()
+                .font_weight(600)
                 .text_color(token("console.text_secondary")),
         )
         .child(
@@ -87,6 +88,7 @@ pub fn workspaces_label(collapsed: bool, on_toggle: Action) -> View {
         .child(
             text("My workspaces")
                 .text_size(12.5)
+                .font_weight(600)
                 .text_color(token("console.text_tertiary")),
         )
         .child(header_chevron(collapsed))
