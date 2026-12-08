@@ -71,7 +71,10 @@ pub async fn resolve_html_url(path: &str, is_dark: bool) -> Option<String> {
 
 #[derive(Default)]
 struct CardState {
-    collapsed: bool,
+    expanded: bool,
+    /// Set once the card has chosen its starting state, so a re-render never
+    /// reopens a card the user collapsed.
+    decided: bool,
     measured_height: Option<f32>,
     url: Option<String>,
     url_loading: bool,
@@ -306,6 +309,7 @@ pub struct HtmlCard {
     on_open_browser: Option<HtmlBrowserHandler>,
     on_open_editor: Option<HtmlActionHandler>,
     on_wheel: Option<WheelHandler>,
+    live: bool,
 }
 
 /// Receives vertical wheel deltas the page could not use, in pixels (positive scrolls down).
@@ -320,6 +324,7 @@ impl HtmlCard {
             on_open_browser: None,
             on_open_editor: None,
             on_wheel: None,
+            live: false,
         }
     }
 
@@ -333,6 +338,12 @@ impl HtmlCard {
         self
     }
 
+    /// A result that arrives while its run is streaming opens itself.
+    pub fn live(mut self, live: bool) -> Self {
+        self.live = live;
+        self
+    }
+
     pub fn on_wheel(mut self, handler: Option<WheelHandler>) -> Self {
         self.on_wheel = handler;
         self
@@ -342,10 +353,19 @@ impl HtmlCard {
 impl RenderOnce for HtmlCard {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::current(cx);
-        let mut expanded = CARDS
+        // A render that arrives during a live run opens itself once; anything
+        // loaded from history starts collapsed, like on mobile.
+        let expanded = CARDS
             .lock()
             .ok()
-            .and_then(|m| m.get(&self.row).map(|s| !s.collapsed))
+            .map(|mut m| {
+                let entry = m.entry(self.row.clone()).or_default();
+                if !entry.decided {
+                    entry.decided = true;
+                    entry.expanded = self.live;
+                }
+                entry.expanded
+            })
             .unwrap_or(false);
         // Resolve the auth URL up front (cheap) so the first Expand click can
         // mount the native surface in one pass. The surface itself stays unmounted
@@ -448,9 +468,10 @@ impl RenderOnce for HtmlCard {
                                         });
                                         if let Ok(mut map) = CARDS.lock() {
                                             let entry = map.entry(focus_key.clone()).or_default();
-                                            entry.collapsed = !entry.collapsed;
+                                            entry.expanded = !entry.expanded;
+                                            entry.decided = true;
                                             #[cfg(target_os = "macos")]
-                                            if entry.collapsed {
+                                            if !entry.expanded {
                                                 HOSTS.with(|h| {
                                                     if let Some(host) = h.borrow().get(&focus_key) {
                                                         host.set_visible(false);

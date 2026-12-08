@@ -171,6 +171,7 @@ pub fn transcript_row(
             view_ref,
             entity.clone(),
             link_handler.clone(),
+            view_ref.is_streaming && index + 1 == view_ref.turns.len(),
             cx,
         ));
     }
@@ -338,6 +339,7 @@ fn render_run_block(
     view_ref: &TranscriptView,
     activity_entity: WeakEntity<TranscriptView>,
     link_handler: Option<LinkHandler>,
+    live: bool,
     cx: &App,
 ) -> AnyElement {
     #[expect(clippy::needless_collect)]
@@ -411,6 +413,7 @@ fn render_run_block(
                 .on_open_browser(on_open_browser.clone())
                 .on_open_editor(on_open_editor.clone())
                 .on_wheel(Some(on_wheel.clone()))
+                .live(live)
         }))
         .into_any_element()
 }
