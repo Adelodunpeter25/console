@@ -1,6 +1,7 @@
 package com.console.mobile
 
 import android.content.Intent
+import android.util.Log
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -12,6 +13,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import com.console.mobile.core.util.normalizeBackendUrl
+import com.console.mobile.core.util.urlHostPort
 import com.console.mobile.core.notification.LocalNotificationPresenter
 import com.console.mobile.core.update.AppUpdateManager
 import com.console.mobile.core.update.UpdatePromptHost
@@ -19,10 +26,19 @@ import com.console.mobile.ui.navigation.AppNavGraph
 import com.console.mobile.ui.theme.ConsoleTheme
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        const val EXTRA_HARNESS_HOST = "com.console.mobile.HARNESS_HOST"
+        const val EXTRA_HARNESS_GRANT = "com.console.mobile.HARNESS_GRANT"
+        private const val TAG = "ConsoleHarness"
+    }
+
+    private val harnessScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         handleNotificationLaunchIntent(intent)
+        handleHarnessPairingIntent(intent)
         AppUpdateManager.handleLaunchIntent(intent)
         AppUpdateManager.checkOnStartup()
         setContent {
@@ -53,12 +69,37 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleNotificationLaunchIntent(intent)
+        handleHarnessPairingIntent(intent)
         AppUpdateManager.handleLaunchIntent(intent)
     }
 
     override fun onResume() {
         super.onResume()
         AppUpdateManager.onAppForegrounded()
+    }
+
+    private fun handleHarnessPairingIntent(intent: Intent?) {
+        val host = intent?.getStringExtra(EXTRA_HARNESS_HOST)?.trim().orEmpty()
+        val grant = intent?.getStringExtra(EXTRA_HARNESS_GRANT)?.trim().orEmpty()
+        if (host.isEmpty() || grant.isEmpty()) return
+        val baseUrl = normalizeBackendUrl(host)
+        if (baseUrl == null) {
+            Log.e(TAG, "Invalid harness host: " + host)
+            return
+        }
+        harnessScope.launch {
+            try {
+                val paired = AppContainer.authRepository.pairWithCode(baseUrl, grant, "harness-mobile")
+                AppContainer.environmentsRepository.connectUrl(
+                    paired.server?.name?.takeIf { it.isNotBlank() } ?: urlHostPort(baseUrl),
+                    baseUrl,
+                )
+                AppContainer.preferencesStore.dismissOnboardingForever()
+                Log.i(TAG, "Paired harness mobile with " + baseUrl)
+            } catch (err: Exception) {
+                Log.e(TAG, "Harness pairing failed: " + err.message, err)
+            }
+        }
     }
 
     private fun handleNotificationLaunchIntent(intent: Intent?) {
