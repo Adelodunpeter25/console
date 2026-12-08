@@ -17,8 +17,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import com.console.mobile.core.util.normalizeBackendUrl
 import com.console.mobile.core.util.urlHostPort
+import com.console.mobile.data.api.HttpTransport
+import com.console.mobile.data.api.OkHttpConsoleApi
+import com.console.mobile.data.local.StoredServerAuth
+import console.v1.PairDeviceRequest
 import com.console.mobile.core.notification.LocalNotificationPresenter
 import com.console.mobile.core.update.AppUpdateManager
 import com.console.mobile.core.update.UpdatePromptHost
@@ -82,16 +85,50 @@ class MainActivity : ComponentActivity() {
         val host = intent?.getStringExtra(EXTRA_HARNESS_HOST)?.trim().orEmpty()
         val grant = intent?.getStringExtra(EXTRA_HARNESS_GRANT)?.trim().orEmpty()
         if (host.isEmpty() || grant.isEmpty()) return
-        val baseUrl = normalizeBackendUrl(host)
+        // The shared native library is not shipped for every emulator ABI,
+        // and it is only a URL parser here. Accept the two forms the harness
+        // emits without depending on it: http(s) and console-iroh://<node-id>.
+        val baseUrl = host.trim().trimEnd('/').let {
+            if (it.startsWith("http://") || it.startsWith("https://") ||
+                it.startsWith("console-iroh://")) it else null
+        }
         if (baseUrl == null) {
             Log.e(TAG, "Invalid harness host: " + host)
             return
         }
         harnessScope.launch {
             try {
-                val paired = AppContainer.authRepository.pairWithCode(baseUrl, grant, "harness-mobile")
+                // SharedNative (and AuthRepository's normalizer) is absent on
+                // some emulator ABIs, so pair through the API with the exact URL
+                // the harness validated, then persist the same shape as the
+                // normal flow.
+                val api = OkHttpConsoleApi(
+                    HttpTransport(
+                        callClient = AppContainer.httpCallClient,
+                        baseUrl = { error("Pairing names its own address") },
+                        authToken = { null },
+                    ),
+                )
+                val paired = api.pairWithUrl(
+                    baseUrl,
+                    PairDeviceRequest(
+                        grant = grant,
+                        device_name = "harness-mobile",
+                        platform = "android",
+                    ),
+                )
+                val device = paired.device
+                AppContainer.tokenStore.save(
+                    baseUrl,
+                    StoredServerAuth(
+                        token = paired.token,
+                        deviceId = device?.id.orEmpty(),
+                        deviceName = device?.name.orEmpty(),
+                        expiresAt = paired.expires_at,
+                    ),
+                )
                 AppContainer.environmentsRepository.connectUrl(
-                    paired.server?.name?.takeIf { it.isNotBlank() } ?: urlHostPort(baseUrl),
+                    urlHostPort(baseUrl),
                     baseUrl,
                 )
                 AppContainer.preferencesStore.dismissOnboardingForever()

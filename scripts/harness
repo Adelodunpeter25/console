@@ -183,7 +183,13 @@ cmd_start() {
     grant="$(jq -r '.code' <<<"$pair")"
     [[ -n "$grant" && "$grant" != null ]] || die "no pairing grant; see $LOG_DIR/pair.err"
     host="$(jq -r '.nodeId // "" | if . == "" then "" else "console-iroh://" + . end' <<<"$pair")"
-    [[ -n "$host" ]] || host="$HOST:$PORT"
+    if [[ -n "$host" ]]; then
+        :
+    elif [[ -n "${CONSOLE_MOBILE_HOST:-}" ]]; then
+        host="$CONSOLE_MOBILE_HOST"
+    else
+        host="http://127.0.0.1:$PORT"
+    fi
 
     printf '%s' "$host" > "$RUN_DIR/host"
     printf '%s' "$grant" > "$RUN_DIR/grant"
