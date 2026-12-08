@@ -304,7 +304,7 @@ impl WorkspaceTabBar {
                         .shrink_0()
                         .min_w(0.)
                         .h_full()
-                        .pr(22.)
+                        .pr(2.)
                         .items_center()
                         .gap_x(6.)
                         .cursor(Cursor::Pointer)
@@ -376,11 +376,10 @@ impl WorkspaceTabBar {
                         )
                     } else {
                         row()
-                            .absolute()
-                            .right(0.)
-                            .top(0.)
-                            .w(28.)
-                            .h(30.)
+                            .id(format!("workspace-close-tab-{pane_id}-{tab_id}"))
+                            .shrink_0()
+                            .w(20.)
+                            .h(20.)
                             .items_center()
                             .justify_center()
                             .rounded(4.)
@@ -399,19 +398,25 @@ impl WorkspaceTabBar {
                                     if cx.phase == EventPhase::Capture {
                                         return;
                                     }
-                                    if matches!(
-                                        cx.event,
+                                    match cx.event {
+                                        InputEvent::PointerDown {
+                                            button: PointerButton::Primary,
+                                            ..
+                                        } => {
+                                            cx.stop_propagation();
+                                        }
                                         InputEvent::PointerUp {
                                             button: PointerButton::Primary,
                                             ..
+                                        } => {
+                                            cx.stop_propagation();
+                                            on_cls(&pane_id, &tab_id);
                                         }
-                                    ) {
-                                        cx.stop_propagation();
-                                        on_cls(&pane_id, &tab_id);
+                                        _ => {}
                                     }
                                 }
                             })
-                            .child(app_icon(IconName::X, 12.))
+                            .child(app_icon(IconName::Close, 12.))
                     };
                     tab_view = tab_view.child(close_button);
 

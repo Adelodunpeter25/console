@@ -18,7 +18,7 @@
 
 use zgx::compose::{View, prelude::*};
 
-use crate::icons::{FileTypeIcon, IconName, app_icon};
+use crate::icons::{FileTypeIcon, IconName, app_icon, file_type_color_icon};
 
 pub mod change_chips;
 pub mod cite_overlay;
@@ -93,13 +93,9 @@ pub(crate) fn base_name(path: &str) -> String {
 /// Multicolour file-type icon for a filename or path, falling back to the
 /// plain file mark for extensions this build does not ship.
 pub(crate) fn file_type_icon(path: &str, size: f32) -> View {
-    let name = base_name(path);
-    let extension = name
-        .rsplit_once('.')
-        .map(|(_, extension)| extension.to_ascii_lowercase())
-        .unwrap_or_default();
-    let icon = FileTypeIcon::from_key(&extension).unwrap_or(FileTypeIcon::File);
-    app_icon(IconName::FileType(icon), size)
+    let key = console_shared::icons::file_icon_key(path);
+    let icon = FileTypeIcon::from_key(key).unwrap_or(FileTypeIcon::File);
+    file_type_color_icon(icon, size)
 }
 
 /// Compact selector label (`#id`, `tag.class:pseudo`) for an element
