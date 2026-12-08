@@ -403,6 +403,19 @@ impl FileTreeView {
             .when(is_selected, |style| {
                 style.bg(token("console.overlay_strong"))
             })
+            .on_click({
+                let path = node.path.clone();
+                let is_dir = node.is_dir;
+                let on_toggle = self.on_toggle_folder.clone();
+                let on_select = self.on_select_file.clone();
+                move || {
+                    if is_dir {
+                        on_toggle(path.clone());
+                    } else {
+                        on_select(path.clone());
+                    }
+                }
+            })
             .child(
                 // Chevron slot: empty for files, so names line up.
                 row()

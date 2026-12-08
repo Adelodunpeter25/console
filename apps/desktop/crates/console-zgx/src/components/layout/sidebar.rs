@@ -9,7 +9,10 @@ use zgx::{
     theme::token,
 };
 
-use crate::icons::{IconName, app_icon};
+use crate::{
+    components::primitives::{ContextMenuHandle, MenuAlign, MenuItem, dropdown_menu},
+    icons::{IconName, app_icon},
+};
 
 use super::{
     Action, Action1, SessionRowMeta, pinned_group_header, project_header,
@@ -666,7 +669,14 @@ impl SidebarView {
                         .child(app_icon(IconName::Search, 16.)),
                 )
                 .child(match self.search_input.clone() {
-                    Some(input) => text_input("Search", input).grow().min_w(0.).text_size(13.),
+                    Some(input) => text_input("Search", input)
+                        .grow()
+                        .min_w(0.)
+                        .h_full()
+                        .rounded(6.)
+                        .bg(token("console.surface"))
+                        .text_color(token("console.text"))
+                        .text_size(13.),
                     None => text(self.search_query.clone())
                         .grow()
                         .min_w(0.)
@@ -775,6 +785,7 @@ impl SidebarView {
                 .unwrap_or_else(|| "All environments".to_string());
             let envs_for_menu = environments.clone();
             let current_filter = self.env_filter.clone();
+            let menu_handle = ContextMenuHandle::from_signal(env_filter_open.clone());
 
             let trigger = row()
                 .id("sidebar-env-filter")
@@ -798,7 +809,7 @@ impl SidebarView {
             let mut entries = Vec::new();
             let close = env_filter_open.clone();
             let on_all = on_select_filter.clone();
-            entries.push(menu_item("All environments").on_click(move || {
+            entries.push(MenuItem::new("All environments", move || {
                 close.set(false);
                 on_all(None);
             }));
@@ -813,24 +824,21 @@ impl SidebarView {
                     format!("{} (unreachable)", environment.name)
                 };
                 entries.push(
-                    menu_item(if selected {
-                        format!("✓ {label}")
-                    } else {
-                        label
-                    })
-                    .on_click(move || {
+                    MenuItem::new(label, move || {
                         close.set(false);
                         on_one(Some(env_id.clone()));
-                    }),
+                    })
+                    .selected(selected),
                 );
             }
 
-            content = content.child(
-                div().pb(4.).flex().items_center().child(
-                    popover("sidebar-env-filter-menu", env_filter_open, trigger)
-                        .child(column().gap(2.).children(entries)),
-                ),
-            );
+            content = content.child(div().pb(4.).flex().items_center().child(dropdown_menu(
+                trigger,
+                "sidebar-env-filter-menu",
+                &menu_handle,
+                MenuAlign::BelowLeft,
+                entries,
+            )));
         }
 
         if !unreachable.is_empty() {

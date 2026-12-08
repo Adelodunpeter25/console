@@ -3,12 +3,15 @@ use std::rc::Rc;
 use console_core::{ProjectInfo, ProjectInfoExt, SessionHeaderExt, SessionListItem};
 use zgx::{
     compose::{View, prelude::*},
+    input::{EventPhase, InputEvent, PointerButton},
     reactive::Signal,
     theme::token,
 };
 
 use crate::{
-    components::primitives::motion::spin_slow,
+    components::primitives::{
+        ContextMenuHandle, MenuAlign, MenuItem, dropdown_menu, motion::spin_slow,
+    },
     icons::{IconName, app_icon},
 };
 
@@ -212,7 +215,15 @@ impl SidebarSessionItem {
                 .bg(token("console.overlay"))
                 .items_center()
                 .gap(2.)
-                .child(text_input("Rename", rename_input).grow().min_w(0.))
+                .child(
+                    text_input("Rename", rename_input)
+                        .grow()
+                        .min_w(0.)
+                        .h_full()
+                        .rounded(4.)
+                        .bg(token("console.surface"))
+                        .text_color(token("console.text")),
+                )
                 .child(
                     row()
                         .id(format!("session-rename-cancel-{}", session_id))
@@ -292,55 +303,101 @@ impl SidebarSessionItem {
             let on_unsettle = self.on_unsettle.clone();
             let on_toggle_read = self.on_toggle_read.clone();
             let on_delete = self.on_delete.clone();
-            row = row.context_menu(move |_event| {
+            let read_entry = read_action(session.read_action.as_deref()).is_some();
+            row = component(move |cx| {
+                let open = cx.state(false);
+                let handle = ContextMenuHandle::from_signal(open.clone());
+                let open_row = open.clone();
+                let row = row.on_event(move |cx| {
+                    if cx.phase == EventPhase::Capture {
+                        return;
+                    }
+                    if matches!(
+                        cx.event,
+                        InputEvent::PointerDown {
+                            button: PointerButton::Secondary,
+                            ..
+                        }
+                    ) {
+                        cx.stop_propagation();
+                        open_row.set(true);
+                    }
+                });
+
+                let close = open.clone();
                 let mut items = Vec::new();
-                items.push(menu_item("Open in new window").on_click({
-                    let on_open_in_new_window = on_open_in_new_window.clone();
-                    move || on_open_in_new_window()
+                items.push(MenuItem::new("Open in new window", {
+                    let action = on_open_in_new_window.clone();
+                    let close = close.clone();
+                    move || {
+                        close.set(false);
+                        action();
+                    }
                 }));
-                items.push(menu_item("Rename").on_click({
-                    let on_rename = on_rename.clone();
-                    move || on_rename()
+                items.push(MenuItem::new("Rename", {
+                    let action = on_rename.clone();
+                    let close = close.clone();
+                    move || {
+                        close.set(false);
+                        action();
+                    }
                 }));
-                items.push(menu_item(if pinned { "Unpin" } else { "Pin" }).on_click({
-                    let on_toggle_pin = on_toggle_pin.clone();
-                    move || on_toggle_pin()
+                items.push(MenuItem::new(if pinned { "Unpin" } else { "Pin" }, {
+                    let action = on_toggle_pin.clone();
+                    let close = close.clone();
+                    move || {
+                        close.set(false);
+                        action();
+                    }
                 }));
-                items.push(
-                    menu_item(if settled {
+                items.push(MenuItem::new(
+                    if settled {
                         "Move back to active".to_string()
                     } else {
                         format!("Settle chat ({SETTLE_SHORTCUT_LABEL})")
-                    })
-                    .on_click({
-                        let (settled_action, unsettled_action) =
-                            (on_unsettle.clone(), on_settle.clone());
+                    },
+                    {
+                        let settle = on_settle.clone();
+                        let unsettle = on_unsettle.clone();
+                        let close = close.clone();
                         move || {
-                            if settled {
-                                settled_action()
-                            } else {
-                                unsettled_action()
-                            }
+                            close.set(false);
+                            if settled { unsettle() } else { settle() }
                         }
-                    }),
-                );
-                // The server hides the read entry while a run is active or the
-                // chat is settled, where the write would be refused.
-                if read_action(session.read_action.as_deref()).is_some() {
-                    items.push(
-                        menu_item(if settled { "Mark unread" } else { "Mark read" }).on_click({
-                            let on_toggle_read = on_toggle_read.clone();
-                            move || on_toggle_read()
-                        }),
-                    );
+                    },
+                ));
+                if read_entry {
+                    items.push(MenuItem::new(
+                        if settled { "Mark unread" } else { "Mark read" },
+                        {
+                            let action = on_toggle_read.clone();
+                            let close = close.clone();
+                            move || {
+                                close.set(false);
+                                action();
+                            }
+                        },
+                    ));
                 }
-                items.push(
-                    menu_item(format!("Delete ({DELETE_SHORTCUT_LABEL})")).on_click({
-                        let on_delete = on_delete.clone();
-                        move || on_delete()
-                    }),
-                );
-                items
+                items.push(MenuItem::new(
+                    format!("Delete ({DELETE_SHORTCUT_LABEL})"),
+                    {
+                        let action = on_delete.clone();
+                        let close = close.clone();
+                        move || {
+                            close.set(false);
+                            action();
+                        }
+                    },
+                ));
+
+                dropdown_menu(
+                    row,
+                    "sidebar-session-menu",
+                    &handle,
+                    MenuAlign::BelowRight,
+                    items,
+                )
             });
         }
 

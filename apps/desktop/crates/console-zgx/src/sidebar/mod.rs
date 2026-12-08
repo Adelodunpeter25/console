@@ -130,14 +130,16 @@ fn sidebar_key(state: &AppState) -> String {
         .collect::<Vec<_>>()
         .join(",");
     format!(
-        "{sessions}|{projects}|{}|{:?}|{}|{}|{}|{}|{:?}",
+        "{sessions}|{projects}|{}|{:?}|{}|{}|{}|{}|{:?}|{:?}|{}",
         state.error.get(),
         state.selected_session.get(),
         state.query.get(),
         state.search_active.get(),
         state.workspaces_collapsed.get(),
         state.server_filter.get().unwrap_or(usize::MAX),
-        state.collapsed_projects.get()
+        state.collapsed_projects.get(),
+        state.renaming_session.get(),
+        state.rename_input.get()
     )
 }
 

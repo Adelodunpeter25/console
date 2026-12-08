@@ -444,28 +444,17 @@ impl WorkspaceTabBar {
             let new_tab_parts = new_tab_menu.map(|items| {
                 let open = cx.state(false);
                 let open_click = open.clone();
-                let trigger = app_icon(IconName::Plus, 14.)
+                let trigger = app_icon(IconName::Plus, 12.)
                     .id(format!("workspace-new-tab-{pane_id}"))
-                    .w(22.)
-                    .h(22.)
+                    .w(20.)
+                    .h(20.)
                     .shrink_0()
                     .rounded(4.)
+                    .bg(token("console.overlay"))
                     .text_color(token("console.text_secondary"))
                     .tooltip("New tab")
-                    .on_event(move |cx| {
-                        if cx.phase == EventPhase::Capture {
-                            return;
-                        }
-                        if matches!(
-                            cx.event,
-                            InputEvent::PointerUp {
-                                button: PointerButton::Primary,
-                                ..
-                            }
-                        ) {
-                            cx.stop_propagation();
-                            open_click.set(!open_click.get());
-                        }
+                    .on_click(move || {
+                        open_click.set(!open_click.get());
                     });
                 (trigger, open, items)
             });
