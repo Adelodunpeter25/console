@@ -42,13 +42,22 @@ pub fn next_word_boundary(content: &str, offset: usize) -> usize {
 }
 
 pub fn word_range_at(content: &str, offset: usize) -> Range<usize> {
-    content
-        .split_word_bound_indices()
-        .find_map(|(index, segment)| {
-            let range = index..index + segment.len();
-            range.contains(&offset).then_some(range)
-        })
-        .unwrap_or(offset..offset)
+    for (index, segment) in content.split_word_bound_indices() {
+        let range = index..index + segment.len();
+        if !range.contains(&offset) {
+            continue;
+        }
+        // Unicode word segments carry their trailing whitespace; a native
+        // double-click selects just the word, so trim that tail off — but
+        // keep an all-whitespace segment whole, since that is what is under
+        // the click.
+        let trimmed = segment.trim_end().len();
+        if trimmed > 0 {
+            return index..index + trimmed;
+        }
+        return range;
+    }
+    offset..offset
 }
 
 pub fn offset_from_utf16(content: &str, offset: usize) -> usize {

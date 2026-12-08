@@ -51,6 +51,13 @@ actions!(
         Enter,
         Newline,
         SubmitSteer,
+        // macOS document-wide caret moves: Home and End are line-wise like
+        // every platform's text fields, so Cmd+Up/Down keep their native
+        // document behavior under dedicated actions.
+        MoveToDocumentStart,
+        MoveToDocumentEnd,
+        SelectToDocumentStart,
+        SelectToDocumentEnd,
         // Fallback leg of the copy shortcut: the composer handles Cmd+C
         // first and propagates when it has nothing selected, letting the
         // transcript's text selection answer the keystroke.
@@ -111,14 +118,14 @@ pub fn init_input_keybindings(cx: &mut App) {
         KeyBinding::new("ctrl-f", Right, Some("ComposerInput")),
         KeyBinding::new("cmd-left", Home, Some("ComposerInput")),
         KeyBinding::new("cmd-right", End, Some("ComposerInput")),
-        KeyBinding::new("cmd-up", Home, Some("ComposerInput")),
-        KeyBinding::new("cmd-down", End, Some("ComposerInput")),
+        KeyBinding::new("cmd-up", MoveToDocumentStart, Some("ComposerInput")),
+        KeyBinding::new("cmd-down", MoveToDocumentEnd, Some("ComposerInput")),
         KeyBinding::new("ctrl-a", Home, Some("ComposerInput")),
         KeyBinding::new("ctrl-e", End, Some("ComposerInput")),
         KeyBinding::new("shift-cmd-left", SelectToStart, Some("ComposerInput")),
         KeyBinding::new("shift-cmd-right", SelectToEnd, Some("ComposerInput")),
-        KeyBinding::new("cmd-shift-up", SelectToStart, Some("ComposerInput")),
-        KeyBinding::new("cmd-shift-down", SelectToEnd, Some("ComposerInput")),
+        KeyBinding::new("cmd-shift-up", SelectToDocumentStart, Some("ComposerInput")),
+        KeyBinding::new("cmd-shift-down", SelectToDocumentEnd, Some("ComposerInput")),
         KeyBinding::new("ctrl-shift-a", SelectToStart, Some("ComposerInput")),
         KeyBinding::new("ctrl-shift-e", SelectToEnd, Some("ComposerInput")),
     ]);

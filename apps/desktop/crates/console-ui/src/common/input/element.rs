@@ -556,7 +556,11 @@ impl Element for InputElement {
                 if phase != DispatchPhase::Bubble {
                     return;
                 }
-                if input.read(cx).is_selecting {
+                let dragging = {
+                    let input = input.read(cx);
+                    input.is_selecting || input.pending_drag_move.is_some()
+                };
+                if dragging {
                     input.update(cx, |input, cx| input.on_mouse_move(event, window, cx));
                     return;
                 }

@@ -27,7 +27,8 @@ use crate::primitives::scrollbar::{self, ScrollbarState};
 use crate::theme::Theme;
 use gpui::{
     App, ClipboardEntry, ClipboardItem, Context, CursorStyle, Entity, EntityInputHandler,
-    EventEmitter, FocusHandle, Focusable, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
+    EventEmitter, FocusHandle, Focusable, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
+    MouseMoveEvent,
     MouseUpEvent, Pixels, Point, Render, ScrollHandle, SharedString, Subscription, Task,
     TextLayout, Window, div, prelude::*, px,
 };
@@ -280,6 +281,17 @@ pub struct ComposerInput {
     /// A plain click landed while the field was unfocused; unless it grows
     /// into a drag-selection first, the release selects everything.
     pub(crate) focus_click_select_all: bool,
+    /// The release that ran the focusing select-all. The next mouse down
+    /// collapses to a caret instead of continuing the click chain, the way a
+    /// native address bar behaves after its select-all click.
+    pub(crate) focus_click_selected_all: bool,
+    /// A plain click inside the selection, waiting to become either a
+    /// drag-to-move of the selected text (pointer leaves a small threshold)
+    /// or a caret placement (release without moving).
+    pub(crate) pending_drag_move: Option<(Range<usize>, Point<Pixels>)>,
+    pub(crate) drag_move_active: bool,
+    /// Where the drag-to-move would drop the selection, as a byte offset.
+    pub(crate) drag_move_target: Option<usize>,
     /// Language for paint-only syntax colouring, in code mode.
     pub(crate) language: Option<&'static syntax::Language>,
     /// Cached token spans over `content`, as absolute byte ranges. Recomputed
@@ -375,6 +387,10 @@ impl ComposerInput {
             composer_max_height: COMPOSER_MAX_HEIGHT,
             select_all_on_focus_click: false,
             focus_click_select_all: false,
+            focus_click_selected_all: false,
+            pending_drag_move: None,
+            drag_move_active: false,
+            drag_move_target: None,
             allow_empty_submit: false,
             language: None,
             highlight: Vec::new(),
@@ -1089,6 +1105,10 @@ impl ComposerInput {
         // transaction here too — so edits from separate visits never merge
         // into one undo step.
         self.history.seal();
+        // A fresh reconcile scrolls the caret into view on the next paint;
+        // without it, refocusing on a long prompt leaves the caret offscreen.
+        self.caret_reconciled = None;
+        cx.notify();
         // Programmatic focus can land while the window is backgrounded (async
         // session restore, draft refocus). The paint path hides the caret in
         // inactive windows, so starting the blink loop here would only burn
@@ -1335,11 +1355,43 @@ impl ComposerInput {
         self.select_to(self.content.len(), cx);
     }
 
+    /// The newline-delimited line containing `offset`: the unit triple-click
+    /// selects and Home/End move within, the way native text fields treat
+    /// wrapped text.
+    fn line_range_at(&self, offset: usize) -> Range<usize> {
+        let offset = offset.min(self.content.len());
+        let start = self.content[..offset].rfind('\n').map_or(0, |i| i + 1);
+        let end = self.content[offset..]
+            .find('\n')
+            .map_or(self.content.len(), |i| offset + i);
+        start..end
+    }
+
     fn home(&mut self, _: &Home, _: &mut Window, cx: &mut Context<Self>) {
-        self.move_to(0, cx);
+        self.move_to(self.line_range_at(self.cursor_offset()).start, cx);
     }
 
     fn end(&mut self, _: &End, _: &mut Window, cx: &mut Context<Self>) {
+        self.move_to(self.line_range_at(self.cursor_offset()).end, cx);
+    }
+
+    #[cfg(target_os = "macos")]
+    fn move_to_document_start(
+        &mut self,
+        _: &MoveToDocumentStart,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.move_to(0, cx);
+    }
+
+    #[cfg(target_os = "macos")]
+    fn move_to_document_end(
+        &mut self,
+        _: &MoveToDocumentEnd,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.move_to(self.content.len(), cx);
     }
 
@@ -1367,10 +1419,30 @@ impl ComposerInput {
     }
 
     fn select_to_start(&mut self, _: &SelectToStart, _: &mut Window, cx: &mut Context<Self>) {
-        self.select_to(0, cx);
+        self.select_to(self.line_range_at(self.cursor_offset()).start, cx);
     }
 
     fn select_to_end(&mut self, _: &SelectToEnd, _: &mut Window, cx: &mut Context<Self>) {
+        self.select_to(self.line_range_at(self.cursor_offset()).end, cx);
+    }
+
+    #[cfg(target_os = "macos")]
+    fn select_to_document_start(
+        &mut self,
+        _: &SelectToDocumentStart,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.select_to(0, cx);
+    }
+
+    #[cfg(target_os = "macos")]
+    fn select_to_document_end(
+        &mut self,
+        _: &SelectToDocumentEnd,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.select_to(self.content.len(), cx);
     }
 
@@ -1441,14 +1513,14 @@ impl ComposerInput {
 
     fn delete_to_start(&mut self, _: &DeleteToStart, window: &mut Window, cx: &mut Context<Self>) {
         if self.selected_range.is_empty() {
-            self.select_to(0, cx);
+            self.select_to(self.line_range_at(self.cursor_offset()).start, cx);
         }
         self.replace_text_in_range(None, "", window, cx);
     }
 
     fn delete_to_end(&mut self, _: &DeleteToEnd, window: &mut Window, cx: &mut Context<Self>) {
         if self.selected_range.is_empty() {
-            self.select_to(self.content.len(), cx);
+            self.select_to(self.line_range_at(self.cursor_offset()).end, cx);
         }
         self.replace_text_in_range(None, "", window, cx);
     }
@@ -1543,14 +1615,21 @@ impl ComposerInput {
         let Some(text) = clipboard.text() else {
             return;
         };
+        self.insert_pasted_text(&text, window, cx);
+    }
+
+    /// Insert clipboard text with the mode's line-break handling and the
+    /// large-paste chip detour. Shared by Ctrl/Cmd+V and Linux middle-click
+    /// primary-selection paste.
+    fn insert_pasted_text(&mut self, raw: &str, window: &mut Window, cx: &mut Context<Self>) {
         let text = match self.mode {
             // A search box is a single line — collapse all line breaks to spaces.
-            FieldMode::Search => text.replace(['\n', '\r'], " "),
+            FieldMode::Search => raw.replace(['\n', '\r'], " "),
             // The composer supports multiple lines (Shift+Enter), so preserve
             // them when pasting. Only normalize Windows-style \r\n → \n and
             // strip any bare \r that the clipboard may carry.
-            FieldMode::Composer => text.replace("\r\n", "\n").replace('\r', ""),
-            FieldMode::Code => text.replace('\r', ""),
+            FieldMode::Composer => raw.replace("\r\n", "\n").replace('\r', ""),
+            FieldMode::Code => raw.replace('\r', ""),
         };
         // A paste is its own undo step, never part of the typing around it —
         // the native NSTextView boundary, stricter than Zed's time grouping.
@@ -1564,6 +1643,26 @@ impl ComposerInput {
         }
         self.replace_text_in_range(None, &text, window, cx);
         self.history.seal();
+    }
+
+    /// Linux primary-selection paste on middle click, the way every native
+    /// toolkit pastes: the caret lands where the user clicked, then the
+    /// primary selection's text is inserted there. The listener is attached
+    /// on Linux only; elsewhere this never runs.
+    fn on_middle_mouse_down(
+        &mut self,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !cfg!(target_os = "linux") || self.read_only {
+            return;
+        }
+        let Some(text) = cx.read_from_primary().and_then(|item| item.text()) else {
+            return;
+        };
+        self.move_to(self.index_for_mouse_position(event.position), cx);
+        self.insert_pasted_text(&text, window, cx);
     }
 
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
@@ -1701,10 +1800,23 @@ impl ComposerInput {
             && !self.is_visually_focused(window);
         let offset = self.index_for_mouse_position(event.position);
 
+        // The release that selected everything was a focusing click, not part
+        // of this click chain: a native address bar collapses its select-all
+        // to a caret on the next click instead of reading it as a double or
+        // triple click.
+        if std::mem::take(&mut self.focus_click_selected_all)
+            && event.click_count > 1
+            && !event.modifiers.shift
+        {
+            self.move_to(offset, cx);
+            return;
+        }
+
         if event.click_count >= 3 {
-            self.selected_range = 0..self.content.len();
+            let range = self.line_range_at(offset);
+            self.selected_range = range.clone();
             self.selection_reversed = false;
-            self.selected_word_range = Some(self.selected_range.clone());
+            self.selected_word_range = Some(range);
             self.pause_blink_cursor(cx);
             cx.notify();
             return;
@@ -1722,6 +1834,27 @@ impl ComposerInput {
 
         if event.modifiers.shift {
             self.select_to(offset, cx);
+            return;
+        }
+
+        // A plain click inside the selection waits: it either drags the text
+        // somewhere else or, released in place, places the caret — native
+        // text views never collapse the caret before knowing which. Selections
+        // spanning a mention chip stay put; splicing around a chip would
+        // orphan its record.
+        let selection = self.selected_range.clone();
+        if event.click_count == 1
+            && !self.read_only
+            && self.marked_range.is_none()
+            && !selection.is_empty()
+            && selection.contains(&offset)
+            && !self
+                .mentions
+                .iter()
+                .any(|m| m.range.start < selection.end && selection.start < m.range.end)
+        {
+            self.pending_drag_move = Some((selection, event.position));
+            self.is_selecting = false;
         } else {
             self.move_to(offset, cx);
         }
@@ -1877,13 +2010,70 @@ impl ComposerInput {
         None
     }
 
+    /// Escape collapses a selection to its caret without claiming the key —
+    /// no stop_propagation — so a parent still answers Escape as usual (the
+    /// address bar reverts its URL, the floating card cancels).
+    fn on_key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if event.keystroke.key == "escape"
+            && !self.selected_range.is_empty()
+            && self.marked_range.is_none()
+        {
+            self.move_to(self.cursor_offset(), cx);
+        }
+    }
+
     fn on_mouse_up(&mut self, _: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
         self.is_selecting = false;
         self.selected_word_range = None;
         if self.focus_click_select_all {
             self.focus_click_select_all = false;
             self.select_all_text(cx);
+            self.focus_click_selected_all = true;
         }
+        if self.drag_move_active {
+            self.drag_move_active = false;
+            self.drag_move_target = None;
+            if let Some((range, _)) = self.pending_drag_move.take() {
+                self.finish_drag_move(range, cx);
+            }
+        } else if let Some((_, origin)) = self.pending_drag_move.take() {
+            // Released in place: a plain click inside the selection places the
+            // caret, it did not want to drag.
+            self.move_to(self.index_for_mouse_position(origin), cx);
+        }
+        #[cfg(target_os = "linux")]
+        if !self.selected_range.is_empty() {
+            // Publish the selection to the primary selection buffer, so a
+            // middle-click paste elsewhere offers what this field shows.
+            cx.write_to_primary(ClipboardItem::new_string(
+                self.content[self.selected_range.clone()].to_string(),
+            ));
+        }
+    }
+
+    /// Move the selected text to where the drag ended: delete it from its
+    /// source and reinsert it at the drop offset, caret after the inserted
+    /// text. A drop inside the source range is a no-op caret placement.
+    fn finish_drag_move(&mut self, range: Range<usize>, cx: &mut Context<Self>) {
+        let Some(target) = self.drag_move_target.take() else {
+            return;
+        };
+        if target >= range.start && target <= range.end {
+            self.move_to(target, cx);
+            return;
+        }
+        let to = if target > range.end {
+            target - (range.end - range.start)
+        } else {
+            target
+        };
+        let text = self.content[range.clone()].to_string();
+        if !self.content.is_char_boundary(to) {
+            self.move_to(range.start, cx);
+            return;
+        }
+        self.replace_range(range, "", cx);
+        self.replace_range(to..to, &text, cx);
     }
 
     pub(crate) fn on_mouse_move(
@@ -1898,6 +2088,20 @@ impl ComposerInput {
             // range selection; releasing must keep it.
             if !self.selected_range.is_empty() {
                 self.focus_click_select_all = false;
+            }
+            return;
+        }
+        if let Some((_, origin)) = self.pending_drag_move {
+            // A pressed drag inside the selection becomes a move once the
+            // pointer leaves a small threshold; before that it could still be
+            // a plain click placing the caret.
+            let moved = (event.position - origin).magnitude() > 4.;
+            if moved && !self.drag_move_active {
+                self.drag_move_active = true;
+            }
+            if self.drag_move_active {
+                self.drag_move_target = Some(self.index_for_mouse_position(event.position));
+                cx.notify();
             }
         }
     }
@@ -2032,8 +2236,12 @@ impl Render for ComposerInput {
             .on_action(cx.listener(Self::submit_steer))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
             .on_mouse_down(MouseButton::Right, cx.listener(Self::on_context_mouse_down))
+            .when(cfg!(target_os = "linux"), |field| {
+                field.on_mouse_down(MouseButton::Middle, cx.listener(Self::on_middle_mouse_down))
+            })
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
+            .on_key_down(cx.listener(Self::on_key_down))
             .w_full()
             .text_color(theme.text)
             // A composer owns its own metrics; a code editor inherits the
