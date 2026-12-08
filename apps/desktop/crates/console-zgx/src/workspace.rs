@@ -190,16 +190,62 @@ fn chat_content(state: &AppState, session_id: Option<&str>) -> View {
         .min_h(0.)
         .bg(token("console.chat"))
         .child(transcript)
-        .child(
+        .child({
+            let composer_state = state.clone();
+            let composer_session = active_session.clone();
+            let is_working = chat.is_working();
+            let model_label = chat
+                .header
+                .as_ref()
+                .map(|h| h.model_id.clone())
+                .filter(|m| !m.is_empty())
+                .unwrap_or_else(|| "Select Model".into());
             component(move |cx| {
-                let input = Rc::new(ComposerInput::new(cx));
+                let input = Rc::new(ComposerInput::with_value(
+                    cx,
+                    composer_state.composer_text.clone(),
+                ));
+                let tasks = cx.tasks();
+                let send_state = composer_state.clone();
+                let send_session = composer_session.clone();
+                let send_input = input.clone();
+                let send_tasks = tasks.clone();
+                let on_send: Action = Rc::new(move || {
+                    let Some(session_id) = send_session.clone() else {
+                        return;
+                    };
+                    let text = send_input.content();
+                    if text.trim().is_empty() {
+                        return;
+                    }
+                    let app = send_state.clone();
+                    send_tasks.spawn(async move {
+                        app.send_prompt(&session_id, text).await;
+                    });
+                });
+                let abort_state = composer_state.clone();
+                let abort_session = composer_session.clone();
+                let abort_tasks = tasks.clone();
+                let on_abort: Action = Rc::new(move || {
+                    let Some(session_id) = abort_session.clone() else {
+                        return;
+                    };
+                    let app = abort_state.clone();
+                    abort_tasks.spawn(async move {
+                        app.abort_run(&session_id).await;
+                    });
+                });
                 let noop: Action = Rc::new(|| {});
-                ComposerView::new(cx, input, noop.clone(), noop.clone(), noop).view()
+                let open = cx.state(false);
+                ComposerView::new(cx, input, on_send, on_abort, noop)
+                    .running(is_working)
+                    .model_menu(model_label.clone(), open, None)
+                    .view()
             })
             .w_full()
             .h(112.)
-            .shrink_0(),
-        )
+            .shrink_0()
+        })
 }
 
 fn changes_content() -> View {
@@ -310,11 +356,33 @@ fn content_for(state: &AppState, tab: Option<&WorkspaceTabConfig>) -> View {
         Some(WorkspaceTabConfig::Terminal { .. }) => terminal_content(state),
         Some(WorkspaceTabConfig::ChangesReview { .. }) => changes_content(),
         Some(WorkspaceTabConfig::FileTree { .. }) => files_content(state),
-        Some(WorkspaceTabConfig::File { path, .. })
-        | Some(WorkspaceTabConfig::Diff { path, .. }) => common::empty_state(
+        Some(WorkspaceTabConfig::File { path, .. }) => {
+            let cached = state.open_files.with_untracked(|map| map.get(path).cloned());
+            match cached {
+                Some(Ok(content)) => editor::file_viewer(path, content, false),
+                Some(Err(err)) => common::empty_state(IconName::File, path.clone(), err),
+                None => {
+                    let load_state = state.clone();
+                    let load_path = path.clone();
+                    component(move |cx| {
+                        let app = load_state.clone();
+                        let p = load_path.clone();
+                        cx.tasks().spawn(async move {
+                            app.load_file(&p).await;
+                        });
+                        common::empty_state(
+                            IconName::File,
+                            load_path.clone(),
+                            "Loading file…",
+                        )
+                    })
+                }
+            }
+        }
+        Some(WorkspaceTabConfig::Diff { path, .. }) => common::empty_state(
             IconName::File,
             path.clone(),
-            "The file viewer is wired as a tab; server-backed contents are next.",
+            "The diff viewer is wired as a tab; server-backed diffs are next.",
         ),
         Some(WorkspaceTabConfig::Browser { .. }) => common::empty_state(
             IconName::Globe,
@@ -645,8 +713,9 @@ pub fn workspace(state: &AppState) -> View {
             let file_error = keys.file_tree.error.get();
             let chat = keys.chat.get();
             let ui_rev = keys.transcript_ui_rev.get();
+            let open_files_len = keys.open_files.get().len();
             vec![format!(
-                "{:?}:{}:{:?}:{}:{}:{:?}:{file_error}:{}:{:?}:{}:{}:{}",
+                "{:?}:{}:{:?}:{}:{}:{:?}:{file_error}:{}:{:?}:{}:{}:{}:{}",
                 panes.root,
                 sessions.len(),
                 selected,
@@ -657,7 +726,8 @@ pub fn workspace(state: &AppState) -> View {
                 chat.session_id,
                 chat.error,
                 chat.loading,
-                ui_rev
+                ui_rev,
+                open_files_len
             )]
         },
         move |_key: String, _| build_workspace(&build),

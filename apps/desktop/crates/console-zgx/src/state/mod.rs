@@ -99,6 +99,9 @@ pub struct AppState {
     pub split_width: Signal<f32>,
     pub chat: Signal<ChatState>,
     pub chat_scroll: Signal<f32>,
+    pub composer_text: Signal<String>,
+    pub open_files: Signal<HashMap<String, Result<String, String>>>,
+    pub loading_files: Signal<HashSet<String>>,
     pub tool_calls_state: Rc<RefCell<ToolCallsState>>,
     pub thinking_expanded: Rc<RefCell<HashSet<String>>>,
     pub expanded_user_messages: Rc<RefCell<HashSet<String>>>,
@@ -182,6 +185,9 @@ impl AppState {
             split_width: ui.signal(0.),
             chat: ui.signal(ChatState::new()),
             chat_scroll: ui.signal(0.),
+            composer_text: ui.signal(String::new()),
+            open_files: ui.signal(HashMap::new()),
+            loading_files: ui.signal(HashSet::new()),
             tool_calls_state: Rc::new(RefCell::new(ToolCallsState::default())),
             thinking_expanded: Rc::new(RefCell::new(HashSet::new())),
             expanded_user_messages: Rc::new(RefCell::new(HashSet::new())),
@@ -253,6 +259,38 @@ impl AppState {
             .cloned()
     }
 
+    pub async fn load_file(&self, path: &str) {
+        let already = self.loading_files.with_untracked(|set| set.contains(path));
+        if already {
+            return;
+        }
+        let Some(server) = self
+            .selected_session
+            .get()
+            .as_deref()
+            .and_then(|id| self.server_for_session(id))
+            .or_else(|| self.servers.first().cloned())
+        else {
+            return;
+        };
+        self.loading_files.update(|set| {
+            set.insert(path.to_owned());
+        });
+        let client = sessions::client(&server);
+        let result = client
+            .fs
+            .read_file(path)
+            .await
+            .map(|file| file.content)
+            .map_err(|err| err.to_string());
+        self.open_files.update(|map| {
+            map.insert(path.to_owned(), result);
+        });
+        self.loading_files.update(|set| {
+            set.remove(path);
+        });
+    }
+
     pub async fn load_file_tree(&self) {
         let Some(session) = self.selected_session.with_untracked(|selected| {
             selected.as_deref().and_then(|id| {
@@ -292,6 +330,79 @@ impl AppState {
                 .chat
                 .update(|chat| crate::state::chat::set_error(chat, error)),
         };
+    }
+
+    pub async fn send_prompt(&self, session_id: &str, prompt: String) {
+        let trimmed = prompt.trim().to_owned();
+        if trimmed.is_empty() {
+            return;
+        }
+        let Some(server) = self.server_for_session(session_id) else {
+            return;
+        };
+        let client = sessions::client(&server);
+        self.composer_text.set(String::new());
+        self.chat.update(|chat| {
+            if chat.session_id.as_deref() == Some(session_id) {
+                let ts = now_ms() / 1000;
+                chat.turns.push(console_core::Turn {
+                    id: format!("optimistic-{ts}"),
+                    created_at: Some(ts),
+                    user: Some(console_core::AgentMessage::User {
+                        id: None,
+                        content: trimmed.clone(),
+                        annotations: None,
+                        context_files: None,
+                        created_at: Some(ts),
+                        approval_mode: None,
+                        attachments: None,
+                        source: None,
+                    }),
+                    wake_label: None,
+                    run: None,
+                    responses: Vec::new(),
+                });
+                if let Some(header) = chat.header.as_mut() {
+                    header.status = "working".to_owned();
+                }
+            }
+        });
+        let dto = console_core::RunPromptDto {
+            prompt: trimmed,
+            context_files: None,
+            model_id: None,
+            provider: None,
+            approval_mode: None,
+            thinking_level: None,
+            attachments: None,
+            annotations: None,
+        };
+        match client.runs.stream_prompt(session_id, dto).await {
+            Ok(mut stream) => {
+                use futures_util::StreamExt;
+                while let Some(item) = stream.next().await {
+                    if item.is_err() {
+                        break;
+                    }
+                }
+            }
+            Err(error) => {
+                self.chat
+                    .update(|chat| crate::state::chat::set_error(chat, error.to_string()));
+            }
+        }
+        self.load_chat(session_id).await;
+        self.refresh().await;
+    }
+
+    pub async fn abort_run(&self, session_id: &str) {
+        let Some(server) = self.server_for_session(session_id) else {
+            return;
+        };
+        let client = sessions::client(&server);
+        let _ = client.runs.abort(session_id).await;
+        self.load_chat(session_id).await;
+        self.refresh().await;
     }
 
     pub async fn fork_session(&self, session_id: &str, message_id: &str) {

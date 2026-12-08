@@ -61,8 +61,12 @@ pub struct ComposerInput {
 
 impl ComposerInput {
     pub fn new(cx: &mut Context) -> Self {
-        let on_event: Option<Box<dyn FnMut(ComposerEvent)>> = None;
         let value = cx.state(String::new());
+        Self::with_value(cx, value)
+    }
+
+    pub fn with_value(cx: &mut Context, value: Signal<String>) -> Self {
+        let on_event: Option<Box<dyn FnMut(ComposerEvent)>> = None;
         let placeholder = cx.state(String::new());
         let focused = cx.state(false);
         let on_event_cell = std::cell::RefCell::new(on_event);

@@ -1,9 +1,5 @@
 use super::*;
 
-fn skeleton_bar(width: f32, height: f32, radius: f32, color: Color) -> View {
-    div().w(width).h(height).rounded(radius).bg(color)
-}
-
 fn skeleton_turn(
     user_width: f32,
     assistant_widths: &[f32],
@@ -17,26 +13,25 @@ fn skeleton_turn(
             row()
                 .w_full()
                 .justify_end()
-                .child(skeleton_bar(user_width, 38., 14., user_color)),
+                .child(div().w(user_width).h(38.).rounded(14.).bg(user_color)),
         )
         .child(
             column().w_full().gap(10.).children(
                 assistant_widths
                     .iter()
-                    .map(|&w| skeleton_bar(w * 768., 14., 6., assistant_color)),
+                    .map(|&w| div().w_percent(w * 100.).h(14.).rounded(6.).bg(assistant_color)),
             ),
         )
 }
 
-/// The pulse skeleton shown while a session's first reply loads. The GPUI
-/// version drove opacity from a motion pulse; here the wave phase is computed
-/// once per paint via a reactive text, and the bars keep a fixed mid alpha.
+/// The pulse skeleton shown while a session's first reply loads.
 pub fn chat_loading_skeleton() -> View {
-    let user_color = rgba(0x8B8B909E);
-    let assistant_color = rgba(0x6A6A709E);
-    column()
+    let user_color = rgba(0x2A2A2E99);
+    let assistant_color = rgba(0x20202499);
+    row()
         .w_full()
-        .h_full()
+        .grow()
+        .min_h(0.)
         .px(20.)
         .py(24.)
         .justify_center()
