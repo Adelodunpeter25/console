@@ -710,6 +710,10 @@ fn serve_mcp_callback_once(
 ) -> Option<(String, Option<String>, Option<String>)> {
     use std::io::{Read, Write};
 
+    // Nonblocking accept so the deadline fires when nobody connects.
+    if listener.set_nonblocking(true).is_err() {
+        return None;
+    }
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(300);
     while std::time::Instant::now() < deadline {
         let (mut stream, _) = match listener.accept() {
@@ -719,6 +723,8 @@ fn serve_mcp_callback_once(
                 continue;
             }
         };
+        // Accepted streams can inherit nonblocking mode on some platforms.
+        let _ = stream.set_nonblocking(false);
         let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(4)));
         let mut buf = [0u8; 4096];
         let n = stream.read(&mut buf).unwrap_or(0);
