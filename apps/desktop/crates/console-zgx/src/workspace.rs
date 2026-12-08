@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use console_core::{SplitDirection, WorkspaceTabConfig};
@@ -6,7 +6,9 @@ use zgx::{compose::prelude::*, theme::token};
 
 use crate::{
     components::{
-        common, editor, markdown,
+        common, editor,
+        inspector::{GitBadge, render_file_tree},
+        markdown,
         terminal::TerminalPane,
         workspace::{
             ContentRenderer, MenuAction, NewTabMenuProvider, WorkspaceDrag, WorkspaceDropAction,
@@ -102,6 +104,52 @@ fn terminal_content(state: &AppState) -> View {
     .h_full()
 }
 
+fn files_content(state: &AppState) -> View {
+    let entries = state.file_tree.get();
+    let expanded = Rc::new(state.file_tree_expanded.get());
+    let selected = state.file_tree_selected.get();
+    let error = state.file_tree_error.get();
+    if entries.is_empty() && !error.is_empty() {
+        return common::empty_state(IconName::Folder, "Files", error);
+    }
+
+    let toggle_state = state.clone();
+    let on_toggle: Rc<dyn Fn(String)> = Rc::new(move |path| {
+        toggle_state.file_tree_expanded.update(|expanded| {
+            if !expanded.remove(&path) {
+                expanded.insert(path);
+            }
+        });
+    });
+
+    let open_state = state.clone();
+    let on_open: Rc<dyn Fn(String)> = Rc::new(move |path| {
+        open_state.file_tree_selected.set(Some(path.clone()));
+        let title = std::path::Path::new(&path)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or(&path)
+            .to_owned();
+        open_state.open_secondary_tab(WorkspaceTabConfig::File {
+            path,
+            title,
+            project_id: None,
+            last_active_at_ms: Some(now_ms()),
+        });
+    });
+
+    render_file_tree(
+        &entries,
+        expanded,
+        selected,
+        String::new(),
+        Rc::new(HashMap::<String, GitBadge>::new()),
+        on_toggle,
+        on_open,
+        state.file_tree_offset.clone(),
+    )
+}
+
 fn content_for(state: &AppState, tab: Option<&WorkspaceTabConfig>) -> View {
     match tab {
         Some(WorkspaceTabConfig::Chat { session_id, .. }) => {
@@ -109,11 +157,7 @@ fn content_for(state: &AppState, tab: Option<&WorkspaceTabConfig>) -> View {
         }
         Some(WorkspaceTabConfig::Terminal { .. }) => terminal_content(state),
         Some(WorkspaceTabConfig::ChangesReview { .. }) => changes_content(),
-        Some(WorkspaceTabConfig::FileTree { .. }) => common::empty_state(
-            IconName::Folder,
-            "Files",
-            "The file tree tab is wired. Server-backed tree loading is the next step.",
-        ),
+        Some(WorkspaceTabConfig::FileTree { .. }) => files_content(state),
         Some(WorkspaceTabConfig::File { path, .. })
         | Some(WorkspaceTabConfig::Diff { path, .. }) => common::empty_state(
             IconName::File,
@@ -443,11 +487,18 @@ pub fn workspace(state: &AppState) -> View {
             let panes = keys.panes.get();
             let sessions = keys.sessions.get();
             let selected = keys.selected_session.get();
+            let files = keys.file_tree.get();
+            let expanded = keys.file_tree_expanded.get();
+            let file_selected = keys.file_tree_selected.get();
+            let file_error = keys.file_tree_error.get();
             vec![format!(
-                "{:?}:{}:{:?}",
+                "{:?}:{}:{:?}:{}:{}:{:?}:{file_error}",
                 panes.root,
                 sessions.len(),
-                selected
+                selected,
+                files.len(),
+                expanded.len(),
+                file_selected
             )]
         },
         move |_key: String, _| build_workspace(&build),

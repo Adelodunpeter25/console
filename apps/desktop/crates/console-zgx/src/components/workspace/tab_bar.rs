@@ -435,41 +435,45 @@ impl WorkspaceTabBar {
             strip = strip.children_vec(tabs);
 
             // The `+` button's dropdown, when this pane has one.
-            if let Some(items) = new_tab_menu {
+            let new_tab_button = new_tab_menu.map(|items| {
                 let open = cx.state(false);
                 let open_click = open.clone();
                 let open_menu = open.clone();
-                strip = strip.child(
-                    div()
-                        .id(format!("workspace-new-tab-{pane_id}"))
-                        .shrink_0()
-                        .w(22.)
-                        .h(22.)
-                        .rounded(4.)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .cursor(Cursor::Pointer)
-                        .hover(|s| s.bg(token("console.overlay")))
-                        .tooltip("New tab")
-                        .child(app_icon(IconName::Plus, 12.))
-                        .on_click(move || {
-                            open_click.set(!open_click.get());
-                        })
-                        .context_menu(move |_| {
-                            items
-                                .iter()
-                                .map(|(label, action)| {
-                                    let action = action.clone();
-                                    menu_item(label.clone()).on_click(move || action())
-                                })
-                                .collect::<Vec<View>>()
-                        })
-                        .context_menu_below(true)
-                        .context_menu_open(open_menu),
-                );
-            }
+                row()
+                    .id(format!("workspace-new-tab-{pane_id}"))
+                    .shrink_0()
+                    .w(22.)
+                    .h(22.)
+                    .rounded(4.)
+                    .items_center()
+                    .justify_center()
+                    .text_color(token("console.text_secondary"))
+                    .cursor(Cursor::Pointer)
+                    .hover(|s| {
+                        s.bg(token("console.overlay"))
+                            .text_color(token("console.text"))
+                    })
+                    .tooltip("New tab")
+                    .child(text("+").text_size(14.))
+                    .on_click(move || {
+                        open_click.set(!open_click.get());
+                    })
+                    .context_menu(move |_| {
+                        items
+                            .iter()
+                            .map(|(label, action)| {
+                                let action = action.clone();
+                                menu_item(label.clone()).on_click(move || action())
+                            })
+                            .collect::<Vec<View>>()
+                    })
+                    .context_menu_below(true)
+                    .context_menu_open(open_menu)
+            });
 
+            if let Some(new_tab_button) = new_tab_button {
+                bar = bar.child(new_tab_button);
+            }
             bar = bar.child(strip);
 
             if can_close_pane {

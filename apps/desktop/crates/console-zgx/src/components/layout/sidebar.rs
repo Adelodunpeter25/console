@@ -611,11 +611,12 @@ impl SidebarView {
         };
 
         let session_list_rows: Vec<View> = (0..row_count).map(row_at).collect();
-        let session_list = scroll(offset)
-            .grow()
-            .min_h(0.)
-            .scrollbar(true)
-            .child(column().w_full().children(session_list_rows));
+        let session_list = scroll(offset).grow().min_h(0.).scrollbar(true).child(
+            column()
+                .w_full()
+                .items_stretch()
+                .children(session_list_rows),
+        );
 
         let compose_button = row()
             .id("btn-new-chat")

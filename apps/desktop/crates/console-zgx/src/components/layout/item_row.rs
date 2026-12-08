@@ -24,6 +24,8 @@ pub fn row_container(id: String, is_active: bool) -> View {
         .px(ROW_PADDING_X)
         .rounded(ROW_RADIUS)
         .flex()
+        .flex_row()
+        .justify_start()
         .items_center()
         .gap_x(ROW_GAP)
         .when(is_active, |style| style.bg(token("console.sidebar_item")))

@@ -390,6 +390,8 @@ impl FileTreeView {
         let mut row = div()
             .id(format!("file-tree-item-{}", node.path))
             .flex()
+            .flex_row()
+            .justify_start()
             .items_center()
             .h(26.)
             .w_full()
@@ -525,6 +527,7 @@ impl FileTreeView {
             .w_full()
             .h_full()
             .min_h(0.)
+            .items_stretch()
             .p(6.)
             .child(if rows.is_empty() {
                 column()
