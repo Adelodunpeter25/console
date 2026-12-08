@@ -466,14 +466,6 @@ impl RenderOnce for AutocompleteView {
                 AutocompleteItem::Command(command) => row
                     .child(
                         div()
-                            .text_size(px(13.0))
-                            .font_weight(FontWeight::NORMAL)
-                            .text_color(theme.text_tertiary)
-                            .flex_none()
-                            .child("/"),
-                    )
-                    .child(
-                        div()
                             .text_size(px(12.5))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(if selected {
