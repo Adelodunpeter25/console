@@ -800,11 +800,13 @@ pub extern "system" fn Java_com_console_mobile_SharedNative_nativeDetectComposer
             (trigger.start + 1 + trigger.query.len()).min(text.len()),
         );
         let mut out = Frame::new();
-        out.u8(match trigger.kind {
+        let kind = match trigger.kind {
             ComposerTriggerKind::Slash => 0,
             ComposerTriggerKind::File => 1,
             ComposerTriggerKind::Chat => 2,
-        })
+            ComposerTriggerKind::Model => return std::ptr::null_mut(),
+        };
+        out.u8(kind)
         .u32(start)
         .u32(end)
         .str(&trigger.query);
