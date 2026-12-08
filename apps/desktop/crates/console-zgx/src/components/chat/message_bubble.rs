@@ -26,7 +26,7 @@ use super::image::PreviewImageHandler;
 use super::markdown_helpers::render_markdown_text;
 use super::thinking_block::ThinkingBlock;
 use super::{
-    ACCENT, BORDER, DANGER, OVERLAY, OVERLAY_STRONG, TEXT, TEXT_GHOST, TEXT_SECONDARY, USER_BUBBLE,
+    ACCENT, BORDER, DANGER, OVERLAY, OVERLAY_STRONG, TEXT, TEXT_GHOST, TEXT_SECONDARY, TEXT_TERTIARY, USER_BUBBLE,
     format_message_time, format_tokens_per_second,
 };
 
@@ -294,7 +294,7 @@ impl UserMessageBubble {
 
         // Footer: timestamp + copy. The GPUI version reveals this on hover;
         // compose has no group hover, so it renders in the ghost palette.
-        let mut footer = row().h(27.).gap(1.);
+        let mut footer = row().h(27.).items_center().gap(1.);
         if let Some(timestamp) = timestamp {
             footer = footer.child(
                 text(timestamp)
@@ -584,7 +584,7 @@ impl AssistantMessageBubble {
             if let Some(chips) = chips {
                 footer_column = footer_column.child(chips);
             }
-            let mut footer = row().h(27.).gap(1.);
+            let mut footer = row().h(27.).items_center().gap(1.);
             if let Some(timestamp) = timestamp {
                 footer = footer.child(
                     text(timestamp)
@@ -624,15 +624,20 @@ impl AssistantMessageBubble {
 fn fork_button(message_id: String, on_fork: ForkHandler) -> View {
     row()
         .id(format!("fork-assistant-message-{message_id}"))
+        .shrink_0()
         .w(24.)
         .h(24.)
         .items_center()
         .justify_center()
         .rounded(6.)
-        .text_color(token(TEXT_GHOST))
-        .hover(|style| style.bg(token(OVERLAY_STRONG)).text_color(token(TEXT_SECONDARY)))
+        .cursor(zgx::cursor::Cursor::Pointer)
+        .text_color(token(TEXT_TERTIARY))
+        .hover(|style| style.bg(token(OVERLAY_STRONG)))
         .tooltip("Fork from this message")
-        .child(crate::icons::app_icon(crate::icons::IconName::Fork, 13.))
+        .child(
+            crate::icons::app_icon(crate::icons::IconName::Fork, 13.)
+                .text_color(token(TEXT_TERTIARY)),
+        )
         .on_click(move || (on_fork)(message_id.clone()))
 }
 
@@ -641,14 +646,19 @@ fn fork_button(message_id: String, on_fork: ForkHandler) -> View {
 fn copy_button(id: String, content: String, on_copy: CopyHandler) -> View {
     row()
         .id(id)
+        .shrink_0()
         .w(24.)
         .h(24.)
         .items_center()
         .justify_center()
         .rounded(6.)
-        .text_color(token(TEXT_GHOST))
-        .hover(|style| style.bg(token(OVERLAY_STRONG)).text_color(token(TEXT_SECONDARY)))
+        .cursor(zgx::cursor::Cursor::Pointer)
+        .text_color(token(TEXT_TERTIARY))
+        .hover(|style| style.bg(token(OVERLAY_STRONG)))
         .tooltip("Copy message")
-        .child(crate::icons::app_icon(crate::icons::IconName::Copy, 13.))
+        .child(
+            crate::icons::app_icon(crate::icons::IconName::Copy, 13.)
+                .text_color(token(TEXT_TERTIARY)),
+        )
         .on_click(move || (on_copy)(content.clone()))
 }

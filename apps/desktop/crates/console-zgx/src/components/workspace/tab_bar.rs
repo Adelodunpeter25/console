@@ -15,7 +15,7 @@ use zgx::{
 
 use super::drag::{WorkspaceDrag, WorkspaceTabMenuAction, drag_preview};
 use crate::{
-    components::primitives::{MenuItem, context_menu as custom_context_menu},
+    components::primitives::{ContextMenuHandle, MenuAlign, MenuItem, context_menu as custom_context_menu, dropdown_menu},
     icons::{FileTypeIcon, IconName, app_icon, file_type_color_icon, provider_app_icon},
 };
 
@@ -446,58 +446,56 @@ impl WorkspaceTabBar {
 
             strip = strip.children_vec(tabs);
 
-            // The `+` button's dropdown, when this pane has one.
-            let new_tab_parts = new_tab_menu.map(|items| {
-                let open = cx.state(false);
-                let open_click = open.clone();
-                let trigger = app_icon(IconName::Plus, 12.)
+            // The `+` button sits inside the strip right after the tabs,
+            // matching GPUI `WorkspaceTabBar`.
+            if let Some(items) = new_tab_menu {
+                let handle = ContextMenuHandle::new(cx);
+                let open_click = handle.clone();
+                let trigger = div()
                     .id(format!("workspace-new-tab-{pane_id}"))
-                    .w(20.)
-                    .h(20.)
                     .shrink_0()
+                    .w(22.)
+                    .h(22.)
                     .rounded(4.)
-                    .bg(token("console.overlay"))
-                    .text_color(token("console.text_secondary"))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor(Cursor::Pointer)
+                    .text_color(token("console.text_ghost"))
+                    .hover(|s| {
+                        s.bg(token("console.overlay"))
+                            .text_color(token("console.text_secondary"))
+                    })
                     .tooltip("New tab")
+                    .child(app_icon(IconName::Plus, 12.))
                     .on_click(move || {
-                        open_click.set(!open_click.get());
+                        open_click.toggle();
                     });
-                (trigger, open, items)
-            });
-
-            if let Some((new_tab_button, open, items)) = new_tab_parts {
-                let open_watch = open.clone();
-                let close = open.clone();
-                let menu_pane_id = pane_id.clone();
-                bar = bar.child(new_tab_button);
-                bar = bar.child_when(
-                    move || open_watch.get().then_some(()),
-                    move |(), _cx| {
-                        let items = items
-                            .iter()
-                            .map(|(label, action)| {
-                                let action = action.clone();
-                                let close = close.clone();
-                                menu_item(label.clone()).on_click(move || {
-                                    close.set(false);
-                                    action();
-                                })
-                            })
-                            .collect::<Vec<View>>();
-                        column()
-                            .id(format!("workspace-new-tab-menu-{menu_pane_id}"))
-                            .absolute()
-                            .top(30.)
-                            .left(0.)
-                            .w(184.)
-                            .rounded(9.)
-                            .border(1.)
-                            .border_color(token("console.border"))
-                            .bg(token("console.raised"))
-                            .py(4.)
-                            .children(items)
-                    },
-                );
+                let menu_items: Vec<MenuItem> = items
+                    .into_iter()
+                    .map(|(label, action)| {
+                        let icon = match label.as_str() {
+                            "Chat" => Some(IconName::ChatRoundLine),
+                            "Files" => Some(IconName::FolderOpen),
+                            "Changes" => Some(IconName::FileDiff),
+                            "Browser" => Some(IconName::Global),
+                            "Terminal" => Some(IconName::Terminal),
+                            _ => None,
+                        };
+                        let mut item = MenuItem::new(label, move || action());
+                        if let Some(icon) = icon {
+                            item = item.icon(icon);
+                        }
+                        item
+                    })
+                    .collect();
+                strip = strip.child(dropdown_menu(
+                    trigger,
+                    format!("workspace-new-tab-menu-{pane_id}"),
+                    &handle,
+                    MenuAlign::BelowLeft,
+                    menu_items,
+                ));
             }
             bar = bar.child(strip);
 

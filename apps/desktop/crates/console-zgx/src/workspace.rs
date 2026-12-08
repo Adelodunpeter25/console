@@ -471,59 +471,86 @@ fn content_for(state: &AppState, tab: Option<&WorkspaceTabConfig>) -> View {
                 Some(Ok(content)) => {
                     let is_md = path.ends_with(".md") || path.ends_with(".markdown");
                     if is_md {
-                        let p = path.clone();
-                        component(move |cx| {
-                            let preview = cx.state(true);
-                            let is_preview = preview.get();
-                            let toggle_preview = preview.clone();
-                            let toggle_source = preview.clone();
-                            let header = row()
-                                .w_full()
-                                .items_center()
-                                .justify_between()
-                                .pr(12.)
-                                .bg(zgx::scene::Color(0, 0, 0, 255))
-                                .child(div().grow().min_w(0.).child(crate::components::viewer::file_path_header(&p)))
-                                .child(
-                                    row()
-                                        .shrink_0()
-                                        .gap(4.)
-                                        .p(2.)
-                                        .rounded(6.)
-                                        .bg(token("console.surface"))
-                                        .child(
-                                            text("Preview")
-                                                .px(8.)
-                                                .py(3.)
-                                                .rounded(4.)
-                                                .text_size(11.5)
-                                                .when(is_preview, |s| s.bg(token("console.overlay_strong")).text_color(token("console.text")))
-                                                .when(!is_preview, |s| s.text_color(token("console.text_tertiary")))
-                                                .on_click(move || { toggle_preview.set(true); }),
-                                        )
-                                        .child(
-                                            text("Source")
-                                                .px(8.)
-                                                .py(3.)
-                                                .rounded(4.)
-                                                .text_size(11.5)
-                                                .when(!is_preview, |s| s.bg(token("console.overlay_strong")).text_color(token("console.text")))
-                                                .when(is_preview, |s| s.text_color(token("console.text_tertiary")))
-                                                .on_click(move || { toggle_source.set(false); }),
-                                        ),
-                                );
-                            let body = if is_preview {
-                                crate::components::viewer::MarkdownViewer::new(&p, content.clone()).view()
-                            } else {
-                                editor::file_viewer_body(&p, content.clone(), false)
-                            };
-                            column()
-                                .w_full()
-                                .h_full()
-                                .min_h(0.)
-                                .child(header)
-                                .child(div().w_full().grow().min_h(0.).child(body))
-                        })
+                        let is_preview = !state
+                            .markdown_source_paths
+                            .with_untracked(|set| set.contains(path));
+                        let preview_paths = state.markdown_source_paths.clone();
+                        let preview_key = path.clone();
+                        let source_paths = state.markdown_source_paths.clone();
+                        let source_key = path.clone();
+                        let header = row()
+                            .w_full()
+                            .items_center()
+                            .justify_between()
+                            .pr(12.)
+                            .bg(zgx::scene::Color(0, 0, 0, 255))
+                            .child(
+                                div()
+                                    .grow()
+                                    .min_w(0.)
+                                    .child(crate::components::viewer::file_path_header(path)),
+                            )
+                            .child(
+                                row()
+                                    .shrink_0()
+                                    .gap(4.)
+                                    .p(2.)
+                                    .rounded(6.)
+                                    .bg(token("console.surface"))
+                                    .child(
+                                        row()
+                                            .id("md-toggle-preview")
+                                            .px(8.)
+                                            .py(3.)
+                                            .rounded(4.)
+                                            .cursor(zgx::cursor::Cursor::Pointer)
+                                            .when(is_preview, |s| {
+                                                s.bg(token("console.overlay_strong"))
+                                                    .text_color(token("console.text"))
+                                            })
+                                            .when(!is_preview, |s| {
+                                                s.text_color(token("console.text_tertiary"))
+                                            })
+                                            .child(text("Preview").text_size(11.5))
+                                            .on_click(move || {
+                                                preview_paths.update(|set| {
+                                                    set.remove(&preview_key);
+                                                });
+                                            }),
+                                    )
+                                    .child(
+                                        row()
+                                            .id("md-toggle-source")
+                                            .px(8.)
+                                            .py(3.)
+                                            .rounded(4.)
+                                            .cursor(zgx::cursor::Cursor::Pointer)
+                                            .when(!is_preview, |s| {
+                                                s.bg(token("console.overlay_strong"))
+                                                    .text_color(token("console.text"))
+                                            })
+                                            .when(is_preview, |s| {
+                                                s.text_color(token("console.text_tertiary"))
+                                            })
+                                            .child(text("Source").text_size(11.5))
+                                            .on_click(move || {
+                                                source_paths.update(|set| {
+                                                    set.insert(source_key.clone());
+                                                });
+                                            }),
+                                    ),
+                            );
+                        let body = if is_preview {
+                            crate::components::viewer::MarkdownViewer::new(path, content).view()
+                        } else {
+                            editor::file_viewer_body(path, content, false)
+                        };
+                        column()
+                            .w_full()
+                            .h_full()
+                            .min_h(0.)
+                            .child(header)
+                            .child(div().w_full().grow().min_h(0.).child(body))
                     } else {
                         editor::file_viewer(path, content, false)
                     }
@@ -1005,8 +1032,9 @@ pub fn workspace(state: &AppState) -> View {
             let ui_rev = keys.transcript_ui_rev.get();
             let open_files_len = keys.open_files.get().len();
             let open_diffs_len = keys.open_diffs.get().len();
+            let md_sources = keys.markdown_source_paths.get().len();
             vec![format!(
-                "{:?}:{}:{:?}:{}:{}:{:?}:{file_error}:{}:{:?}:{}:{}:{}:{}:{}",
+                "{:?}:{}:{:?}:{}:{}:{:?}:{file_error}:{}:{:?}:{}:{}:{}:{}:{}:{}",
                 panes.root,
                 sessions.len(),
                 selected,
@@ -1019,7 +1047,8 @@ pub fn workspace(state: &AppState) -> View {
                 chat.loading,
                 ui_rev,
                 open_files_len,
-                open_diffs_len
+                open_diffs_len,
+                md_sources
             )]
         },
         move |_key: String, _| build_workspace(&build),
