@@ -37,6 +37,10 @@ pub enum GitBadgeRole {
 impl GitBadge {
     /// Maps the server's status code (`M`/`A`/`D`/`R`/`U`/`?`); anything else
     /// gets no badge rather than a guess.
+    ///
+    /// The server reports an untracked file as `A` — it is shown with its whole
+    /// contents added, so it is a new file here, not a second vocabulary. `?`
+    /// is still mapped for callers that pass git's own porcelain code.
     pub fn from_code(code: &str) -> Option<Self> {
         Some(match code {
             "?" => Self::Untracked,
@@ -52,9 +56,8 @@ impl GitBadge {
     /// The letter drawn beside the file.
     pub fn label(self) -> &'static str {
         match self {
-            // "?" is git's own mark for a path it has never seen. It used to
-            // read "U" here, which sits badly beside git's convention of U for
-            // unmerged — the one state a reader most needs to spot.
+            // "?" is git's own mark for a path it has never seen; the clients
+            // ask for it directly rather than inferring from a status letter.
             Self::Untracked => "?",
             Self::Added => "A",
             Self::Renamed => "R",

@@ -111,11 +111,9 @@ internal fun FileChangeRow(row: ChangesRow, open: Boolean, onToggle: () -> Unit)
                 Text(hint, color = NewTheme.TextMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).padding(start = 7.dp))
             }
         }
-        // Untracked files carry no line counts: `git diff HEAD` reports nothing
-        // for a path HEAD has never seen, so the server has no numbers to send
-        // and its zeroes were really "unknown". The space is still taken so the
-        // chevron stays in one column down the list.
-        if (row.status == "?") {
+        // A rename carries no churn, so it has no numbers to draw; the space is
+        // still taken so the chevron stays in one column down the list.
+        if (row.additions == 0 && row.deletions == 0) {
             Spacer(modifier = Modifier.width(CountColumnWidth))
         } else {
             // showZeroes: a pure rename reports no counts, and a bare row of no

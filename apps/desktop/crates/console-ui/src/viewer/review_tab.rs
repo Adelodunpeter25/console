@@ -756,7 +756,10 @@ fn render_review_entry(
     };
     let additions = entry.additions;
     let deletions = entry.deletions;
-    let untracked = entry.status == "?";
+    // Untracked files now arrive with real counts (the server diffs them against
+    // an empty tree), so the numbers show for them like any other row. Only a
+    // rename, which git reports without churn, has nothing to say.
+    let no_counts = entry.status == "R" && additions == 0 && deletions == 0;
     let failed = entry.diff_failed;
 
     // One cached editor diff view per file. The key carries the row's update
@@ -888,10 +891,10 @@ fn render_review_entry(
                         // stays in the same column down the list. `min_w`, not
                         // `w`: a five-digit count widens its own row rather than
                         // being clipped.
-                        .when(untracked, |el| {
+                        .when(no_counts, |el| {
                             el.child(div().min_w(px(COUNT_COLUMN_MIN_WIDTH)))
                         })
-                        .when(!untracked, |el| {
+                        .when(!no_counts, |el| {
                             el.child(
                                 div()
                                     .flex()
