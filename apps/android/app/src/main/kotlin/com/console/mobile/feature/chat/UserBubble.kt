@@ -223,7 +223,8 @@ fun UserBubble(
                     }
                     val chatMentions = remember(displayContent) { com.console.mobile.core.util.parseChatMentions(displayContent) }
                     val maxLines = if (expanded) Int.MAX_VALUE else 4
-                    if (fileMentions.isEmpty() && skillMentions.isEmpty() && chatMentions.isEmpty()) {
+                    val modelMentions = bubble.modelMentions
+                    if (fileMentions.isEmpty() && skillMentions.isEmpty() && chatMentions.isEmpty() && modelMentions.isEmpty()) {
                         Text(
                             displayContent,
                             color = NewTheme.OnUserBubble,
@@ -238,7 +239,7 @@ fun UserBubble(
                             },
                         )
                     } else {
-                        val (annotated, inlineContent) = mentionAnnotatedString(displayContent, fileMentions, skillMentions, chatMentions)
+                        val (annotated, inlineContent) = mentionAnnotatedString(displayContent, fileMentions, skillMentions, chatMentions, modelMentions)
                         Text(
                             annotated,
                             inlineContent = inlineContent,

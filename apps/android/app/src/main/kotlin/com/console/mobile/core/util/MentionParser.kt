@@ -98,7 +98,11 @@ fun parseSkillMentions(text: String): List<SkillMention> {
  * in the text bounded by whitespace, drop the chip padding, and rebuild the
  * display text around the chip ranges so the bubble redraws the same pills.
  */
-data class BubbleMentions(val text: String, val fileMentions: List<FileMention>)
+data class BubbleMentions(
+    val text: String,
+    val fileMentions: List<FileMention>,
+    val modelMentions: List<ModelMention> = emptyList(),
+)
 
 /**
  * Desktop submit parity: a sent prompt carries the chip's label with the
@@ -127,9 +131,16 @@ fun sentPromptText(text: String): String {
 
 fun resolveBubbleMentions(content: String, contextFiles: List<String>): BubbleMentions {
     val (text, found) = SharedNative.bubbleMentions(content, contextFiles, streaming = true)
+    val nonFile = listOf("skill:", "chat:", "image:", "model:")
+    val models = found.mapNotNull { (range, path, _) ->
+        val ref = path.removePrefix("model:").takeIf { it != path } ?: return@mapNotNull null
+        val provider = ref.substringBefore(':', "").ifEmpty { null }
+        ModelMention(range, provider, ref.substringAfter(':'))
+    }
     return BubbleMentions(
         text,
-        found.map { (range, path, _) -> FileMention(range, path) },
+        found.filter { (_, path, _) -> nonFile.none { path.startsWith(it) } }.map { (range, path, _) -> FileMention(range, path) },
+        models,
     )
 }
 

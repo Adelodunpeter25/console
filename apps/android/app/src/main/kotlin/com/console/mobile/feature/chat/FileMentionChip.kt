@@ -41,11 +41,13 @@ fun mentionAnnotatedString(
     fileMentions: List<FileMention>,
     skillMentions: List<com.console.mobile.core.util.SkillMention> = emptyList(),
     chatMentions: List<com.console.mobile.core.util.ChatMention> = emptyList(),
+    modelMentions: List<com.console.mobile.core.util.ModelMention> = emptyList(),
 ): Pair<AnnotatedString, Map<String, InlineTextContent>> {
     val items = mutableListOf<MentionItem>()
     for (m in fileMentions) items += MentionItem(m.range, m.path, m.path.trimEnd('/').substringAfterLast('/'), MentionKind.File)
     for (s in skillMentions) items += MentionItem(s.range, "/${s.name}", s.name, MentionKind.Skill)
     for (c in chatMentions) items += MentionItem(c.range, "\${c.slug}", c.slug, MentionKind.Chat)
+    for (m in modelMentions) items += MentionItem(m.range, "#${m.modelId}", "#${m.modelId}", MentionKind.Model, m.provider)
     items.sortBy { it.range.first }
 
     val inlineContent = items.mapIndexed { index, item ->
