@@ -289,7 +289,7 @@ impl ToolCalls {
         let chevron = if open {
             IconName::ChevronUp
         } else {
-            IconName::ChevronDown
+            IconName::ChevronRight
         };
         div()
             .relative()
