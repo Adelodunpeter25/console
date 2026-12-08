@@ -631,15 +631,9 @@ pub struct ConsoleDesktopApp {
     /// Failure text for the recording flow, shown by the composer. Cleared
     /// on any new action.
     pub stt_mic_error: Option<String>,
-    /// The device this app is paired as on the active server. `None` means
-    /// "not paired" — the server rejects every request in that state.
-    pub server_device: Option<console_core::services::ServerDevice>,
-    /// A short-lived pairing grant for another device (the QR flow).
-    pub server_pairing_grant: Option<console_core::services::PairingGrantData>,
-    /// True while a pairing or device request is in flight.
-    pub server_auth_busy: bool,
-    /// Server-authored failure text for the pairing flows, shown verbatim.
-    pub server_auth_error: Option<String>,
+    /// Device pairing state for the Servers settings page. See
+    /// state/server_auth.rs.
+    pub server_auth: Entity<super::server_auth::ServerAuthSettings>,
     /// Server ids whose first-run setup panel was dismissed. Read from the
     /// local store at boot; see state/onboarding.rs for why nothing about
     /// server setup is kept here.

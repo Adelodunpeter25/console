@@ -118,13 +118,15 @@ impl ConsoleDesktopApp {
             && let Some(auth) = crate::persistence::load_server_auth(url)
             && !auth.device_id.is_empty()
         {
-            self.server_device = Some(console_core::services::ServerDevice {
-                id: auth.device_id,
-                name: auth.device_name,
-                platform: "desktop".to_string(),
-                created_at: None,
-                last_seen_at: None,
-                revoked_at: None,
+            self.server_auth.update(cx, |server_auth, _| {
+                server_auth.device = Some(console_core::services::ServerDevice {
+                    id: auth.device_id,
+                    name: auth.device_name,
+                    platform: "desktop".to_string(),
+                    created_at: None,
+                    last_seen_at: None,
+                    revoked_at: None,
+                });
             });
         }
 

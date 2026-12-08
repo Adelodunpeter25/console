@@ -13,6 +13,21 @@ use super::ConsoleDesktopApp;
 use console_core::services::{DeviceInfo, PairingData, PairingGrantRequest, ServerDevice};
 use gpui::Context;
 
+/// Pairing state for the Servers settings page. Its own entity, so a pairing
+/// request repaints the settings page instead of the whole app.
+#[derive(Default)]
+pub struct ServerAuthSettings {
+    /// The device this app is paired as on the active server. `None` means
+    /// "not paired" — the server rejects every request in that state.
+    pub device: Option<ServerDevice>,
+    /// A short-lived pairing grant for another device (the QR flow).
+    pub grant: Option<console_core::services::PairingGrantData>,
+    /// True while a pairing or device request is in flight.
+    pub busy: bool,
+    /// Server-authored failure text for the pairing flows, shown verbatim.
+    pub error: Option<String>,
+}
+
 impl ConsoleDesktopApp {
     /// Pair this app with a server using a host and a pairing code.
     ///
@@ -27,15 +42,20 @@ impl ConsoleDesktopApp {
         cx: &mut Context<Self>,
     ) {
         let address = host.trim().trim_end_matches('/').to_string();
-        if address.is_empty() || code.trim().is_empty() {
-            self.server_auth_error =
-                Some("Enter the host and pairing code from the server.".to_string());
+        let started = self.server_auth.update(cx, |auth, cx| {
+            if address.is_empty() || code.trim().is_empty() {
+                auth.error = Some("Enter the host and pairing code from the server.".to_string());
+                cx.notify();
+                return false;
+            }
+            auth.busy = true;
+            auth.error = None;
             cx.notify();
+            true
+        });
+        if !started {
             return;
         }
-        self.server_auth_busy = true;
-        self.server_auth_error = None;
-        cx.notify();
 
         let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
@@ -46,18 +66,21 @@ impl ConsoleDesktopApp {
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
-                        this.server_auth_busy = false;
                         match result {
                             Ok((data, base_url)) => {
-                                this.server_auth_error = None;
                                 let device = data.device.as_ref().cloned();
-                                this.server_device = device.as_ref().map(|device| ServerDevice {
-                                    id: device.id.clone(),
-                                    name: device.name.clone(),
-                                    platform: device.platform.clone(),
-                                    created_at: None,
-                                    last_seen_at: None,
-                                    revoked_at: None,
+                                this.server_auth.update(cx, |auth, cx| {
+                                    auth.busy = false;
+                                    auth.error = None;
+                                    auth.device = device.as_ref().map(|device| ServerDevice {
+                                        id: device.id.clone(),
+                                        name: device.name.clone(),
+                                        platform: device.platform.clone(),
+                                        created_at: None,
+                                        last_seen_at: None,
+                                        revoked_at: None,
+                                    });
+                                    cx.notify();
                                 });
                                 this.apply_paired_device(base_url.clone(), &data, device, cx);
                                 let server_name = data
@@ -69,7 +92,11 @@ impl ConsoleDesktopApp {
                                 this.adopt_paired_server(server_name, base_url, cx);
                             }
                             Err(error) => {
-                                this.server_auth_error = Some(error.to_string());
+                                this.server_auth.update(cx, |auth, cx| {
+                                    auth.busy = false;
+                                    auth.error = Some(error.to_string());
+                                    cx.notify();
+                                });
                             }
                         }
                         cx.notify();
@@ -91,8 +118,7 @@ impl ConsoleDesktopApp {
     /// reaching the server at, and the server builds the QR code from that.
     pub fn create_pairing_grant(&mut self, device_name: String, cx: &mut Context<Self>) {
         if device_name.trim().is_empty() {
-            self.server_auth_error = Some("Name the device you are pairing.".to_string());
-            cx.notify();
+            self.set_server_auth_error("Name the device you are pairing.".to_string(), cx);
             return;
         }
         let base_url = self.selected_server_url();
@@ -100,16 +126,18 @@ impl ConsoleDesktopApp {
         // of letting the server answer "Authentication required." to a
         // question the user did not ask.
         if crate::persistence::server_auth_token(&base_url).is_none() {
-            self.server_auth_error = Some(
+            self.set_server_auth_error(
                 "Pair this device with the server first: add the server with its host and pairing code."
                     .to_string(),
+                cx,
             );
-            cx.notify();
             return;
         }
-        self.server_auth_busy = true;
-        self.server_auth_error = None;
-        cx.notify();
+        self.server_auth.update(cx, |auth, cx| {
+            auth.busy = true;
+            auth.error = None;
+            cx.notify();
+        });
 
         let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
@@ -124,17 +152,17 @@ impl ConsoleDesktopApp {
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
-                        this.server_auth_busy = false;
-                        match result {
-                            Ok(grant) => {
-                                this.server_auth_error = None;
-                                this.server_pairing_grant = Some(grant);
+                        this.server_auth.update(cx, |auth, cx| {
+                            auth.busy = false;
+                            match result {
+                                Ok(grant) => {
+                                    auth.error = None;
+                                    auth.grant = Some(grant);
+                                }
+                                Err(error) => auth.error = Some(error.to_string()),
                             }
-                            Err(error) => {
-                                this.server_auth_error = Some(error.to_string());
-                            }
-                        }
-                        cx.notify();
+                            cx.notify();
+                        });
                     });
                 }
             });
@@ -206,10 +234,28 @@ impl ConsoleDesktopApp {
     pub fn unpair_server(&mut self, cx: &mut Context<Self>) {
         let url = self.selected_server_url();
         let _ = crate::persistence::clear_server_auth(&url);
-        self.server_device = None;
-        self.server_pairing_grant = None;
+        self.server_auth.update(cx, |auth, cx| {
+            auth.device = None;
+            auth.grant = None;
+            cx.notify();
+        });
         self.clear_paired_device(cx);
         cx.notify();
+    }
+
+    /// Drop a spent pairing grant, so a fresh one is never shown beside it.
+    pub(crate) fn clear_pairing_grant(&mut self, cx: &mut Context<Self>) {
+        self.server_auth.update(cx, |auth, cx| {
+            auth.grant = None;
+            cx.notify();
+        });
+    }
+
+    fn set_server_auth_error(&mut self, error: String, cx: &mut Context<Self>) {
+        self.server_auth.update(cx, |auth, cx| {
+            auth.error = Some(error);
+            cx.notify();
+        });
     }
 
     fn clear_paired_device(&mut self, cx: &mut Context<Self>) {

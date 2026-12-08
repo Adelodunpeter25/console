@@ -110,6 +110,10 @@ impl SettingsWindow {
             cx.observe(&app_entity.read(cx).update.clone(), |_, _, cx| cx.notify())
         });
 
+        let server_auth_subscription = app.upgrade().map(|app_entity| {
+            cx.observe(&app_entity.read(cx).server_auth.clone(), |_, _, cx| cx.notify())
+        });
+
         let new_env_name_input = cx.new(|cx| {
             let mut input = ComposerInput::new(window, cx).search_field();
             input.set_placeholder("e.g. Production Daemon", cx);
@@ -200,6 +204,7 @@ impl SettingsWindow {
         subscriptions.extend(github_subscription);
         subscriptions.extend(credentials_subscription);
         subscriptions.extend(stt_subscription);
+        subscriptions.extend(server_auth_subscription);
         subscriptions.extend(update_subscription);
         subscriptions.extend(chrome_subscription);
         subscriptions.extend(integrations_subscription);
@@ -810,7 +815,7 @@ impl Render for SettingsWindow {
                         // The old grant is spent by now, and showing it
                         // next to a fresh one would invite a scan of a code
                         // that no longer works.
-                        app_state.server_pairing_grant = None;
+                        app_state.clear_pairing_grant(cx);
                         app_state.create_pairing_grant("My phone".to_string(), cx);
                     });
                 }
@@ -819,9 +824,9 @@ impl Render for SettingsWindow {
         // The read guard below cannot outlive the match (one arm needs
         // &mut cx), so the pairing state the modals show is copied out
         // first.
-        let pairing_grant = app.server_pairing_grant.clone();
-        let pairing_error = app.server_auth_error.clone();
-        let this_device = app.server_device.clone();
+        let pairing_grant = app.server_auth.read(cx).grant.clone();
+        let pairing_error = app.server_auth.read(cx).error.clone();
+        let this_device = app.server_auth.read(cx).device.clone();
 
         let content = match active_tab {
             SettingsTab::Providers => {
@@ -1589,7 +1594,7 @@ impl Render for SettingsWindow {
                 Rc::new(move |_w: &mut Window, cx: &mut App| {
                     if let Some(app) = app_handle.upgrade() {
                         app.update(cx, |app_state, cx| {
-                            app_state.server_pairing_grant = None;
+                            app_state.clear_pairing_grant(cx);
                             app_state.create_pairing_grant("My phone".to_string(), cx);
                         });
                     }
