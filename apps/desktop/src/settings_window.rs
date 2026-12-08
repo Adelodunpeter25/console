@@ -59,11 +59,25 @@ pub struct SettingsWindow {
     _subscriptions: Vec<gpui::Subscription>,
 }
 
+/// The app's settings entities, cloned out by the caller so the window can
+/// watch them without reading the app entity while it is being updated.
+pub(crate) struct SettingsStateHandles {
+    pub github: Entity<crate::state::GithubSettings>,
+    pub provider_credentials: Entity<crate::state::ProviderCredentialSettings>,
+    pub stt: Entity<crate::state::SttSettings>,
+    pub integrations: Entity<crate::state::IntegrationSettings>,
+    pub chrome: Entity<crate::state::ChromeImportSettings>,
+    pub update: Entity<crate::state::UpdateSettings>,
+    pub server_auth: Entity<crate::state::ServerAuthSettings>,
+    pub auth: Entity<crate::state::ProviderAuthSettings>,
+}
+
 impl SettingsWindow {
     pub fn new(
         app: WeakEntity<ConsoleDesktopApp>,
         client: console_core::ConsoleClient,
         initial_tab: SettingsTab,
+        handles: SettingsStateHandles,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -81,46 +95,28 @@ impl SettingsWindow {
 
         // The GitHub row repaints from its own entity, so a status fetch no
         // longer has to notify the whole app to reach this page.
-        let github_subscription = app
-            .upgrade()
-            .map(|app_entity| cx.observe(&app_entity.read(cx).github.clone(), |_, _, cx| cx.notify()));
-
-        let credentials_subscription = app.upgrade().map(|app_entity| {
-            cx.observe(&app_entity.read(cx).provider_credentials.clone(), |_, _, cx| cx.notify())
-        });
-
-        let stt_subscription = app.upgrade().map(|app_entity| {
-            cx.observe(&app_entity.read(cx).stt.clone(), |this, stt, cx| {
-                // The dialog's open flag is mirrored for `modal_open`, which
-                // cannot read the app entity from inside its own callbacks.
-                this.stt_form_open = stt.read(cx).form_open;
-                cx.notify();
-            })
-        });
-
-        let integrations_subscription = app.upgrade().map(|app_entity| {
-            cx.observe(&app_entity.read(cx).integrations.clone(), |_, _, cx| cx.notify())
-        });
-
-        let chrome_subscription = app.upgrade().map(|app_entity| {
-            cx.observe(&app_entity.read(cx).chrome.clone(), |_, _, cx| cx.notify())
-        });
-
-        let update_subscription = app.upgrade().map(|app_entity| {
-            cx.observe(&app_entity.read(cx).update.clone(), |_, _, cx| cx.notify())
-        });
-
-        let server_auth_subscription = app.upgrade().map(|app_entity| {
-            cx.observe(&app_entity.read(cx).server_auth.clone(), |_, _, cx| cx.notify())
-        });
-
-        let auth_subscription = app.upgrade().map(|app_entity| {
-            cx.observe(&app_entity.read(cx).auth.clone(), |this, auth, cx| {
-                // Mirrored for `modal_open`, like the speech-to-text dialog.
-                this.rename_form_open = auth.read(cx).rename_form.is_some();
-                cx.notify();
-            })
-        });
+        // The handles come from the caller: the app entity is mid-update while
+        // it builds this window, so reading it here would panic.
+        let github_subscription = Some(cx.observe(&handles.github, |_, _, cx| cx.notify()));
+        let credentials_subscription =
+            Some(cx.observe(&handles.provider_credentials, |_, _, cx| cx.notify()));
+        let stt_subscription = Some(cx.observe(&handles.stt, |this, stt, cx| {
+            // The dialog's open flag is mirrored for `modal_open`, which
+            // cannot read the app entity from inside its own callbacks.
+            this.stt_form_open = stt.read(cx).form_open;
+            cx.notify();
+        }));
+        let integrations_subscription =
+            Some(cx.observe(&handles.integrations, |_, _, cx| cx.notify()));
+        let chrome_subscription = Some(cx.observe(&handles.chrome, |_, _, cx| cx.notify()));
+        let update_subscription = Some(cx.observe(&handles.update, |_, _, cx| cx.notify()));
+        let server_auth_subscription =
+            Some(cx.observe(&handles.server_auth, |_, _, cx| cx.notify()));
+        let auth_subscription = Some(cx.observe(&handles.auth, |this, auth, cx| {
+            // Mirrored for `modal_open`, like the speech-to-text dialog.
+            this.rename_form_open = auth.read(cx).rename_form.is_some();
+            cx.notify();
+        }));
 
         let new_env_name_input = cx.new(|cx| {
             let mut input = ComposerInput::new(window, cx).search_field();

@@ -174,7 +174,17 @@ impl ConsoleDesktopApp {
 
         let app_weak = cx.entity().downgrade();
         let client = self.client_for_selected_server();
-        let view = cx.new(|cx| SettingsWindow::new(app_weak, client, tab, window, cx));
+        let handles = crate::settings_window::SettingsStateHandles {
+            github: self.github.clone(),
+            provider_credentials: self.provider_credentials.clone(),
+            stt: self.stt.clone(),
+            integrations: self.integrations.clone(),
+            chrome: self.chrome.clone(),
+            update: self.update.clone(),
+            server_auth: self.server_auth.clone(),
+            auth: self.auth.clone(),
+        };
+        let view = cx.new(|cx| SettingsWindow::new(app_weak, client, tab, handles, window, cx));
         self.settings_view = Some(view.clone());
         view
     }
