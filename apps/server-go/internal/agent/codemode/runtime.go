@@ -82,13 +82,13 @@ func NewRuntime(caller Caller, opts Options) (*Runtime, error) {
 		{
 			Name: "help",
 			Call: func(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
-				return helpHandler(args)
+				return helpHandler(args, r.registeredTools())
 			},
 		},
 		{
 			Name: "describe",
 			Call: func(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
-				return describeHandler(args)
+				return describeHandler(args, r.registeredTools())
 			},
 		},
 		{
@@ -271,6 +271,17 @@ func (r *Runtime) dispatchCall(ctx context.Context, args map[string]any) (*jsker
 	})
 	dur := time.Since(start)
 
+	// A tool that is not in this run's registry cannot be reached by any name,
+	// so answer with the call that can work instead of the executor's bare
+	// rejection. Capability tools are the common case: the model tries
+	// computer(...) because the /computer-use skill talks about "the computer
+	// tool", and the only valid spelling is tools.computer(...).
+	if execErr != nil {
+		if _, getErr := caller.Registry().Get(toolName); getErr != nil {
+			execErr = toolNameError(toolName, caller.Registry().Names())
+		}
+	}
+
 	if execErr != nil {
 		r.recordTrace(CallTrace{
 			Tool:     toolName,
@@ -324,6 +335,38 @@ func (r *Runtime) dispatchCall(ctx context.Context, args map[string]any) (*jsker
 	}
 
 	return &jskernel.Result{StructuredContent: raw}, nil
+}
+
+// toolNameError explains an unreachable tool name and names the one that does
+// work. Not a builtin and not registered means the name cannot resolve under
+// any spelling, so guessing again is the only failure mode worth preventing.
+func toolNameError(name string, available []string) error {
+	want := strings.ToLower(name)
+	for _, candidate := range available {
+		got := strings.ToLower(candidate)
+		if strings.Contains(got, want) || strings.Contains(want, got) {
+			return fmt.Errorf("%q is not a builtin and not a tool in this run. Harness tools are reached as tools.%s(...) — call tools.%s({...}), or describeTool(%q) for its schema", name, candidate, candidate, candidate)
+		}
+	}
+	return fmt.Errorf("%q is not a builtin and not a tool in this run. listTools() shows every harness tool; those are reached as tools.<name>(...)", name)
+}
+
+// registeredTools snapshots the run's live registry for discovery answers.
+// Read fresh on every help()/describe() call: capability tools are added
+// mid-run, so a cached list would be wrong exactly when it matters.
+func (r *Runtime) registeredTools() []registeredTool {
+	r.mu.Lock()
+	caller := r.caller
+	r.mu.Unlock()
+	if caller == nil || caller.Registry() == nil {
+		return nil
+	}
+	list := caller.Registry().Tools()
+	out := make([]registeredTool, 0, len(list))
+	for _, t := range list {
+		out = append(out, registeredTool{Name: t.Name(), Description: t.Description()})
+	}
+	return out
 }
 
 func (r *Runtime) searchTools(ctx context.Context, args map[string]any) (*jskernel.Result, error) {

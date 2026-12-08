@@ -66,6 +66,7 @@ PLAN MODE: if the user asks for changes, call await requestFullAccess("short rea
 - Builtins by group:
 ` + builtinGroupLines() + `
 - Discovery: call help({query}) for docs, describe({name}) for one, and tools.<name>() for harness tools.
+- Harness tools are not builtin globals. Calling a tool by its bare name (computer(...), browser(...)) throws; the call that works is tools.computer(...). listTools() shows every one this run has.
 - MCP: use the mcp group above for configured services; do not use fetch/webSearch for them.
 
 Pattern example:

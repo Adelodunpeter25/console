@@ -163,7 +163,13 @@ func builtinEntry(d builtinDoc) map[string]any {
 }
 
 // helpHandler implements help({query?, group?}) in the REPL.
-func helpHandler(args map[string]any) (*jskernel.Result, error) {
+//
+// The inventory is the static catalog plus the run's live registry. A
+// capability's tools (computer, browser, console) are not builtins and have no
+// bootstrap global, so they are only reachable as tools.<name>; without unioning
+// the registry, help() claimed they did not exist and the model would retry a
+// direct call that can never work.
+func helpHandler(args map[string]any, registered []registeredTool) (*jskernel.Result, error) {
 	query, group := helpArgs(args)
 	var matches []builtinDoc
 	for _, d := range builtinCatalog {
@@ -174,30 +180,71 @@ func helpHandler(args map[string]any) (*jskernel.Result, error) {
 			matches = append(matches, d)
 		}
 	}
-	if len(matches) == 0 {
-		return marshalDocs(map[string]any{
-			"matches": []any{},
-			"note":    "no builtins matched; call help() to list everything, or searchTools()/describeTool() for harness tools",
-		})
-	}
+	harness := matchRegistered(registered, query, group)
 	sort.SliceStable(matches, func(i, j int) bool {
 		return scoreBuiltin(matches[i], query) > scoreBuiltin(matches[j], query)
 	})
 	if query != "" && len(matches) > 15 {
 		matches = matches[:15]
 	}
-	out := make([]map[string]any, 0, len(matches))
+	out := make([]map[string]any, 0, len(matches)+len(harness))
 	for _, d := range matches {
 		out = append(out, builtinEntry(d))
+	}
+	out = append(out, harness...)
+	if len(out) == 0 {
+		return marshalDocs(map[string]any{
+			"matches": []any{},
+			"note":    "nothing matched; call help() to list everything, or listTools() for harness tools",
+		})
 	}
 	return marshalDocs(map[string]any{"matches": out})
 }
 
+// registeredTool is one harness tool the run's registry exposes, reduced to the
+// fields a discovery answer needs.
+type registeredTool struct {
+	Name        string
+	Description string
+}
+
+// matchRegistered filters registered harness tools by the same query/group
+// contract as builtins, presenting them with the tools.<name> signature so the
+// call shape is unambiguous.
+func matchRegistered(registered []registeredTool, query, group string) []map[string]any {
+	if group != "" && group != "tools" {
+		return nil
+	}
+	words := strings.Fields(strings.ToLower(query))
+	out := make([]map[string]any, 0, len(registered))
+	for _, t := range registered {
+		name := strings.ToLower(t.Name)
+		hay := name + " " + strings.ToLower(t.Description)
+		ok := true
+		for _, w := range words {
+			if !strings.Contains(hay, w) {
+				ok = false
+				break
+			}
+		}
+		if !ok {
+			continue
+		}
+		out = append(out, map[string]any{
+			"name":      t.Name,
+			"group":     "tools",
+			"signature": "tools." + t.Name + "(input)",
+			"doc":       t.Description,
+		})
+	}
+	return out
+}
+
 // describeHandler implements describe(name) in the REPL.
-func describeHandler(args map[string]any) (*jskernel.Result, error) {
+func describeHandler(args map[string]any, registered []registeredTool) (*jskernel.Result, error) {
 	name, _ := args["name"].(string)
 	if name == "" {
-		return nil, fmt.Errorf("describe needs a name, e.g. describe(\"edit\"); call help() to list builtins")
+		return nil, fmt.Errorf("describe needs a name, e.g. describe(\"edit\"); call help() to list builtins and harness tools")
 	}
 	name = strings.TrimPrefix(strings.TrimSpace(name), "console.")
 	for _, d := range builtinCatalog {
@@ -205,7 +252,34 @@ func describeHandler(args map[string]any) (*jskernel.Result, error) {
 			return marshalDocs(builtinEntry(d))
 		}
 	}
+	for _, t := range registered {
+		if t.Name == name {
+			return marshalDocs(map[string]any{
+				"name":      t.Name,
+				"group":     "tools",
+				"signature": "tools." + t.Name + "(input)",
+				"doc":       t.Description,
+			})
+		}
+	}
+	if hint := nearMatch(name, registered); hint != "" {
+		return nil, fmt.Errorf("unknown builtin %q; did you mean tools.%s? A harness tool is not a builtin: call tools.%s({...}), and describeTool(%q) for its full schema", name, hint, hint, hint)
+	}
 	return nil, fmt.Errorf("unknown builtin %q; call help({query: %q}) to find it", name, name)
+}
+
+// nearMatch finds a registered tool whose name contains, or is contained by,
+// the unknown name, so a wrong guess answers with the right call instead of a
+// bare failure.
+func nearMatch(name string, registered []registeredTool) string {
+	want := strings.ToLower(name)
+	for _, t := range registered {
+		got := strings.ToLower(t.Name)
+		if strings.Contains(got, want) || strings.Contains(want, got) {
+			return t.Name
+		}
+	}
+	return ""
 }
 
 func marshalDocs(v any) (*jskernel.Result, error) {

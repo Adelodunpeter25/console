@@ -40,8 +40,32 @@ fresh state before retrying, never replay blindly.
 
 Prefer background delivery when available. Foreground delivery can move the
 pointer, take focus, or disrupt the user's active application and must not be
-used as an automatic retry. Use coordinates only from a fresh screenshot of
-the exact target; do not resize the image or add a window origin.
+used as an automatic retry.
+
+### Coordinates require a capture
+
+Every pixel-addressed action — `click`, `double_click`, `right_click`, `drag`,
+`move_cursor`, `scroll` with `x`/`y` — must pass `capture_id`, the id that
+`get_window_state` or `get_desktop_state` returned with the screenshot you
+measured from. The call is refused when the id is missing, was never issued, or
+is not the newest capture: acting on an older screenshot means acting on where
+things used to be. So the loop is capture, act, capture again.
+
+Do not derive coordinates from window geometry, a previous session, or a
+resized image, and do not add a window origin. The capture is already in the
+window's own coordinates.
+
+### Confirming an action changed something
+
+Calling `diff_captures({before, after})` — or `diff_captures()` to compare the
+last two captures — returns `changedPixels`, `changedPercent`, `identical`,
+and `changedBox` in pixels. Use it instead of comparing file sizes, eyeballing,
+or writing your own image decoder. `identical: true` means the action had no
+visible effect; report that, do not claim success. A `changedBox` tells you
+where to look or click next.
+
+An accepted action only means the driver took the call. The screen changing is
+the evidence.
 
 ## Core methods
 

@@ -19,6 +19,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/MoeForge/moego/json"
@@ -40,9 +42,10 @@ type JSCaller interface {
 // without a chat session; the agent path goes through Manager, which owns
 // one per session.
 type JSRuntime struct {
-	kernel *jskernel.Runtime
-	caller JSCaller
-	cancel func() bool
+	kernel   *jskernel.Runtime
+	caller   JSCaller
+	cancel   func() bool
+	captures captureStore
 }
 
 // NewJSRuntime builds a runtime and installs print plus the cua object from
@@ -69,6 +72,7 @@ func NewJSRuntime(caller JSCaller) (*JSRuntime, error) {
 	methods = append(methods,
 		jskernel.Method{Name: "list_tools", Call: r.listTools},
 		jskernel.Method{Name: "tool_schema", Call: r.toolSchema},
+		jskernel.Method{Name: "diff_captures", Call: r.diffCapturesMethod},
 	)
 	kernel, err := jskernel.New(jskernel.Options{
 		Root:             "cua",
@@ -187,11 +191,24 @@ func (r *JSRuntime) callDriver(ctx context.Context, name string, args map[string
 			waitTimeoutMs = int(timeout)
 		}
 	}
+	if err := r.requireFreshCapture(name, args); err != nil {
+		return nil, err
+	}
 	result, err := r.caller.Call(ctx, name, args, r.cancel)
 	if err != nil {
 		return nil, fmt.Errorf("cua.%s failed: %w", name, err)
 	}
+	capture, err := r.recordCapture(name, args, result)
+	if err != nil {
+		return nil, err
+	}
 	out := kernelResult(result)
+	if capture != nil {
+		out.Content = append(out.Content, jskernel.Part{Type: "text", Text: capture.id})
+	}
+	if isCoordinateAction(name, args) && !result.IsError {
+		out.Content = append(out.Content, jskernel.Part{Type: "text", Text: coordinateActionNote})
+	}
 	if resolved != nil && resolved.note != "" && !result.IsError {
 		// Confirm what was actually touched: the id requested, the row it
 		// landed on, and the role and label the tree displayed. Only for
@@ -206,6 +223,152 @@ func (r *JSRuntime) callDriver(ctx context.Context, name string, args map[string
 		}
 	}
 	return out, nil
+}
+
+// coordinateActionNote is appended to every accepted coordinate action. The
+// driver accepting a click says nothing about what the screen now shows, and a
+// session once reported success from a two-byte change in a PNG's size.
+var coordinateActionNote = "Accepted, which is not the same as having an effect. " +
+	"Capture the same window again and compare with diff_captures(before, after) before reporting what changed; " +
+	"if the pictures are identical, the action did nothing."
+
+// coordinateMethods act at a point or along a gesture rather than on an
+// element, so they are the ones a geometry guess can silently miss.
+var coordinateMethods = map[string]bool{
+	"click":        true,
+	"double_click": true,
+	"right_click":  true,
+	"drag":         true,
+	"move_cursor":  true,
+	"scroll":       true,
+}
+
+// coordinateKeys are the argument names a point-addressed action carries.
+var coordinateKeys = []string{"x", "y", "from_x", "from_y", "to_x", "to_y"}
+
+// isCoordinateAction reports whether one call addresses the screen by pixel
+// rather than by element.
+func isCoordinateAction(name string, args map[string]any) bool {
+	if !coordinateMethods[name] {
+		return false
+	}
+	for _, key := range coordinateKeys {
+		if _, ok := args[key]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+// requireFreshCapture refuses a coordinate action that names no capture, or a
+// capture that is no longer the latest one. Clicking from window geometry or
+// from a stale screenshot is the failure this prevents; the fix is one
+// observe call, so the refusal says so instead of just failing.
+func (r *JSRuntime) requireFreshCapture(name string, args map[string]any) error {
+	if !isCoordinateAction(name, args) {
+		return nil
+	}
+	raw, ok := args["capture_id"]
+	if ok {
+		delete(args, "capture_id")
+	}
+	id, _ := raw.(string)
+	if id == "" {
+		latest := r.captures.latest()
+		where := "Capture the window first (get_window_state or get_desktop_state) and pass its capture_id"
+		if latest != nil {
+			where = "Reuse the capture you already have by passing its capture_id"
+		}
+		return jskernel.Errorf(
+			"cua.%s needs capture_id: coordinates only mean something against the screenshot they were measured from, and window geometry or a guessed position is not evidence of anything. %s. Captures available: %s",
+			name, where, strings.Join(r.captures.ids(), ", "))
+	}
+	capture, found := r.captures.get(id)
+	if !found {
+		return jskernel.Errorf(
+			"cua.%s was given capture_id %q, which this session never issued. Captures available: %s. Capture the window with get_window_state and use the id it returns.",
+			name, id, strings.Join(r.captures.ids(), ", "))
+	}
+	if latest := r.captures.latest(); latest != nil && latest.id != capture.id {
+		return jskernel.Errorf(
+			"cua.%s was given capture_id %q but %q is newer: acting from an out-of-date screenshot means acting on where things used to be. Re-read the newest capture and use %q, or capture the window again.",
+			name, capture.id, latest.id, latest.id)
+	}
+	return nil
+}
+
+// recordCapture remembers the screenshot a state read returned, so later
+// actions can name it and a later diff can compare against it. A capture
+// written to a file instead of returned inline is read back, because
+// screenshot_out_file exists for models that want the bytes on disk and the
+// picture still has to be comparable.
+func (r *JSRuntime) recordCapture(name string, args map[string]any, result *ToolResult) (*capture, error) {
+	if result == nil || result.IsError {
+		return nil, nil
+	}
+	mime, data := captureImage(result)
+	if len(data) == 0 {
+		if path, _ := args["screenshot_out_file"].(string); path != "" {
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				return nil, jskernel.Errorf("cua.%s wrote %s but it could not be read back (%v); without the pixels nothing can be compared or acted on by capture_id", name, path, err)
+			}
+			mime, data = "image/png", raw
+		}
+	}
+	if len(data) == 0 {
+		return nil, nil
+	}
+	pid, _ := toInt64(args["pid"])
+	windowID, _ := toInt64(args["window_id"])
+	return r.captures.record(pid, windowID, mime, data), nil
+}
+
+// captureImage returns the first image part of a driver result.
+func captureImage(result *ToolResult) (string, []byte) {
+	for _, part := range result.Content {
+		if part.Type != "image" || len(part.Data) == 0 {
+			continue
+		}
+		mime := part.MIMEType
+		if mime == "" {
+			mime = "image/png"
+		}
+		return mime, part.Data
+	}
+	return "", nil
+}
+
+// diffCapturesMethod implements cua.diff_captures(before, after). Both
+// arguments may be omitted, in which case the last two captures are compared,
+// which is exactly the observe → act → observe loop.
+func (r *JSRuntime) diffCapturesMethod(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
+	beforeID, _ := args["before"].(string)
+	afterID, _ := args["after"].(string)
+	ring := r.captures.ring
+	if beforeID == "" && afterID == "" {
+		if len(ring) < 2 {
+			return nil, jskernel.Errorf("diff_captures needs two captures and this session has %d. Capture the window, act, then capture again.", len(ring))
+		}
+		beforeID = ring[len(ring)-2].id
+		afterID = ring[len(ring)-1].id
+	}
+	if beforeID == "" || afterID == "" {
+		return nil, jskernel.Errorf("diff_captures needs both a before and an after capture; pass before and after, or neither to compare the last two. Captures available: %s", strings.Join(r.captures.ids(), ", "))
+	}
+	before, ok := r.captures.get(beforeID)
+	if !ok {
+		return nil, jskernel.Errorf("unknown capture %q; captures available: %s", beforeID, strings.Join(r.captures.ids(), ", "))
+	}
+	after, ok := r.captures.get(afterID)
+	if !ok {
+		return nil, jskernel.Errorf("unknown capture %q; captures available: %s", afterID, strings.Join(r.captures.ids(), ", "))
+	}
+	result, err := diffCaptures(before, after)
+	if err != nil {
+		return nil, jskernel.Errorf("%s", err.Error())
+	}
+	return structuredResult(result)
 }
 
 // kernelResult adapts a driver result to the kernel's content-part shape.
