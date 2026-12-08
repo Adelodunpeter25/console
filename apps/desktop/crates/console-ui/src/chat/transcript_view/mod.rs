@@ -233,7 +233,7 @@ impl TranscriptView {
         // to the newest message (and pauses when the user scrolls up).
         let list_state = ListState::new(0, ListAlignment::Top, px(ESTIMATED_TRANSCRIPT_ROW_HEIGHT));
         list_state.set_follow_mode(FollowMode::Tail);
-        Self {
+        let this = Self {
             turns: Vec::new(),
             live: Vec::new(),
             pending_results: HashMap::new(),
@@ -285,7 +285,20 @@ impl TranscriptView {
             cite_origin: Rc::new(RefCell::new(None)),
             expanded_turn_changes: Rc::new(RefCell::new(HashSet::new())),
             expanded_user_messages: Rc::new(RefCell::new(HashSet::new())),
-        }
+        };
+        // Drag auto-scroll and keyboard selection scroll through this hook:
+        // an explicit pixel scroll also leaves tail-follow mode, like a
+        // manual wheel scroll.
+        let list = this.list_state.clone();
+        this.selection.set_scroller(Some(Rc::new(
+            move |dy: f32, window: &mut Window, cx: &mut App| {
+                list.set_follow_mode(FollowMode::Normal);
+                list.scroll_by(px(dy));
+                window.refresh();
+                cx.refresh_windows();
+            },
+        )));
+        this
     }
 
     /// Copy server-assigned ids onto this transcript's optimistic user turns.
@@ -369,14 +382,21 @@ impl Render for TranscriptView {
                 .then(|| state.head_span().cloned())
                 .flatten()
                 .filter(|span| !span.key.row.starts_with("user-"));
-            drop(state);
             head.and_then(|span| {
                 let registry = self.selection.registry.borrow();
+                // The popup anchors at the selection's lowest visible span:
+                // the head itself may have scrolled out of the registry.
+                let anchor_span = std::iter::once(span)
+                    .chain(state.spans().iter().rev().cloned())
+                    .find(|span| {
+                        !span.key.row.starts_with("user-")
+                            && registry.entries().iter().any(|entry| entry.key == span.key)
+                    })?;
                 let entry = registry
                     .entries()
                     .iter()
-                    .find(|entry| entry.key == span.key)?;
-                let rects = render::range_rects(&entry.geometry, &span.range, 0.0, 0.0);
+                    .find(|entry| entry.key == anchor_span.key)?;
+                let rects = render::range_rects(&entry.geometry, &anchor_span.range, 0.0, 0.0);
                 let rect = rects.last()?;
                 Some([
                     f32::from(rect.origin.x),
@@ -399,32 +419,60 @@ impl Render for TranscriptView {
             }))
             .key_context("TranscriptView")
             .track_focus(&self.focus_handle)
+            .on_mouse_down(gpui::MouseButton::Left, cx.listener(
+                |this, _, window, cx| {
+                    // Keyboard selection and its copy/clear keys live behind
+                    // transcript focus; clicking the transcript focuses it,
+                    // the way clicking any document surface does.
+                    window.focus(&this.focus_handle, cx);
+                },
+            ))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                if this.prompts_open && event.keystroke.key == "escape" {
+                let keystroke = &event.keystroke;
+                if this.prompts_open && keystroke.key == "escape" {
                     this.close_prompts(cx);
                     cx.stop_propagation();
                     return;
                 }
+                let key = keystroke.key.as_str();
+                if keystroke.modifiers.shift
+                    && matches!(key, "left" | "right" | "up" | "down")
+                    && this.extend_selection_keyboard(key, window, cx)
+                {
+                    cx.stop_propagation();
+                    return;
+                }
                 if this.has_active_cite_popup() {
-                    let key = event.keystroke.key.as_str();
-                    let no_mods = !event.keystroke.modifiers.control
-                        && !event.keystroke.modifiers.alt
-                        && !event.keystroke.modifiers.platform;
+                    let no_mods = !keystroke.modifiers.control
+                        && !keystroke.modifiers.alt
+                        && !keystroke.modifiers.platform;
                     if (key == "r" || key == "R") && no_mods && this.trigger_cite(window, cx) {
                         cx.stop_propagation();
                         return;
                     }
                     if (key == "c" || key == "C")
-                        && (no_mods || event.keystroke.modifiers.platform)
+                        && (no_mods || keystroke.modifiers.platform)
                         && this.trigger_copy(window, cx)
                     {
                         cx.stop_propagation();
                         return;
                     }
-                    if key == "escape" {
-                        this.clear_selection(window);
-                        cx.stop_propagation();
-                    }
+                }
+                // Escape drops the selection even without the popup up, and
+                // cmd+c / ctrl+c copies a keyboard selection whose head is
+                // off-screen.
+                if key == "escape" && this.selected_text().is_some() {
+                    this.clear_selection(window);
+                    cx.stop_propagation();
+                    return;
+                }
+                if key == "c"
+                    && !keystroke.modifiers.shift
+                    && (keystroke.modifiers.platform || keystroke.modifiers.control)
+                    && let Some(text) = this.selected_text()
+                {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+                    cx.stop_propagation();
                 }
             }))
             .relative()

@@ -64,6 +64,9 @@ pub struct Selection {
     dragging: bool,
     /// Resolved spans in document order. Empty until a drag moves.
     spans: Vec<Span>,
+    /// Keyboard-selection head: `(element, byte offset)`. Mouse interactions
+    /// clear it; shift+arrows move it and re-resolve the spans.
+    caret: Option<(TextKey, usize)>,
     /// Window-space rect of the rendered Cite pill, set at render time.
     /// Mouse-down inside it must not clear the selection, or the popup would
     /// vanish mid-press.
@@ -98,6 +101,7 @@ impl Selection {
         self.anchor_offset = offset;
         self.dragging = true;
         self.spans.clear();
+        self.caret = None;
     }
 
     /// Begin with an immediate span: double- or triple-click in one element.
@@ -105,6 +109,7 @@ impl Selection {
         self.anchor = Some(key.clone());
         self.anchor_offset = range.start;
         self.dragging = true;
+        self.caret = None;
         self.spans = vec![Span {
             key,
             range,
@@ -131,6 +136,17 @@ impl Selection {
         true
     }
 
+    /// Re-anchor (or begin) a keyboard selection: `anchor` stays fixed while
+    /// shift+arrows move the caret. Not a drag: `is_dragging` stays false, so
+    /// the Copy/Cite popup may appear as soon as spans resolve.
+    pub fn begin_keyboard(&mut self, anchor: (TextKey, usize), caret: (TextKey, usize)) {
+        self.anchor = Some(anchor.0);
+        self.anchor_offset = anchor.1;
+        self.dragging = false;
+        self.spans.clear();
+        self.caret = Some(caret);
+    }
+
     /// Finish `key`'s drag. Returns the selected text when non-empty.
     pub fn end_drag(&mut self, key: &TextKey) -> Option<String> {
         if self.anchor.as_ref() != Some(key) || !self.dragging {
@@ -149,6 +165,7 @@ impl Selection {
         self.anchor_offset = 0;
         self.dragging = false;
         self.spans.clear();
+        self.caret = None;
         self.cite_button = None;
         self.copy_button = None;
         self.press_action = PressAction::None;
@@ -160,10 +177,33 @@ impl Selection {
         self.dragging
     }
 
+    /// The keyboard-selection head: `(element, byte offset)`.
+    pub fn caret(&self) -> Option<(TextKey, usize)> {
+        self.caret.clone()
+    }
+
+    pub fn set_caret(&mut self, key: TextKey, offset: usize) {
+        self.caret = Some((key, offset));
+    }
+
+    /// The selection's anchor `(element, byte offset)`, whatever began it —
+    /// a mouse drag or the first shift+arrow press. Keyboard extension moves
+    /// the caret against it.
+    pub fn keyboard_anchor(&self) -> Option<(TextKey, usize)> {
+        self.anchor
+            .as_ref()
+            .map(|key| (key.clone(), self.anchor_offset))
+    }
+
     /// The last resolved span in document order — the selection's head.
     /// `None` before a drag has resolved any spans.
     pub fn head_span(&self) -> Option<&Span> {
         self.spans.last()
+    }
+
+    /// The resolved spans in document order.
+    pub fn spans(&self) -> &[Span] {
+        &self.spans
     }
 
     /// Window-space rect of the rendered Cite pill, set at render time.
@@ -248,6 +288,29 @@ pub struct RegisteredText<G = ()> {
 /// the trailing blank line for the reply) and inserts it into the composer.
 pub type CiteHandler = std::rc::Rc<dyn Fn(String, &mut gpui::Window, &mut gpui::App) + 'static>;
 
+/// Scrolls the transcript's list by `dy` window pixels, positive downward.
+/// Installed by the transcript view; the selection mouse handlers and the
+/// drag auto-scroll ticker call it.
+pub type Scroller = Rc<dyn Fn(f32, &mut gpui::Window, &mut gpui::App) + 'static>;
+
+/// Live drag motion shared between the mouse listeners and the auto-scroll
+/// ticker, which runs between mouse events and needs the last pointer state.
+#[derive(Debug, Default)]
+pub struct DragMotion {
+    /// Last pointer position seen by the drag.
+    pub pointer: Option<gpui::Point<gpui::Pixels>>,
+    /// Window-space point of the mouse-down that began the drag, kept so the
+    /// selection can clamp when the anchor element scrolls out of the frame.
+    pub anchor_point: Option<gpui::Point<gpui::Pixels>>,
+    /// Signed pixels per second the list should scroll while the pointer
+    /// holds past a viewport edge. Negative scrolls upward.
+    pub velocity: f32,
+    /// Whether the auto-scroll ticker is running for the current drag.
+    pub ticker_running: bool,
+    /// Bumped when a drag ends so a stale ticker exits.
+    pub epoch: u64,
+}
+
 /// The frame's document-ordered text elements. Paint order is document order,
 /// so the renderer simply pushes as it paints and clears at the frame's start.
 ///
@@ -319,7 +382,7 @@ impl<G> SelectionRegistry<G> {
 
 /// Clamp a byte offset into `text` and snap it down to a char boundary. Mouse
 /// hit-testing lands on boundaries already; this guards the arithmetic paths.
-fn clamp_boundary(text: &str, offset: usize) -> usize {
+pub(crate) fn clamp_boundary(text: &str, offset: usize) -> usize {
     let mut offset = offset.min(text.len());
     while offset > 0 && !text.is_char_boundary(offset) {
         offset -= 1;
@@ -337,6 +400,8 @@ pub struct SelectionState<G = ()> {
     pub selection: Rc<RefCell<Selection>>,
     pub registry: Rc<RefCell<SelectionRegistry<G>>>,
     pub cite: Rc<RefCell<Option<CiteHandler>>>,
+    pub motion: Rc<RefCell<DragMotion>>,
+    pub scroller: Rc<RefCell<Option<Scroller>>>,
 }
 
 impl<G> Clone for SelectionState<G> {
@@ -345,6 +410,8 @@ impl<G> Clone for SelectionState<G> {
             selection: self.selection.clone(),
             registry: self.registry.clone(),
             cite: self.cite.clone(),
+            motion: self.motion.clone(),
+            scroller: self.scroller.clone(),
         }
     }
 }
@@ -355,11 +422,18 @@ impl<G> Default for SelectionState<G> {
             selection: Rc::default(),
             registry: Rc::default(),
             cite: Rc::new(RefCell::new(None)),
+            motion: Rc::default(),
+            scroller: Rc::new(RefCell::new(None)),
         }
     }
 }
 
 impl<G> SelectionState<G> {
+    /// Install the transcript scroll hook used by drag auto-scroll.
+    pub fn set_scroller(&self, scroller: Option<Scroller>) {
+        *self.scroller.borrow_mut() = scroller;
+    }
+
     /// Drop both the persisted spans and this frame's hit-test geometry.
     pub fn clear(&self) {
         self.selection.borrow_mut().clear();

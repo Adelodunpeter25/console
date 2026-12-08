@@ -1,6 +1,108 @@
 use super::*;
 
 impl TranscriptView {
+    /// Extend the selection with a shift+arrow press. Returns true when the
+    /// key was handled.
+    ///
+    /// The first press anchors at the selection's head — or, with no
+    /// selection, at the visible edge the user presses away from — and moves
+    /// a caret one step. When the caret reaches the visible registry's edge,
+    /// the list scrolls one line instead; the next press continues into the
+    /// newly revealed text.
+    pub fn extend_selection_keyboard(
+        &mut self,
+        key: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let direction = match key {
+            "left" => render::CaretDirection::Left,
+            "right" => render::CaretDirection::Right,
+            "up" => render::CaretDirection::Up,
+            "down" => render::CaretDirection::Down,
+            _ => return false,
+        };
+        let registry = self.selection.registry.borrow();
+        let entries = registry.entries();
+        if entries.is_empty() {
+            return false;
+        }
+        let mut selection = self.selection.selection.borrow_mut();
+
+        // Anchor and caret: an ongoing keyboard selection keeps both; a
+        // selection made by mouse anchors at its head; with no selection the
+        // caret starts at the visible edge opposite the press direction.
+        let (anchor, caret) = if let Some(caret) = selection.caret() {
+            (selection.keyboard_anchor().unwrap_or_else(|| caret.clone()), caret)
+        } else if let Some(head) = selection.head_span().cloned() {
+            let caret = (head.key.clone(), head.range.end);
+            (caret.clone(), caret)
+        } else {
+            let caret = match direction {
+                render::CaretDirection::Down | render::CaretDirection::Right => {
+                    (entries[0].key.clone(), 0usize)
+                }
+                render::CaretDirection::Up | render::CaretDirection::Left => {
+                    let last = entries.last().unwrap();
+                    (last.key.clone(), last.text.len())
+                }
+            };
+            (caret.clone(), caret)
+        };
+
+        // Both ends may have scrolled out of the registry since the last
+        // press. Clamp each to the visible extreme on its own side: when
+        // extending up/left the anchor must lie below the caret, and vice
+        // versa.
+        let clamp_below = |index: Option<usize>| match index {
+            Some(index) => index,
+            None => entries.len() - 1,
+        };
+        let clamp_above = |index: Option<usize>| index.unwrap_or(0);
+        let anchor_ix = match direction {
+            render::CaretDirection::Down | render::CaretDirection::Right => {
+                clamp_above(registry.position(&anchor.0))
+            }
+            render::CaretDirection::Up | render::CaretDirection::Left => {
+                clamp_below(registry.position(&anchor.0))
+            }
+        };
+        let caret_ix = match direction {
+            render::CaretDirection::Down | render::CaretDirection::Right => {
+                clamp_below(registry.position(&caret.0))
+            }
+            render::CaretDirection::Up | render::CaretDirection::Left => {
+                clamp_above(registry.position(&caret.0))
+            }
+        };
+
+        let Some((new_ix, new_offset)) = render::move_caret(&registry, (caret_ix, caret.1), direction)
+        else {
+            drop(selection);
+            drop(registry);
+            // At the visible edge: scroll one line so the next press moves
+            // into the newly revealed text.
+            let dy = match direction {
+                render::CaretDirection::Up | render::CaretDirection::Left => -20.0,
+                _ => 20.0,
+            };
+            if let Some(scroller) = self.selection.scroller.borrow().clone() {
+                scroller(dy, window, cx);
+            }
+            window.refresh();
+            return true;
+        };
+
+        let spans = registry.resolve((anchor_ix, anchor.1), (new_ix, new_offset));
+        let caret_key = entries[new_ix].key.clone();
+        selection.begin_keyboard((anchor.0, anchor.1), (caret_key, new_offset));
+        selection.set_spans(spans);
+        drop(selection);
+        drop(registry);
+        window.refresh();
+        true
+    }
+
     pub fn has_active_cite_popup(&self) -> bool {
         let state = self.selection.selection.borrow();
         if state.is_empty() || state.is_dragging() {

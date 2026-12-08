@@ -23,11 +23,11 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyElement, BorderStyle, Bounds, ClipboardItem, CursorStyle, DispatchPhase, Font, FontStyle,
-    FontWeight, Hsla, InteractiveText, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, SharedString, StrikethroughStyle,
-    StyledText, TextLayout, TextRun, Window, canvas, div, font, img, point, prelude::*, px, quad,
-    relative, size,
+    AnyElement, App, BorderStyle, Bounds, ClipboardItem, CursorStyle, DispatchPhase, Font,
+    FontStyle, FontWeight, Hsla, InteractiveText, IntoElement, KeyDownEvent, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, SharedString,
+    StrikethroughStyle, StyledText, TextLayout, TextRun, Window, canvas, div, font, img, point,
+    prelude::*, px, quad, relative, size,
 };
 
 use super::file_links::{is_file_link, is_html_link, is_http_url, is_web_url, strip_line_suffix};
@@ -39,7 +39,7 @@ use super::parser::{
 };
 use super::selection::{
     ICON_GAP, PressAction, RegisteredText, Selection, SelectionRegistry, SelectionState, TextKey,
-    format_cite_quote, line_range, word_range,
+    clamp_boundary, format_cite_quote, line_range, word_range,
 };
 use super::veil::{RowVeil, apply_veil};
 use crate::browser::{
@@ -1389,9 +1389,16 @@ pub fn install_selection_input(
 ) {
     window.on_mouse_event({
         let state = state.clone();
+        let viewport = viewport.clone();
         move |event: &MouseDownEvent, phase, window, _| {
             if phase != DispatchPhase::Bubble || event.button != MouseButton::Left {
                 return;
+            }
+            {
+                let mut motion = state.motion.borrow_mut();
+                motion.pointer = Some(event.position);
+                motion.anchor_point = Some(event.position);
+                motion.velocity = 0.0;
             }
             // A press on either popup pill must not clear the selection: the
             // release below finishes that action, so the pill has to survive
@@ -1469,31 +1476,24 @@ pub fn install_selection_input(
 
     window.on_mouse_event({
         let state = state.clone();
-        move |event: &MouseMoveEvent, phase, window, _| {
+        let viewport = viewport.clone();
+        move |event: &MouseMoveEvent, phase, window, cx| {
             if phase != DispatchPhase::Bubble || !event.dragging() {
                 return;
             }
-            let registry = state.registry.borrow();
-            let anchor = {
-                let selection = state.selection.borrow();
-                selection
-                    .anchor()
-                    .cloned()
-                    .and_then(|key| selection.drag_anchor(&key).map(|offset| (key, offset)))
-                    .and_then(|(key, offset)| registry.position(&key).map(|index| (index, offset)))
-            };
-            // The anchor scrolling out of the frame keeps the existing spans
-            // rather than collapsing the selection.
-            let Some((anchor_index, anchor_offset)) = anchor else {
-                return;
-            };
-            let Some(head) = registry_point(&registry, event.position) else {
-                return;
-            };
-            let spans = registry.resolve((anchor_index, anchor_offset), head);
-            drop(registry);
-            if state.selection.borrow_mut().set_spans(spans) {
+            let velocity = edge_velocity(event.position, viewport.as_ref());
+            {
+                let mut motion = state.motion.borrow_mut();
+                motion.pointer = Some(event.position);
+                motion.velocity = velocity;
+            }
+            if resolve_drag(&state, event.position) {
                 window.refresh();
+            }
+            // The pointer holding past an edge keeps scrolling and re-resolving
+            // through a ticker: mouse events stop when the mouse stops moving.
+            if velocity != 0.0 {
+                spawn_auto_scroll(window, &state, cx);
             }
         }
     });
@@ -1563,6 +1563,11 @@ pub fn install_selection_input(
                 return;
             };
             let finished = state.selection.borrow_mut().end_drag(&key);
+            {
+                let mut motion = state.motion.borrow_mut();
+                motion.velocity = 0.0;
+                motion.epoch = motion.epoch.wrapping_add(1);
+            }
             // The popup anchors from the live registry at render time, so
             // finishing a drag only needs a repaint for it to appear.
             if finished.is_some() {
@@ -1570,6 +1575,208 @@ pub fn install_selection_input(
             }
         }
     });
+}
+
+/// Signed scroll velocity for a pointer past the transcript's viewport edge,
+/// in pixels per second; zero when it is inside. Speed ramps with how far
+/// past the edge the pointer holds.
+fn edge_velocity(position: Point<Pixels>, viewport: Option<&SelectionViewport>) -> f32 {
+    const ZONE: f32 = 36.0;
+    const SPEED: f32 = 480.0;
+    let Some(bounds) = viewport.and_then(|viewport| *viewport.borrow()) else {
+        return 0.0;
+    };
+    let penetration = if position.y < bounds.top() {
+        f32::from(bounds.top() - position.y)
+    } else if position.y > bounds.bottom() {
+        f32::from(position.y - bounds.bottom())
+    } else {
+        return 0.0;
+    };
+    let direction = if position.y < bounds.top() { -1.0 } else { 1.0 };
+    direction * SPEED * (penetration / ZONE).min(2.0)
+}
+
+/// Resolve the live drag's spans against the registry for `position`. True
+/// when they changed. The anchor may have scrolled out of the frame: when its
+/// recorded mouse-down point sits beyond the visible extremes, the anchor
+/// clamps to the first or last visible element so the selection keeps
+/// growing; between elements (a spliced row) the existing spans stand.
+pub(crate) fn resolve_drag(state: &TranscriptSelection, position: Point<Pixels>) -> bool {
+    let registry = state.registry.borrow();
+    let anchor = {
+        let selection = state.selection.borrow();
+        selection
+            .anchor()
+            .cloned()
+            .and_then(|key| selection.drag_anchor(&key).map(|offset| (key, offset)))
+            .and_then(|(key, offset)| match registry.position(&key) {
+                Some(index) => Some((index, offset)),
+                None => {
+                    let entries = registry.entries();
+                    let first = entries.first()?;
+                    let last = entries.last()?;
+                    let anchor_point = state.motion.borrow().anchor_point?;
+                    if anchor_point.y < first.geometry.bounds().top() {
+                        Some((0usize, 0usize))
+                    } else if anchor_point.y > last.geometry.bounds().bottom() {
+                        Some((entries.len() - 1, last.text.len()))
+                    } else {
+                        None
+                    }
+                }
+            })
+    };
+    let Some((anchor_index, anchor_offset)) = anchor else {
+        return false;
+    };
+    let Some(head) = registry_point(&registry, position) else {
+        return false;
+    };
+    let spans = registry.resolve((anchor_index, anchor_offset), head);
+    drop(registry);
+    state.selection.borrow_mut().set_spans(spans)
+}
+
+/// Drive the drag auto-scroll: while the pointer holds past an edge, scroll
+/// by its velocity each frame and re-resolve the selection from the stored
+/// pointer, so content scrolling under a stationary pointer extends the
+/// selection.
+fn spawn_auto_scroll(window: &Window, state: &TranscriptSelection, cx: &mut App) {
+    let Some(scroller) = state.scroller.borrow().clone() else {
+        return;
+    };
+    {
+        let mut motion = state.motion.borrow_mut();
+        if motion.ticker_running {
+            return;
+        }
+        motion.ticker_running = true;
+    }
+    let state = state.clone();
+    let handle = window.window_handle();
+    let epoch = state.motion.borrow().epoch;
+    let frame = crate::primitives::ANIMATION_FRAME_INTERVAL;
+    cx.spawn(async move |cx| {
+        loop {
+            cx.background_executor().timer(frame).await;
+            let running = {
+                let motion = state.motion.borrow();
+                state.selection.borrow().is_dragging() && motion.epoch == epoch
+            };
+            if !running {
+                state.motion.borrow_mut().ticker_running = false;
+                break;
+            }
+            let (velocity, pointer) = {
+                let motion = state.motion.borrow();
+                (motion.velocity, motion.pointer)
+            };
+            if velocity == 0.0 {
+                continue;
+            }
+            let _ = cx.update_window(handle, |_, window, cx| {
+                scroller(velocity * frame.as_secs_f32(), window, cx);
+                if let Some(pointer) = pointer {
+                    resolve_drag(&state, pointer);
+                }
+                window.refresh();
+            });
+        }
+    })
+    .detach();
+}
+
+/// One step of keyboard caret movement.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CaretDirection {
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
+/// Move a keyboard-selection caret one step from `(entry index, byte offset)`.
+///
+/// Vertical steps preserve the caret's x column and cross into the element
+/// holding the adjacent visual row; horizontal steps cross at element
+/// boundaries. `None` means the caret is already at the visible registry's
+/// edge in that direction — the caller scrolls and the next press continues.
+pub(crate) fn move_caret(
+    registry: &SelectionRegistry<TextGeometry>,
+    caret: (usize, usize),
+    direction: CaretDirection,
+) -> Option<(usize, usize)> {
+    let entries = registry.entries();
+    let (ix, offset) = caret;
+    let entry = entries.get(ix)?;
+    match direction {
+        CaretDirection::Left => {
+            if offset > 0 {
+                let offset = clamp_boundary(&entry.text, offset);
+                let prev = entry.text[..offset].chars().next_back();
+                Some((ix, prev.map_or(0, |ch| offset - ch.len_utf8())))
+            } else if ix > 0 {
+                Some((ix - 1, entries[ix - 1].text.len()))
+            } else {
+                None
+            }
+        }
+        CaretDirection::Right => {
+            if offset < entry.text.len() {
+                let offset = clamp_boundary(&entry.text, offset);
+                let next = entry.text[offset..].chars().next()?;
+                Some((ix, offset + next.len_utf8()))
+            } else if ix + 1 < entries.len() {
+                Some((ix + 1, 0))
+            } else {
+                None
+            }
+        }
+        CaretDirection::Up | CaretDirection::Down => {
+            let layout = &entry.geometry;
+            if layout_missing(layout) {
+                return None;
+            }
+            let position = layout.position_for_index(offset)?;
+            let line_height = layout.line_height();
+            let target_y = match direction {
+                CaretDirection::Up => position.y - line_height,
+                _ => position.y + line_height,
+            };
+            // The element holding, or nearest, the target visual row.
+            let (target_ix, target) = entries
+                .iter()
+                .enumerate()
+                .filter(|(_, entry)| !layout_missing(&entry.geometry))
+                .min_by(|(_, a), (_, b)| {
+                    let distance = |entry: &RegisteredText<TextGeometry>| {
+                        let bounds = entry.geometry.bounds();
+                        if target_y < bounds.top() {
+                            f32::from(bounds.top() - target_y)
+                        } else if target_y > bounds.bottom() {
+                            f32::from(target_y - bounds.bottom())
+                        } else {
+                            0.0
+                        }
+                    };
+                    distance(a)
+                        .partial_cmp(&distance(b))
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                })?;
+            let new_offset =
+                match target.geometry.index_for_position(point(position.x, target_y)) {
+                    Ok(offset) | Err(offset) => offset,
+                };
+            let new_offset = clamp_boundary(&target.text, new_offset);
+            if target_ix == ix && new_offset == offset {
+                // The step landed back on the caret: the target row lies
+                // beyond the visible registry.
+                return None;
+            }
+            Some((target_ix, new_offset))
+        }
+    }
 }
 
 /// Per-top-level-block ordinal stride: an element's ordinal is
