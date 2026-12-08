@@ -763,6 +763,7 @@ impl ConsoleDesktopApp {
                     app.update(cx, |this, cx| {
                         this.floating_composer.model_menu.close(window, cx);
                         this.floating_model_changed(SelectedModel { provider, model_id }, cx);
+                        this.focus_composer_for(crate::state::floating_composer::FLOATING_KEY, window, cx);
                     });
                 }
             }
@@ -776,6 +777,7 @@ impl ConsoleDesktopApp {
                         this.floating_composer.thinking_level = Some(level);
                         this.thinking_level = Some(level);
                         cx.notify();
+                        this.focus_composer_for(crate::state::floating_composer::FLOATING_KEY, window, cx);
                     });
                 }
             }

@@ -5,7 +5,7 @@ use std::path::Path;
 
 use console_core::ImageAttachment;
 use console_ui::attachment_image;
-use gpui::{ClipboardEntry, Context, ExternalPaths, Window};
+use gpui::{AppContext, ClipboardEntry, Context, ExternalPaths, Window};
 
 use super::ConsoleDesktopApp;
 
@@ -152,7 +152,7 @@ impl ConsoleDesktopApp {
             });
         })
         .detach();
-        window.focus(&self.composer_for_pane(&focus_pane_id).read(cx).focus(), cx);
+        self.focus_composer_for(&focus_pane_id, window, cx);
     }
 
     /// Open the native file picker and stage the chosen image. Dismissing the
@@ -162,6 +162,8 @@ impl ConsoleDesktopApp {
     pub fn pick_image(&mut self, pane_id: &str, cx: &mut Context<Self>) {
         let pane_id = pane_id.to_string();
         let entity = cx.entity().downgrade();
+        let window_handle = self.main_window_handle;
+        let focus = self.composer_focus_handle(&pane_id, cx);
         cx.spawn(async move |_entity, cx| {
             // The panel is awaited rather than blocked on: a runModal-based
             // picker re-enters GPUI's dispatcher and double-borrows the App
@@ -185,6 +187,11 @@ impl ConsoleDesktopApp {
                         Some(attachment) => this.stage_images(&pane_id, vec![attachment], cx),
                         None => this.set_error("That file is not a supported image.", cx),
                     });
+                }
+                // The picker dialog took focus; hand it straight back so
+                // typing continues after the chip lands.
+                if let Some(handle) = window_handle {
+                    let _ = cx.update_window(handle, |_, window, cx| window.focus(&focus, cx));
                 }
             });
         })

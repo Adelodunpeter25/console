@@ -9,7 +9,7 @@ use console_ui::input::{
 use console_ui::model_picker::PickerTab;
 use console_ui::primitives::menu::ContextMenuHandle;
 use console_ui::workspace::ops as workspace_ops;
-use gpui::{AppContext, Context, Entity, Focusable as _, Window};
+use gpui::{App, AppContext, Context, Entity, Focusable as _, FocusHandle, Window};
 use std::rc::Rc;
 
 use crate::state::app::ConsoleDesktopApp;
@@ -400,6 +400,24 @@ impl ConsoleDesktopApp {
                 .map(|state| state.composer_input.clone())
                 .unwrap_or_else(|| self.composer_input.clone())
         }
+    }
+
+    /// The composer's text-input focus handle: the pane's, or the floating
+    /// card's for its reserved key.
+    pub(crate) fn composer_focus_handle(&self, pane_id: &str, cx: &App) -> FocusHandle {
+        if pane_id == crate::state::floating_composer::FLOATING_KEY {
+            self.floating_composer.input.read(cx).focus()
+        } else {
+            self.composer_for_pane(pane_id).read(cx).focus()
+        }
+    }
+
+    /// Put keyboard focus back on a composer's text input: the pane's, or the
+    /// floating card's for its reserved key. Drop targets and pickers call
+    /// this after their interaction so typing continues immediately.
+    pub(crate) fn focus_composer_for(&self, pane_id: &str, window: &mut Window, cx: &mut App) {
+        let handle = self.composer_focus_handle(pane_id, cx);
+        window.focus(&handle, cx);
     }
 
     pub(crate) fn question_input_for_pane(&self, pane_id: &str) -> Entity<ComposerInput> {

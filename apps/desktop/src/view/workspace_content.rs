@@ -1936,6 +1936,7 @@ impl ConsoleDesktopApp {
                                 cx,
                             );
                             cx.notify();
+                            this.focus_composer_for(&pane_id, window, cx);
                         });
                     }
                 }
@@ -2112,6 +2113,7 @@ impl ConsoleDesktopApp {
                     app.update(cx, |this, cx| {
                         this.pane_thinking_menu(&pane_id).close(window, cx);
                         this.choose_thinking_level_for_pane(&pane_id, level, cx);
+                        this.focus_composer_for(&pane_id, window, cx);
                     });
                 }
             }
