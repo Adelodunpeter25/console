@@ -28,6 +28,18 @@ pub struct ChatState {
     pub error: String,
 }
 
+impl PartialEq for ChatState {
+    fn eq(&self, other: &Self) -> bool {
+        self.session_id == other.session_id
+            && self.header == other.header
+            && self.turns.len() == other.turns.len()
+            && self.pagination == other.pagination
+            && self.loading == other.loading
+            && self.loading_older == other.loading_older
+            && self.error == other.error
+    }
+}
+
 impl Default for ChatState {
     fn default() -> Self {
         Self::new()

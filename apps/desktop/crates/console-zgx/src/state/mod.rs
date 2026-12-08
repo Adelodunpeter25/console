@@ -94,7 +94,8 @@ pub struct AppState {
     pub sidebar_offset: Signal<f32>,
     pub sidebar_width: Signal<f32>,
     pub split_width: Signal<f32>,
-    pub chat: ChatState,
+    pub chat: Signal<ChatState>,
+    pub chat_scroll: Signal<f32>,
     pub panes: Signal<PaneState>,
     pub environments: EnvironmentState,
     pub drafts: DraftStore,
@@ -171,7 +172,8 @@ impl AppState {
             sidebar_offset: ui.signal(0.),
             sidebar_width: ui.signal(layout::SIDEBAR_DEFAULT_WIDTH),
             split_width: ui.signal(0.),
-            chat: ChatState::new(),
+            chat: ui.signal(ChatState::new()),
+            chat_scroll: ui.signal(0.),
             panes: ui.signal({
                 let width = layout::SIDEBAR_DEFAULT_WIDTH;
                 match saved_workspace {
@@ -259,6 +261,34 @@ impl AppState {
         match file_tree::load_entries(&server, &session.cwd).await {
             Ok(entries) => self.file_tree.apply(entries),
             Err(error) => self.file_tree.fail(error),
+        }
+    }
+
+    pub async fn load_chat(&self, session_id: &str) {
+        let Some(server) = self.server_for_session(session_id) else {
+            return;
+        };
+        let client = sessions::client(&server);
+        self.chat
+            .update(|chat| crate::state::chat::open(chat, session_id));
+        match crate::state::chat::load(&client, session_id).await {
+            Ok(snapshot) => self
+                .chat
+                .update(|chat| crate::state::chat::apply_snapshot(chat, session_id, snapshot)),
+            Err(error) => self
+                .chat
+                .update(|chat| crate::state::chat::set_error(chat, error)),
+        };
+    }
+
+    pub async fn fork_session(&self, session_id: &str, message_id: &str) {
+        let Some(server) = self.server_for_session(session_id) else {
+            return;
+        };
+        let client = sessions::client(&server);
+        if let Ok(forked) = crate::state::chat::fork(&client, session_id, message_id).await {
+            self.selected_session.set(Some(forked.id.clone()));
+            self.refresh().await;
         }
     }
 
@@ -382,6 +412,7 @@ impl AppState {
             })
         }) {
             self.open_chat_session(&session);
+            self.load_chat(&session.id).await;
             self.seed_default_files_tab();
             self.load_file_tree().await;
         }

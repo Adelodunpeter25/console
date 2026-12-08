@@ -2,11 +2,13 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use console_core::{SplitDirection, WorkspaceTabConfig};
-use zgx::{compose::prelude::*, theme::token};
+use zgx::{compose::prelude::*, platform::PlatformService, theme::token};
 
 use crate::{
     components::{
-        common, editor,
+        chat::{CopyHandler, ForkHandler, ToolCallsState, TranscriptRowState, transcript_row},
+        common::{self, Action, ComposerInput, ComposerView},
+        editor,
         inspector::{GitBadge, render_file_tree},
         markdown,
         terminal::TerminalPane,
@@ -22,32 +24,116 @@ use zgx::terminal::TerminalOptions;
 
 fn chat_content(state: &AppState, session_id: Option<&str>) -> View {
     let sessions = state.sessions.get();
-    let session = session_id
-        .and_then(|id| sessions.iter().find(|session| session.id == id))
-        .or_else(|| {
-            let selected = state.selected_session.get();
-            selected
-                .as_deref()
-                .and_then(|id| sessions.iter().find(|session| session.id == id))
-        });
-    let markdown_text = session
-        .map(|session| {
-            format!(
-                "# {}\n\n{} · {} · {}\n\n`{}`\n\nThis session is loaded from the Console server. The transcript views arrive in Wave 2.",
-                session.display_title(),
-                session.server,
-                session.project(),
-                session.status,
-                session.id
-            )
+    let selected = state.selected_session.get();
+    let active_session = session_id.map(str::to_owned).or_else(|| selected.clone());
+    let session = active_session
+        .as_deref()
+        .and_then(|id| sessions.iter().find(|session| session.id == id));
+    let chat = state.chat.get();
+    let showing_loaded_chat = chat
+        .session_id
+        .as_deref()
+        .is_some_and(|id| Some(id) == active_session.as_deref());
+
+    let transcript = if showing_loaded_chat && !chat.turns.is_empty() {
+        let turns = chat.turns.clone();
+        let scroll_to = state.chat_scroll.clone();
+        let app = state.clone();
+        let fork_from = active_session.clone().unwrap_or_default();
+        component(move |cx| {
+            let platform = cx.try_service::<PlatformService>();
+            let on_copy: CopyHandler = Rc::new(move |text| {
+                if let Some(platform) = &platform {
+                    platform.0.set_clipboard_text(text);
+                }
+            });
+            let tasks = cx.tasks();
+            let fork_app = app.clone();
+            let fork_session = fork_from.clone();
+            let on_fork: ForkHandler = Rc::new(move |message_id| {
+                let app = fork_app.clone();
+                let session_id = fork_session.clone();
+                let tasks = tasks.clone();
+                tasks.spawn(async move {
+                    app.fork_session(&session_id, &message_id).await;
+                });
+            });
+            let turn_changes = HashMap::new();
+            let expanded_user_messages = HashSet::new();
+            let rows_state = TranscriptRowState {
+                turn_changes: &turn_changes,
+                expanded_user_messages: &expanded_user_messages,
+                thinking_expanded: Rc::new(std::cell::RefCell::new(HashSet::new())),
+                tool_calls_state: Rc::new(std::cell::RefCell::new(ToolCallsState::default())),
+                changes_expanded: HashSet::new(),
+                on_toggle_user_expand: None,
+                on_toggle_turn_changes: None,
+                on_open_change: None,
+                on_thinking_toggle: None,
+                on_tool_calls_action: None,
+                on_fork: Some(on_fork),
+                on_copy: Some(on_copy),
+            };
+            let rows: Vec<View> = (0..turns.len())
+                .map(|index| transcript_row(&turns, index, &rows_state))
+                .collect();
+            scroll(scroll_to.clone())
+                .grow()
+                .min_h(0.)
+                .scrollbar(true)
+                .child(column().w_full().gap(10.).p(18.).children(rows))
         })
-        .unwrap_or_else(|| "## No session selected\n\nSelect a chat in the sidebar.".into());
+    } else {
+        let markdown_text = if !chat.error.is_empty() {
+            format!("# Transcript failed to load\n\n{}", chat.error)
+        } else if showing_loaded_chat && !chat.loading {
+            session
+                .map(|session| {
+                    format!(
+                        "# {}\n\n{} · {} · {}\n\nNo messages in this session yet.",
+                        session.display_title(),
+                        session.server,
+                        session.project(),
+                        session.status
+                    )
+                })
+                .unwrap_or_else(|| "## No session selected\n\nSelect a chat in the sidebar.".into())
+        } else {
+            session
+                .map(|session| {
+                    format!(
+                        "# {}\n\n{} · {} · {}\n\nLoading the transcript from the Console server…",
+                        session.display_title(),
+                        session.server,
+                        session.project(),
+                        session.status
+                    )
+                })
+                .unwrap_or_else(|| "## No session selected\n\nSelect a chat in the sidebar.".into())
+        };
+        column()
+            .w_full()
+            .grow()
+            .p(18.)
+            .child(markdown::render_blocks(markdown::parse_blocks(&markdown_text)).grow())
+    };
+
     column()
         .w_full()
         .grow()
-        .p(18.)
+        .min_h(0.)
         .bg(token("console.chat"))
-        .child(markdown::render_blocks(markdown::parse_blocks(&markdown_text)).grow())
+        .child(transcript)
+        .child(
+            component(move |cx| {
+                let input = Rc::new(ComposerInput::new(cx));
+                let noop: Action = Rc::new(|| {});
+                ComposerView::new(cx, input, noop.clone(), noop.clone(), noop).view()
+            })
+            .w_full()
+            .h(112.)
+            .shrink_0(),
+        )
 }
 
 fn changes_content() -> View {
@@ -491,14 +577,19 @@ pub fn workspace(state: &AppState) -> View {
             let expanded = keys.file_tree.expanded.get();
             let file_selected = keys.file_tree.selected.get();
             let file_error = keys.file_tree.error.get();
+            let chat = keys.chat.get();
             vec![format!(
-                "{:?}:{}:{:?}:{}:{}:{:?}:{file_error}",
+                "{:?}:{}:{:?}:{}:{}:{:?}:{file_error}:{}:{:?}:{}:{}",
                 panes.root,
                 sessions.len(),
                 selected,
                 files.len(),
                 expanded.len(),
-                file_selected
+                file_selected,
+                chat.turns.len(),
+                chat.session_id,
+                chat.error,
+                chat.loading
             )]
         },
         move |_key: String, _| build_workspace(&build),

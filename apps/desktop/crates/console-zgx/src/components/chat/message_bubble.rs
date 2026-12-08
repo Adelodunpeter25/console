@@ -622,29 +622,29 @@ impl AssistantMessageBubble {
 /// Fork icon button matching [`copy_button`]'s size and hover treatment.
 /// Clicking forks the session through `message_id`; no clipboard involved.
 fn fork_button(message_id: String, on_fork: ForkHandler) -> View {
-    row()
+    text("Fork")
         .id(format!("fork-assistant-message-{message_id}"))
-        .size(27., 27.)
-        .rounded(8.)
-        .items_center()
-        .justify_center()
+        .h(24.)
+        .px(6.)
+        .rounded(6.)
+        .text_size(10.5)
+        .text_color(token(TEXT_GHOST))
         .hover(|style| style.bg(token(OVERLAY_STRONG)))
         .tooltip("Fork from this message")
         .on_click(move || (on_fork)(message_id.clone()))
-        .child(app_icon(IconName::Fork, 14.).text_color(token(TEXT_GHOST)))
 }
 
 /// Copy icon button: ghost-coloured until hover, then copies `content` via
 /// the workspace-provided clipboard handler.
 fn copy_button(id: String, content: String, on_copy: CopyHandler) -> View {
-    row()
+    text("Copy")
         .id(id)
-        .size(27., 27.)
-        .rounded(8.)
-        .items_center()
-        .justify_center()
+        .h(24.)
+        .px(6.)
+        .rounded(6.)
+        .text_size(10.5)
+        .text_color(token(TEXT_GHOST))
         .hover(|style| style.bg(token(OVERLAY_STRONG)))
         .tooltip("Copy message")
         .on_click(move || (on_copy)(content.clone()))
-        .child(app_icon(IconName::Copy, 13.).text_color(token(TEXT_GHOST)))
 }

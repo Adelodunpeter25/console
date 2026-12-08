@@ -499,32 +499,31 @@ fn render_code_block(index: usize, language: Option<&str>, code: &str, ctx: &Ctx
         .pr(2.)
         .gap(6.)
         .items_center()
+        .justify_between()
         .border(1.)
         .border_color(ctx.palette.border())
         .bg(ctx.palette.overlay())
         .text_size(10.)
         .font_weight(600)
         .text_color(ctx.palette.ghost());
-    if let Some(label) = language.filter(|language| !language.is_empty()) {
-        header = header.child(text(label.to_ascii_lowercase()));
-    }
     header = header.child(
-        div()
+        row()
+            .grow()
+            .min_w(0.)
+            .when_some(
+                language.filter(|language| !language.is_empty()),
+                |label_row, label| label_row.child(text(label.to_ascii_lowercase())),
+            ),
+    );
+    header = header.child(
+        text(if copied { "Copied" } else { "Copy" })
             .h(20.)
-            .px(7.)
+            .px(6.)
             .rounded(5.)
-            .gap(4.)
-            .items_center()
+            .text_size(10.)
+            .text_color(ctx.palette.ghost())
             .tooltip("Copy code")
             .hover(|style| style.bg(ctx.palette.overlay()))
-            .child(app_icon(
-                if copied {
-                    IconName::Check
-                } else {
-                    IconName::Copy
-                },
-                11.,
-            ))
             .on_click(move || {
                 if let Some(platform) = &copy_platform {
                     platform.0.set_clipboard_text(copy_text.clone());
