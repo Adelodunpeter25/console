@@ -290,29 +290,21 @@ func (s *Service) startConsoleSession(sessionID, text, modelID, provider, approv
 	return err
 }
 
-// SetMCP attaches the MCP manager backing the per-run loadTools tool and the
-// console kernel's mcp methods.
+// SetMCP attaches the MCP manager backing Code Mode's top-level mcp methods.
 func (s *Service) SetMCP(m *mcp.Manager) {
 	s.mu.Lock()
 	s.mcp = m
-	manager := s.consoleManager
 	s.mu.Unlock()
-	if manager != nil {
-		manager.SetMCP(m)
-	}
 }
 
-// SetPullRequests attaches the pull-request service backing the console and
-// github kernels' pr methods (the HTTP routes serve the same service).
+// SetPullRequests attaches the pull-request service backing github.pr.*
+// (the HTTP routes serve the same service).
 func (s *Service) SetPullRequests(pulls *pullrequest.Service) {
 	s.mu.Lock()
-	consoleManager, githubManager := s.consoleManager, s.githubManager
+	manager := s.githubManager
 	s.mu.Unlock()
-	if consoleManager != nil {
-		consoleManager.SetPullRequests(pulls)
-	}
-	if githubManager != nil {
-		githubManager.SetPullRequests(pulls)
+	if manager != nil {
+		manager.SetPullRequests(pulls)
 	}
 }
 

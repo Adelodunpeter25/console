@@ -1,5 +1,5 @@
-// Pull-request write actions, served over HTTP now and by the console.pr.*
-// agent methods. The service enforces the safety rules once, for both
+// Pull-request write actions, served over HTTP and by the github.pr.* agent
+// methods. The service enforces the safety rules once, for both
 // transports: a merge always carries the head SHA the caller last read and
 // is refused on a draft; creating never implies merging; every write
 // invalidates the cached reads it makes stale.

@@ -113,7 +113,7 @@ func (a *adapterTool) Execute(ctx context.Context, arguments json.RawMessage) (a
 }
 
 // ResultText flattens a tool result into plain text for text-only surfaces
-// such as console.mcp.call, which returns JSON rather than harness content
+// such as mcp.call, which returns JSON rather than harness content
 // parts. It follows the same text rules as renderResult (structured content
 // as the fallback, the same cap) minus image parts, which have no place in a
 // JSON payload.

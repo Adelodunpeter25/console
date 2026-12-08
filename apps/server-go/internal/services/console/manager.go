@@ -6,7 +6,6 @@ package console
 
 import (
 	projectssvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/projects"
-	pullrequest "github.com/Adelodunpeter25/console/apps/server-go/internal/services/pull_request"
 	terminalsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/terminal"
 	"sync"
 
@@ -14,7 +13,6 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/automations"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/background"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jskernel"
-	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/mcp"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/webhooks"
 )
 
@@ -27,8 +25,6 @@ type Manager struct {
 	scripts        *projectssvc.ProjectScriptsService
 	sessions       *services.SessionService
 	projects       *projectssvc.ProjectService
-	pulls          *pullrequest.Service
-	mcp            *mcp.Manager
 	automations    *automations.Service
 	webhooks       *webhooks.Service
 	webhookBaseURL func() string
@@ -74,26 +70,6 @@ func (m *Manager) scriptService() *projectssvc.ProjectScriptsService {
 	return m.scripts
 }
 
-// SetMCP attaches the MCP manager used by console.mcp.
-func (m *Manager) SetMCP(manager *mcp.Manager) {
-	m.mu.Lock()
-	m.mcp = manager
-	m.mu.Unlock()
-}
-
-// SetPullRequests attaches the pull-request service used by console.pr.*.
-func (m *Manager) SetPullRequests(pulls *pullrequest.Service) {
-	m.mu.Lock()
-	m.pulls = pulls
-	m.mu.Unlock()
-}
-
-func (m *Manager) pullRequestService() *pullrequest.Service {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.pulls
-}
-
 // SetAutomations attaches the store behind console.automation.*. Nil (never
 // set, or tests) leaves the methods reporting unavailable.
 func (m *Manager) SetAutomations(store *automations.Service) {
@@ -134,12 +110,6 @@ func (m *Manager) webhookBaseURLFn() func() string {
 	return m.webhookBaseURL
 }
 
-func (m *Manager) mcpManager() *mcp.Manager {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.mcp
-}
-
 // SetSessions attaches session and project services plus run hooks used by the
 // console session control surface.
 func (m *Manager) SetSessions(sessions *services.SessionService, projects *projectssvc.ProjectService, active func(string) bool, abort func(string) bool, start func(string, string, string, string, string, string) error, prompt PromptFunc, queue QueueControl) {
@@ -174,14 +144,10 @@ func (m *Manager) sessionRuntime(sessionID, projectID, cwd string) (*Runtime, er
 	return m.js.Get(sessionID, func() (*Runtime, error) {
 		ports := m.portRegistry()
 		scripts := m.scriptService()
-		mcpManager := m.mcpManager()
 		sessions, projects, active, abort, start, prompt, queue := m.sessionConfig()
-		runtime, err := NewRuntime(ports, scripts, sessions, projects, mcpManager, active, start, abort, prompt, queue, projectID, cwd)
+		runtime, err := NewRuntime(ports, scripts, sessions, projects, active, start, abort, prompt, queue, projectID, cwd)
 		if err != nil {
 			return nil, err
-		}
-		if pulls := m.pullRequestService(); pulls != nil {
-			runtime.SetPullRequests(pulls)
 		}
 		runtime.sessionID = sessionID
 		runtime.work = m.backgroundWork()

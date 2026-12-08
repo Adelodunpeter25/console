@@ -2,7 +2,7 @@
 
 ## Goals
 1. **Extract `github` out of `console`** into its own top-level namespace (`github.pr.*`, ready for `github.ci.*`), always available in Code Mode and backed by a `github` skill that points to `github.help()` and `github.describe()`.
-2. **Unify `mcp`** by merging `console.mcp.*` into top-level `mcp.*` while keeping `console.mcp.*` working as an alias.
+2. **Unify `mcp`** in top-level `mcp.*`. The old `console.mcp.*` alias was removed after the live path landed; no saved scripts or automations in this repo used it.
 3. **Standardize `console` on singular namespaces** (`console.session.*`, `console.script.*`, `console.port.*`, `console.project.*`, `console.automation.*`, `console.webhook.*`) while keeping the existing plural names as aliases.
 
 ---
@@ -24,8 +24,7 @@
   - Add `globalThis.github = makeSubkernelProxy("github", ...)`.
 - `apps/server-go/internal/agent/codemode/tool.go` & `help.go`:
   - Add `github` to `SetupHint`, `NewCodeTool` description, and `builtinCatalog` (`github.<namespace>.<method>(args)`, pointing to `github.help()` / `github.describe()`).
-- Backwards compatibility in `services/console/`:
-  - Keep `console.pr.*` in `consoleCatalog()` as deprecated aliases forwarding to the same `pullrequest.Service` (or delegating to `services/github`) so existing scripts/prompts don't break.
+- `console.pr.*` was removed from `consoleCatalog()` after `github.pr.*` landed. The HTTP routes and the GitHub namespace share the `services/pull_request` service.
 
 ---
 
@@ -33,14 +32,14 @@
 
 ### Current State
 - `codemode/mcp.go` exposes `mcp.servers()`, `mcp.tools({id})`, `mcp.call({id, tool, args})`.
-- `services/console/registry.go` exposes `console.mcp.list`, `tools`, `add`, `update`, `remove`, `connect`, `disconnect`, `reset_auth`, `call`.
+- The old `services/console/registry.go` exposed `console.mcp.*`; the live path is now `codemode/mcp.go`.
 
 ### Target State
 - Expand `codemode/mcp.go` (`mcpBridge`) to expose the full unified set at top-level `mcp.*`:
   - Read/discovery: `mcp.servers()` (alias `mcp.list()`), `mcp.tools({id})`, `mcp.call({id, tool, args})`, `mcp.connect({id})`.
   - Config/lifecycle (enforcing `permissions.FullAccess` via `b.mode()`): `mcp.add`, `mcp.update`, `mcp.remove`, `mcp.disconnect`, `mcp.reset_auth`.
 - Update `codemode/help.go` (`builtinCatalog`) and `codemode/tool.go` (`SetupHint`) to document the unified `mcp.*` methods.
-- Keep `console.mcp.*` in `services/console/registry.go` working as aliases (and add `console.mcp.servers` as an alias for `console.mcp.list`).
+- The `console.mcp.*` aliases were removed after the top-level methods landed.
 
 ---
 
@@ -66,5 +65,6 @@
 - `make build-server`
 - Verify in Code Mode:
   - `github.help()`, `github.describe({name: "pr.list"})`, `github.pr.list()`
-  - `mcp.servers()`, `mcp.list()`, `console.mcp.list()`
+  - `mcp.servers()`, `mcp.list()`
   - `console.session.list()` and `console.sessions.list()`
+  - `github.pr.list()`; `console.pr.list()` is no longer available

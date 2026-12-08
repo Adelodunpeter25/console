@@ -12,12 +12,7 @@ import (
 
 // SetCeiling records the approval mode of the run currently driving this
 // kernel. It is the upper bound for anything the run creates or reconfigures.
-func (r *Runtime) SetCeiling(mode string) {
-	r.ceiling = mode
-	if r.githubRuntime != nil {
-		r.githubRuntime.SetCeiling(mode)
-	}
-}
+func (r *Runtime) SetCeiling(mode string) { r.ceiling = mode }
 
 // ceilingOrDefault is the mode a new session inherits when none is requested.
 func (r *Runtime) ceilingOrDefault() string {

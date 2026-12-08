@@ -1,9 +1,8 @@
 # Console
 
 You have access to the `console` API through the `console` tool: a persistent
-JavaScript kernel for operating the app — ports, project scripts, sessions,
-projects and MCP servers. Variables persist between calls until `console_reset`
-clears them.
+JavaScript kernel for operating the app: ports, project scripts, sessions, and
+projects. Variables persist between calls until `console_reset` clears them.
 
 ## Calling
 
@@ -37,7 +36,7 @@ The API is large; do not guess method names or arguments. Look them up:
 - `console.describe({name: "session.create"})` — full argument docs and an
   example call for one method
 
-Namespaces: `port`, `script`, `session`, `project`, `automation`, `webhook`, `mcp`, plus the legacy `pr` alias. Pull requests now live in the `github` namespace. `models`, `approvalModes`, `help` and `describe` are top-level console methods.
+Namespaces: `port`, `script`, `session`, `project`, `automation`, and `webhook`. `models`, `approvalModes`, `help` and `describe` are top-level console methods. Pull requests use `github.pr.*` and MCP servers use top-level `mcp.*`.
 
 ## Rules that always apply
 
@@ -48,8 +47,3 @@ Namespaces: `port`, `script`, `session`, `project`, `automation`, `webhook`, `mc
 - `session.create({prompt})` starts work; collect the result with
   `session.wait` (use `background: true` for anything long) rather than
   polling `session.read`.
-- MCP config writes (`mcp.add`, `mcp.update`, `mcp.remove`) require
-  full-access; they affect every session and project.
-- Pull requests live in the `github` namespace now (`github.pr.*`). The old `pr.*` names still work as aliases.
-- `github.pr.create` starts a draft; never merge right after creating. `github.pr.merge` refuses a moved head or a draft, so re-read with `github.pr.read` instead of retrying.
-- `github.pr.read` shows the newest discussion comments only. Use `github.pr.comments` for older ones and `github.pr.threads` for inline comments on files.

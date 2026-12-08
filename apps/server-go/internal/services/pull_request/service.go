@@ -34,8 +34,8 @@ type prCall struct {
 	err   error
 }
 
-// Service serves pull-request reads and writes to the HTTP
-// routes and the console.pr.* agent methods, which call the same service.
+// Service serves pull-request reads and writes to the HTTP routes and the
+// github.pr.* agent methods, which call the same service.
 type Service struct {
 	projects *projectssvc.ProjectService
 

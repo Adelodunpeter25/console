@@ -179,76 +179,6 @@ func consoleCatalog() []methodDef {
 		{name: "webhook.unsubscribe", description: "Delete a webhook subscription on this session.", args: map[string]ArgSpec{
 			"id": str(true, "subscription id"),
 		}, handler: (*Runtime).webhooksUnsubscribe},
-
-		{name: "mcp.list", description: "List configured MCP servers with their live connection status.", handler: (*Runtime).mcpListImpl},
-		{name: "mcp.tools", description: "One server's tool list and status.", args: map[string]ArgSpec{"id": str(true, "server id")}, handler: (*Runtime).mcpToolsImpl},
-		{name: "mcp.add", description: "Register an MCP server (needs full-access).", requiresFullAccess: true, args: map[string]ArgSpec{
-			"id":        str(true, "server id, [A-Za-z0-9_-]+"),
-			"transport": str(true, "http or stdio"),
-			"url":       str(false, "server URL for http transport"),
-			"command":   str(false, "command for stdio transport"),
-			"args":      array(false, "stdio command arguments"),
-			"env":       object(false, "stdio environment variables"),
-			"label":     str(false, "display label"),
-			"auth":      str(false, "none, static or oauth2; tokens are managed in Settings"),
-			"enabled":   boolean(false, "start enabled"),
-		}, handler: (*Runtime).mcpAddImpl},
-		{name: "mcp.update", description: "Change an MCP server's config; absent keys keep their stored value (needs full-access).", requiresFullAccess: true, args: map[string]ArgSpec{
-			"id":             str(true, "server id"),
-			"label":          str(false, "display label"),
-			"url":            str(false, "server URL"),
-			"command":        str(false, "stdio command"),
-			"args":           array(false, "stdio command arguments"),
-			"env":            object(false, "stdio environment variables"),
-			"auth":           str(false, "none, static or oauth2"),
-			"tier_overrides": object(false, "map of tool name to read/write/exec"),
-			"enabled":        boolean(false, "enable or disable the server"),
-		}, handler: (*Runtime).mcpUpdateImpl},
-		{name: "mcp.remove", description: "Disconnect and delete an MCP server's config (needs full-access).", requiresFullAccess: true, args: map[string]ArgSpec{"id": str(true, "server id")}, handler: (*Runtime).mcpRemoveImpl},
-		{name: "mcp.connect", description: "Connect an MCP server and wait briefly for it to settle.", args: map[string]ArgSpec{"id": str(true, "server id")}, handler: (*Runtime).mcpConnectImpl},
-		{name: "mcp.disconnect", description: "Close an MCP server's live session without touching its config.", requiresFullAccess: true, args: map[string]ArgSpec{"id": str(true, "server id")}, handler: (*Runtime).mcpDisconnectImpl},
-		{name: "mcp.reset_auth", description: "Drop a server's stored credential so the next connect signs in afresh.", requiresFullAccess: true, args: map[string]ArgSpec{"id": str(true, "server id")}, handler: (*Runtime).mcpResetAuthImpl},
-		{name: "mcp.call", description: "Run one tool on an MCP server directly.", args: map[string]ArgSpec{
-			"id":   str(true, "server id"),
-			"tool": str(true, "tool name"),
-			"args": object(false, "tool arguments"),
-		}, handler: (*Runtime).mcpCallImpl},
-
-		{name: "pr.list", description: "List pull requests: mine (default), awaiting your review, or the project's repo.", args: map[string]ArgSpec{
-			"scope":      str(false, "mine (default), review or repo"),
-			"state":      str(false, "open (default), closed or all"),
-			"project_id": str(false, "project whose repository to use"),
-			"draft":      str(false, "filter drafts when given"),
-		}, handler: (*Runtime).prList},
-		{name: "pr.read", description: "One pull request's full detail, including merge_blocker and allowed_merge_methods.", args: prTarget(true, nil), handler: (*Runtime).prRead},
-		{name: "pr.comments", description: "One page of a pull request's discussion comments, oldest first; pass the returned cursor as before for older ones.", args: prTarget(true, map[string]ArgSpec{
-			"before": str(false, "cursor from a previous page or pr.read's comments_cursor"),
-		}), handler: (*Runtime).prComments},
-		{name: "pr.threads", description: "Inline review conversations on lines of the changed files, replies included.", args: prTarget(true, map[string]ArgSpec{
-			"path": str(false, "only threads on this file"),
-		}), handler: (*Runtime).prThreads},
-		{name: "pr.create", description: "Open a pull request; it starts as a draft unless draft is false.", args: prTarget(false, map[string]ArgSpec{
-			"project_id": str(false, "project whose repository to use"),
-			"title":      str(true, "pull request title"),
-			"head":       str(true, "head branch"),
-			"base":       str(true, "base branch"),
-			"body":       str(false, "description"),
-			"draft":      boolean(false, "defaults to true"),
-		}), handler: (*Runtime).prCreate},
-		{name: "pr.update", description: "Patch a pull request's title, body, base or state.", args: prTarget(true, map[string]ArgSpec{
-			"title": str(false, "new title"),
-			"body":  str(false, "new body"),
-			"base":  str(false, "new base branch"),
-			"state": str(false, "open or closed"),
-		}), handler: (*Runtime).prUpdate},
-		{name: "pr.comment", description: "Add one top-level comment to a pull request.", args: prTarget(true, map[string]ArgSpec{"body": str(true, "comment text")}), handler: (*Runtime).prComment},
-		{name: "pr.merge", description: "Merge a pull request; refused if the head moved or it is a draft.", args: prTarget(true, map[string]ArgSpec{
-			"method":        str(false, "merge (default), squash or rebase"),
-			"expected_head": str(false, "head SHA from pr.read; defaults to the cached read"),
-		}), handler: (*Runtime).prMerge},
-		{name: "pr.close", description: "Close a pull request without merging.", args: prTarget(true, nil), handler: (*Runtime).prClose},
-		{name: "pr.reopen", description: "Reopen a closed pull request.", args: prTarget(true, nil), handler: (*Runtime).prReopen},
-		{name: "pr.ready", description: "Mark a draft pull request ready for review.", args: prTarget(true, nil), handler: (*Runtime).prReady},
 	}
 	return withPluralAliases(primaries)
 }
@@ -265,11 +195,6 @@ func withPluralAliases(defs []methodDef) []methodDef {
 		{"webhook.", "webhooks."},
 	}
 	out := append([]methodDef{}, defs...)
-	for i := range out {
-		if strings.HasPrefix(out[i].name, "pr.") {
-			out[i].alias = true
-		}
-	}
 	for _, def := range defs {
 		for _, p := range prefixes {
 			if !strings.HasPrefix(def.name, p.singular) {
@@ -489,20 +414,4 @@ func describeHandler(_ *Runtime, _ context.Context, args map[string]any) (*jsker
 		"args":        argList,
 		"example":     def.example(),
 	})
-}
-
-// prTarget returns the owner/repo (and optionally number) arguments shared by
-// pull-request methods, merged with the method's own.
-func prTarget(withNumber bool, extra map[string]ArgSpec) map[string]ArgSpec {
-	out := map[string]ArgSpec{
-		"owner": str(false, "repository owner; resolved from the project when omitted"),
-		"repo":  str(false, "repository name; resolved from the project when omitted"),
-	}
-	if withNumber {
-		out["number"] = integer(true, "pull request number")
-	}
-	for k, v := range extra {
-		out[k] = v
-	}
-	return out
 }
