@@ -174,7 +174,7 @@ fun ToolCallRow(
                         ReadFileResult(detail, filePath)
                     } else if (call.isSubagent) {
                         Text("Result", color = NewTheme.TextMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
-                        CustomMarkdown(content = detail, modifier = Modifier.padding(horizontal = 12.dp))
+                        CustomMarkdown(content = detail, modifier = Modifier.padding(horizontal = 12.dp), selectable = false)
                     } else {
                         Text("Result", color = NewTheme.TextMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                         Box(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {

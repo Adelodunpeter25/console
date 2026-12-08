@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -55,6 +56,11 @@ internal fun ChatTranscript(
         if (running) expandedRuns.clear()
     }
     ProvideStillScroll {
+    // One transcript-wide selection container: text selection crosses message
+    // boundaries instead of stopping at each bubble. Items inside the lazy
+    // list still lose their selection once they leave composition — a Compose
+    // limitation — but everything on screen selects as one document.
+    SelectionContainer {
     LazyColumn(
         state = listState,
         contentPadding = PaddingValues(top = PageHeaderHeight + 8.dp, bottom = bottomClearance),
@@ -159,6 +165,7 @@ internal fun ChatTranscript(
                 WorkingFooterRow(startedAt = startedAt, toolCount = toolCount)
             }
         }
+    }
     }
     }
 }

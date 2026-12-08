@@ -65,7 +65,15 @@ fun AssistantBubble(
             ThinkingBlock(text = thinkingContent, isStreaming = isStreaming)
         }
         if (!textContent.isNullOrEmpty()) {
-            CustomMarkdown(content = textContent, streaming = isStreaming, onReply = onReply, color = if (isError) NewTheme.Danger else null)
+            CustomMarkdown(
+                content = textContent,
+                streaming = isStreaming,
+                // The transcript's SelectionContainer owns selection, so this
+                // bubble's blocks opt out and selection crosses messages.
+                selectable = false,
+                onReply = onReply,
+                color = if (isError) NewTheme.Danger else null,
+            )
         }
         if (!isStreaming && !showTyping && textContent.isNullOrEmpty() && thinkingContent.isNullOrEmpty()) {
             Row(verticalAlignment = Alignment.CenterVertically) {

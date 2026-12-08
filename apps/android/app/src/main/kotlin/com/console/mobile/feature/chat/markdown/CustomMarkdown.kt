@@ -79,6 +79,7 @@ import com.console.mobile.core.util.fileLinkTarget
 import com.console.mobile.core.util.filePathOrNull
 import com.console.mobile.ui.components.Favicon
 import com.console.mobile.ui.components.FileIcon
+import com.console.mobile.ui.components.ImagePreviewDialog
 import com.console.mobile.ui.theme.ConsoleMonoFamily
 import com.console.mobile.ui.code.highlightCode
 import com.console.mobile.ui.theme.ConsoleColors
@@ -110,6 +111,9 @@ fun CustomMarkdown(
     content: String,
     modifier: Modifier = Modifier,
     streaming: Boolean = false,
+    // The chat transcript owns one transcript-wide SelectionContainer, so its
+    // blocks opt out; standalone viewers keep their own.
+    selectable: Boolean = true,
     onReply: ((String) -> Unit)? = null,
     color: Color? = null,
 ) {
@@ -122,41 +126,89 @@ fun CustomMarkdown(
     }
     DisposableEffect(toolbar) { onDispose { toolbar.hide() } }
 
-    CompositionLocalProvider(LocalTextToolbar provides toolbar) {
-        SelectionContainer(modifier = modifier) {
-            // The parser object survives token updates. Streaming updates only replace
-            // the unstable tail when possible; completed blocks retain their model.
-            val parser = remember { StreamingMarkdownParser() }
-            // A title arriving later must rebuild blocks that were parsed without it.
-            val pageTitlesVersion = PageTitles.version
-            val blocks = remember(content, streaming, pageTitlesVersion) {
-                parser.update(content, streaming, pageTitlesVersion)
+    val body: @Composable () -> Unit = {
+        // The parser object survives token updates. Streaming updates only replace
+        // the unstable tail when possible; completed blocks retain their model.
+        val parser = remember { StreamingMarkdownParser() }
+        // A title arriving later must rebuild blocks that were parsed without it.
+        val pageTitlesVersion = PageTitles.version
+        val blocks = remember(content, streaming, pageTitlesVersion) {
+            parser.update(content, streaming, pageTitlesVersion)
+        }
+        // Only settled text is looked up, so a URL still streaming in is never fetched.
+        LaunchedEffect(content, streaming) {
+            if (!streaming) bareWebUrls(content).forEach(PageTitles::request)
+        }
+        Column(Modifier.fillMaxWidth()) {
+            MdBlocks(blocks, color ?: NewTheme.TextPrimary, 15.sp, 22.sp, 6.dp, streaming)
+            // The cursor rides the last text-like block; only a non-text tail
+            // (table, image, quote) needs the standalone caret below it.
+            if (streaming && !blocks.lastOrNull().takesStreamingCursor()) {
+                Text("▍", color = NewTheme.TextMuted, fontSize = 14.sp)
             }
-            // Only settled text is looked up, so a URL still streaming in is never fetched.
-            LaunchedEffect(content, streaming) {
-                if (!streaming) bareWebUrls(content).forEach(PageTitles::request)
-            }
-            Column(Modifier.fillMaxWidth()) {
-                MdBlocks(blocks, color ?: NewTheme.TextPrimary, 15.sp, 22.sp, 6.dp)
-                if (streaming) Text("▍", color = NewTheme.TextMuted, fontSize = 14.sp)
-            }
+        }
+    }
+
+    if (selectable) {
+        CompositionLocalProvider(LocalTextToolbar provides toolbar) {
+            SelectionContainer(modifier = modifier) { body() }
+        }
+    } else {
+        CompositionLocalProvider(LocalTextToolbar provides toolbar) {
+            androidx.compose.foundation.layout.Box(modifier) { body() }
         }
     }
 }
 
+private fun MdBlock?.takesStreamingCursor(): Boolean =
+    this is MdBlock.Paragraph || this is MdBlock.Heading || this is MdBlock.Code
+
 @Composable
-private fun MdBlocks(blocks: List<MdBlock>, color: Color, size: TextUnit, lineHeight: TextUnit, gap: Dp) {
-    blocks.forEachIndexed { index, block -> key(index) { MdBlockView(block, color, size, lineHeight, gap) } }
+private fun MdBlocks(blocks: List<MdBlock>, color: Color, size: TextUnit, lineHeight: TextUnit, gap: Dp, streaming: Boolean = false) {
+    // Content-derived keys keep settled blocks' composition (and their
+    // stateful children — images, favicons) stable while the streamed tail
+    // grows; a running ordinal disambiguates identical blocks.
+    val seen = HashMap<String, Int>()
+    blocks.forEachIndexed { index, block ->
+        val base = blockKeyBase(block)
+        val ordinal = seen.merge(base, 1, Int::plus) ?: 1
+        key("$base#$ordinal") {
+            MdBlockView(block, color, size, lineHeight, gap, streaming, index == blocks.lastIndex)
+        }
+    }
+}
+
+private fun blockKeyBase(block: MdBlock): String = when (block) {
+    is MdBlock.Code -> "code/${block.language}/${block.code.hashCode()}"
+    is MdBlock.Image -> "image/${block.url}/${block.alt.hashCode()}"
+    is MdBlock.Math -> "math/${block.expression.hashCode()}/${block.display}"
+    is MdBlock.Heading -> "heading/${block.level}/${block.text.text.hashCode()}"
+    is MdBlock.Quote -> "quote/${block.blocks.hashCode()}"
+    is MdBlock.Rule -> "rule"
+    is MdBlock.ListBlock -> "list/${block.ordered}/${block.start}/${block.items.hashCode()}"
+    is MdBlock.Table -> "table/${block.header.hashCode()}/${block.rows.hashCode()}"
+    is MdBlock.Paragraph -> "paragraph/${block.text.text.hashCode()}"
 }
 
 @Composable
-private fun MdBlockView(block: MdBlock, color: Color, size: TextUnit, lineHeight: TextUnit, gap: Dp) {
+private fun MdBlockView(
+    block: MdBlock,
+    color: Color,
+    size: TextUnit,
+    lineHeight: TextUnit,
+    gap: Dp,
+    streaming: Boolean = false,
+    isLast: Boolean = false,
+) {
+    // The streaming caret rides the tail of a text-like block; non-text
+    // blocks fall back to the standalone caret CustomMarkdown renders.
+    val cursor = streaming && isLast
     when (block) {
-        is MdBlock.Code -> CodeBlock(block.language, block.code)
+        is MdBlock.Code -> CodeBlock(block.language, block.code, cursor, streaming)
         is MdBlock.Image -> MarkdownImage(block.url, block.alt)
         is MdBlock.Math -> Latex(block.expression, block.display)
         is MdBlock.Heading -> Text(
-            block.text,
+            if (cursor) block.text + AnnotatedString("▍") else block.text,
             inlineContent = rememberInlineContent(block.text),
             color = NewTheme.TextPrimary,
             fontSize = when (block.level) {
@@ -182,15 +234,22 @@ private fun MdBlockView(block: MdBlock, color: Color, size: TextUnit, lineHeight
         )
         is MdBlock.ListBlock -> ListView(block, color)
         is MdBlock.Table -> TableView(block)
-        is MdBlock.Paragraph -> MarkdownTextBlock(block.text, color, size, lineHeight, gap)
+        is MdBlock.Paragraph -> MarkdownTextBlock(block.text, color, size, lineHeight, gap, cursor)
     }
 }
 
 @Composable
-private fun MarkdownTextBlock(text: AnnotatedString, color: Color, size: TextUnit, lineHeight: TextUnit, gap: Dp) {
+private fun MarkdownTextBlock(
+    text: AnnotatedString,
+    color: Color,
+    size: TextUnit,
+    lineHeight: TextUnit,
+    gap: Dp,
+    cursor: Boolean = false,
+) {
     val inlineContent = rememberInlineContent(text)
     Text(
-        text = text,
+        text = if (cursor) text + AnnotatedString("▍") else text,
         color = color,
         fontSize = size,
         lineHeight = lineHeight,
@@ -251,15 +310,20 @@ private fun MarkdownImage(url: String, alt: String) {
         com.console.mobile.feature.chat.visual.WorkspaceImage(path = path, alt = alt.ifBlank { null })
         return
     }
+    var preview by remember { mutableStateOf<Any?>(null) }
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         AsyncImage(
             model = url,
             contentDescription = alt.ifBlank { null },
             contentScale = ContentScale.Fit,
-            modifier = Modifier.widthIn(max = 480.dp).heightIn(max = 360.dp),
+            modifier = Modifier
+                .widthIn(max = 480.dp)
+                .heightIn(max = 360.dp)
+                .clickable { preview = url },
         )
         if (alt.isNotBlank()) Text(alt, color = NewTheme.TextMuted, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
     }
+    preview?.let { ImagePreviewDialog(image = it, onDismiss = { preview = null }) }
 }
 
 @Composable
@@ -325,14 +389,25 @@ private fun TableRowView(cells: List<AnnotatedString>, widths: List<Dp>, align: 
 }
 
 @Composable
-private fun CodeBlock(language: String, code: String) {
+private fun CodeBlock(language: String, code: String, cursor: Boolean = false, streaming: Boolean = false) {
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     var copied by remember(code) { mutableStateOf(false) }
     val capped = remember(code) { code.trimEnd() }
     val normalizedLang = remember(language) { language.trim().lowercase() }
-    val highlighted = remember(capped, normalizedLang) { highlightCode(capped, normalizedLang) }
+    // While streaming, only the settled lines are re-highlighted — and they
+    // are cached, so a new token costs one plain append instead of a full
+    // re-shape of the block. The still-growing last line renders plain.
+    val highlighted = if (streaming) {
+        val settledEnd = capped.lastIndexOf('\n') + 1
+        val settled = if (settledEnd > 0) capped.substring(0, settledEnd) else ""
+        val tail = capped.substring(settledEnd)
+        val settledHighlighted = remember(settled, normalizedLang) { highlightCode(settled, normalizedLang) }
+        if (settled.isEmpty()) AnnotatedString(tail) else settledHighlighted + AnnotatedString(tail)
+    } else {
+        remember(capped, normalizedLang) { highlightCode(capped, normalizedLang) }
+    }
 
     Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -344,7 +419,7 @@ private fun CodeBlock(language: String, code: String) {
             }) { if (copied) Icon(TablerIcons.Outline.Check, "Copied", tint = NewTheme.Success) else Icon(TablerIcons.Outline.Copy, "Copy code", tint = NewTheme.TextSecondary) }
         }
         Text(
-            highlighted,
+            if (cursor) highlighted + AnnotatedString("▍") else highlighted,
             color = NewTheme.TextPrimary,
             fontFamily = ConsoleMonoFamily,
             fontSize = 13.sp,

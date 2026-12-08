@@ -170,7 +170,7 @@ internal fun RunActivityGroupItem(
 ) {
     when (group) {
         is RenderGroup.Thinking -> CollapsibleThinking(text = group.text)
-        is RenderGroup.Text -> CustomMarkdown(content = group.text, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+        is RenderGroup.Text -> CustomMarkdown(content = group.text, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp), selectable = false)
         is RenderGroup.Tools -> {
             val byId = remember(group.results) { group.results.associateBy { it.toolCallId } }
             if (group.calls.size == 1) {
