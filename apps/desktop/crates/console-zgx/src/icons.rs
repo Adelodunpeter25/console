@@ -845,6 +845,15 @@ pub fn app_icon(name: IconName, size: f32) -> View {
     name.render(size)
 }
 
+/// Render a file-type mark with the colors authored in its SVG.
+pub fn file_type_color_icon(kind: FileTypeIcon, size: f32) -> View {
+    let path = kind.path();
+    svg(path, icon_source(path, false))
+        .w(size)
+        .h(size)
+        .shrink_0()
+}
+
 /// The provider's full-color logo, when it has one. `None` means the provider
 /// is a single-tint mark: use [`provider_app_icon`].
 pub fn provider_color_icon(provider: &str, size: f32) -> Option<View> {

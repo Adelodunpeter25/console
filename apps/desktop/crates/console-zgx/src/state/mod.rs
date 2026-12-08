@@ -13,6 +13,7 @@ pub mod environment;
 pub mod errors;
 pub mod events;
 pub mod file_saves;
+pub mod file_tree;
 pub mod integrations;
 pub mod layout;
 pub mod notifications;
@@ -30,11 +31,10 @@ pub mod viewers;
 pub mod workspace;
 pub mod workspace_snapshot;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use console_core::{
-    ConsoleClient, ConsoleSettings, FsTreeEntry, Model, ProjectInfo, ProviderCatalogEntry,
-    WorkspaceTabConfig,
+    ConsoleClient, ConsoleSettings, Model, ProjectInfo, ProviderCatalogEntry, WorkspaceTabConfig,
 };
 use zgx::{reactive::Signal, widgets::Ui};
 
@@ -52,6 +52,7 @@ use self::{
     drafts::DraftStore,
     environment::{Environment, EnvironmentState, PersistedEnvironmentState},
     file_saves::FileSaveState,
+    file_tree::FileTreeState,
     integrations::IntegrationsState,
     notifications::NotificationState,
     onboarding::OnboardingState,
@@ -97,11 +98,7 @@ pub struct AppState {
     pub drafts: DraftStore,
     pub attachments: AttachmentStore,
     pub file_saves: FileSaveState,
-    pub file_tree: Signal<Vec<FsTreeEntry>>,
-    pub file_tree_expanded: Signal<HashSet<String>>,
-    pub file_tree_selected: Signal<Option<String>>,
-    pub file_tree_offset: Signal<f32>,
-    pub file_tree_error: Signal<String>,
+    pub file_tree: FileTreeState,
     pub auth: AuthState,
     pub usage: UsageState,
     pub integrations: IntegrationsState,
@@ -193,11 +190,7 @@ impl AppState {
             drafts: DraftStore::new(),
             attachments: AttachmentStore::new(),
             file_saves: FileSaveState::new(),
-            file_tree: ui.signal(Vec::new()),
-            file_tree_expanded: ui.signal(HashSet::new()),
-            file_tree_selected: ui.signal(None),
-            file_tree_offset: ui.signal(0.),
-            file_tree_error: ui.signal(String::new()),
+            file_tree: FileTreeState::new(ui),
             auth: AuthState::default(),
             usage: UsageState::default(),
             integrations: IntegrationsState::default(),
@@ -249,30 +242,19 @@ impl AppState {
                 })
             })
         }) else {
-            self.file_tree.set(Vec::new());
+            self.file_tree.clear();
             return;
         };
         if session.cwd.trim().is_empty() {
-            self.file_tree.set(Vec::new());
+            self.file_tree.clear();
             return;
         }
         let Some(server) = self.server_for_session(&session.id) else {
             return;
         };
-        let client = sessions::client(&server);
-        match client
-            .fs
-            .get_entries(&session.cwd, Some(6), Some(true))
-            .await
-        {
-            Ok(entries) => {
-                self.file_tree_error.set(String::new());
-                self.file_tree.set(entries);
-            }
-            Err(error) => {
-                self.file_tree_error.set(error.to_string());
-                self.file_tree.set(Vec::new());
-            }
+        match file_tree::load_entries(&server, &session.cwd).await {
+            Ok(entries) => self.file_tree.apply(entries),
+            Err(error) => self.file_tree.fail(error),
         }
     }
 

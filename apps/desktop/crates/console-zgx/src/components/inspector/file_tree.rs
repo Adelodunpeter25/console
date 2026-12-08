@@ -20,7 +20,7 @@ use zgx::{
     theme::token,
 };
 
-use crate::icons::{FileTypeIcon, IconName, app_icon};
+use crate::icons::{FileTypeIcon, IconName, app_icon, file_type_color_icon};
 
 // ---------------------------------------------------------------------------
 // Git badges (mirror of console-shared/src/git_badges.rs)
@@ -197,7 +197,7 @@ pub fn file_icon_for_name(name: &str) -> FileTypeIcon {
 
 /// Render a file-type icon at `size`, following the parent's text colour.
 pub fn file_icon(kind: FileTypeIcon, size: f32) -> View {
-    app_icon(IconName::FileType(kind), size)
+    file_type_color_icon(kind, size)
 }
 
 // ---------------------------------------------------------------------------

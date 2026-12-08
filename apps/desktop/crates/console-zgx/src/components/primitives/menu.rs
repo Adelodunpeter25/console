@@ -136,6 +136,10 @@ impl ContextMenuHandle {
         }
     }
 
+    pub fn from_signal(open: Signal<bool>) -> Self {
+        Self { open }
+    }
+
     pub fn is_open(&self) -> bool {
         self.open.get()
     }

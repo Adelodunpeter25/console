@@ -105,17 +105,17 @@ fn terminal_content(state: &AppState) -> View {
 }
 
 fn files_content(state: &AppState) -> View {
-    let entries = state.file_tree.get();
-    let expanded = Rc::new(state.file_tree_expanded.get());
-    let selected = state.file_tree_selected.get();
-    let error = state.file_tree_error.get();
+    let entries = state.file_tree.entries.get();
+    let expanded = Rc::new(state.file_tree.expanded.get());
+    let selected = state.file_tree.selected.get();
+    let error = state.file_tree.error.get();
     if entries.is_empty() && !error.is_empty() {
         return common::empty_state(IconName::Folder, "Files", error);
     }
 
     let toggle_state = state.clone();
     let on_toggle: Rc<dyn Fn(String)> = Rc::new(move |path| {
-        toggle_state.file_tree_expanded.update(|expanded| {
+        toggle_state.file_tree.expanded.update(|expanded| {
             if !expanded.remove(&path) {
                 expanded.insert(path);
             }
@@ -124,7 +124,7 @@ fn files_content(state: &AppState) -> View {
 
     let open_state = state.clone();
     let on_open: Rc<dyn Fn(String)> = Rc::new(move |path| {
-        open_state.file_tree_selected.set(Some(path.clone()));
+        open_state.file_tree.selected.set(Some(path.clone()));
         let title = std::path::Path::new(&path)
             .file_name()
             .and_then(|name| name.to_str())
@@ -146,7 +146,7 @@ fn files_content(state: &AppState) -> View {
         Rc::new(HashMap::<String, GitBadge>::new()),
         on_toggle,
         on_open,
-        state.file_tree_offset.clone(),
+        state.file_tree.offset.clone(),
     )
 }
 
@@ -487,10 +487,10 @@ pub fn workspace(state: &AppState) -> View {
             let panes = keys.panes.get();
             let sessions = keys.sessions.get();
             let selected = keys.selected_session.get();
-            let files = keys.file_tree.get();
-            let expanded = keys.file_tree_expanded.get();
-            let file_selected = keys.file_tree_selected.get();
-            let file_error = keys.file_tree_error.get();
+            let files = keys.file_tree.entries.get();
+            let expanded = keys.file_tree.expanded.get();
+            let file_selected = keys.file_tree.selected.get();
+            let file_error = keys.file_tree.error.get();
             vec![format!(
                 "{:?}:{}:{:?}:{}:{}:{:?}:{file_error}",
                 panes.root,

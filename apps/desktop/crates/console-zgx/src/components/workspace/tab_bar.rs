@@ -14,7 +14,10 @@ use zgx::{
 };
 
 use super::drag::{WorkspaceDrag, WorkspaceTabMenuAction, drag_preview};
-use crate::icons::{FileTypeIcon, IconName, app_icon, provider_app_icon};
+use crate::{
+    components::primitives::{MenuItem, context_menu as custom_context_menu},
+    icons::{FileTypeIcon, IconName, app_icon, file_type_color_icon, provider_app_icon},
+};
 
 // ---------------------------------------------------------------------------
 // Tab strip (GPUI `workspace/tab_bar.rs`)
@@ -177,7 +180,7 @@ impl WorkspaceTabBar {
                 let icon = FileTypeIcon::from_key(&key)
                     .filter(|_| key != name.to_ascii_lowercase())
                     .unwrap_or(FileTypeIcon::File);
-                app_icon(IconName::FileType(icon), 13.)
+                file_type_color_icon(icon, 13.)
             }
             WorkspaceTabConfig::Browser { .. } => app_icon(IconName::Globe, 11.),
             WorkspaceTabConfig::Device { .. } => app_icon(IconName::Smartphone, 11.),
@@ -225,12 +228,14 @@ impl WorkspaceTabBar {
                 .border_color(token("console.border"))
                 .items_center()
                 .justify_between()
+                .overflow_visible()
                 .px(4.);
 
             // Tabs scroll list.
             let mut strip = scroll_x(scroll_offset.clone())
                 .id(format!("workspace-tabs-scroll-{pane_id}"))
                 .grow()
+                .min_w(0.)
                 .h_full()
                 .flex()
                 .items_center()
@@ -414,17 +419,18 @@ impl WorkspaceTabBar {
                         let tab_id = tab_id.clone();
                         let on_tab_menu = on_tab_menu.clone().expect("menu present");
                         let zoomed = pane_zoomed;
-                        tab_view = tab_view.context_menu(move |_| {
+                        tab_view = custom_context_menu(tab_view, move || {
                             menu_actions
                                 .iter()
                                 .map(|&action| {
                                     let on_pick = on_tab_menu.clone();
                                     let pane_id = pane_id.clone();
                                     let tab_id = tab_id.clone();
-                                    menu_item(action.label(zoomed))
-                                        .on_click(move || on_pick(&pane_id, &tab_id, action))
+                                    MenuItem::new(action.label(zoomed), move || {
+                                        on_pick(&pane_id, &tab_id, action)
+                                    })
                                 })
-                                .collect::<Vec<View>>()
+                                .collect()
                         });
                     }
 
@@ -435,44 +441,68 @@ impl WorkspaceTabBar {
             strip = strip.children_vec(tabs);
 
             // The `+` button's dropdown, when this pane has one.
-            let new_tab_button = new_tab_menu.map(|items| {
+            let new_tab_parts = new_tab_menu.map(|items| {
                 let open = cx.state(false);
                 let open_click = open.clone();
-                let open_menu = open.clone();
-                row()
+                let trigger = app_icon(IconName::Plus, 14.)
                     .id(format!("workspace-new-tab-{pane_id}"))
-                    .shrink_0()
                     .w(22.)
                     .h(22.)
+                    .shrink_0()
                     .rounded(4.)
-                    .items_center()
-                    .justify_center()
                     .text_color(token("console.text_secondary"))
-                    .cursor(Cursor::Pointer)
-                    .hover(|s| {
-                        s.bg(token("console.overlay"))
-                            .text_color(token("console.text"))
-                    })
                     .tooltip("New tab")
-                    .child(text("+").text_size(14.))
-                    .on_click(move || {
-                        open_click.set(!open_click.get());
-                    })
-                    .context_menu(move |_| {
-                        items
+                    .on_event(move |cx| {
+                        if cx.phase == EventPhase::Capture {
+                            return;
+                        }
+                        if matches!(
+                            cx.event,
+                            InputEvent::PointerUp {
+                                button: PointerButton::Primary,
+                                ..
+                            }
+                        ) {
+                            cx.stop_propagation();
+                            open_click.set(!open_click.get());
+                        }
+                    });
+                (trigger, open, items)
+            });
+
+            if let Some((new_tab_button, open, items)) = new_tab_parts {
+                let open_watch = open.clone();
+                let close = open.clone();
+                let menu_pane_id = pane_id.clone();
+                bar = bar.child(new_tab_button);
+                bar = bar.child_when(
+                    move || open_watch.get().then_some(()),
+                    move |(), _cx| {
+                        let items = items
                             .iter()
                             .map(|(label, action)| {
                                 let action = action.clone();
-                                menu_item(label.clone()).on_click(move || action())
+                                let close = close.clone();
+                                menu_item(label.clone()).on_click(move || {
+                                    close.set(false);
+                                    action();
+                                })
                             })
-                            .collect::<Vec<View>>()
-                    })
-                    .context_menu_below(true)
-                    .context_menu_open(open_menu)
-            });
-
-            if let Some(new_tab_button) = new_tab_button {
-                bar = bar.child(new_tab_button);
+                            .collect::<Vec<View>>();
+                        column()
+                            .id(format!("workspace-new-tab-menu-{menu_pane_id}"))
+                            .absolute()
+                            .top(30.)
+                            .left(0.)
+                            .w(184.)
+                            .rounded(9.)
+                            .border(1.)
+                            .border_color(token("console.border"))
+                            .bg(token("console.raised"))
+                            .py(4.)
+                            .children(items)
+                    },
+                );
             }
             bar = bar.child(strip);
 
