@@ -102,6 +102,10 @@ impl SettingsWindow {
             cx.observe(&app_entity.read(cx).integrations.clone(), |_, _, cx| cx.notify())
         });
 
+        let chrome_subscription = app.upgrade().map(|app_entity| {
+            cx.observe(&app_entity.read(cx).chrome.clone(), |_, _, cx| cx.notify())
+        });
+
         let new_env_name_input = cx.new(|cx| {
             let mut input = ComposerInput::new(window, cx).search_field();
             input.set_placeholder("e.g. Production Daemon", cx);
@@ -192,6 +196,7 @@ impl SettingsWindow {
         subscriptions.extend(github_subscription);
         subscriptions.extend(credentials_subscription);
         subscriptions.extend(stt_subscription);
+        subscriptions.extend(chrome_subscription);
         subscriptions.extend(integrations_subscription);
         // A pasted pairing line is the whole connection: the host and the
         // code travel together, separated by a "#". Splitting it here means
@@ -613,6 +618,7 @@ impl Render for SettingsWindow {
         let app = app_entity.read(cx);
         let github = app.github.read(cx);
         let stt = app.stt.read(cx);
+        let chrome = app.chrome.read(cx);
         let integrations = app.integrations.read(cx);
 
         let on_select_tab: Rc<dyn Fn(SettingsTab, &mut Window, &mut App) + 'static> = {
@@ -1364,18 +1370,18 @@ impl Render for SettingsWindow {
                     });
 
                 BrowserPage {
-                    profiles: app
-                        .chrome_profiles
+                    profiles: chrome
+                        .profiles
                         .iter()
                         .map(|p| BrowserProfileRow {
                             id: p.id.clone(),
                             name: p.name.clone(),
                         })
                         .collect(),
-                    selected_profile: app.chrome_selected_profile,
-                    loading_profiles: app.chrome_profiles_loading,
-                    importing: app.chrome_importing,
-                    status: app.chrome_status.clone(),
+                    selected_profile: chrome.selected_profile,
+                    loading_profiles: chrome.profiles_loading,
+                    importing: chrome.importing,
+                    status: chrome.status.clone(),
                     history_count: console_ui::browser::browser_state::history_len(),
                     on_refresh_profiles: on_refresh,
                     on_select_profile: on_select,

@@ -40,10 +40,12 @@ impl ConsoleDesktopApp {
             integrations.loading = false;
             integrations.error = None;
         });
-        self.chrome_profiles.clear();
-        self.chrome_selected_profile = None;
-        self.chrome_profiles_loading = false;
-        self.chrome_status = None;
+        self.chrome.update(cx, |chrome, _| {
+            chrome.profiles.clear();
+            chrome.selected_profile = None;
+            chrome.profiles_loading = false;
+            chrome.status = None;
+        });
         self.stt.update(cx, |stt, _| {
             stt.status = None;
             stt.error = None;

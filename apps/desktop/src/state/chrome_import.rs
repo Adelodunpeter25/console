@@ -6,15 +6,34 @@ use gpui::Context;
 
 use crate::state::app::ConsoleDesktopApp;
 
+/// Chrome import state for the Browser settings tab. Profiles come from the
+/// server's local scan; the import is one round-trip whose history lands in the
+/// browser store and whose cookies inject into the webview. Its own entity, so
+/// a fetch or import repaints the settings page instead of the whole app.
+#[derive(Default)]
+pub struct ChromeImportSettings {
+    pub profiles: Vec<console_core::types::ChromeProfile>,
+    pub selected_profile: Option<usize>,
+    pub profiles_loading: bool,
+    pub importing: bool,
+    pub status: Option<String>,
+}
+
 impl ConsoleDesktopApp {
     /// Load Chrome profiles from the server (the machine the daemon runs
     /// on). Called when the Browser tab is selected.
     pub fn fetch_chrome_profiles(&mut self, cx: &mut Context<Self>) {
-        if self.chrome_profiles_loading || self.chrome_importing {
+        let started = self.chrome.update(cx, |chrome, cx| {
+            if chrome.profiles_loading || chrome.importing {
+                return false;
+            }
+            chrome.profiles_loading = true;
+            cx.notify();
+            true
+        });
+        if !started {
             return;
         }
-        self.chrome_profiles_loading = true;
-        cx.notify();
 
         let server = self.settings_server_id();
         let client = self.client_for_selected_server();
@@ -26,31 +45,33 @@ impl ConsoleDesktopApp {
                         if !this.settings_still_shows(&server) {
                             return;
                         }
-                        this.chrome_profiles_loading = false;
-                        match profiles {
-                            Ok(list) => {
-                                // Keep the selection valid across refetches.
-                                let previous = this
-                                    .chrome_selected_profile
-                                    .and_then(|index| this.chrome_profiles.get(index).cloned());
-                                this.chrome_profiles = list;
-                                this.chrome_selected_profile = this
-                                    .chrome_profiles
-                                    .iter()
-                                    .position(|p| Some(p) == previous.as_ref())
-                                    .or(if this.chrome_profiles.is_empty() {
-                                        None
-                                    } else {
-                                        Some(0)
-                                    });
+                        this.chrome.update(cx, |chrome, cx| {
+                            chrome.profiles_loading = false;
+                            match profiles {
+                                Ok(list) => {
+                                    // Keep the selection valid across refetches.
+                                    let previous = chrome
+                                        .selected_profile
+                                        .and_then(|index| chrome.profiles.get(index).cloned());
+                                    chrome.profiles = list;
+                                    chrome.selected_profile = chrome
+                                        .profiles
+                                        .iter()
+                                        .position(|p| Some(p) == previous.as_ref())
+                                        .or(if chrome.profiles.is_empty() {
+                                            None
+                                        } else {
+                                            Some(0)
+                                        });
+                                }
+                                Err(error) => {
+                                    log::warn!("Failed to fetch Chrome profiles: {error}");
+                                    chrome.status =
+                                        Some(format!("Could not load profiles: {error}"));
+                                }
                             }
-                            Err(error) => {
-                                log::warn!("Failed to fetch Chrome profiles: {error}");
-                                this.chrome_status =
-                                    Some(format!("Could not load profiles: {error}"));
-                            }
-                        }
-                        cx.notify();
+                            cx.notify();
+                        });
                     });
                 }
             });
@@ -59,32 +80,33 @@ impl ConsoleDesktopApp {
     }
 
     pub fn select_chrome_profile(&mut self, index: usize, cx: &mut Context<Self>) {
-        self.chrome_selected_profile = Some(index);
-        cx.notify();
+        self.chrome.update(cx, |chrome, cx| {
+            chrome.selected_profile = Some(index);
+            cx.notify();
+        });
     }
 
     /// Run the import for the selected profile: server fetch, then on the
     /// main thread — where WKWebView lives — merge the history into the
     /// browser store and inject the cookies into the webview jar.
     pub fn import_chrome_profile(&mut self, cx: &mut Context<Self>) {
-        if self.chrome_importing {
-            return;
-        }
-        let Some(index) = self.chrome_selected_profile else {
+        let picked = self.chrome.update(cx, |chrome, cx| {
+            if chrome.importing {
+                return None;
+            }
+            let profile = chrome.profiles.get(chrome.selected_profile?)?;
+            let picked = (profile.id.clone(), profile.name.clone());
+            chrome.importing = true;
+            chrome.status = Some(format!(
+                "Importing from \"{}\"… (history, then cookies; macOS may ask for keychain access)",
+                picked.1
+            ));
+            cx.notify();
+            Some(picked)
+        });
+        let Some((profile_id, _)) = picked else {
             return;
         };
-        let Some(profile) = self.chrome_profiles.get(index) else {
-            return;
-        };
-        let profile_id = profile.id.clone();
-        let profile_name = profile.name.clone();
-
-        self.chrome_importing = true;
-        self.chrome_status = Some(format!(
-            "Importing from \"{}\"… (history, then cookies; macOS may ask for keychain access)",
-            profile_name
-        ));
-        cx.notify();
 
         let client = self.client_for_selected_server();
         cx.spawn(async move |entity, cx| {
@@ -92,33 +114,33 @@ impl ConsoleDesktopApp {
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
-                        this.chrome_importing = false;
-                        match imported {
-                            Ok(data) => {
-                                let visit_count = data.history.len();
-                                let (cookie_count, cookie_note) =
-                                    crate::state::chrome_import::install(
-                                        &data.history,
-                                        &data.cookies,
-                                    );
-                                this.chrome_status = Some(match cookie_note {
-                                    None => format!(
-                                        "Imported: {visit_count} Chrome visits ({} sites), {cookie_count} cookies.",
-                                        console_ui::browser::browser_state::history_len()
-                                    ),
-                                    Some(error) => format!(
-                                        "Imported {visit_count} Chrome visits ({} sites), but cookies could not be injected: {error}",
-                                        console_ui::browser::browser_state::history_len()
-                                    ),
-                                });
+                        this.chrome.update(cx, |chrome, cx| {
+                            chrome.importing = false;
+                            match imported {
+                                Ok(data) => {
+                                    let visit_count = data.history.len();
+                                    let (cookie_count, cookie_note) =
+                                        crate::state::chrome_import::install(
+                                            &data.history,
+                                            &data.cookies,
+                                        );
+                                    chrome.status = Some(match cookie_note {
+                                        None => format!(
+                                            "Imported: {visit_count} Chrome visits ({} sites), {cookie_count} cookies.",
+                                            console_ui::browser::browser_state::history_len()
+                                        ),
+                                        Some(error) => format!(
+                                            "Imported {visit_count} Chrome visits ({} sites), but cookies could not be injected: {error}",
+                                            console_ui::browser::browser_state::history_len()
+                                        ),
+                                    });
+                                }
+                                Err(error) => {
+                                    chrome.status = Some(format!("Import failed: {error}"));
+                                }
                             }
-                            Err(error) => {
-                                this.chrome_status = Some(format!(
-                                    "Import failed: {error}"
-                                ));
-                            }
-                        }
-                        cx.notify();
+                            cx.notify();
+                        });
                     });
                 }
             });
