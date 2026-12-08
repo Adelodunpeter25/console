@@ -60,7 +60,7 @@ pub fn input_text_runs(
         boundaries.push(mention.range.end.min(display_len));
         // Chat `$` and skill `/` prefixes are payload, not display: they get
         // their own run so the chip shows just the slug/name.
-        if mention.is_chat() || mention.is_skill() {
+        if mention.is_chat() || mention.is_skill() || mention.is_model() {
             boundaries.push((mention.range.start + 1).min(display_len));
         }
     }
@@ -98,7 +98,7 @@ pub fn input_text_runs(
                 && end == start + 1
                 && mentions
                     .iter()
-                    .any(|m| m.range.start == start && (m.is_chat() || m.is_skill()));
+                    .any(|m| m.range.start == start && (m.is_chat() || m.is_skill() || m.is_model()));
             let color = if is_selected {
                 gpui::white()
             } else if hidden_prefix {

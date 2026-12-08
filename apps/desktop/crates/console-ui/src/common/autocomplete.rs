@@ -544,7 +544,7 @@ impl RenderOnce for AutocompleteView {
                             } else {
                                 theme.text_secondary
                             })
-                            .child(format!("#{}", model.id)),
+                            .child(model.id.clone()),
                     )
                     .child(
                         div()

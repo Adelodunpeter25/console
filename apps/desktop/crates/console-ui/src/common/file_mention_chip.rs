@@ -249,6 +249,7 @@ impl Element for InlineFileMentionText {
             let has_prefix = [
                 console_shared::composer::mentions::CHAT_PATH_PREFIX,
                 console_shared::composer::mentions::SKILL_PATH_PREFIX,
+                console_shared::composer::mentions::MODEL_PATH_PREFIX,
             ]
             .iter()
             .any(|prefix| mention.path.starts_with(prefix));

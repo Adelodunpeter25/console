@@ -47,7 +47,7 @@ fun mentionAnnotatedString(
     for (m in fileMentions) items += MentionItem(m.range, m.path, m.path.trimEnd('/').substringAfterLast('/'), MentionKind.File)
     for (s in skillMentions) items += MentionItem(s.range, "/${s.name}", s.name, MentionKind.Skill)
     for (c in chatMentions) items += MentionItem(c.range, "\${c.slug}", c.slug, MentionKind.Chat)
-    for (m in modelMentions) items += MentionItem(m.range, "#${m.modelId}", "#${m.modelId}", MentionKind.Model, m.provider)
+    for (m in modelMentions) items += MentionItem(m.range, "#${m.modelId}", m.modelId, MentionKind.Model, m.provider)
     items.sortBy { it.range.first }
 
     val inlineContent = items.mapIndexed { index, item ->
@@ -170,7 +170,7 @@ internal fun buildMentionVisual(
         items += MentionItem(c.range, "\${c.slug}", c.slug, MentionKind.Chat)
     }
     for (m in modelMentions) {
-        items += MentionItem(m.range, "#${m.modelId}", "#${m.modelId}", MentionKind.Model, m.provider)
+        items += MentionItem(m.range, "#${m.modelId}", m.modelId, MentionKind.Model, m.provider)
     }
     items.sortBy { it.range.first }
     if (items.isEmpty() || original.isEmpty()) {

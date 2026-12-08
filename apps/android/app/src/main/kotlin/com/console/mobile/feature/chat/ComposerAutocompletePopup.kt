@@ -169,7 +169,7 @@ fun ModelReferenceSuggestionRow(provider: String, modelId: String, onClick: () -
             verticalAlignment = Alignment.CenterVertically,
         ) {
             com.console.mobile.ui.components.ProviderIcon(provider = provider, sizeDp = 12)
-            Text("#$modelId", color = MentionAccent, fontSize = 12.sp, fontFamily = ConsoleMonoFamily, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 4.dp))
+            Text(modelId, color = MentionAccent, fontSize = 12.sp, fontFamily = ConsoleMonoFamily, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 4.dp))
         }
         Text(provider, color = NewTheme.TextMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
     }
