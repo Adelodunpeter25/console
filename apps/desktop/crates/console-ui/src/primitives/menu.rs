@@ -24,7 +24,9 @@
 //!   menu at all.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
+use std::time::Duration;
 
 use gpui::{
     AnyElement, App, Bounds, Display, Element, ElementId, FocusHandle, FontWeight, GlobalElementId,
@@ -110,6 +112,17 @@ pub enum MenuItem {
         #[allow(clippy::type_complexity)]
         on_click: Option<Rc<dyn Fn(&mut Window, &mut App)>>,
     },
+    /// A row that opens a side panel on hover, click, or the right arrow. The
+    /// panel is caller-drawn so it can hold a search field or a long list; it
+    /// closes the whole menu through the handle it is given when a choice is made.
+    Submenu {
+        label: SharedString,
+        icon: Option<&'static str>,
+        /// Current value shown before the chevron, e.g. the active filter.
+        value: Option<SharedString>,
+        #[allow(clippy::type_complexity)]
+        panel: Rc<dyn Fn(&ContextMenuHandle, &mut Window, &mut App) -> AnyElement>,
+    },
     /// A non-interactive caption grouping the rows beneath it.
     Header(SharedString),
     Separator,
@@ -129,6 +142,25 @@ impl MenuItem {
             destructive: false,
             on_click: Rc::new(on_click),
         }
+    }
+
+    pub fn submenu(
+        label: impl Into<SharedString>,
+        panel: impl Fn(&ContextMenuHandle, &mut Window, &mut App) -> AnyElement + 'static,
+    ) -> Self {
+        Self::Submenu {
+            label: label.into(),
+            icon: None,
+            value: None,
+            panel: Rc::new(panel),
+        }
+    }
+
+    pub fn value(mut self, text: impl Into<SharedString>) -> Self {
+        if let Self::Submenu { value, .. } = &mut self {
+            *value = Some(text.into());
+        }
+        self
     }
 
     /// A caller-drawn row. `render` runs on every frame the menu is open.
@@ -177,8 +209,9 @@ impl MenuItem {
     }
 
     pub fn icon(mut self, path: &'static str) -> Self {
-        if let Self::Entry { icon, .. } = &mut self {
-            *icon = Some(path);
+        match &mut self {
+            Self::Entry { icon, .. } | Self::Submenu { icon, .. } => *icon = Some(path),
+            _ => {}
         }
         self
     }
@@ -187,6 +220,7 @@ impl MenuItem {
         match self {
             Self::Entry { disabled, .. } => !disabled,
             Self::Custom { on_click, .. } => on_click.is_some(),
+            Self::Submenu { .. } => true,
             Self::Header(_) | Self::Separator => false,
         }
     }
@@ -200,7 +234,7 @@ impl MenuItem {
             } => Some(on_click),
             Self::Entry { disabled: true, .. } => None,
             Self::Custom { on_click, .. } => on_click,
-            Self::Header(_) | Self::Separator => None,
+            Self::Submenu { .. } | Self::Header(_) | Self::Separator => None,
         }
     }
 }
@@ -215,6 +249,8 @@ struct MenuState {
     /// outside-click capture must leave that click alone so the later trigger
     /// handler can close it; a context-menu row has no such handler.
     trigger_click_toggles: bool,
+    /// Index of the row whose submenu panel is open.
+    submenu: Option<usize>,
 }
 
 /// Cross-frame state for one context menu. The owner keeps one per menu site.
@@ -230,6 +266,12 @@ pub struct ContextMenuHandle {
     /// The trigger's bounds as of the last frame, so a dropdown can align under
     /// it. Recorded by a zero-cost canvas inside the trigger.
     trigger_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// Each submenu row's bounds as of the last frame, by item index, so its
+    /// panel can sit beside it. Rows are rebuilt every frame, so they re-record.
+    submenu_anchors: Rc<RefCell<HashMap<usize, Bounds<Pixels>>>>,
+    /// The open submenu panel's bounds, so a click inside it is not "outside"
+    /// the card, and a pointer heading into it does not close it.
+    submenu_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     /// Notified with the new open state whenever the menu toggles, in order.
     /// The composer's caret preservation is one of these; a site can add its
     /// own on top.
@@ -245,6 +287,8 @@ impl ContextMenuHandle {
             focus: cx.focus_handle(),
             scroll: ScrollHandle::default(),
             trigger_bounds: Rc::new(Cell::new(None)),
+            submenu_anchors: Rc::new(RefCell::new(HashMap::new())),
+            submenu_bounds: Rc::new(Cell::new(None)),
             on_toggle: Rc::from([]),
         }
     }
@@ -302,12 +346,59 @@ impl ContextMenuHandle {
         &self.trigger_focus
     }
 
+    fn set_submenu(&self, index: Option<usize>, window: &mut Window) {
+        let changed = {
+            let mut state = self.state.borrow_mut();
+            let changed = state.submenu != index;
+            state.submenu = index;
+            changed
+        };
+        if changed {
+            if index.is_none() {
+                self.submenu_bounds.set(None);
+            }
+            window.refresh();
+        }
+    }
+
+    /// Close the submenu after a beat, unless the pointer has reached its panel
+    /// or come back to a row that keeps it open. The delay is what lets the
+    /// pointer cross a neighbouring row on its way to the panel.
+    fn close_submenu_soon(&self, window: &mut Window, cx: &mut App) {
+        if self.state.borrow().submenu.is_none() {
+            return;
+        }
+        let handle = self.clone();
+        window
+            .spawn(cx, async move |cx| {
+                cx.background_executor().timer(Duration::from_millis(180)).await;
+                let _ = cx.update(|window, _| {
+                    let over_panel = handle
+                        .submenu_bounds
+                        .get()
+                        .is_some_and(|bounds| bounds.contains(&window.mouse_position()));
+                    let over_parent = handle.state.borrow().submenu.is_some_and(|index| {
+                        handle
+                            .submenu_anchors
+                            .borrow()
+                            .get(&index)
+                            .is_some_and(|bounds| bounds.contains(&window.mouse_position()))
+                    });
+                    if !over_panel && !over_parent {
+                        handle.set_submenu(None, window);
+                    }
+                });
+            })
+            .detach();
+    }
+
     pub fn close(&self, window: &mut Window, cx: &mut App) {
         let was_open = {
             let mut state = self.state.borrow_mut();
             let was_open = state.open.is_some();
             state.open = None;
             state.highlighted = None;
+            state.submenu = None;
             state.trigger_click_toggles = false;
             was_open
         };
@@ -330,6 +421,13 @@ impl ContextMenuHandle {
         if on_toggling_trigger {
             return;
         }
+        if self
+            .submenu_bounds
+            .get()
+            .is_some_and(|bounds| self.state.borrow().submenu.is_some() && bounds.contains(&event.position))
+        {
+            return;
+        }
         self.close(window, cx);
         window.refresh();
     }
@@ -346,6 +444,7 @@ impl ContextMenuHandle {
             let was_open = state.open.is_some();
             state.open = Some(position);
             state.highlighted = None;
+            state.submenu = None;
             state.trigger_click_toggles = trigger_click_toggles;
             was_open
         };
@@ -577,6 +676,8 @@ pub(crate) struct FloatingSurface {
     preferred: MenuAlign,
     gap: Pixels,
     margin: Pixels,
+    /// Place beside the trigger (a submenu) instead of under or over it.
+    side: bool,
 }
 
 pub(crate) struct FloatingSurfaceState {
@@ -597,8 +698,46 @@ impl FloatingSurface {
             preferred,
             gap,
             margin,
+            side: false,
         }
     }
+
+    fn beside(mut self) -> Self {
+        self.side = true;
+        self
+    }
+}
+
+/// A submenu panel: to the right of its row, or to the left when the right
+/// edge has no room, with its top level with the row's.
+fn resolve_side_placement(
+    row: Bounds<Pixels>,
+    surface_size: Size<Pixels>,
+    viewport: Bounds<Pixels>,
+    gap: Pixels,
+    margin: Pixels,
+) -> Bounds<Pixels> {
+    let left = f32::from(viewport.left() + margin);
+    let right = f32::from(viewport.right() - margin);
+    let top = f32::from(viewport.top() + margin);
+    let bottom = f32::from(viewport.bottom() - margin);
+    let width = f32::from(surface_size.width);
+    let height = f32::from(surface_size.height);
+    let gap = f32::from(gap);
+
+    let right_x = f32::from(row.right()) + gap;
+    let left_x = f32::from(row.left()) - gap - width;
+    let x = if right_x + width <= right || left_x < left {
+        right_x
+    } else {
+        left_x
+    };
+    // The card's own padding sits above the first row, so back up by it to
+    // line the panel's first row up with this one.
+    let y = f32::from(row.top()) - 4.0;
+    let x = if width <= right - left { x.clamp(left, right - width) } else { left };
+    let y = if height <= bottom - top { y.clamp(top, bottom - height) } else { top };
+    Bounds::new(Point::new(px(x), px(y)), surface_size)
 }
 
 impl Element for FloatingSurface {
@@ -645,15 +784,20 @@ impl Element for FloatingSurface {
         let surface_size = window.layout_bounds(request_layout.child_layout_id).size;
         let viewport = Bounds::new(Point::default(), window.viewport_size());
         let margin = self.margin + window.client_inset().unwrap_or(px(0.0));
-        let placement = resolve_floating_placement(
-            self.trigger,
-            surface_size,
-            viewport,
-            self.preferred,
-            self.gap,
-            margin,
-        );
-        let offset = placement.bounds.origin - bounds.origin;
+        let placed = if self.side {
+            resolve_side_placement(self.trigger, surface_size, viewport, self.gap, margin)
+        } else {
+            resolve_floating_placement(
+                self.trigger,
+                surface_size,
+                viewport,
+                self.preferred,
+                self.gap,
+                margin,
+            )
+            .bounds
+        };
+        let offset = placed.origin - bounds.origin;
         let offset = Point::new(offset.x.round(), offset.y.round());
         window.with_element_offset(offset, |window| self.child.prepaint(window, cx));
     }
@@ -1115,6 +1259,14 @@ impl RenderOnce for MenuCard {
                         (!disabled).then_some(on_click),
                     )
                     .text_color(color)
+                    .on_hover({
+                        let handle = self.handle.clone();
+                        move |hovered, window, cx| {
+                            if *hovered {
+                                handle.close_submenu_soon(window, cx);
+                            }
+                        }
+                    })
                     .when(selected, |element| element.font_weight(FontWeight::MEDIUM))
                     .when_some(item_icon, |element, path| {
                         element.child(icon(path, if context_style { 14.0 } else { 12.0 }, color))
@@ -1132,6 +1284,107 @@ impl RenderOnce for MenuCard {
                     .when(selected, |element| {
                         element.child(app_icon(IconName::Check, 11.0, theme.text_tertiary))
                     })
+                    .into_any_element()
+                }
+                MenuItem::Submenu {
+                    label,
+                    icon: item_icon,
+                    value,
+                    panel,
+                } => {
+                    let is_open = self.handle.state.borrow().submenu == Some(index);
+                    let anchor = self.handle.submenu_anchors.borrow().get(&index).copied();
+                    let color = if is_open { theme.text } else { theme.text_secondary };
+                    let probe = {
+                        let anchors = self.handle.submenu_anchors.clone();
+                        canvas(
+                            move |bounds: Bounds<Pixels>, _, _| {
+                                anchors.borrow_mut().insert(index, bounds);
+                            },
+                            |_, _, _, _| (),
+                        )
+                        .absolute()
+                        .inset_0()
+                    };
+                    let panel_element = is_open.then_some(anchor).flatten().map(|anchor| {
+                        let body = panel(&self.handle, window, cx);
+                        let bounds_cell = self.handle.submenu_bounds.clone();
+                        let probe = canvas(
+                            move |bounds: Bounds<Pixels>, _, _| bounds_cell.set(Some(bounds)),
+                            |_, _, _, _| (),
+                        )
+                        .absolute()
+                        .inset_0();
+                        let on_leave = self.handle.clone();
+                        deferred(
+                            FloatingSurface::new(
+                                div()
+                                    .id(("submenu-panel", index))
+                                    .relative()
+                                    .occlude()
+                                    .on_hover(move |hovered, window, cx| {
+                                        if !*hovered {
+                                            on_leave.close_submenu_soon(window, cx);
+                                        }
+                                    })
+                                    .child(probe)
+                                    .child(body)
+                                    .into_any_element(),
+                                anchor,
+                                MenuAlign::BelowLeft,
+                                px(2.0),
+                                px(8.0),
+                            )
+                            .beside(),
+                        )
+                        .with_priority(100)
+                    });
+                    let handle = self.handle.clone();
+                    row(
+                        index,
+                        highlighted == Some(index) || is_open,
+                        &theme,
+                        self.handle.clone(),
+                        context_style,
+                        None,
+                    )
+                    .relative()
+                    .cursor_default()
+                    .hover({
+                        let hover = theme.overlay;
+                        move |element| element.bg(hover)
+                    })
+                    .text_color(color)
+                    .on_hover({
+                        let handle = handle.clone();
+                        move |hovered, window, _cx| {
+                            if *hovered {
+                                handle.set_submenu(Some(index), window);
+                            }
+                        }
+                    })
+                    .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                        handle.set_submenu(Some(index), window);
+                        cx.stop_propagation();
+                    })
+                    .child(probe)
+                    .when_some(item_icon, |element, path| {
+                        element.child(icon(path, if context_style { 14.0 } else { 12.0 }, color))
+                    })
+                    .child(div().flex_1().min_w_0().truncate().child(label))
+                    .when_some(value, |element, value| {
+                        element.child(
+                            div()
+                                .flex_none()
+                                .max_w(px(90.0))
+                                .truncate()
+                                .text_size(px(if context_style { 12.0 } else { 10.5 }))
+                                .text_color(theme.accent)
+                                .child(value),
+                        )
+                    })
+                    .child(app_icon(IconName::ChevronRight, 11.0, theme.text_tertiary))
+                    .children(panel_element)
                     .into_any_element()
                 }
                 MenuItem::Custom { render, on_click } => {
@@ -1245,6 +1498,24 @@ fn on_menu_key(
     }
 
     let current = handle.state.borrow().highlighted;
+    let submenu_open = handle.state.borrow().submenu;
+    if key == "left" && submenu_open.is_some() {
+        handle.set_submenu(None, window);
+        cx.stop_propagation();
+        return;
+    }
+    if key == "right"
+        && let Some(index) = current
+        && matches!(items(cx).get(index), Some(MenuItem::Submenu { .. }))
+    {
+        handle.set_submenu(Some(index), window);
+        cx.stop_propagation();
+        return;
+    }
+    // With a panel open its own content (a find box, a list) owns up and down.
+    if submenu_open.is_some() {
+        return;
+    }
     if let Some(next) = next_highlight(focusable, current, key) {
         handle.state.borrow_mut().highlighted = Some(next);
         // Keep the new highlight inside the scroll viewport; applied at the
@@ -1260,6 +1531,10 @@ fn on_menu_key(
         let Some(highlighted) = handle.state.borrow().highlighted else {
             return;
         };
+        if matches!(items(cx).get(highlighted), Some(MenuItem::Submenu { .. })) {
+            handle.set_submenu(Some(highlighted), window);
+            return;
+        }
         // Rebuild to reach the entry's closure: the item list is intentionally
         // not retained between frames.
         let activated = items(cx)
