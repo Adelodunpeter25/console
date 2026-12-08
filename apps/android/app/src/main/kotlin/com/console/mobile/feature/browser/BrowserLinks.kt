@@ -6,20 +6,22 @@ import com.console.mobile.core.util.filePathFromLink
 
 private const val LOG_TAG = "ConsoleBrowser"
 
+private val BROWSER_SCHEMES = setOf("http", "https", "ws", "wss")
+
 /**
  * True for the links the in-app browser loads itself.
  *
- * Chat is a stream of URLs to forwarded dev ports and tunnels on the same
- * server this client is already talking to, so those belong in the app.
+ * Chat is a stream of URLs to forwarded dev ports, tunnels and sockets on the
+ * same server this client is already talking to, so those belong in the app.
  * Everything else — `mailto:`, `tel:`, `intent:` — is a job for a system app,
  * which is where every link went before there was a browser.
  */
 fun opensInBrowser(url: String): Boolean =
-    url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)
+    url.substringBefore(':', "").lowercase() in BROWSER_SCHEMES
 
 /**
- * The `LocalUriHandler` for a subtree: http(s) links open in the in-app
- * browser, everything else keeps going to the system.
+ * The `LocalUriHandler` for a subtree: web and socket links open in the
+ * in-app browser, everything else keeps going to the system.
  *
  * Compose's own text links (`LinkAnnotation.Url`, which is what the markdown
  * renderer emits for `[text](url)`, autolinks and bare URLs) dispatch through

@@ -1,7 +1,7 @@
 package com.console.mobile.feature.browser
 
 /** Schemes the in-app browser loads itself; every other scheme is handed off. */
-private val WEB_SCHEMES = setOf("http", "https", "file", "about", "data", "blob", "javascript")
+private val WEB_SCHEMES = setOf("http", "https", "ws", "wss", "file", "about", "data", "blob", "javascript")
 
 /** host[:port][/path] — a bare address, no scheme, no spaces. */
 private val ADDRESS_LIKE = Regex("^[A-Za-z0-9._~%-]+(:\\d{1,5})?(/.*)?$")
@@ -40,6 +40,6 @@ private fun looksLikeAddress(input: String): Boolean {
 
 /** True for pages worth a lock rather than a "not secure" globe. */
 fun isSecureUrl(url: String): Boolean = when (url.substringBefore(':', "").lowercase()) {
-    "https", "file", "about", "data" -> true
+    "https", "wss", "file", "about", "data" -> true
     else -> false
 }

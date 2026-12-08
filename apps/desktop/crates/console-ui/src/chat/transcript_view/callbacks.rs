@@ -95,7 +95,7 @@ impl TranscriptView {
         let open_url = self.on_open_url_raw.clone();
         self.link_handler = Some(Rc::new(
             move |url: &str, window: &mut Window, cx: &mut App| {
-                if is_http_url(url) {
+                if is_web_url(url) {
                     if let Some(open_url) = &open_url {
                         open_url(url.to_owned(), window, cx);
                     } else {

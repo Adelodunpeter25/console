@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use crate::chat::change_chips::TurnChanges;
 use crate::chat::{ToolCallsAction, ToolCallsState};
-use crate::markdown::file_links::{is_file_link, is_http_url};
+use crate::markdown::file_links::{is_file_link, is_web_url};
 use crate::markdown::render::{self, LinkHandler, MarkdownView, TranscriptSelection};
 use crate::primitives::scrollbar::{self, ScrollbarState};
 use crate::theme::Theme;

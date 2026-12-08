@@ -289,9 +289,9 @@ pub fn search_url(query: &str) -> String {
     format!("https://www.google.com/search?q={encoded}")
 }
 
-/// Whether the given URL uses HTTPS (TLS encryption).
+/// Whether the given URL uses HTTPS or WSS (TLS encryption).
 pub fn is_secure_url(url: &str) -> bool {
-    url.starts_with("https://")
+    url.starts_with("https://") || url.starts_with("wss://")
 }
 
 /// Host (domain) portion of a URL, without scheme, port, path, or query.

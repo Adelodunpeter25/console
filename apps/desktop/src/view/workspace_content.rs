@@ -343,7 +343,7 @@ impl ConsoleDesktopApp {
                 let link_handler: console_ui::markdown::render::LinkHandler =
                     std::rc::Rc::new(move |url: &str, window, cx| {
                         if let Some(app) = entity.upgrade() {
-                            if console_shared::markdown::file_links::is_http_url(url) {
+                            if console_shared::markdown::file_links::is_web_url(url) {
                                 app.update(cx, |this, cx| {
                                     this.open_chat_url_in_browser(url.to_owned(), window, cx);
                                 });
