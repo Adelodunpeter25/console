@@ -1647,15 +1647,15 @@ impl ComposerInput {
 
     /// Linux primary-selection paste on middle click, the way every native
     /// toolkit pastes: the caret lands where the user clicked, then the
-    /// primary selection's text is inserted there. The listener is attached
-    /// on Linux only; elsewhere this never runs.
+    /// primary selection's text is inserted there.
+    #[cfg(target_os = "linux")]
     fn on_middle_mouse_down(
         &mut self,
         event: &MouseDownEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !cfg!(target_os = "linux") || self.read_only {
+        if self.read_only {
             return;
         }
         let Some(text) = cx.read_from_primary().and_then(|item| item.text()) else {
@@ -2236,12 +2236,15 @@ impl Render for ComposerInput {
             .on_action(cx.listener(Self::submit_steer))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
             .on_mouse_down(MouseButton::Right, cx.listener(Self::on_context_mouse_down))
-            .when(cfg!(target_os = "linux"), |field| {
-                field.on_mouse_down(MouseButton::Middle, cx.listener(Self::on_middle_mouse_down))
-            })
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
-            .on_key_down(cx.listener(Self::on_key_down))
+            .on_key_down(cx.listener(Self::on_key_down));
+        // Linux primary-selection paste: read_from_primary only exists on the
+        // Linux platform, so the listener is attached there alone.
+        #[cfg(target_os = "linux")]
+        let field =
+            field.on_mouse_down(MouseButton::Middle, cx.listener(Self::on_middle_mouse_down));
+        let field = field
             .w_full()
             .text_color(theme.text)
             // A composer owns its own metrics; a code editor inherits the
