@@ -327,7 +327,6 @@ impl ConsoleDesktopApp {
                     .open_file_contents
                     .get(&path)
                     .cloned()
-                    .or_else(|| std::fs::read_to_string(&path).ok())
                     .unwrap_or_else(|| "Loading file content...".to_string());
 
                 let view = self.get_or_build_markdown_view(&path, &content);
