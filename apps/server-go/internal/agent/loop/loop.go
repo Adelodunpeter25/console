@@ -127,13 +127,13 @@ const (
 )
 
 type Event struct {
-	Kind       EventKind                   `json:"kind"`
-	Text       string                      `json:"text,omitempty"`
-	Call       *tools.ToolCall             `json:"call,omitempty"`
-	Result     *tools.ToolResult           `json:"result,omitempty"`
-	StopReason StopReason                  `json:"stopReason,omitempty"`
-	Message    any                         `json:"message,omitempty"`
-	Usage      *TurnUsage                  `json:"usage,omitempty"`
+	Kind       EventKind                 `json:"kind"`
+	Text       string                    `json:"text,omitempty"`
+	Call       *tools.ToolCall           `json:"call,omitempty"`
+	Result     *tools.ToolResult         `json:"result,omitempty"`
+	StopReason StopReason                `json:"stopReason,omitempty"`
+	Message    any                       `json:"message,omitempty"`
+	Usage      *TurnUsage                `json:"usage,omitempty"`
 	Ask        *tools.AskQuestionRequest `json:"ask,omitempty"`
 	Queued     *types.QueuedPrompt       `json:"queuedPrompt,omitempty"`
 	// Drained marks an EventQueueUpdated with no Queued as "the staged prompt

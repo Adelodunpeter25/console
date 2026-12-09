@@ -137,4 +137,3 @@ func (d *Decisions) removeQuestion(requestID string) {
 	delete(d.questions, requestID)
 	d.mu.Unlock()
 }
-

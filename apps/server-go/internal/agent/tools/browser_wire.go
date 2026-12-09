@@ -8,11 +8,11 @@ import "context"
 
 // BrowserActionRequest is one low-level page action the browser manager runs.
 type BrowserActionRequest struct {
-	Action    string `json:"action"`
-	URL       string `json:"url,omitempty"`
-	Script    string `json:"script,omitempty"`
-	Selector  string `json:"selector,omitempty"`
-	TabID     string `json:"tabId,omitempty"`
+	Action   string `json:"action"`
+	URL      string `json:"url,omitempty"`
+	Script   string `json:"script,omitempty"`
+	Selector string `json:"selector,omitempty"`
+	TabID    string `json:"tabId,omitempty"`
 	// wait_for conditions (all provided conditions must hold).
 	URLContains string `json:"urlContains,omitempty"`
 	Text        string `json:"text,omitempty"`

@@ -32,10 +32,10 @@ type ScriptRun struct {
 }
 
 type ScriptRunEvent struct {
-	Type string `json:"type"` // status | output | exit
-	Status ScriptRunStatus `json:"status,omitempty"`
-	Stream string `json:"stream,omitempty"` // stdout | stderr
-	Text   string `json:"text,omitempty"`
-	ExitCode *int    `json:"exitCode,omitempty"`
-	Signal   *string `json:"signal,omitempty"`
+	Type     string          `json:"type"` // status | output | exit
+	Status   ScriptRunStatus `json:"status,omitempty"`
+	Stream   string          `json:"stream,omitempty"` // stdout | stderr
+	Text     string          `json:"text,omitempty"`
+	ExitCode *int            `json:"exitCode,omitempty"`
+	Signal   *string         `json:"signal,omitempty"`
 }

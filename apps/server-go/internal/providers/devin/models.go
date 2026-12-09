@@ -568,16 +568,16 @@ func devinModelMeta(c *exav1.ClientModelConfig, id string, liveConfigs map[strin
 	}
 
 	return DiscoveredModel{
-		ID:             id,
-		Provider:       "devin",
-		ContextWindow:  contextWindow,
-		SupportsImages: supportsImages,
-	}, modelMeta{
-		requestUID:      requestUID,
-		isAssignRouter:  isAssignRouter,
-		parallelTools:   features != nil && features.GetSupportsParallelToolCalls(),
-		maxOutputTokens: int(mi.GetMaxOutputTokens()),
-	}
+			ID:             id,
+			Provider:       "devin",
+			ContextWindow:  contextWindow,
+			SupportsImages: supportsImages,
+		}, modelMeta{
+			requestUID:      requestUID,
+			isAssignRouter:  isAssignRouter,
+			parallelTools:   features != nil && features.GetSupportsParallelToolCalls(),
+			maxOutputTokens: int(mi.GetMaxOutputTokens()),
+		}
 }
 
 // fusionLead resolves the lead chat uid of a Fusion pairing
