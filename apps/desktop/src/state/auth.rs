@@ -343,8 +343,7 @@ impl ConsoleDesktopApp {
                         Err(err) => {
                             this.update_auth(cx, |auth| {
                                 auth.account_busy = None;
-                                auth.account_error =
-                                    Some((provider.clone(), format!("{err:#}")));
+                                auth.account_error = Some((provider.clone(), format!("{err:#}")));
                             });
                         }
                     });
@@ -397,8 +396,7 @@ impl ConsoleDesktopApp {
                         Err(err) => {
                             this.update_auth(cx, |auth| {
                                 auth.account_busy = None;
-                                auth.account_error =
-                                    Some((provider.clone(), format!("{err:#}")));
+                                auth.account_error = Some((provider.clone(), format!("{err:#}")));
                             });
                             // The rename dialog stays open: it shows the
                             // error next to the name that failed, so the
@@ -451,8 +449,7 @@ impl ConsoleDesktopApp {
                         Err(err) => {
                             this.update_auth(cx, |auth| {
                                 auth.account_busy = None;
-                                auth.account_error =
-                                    Some((provider.clone(), format!("{err:#}")));
+                                auth.account_error = Some((provider.clone(), format!("{err:#}")));
                             });
                         }
                     });

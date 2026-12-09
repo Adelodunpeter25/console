@@ -7,7 +7,8 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, ClipboardItem, ElementId, InteractiveElement, IntoElement, ParentElement, Styled, Window,
+    AnyElement, App, ClipboardItem, ElementId, InteractiveElement, IntoElement, ParentElement,
+    Styled, Window,
 };
 
 use crate::layout::sidebar::session_item::{

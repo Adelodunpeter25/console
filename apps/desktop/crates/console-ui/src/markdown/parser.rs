@@ -19,7 +19,8 @@ use regex::Regex;
 /// conversational, so bare web and socket URLs should be useful without
 /// requiring the author to write `<https://...>` or `[label](https://...)`.
 static BARE_WEB_URL: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?i)\b(?:https?|wss?)://[^\s<>"`\\]+"#).expect("bare web URL regex should compile")
+    Regex::new(r#"(?i)\b(?:https?|wss?)://[^\s<>"`\\]+"#)
+        .expect("bare web URL regex should compile")
 });
 
 /// Bare `file://` URLs. Resolved by the app-owned `LinkHandler` into a

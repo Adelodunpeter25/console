@@ -9,7 +9,7 @@ use console_ui::input::{
 use console_ui::model_picker::PickerTab;
 use console_ui::primitives::menu::ContextMenuHandle;
 use console_ui::workspace::ops as workspace_ops;
-use gpui::{App, AppContext, Context, Entity, Focusable as _, FocusHandle, Window};
+use gpui::{App, AppContext, Context, Entity, FocusHandle, Focusable as _, Window};
 use std::rc::Rc;
 
 use crate::state::app::ConsoleDesktopApp;

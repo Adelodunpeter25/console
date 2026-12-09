@@ -1646,7 +1646,10 @@ pub(crate) fn resolve_drag(state: &TranscriptSelection, position: Point<Pixels>)
             let forward = head_index > anchor_index
                 || (head_index == anchor_index && head_offset >= anchor_offset);
             let text = registry.entries()[head_index].text.clone();
-            (head_index, clamp_boundary(&text, snap_head(&text, head_offset, mode, forward)))
+            (
+                head_index,
+                clamp_boundary(&text, snap_head(&text, head_offset, mode, forward)),
+            )
         }
     };
     let spans = registry.resolve((anchor_index, anchor_offset), head);
@@ -1780,10 +1783,12 @@ pub(crate) fn move_caret(
                         .partial_cmp(&distance(b))
                         .unwrap_or(std::cmp::Ordering::Equal)
                 })?;
-            let new_offset =
-                match target.geometry.index_for_position(point(position.x, target_y)) {
-                    Ok(offset) | Err(offset) => offset,
-                };
+            let new_offset = match target
+                .geometry
+                .index_for_position(point(position.x, target_y))
+            {
+                Ok(offset) | Err(offset) => offset,
+            };
             let new_offset = clamp_boundary(&target.text, new_offset);
             if target_ix == ix && new_offset == offset {
                 // The step landed back on the caret: the target row lies

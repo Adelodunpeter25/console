@@ -70,7 +70,11 @@ pub fn detect_trigger(text: &str, cursor: usize) -> Option<ComposerTrigger> {
         }
     }
 
-    if let Some(hash) = before.char_indices().rev().find_map(|(index, character)| (character == '#').then_some(index)) {
+    if let Some(hash) = before
+        .char_indices()
+        .rev()
+        .find_map(|(index, character)| (character == '#').then_some(index))
+    {
         let previous = before[..hash].chars().next_back();
         let query = &text[hash + 1..cursor];
         if (previous.is_none() || previous.is_some_and(char::is_whitespace))

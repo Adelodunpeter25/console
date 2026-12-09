@@ -86,10 +86,9 @@ fn has_authority_prefix(link: &str) -> bool {
     !host.is_empty()
         && !host.starts_with('.')
         && (host.contains('.') || host.chars().all(|c| c.is_ascii_digit()))
-        && host
-            .split('.')
-            .last()
-            .is_some_and(|label| !label.is_empty() && label.chars().all(|c| c.is_ascii_alphanumeric()))
+        && host.split('.').last().is_some_and(|label| {
+            !label.is_empty() && label.chars().all(|c| c.is_ascii_alphanumeric())
+        })
 }
 
 /// True for a non-file URI scheme. A Windows drive (`C:\...`) and a line

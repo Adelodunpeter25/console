@@ -371,7 +371,9 @@ impl ContextMenuHandle {
         let handle = self.clone();
         window
             .spawn(cx, async move |cx| {
-                cx.background_executor().timer(Duration::from_millis(180)).await;
+                cx.background_executor()
+                    .timer(Duration::from_millis(180))
+                    .await;
                 let _ = cx.update(|window, _| {
                     let over_panel = handle
                         .submenu_bounds
@@ -421,11 +423,9 @@ impl ContextMenuHandle {
         if on_toggling_trigger {
             return;
         }
-        if self
-            .submenu_bounds
-            .get()
-            .is_some_and(|bounds| self.state.borrow().submenu.is_some() && bounds.contains(&event.position))
-        {
+        if self.submenu_bounds.get().is_some_and(|bounds| {
+            self.state.borrow().submenu.is_some() && bounds.contains(&event.position)
+        }) {
             return;
         }
         self.close(window, cx);
@@ -735,8 +735,16 @@ fn resolve_side_placement(
     // The card's own padding sits above the first row, so back up by it to
     // line the panel's first row up with this one.
     let y = f32::from(row.top()) - 4.0;
-    let x = if width <= right - left { x.clamp(left, right - width) } else { left };
-    let y = if height <= bottom - top { y.clamp(top, bottom - height) } else { top };
+    let x = if width <= right - left {
+        x.clamp(left, right - width)
+    } else {
+        left
+    };
+    let y = if height <= bottom - top {
+        y.clamp(top, bottom - height)
+    } else {
+        top
+    };
     Bounds::new(Point::new(px(x), px(y)), surface_size)
 }
 
@@ -1295,7 +1303,11 @@ impl RenderOnce for MenuCard {
                 } => {
                     let is_open = self.handle.state.borrow().submenu == Some(index);
                     let anchor = self.handle.submenu_anchors.borrow().get(&index).copied();
-                    let color = if is_open { theme.text } else { theme.text_secondary };
+                    let color = if is_open {
+                        theme.text
+                    } else {
+                        theme.text_secondary
+                    };
                     let probe = {
                         let anchors = self.handle.submenu_anchors.clone();
                         canvas(

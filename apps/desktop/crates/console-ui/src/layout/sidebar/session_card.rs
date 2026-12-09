@@ -383,11 +383,7 @@ pub fn render_session_card_content(
                                 .child(app_icon(icon, 14.0, status_color))
                                 .into_any_element(),
                             CardStatusMark::Spinner => status_mark_slot()
-                                .child(motion::spin(
-                                    IconName::LoadingDot,
-                                    14.0,
-                                    status_color,
-                                ))
+                                .child(motion::spin(IconName::LoadingDot, 14.0, status_color))
                                 .into_any_element(),
                             CardStatusMark::Dot => div()
                                 .size(px(7.0))

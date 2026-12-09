@@ -549,19 +549,11 @@ pub fn snap_head(text: &str, offset: usize, mode: SelectionMode, forward: bool) 
         SelectionMode::Char => offset,
         SelectionMode::Word => {
             let range = word_range(text, offset);
-            if forward {
-                range.end
-            } else {
-                range.start
-            }
+            if forward { range.end } else { range.start }
         }
         SelectionMode::Line => {
             let range = line_range(text, offset);
-            if forward {
-                range.end
-            } else {
-                range.start
-            }
+            if forward { range.end } else { range.start }
         }
     }
 }

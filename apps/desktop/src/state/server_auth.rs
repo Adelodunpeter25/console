@@ -67,7 +67,9 @@ impl ConsoleDesktopApp {
                             if let Some(env_id) = this
                                 .environments
                                 .iter()
-                                .find(|env| env.url.trim_end_matches('/') == url.trim_end_matches('/'))
+                                .find(|env| {
+                                    env.url.trim_end_matches('/') == url.trim_end_matches('/')
+                                })
                                 .map(|env| env.id.clone())
                             {
                                 this.probe_environment(env_id, cx);

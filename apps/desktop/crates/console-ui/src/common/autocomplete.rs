@@ -14,8 +14,8 @@ use gpui::{
     anchored, canvas, deferred, div, point, prelude::FluentBuilder, px,
 };
 
-use crate::primitives::{IconName, app_icon, file_type_icon};
 use crate::common::model_picker::format_model_name;
+use crate::primitives::{IconName, app_icon, file_type_icon};
 use crate::theme::Theme;
 
 actions!(
@@ -76,7 +76,10 @@ pub enum AutocompleteItem {
     File(FileSearchResult),
     Chat(Box<SessionListItem>),
     /// A model reference: provider and id come from the catalog picker.
-    Model { provider: String, model: Model },
+    Model {
+        provider: String,
+        model: Model,
+    },
 }
 
 /// Comparable identity of an [`AutocompleteView`]'s content. See
@@ -513,7 +516,8 @@ impl RenderOnce for AutocompleteView {
                 }
                 AutocompleteItem::Model { provider, model } => row
                     .child(
-                        if let Some(icon) = crate::primitives::provider_color_icon(&provider, 13.0) {
+                        if let Some(icon) = crate::primitives::provider_color_icon(&provider, 13.0)
+                        {
                             icon.into_any_element()
                         } else {
                             crate::primitives::provider_app_icon(

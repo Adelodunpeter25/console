@@ -4,11 +4,11 @@ mod item_row;
 pub mod session_card;
 pub mod session_item;
 
+pub use filter::SidebarFilter;
 pub use group_header::{
     pinned_group_header, project_header, search_results_group_header, settled_group_header,
     workspaces_label,
 };
-pub use filter::SidebarFilter;
 pub use item_row::SessionRowMeta;
 pub use session_card::{
     SidebarHoverManager, dismiss_card, on_card_hover, on_row_hover, render_session_card_content,
@@ -845,9 +845,7 @@ impl RenderOnce for SidebarView {
 
         let filter_button = filter
             .as_ref()
-            .filter(|f| {
-                !self.search_active && (environments.len() > 1 || !f.projects.is_empty())
-            })
+            .filter(|f| !self.search_active && (environments.len() > 1 || !f.projects.is_empty()))
             .map(|f| filter::filter_button(theme, f, &environments));
         let filter_chips = filter
             .as_ref()

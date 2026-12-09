@@ -87,10 +87,7 @@ impl ConsoleDesktopApp {
                 Err(error) => {
                     if let Some(app) = entity.upgrade() {
                         app.update(cx, |this, cx| {
-                            this.set_update_status(
-                                UpdateStatus::Failed(format!("{error:#}")),
-                                cx,
-                            );
+                            this.set_update_status(UpdateStatus::Failed(format!("{error:#}")), cx);
                         });
                     }
                 }

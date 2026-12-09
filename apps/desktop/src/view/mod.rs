@@ -500,7 +500,7 @@ impl Render for ConsoleDesktopApp {
                     self.sidebar_visible,
                     on_toggle_sidebar,
                 )
-                    .with_ports(Some(ports_popover.into_any_element()))
+                .with_ports(Some(ports_popover.into_any_element()))
             })
             // In-window menu bar on platforms without a native app menu
             // (Windows/Linux); macOS keeps its native menu bar and gets None.
@@ -736,7 +736,11 @@ impl Render for ConsoleDesktopApp {
                             console_ui::layout::sidebar::SidebarFilter {
                                 menu: self.sidebar_filter_menu.clone(),
                                 search: self.sidebar_filter_search.clone(),
-                                search_query: self.sidebar_filter_search.read(cx).content().to_string(),
+                                search_query: self
+                                    .sidebar_filter_search
+                                    .read(cx)
+                                    .content()
+                                    .to_string(),
                                 env: self.sidebar_env_filter.clone(),
                                 project: self.sidebar_project_filter.clone(),
                                 projects: self.sidebar_filter_projects(),

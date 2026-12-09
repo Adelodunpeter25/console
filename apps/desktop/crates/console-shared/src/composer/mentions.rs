@@ -148,7 +148,9 @@ pub fn parse_chat_refs(text: &str) -> Vec<ChatRef> {
 pub fn context_file_paths(mentions: &[ComposerMention]) -> Vec<String> {
     mentions
         .iter()
-        .filter(|mention| !mention.is_skill() && !mention.is_chat() && !mention.is_image() && !mention.is_model())
+        .filter(|mention| {
+            !mention.is_skill() && !mention.is_chat() && !mention.is_image() && !mention.is_model()
+        })
         .map(|mention| mention.path.clone())
         .collect()
 }

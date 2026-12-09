@@ -233,7 +233,8 @@ impl ConsoleDesktopApp {
                         if let Some(window) = cx.active_window() {
                             let _ = window.update(cx, |_, _window, cx| {
                                 app.update(cx, |this, cx| {
-                                    this.sidebar_filter_search.update(cx, |input, cx| input.clear(cx));
+                                    this.sidebar_filter_search
+                                        .update(cx, |input, cx| input.clear(cx));
                                     cx.notify();
                                 });
                             });

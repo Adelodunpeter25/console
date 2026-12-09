@@ -55,7 +55,11 @@ pub fn filter_button(
         .child(app_icon(
             IconName::Filter,
             16.0,
-            if active { theme.accent } else { theme.text_secondary },
+            if active {
+                theme.accent
+            } else {
+                theme.text_secondary
+            },
         ))
         .when(active, |el| {
             el.child(
@@ -92,7 +96,8 @@ pub fn filter_button(
                     .as_deref()
                     .and_then(|id| environments.iter().find(|e| e.id == id))
                     .map(|e| e.name.clone());
-                let (environments, env, on_env) = (environments.clone(), env.clone(), on_env.clone());
+                let (environments, env, on_env) =
+                    (environments.clone(), env.clone(), on_env.clone());
                 let item = MenuItem::submenu("Environment", move |handle, _, _| {
                     environment_panel(theme, handle, &environments, env.as_deref(), &on_env)
                 })
@@ -323,7 +328,9 @@ pub fn filter_chips(
             .map(|e| e.name.clone())
             .unwrap_or_else(|| id.clone());
         let on_env = filter.on_env.clone();
-        chips.push(chip(theme, "chip-env", name, move |w, cx| (on_env)(None, w, cx)));
+        chips.push(chip(theme, "chip-env", name, move |w, cx| {
+            (on_env)(None, w, cx)
+        }));
     }
     if let Some(id) = &filter.project {
         let name = filter

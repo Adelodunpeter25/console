@@ -1252,7 +1252,9 @@ impl Render for SettingsWindow {
                     reports: app.usage_reports.clone(),
                     providers: app.providers.clone(),
                     auth_status: auth.status.clone(),
-                    credentials: std::rc::Rc::new(app.provider_credentials.read(cx).statuses.clone()),
+                    credentials: std::rc::Rc::new(
+                        app.provider_credentials.read(cx).statuses.clone(),
+                    ),
                     loading: app.usage_loading,
                     on_refresh,
                     on_login,

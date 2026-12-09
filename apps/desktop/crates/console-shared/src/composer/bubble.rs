@@ -224,13 +224,22 @@ fn at_mention_paths(content: &str) -> Vec<String> {
 
 fn add_model_ref_mentions(text: &str, mentions: &mut Vec<ComposerMention>) {
     for word in text.split_whitespace() {
-        let Some(id) = word.strip_prefix('#') else { continue };
-        if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')) {
+        let Some(id) = word.strip_prefix('#') else {
+            continue;
+        };
+        if id.is_empty()
+            || !id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        {
             continue;
         }
         let start = text.find(word).unwrap_or(0);
         let range = start..start + word.len();
-        if mentions.iter().any(|m| m.range.start < range.end && m.range.end > range.start) {
+        if mentions
+            .iter()
+            .any(|m| m.range.start < range.end && m.range.end > range.start)
+        {
             continue;
         }
         mentions.push(ComposerMention::model(range, None, id));

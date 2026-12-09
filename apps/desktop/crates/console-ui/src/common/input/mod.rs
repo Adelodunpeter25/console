@@ -28,9 +28,8 @@ use crate::theme::Theme;
 use gpui::{
     App, ClipboardEntry, ClipboardItem, Context, CursorStyle, Entity, EntityInputHandler,
     EventEmitter, FocusHandle, Focusable, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
-    MouseMoveEvent,
-    MouseUpEvent, Pixels, Point, Render, ScrollHandle, SharedString, Subscription, Task,
-    TextLayout, Window, div, prelude::*, px,
+    MouseMoveEvent, MouseUpEvent, Pixels, Point, Render, ScrollHandle, SharedString, Subscription,
+    Task, TextLayout, Window, div, prelude::*, px,
 };
 
 const CURSOR_BLINK_INTERVAL: Duration = Duration::from_millis(500);
@@ -692,7 +691,13 @@ impl ComposerInput {
 
     /// Insert an accepted model reference as an inline chip. The buffer
     /// keeps the plain `#model-id` the server resolves against the catalog.
-    pub fn insert_model_mention(&mut self, range: Range<usize>, provider: &str, model_id: &str, cx: &mut Context<Self>) {
+    pub fn insert_model_mention(
+        &mut self,
+        range: Range<usize>,
+        provider: &str,
+        model_id: &str,
+        cx: &mut Context<Self>,
+    ) {
         let chip = ComposerMention::model(0..0, Some(provider), model_id);
         self.insert_mention_chip(range, chip.label, chip.path, cx);
     }

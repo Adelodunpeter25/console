@@ -95,19 +95,24 @@ impl ConsoleDesktopApp {
 
         let active_sessions = self.all_sessions();
         // The # picker shares the catalog with the model picker: prefer
-            // live-fetched models per provider, fall back to the static snapshot.
-            {
-                let state = self.autocomplete_states.entry(owner.to_owned()).or_default();
-                state.models.clear();
-                for provider in self.providers.iter() {
-                    let models = self.models_by_provider.get(&provider.name)
-                        .map(Vec::as_slice)
-                        .unwrap_or(&provider.models);
-                    for model in models {
-                        state.models.push((provider.name.clone(), model.clone()));
-                    }
+        // live-fetched models per provider, fall back to the static snapshot.
+        {
+            let state = self
+                .autocomplete_states
+                .entry(owner.to_owned())
+                .or_default();
+            state.models.clear();
+            for provider in self.providers.iter() {
+                let models = self
+                    .models_by_provider
+                    .get(&provider.name)
+                    .map(Vec::as_slice)
+                    .unwrap_or(&provider.models);
+                for model in models {
+                    state.models.push((provider.name.clone(), model.clone()));
                 }
             }
+        }
         let state = self
             .autocomplete_states
             .entry(owner.to_owned())
@@ -240,7 +245,13 @@ impl ConsoleDesktopApp {
             // thousands of FileSearchResult with paths) per frame was the hot path
             // for jank. `filter_items` caps to MAX_AUTOCOMPLETE_ITEMS and short-
             // circuits, so we only clone the ~80 that will be painted.
-            let items = filter_items(&state.commands, &state.files, &state.chats, &state.models, &trigger);
+            let items = filter_items(
+                &state.commands,
+                &state.files,
+                &state.chats,
+                &state.models,
+                &trigger,
+            );
             (
                 state.highlighted,
                 state.anchor_bounds.clone(),
@@ -292,7 +303,13 @@ impl ConsoleDesktopApp {
         if state.dismissed {
             return;
         }
-        let items = filter_items(&state.commands, &state.files, &state.chats, &state.models, &trigger);
+        let items = filter_items(
+            &state.commands,
+            &state.files,
+            &state.chats,
+            &state.models,
+            &trigger,
+        );
         if items.is_empty() {
             return;
         }
@@ -325,7 +342,13 @@ impl ConsoleDesktopApp {
         let Some(trigger) = state.trigger.clone() else {
             return;
         };
-        let items = filter_items(&state.commands, &state.files, &state.chats, &state.models, &trigger);
+        let items = filter_items(
+            &state.commands,
+            &state.files,
+            &state.chats,
+            &state.models,
+            &trigger,
+        );
         let Some(item) = items
             .get(state.highlighted.min(items.len().saturating_sub(1)))
             .cloned()

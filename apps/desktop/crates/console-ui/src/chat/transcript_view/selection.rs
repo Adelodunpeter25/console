@@ -46,7 +46,10 @@ impl TranscriptView {
         // selection made by mouse anchors at its head; with no selection the
         // caret starts at the visible edge opposite the press direction.
         let (anchor, caret) = if let Some(caret) = selection.caret() {
-            (selection.keyboard_anchor().unwrap_or_else(|| caret.clone()), caret)
+            (
+                selection.keyboard_anchor().unwrap_or_else(|| caret.clone()),
+                caret,
+            )
         } else if let Some(head) = selection.head_span().cloned() {
             let caret = (head.key.clone(), head.range.end);
             (caret.clone(), caret)

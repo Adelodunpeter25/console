@@ -424,14 +424,15 @@ impl Render for TranscriptView {
             }))
             .key_context("TranscriptView")
             .track_focus(&self.focus_handle)
-            .on_mouse_down(gpui::MouseButton::Left, cx.listener(
-                |this, _, window, cx| {
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
                     // Keyboard selection and its copy/clear keys live behind
                     // transcript focus; clicking the transcript focuses it,
                     // the way clicking any document surface does.
                     window.focus(&this.focus_handle, cx);
-                },
-            ))
+                }),
+            )
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 let keystroke = &event.keystroke;
                 if this.prompts_open && keystroke.key == "escape" {
