@@ -32,12 +32,13 @@ func (s *Service) ListPrompts(sessionID string) ([]PromptEntry, error) {
 	s.ensureContentDropped(sessionID, projectID, conn)
 
 	// The content column exists only while the stage-6 migration is pending or
-	// its audit refused the drop; a literal keeps one query shape for both.
-	contentSel := "''"
-	if hasContentColumn(conn) {
-		contentSel = "content"
+	// its audit refused the drop; literals keep one query shape for both.
+	contentSel, skeletonSel, stateSel := "''", "skeleton", "split_state"
+	if s.contentColumnPresent(sessionID, conn) {
+		contentSel, skeletonSel, stateSel = "content", "''", "0"
 	}
-	rows, err := conn.Query(`SELECT id, created_at, ` + contentSel + `, skeleton, split_state FROM messages WHERE role = 'user' ORDER BY rowid`)
+	rows, err := conn.Query(`SELECT id, created_at, ` + contentSel + `, ` + skeletonSel + `, ` + stateSel +
+		` FROM messages WHERE role = 'user' ORDER BY rowid`)
 	if err != nil {
 		return nil, err
 	}

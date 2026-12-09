@@ -55,14 +55,14 @@ func (s *Service) LoadSplit(sessionID string) ([]StoredSplit, error) {
 	}
 	s.ensureContentDropped(sessionID, projectID, conn)
 
-	withContent := hasContentColumn(conn)
-	contentSel := "''"
+	withContent := s.contentColumnPresent(sessionID, conn)
+	contentSel, skeletonSel, stateSel := "''", "COALESCE(skeleton, '')", "split_state"
 	if withContent {
-		contentSel = "content"
+		contentSel, skeletonSel, stateSel = "content", "''", "0"
 	}
 
 	// Read chronological order (oldest first) for history replay.
-	query := `SELECT ` + contentSel + `, created_at, rowid, id, role, COALESCE(skeleton, ''), split_state FROM messages ORDER BY rowid ASC`
+	query := `SELECT ` + contentSel + `, created_at, rowid, id, role, ` + skeletonSel + `, ` + stateSel + ` FROM messages ORDER BY rowid ASC`
 	msgRows, err := conn.Query(query)
 	if err != nil {
 		return nil, err

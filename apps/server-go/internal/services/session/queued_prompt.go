@@ -102,55 +102,80 @@ func (s *Service) ListQueuedPrompts(sessionID string) ([]types.QueuedPrompt, err
 	defer rows.Close()
 	var out []types.QueuedPrompt
 	for rows.Next() {
-		var row struct {
-			queueID      string
-			prompt       string
-			contextFiles sql.NullString
-			attachments  sql.NullString
-			annotations  sql.NullString
-			modelID      sql.NullString
-			provider     sql.NullString
-			approvalMode sql.NullString
-			source       sql.NullString
-			createdAt    int64
-		}
-		if err := rows.Scan(&row.queueID, &row.prompt, &row.contextFiles, &row.attachments, &row.annotations,
-			&row.modelID, &row.provider, &row.approvalMode, &row.source, &row.createdAt); err != nil {
+		qp, err := scanQueuedPrompt(rows, sessionID)
+		if err != nil {
 			return nil, err
-		}
-		qp := types.QueuedPrompt{
-			ID: row.queueID, SessionID: sessionID, Prompt: row.prompt,
-			ModelID: row.modelID.String, Provider: row.provider.String,
-			ApprovalMode: row.approvalMode.String, Source: row.source.String,
-			CreatedAt: time.UnixMilli(row.createdAt).UTC().Format(time.RFC3339),
-		}
-		if row.attachments.Valid && row.attachments.String != "" {
-			if err := json.Unmarshal([]byte(row.attachments.String), &qp.Attachments); err != nil {
-				qp.Attachments = nil
-			}
-		}
-		if row.contextFiles.Valid && row.contextFiles.String != "" {
-			if err := json.Unmarshal([]byte(row.contextFiles.String), &qp.ContextFiles); err != nil {
-				qp.ContextFiles = nil
-			}
-		}
-		if row.annotations.Valid && row.annotations.String != "" {
-			if err := json.Unmarshal([]byte(row.annotations.String), &qp.Annotations); err != nil {
-				qp.Annotations = nil
-			}
 		}
 		out = append(out, qp)
 	}
 	return out, rows.Err()
 }
 
+func scanQueuedPrompt(rows *sql.Rows, sessionID string) (types.QueuedPrompt, error) {
+	var row struct {
+		queueID      string
+		prompt       string
+		contextFiles sql.NullString
+		attachments  sql.NullString
+		annotations  sql.NullString
+		modelID      sql.NullString
+		provider     sql.NullString
+		approvalMode sql.NullString
+		source       sql.NullString
+		createdAt    int64
+	}
+	if err := rows.Scan(&row.queueID, &row.prompt, &row.contextFiles, &row.attachments, &row.annotations,
+		&row.modelID, &row.provider, &row.approvalMode, &row.source, &row.createdAt); err != nil {
+		return types.QueuedPrompt{}, err
+	}
+	qp := types.QueuedPrompt{
+		ID: row.queueID, SessionID: sessionID, Prompt: row.prompt,
+		ModelID: row.modelID.String, Provider: row.provider.String,
+		ApprovalMode: row.approvalMode.String, Source: row.source.String,
+		CreatedAt: time.UnixMilli(row.createdAt).UTC().Format(time.RFC3339),
+	}
+	if row.attachments.Valid && row.attachments.String != "" {
+		if err := json.Unmarshal([]byte(row.attachments.String), &qp.Attachments); err != nil {
+			qp.Attachments = nil
+		}
+	}
+	if row.contextFiles.Valid && row.contextFiles.String != "" {
+		if err := json.Unmarshal([]byte(row.contextFiles.String), &qp.ContextFiles); err != nil {
+			qp.ContextFiles = nil
+		}
+	}
+	if row.annotations.Valid && row.annotations.String != "" {
+		if err := json.Unmarshal([]byte(row.annotations.String), &qp.Annotations); err != nil {
+			qp.Annotations = nil
+		}
+	}
+	return qp, nil
+}
+
 // GetQueuedPrompt returns the prompt that runs next, or nil when none is queued.
+// Only the next row is read; the full queue stays a separate query.
 func (s *Service) GetQueuedPrompt(sessionID string) (*types.QueuedPrompt, error) {
-	queue, err := s.ListQueuedPrompts(sessionID)
-	if err != nil || len(queue) == 0 {
+	projectID, ok, err := s.projectIDBySession(sessionID)
+	if err != nil || !ok {
 		return nil, err
 	}
-	return &queue[0], nil
+	conn, err := s.manager.Session(sessionID, projectID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := conn.Query(`SELECT ` + queuedColumns + ` FROM session_queue ORDER BY seq LIMIT 1`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		return nil, rows.Err()
+	}
+	qp, err := scanQueuedPrompt(rows, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	return &qp, nil
 }
 
 // PopQueuedPrompt removes and returns the prompt that runs next, or nil when

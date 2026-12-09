@@ -73,15 +73,15 @@ func (s *Service) fireDueAutomations(now time.Time, failures map[string]int) {
 	if store == nil {
 		return
 	}
-	due, err := store.Due(now)
+	ids, err := store.DueIDs(now)
 	if err != nil {
 		slog.Warn("automation scan failed", "error", err)
 		return
 	}
-	for _, a := range due {
+	for _, id := range ids {
 		// Re-check inside the loop: a fire may take a while and the row can
 		// be paused or deleted meanwhile.
-		current, err := store.Get(a.ID)
+		current, err := store.Get(id)
 		if err != nil || current == nil || current.Status != automations.StatusActive || current.NextRunAt > now.Unix() {
 			continue
 		}

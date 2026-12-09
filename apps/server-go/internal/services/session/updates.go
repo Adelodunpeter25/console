@@ -136,6 +136,7 @@ func (s *Service) PermanentDelete(sessionID string) (bool, error) {
 	}
 	n, _ := res.RowsAffected()
 	if n > 0 {
+		s.manager.InvalidateProjectIDCache(sessionID)
 		_, _ = s.manager.Global().Exec(`DELETE FROM automations WHERE session_id = ?`, sessionID)
 		_, _ = s.manager.Global().Exec(`DELETE FROM webhook_subscriptions WHERE session_id = ?`, sessionID)
 		_, _ = s.manager.Global().Exec(`DELETE FROM session_layouts WHERE session_id = ?`, sessionID)
@@ -346,6 +347,9 @@ func (s *Service) UpdateCwd(sessionID, cwd string, newProjectID *string, project
 		`UPDATE sessions SET cwd = ?, project_id = ?, updated_at = ? WHERE id = ?`,
 		trimmed, targetNull, now, sessionID); err != nil {
 		return err
+	}
+	if oldProjectID != target {
+		s.manager.InvalidateProjectIDCache(sessionID)
 	}
 
 	if s.manager.StorageDir() != ":memory:" && oldProjectID != target {

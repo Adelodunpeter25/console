@@ -35,7 +35,11 @@ func (s *Service) ensureContentDropped(sessionID, projectID string, conn *sql.DB
 	if _, done := s.migrated.Load(sessionID); done {
 		return
 	}
-	if !hasContentColumn(conn) {
+	withContent, decisive := contentColumnShape(conn)
+	if decisive {
+		s.rememberContentShape(sessionID, withContent)
+	}
+	if !withContent {
 		s.migrated.Store(sessionID, struct{}{})
 		return
 	}
@@ -76,6 +80,7 @@ func (s *Service) ensureContentDropped(sessionID, projectID string, conn *sql.DB
 	}
 	slog.Info("content column dropped",
 		"session", sessionID, "backfilled", stats.Split, "audited", checked)
+	s.rememberContentShape(sessionID, false)
 	s.migrated.Store(sessionID, struct{}{})
 }
 

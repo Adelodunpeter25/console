@@ -73,6 +73,8 @@ func (s *Service) emit(ev Event) {
 
 const columns = `id, session_id, prompt, kind, interval_seconds, run_at, next_run_at, status, last_fired_at, last_error, created_at`
 
+const dueClause = `WHERE status = 'active' AND next_run_at <= ? ORDER BY next_run_at`
+
 func scanAutomation(row interface{ Scan(...any) error }) (*Automation, error) {
 	var a Automation
 	var interval, runAt, lastFired sql.NullInt64
@@ -326,14 +328,31 @@ func (s *Service) DeleteForSession(sessionID string) error {
 
 // Due lists active automations whose fire time has passed, in fire order.
 func (s *Service) Due(now time.Time) ([]Automation, error) {
-	rows, err := s.db.Query(
-		`SELECT `+columns+` FROM automations WHERE status = 'active' AND next_run_at <= ? ORDER BY next_run_at`,
-		now.Unix())
+	rows, err := s.db.Query(`SELECT `+columns+` FROM automations `+dueClause, now.Unix())
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	return scanRows(rows)
+}
+
+// DueIDs lists the ids of due automations in fire order. The scanner re-reads
+// each row before firing it, so loading the rest of the columns here is waste.
+func (s *Service) DueIDs(now time.Time) ([]string, error) {
+	rows, err := s.db.Query(`SELECT id FROM automations `+dueClause, now.Unix())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 // AfterFire advances an interval automation to its next occurrence, or deletes

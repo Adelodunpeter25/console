@@ -478,6 +478,18 @@ func (s *SessionService) GetSessionFileChanges(sessionID string, turnIndex int) 
 	return s.inner.GetSessionFileChanges(sessionID, turnIndex)
 }
 
+func (s *SessionService) GetSessionFileChangesWithoutDiff(sessionID string, turnIndex int) ([]types.SessionFileChange, error) {
+	return s.inner.GetSessionFileChangesWithoutDiff(sessionID, turnIndex)
+}
+
+func (s *SessionService) GetFileChangeSummary(sessionID string, turnIndex int) (*session.FileChangeSummary, error) {
+	return s.inner.GetFileChangeSummary(sessionID, turnIndex)
+}
+
+func (s *SessionService) GetFileChangeDiff(sessionID, path string, turnIndex int) (*string, error) {
+	return s.inner.GetFileChangeDiff(sessionID, path, turnIndex)
+}
+
 func (s *SessionService) ClearSessionFileChanges(sessionID string) error {
 	return s.inner.ClearSessionFileChanges(sessionID)
 }

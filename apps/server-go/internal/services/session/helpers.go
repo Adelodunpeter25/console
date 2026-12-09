@@ -13,6 +13,9 @@ import (
 // getProjectIdBySessionId, whose callers all no-op on a missing session
 // rather than treating it as an error.
 func (s *Service) projectIDBySession(sessionID string) (id string, ok bool, err error) {
+	if projectID, ok := s.manager.ProjectIDFromCache(sessionID); ok {
+		return projectID, true, nil
+	}
 	var projectID sql.NullString
 	err = s.manager.Global().QueryRow(
 		`SELECT project_id FROM sessions WHERE id = ?`, sessionID).Scan(&projectID)
@@ -22,10 +25,12 @@ func (s *Service) projectIDBySession(sessionID string) (id string, ok bool, err 
 	if err != nil {
 		return "", false, err
 	}
+	id = ""
 	if projectID.Valid && projectID.String != "" && projectID.String != "scratch" {
-		return projectID.String, true, nil
+		id = projectID.String
 	}
-	return "", true, nil
+	s.manager.CacheProjectID(sessionID, id)
+	return id, true, nil
 }
 
 func (s *Service) recordMessages(sessionID string, now int64, count int, bumpUpdated bool) {

@@ -30,18 +30,44 @@ type storedRow struct {
 	state     int
 }
 
-// hasContentColumn reports whether the messages table still has a `content`
-// column, i.e. this database has not yet completed the drop of stage 6.
-func hasContentColumn(conn *sql.DB) bool {
+// contentColumnShape reports whether the messages table still has a `content`
+// column and whether the pragma could be read. An unreadable pragma gets the
+// conservative answer but is not decisive, so it is never cached.
+func contentColumnShape(conn *sql.DB) (hasContent, decisive bool) {
 	var n int
 	if err := conn.QueryRow(
 		`SELECT COUNT(*) FROM pragma_table_info('messages') WHERE name = 'content'`,
 	).Scan(&n); err != nil {
-		// An unreadable pragma leaves the conservative answer: keep reading
-		// and writing the original column if it is there.
-		return true
+		return true, false
 	}
-	return n > 0
+	return n > 0, true
+}
+
+// hasContentColumn is the uncached probe used by the migration and writers.
+func hasContentColumn(conn *sql.DB) bool {
+	hasContent, _ := contentColumnShape(conn)
+	return hasContent
+}
+
+// contentColumnPresent reuses the per-session shape when it is known. Readers
+// share this cache, so a transcript load probes the schema at most once.
+func (s *Service) contentColumnPresent(sessionID string, conn *sql.DB) bool {
+	if s.contentShape != nil {
+		if cached, ok := s.contentShape.Load(sessionID); ok {
+			return cached.(bool)
+		}
+	}
+	hasContent, decisive := contentColumnShape(conn)
+	if decisive {
+		s.rememberContentShape(sessionID, hasContent)
+	}
+	return hasContent
+}
+
+func (s *Service) rememberContentShape(sessionID string, hasContent bool) {
+	if s.contentShape != nil {
+		s.contentShape.Store(sessionID, hasContent)
+	}
 }
 
 // materialize returns the JSON of each row. With `content` still present it is
@@ -50,7 +76,7 @@ func hasContentColumn(conn *sql.DB) bool {
 // message out; each such row is logged.
 func (s *Service) materialize(sessionID, projectID string, conn *sql.DB, rows []storedRow) []string {
 	out := make([]string, len(rows))
-	if hasContentColumn(conn) {
+	if s.contentColumnPresent(sessionID, conn) {
 		for i, r := range rows {
 			out[i] = r.content.String
 		}

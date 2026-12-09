@@ -180,5 +180,6 @@ func (d *DB) RevokePairingGrantsForDevice(creator string, now int64) error {
 // pairing attempt. Revoked grants are kept — they are the audit trail of
 // who tried to pair.
 func (d *DB) PurgePairingGrants(now int64) {
-	_, _ = d.global.Exec(`DELETE FROM auth_pairing_grants WHERE expires_at<? OR consumed_at IS NOT NULL`, now-24*time.Hour.Milliseconds())
+	_, _ = d.global.Exec(`DELETE FROM auth_pairing_grants WHERE expires_at<?`, now-24*time.Hour.Milliseconds())
+	_, _ = d.global.Exec(`DELETE FROM auth_pairing_grants WHERE consumed_at IS NOT NULL`)
 }

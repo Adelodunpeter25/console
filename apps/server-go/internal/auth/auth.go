@@ -158,11 +158,12 @@ func (s *AuthService) exchangeDevin(code, verifier string) (devin.OAuthCredentia
 // GetStatus reports login state from credential files/env tokens, plus
 // every provider's stored account list.
 func (s *AuthService) GetStatus() AuthStatus {
+	all, _ := accounts.All()
 	status := AuthStatus{
-		Antigravity: s.providerStatus("antigravity"),
-		Codex:       s.providerStatus("codex"),
-		Claude:      s.providerStatus("claude"),
-		Devin:       s.providerStatus("devin"),
+		Antigravity: s.providerStatus("antigravity", all),
+		Codex:       s.providerStatus("codex", all),
+		Claude:      s.providerStatus("claude", all),
+		Devin:       s.providerStatus("devin", all),
 		GitHub:      GitHubStatus(),
 	}
 	return status
@@ -170,8 +171,9 @@ func (s *AuthService) GetStatus() AuthStatus {
 
 // providerStatus builds one provider's login state: the active credential
 // (env token, active account file, or legacy file — all resolved inside
-// LoadCredential) and the account list.
-func (s *AuthService) providerStatus(provider string) ProviderAuthStatus {
+// LoadCredential) and the account list. A nil account map means the store was
+// unavailable.
+func (s *AuthService) providerStatus(provider string, all map[string][]accounts.Account) ProviderAuthStatus {
 	out := ProviderAuthStatus{}
 	switch provider {
 	case "codex":
@@ -199,8 +201,7 @@ func (s *AuthService) providerStatus(provider string) ProviderAuthStatus {
 			out = ProviderAuthStatus{LoggedIn: true}
 		}
 	}
-	all, err := accounts.All()
-	if err != nil {
+	if all == nil {
 		// Account store unavailable (unconfigured tooling, degraded boot):
 		// report old-style status rather than failing the whole read.
 		return out
@@ -557,7 +558,8 @@ func (s *AuthService) PatchAccount(provider, id string, active *bool, label *str
 		}
 	}
 	s.invalidateProviderCaches(provider)
-	return s.providerStatus(provider), nil
+	all, _ := accounts.All()
+	return s.providerStatus(provider, all), nil
 }
 
 // DeleteAccount removes one stored login. Idempotent; deleting the active
@@ -593,7 +595,8 @@ func (s *AuthService) DeleteAccount(provider, id string) (ProviderAuthStatus, er
 		}
 	}
 	s.invalidateProviderCaches(provider)
-	return s.providerStatus(provider), nil
+	all, _ := accounts.All()
+	return s.providerStatus(provider, all), nil
 }
 
 // invalidateProviderCaches hands everything downstream that assumed a

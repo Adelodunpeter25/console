@@ -71,14 +71,11 @@ func RegisterBootstrapRoutes(app *fiber.App, sessions *services.SessionService, 
 		}
 		header := sessionHeaderToProto(result.Header, active)
 
-		changes, err := sessions.GetSessionFileChanges(id, -1)
+		changes, err := sessions.GetSessionFileChangesWithoutDiff(id, -1)
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, err.Error())
 		}
 		changeRows := sessionFileChangesToProto(changes)
-		for _, row := range changeRows {
-			row.DiffText = nil
-		}
 
 		suggestions, err := sessions.GetSessionSuggestions(id)
 		if err != nil {

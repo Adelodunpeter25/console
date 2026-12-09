@@ -825,16 +825,17 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 		if turnStr := c.Query("turnIndex"); turnStr != "" {
 			turnIndex = c.QueryInt("turnIndex", 0)
 		}
-		changes, err := sessions.GetSessionFileChanges(sessionID, turnIndex)
+		var changes []types.SessionFileChange
+		var err error
+		if c.Query("includeDiff") == "false" {
+			changes, err = sessions.GetSessionFileChangesWithoutDiff(sessionID, turnIndex)
+		} else {
+			changes, err = sessions.GetSessionFileChanges(sessionID, turnIndex)
+		}
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, err.Error())
 		}
 		rows := sessionFileChangesToProto(changes)
-		if c.Query("includeDiff") == "false" {
-			for _, row := range rows {
-				row.DiffText = nil
-			}
-		}
 		data, err := marshalProtoList(rows)
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, "encode failed")
@@ -850,11 +851,15 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 		if turnStr := c.Query("turnIndex"); turnStr != "" {
 			turnIndex = c.QueryInt("turnIndex", 0)
 		}
-		changes, err := sessions.GetSessionFileChanges(sessionID, turnIndex)
+		summary, err := sessions.GetFileChangeSummary(sessionID, turnIndex)
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, err.Error())
 		}
-		raw, err := protoMarshal.Marshal(fileChangeSummary(changes))
+		raw, err := protoMarshal.Marshal(&consolev1.FileChangeSummary{
+			Files:     uint32(summary.Files),
+			Additions: uint32(summary.Additions),
+			Deletions: uint32(summary.Deletions),
+		})
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, "encode failed")
 		}
@@ -872,20 +877,18 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 		if turnStr := c.Query("turnIndex"); turnStr != "" {
 			turnIndex = c.QueryInt("turnIndex", 0)
 		}
-		changes, err := sessions.GetSessionFileChanges(sessionID, turnIndex)
+		diffText, err := sessions.GetFileChangeDiff(sessionID, path, turnIndex)
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, err.Error())
 		}
-		for _, change := range changes {
-			if change.Path == path && change.DiffText != nil {
-				raw, err := protoMarshal.Marshal(&consolev1.SessionFileChangeDiff{DiffText: *change.DiffText})
-				if err != nil {
-					return sessionError(c, fiber.StatusInternalServerError, "encode failed")
-				}
-				return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw)})
-			}
+		if diffText == nil {
+			return sessionError(c, fiber.StatusNotFound, "file change not found")
 		}
-		return sessionError(c, fiber.StatusNotFound, "file change not found")
+		raw, err := protoMarshal.Marshal(&consolev1.SessionFileChangeDiff{DiffText: *diffText})
+		if err != nil {
+			return sessionError(c, fiber.StatusInternalServerError, "encode failed")
+		}
+		return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw)})
 	})
 	// POST /api/sessions/:id/changes/reviewed — mark/unmark a file change as reviewed.
 	h.Post("/:id/changes/reviewed", func(c *fiber.Ctx) error {

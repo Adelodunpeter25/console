@@ -201,6 +201,7 @@ func InitGlobalDB(db *sql.DB, path string) error {
 			revoked_at INTEGER
 		);
 		CREATE INDEX IF NOT EXISTS idx_auth_pairing_grants_expiry ON auth_pairing_grants(expires_at, consumed_at, revoked_at);
+		CREATE INDEX IF NOT EXISTS idx_auth_pairing_grants_consumed ON auth_pairing_grants(consumed_at) WHERE consumed_at IS NOT NULL;
 
 		-- dir is UNIQUE, so SQLite's autoindex already serves project lookups.
 		DROP INDEX IF EXISTS idx_projects_dir;

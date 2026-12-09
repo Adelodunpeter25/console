@@ -89,13 +89,16 @@ func RegisterAutomationRoutes(app *fiber.App, store *automations.Service) {
 
 	app.Get("/api/sessions/:id/automation", func(c *fiber.Ctx) error {
 		sessionID := c.Params("id")
-		active, err := store.ActiveForSession(sessionID)
-		if err != nil {
-			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": err.Error()})
-		}
 		list, err := store.ListForSession(sessionID)
 		if err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": err.Error()})
+		}
+		var active *automations.Automation
+		for i := range list {
+			if list[i].Status == automations.StatusActive {
+				active = &list[i]
+				break
+			}
 		}
 		if list == nil {
 			list = []automations.Automation{}

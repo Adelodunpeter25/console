@@ -81,61 +81,47 @@ func (s *ProjectService) GetByDir(dir string) (types.ProjectInfo, error) {
 }
 
 func (s *ProjectService) List() ([]types.ProjectInfo, error) {
-	if err := s.pruneMissing(); err != nil {
-		return nil, err
-	}
 	rows, err := s.manager.Global().Query(
 		`SELECT id, name, dir, created_at, updated_at FROM projects ORDER BY updated_at DESC`)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	out := make([]types.ProjectInfo, 0)
+	var stale []string
 	for rows.Next() {
 		p, err := scanProject(rows)
 		if err != nil {
+			rows.Close()
 			return nil, err
 		}
+		// Only a definitive "does not exist" prunes: a transient stat
+		// failure must not wipe a project that is merely unreachable.
+		if _, err := os.Stat(p.Path); os.IsNotExist(err) {
+			stale = append(stale, p.ID)
+		}
 		out = append(out, p)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return withProjectKeys(out), nil
-}
-
-// pruneMissing deletes projects whose directory is gone (deleted, moved,
-// unmounted) before the list is served — a row pointing at nothing cannot
-// be opened, so it gets the same cascade as Delete instead of haunting the
-// picker. Only a definitive "does not exist" prunes: a transient stat
-// failure must not wipe a project that is merely unreachable.
-func (s *ProjectService) pruneMissing() error {
-	rows, err := s.manager.Global().Query(`SELECT id, dir FROM projects`)
-	if err != nil {
-		return err
-	}
-	var stale []string
-	for rows.Next() {
-		var id, dir string
-		if err := rows.Scan(&id, &dir); err != nil {
-			rows.Close()
-			return err
-		}
-		if _, err := os.Stat(dir); os.IsNotExist(err) {
-			stale = append(stale, id)
-		}
 	}
 	err = rows.Err()
 	rows.Close()
 	if err != nil {
-		return err
+		return nil, err
 	}
+	staleIDs := make(map[string]bool, len(stale))
 	for _, id := range stale {
+		staleIDs[id] = true
+		// A row pointing at a deleted directory cannot be opened, so it gets
+		// the same cascade as Delete instead of haunting the picker.
 		if _, err := s.Delete(id); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	kept := make([]types.ProjectInfo, 0, len(out)-len(stale))
+	for _, p := range out {
+		if !staleIDs[p.ID] {
+			kept = append(kept, p)
+		}
+	}
+	return withProjectKeys(kept), nil
 }
 
 // Delete closes cached session connections, removes the project's storage
@@ -168,6 +154,9 @@ func (s *ProjectService) Delete(projectID string) (bool, error) {
 	_, _ = s.manager.Global().Exec(`DELETE FROM session_layouts WHERE session_id IN (SELECT id FROM sessions WHERE project_id = ?)`, projectID)
 	if _, err := s.manager.Global().Exec(`DELETE FROM sessions WHERE project_id = ?`, projectID); err != nil {
 		return false, err
+	}
+	for _, id := range sessionIDs {
+		s.manager.InvalidateProjectIDCache(id)
 	}
 	res, err := s.manager.Global().Exec(`DELETE FROM projects WHERE id = ?`, projectID)
 	if err != nil {

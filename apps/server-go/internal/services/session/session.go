@@ -38,6 +38,9 @@ type Service struct {
 	// every later open in this process. A pointer so WithOrigin can clone
 	// the service without copying the map.
 	migrated *sync.Map
+	// contentShape caches the decisive `messages.content` column shape per
+	// session: true while the column is present, false once it is dropped.
+	contentShape *sync.Map
 	// isBusy reports whether a run is in flight on a session. Wired by the
 	// caller (the run service's IsActive) rather than imported, since run
 	// already depends on this package.
@@ -48,7 +51,7 @@ type Service struct {
 }
 
 func New(manager *db.DB) *Service {
-	return &Service{manager: manager, migrated: &sync.Map{}}
+	return &Service{manager: manager, migrated: &sync.Map{}, contentShape: &sync.Map{}}
 }
 
 // WithOrigin returns a copy of the service that tags its events with the
@@ -206,6 +209,12 @@ const sessionColumns = `id, title, cwd, project_id, model_id, provider, approval
 	thinking_level, pinned_at, settled_at, created_at, updated_at, message_count, status, deleted_at,
 	worktree_path, worktree_branch, worktree_repo, last_activity_at, last_read_at`
 
+// sessionListColumns is the subset the sidebar list and its unread derivation
+// need. Header reads use sessionColumns, which also carries model settings.
+const sessionListColumns = `id, title, cwd, project_id, pinned_at, settled_at,
+	last_activity_at, last_read_at, created_at, updated_at, message_count, status, deleted_at,
+	worktree_path, worktree_branch, worktree_repo`
+
 const sessionListOrder = `ORDER BY pinned_at IS NULL, pinned_at DESC, updated_at DESC`
 
 // ListFiltered lists sessions: limit 100, pinned first (most recently
@@ -242,7 +251,7 @@ func (s *Service) ListFiltered(f ListFilter) ([]types.SessionHeader, error) {
 	query := fmt.Sprintf(`
 		SELECT %s
 		FROM sessions WHERE %s %s LIMIT ?`,
-		sessionColumns,
+		sessionListColumns,
 		strings.Join(whereClauses, " AND "),
 		sessionListOrder,
 	)
@@ -251,7 +260,7 @@ func (s *Service) ListFiltered(f ListFilter) ([]types.SessionHeader, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	return scanSessionRows(rows)
+	return scanSessionListRows(rows)
 }
 
 // OwnedWorktreePaths lists every worktree_path claimed by a session row
@@ -281,57 +290,76 @@ func scanSessionRows(rows *sql.Rows) ([]types.SessionHeader, error) {
 	out := make([]types.SessionHeader, 0)
 	for rows.Next() {
 		var h types.SessionHeader
-		var projectID sql.NullString
-		var thinkingLevel sql.NullString
-		var pinnedAt sql.NullInt64
-		var settledAt sql.NullInt64
-		var deletedAt sql.NullInt64
+		var projectID, thinkingLevel sql.NullString
+		var pinnedAt, settledAt, deletedAt, lastActivityAt, lastReadAt sql.NullInt64
 		var wtPath, wtBranch, wtRepo sql.NullString
-		var lastActivityAt, lastReadAt sql.NullInt64
 		if err := rows.Scan(&h.ID, &h.Title, &h.Cwd, &projectID, &h.ModelID, &h.Provider,
 			&h.ApprovalMode, &thinkingLevel, &pinnedAt, &settledAt, &h.CreatedAt, &h.UpdatedAt, &h.MessageCount, &h.Status, &deletedAt,
 			&wtPath, &wtBranch, &wtRepo, &lastActivityAt, &lastReadAt); err != nil {
 			return nil, err
 		}
-		if projectID.Valid && projectID.String != "" && projectID.String != "scratch" {
-			id := projectID.String
-			h.ProjectID = &id
-		}
 		if thinkingLevel.Valid && thinkingLevel.String != "" {
 			v := thinkingLevel.String
 			h.ThinkingLevel = &v
 		}
-		if pinnedAt.Valid {
-			v := pinnedAt.Int64
-			h.PinnedAt = &v
-		}
-		if deletedAt.Valid {
-			v := deletedAt.Int64
-			h.DeletedAt = &v
-		}
-		if settledAt.Valid {
-			v := settledAt.Int64
-			h.SettledAt = &v
-		}
-		if lastActivityAt.Valid {
-			v := lastActivityAt.Int64
-			h.LastActivityAt = &v
-		}
-		if lastReadAt.Valid {
-			v := lastReadAt.Int64
-			h.LastReadAt = &v
-		}
+		fillSessionHeader(&h, projectID, pinnedAt, settledAt, deletedAt, lastActivityAt, lastReadAt, wtPath, wtBranch, wtRepo)
 		h.Unread = IsUnread(h)
-		if wtPath.Valid && wtPath.String != "" {
-			h.Worktree = &types.SessionWorktree{
-				Path:   wtPath.String,
-				Branch: wtBranch.String,
-				Repo:   wtRepo.String,
-			}
-		}
 		out = append(out, h)
 	}
 	return out, rows.Err()
+}
+
+func scanSessionListRows(rows *sql.Rows) ([]types.SessionHeader, error) {
+	out := make([]types.SessionHeader, 0)
+	for rows.Next() {
+		var h types.SessionHeader
+		var projectID sql.NullString
+		var pinnedAt, settledAt, lastActivityAt, lastReadAt, deletedAt sql.NullInt64
+		var wtPath, wtBranch, wtRepo sql.NullString
+		if err := rows.Scan(&h.ID, &h.Title, &h.Cwd, &projectID, &pinnedAt, &settledAt,
+			&lastActivityAt, &lastReadAt, &h.CreatedAt, &h.UpdatedAt, &h.MessageCount, &h.Status, &deletedAt,
+			&wtPath, &wtBranch, &wtRepo); err != nil {
+			return nil, err
+		}
+		fillSessionHeader(&h, projectID, pinnedAt, settledAt, deletedAt, lastActivityAt, lastReadAt, wtPath, wtBranch, wtRepo)
+		h.Unread = IsUnread(h)
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+func fillSessionHeader(h *types.SessionHeader, projectID sql.NullString, pinnedAt, settledAt, deletedAt, lastActivityAt, lastReadAt sql.NullInt64, wtPath, wtBranch, wtRepo sql.NullString) {
+	if projectID.Valid && projectID.String != "" && projectID.String != "scratch" {
+		id := projectID.String
+		h.ProjectID = &id
+	}
+	if pinnedAt.Valid {
+		v := pinnedAt.Int64
+		h.PinnedAt = &v
+	}
+	if deletedAt.Valid {
+		v := deletedAt.Int64
+		h.DeletedAt = &v
+	}
+	if settledAt.Valid {
+		v := settledAt.Int64
+		h.SettledAt = &v
+	}
+	if lastActivityAt.Valid {
+		v := lastActivityAt.Int64
+		h.LastActivityAt = &v
+	}
+	if lastReadAt.Valid {
+		v := lastReadAt.Int64
+		h.LastReadAt = &v
+	}
+	if wtPath.Valid && wtPath.String != "" {
+		h.Worktree = &types.SessionWorktree{
+			Path:   wtPath.String,
+			Branch: wtBranch.String,
+			Repo:   wtRepo.String,
+		}
+	}
 }
 
 // Load reads the header from the global index and history from the
@@ -382,12 +410,13 @@ func (s *Service) load(sessionID string, limit int64, before int64, includeDelet
 	headers := []types.SessionHeader{*header}
 
 	// The content column exists only while the stage-6 migration is pending or
-	// its audit refused the drop; a literal keeps one query shape for both.
-	contentSel := "''"
-	if hasContentColumn(conn) {
-		contentSel = "content"
+	// its audit refused the drop; literals keep one query shape for both and
+	// avoid reading split columns that cannot be used in that state.
+	contentSel, skeletonSel, stateSel := "''", "skeleton", "split_state"
+	if s.contentColumnPresent(sessionID, conn) {
+		contentSel, skeletonSel, stateSel = "content", "''", "0"
 	}
-	query := `SELECT ` + contentSel + `, created_at, rowid, id, skeleton, split_state FROM messages`
+	query := `SELECT ` + contentSel + `, created_at, rowid, id, ` + skeletonSel + `, ` + stateSel + ` FROM messages`
 	var args []any
 	if before > 0 {
 		query += ` WHERE rowid < ?`

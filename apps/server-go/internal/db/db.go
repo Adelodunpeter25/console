@@ -24,6 +24,9 @@ type DB struct {
 	sessionDBs map[string]*sql.DB
 	order      []string
 	isBusy     func(sessionID string) bool
+	// A cached "" is a known session with no project; a missing key is an
+	// unknown session or one whose project id has never been resolved.
+	projectIDs map[string]string
 }
 
 type OpenOptions struct {
@@ -71,6 +74,7 @@ func Open(opts OpenOptions) (*DB, error) {
 		storageDir: storageDir,
 		global:     global,
 		sessionDBs: make(map[string]*sql.DB),
+		projectIDs: make(map[string]string),
 	}, nil
 }
 
@@ -93,6 +97,33 @@ func (d *DB) Global() *sql.DB {
 
 func (d *DB) StorageDir() string {
 	return d.storageDir
+}
+
+// ProjectIDFromCache returns a resolved session's project id. ok is false
+// when there is no entry, so an empty project id still counts as a hit.
+func (d *DB) ProjectIDFromCache(sessionID string) (string, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	id, ok := d.projectIDs[sessionID]
+	return id, ok
+}
+
+// CacheProjectID remembers a known session's normalized project id.
+func (d *DB) CacheProjectID(sessionID, projectID string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.projectIDs == nil {
+		d.projectIDs = make(map[string]string)
+	}
+	d.projectIDs[sessionID] = projectID
+}
+
+// InvalidateProjectIDCache drops a cached id after the session row is
+// deleted or its project changes. Deleting a key is safe when absent.
+func (d *DB) InvalidateProjectIDCache(sessionID string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	delete(d.projectIDs, sessionID)
 }
 
 // SetBusyCheck configures a probe that reports whether a session is actively
