@@ -5,7 +5,7 @@ use std::rc::Rc;
 use console_core::ForwardedPort;
 use gpui::{
     App, IntoElement, ParentElement, RenderOnce, StatefulInteractiveElement, Styled, Window, div,
-    prelude::*, px,
+    prelude::*, px, uniform_list,
 };
 
 use crate::primitives::menu::{MenuAlign, popover};
@@ -82,18 +82,31 @@ impl RenderOnce for PortsPopover {
                         .child("No active forwarded ports")
                         .into_any_element()
                 } else {
+                    // Virtualized: only the visible rows are built, and the list
+                    // keeps its own scroll state, so scrolling and hovering a row
+                    // never rebuild the rest.
+                    let handle = handle.clone();
+                    let rows = ports.clone();
+                    let (on_open, on_unforward) = (on_open.clone(), on_unforward.clone());
                     div()
-                        .id("ports-popover-scroll")
-                        .max_h(MAX_LIST_HEIGHT)
-                        .overflow_y_scroll()
+                        .h(px(count.min(MAX_VISIBLE_ROWS) as f32 * ROW_SLOT))
                         .on_scroll(|_, _, cx| cx.stop_propagation())
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.0))
-                        .children(
-                            ports
-                                .iter()
-                                .map(|p| port_row(p, &theme, handle, &on_open, &on_unforward)),
+                        .child(
+                            uniform_list("ports-popover-list", count, move |range, _, cx| {
+                                let theme = Theme::current(cx);
+                                range
+                                    .map(|ix| {
+                                        port_row(
+                                            &rows[ix],
+                                            &theme,
+                                            &handle,
+                                            &on_open,
+                                            &on_unforward,
+                                        )
+                                    })
+                                    .collect::<Vec<_>>()
+                            })
+                            .size_full(),
                         )
                         .into_any_element()
                 };
@@ -139,8 +152,9 @@ impl RenderOnce for PortsPopover {
     }
 }
 
-/// Six rows (28px + 2px gap) before the list scrolls.
-const MAX_LIST_HEIGHT: gpui::Pixels = px(180.0);
+/// Each row sits in a fixed slot (28px row + 2px gap) so the list can virtualize.
+const ROW_SLOT: f32 = 30.0;
+const MAX_VISIBLE_ROWS: usize = 6;
 
 fn port_row(
     port: &ForwardedPort,
@@ -148,7 +162,7 @@ fn port_row(
     handle: &ContextMenuHandle,
     on_open: &Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
     on_unforward: &Rc<dyn Fn(u16, &mut Window, &mut App) + 'static>,
-) -> impl IntoElement {
+) -> gpui::AnyElement {
     // The popover callback takes u16 socket ports; the wire type is i32.
     let port_num = port.port as u16;
     let url = port.url.clone();
@@ -183,36 +197,42 @@ fn port_row(
     );
 
     div()
-        .h(px(28.0))
-        .flex_none()
-        .px(px(6.0))
-        .rounded(px(4.0))
-        .flex()
-        .items_center()
-        .justify_between()
-        .hover(|s| s.bg(theme.overlay))
+        .h(px(ROW_SLOT))
+        .w_full()
+        .pb(px(2.0))
         .child(
             div()
+                .size_full()
+                .px(px(6.0))
+                .rounded(px(4.0))
                 .flex()
                 .items_center()
-                .gap(px(6.0))
-                .child(div().size(px(6.0)).rounded_full().bg(theme.success))
+                .justify_between()
+                .hover(|s| s.bg(theme.overlay))
                 .child(
                     div()
-                        .text_size(px(12.5))
-                        .font_weight(gpui::FontWeight::MEDIUM)
-                        .text_color(theme.text)
-                        .child(port_num.to_string()),
+                        .flex()
+                        .items_center()
+                        .gap(px(6.0))
+                        .child(div().size(px(6.0)).rounded_full().bg(theme.success))
+                        .child(
+                            div()
+                                .text_size(px(12.5))
+                                .font_weight(gpui::FontWeight::MEDIUM)
+                                .text_color(theme.text)
+                                .child(port_num.to_string()),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(2.0))
+                        .child(open)
+                        .child(unforward),
                 ),
         )
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(2.0))
-                .child(open)
-                .child(unforward),
-        )
+        .into_any_element()
 }
 
 fn icon_button(
