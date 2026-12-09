@@ -12,10 +12,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,15 +33,13 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.console.mobile.AppContainer
 import com.console.mobile.ui.components.common.new.ActionButton
-import com.console.mobile.ui.components.common.new.BaseSheet
 import com.console.mobile.ui.components.common.new.EmptyView
 import com.console.mobile.ui.components.common.new.HeaderIconButton
 import com.console.mobile.ui.components.common.new.LoadingState
-import com.console.mobile.ui.components.common.new.OptionRow
 import com.console.mobile.ui.components.common.new.PageBottomPadding
 import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.components.common.new.SearchInput
-import com.console.mobile.ui.components.common.new.TabPill
+import com.console.mobile.ui.components.common.new.FilterDropdown
 import com.console.mobile.ui.components.common.new.TintPill
 import com.console.mobile.ui.theme.NewTheme
 import console.v1.PullRequestSummary
@@ -57,8 +55,28 @@ private enum class Scope(val wire: String, val label: String) {
 
 private enum class StateFilter(val wire: String, val label: String) {
     Open("open", "Open"),
-    Merged("merged", "Merged"),
     Closed("closed", "Closed"),
+    Merged("merged", "Merged"),
+}
+
+private enum class DraftFilter(val wire: Boolean?, val label: String) {
+    All(null, "All PRs"),
+    Drafts(true, "Drafts"),
+    Ready(false, "Ready"),
+}
+
+private enum class ChecksFilter(val wire: String?, val label: String) {
+    Any(null, "Any checks"),
+    Passing("passing", "Checks passing"),
+    Failing("failing", "Checks failing"),
+    Pending("pending", "Checks running"),
+}
+
+private enum class ReviewFilter(val wire: String?, val label: String) {
+    Any(null, "Any review"),
+    Approved("APPROVED", "Approved"),
+    Changes("CHANGES_REQUESTED", "Changes requested"),
+    Required("REVIEW_REQUIRED", "Review required"),
 }
 
 /** Pull requests across the repos the connected GitHub token can see, filtered like github.com. */
@@ -73,12 +91,11 @@ fun PullRequestsScreen(
 
     var scopeFilter by remember { mutableStateOf(Scope.Mine) }
     var stateFilter by remember { mutableStateOf(StateFilter.Open) }
-    var draftOnly by remember { mutableStateOf(false) }
-    var checks by remember { mutableStateOf<String?>(null) }
-    var review by remember { mutableStateOf<String?>(null) }
+    var draftFilter by remember { mutableStateOf(DraftFilter.All) }
+    var checksFilter by remember { mutableStateOf(ChecksFilter.Any) }
+    var reviewFilter by remember { mutableStateOf(ReviewFilter.Any) }
     var query by remember { mutableStateOf("") }
     var projectId by remember { mutableStateOf<String?>(null) }
-    var pickProject by remember { mutableStateOf(false) }
 
     var rows by remember { mutableStateOf<List<PullRequestSummary>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -90,7 +107,7 @@ fun PullRequestsScreen(
         if (scopeFilter == Scope.Repo && projectId == null) projectId = allProjects.firstOrNull()?.id
     }
 
-    LaunchedEffect(serverId, scopeFilter, stateFilter, draftOnly, projectId, reload) {
+    LaunchedEffect(serverId, scopeFilter, stateFilter, draftFilter, projectId, reload) {
         val id = serverId ?: return@LaunchedEffect
         if (scopeFilter == Scope.Repo && projectId == null) {
             rows = emptyList()
@@ -98,7 +115,7 @@ fun PullRequestsScreen(
         }
         loading = true
         error = null
-        repo.list(id, scopeFilter.wire, stateFilter.wire, projectId.takeIf { scopeFilter == Scope.Repo }, if (draftOnly) true else null)
+        repo.list(id, scopeFilter.wire, stateFilter.wire, projectId.takeIf { scopeFilter == Scope.Repo }, draftFilter.wire)
             .onSuccess { rows = it }
             .onFailure {
                 error = it.message ?: "Could not load pull requests"
@@ -107,11 +124,11 @@ fun PullRequestsScreen(
         loading = false
     }
 
-    val visible = remember(rows, checks, review, query) {
+    val visible = remember(rows, checksFilter, reviewFilter, query) {
         val q = query.trim().lowercase()
         rows.orEmpty().filter { pr ->
-            (checks == null || pr.checks_state == checks) &&
-                (review == null || pr.review_decision == review) &&
+            (checksFilter.wire == null || pr.checks_state == checksFilter.wire) &&
+                (reviewFilter.wire == null || pr.review_decision == reviewFilter.wire) &&
                 (q.isEmpty() || listOf(pr.title, pr.author, pr.head_ref_name, pr.repo_name).any { it.lowercase().contains(q) })
         }
     }
@@ -127,21 +144,21 @@ fun PullRequestsScreen(
         ) {
             SearchInput(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), placeholder = "Filter by title, author or branch")
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Scope.entries.forEach { s ->
-                    val label = if (s == Scope.Repo && scopeFilter == s) allProjects.firstOrNull { it.id == projectId }?.name ?: s.label else s.label
-                    TabPill(label, scopeFilter == s) {
-                        if (s == Scope.Repo && scopeFilter == s) pickProject = true else scopeFilter = s
-                    }
+                FilterDropdown("${scopeFilter.label}", "Show pull requests", Scope.entries, scopeFilter, { it.label }) { scopeFilter = it }
+                if (scopeFilter == Scope.Repo) {
+                    FilterDropdown(
+                        label = allProjects.firstOrNull { it.id == projectId }?.name ?: "Project",
+                        title = "Filter by project",
+                        options = allProjects.map { it.id },
+                        selected = projectId.orEmpty(),
+                        optionLabel = { id -> allProjects.firstOrNull { it.id == id }?.name ?: id },
+                        onSelect = { id -> projectId = id },
+                    )
                 }
-            }
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StateFilter.entries.forEach { s -> TabPill(s.label, stateFilter == s) { stateFilter = s } }
-                Box(Modifier.size(1.dp, 36.dp).background(NewTheme.Divider).align(Alignment.CenterVertically))
-                TabPill("Draft", draftOnly) { draftOnly = !draftOnly }
-                TabPill("Checks failing", checks == "failing") { checks = if (checks == "failing") null else "failing" }
-                TabPill("Checks passing", checks == "passing") { checks = if (checks == "passing") null else "passing" }
-                TabPill("Approved", review == "APPROVED") { review = if (review == "APPROVED") null else "APPROVED" }
-                TabPill("Changes requested", review == "CHANGES_REQUESTED") { review = if (review == "CHANGES_REQUESTED") null else "CHANGES_REQUESTED" }
+                FilterDropdown(stateFilter.label, "Filter by state", StateFilter.entries, stateFilter, { it.label }) { stateFilter = it }
+                FilterDropdown(draftFilter.label, "Filter by draft", DraftFilter.entries, draftFilter, { it.label }) { draftFilter = it }
+                FilterDropdown(checksFilter.label, "Filter by checks", ChecksFilter.entries, checksFilter, { it.label }) { checksFilter = it }
+                FilterDropdown(reviewFilter.label, "Filter by review", ReviewFilter.entries, reviewFilter, { it.label }) { reviewFilter = it }
             }
         }
         Box(Modifier.padding(top = 10.dp).fillMaxWidth().height(1.dp).background(NewTheme.Divider))
@@ -172,13 +189,6 @@ fun PullRequestsScreen(
         }
     }
 
-    if (pickProject) {
-        BaseSheet(onDismiss = { pickProject = false }, title = "Project") {
-            allProjects.forEach { p ->
-                OptionRow(title = p.name, selected = p.id == projectId, onClick = { projectId = p.id; pickProject = false })
-            }
-        }
-    }
 }
 
 @Composable
