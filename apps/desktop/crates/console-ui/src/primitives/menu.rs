@@ -1212,11 +1212,12 @@ impl RenderOnce for MenuCard {
             .track_scroll(&self.handle.scroll)
             .flex()
             .flex_col()
-            .max_h(px(if context_style { 232.0 } else { 190.0 }));
+            .max_h(px(if context_style { 260.0 } else { 190.0 }));
 
         for (index, item) in items.into_iter().enumerate() {
             list = list.child(match item {
                 MenuItem::Separator => div()
+                    .flex_none()
                     .my(px(if context_style { 6.0 } else { 4.0 }))
                     .mx(px(if context_style { 0.0 } else { 6.0 }))
                     .h(px(1.0))
