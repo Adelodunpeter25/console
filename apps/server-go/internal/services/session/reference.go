@@ -6,7 +6,8 @@
 // is inlined into a prompt or persisted into the referencing chat.
 //
 // Scope is the current chat's project by default (project_id, falling
-// back to cwd when the session carries no project). The current chat
+// back to cwd when the session carries no project). A full session id is
+// the exception: it names that chat in any project. The current chat
 // itself is never referenceable.
 package session
 
@@ -97,9 +98,10 @@ func SlugifyTitle(title string) string {
 	return strings.Trim(b.String(), "-")
 }
 
-// ResolveReference finds the chat a $ref names, scoped to the current
-// chat's project and excluding the current chat itself. Matching is
-// tiered: exact id, exact title, title slug, then fuzzy prefix/substring
+// ResolveReference finds the chat a $ref names. A full session id is looked
+// up across all projects; every other form is scoped to the current chat's
+// project. The current chat itself is never referenceable. Within a scope,
+// matching is tiered: exact title, title slug, then fuzzy prefix/substring
 // on title slug and id. An ambiguous tier is an error listing the
 // candidates, so the caller can ask for the full session id.
 func (s *Service) ResolveReference(currentSessionID, ref string) (*types.SessionHeader, error) {
@@ -113,6 +115,17 @@ func (s *Service) ResolveReference(currentSessionID, ref string) (*types.Session
 	}
 	if current == nil {
 		return nil, fmt.Errorf("current chat %q not found", currentSessionID)
+	}
+	// A complete id is an explicit pointer to one chat, so it reaches across
+	// projects. Names stay project-scoped to keep same-title chats unambiguous.
+	exactID := strings.EqualFold(ref, current.ID)
+	if exactID {
+		return nil, fmt.Errorf("%q is the current chat", ref)
+	}
+	if header, err := s.Header(ref); err != nil {
+		return nil, err
+	} else if header != nil {
+		return header, nil
 	}
 	var candidates []types.SessionHeader
 	switch {
@@ -138,7 +151,6 @@ func (s *Service) ResolveReference(currentSessionID, ref string) (*types.Session
 		slug = lower
 	}
 	tiers := []func(types.SessionHeader) bool{
-		func(h types.SessionHeader) bool { return strings.EqualFold(h.ID, ref) },
 		func(h types.SessionHeader) bool { return strings.EqualFold(h.Title, ref) },
 		func(h types.SessionHeader) bool { return SlugifyTitle(h.Title) == slug },
 		func(h types.SessionHeader) bool {
@@ -170,7 +182,7 @@ func (s *Service) ResolveReference(currentSessionID, ref string) (*types.Session
 			return nil, fmt.Errorf("%q is ambiguous: matches %s — use the full session id", ref, strings.Join(names, ", "))
 		}
 	}
-	return nil, fmt.Errorf("no chat matching %q in this project", ref)
+	return nil, fmt.Errorf("no chat matching %q in this project (use a full session id to reference another project)", ref)
 }
 
 // ReadReferencedChat resolves ref and renders the target chat's

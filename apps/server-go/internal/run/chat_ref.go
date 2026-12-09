@@ -21,7 +21,7 @@ func (s *Service) chatRefSetup(sessionID, text string) string {
 	}
 	var b strings.Builder
 	b.WriteString("<referenced_chats>\n")
-	b.WriteString("The user referenced other chats with $ref syntax. In Code Mode, fetch their transcripts using await readChat(\"<id>\") in code before answering; do not assume their contents.\n")
+	b.WriteString("The user referenced other chats with $ref syntax. A slug names a chat in this project; a full session id names a chat in any project. In Code Mode, fetch their transcripts using await readChat(\"<id>\") in code before answering; do not assume their contents.\n")
 	for _, ref := range refs {
 		header, err := s.sessions.ResolveReference(sessionID, ref)
 		if err != nil {

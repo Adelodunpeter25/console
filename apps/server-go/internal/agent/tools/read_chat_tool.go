@@ -1,5 +1,5 @@
-// read_chat tool: fetch the transcript of another chat in the same
-// project. The user names it with a $ref ($title-slug or $<session-id>)
+// read_chat tool: fetch the transcript of another chat. The user names it
+// with a $ref ($title-slug or $<session-id>)
 // in their prompt; the agent resolves it here, on demand, instead of
 // having the referenced transcript inlined into the prompt.
 package tools
@@ -24,11 +24,12 @@ type ChatReader interface {
 }
 
 // NewReadChatTool builds read_chat bound to the current session, so a
-// chat can never reference itself and can only reach its own project.
+// chat can never reference itself; name refs stay in its project and an
+// exact session id reaches any project.
 // A nil reader reports unavailable (the run service always wires one).
 func NewReadChatTool(currentSessionID string, reader ChatReader) Tool {
 	return NewTool("readChat",
-		"Read the transcript of another chat in this project, named by a $reference ($title-slug or $<session-id>) the user wrote. Returns the most recent user/assistant messages; thinking and tool output are excluded. Only chats from the same project as this one can be read, and never this chat itself. When more messages exist before this page, the result ends with a before cursor: pass it back as `before` to read the next older page.",
+		"Read the transcript of another chat named by a $reference ($title-slug or $<session-id>) the user wrote. A title slug resolves within this chat's project; a full session id resolves across projects. Returns the most recent user/assistant messages; thinking and tool output are excluded. Never reads this chat itself. When more messages exist before this page, the result ends with a before cursor: pass it back as `before` to read the next older page.",
 		TierRead,
 		func(ctx context.Context, in readChatInput) (any, error) {
 			if reader == nil {
