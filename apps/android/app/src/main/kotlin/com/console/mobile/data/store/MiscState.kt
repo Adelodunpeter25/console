@@ -112,6 +112,25 @@ data class McpState(
     val error: String? = null,
 )
 
+data class PromptsState(
+    val prompts: List<console.v1.Prompt> = emptyList(),
+    val loading: Boolean = false,
+    val busyPromptIds: Set<String> = emptySet(),
+    val error: String? = null,
+)
+
+/** Saved prompts belong to the server they were read from, like MCP servers. */
+class PromptsStateHolder {
+    val slices = PerServerState(PromptsState())
+    fun stateOf(serverId: String?): PromptsState = slices.get(serverId)
+    fun flowFor(serverId: String?): kotlinx.coroutines.flow.Flow<PromptsState> = slices.flowFor(serverId)
+    fun patch(serverId: String, fn: (PromptsState) -> PromptsState) = slices.patch(serverId, fn)
+    fun entry(serverId: String, id: String): console.v1.Prompt? =
+        stateOf(serverId).prompts.firstOrNull { it.id == id }
+    fun remove(serverId: String) = slices.remove(serverId)
+    fun clear() = slices.clear()
+}
+
 /** Every server's MCP server list, side by side. */
 class McpStateHolder {
     val slices = PerServerState(McpState())

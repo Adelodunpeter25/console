@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.console.mobile.AppContainer
+import com.console.mobile.core.chat.PromptChip
 import com.console.mobile.core.util.ChangeTotals
 import com.console.mobile.core.util.formatCompactCount
 import com.console.mobile.core.util.splitRing
@@ -176,7 +177,7 @@ fun ComposerPills(
     onShells: () -> Unit,
     onAutomations: () -> Unit = {},
     onChanges: () -> Unit,
-    suggestions: List<String> = emptyList(),
+    suggestions: List<PromptChip> = emptyList(),
     onSuggestion: (String) -> Unit = {},
     onEditSuggestion: (String) -> Unit = {},
     trailing: (@Composable () -> Unit)? = null,
@@ -227,11 +228,11 @@ fun ComposerPills(
             }
             // Follow-ups share the scroller, after the status pills, so a phone
             // keeps one row and the pills never lose their place.
-            suggestions.forEach { text ->
+            suggestions.forEach { item ->
                 SuggestionPill(
-                    text = text,
-                    onClick = { onSuggestion(text) },
-                    onLongClick = { onEditSuggestion(text) },
+                    label = item.label,
+                    onClick = { onSuggestion(item.prompt) },
+                    onLongClick = { onEditSuggestion(item.prompt) },
                 )
             }
         }
@@ -331,7 +332,7 @@ private fun Modifier.fadeScrollEdges(scroll: ScrollState, width: Dp = 28.dp): Mo
  * transcript show through.
  */
 @Composable
-private fun SuggestionPill(text: String, onClick: () -> Unit, onLongClick: () -> Unit) {
+private fun SuggestionPill(label: String, onClick: () -> Unit, onLongClick: () -> Unit) {
     var menuOpen by remember { mutableStateOf(false) }
     Box {
     Row(
@@ -351,7 +352,7 @@ private fun SuggestionPill(text: String, onClick: () -> Unit, onLongClick: () ->
             Icon(TablerIcons.Outline.ArrowUp, contentDescription = "Send", tint = Color.White, modifier = Modifier.size(14.dp))
         }
         Text(
-            text = text,
+            text = label,
             color = NewTheme.TextSecondary,
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium,

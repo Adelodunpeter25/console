@@ -120,6 +120,20 @@ func InitGlobalDB(db *sql.DB, path string) error {
 			PRIMARY KEY (provider, model_id)
 		);
 
+		-- Reusable prompts shown as chips. Global to the server; a project
+		-- filter can be added later without changing the list shape.
+		CREATE TABLE IF NOT EXISTS saved_prompts (
+			id TEXT PRIMARY KEY,
+			name TEXT NOT NULL,
+			content TEXT NOT NULL,
+			enabled INTEGER NOT NULL DEFAULT 1,
+			created_at INTEGER NOT NULL,
+			updated_at INTEGER NOT NULL,
+			project_id TEXT
+		);
+		CREATE UNIQUE INDEX IF NOT EXISTS idx_saved_prompts_name
+			ON saved_prompts(name COLLATE NOCASE);
+
 		-- Composer drafts synced across devices, one per chat. The body is the
 		-- console.v1.ChatDraft as protojson; updated_at is lifted out so the
 		-- last-write-wins check does not need to parse it.
@@ -207,6 +221,22 @@ func InitGlobalDB(db *sql.DB, path string) error {
 		DROP INDEX IF EXISTS idx_projects_dir;
 	`)
 	if err != nil {
+		return err
+	}
+	// Databases created before prompt scoping need the column; fresh ones
+	// already have it from the CREATE TABLE above.
+	var promptProjectCount int
+	if err := db.QueryRow(
+		`SELECT COUNT(*) FROM pragma_table_info('saved_prompts') WHERE name = 'project_id'`,
+	).Scan(&promptProjectCount); err != nil {
+		return err
+	}
+	if promptProjectCount == 0 {
+		if _, err := db.Exec(`ALTER TABLE saved_prompts ADD COLUMN project_id TEXT`); err != nil {
+			return err
+		}
+	}
+	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_saved_prompts_project ON saved_prompts(project_id, created_at)`); err != nil {
 		return err
 	}
 	// Additive migration for session DBs created before worktrees: add the

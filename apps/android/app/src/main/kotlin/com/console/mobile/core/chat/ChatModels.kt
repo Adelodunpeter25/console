@@ -14,6 +14,9 @@ import kotlinx.serialization.Serializable
 
 data class PendingQuestion(val request: AskQuestionRequest)
 
+/** A title-only chip. Saved prompts show their name; generated suggestions show their text. */
+data class PromptChip(val label: String, val prompt: String)
+
 enum class RunStatus { Working, Completed, Aborted, Failed }
 
 @Serializable

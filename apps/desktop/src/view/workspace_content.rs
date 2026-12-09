@@ -3,7 +3,7 @@ use console_ui::utils::FilePreviewKind;
 use console_ui::workspace::EmptyChatState;
 use console_ui::{
     AutomationsPill, ComposerView, ModelDropdownMenu, PickerTab, QuestionInteractionCard,
-    ShellEntry, ShellsPill, SubagentsPill, SuggestionsPill, Theme, WorkspaceFooter,
+    ShellEntry, ShellsPill, SubagentsPill, SuggestionItem, SuggestionsPill, Theme, WorkspaceFooter,
     centered_stripe, composer_pills, error_banner, notice_banner, queued_prompts_stack,
 };
 use gpui::{
@@ -1392,13 +1392,33 @@ impl ConsoleDesktopApp {
                 on_stop,
             }
         });
-        // Chips yield to queued prompts, which the user has already committed.
+        // Saved prompts and generated follow-ups share one chip row. Chips
+        // yield to queued prompts, which the user has already committed.
+        let chip_items = {
+            let mut seen = std::collections::HashSet::new();
+            let saved = pane_session_id
+                .as_deref()
+                .map(|sid| self.saved_prompts_for_session(sid))
+                .unwrap_or_default()
+                .into_iter()
+                .map(|prompt| SuggestionItem {
+                    label: prompt.name,
+                    prompt: prompt.content,
+                });
+            saved
+                .chain(snapshot.suggestions.iter().map(|text| SuggestionItem {
+                    label: text.clone(),
+                    prompt: text.clone(),
+                }))
+                .filter(|item| seen.insert(item.prompt.clone()))
+                .collect::<Vec<_>>()
+        };
         let suggestions_pill =
-            (!snapshot.suggestions.is_empty() && snapshot.queued_prompts.is_empty()).then(|| {
+            (!chip_items.is_empty() && snapshot.queued_prompts.is_empty()).then(|| {
                 let entity_pick = entity.clone();
                 let pane_for_pick = pane_id.to_owned();
                 SuggestionsPill {
-                    items: snapshot.suggestions.clone(),
+                    items: chip_items.clone(),
                     on_pick: Rc::new(move |prompt, _window, cx| {
                         if let Some(app) = entity_pick.upgrade() {
                             let pid = pane_for_pick.clone();

@@ -325,6 +325,7 @@ impl ConsoleDesktopApp {
         let Some(url) = self.env_url(env_id) else {
             return;
         };
+        self.load_saved_prompts(env_id.to_string(), cx);
         let server_id = env_id.to_string();
         let request_url = url.clone();
         cx.spawn(async move |entity, cx| {

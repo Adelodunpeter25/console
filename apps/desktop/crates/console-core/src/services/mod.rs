@@ -15,6 +15,7 @@ pub mod model_favorites;
 pub mod port;
 pub mod project;
 pub mod project_scripts;
+pub mod prompts;
 pub mod provider;
 pub mod run;
 pub mod server_auth;
@@ -46,6 +47,7 @@ pub use project::{
     is_github_not_connected, repo_task_body,
 };
 pub use project_scripts::ProjectScriptsService;
+pub use prompts::PromptService;
 pub use provider::ProviderService;
 pub use run::{RunService, RunStreamItem};
 pub use server_auth::{

@@ -5,8 +5,8 @@
 
 use console_core::{
     ApprovalMode, AskQuestionRequest, ConsoleClient, GitBranchInfo, ImageAttachment, Model,
-    ProjectInfo, ProviderCatalogEntry, QueuedPrompt, SelectedModel, SessionListItem, ThinkingLevel,
-    WorkspaceNode,
+    ProjectInfo, Prompt, ProviderCatalogEntry, QueuedPrompt, SelectedModel, SessionListItem,
+    ThinkingLevel, WorkspaceNode,
 };
 use console_ui::markdown::render::TranscriptSelection;
 use console_ui::terminal::TerminalView;
@@ -271,6 +271,8 @@ pub struct ConsoleDesktopApp {
     /// Follow-up prompt chips per session, pushed once a run settles. Never
     /// persisted; dropped on typing, sending, or the next run.
     pub suggestions: std::collections::HashMap<String, Vec<String>>,
+    /// Saved prompts by server. Chips read these without a request per render.
+    pub saved_prompts_by_server: std::collections::HashMap<String, Rc<[Prompt]>>,
     /// Horizontal scroll state of each pane's pills row, kept across
     /// renders so the edge fades know which way there is more to scroll.
     pub pills_scrolls: std::collections::HashMap<String, gpui::ScrollHandle>,

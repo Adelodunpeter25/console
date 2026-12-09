@@ -27,6 +27,8 @@ import console.v1.ModelFavorite
 import console.v1.PutDraftResponse
 import com.console.mobile.data.model.OAuthCallbackDto
 import com.console.mobile.data.model.OAuthLoginUrlDto
+import com.console.mobile.data.model.PromptUpdate
+import console.v1.Prompt
 import console.v1.ProjectInfo
 import console.v1.ProjectScriptsResult
 import console.v1.QueuedPrompt
@@ -173,6 +175,11 @@ interface ConsoleApi {
     suspend fun installIntegration(id: String): console.v1.IntegrationsResponse
     suspend fun saveProjectId(provider: String, projectId: String?)
     suspend fun listSlashCommands(sessionId: String?): List<console.v1.SlashCommandInfo>
+    // Reusable prompts shown as title-only chips; projectId filters to global plus one project.
+    suspend fun getPrompts(projectId: String? = null): List<Prompt>
+    suspend fun createPrompt(name: String, content: String, projectId: String?): Prompt
+    suspend fun updatePrompt(id: String, payload: PromptUpdate): Prompt
+    suspend fun deletePrompt(id: String)
     suspend fun assistSearchFiles(sessionId: String?, query: String, root: String?): console.v1.AssistFileSearchResponse
     suspend fun getProviderUsage(providerId: String): UsageReport?
     suspend fun getAllUsage(): Map<String, UsageReport?>

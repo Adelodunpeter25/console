@@ -35,6 +35,7 @@ pub struct SettingsWindow {
     pub(crate) model_saving: bool,
     pub(crate) model_error: Option<String>,
     pub(crate) mcp: crate::settings::mcp::McpTabState,
+    pub(crate) prompts: crate::settings::prompts::PromptTabState,
     github_token_input: Entity<ComposerInput>,
     /// Cloudflare account ID for the speech-to-text form. Created up front
     /// like the other settings inputs, so entity identity is stable across
@@ -255,6 +256,7 @@ impl SettingsWindow {
         ));
 
         let mcp = crate::settings::mcp::McpTabState::new(app.clone(), window, cx);
+        let prompts = crate::settings::prompts::PromptTabState::new(app.clone(), window, cx);
 
         // GitHub PAT field. Created up front (like the other settings inputs)
         // so its entity identity is stable across renders — rebuilding it each
@@ -340,6 +342,7 @@ impl SettingsWindow {
             model_saving: false,
             model_error: None,
             mcp,
+            prompts,
             _subscriptions: subscriptions,
         }
     }
@@ -379,7 +382,16 @@ impl SettingsWindow {
     ) {
         self.active_tab = tab;
         if tab == SettingsTab::Mcp {
-            self.mcp.fetch_mcp_servers_with_client(client, cx);
+            self.mcp.fetch_mcp_servers_with_client(client.clone(), cx);
+        }
+        if tab == SettingsTab::Prompts {
+            self.prompts.fetch_for(
+                self.app
+                    .upgrade()
+                    .and_then(|app| app.read(cx).settings_server_id()),
+                client,
+                cx,
+            );
         }
         cx.notify();
     }
@@ -414,7 +426,11 @@ impl SettingsWindow {
     /// The window root uses this to tell "close the modal" from "close the
     /// settings": one Escape must only close one thing.
     pub fn modal_open(&self) -> bool {
-        if self.is_adding_env || self.pair_modal_open || self.mcp.is_modal_open {
+        if self.is_adding_env
+            || self.pair_modal_open
+            || self.mcp.is_modal_open
+            || self.prompts.is_modal_open
+        {
             return true;
         }
         // Rename and speech-to-text dialogs keep their state on the app, so
@@ -428,6 +444,8 @@ impl SettingsWindow {
     pub fn close_modals(&mut self, cx: &mut Context<Self>) {
         self.is_adding_env = false;
         self.pair_modal_open = false;
+        self.mcp.is_modal_open = false;
+        self.prompts.is_modal_open = false;
         self.editing_env_id = None;
         // The rename dialog belongs to the app state.
         if let Some(app) = self.app.upgrade() {
@@ -574,6 +592,10 @@ impl SettingsWindow {
     ) {
         self.mcp.servers.clear();
         self.mcp.is_modal_open = false;
+        self.prompts.prompts.clear();
+        self.prompts.projects.clear();
+        self.prompts.is_modal_open = false;
+        self.prompts.fetch_for(server.clone(), client.clone(), cx);
         self.mcp.fetch_mcp_servers_for(server, client, cx);
         cx.notify();
     }
@@ -1294,6 +1316,7 @@ impl Render for SettingsWindow {
                 .into_any_element()
             }
             SettingsTab::Mcp => self.mcp.render_mcp_tab(window, cx),
+            SettingsTab::Prompts => self.prompts.render_tab(window, cx),
             SettingsTab::DeletedChats => {
                 let on_restore: Rc<dyn Fn(String, &mut Window, &mut App) + 'static> = {
                     let app_handle = self.app.clone();
@@ -1409,6 +1432,8 @@ impl Render for SettingsWindow {
         let show_pair_modal = active_tab == SettingsTab::Servers && self.pair_modal_open;
         let show_mcp_modal = active_tab == SettingsTab::Mcp && self.mcp.is_modal_open;
         let mcp_modal = self.mcp.render_mcp_modal(window, cx);
+        let show_prompt_modal = active_tab == SettingsTab::Prompts && self.prompts.is_modal_open;
+        let prompt_modal = self.prompts.render_modal(window, cx);
 
         // The account rename dialog: same shared shell. Its state lives on
         // the app, and it must be snapshotted here because the MCP tab's
@@ -1649,10 +1674,15 @@ impl Render for SettingsWindow {
                     // A modal on top of the settings closes first, and the
                     // event stops there: one Escape must not close the modal
                     // *and* the settings behind it.
-                    if this.pair_modal_open || this.is_adding_env || this.mcp.is_modal_open {
+                    if this.pair_modal_open
+                        || this.is_adding_env
+                        || this.mcp.is_modal_open
+                        || this.prompts.is_modal_open
+                    {
                         this.pair_modal_open = false;
                         this.is_adding_env = false;
                         this.mcp.is_modal_open = false;
+                        this.prompts.is_modal_open = false;
                         this.editing_env_id = None;
                         cx.stop_propagation();
                         cx.notify();
@@ -1670,6 +1700,7 @@ impl Render for SettingsWindow {
             .when(show_server_modal, |el| el.child(server_modal))
             .when(show_pair_modal, |el| el.child(pair_modal))
             .when(show_mcp_modal, |el| el.child(mcp_modal))
+            .when(show_prompt_modal, |el| el.child(prompt_modal))
             .when(show_rename_modal, |el| el.child(rename_modal))
             .when(show_stt_modal, |el| el.child(stt_modal))
             .into_any_element()

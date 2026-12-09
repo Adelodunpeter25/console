@@ -35,6 +35,7 @@ mod pagination;
 mod port_forward;
 mod project_scripts;
 mod projects;
+mod prompts;
 mod provider_credentials;
 mod providers;
 mod repo_tasks;

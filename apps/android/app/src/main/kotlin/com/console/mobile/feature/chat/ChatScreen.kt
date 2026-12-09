@@ -28,7 +28,9 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.console.mobile.AppContainer
+import com.console.mobile.data.store.collectFor
 import com.console.mobile.core.chat.ChatSessionState
+import com.console.mobile.core.chat.PromptChip
 import console.v1.GitFileEntry
 import com.console.mobile.core.chat.createChatSessionState
 import com.console.mobile.core.chat.projectForSession
@@ -173,6 +175,9 @@ fun ChatScreen(
 
     // Load detail + hydrate subagents/changes on entry; attach to server run if working.
     LaunchedEffect(sessionId) {
+        AppContainer.chatServerRouter.serverOrDefault(sessionId)?.let {
+            AppContainer.promptsRepository.loadPrompts(it)
+        }
         if (isNewChat) {
             sessionDetailLoaded = true
             loadingMessages = false
@@ -264,6 +269,8 @@ fun ChatScreen(
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val view = sessionViews[sessionId]
     val cwd = view?.sessionCwd
+    val chatServerId = AppContainer.chatServerRouter.serverOrDefault(sessionId)
+    val savedPromptState by AppContainer.promptsStateHolder.slices.collectFor(chatServerId)
 
     // The pill shows whatever this chat's Changes view is showing, so it reads
     // the same selection the Changes screen does. The working tree and a commit
@@ -465,6 +472,16 @@ fun ChatScreen(
                         selectedSubagentId = id
                     })
                 }
+                val savedChips = remember(savedPromptState.prompts, view?.projectId) {
+                    savedPromptState.prompts
+                        .filter { it.enabled && (it.project_id.isBlank() || it.project_id == view?.projectId) }
+                        .map { PromptChip(it.name, it.content) }
+                }
+                val promptChips = if (chat.running || chat.queuedPrompt != null) {
+                    emptyList()
+                } else {
+                    (savedChips + chat.suggestions.map { PromptChip(it, it) }).distinctBy { it.prompt }
+                }
                 ComposerPills(
                     subagents = subagents,
                     shellCount = liveShells.size,
@@ -476,9 +493,8 @@ fun ChatScreen(
                     onShells = { shellSheet = true },
                     onAutomations = { automationsSheet = true },
                     onChanges = { jumpToProjectTab(MobileTab.Changes) },
-                    // Queued prompts have already been committed to, and chips are
-                    // meaningless mid-run, so both yield the row.
-                    suggestions = if (chat.running || chat.queuedPrompt != null) emptyList() else chat.suggestions,
+                    // Saved prompts and generated follow-ups share the row.
+                    suggestions = promptChips,
                     onSuggestion = { AppContainer.chatRepository.sendSuggestion(sessionId, it) },
                     onEditSuggestion = { AppContainer.chatRepository.editSuggestion(sessionId, it) },
                     // The arrow half only shows while the reader is scrolled away

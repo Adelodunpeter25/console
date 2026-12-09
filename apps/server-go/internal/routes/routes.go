@@ -9,6 +9,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/git"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/layout"
 	notification "github.com/Adelodunpeter25/console/apps/server-go/internal/services/notification"
+	prompt "github.com/Adelodunpeter25/console/apps/server-go/internal/services/prompt"
 	pullrequest "github.com/Adelodunpeter25/console/apps/server-go/internal/services/pull_request"
 	settings "github.com/Adelodunpeter25/console/apps/server-go/internal/services/settings"
 	skills "github.com/Adelodunpeter25/console/apps/server-go/internal/services/skills"
@@ -111,6 +112,7 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	app.Use(RequireDeviceToken(authManager))
 
 	RegisterFavoriteRoutes(app, favorite.NewService(cfg.DB))
+	RegisterPromptRoutes(app, prompt.NewService(cfg.DB))
 	draftService := draft.NewService(cfg.DB)
 	RegisterDraftRoutes(app, draftService)
 	RegisterLayoutRoutes(app, layout.NewService(cfg.DB))

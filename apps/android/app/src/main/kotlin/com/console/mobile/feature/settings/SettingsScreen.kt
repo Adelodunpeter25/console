@@ -24,6 +24,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.BrandGithubCopilot
 import io.github.lyxnx.compose.ui.tablericons.outline.Folder
+import io.github.lyxnx.compose.ui.tablericons.outline.MessageChatbot
 import io.github.lyxnx.compose.ui.tablericons.outline.Package
 import io.github.lyxnx.compose.ui.tablericons.outline.PlugConnected
 import io.github.lyxnx.compose.ui.tablericons.outline.Trash
@@ -50,7 +51,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import io.github.lyxnx.compose.ui.tablericons.outline.ChevronRight
 
-enum class SettingsSection { Servers, Providers, Models, Integrations, Projects, DeletedChats, Mcp }
+enum class SettingsSection { Servers, Providers, Models, Integrations, Projects, DeletedChats, Mcp, Prompts }
 
 /**
  * Port of screens/settings/settings-screen.tsx.
@@ -97,6 +98,7 @@ fun SettingsScreen(
             SettingsSection.Integrations -> IntegrationsSettings(onBack = { section = null })
             SettingsSection.Projects -> ProjectsSettings(onBack = { section = null }, onAddProject = onAddProject)
             SettingsSection.Mcp -> McpSettings(onBack = { section = null })
+            SettingsSection.Prompts -> PromptsSettings(onBack = { section = null })
             SettingsSection.DeletedChats -> DeletedChatsSettings(onBack = { section = null })
         }
     }
@@ -128,6 +130,7 @@ private fun SettingsLanding(onBack: () -> Unit, onOpen: (SettingsSection) -> Uni
                 NavRow(icon = TablerIcons.Outline.BrandGithubCopilot, title = "Models") { onOpen(SettingsSection.Models) }
                 NavRow(icon = TablerIcons.Outline.Package, title = "Integrations") { onOpen(SettingsSection.Integrations) }
                 NavRow(icon = TablerIcons.Outline.PlugConnected, title = "MCP Servers") { onOpen(SettingsSection.Mcp) }
+                NavRow(icon = TablerIcons.Outline.MessageChatbot, title = "Prompts") { onOpen(SettingsSection.Prompts) }
             }
             Section("Projects & chats") {
                 NavRow(icon = TablerIcons.Outline.Folder, title = "Projects") { onOpen(SettingsSection.Projects) }

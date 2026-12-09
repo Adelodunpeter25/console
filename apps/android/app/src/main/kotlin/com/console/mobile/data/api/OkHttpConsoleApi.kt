@@ -42,6 +42,7 @@ import console.v1.GitCommitFilesResponse
 import console.v1.GitCommitsResponse
 import console.v1.GitDiffResponse
 import console.v1.GitStatusSummary
+import console.v1.Prompt
 import console.v1.ProjectInfo
 import console.v1.ProjectScriptsResult
 import console.v1.QueuedPrompt
@@ -49,6 +50,7 @@ import console.v1.ScriptRun
 import console.v1.SetFavoriteRequest
 import console.v1.UsageReport
 import com.console.mobile.data.model.OAuthCallbackDto
+import com.console.mobile.data.model.PromptUpdate
 import com.console.mobile.data.model.GitHubTokenDto
 import com.console.mobile.data.model.ProviderCredentialRequest
 import com.console.mobile.data.model.OAuthLoginUrlDto
@@ -123,6 +125,7 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
     private val fsEntryAdapter by lazy { wireMoshi.adapter(FsTreeEntry::class.java) }
     private val fileSearchAdapter by lazy { wireMoshi.adapter(FileSearchResult::class.java) }
     private val slashCommandAdapter by lazy { wireMoshi.adapter(SlashCommandInfo::class.java) }
+    private val promptAdapter by lazy { wireMoshi.adapter(Prompt::class.java) }
     private val authStatusAdapter by lazy { wireMoshi.adapter(AuthStatusResponse::class.java) }
     private val loginUrlAdapter by lazy { wireMoshi.adapter(OAuthLoginUrlResponse::class.java) }
     private val accountMutationAdapter by lazy { wireMoshi.adapter(console.v1.AccountMutationResponse::class.java) }
@@ -869,6 +872,40 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         val raw = http.get(path)
         val items = http.unwrapOrRaw(raw, JsonArray.serializer(), "list slash commands")
         return items.mapNotNull { slashCommandAdapter.fromJson(it.toString()) }
+    }
+
+    override suspend fun getPrompts(projectId: String?): List<Prompt> {
+        val params = projectId?.takeIf { it.isNotBlank() }?.let { mapOf("projectId" to it) } ?: emptyMap()
+        val raw = http.get("/api/prompts", params)
+        val items = http.unwrap(raw, JsonArray.serializer(), "list prompts")
+        return items.mapNotNull { promptAdapter.fromJson(it.toString()) }
+    }
+
+    override suspend fun createPrompt(name: String, content: String, projectId: String?): Prompt {
+        val body = buildJsonObject {
+            put("name", name.trim())
+            put("content", content.trim())
+            put("projectId", projectId?.trim().orEmpty())
+        }.toString()
+        val raw = http.post("/api/prompts", body)
+        return http.unwrapOrRawAdapter(raw, promptAdapter, "create prompt")
+    }
+
+    override suspend fun updatePrompt(id: String, payload: PromptUpdate): Prompt {
+        val body = buildJsonObject {
+            payload.name?.let { put("name", it) }
+            payload.content?.let { put("content", it) }
+            payload.enabled?.let { put("enabled", it) }
+            if (payload.clearProjectId) put("projectId", "")
+            else payload.projectId?.let { put("projectId", it) }
+        }.toString()
+        val raw = http.patch("/api/prompts/${enc(id)}", body)
+        return http.unwrapOrRawAdapter(raw, promptAdapter, "update prompt")
+    }
+
+    override suspend fun deletePrompt(id: String) {
+        val raw = http.delete("/api/prompts/${enc(id)}")
+        ensureOk(raw, "delete prompt")
     }
 
     override suspend fun assistSearchFiles(sessionId: String?, query: String, root: String?): AssistFileSearchResponse {

@@ -193,6 +193,12 @@ fn command_palette_entries(
             &["tools", "context servers", "plugins"][..],
         ),
         (
+            console_ui::settings::SettingsTab::Prompts,
+            IconName::Compose,
+            "Prompts",
+            &["saved prompts", "reusable prompts", "chips"][..],
+        ),
+        (
             console_ui::settings::SettingsTab::Projects,
             IconName::Folder,
             "Projects",

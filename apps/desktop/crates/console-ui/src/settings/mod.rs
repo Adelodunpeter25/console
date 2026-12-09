@@ -11,6 +11,7 @@ pub mod mcp_page;
 pub mod modal;
 pub mod models_page;
 pub mod projects_page;
+pub mod prompts_page;
 pub mod providers_page;
 pub mod server_modal;
 pub mod servers_page;
@@ -30,6 +31,7 @@ pub use mcp_page::*;
 pub use modal::*;
 pub use models_page::*;
 pub use projects_page::*;
+pub use prompts_page::*;
 pub use providers_page::*;
 pub use server_modal::*;
 pub use servers_page::*;
@@ -51,6 +53,7 @@ pub enum SettingsTab {
     Models,
     Integrations,
     Mcp,
+    Prompts,
     DeletedChats,
     Keybindings,
     Browser,
@@ -71,6 +74,7 @@ impl SettingsTab {
             Self::Models => "Models",
             Self::Integrations => "Integrations",
             Self::Mcp => "MCP Servers",
+            Self::Prompts => "Prompts",
             Self::DeletedChats => "Deleted Chats",
             Self::Keybindings => "Keyboard Shortcuts",
             Self::Browser => "Browser",
@@ -87,6 +91,7 @@ impl SettingsTab {
             Self::Models => "models",
             Self::Integrations => "integrations",
             Self::Mcp => "mcp",
+            Self::Prompts => "prompts",
             Self::DeletedChats => "deleted-chats",
             Self::Keybindings => "keybindings",
             Self::Browser => "browser",
@@ -103,6 +108,7 @@ impl SettingsTab {
             "models" => Some(Self::Models),
             "integrations" => Some(Self::Integrations),
             "mcp" => Some(Self::Mcp),
+            "prompts" => Some(Self::Prompts),
             "deleted-chats" | "deletedChats" => Some(Self::DeletedChats),
             "keybindings" => Some(Self::Keybindings),
             "browser" => Some(Self::Browser),

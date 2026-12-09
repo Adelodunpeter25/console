@@ -3,3 +3,4 @@
 //! flows (like the MCP connect sequence) live next to their state instead
 //! of inside one giant render method.
 pub mod mcp;
+pub mod prompts;

@@ -24,6 +24,7 @@ import com.console.mobile.data.repo.ProjectRepository
 import com.console.mobile.data.repo.PortsRepository
 import com.console.mobile.data.repo.PullRequestRepository
 import com.console.mobile.data.repo.ProviderRepository
+import com.console.mobile.data.repo.PromptsRepository
 import com.console.mobile.data.repo.ScriptsRepository
 import com.console.mobile.data.repo.SessionRepository
 import com.console.mobile.data.repo.TerminalRepository
@@ -36,6 +37,7 @@ import com.console.mobile.data.store.EnvironmentsStateHolder
 import com.console.mobile.data.store.FsStateHolder
 import com.console.mobile.data.store.IntegrationsStateHolder
 import com.console.mobile.data.store.McpStateHolder
+import com.console.mobile.data.store.PromptsStateHolder
 import com.console.mobile.data.store.ProjectStateHolder
 import com.console.mobile.data.store.ProviderStateHolder
 import com.console.mobile.data.store.SessionStateHolder
@@ -122,6 +124,7 @@ object AppContainer {
         providerRepository.loadProviders(serverId)
         providerRepository.loadApprovalModes(serverId)
         usageRepository.loadAllUsage(serverId)
+        promptsRepository.loadPrompts(serverId)
         authRepository.loadStatus(serverId)
         backgroundScope.launch { authRepository.loadSttStatus(serverId) }
     }
@@ -166,6 +169,9 @@ object AppContainer {
     lateinit var mcpStateHolder: McpStateHolder
         private set
 
+    lateinit var promptsStateHolder: PromptsStateHolder
+        private set
+
     lateinit var integrationsStateHolder: IntegrationsStateHolder
         private set
 
@@ -198,6 +204,9 @@ object AppContainer {
         private set
 
     lateinit var mcpRepository: McpRepository
+        private set
+
+    lateinit var promptsRepository: PromptsRepository
         private set
 
     lateinit var gitRepository: GitRepository
@@ -315,6 +324,7 @@ object AppContainer {
         fsStateHolder = FsStateHolder()
         usageStateHolder = UsageStateHolder()
         mcpStateHolder = McpStateHolder()
+        promptsStateHolder = PromptsStateHolder()
         integrationsStateHolder = IntegrationsStateHolder()
         terminalStateHolder = TerminalStateHolder()
         environmentsStateHolder = EnvironmentsStateHolder()
@@ -364,6 +374,10 @@ object AppContainer {
         mcpRepository = McpRepository(
             servers = settingsServers,
             mcpState = mcpStateHolder,
+        )
+        promptsRepository = PromptsRepository(
+            servers = settingsServers,
+            promptsState = promptsStateHolder,
         )
         integrationsRepository = IntegrationsRepository(
             servers = settingsServers,
@@ -450,6 +464,7 @@ object AppContainer {
                 backgroundScope.launch { portsRepository.stop(id) }
                 terminalRepository.closeServer(id)
                 scriptsRepository.clear(id)
+                promptsStateHolder.remove(id)
             },
             onServersChanged = {
                 sessionRepository.loadAllServers()

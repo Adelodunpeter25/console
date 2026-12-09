@@ -690,6 +690,7 @@ impl ConsoleDesktopApp {
             question_selected: std::collections::HashMap::new(),
             queued_prompts: std::collections::HashMap::new(),
             suggestions: std::collections::HashMap::new(),
+            saved_prompts_by_server: std::collections::HashMap::new(),
             pills_scrolls: std::collections::HashMap::new(),
             agent_notices: std::collections::HashMap::new(),
             error_message: None,

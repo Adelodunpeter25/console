@@ -37,7 +37,8 @@ pub use autocomplete::{
 };
 pub use chat_loading_skeleton::chat_loading_skeleton;
 pub use composer_pills::{
-    AutomationsPill, ShellEntry, ShellsPill, SubagentsPill, SuggestionsPill, composer_pills,
+    AutomationsPill, ShellEntry, ShellsPill, SubagentsPill, SuggestionItem, SuggestionsPill,
+    composer_pills,
 };
 pub(crate) use composer_view::plan_mode_stripes;
 pub use composer_view::{ComposerAnnotation, ComposerComment, ComposerView};

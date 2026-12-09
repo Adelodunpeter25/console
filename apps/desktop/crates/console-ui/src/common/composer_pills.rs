@@ -42,9 +42,16 @@ const SUGGESTION_COLLAPSED_WIDTH: f32 = 260.0;
 const SUGGESTION_EXPANDED_MAX_WIDTH: f32 = 560.0;
 type PickHandler = Rc<dyn Fn(String, &mut Window, &mut App) + 'static>;
 
-/// Follow-up prompts that fill the rest of the row and scroll sideways.
+/// One chip: its visible label and the body sent when it is picked.
+#[derive(Clone)]
+pub struct SuggestionItem {
+    pub label: String,
+    pub prompt: String,
+}
+
+/// Saved prompts and generated follow-ups that fill the rest of the row.
 pub struct SuggestionsPill {
-    pub items: Vec<String>,
+    pub items: Vec<SuggestionItem>,
     pub on_pick: PickHandler,
     pub on_edit: PickHandler,
 }
@@ -231,7 +238,7 @@ pub fn composer_pills(
                 .items
                 .into_iter()
                 .enumerate()
-                .map(|(index, text)| {
+                .map(|(index, item)| {
                     let menu_id = format!("{key}-suggestion-menu-{index}");
                     let hover = window.use_keyed_state(
                         ElementId::Name(format!("{key}-suggestion-hover-{index}").into()),
@@ -245,7 +252,8 @@ pub fn composer_pills(
                     );
                     let chip = suggestion_pill(
                         format!("{key}-suggestion-{index}"),
-                        text.clone(),
+                        item.label.clone(),
+                        item.prompt.clone(),
                         on_pick.clone(),
                         hover,
                         bounds,
@@ -260,8 +268,8 @@ pub fn composer_pills(
                         .clone();
                     let on_send = on_pick.clone();
                     let on_edit = suggestions.on_edit.clone();
-                    let send_text = text.clone();
-                    let edit_text = text;
+                    let send_text = item.prompt.clone();
+                    let edit_text = item.prompt;
                     context_menu(
                         chip,
                         ElementId::Name(menu_id.into()),
@@ -478,14 +486,15 @@ fn pill(
 /// send button so it reads as clickable rather than informational.
 fn suggestion_pill(
     id: String,
-    text: String,
+    label: String,
+    prompt: String,
     on_pick: PickHandler,
     hover: Entity<Cell<bool>>,
     bounds: Entity<Cell<Option<Bounds<Pixels>>>>,
     theme: Theme,
     cx: &App,
 ) -> Stateful<Div> {
-    let picked = text.clone();
+    let picked = prompt.clone();
     let hovered = hover.read(cx).get();
     let chip_bounds = bounds.read(cx).get();
     let set_hover = hover;
@@ -521,7 +530,7 @@ fn suggestion_pill(
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme.text_secondary)
                     .truncate()
-                    .child(text.clone()),
+                    .child(label.clone()),
             );
         deferred(
             anchored()
@@ -585,6 +594,6 @@ fn suggestion_pill(
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(theme.text_secondary)
                 .truncate()
-                .child(text),
+                .child(label),
         )
 }

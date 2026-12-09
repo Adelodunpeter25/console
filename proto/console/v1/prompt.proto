@@ -1,0 +1,44 @@
+syntax = "proto3";
+
+package console.v1;
+
+option go_package = "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1;consolev1";
+
+// Reusable user prompts (/api/prompts). A prompt is global when project_id
+// is empty, otherwise it belongs to one project. Prompt bodies are plain
+// user text, not instructions the agent discovers on its own: the client
+// sends the body when the user picks the prompt.
+
+message Prompt {
+  string id = 1;
+  string name = 2;
+  string content = 3;
+  bool enabled = 4;
+  // int64 timestamps encode as protojson strings.
+  int64 created_at = 5;
+  int64 updated_at = 6;
+  // Empty means global; otherwise this is a project id.
+  string project_id = 7;
+}
+
+message CreatePromptRequest {
+  string name = 1;
+  string content = 2;
+  // Empty means global.
+  string project_id = 3;
+}
+
+// Only present fields change; absent enabled stays distinct from false so a
+// toggle does not have to resend the name and content. project_id likewise
+// stays unchanged when absent; an empty value makes the prompt global.
+message UpdatePromptRequest {
+  optional string name = 1;
+  optional string content = 2;
+  optional bool enabled = 3;
+  optional string project_id = 4;
+}
+
+message DeletePromptResponse {
+  string id = 1;
+  bool deleted = 2;
+}
