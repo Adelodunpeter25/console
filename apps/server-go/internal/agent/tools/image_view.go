@@ -22,12 +22,15 @@ import (
 const readMaxImageBytes = 10 * 1024 * 1024
 
 // ImageDescriber renders an image to prose for a run model that cannot see
-// one. ok=false means no vision path is available and the caller must fall
-// back to a placeholder — never a silent omission.
+// one. A non-nil error means the attempt was made and failed, and its text
+// reaches the model: a configured-but-broken vision model (expired credential,
+// exhausted quota, timeout) is a different problem from an absent one, and
+// collapsing the two into "no vision model is configured" sent an agent
+// hunting for a bug in the wrong place.
 type ImageDescriber interface {
 	// Describe returns a concise visual description. hint carries the file
 	// path so the description can refer to what was read.
-	Describe(ctx context.Context, mime string, data []byte, hint string) (description string, ok bool)
+	Describe(ctx context.Context, mime string, data []byte, hint string) (description string, err error)
 }
 
 // ReadFileOptions tunes the read_file tool. The zero value is the static
@@ -118,13 +121,20 @@ func describeImageText(path string, p imageutil.Payload, visionModel, descriptio
 }
 
 // placeholderImageText is the recoverable dead end: it names the image, why it
-// cannot be seen, and the fix (configure a vision role).
-func placeholderImageText(path string, p imageutil.Payload, runModel string) string {
+// cannot be seen, and the fix. visionFailure carries the real reason a handoff
+// was attempted and failed, when there was one.
+func placeholderImageText(path string, p imageutil.Payload, runModel, visionFailure string) string {
+	header := fmt.Sprintf("Cannot view %s: %s.", path, imageDescriptor(p))
+	if visionFailure != "" {
+		return header + " The vision model failed, so the image was not described: " + visionFailure +
+			". Fix that model's credential or quota in Settings → Models → Vision, or read the file as text."
+	}
 	who := "The active model"
 	if runModel != "" {
 		who = fmt.Sprintf("The active model (%s)", runModel)
 	}
-	return fmt.Sprintf("Cannot view %s: %s. %s has no image support and no vision model is configured. Set one in Settings → Models → Vision, or read the file as text.", path, imageDescriptor(p), who)
+	return header + " " + who + " cannot take image input and no vision model is configured." +
+		" Set one in Settings → Models → Vision, or read the file as text."
 }
 
 // binaryExtensions are known-binary, non-image suffixes rejected without

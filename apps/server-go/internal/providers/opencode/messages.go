@@ -14,7 +14,14 @@ import (
 
 // ConvertChatMessages maps the loop's typed and JSON-decoded history to
 // OpenAI-compatible Chat Completions messages.
-func ConvertChatMessages(messages []any) []map[string]any {
+//
+// hoistToolImages is true when the run model accepts image input. This wire
+// format carries a tool message's content as a plain string, so an inline image
+// part cannot ride inside it; instead the images are re-sent in the user
+// message that follows the tool results. Without that, every image-producing
+// tool (read_file, screenshots, browser snapshots, MCP content) is silently
+// replaced by an omission note even for a model that can see perfectly well.
+func ConvertChatMessages(messages []any, hoistToolImages bool) []map[string]any {
 	out := make([]map[string]any, 0, len(messages))
 	for _, message := range messages {
 		if user, ok := asUserMessage(message); ok {
@@ -34,11 +41,25 @@ func ConvertChatMessages(messages []any) []map[string]any {
 			continue
 		}
 		if results, ok := asToolResultMessage(message); ok {
+			var hoisted []loop.ImageAttachment
 			for _, result := range results {
+				text := toolResultText(result)
+				if hoistToolImages {
+					if images := toolResultImages(result.Content); len(images) > 0 {
+						text = toolResultTextExcludingImages(result)
+						hoisted = append(hoisted, images...)
+					}
+				}
 				out = append(out, map[string]any{
 					"role":         "tool",
 					"tool_call_id": result.ToolCallID,
-					"content":      toolResultText(result),
+					"content":      text,
+				})
+			}
+			if len(hoisted) > 0 {
+				out = append(out, map[string]any{
+					"role":    "user",
+					"content": chatImagesContent(hoisted, ""),
 				})
 			}
 		}
@@ -51,7 +72,11 @@ func ConvertChatMessages(messages []any) []map[string]any {
 
 // ConvertResponsesMessages maps loop history to Codex-compatible Responses
 // input items. Plain third-party reasoning is intentionally omitted.
-func ConvertResponsesMessages(messages []any) []map[string]any {
+//
+// hoistToolImages follows ConvertChatMessages: a function_call_output item
+// carries a string, so images a tool returned are re-sent as a following user
+// item instead of being dropped.
+func ConvertResponsesMessages(messages []any, hoistToolImages bool) []map[string]any {
 	out := make([]map[string]any, 0, len(messages))
 	for _, message := range messages {
 		if user, ok := asUserMessage(message); ok {
@@ -92,11 +117,25 @@ func ConvertResponsesMessages(messages []any) []map[string]any {
 			continue
 		}
 		if results, ok := asToolResultMessage(message); ok {
+			var hoisted []loop.ImageAttachment
 			for _, result := range results {
+				text := toolResultText(result)
+				if hoistToolImages {
+					if images := toolResultImages(result.Content); len(images) > 0 {
+						text = toolResultTextExcludingImages(result)
+						hoisted = append(hoisted, images...)
+					}
+				}
 				out = append(out, map[string]any{
 					"type":    "function_call_output",
 					"call_id": result.ToolCallID,
-					"output":  toolResultText(result),
+					"output":  text,
+				})
+			}
+			if len(hoisted) > 0 {
+				out = append(out, map[string]any{
+					"role":    "user",
+					"content": responsesImagesContent(hoisted),
 				})
 			}
 		}
@@ -326,6 +365,115 @@ func callArguments(call tools.ToolCall) string {
 	}
 	raw, _ := json.Marshal(string(call.Arguments))
 	return string(raw)
+}
+
+// toolResultImages extracts a tool result's inline image parts as attachments,
+// in order. Only the two slice shapes the tools produce are recognized; a plain
+// string result has no images by construction.
+func toolResultImages(content any) []loop.ImageAttachment {
+	var items []map[string]any
+	switch v := content.(type) {
+	case []map[string]any:
+		items = v
+	case []any:
+		for _, item := range v {
+			if m, ok := item.(map[string]any); ok {
+				items = append(items, m)
+			}
+		}
+	default:
+		return nil
+	}
+	var out []loop.ImageAttachment
+	for _, item := range items {
+		if item["type"] != "image" {
+			continue
+		}
+		data := stringValue(item["data"])
+		if data == "" {
+			continue
+		}
+		// An unsupported mime is skipped rather than forwarded: the provider
+		// rejects the whole request over one bad part, so dropping a single
+		// image degrades better than failing the turn.
+		mime := imageutil.NormalizeProviderMime(stringValue(item["mimeType"]))
+		if mime == "" {
+			continue
+		}
+		out = append(out, loop.ImageAttachment{Data: data, MimeType: mime})
+	}
+	return out
+}
+
+// toolResultTextExcludingImages renders a result whose images were hoisted into
+// a following user message, so its text does not also claim they were omitted.
+// A result that was nothing but images says where they went, because a tool
+// message with empty content is rejected by some gateways.
+func toolResultTextExcludingImages(result tools.ToolResult) string {
+	text := strings.TrimSpace(flattenToolResult(textOnlyParts(result.Content)))
+	if text == "" {
+		return "(the tool returned an image; it follows in the next message)"
+	}
+	if result.IsError {
+		return "Error: " + text
+	}
+	return text
+}
+
+// textOnlyParts drops image parts from a tool result's content, preserving the
+// slice shape so flattenToolResult renders the rest unchanged.
+func textOnlyParts(content any) any {
+	switch v := content.(type) {
+	case []map[string]any:
+		kept := make([]map[string]any, 0, len(v))
+		for _, item := range v {
+			if item["type"] != "image" {
+				kept = append(kept, item)
+			}
+		}
+		return kept
+	case []any:
+		kept := make([]any, 0, len(v))
+		for _, item := range v {
+			if m, ok := item.(map[string]any); ok && m["type"] == "image" {
+				continue
+			}
+			kept = append(kept, item)
+		}
+		return kept
+	default:
+		return content
+	}
+}
+
+// chatImagesContent renders hoisted images as a Chat Completions user content
+// array, carrying the given text first when there is any.
+func chatImagesContent(images []loop.ImageAttachment, text string) any {
+	content := make([]map[string]any, 0, len(images)+1)
+	if strings.TrimSpace(text) != "" {
+		content = append(content, map[string]any{"type": "text", "text": text})
+	}
+	for _, image := range images {
+		content = append(content, map[string]any{
+			"type": "image_url",
+			"image_url": map[string]any{
+				"url": fmt.Sprintf("data:%s;base64,%s", image.MimeType, image.Data),
+			},
+		})
+	}
+	return content
+}
+
+// responsesImagesContent is chatImagesContent for the Responses wire shape.
+func responsesImagesContent(images []loop.ImageAttachment) []map[string]any {
+	content := make([]map[string]any, 0, len(images))
+	for _, image := range images {
+		content = append(content, map[string]any{
+			"type":      "input_image",
+			"image_url": fmt.Sprintf("data:%s;base64,%s", image.MimeType, image.Data),
+		})
+	}
+	return content
 }
 
 func toolResultText(result tools.ToolResult) string {

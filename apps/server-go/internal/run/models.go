@@ -66,14 +66,15 @@ func (s *Service) resolveModel(ctx context.Context, providerID, modelID string) 
 	}
 }
 
-// DeliversToolResultImages reports whether a provider renders inline images
-// carried by a tool result. Claude sends them natively; Codex, Antigravity,
-// and Devin forward them in their own wire shapes. Other adapters (e.g.
-// OpenCode) redact them to a placeholder before the request is built,
-// regardless of the model's declared capability.
+// DeliversToolResultImages reports whether a provider gets an image carried by
+// a tool result in front of the model. Claude, Codex, Antigravity, and Devin
+// forward them in their own wire shapes. OpenCode's Chat Completions and
+// Responses formats cannot put an image inside a tool result, so its adapter
+// hoists them into a following user message — same outcome, different shape.
+// Only the model's own image support gates delivery now.
 func DeliversToolResultImages(providerID string) bool {
 	switch providerID {
-	case "claude", "codex", "antigravity", "devin":
+	case "claude", "codex", "antigravity", "devin", "opencode":
 		return true
 	}
 	return false
@@ -153,22 +154,25 @@ type visionDescriber struct {
 	pins *accountPins
 }
 
-func (d *visionDescriber) Describe(ctx context.Context, mime string, data []byte, hint string) (string, bool) {
+func (d *visionDescriber) Describe(ctx context.Context, mime string, data []byte, hint string) (string, error) {
 	vm, ok := d.s.resolveVision(d.fallback)
 	if !ok {
-		return "", false
+		return "", fmt.Errorf("the configured vision role does not resolve to a model that takes images")
 	}
 	provider, err := d.s.Lookup(vm.Provider)
 	if err != nil {
-		return "", false
+		return "", fmt.Errorf("%s/%s could not be loaded: %w", vm.Provider, vm.ID, err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	desc := vision.Describe(ctx, provider, vm.ID, mime, data, hint, d.pins.forProvider(vm.Provider))
-	if strings.TrimSpace(desc) == "" {
-		return "", false
+	desc, err := vision.Describe(ctx, provider, vm.ID, mime, data, hint, d.pins.forProvider(vm.Provider))
+	if err != nil {
+		return "", fmt.Errorf("%s/%s: %w", vm.Provider, vm.ID, err)
 	}
-	return desc, true
+	if strings.TrimSpace(desc) == "" {
+		return "", fmt.Errorf("%s/%s returned an empty description", vm.Provider, vm.ID)
+	}
+	return strings.TrimSpace(desc), nil
 }
 
 // roleRef reads one configured model-role reference from settings.

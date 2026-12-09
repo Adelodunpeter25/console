@@ -135,11 +135,17 @@ func readFileExecute(ctx context.Context, in readFileInput, opts ReadFileOptions
 			}, nil
 		}
 		if opts.Describer != nil {
-			if desc, ok := opts.Describer.Describe(ctx, payload.Mime, payload.Data, in.Path); ok && strings.TrimSpace(desc) != "" {
+			desc, descErr := opts.Describer.Describe(ctx, payload.Mime, payload.Data, in.Path)
+			if descErr == nil && strings.TrimSpace(desc) != "" {
 				return Envelope{Content: textResult(describeImageText(in.Path, payload, opts.VisionModel, desc))}, nil
 			}
+			reason := "the vision model returned nothing"
+			if descErr != nil {
+				reason = descErr.Error()
+			}
+			return Envelope{Content: textResult(placeholderImageText(in.Path, payload, opts.RunModel, reason))}, nil
 		}
-		return Envelope{Content: textResult(placeholderImageText(in.Path, payload, opts.RunModel))}, nil
+		return Envelope{Content: textResult(placeholderImageText(in.Path, payload, opts.RunModel, ""))}, nil
 	}
 
 	// Binary detection runs before the line splitter so a binary file is never

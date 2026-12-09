@@ -19,10 +19,11 @@ const systemPrompt = "You describe images for a text-only coding agent. " +
 	"do not ask questions, and do not use markdown headings."
 
 // Describe performs one non-streaming, tool-free call to a vision model and
-// returns its prose description. Returns "" on any failure so the caller can
-// fall back to a placeholder. accountID, when set, pins the call to one
-// account (decision 7).
-func Describe(ctx context.Context, provider loop.Provider, model, mime string, data []byte, hint, accountID string) string {
+// returns its prose description. The error is returned rather than flattened
+// into an empty string so the caller can report the real cause — an expired
+// credential and an unmetered quota look identical otherwise. accountID, when
+// set, pins the call to one account (decision 7).
+func Describe(ctx context.Context, provider loop.Provider, model, mime string, data []byte, hint, accountID string) (string, error) {
 	events := stream.New[loop.Event]()
 	req := loop.TurnRequest{
 		Model:        model,
@@ -37,19 +38,22 @@ func Describe(ctx context.Context, provider loop.Provider, model, mime string, d
 		// and recurse.
 	}
 	if err := provider.RunTurn(ctx, req, events); err != nil {
-		return ""
+		return "", err
 	}
 	var out strings.Builder
 	for {
 		event, err, ok := events.Next()
-		if !ok || err != nil {
+		if !ok {
 			break
+		}
+		if err != nil {
+			return "", err
 		}
 		if event.Kind == loop.EventText {
 			out.WriteString(event.Text)
 		}
 	}
-	return strings.TrimSpace(out.String())
+	return strings.TrimSpace(out.String()), nil
 }
 
 func userPrompt(hint string) string {

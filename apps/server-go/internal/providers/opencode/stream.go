@@ -103,8 +103,17 @@ func (p *Provider) postJSON(ctx context.Context, path, conversationID string, bo
 	return resp, nil
 }
 
+// acceptsImages reports whether one model takes image input, read from the
+// models.dev capabilities the catalog already carries. An unknown model answers
+// false: hoisting images into a request the model cannot read would be rejected
+// by the provider, which is worse than the omission note it replaces.
+func acceptsImages(modelID string) bool {
+	md, ok := MetadataFor(modelID)
+	return ok && md.SupportsImages
+}
+
 func (p *Provider) runChat(ctx context.Context, req loop.TurnRequest, events *stream.Stream[loop.Event]) error {
-	messages := ConvertChatMessages(loop.WithTail(req.Tail, req.Messages))
+	messages := ConvertChatMessages(loop.WithTail(req.Tail, req.Messages), acceptsImages(req.Model))
 	if strings.TrimSpace(req.SystemPrompt) != "" {
 		messages = append([]map[string]any{{"role": "system", "content": req.SystemPrompt}}, messages...)
 	}
@@ -188,7 +197,7 @@ func (p *Provider) runChat(ctx context.Context, req loop.TurnRequest, events *st
 func (p *Provider) runResponses(ctx context.Context, req loop.TurnRequest, events *stream.Stream[loop.Event]) error {
 	body := map[string]any{
 		"model":  req.Model,
-		"input":  ConvertResponsesMessages(loop.WithTail(req.Tail, req.Messages)),
+		"input":  ConvertResponsesMessages(loop.WithTail(req.Tail, req.Messages), acceptsImages(req.Model)),
 		"stream": true,
 		"store":  false,
 	}
