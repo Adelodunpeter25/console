@@ -75,7 +75,7 @@ impl ConsoleDesktopApp {
                 }
             }))
             .child(
-                TitleBar::new(Some(title), SETTINGS_NAV_WIDTH, on_toggle_sidebar)
+                TitleBar::new(Some(title), SETTINGS_NAV_WIDTH, false, on_toggle_sidebar)
                     .with_back_action(on_back),
             )
             .child(div().flex_1().min_h_0().child(view))

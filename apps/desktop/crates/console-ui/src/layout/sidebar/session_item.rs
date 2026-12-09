@@ -236,7 +236,7 @@ impl RenderOnce for SidebarSessionItem {
             sidebar::RowStatus::Running => status_slot()
                 .id(status_id())
                 .tooltip(Tooltip::text("Running"))
-                .child(motion::spin_slow(
+                .child(motion::spin(
                     IconName::LoadingDot,
                     19.0,
                     theme.accent,

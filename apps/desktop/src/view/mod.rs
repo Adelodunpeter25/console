@@ -494,7 +494,12 @@ impl Render for ConsoleDesktopApp {
                     },
                 );
 
-                TitleBar::new(titlebar_text, self.sidebar_width, on_toggle_sidebar)
+                TitleBar::new(
+                    titlebar_text,
+                    self.sidebar_width,
+                    self.sidebar_visible,
+                    on_toggle_sidebar,
+                )
                     .with_ports(Some(ports_popover.into_any_element()))
             })
             // In-window menu bar on platforms without a native app menu

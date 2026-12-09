@@ -39,6 +39,7 @@ enum LeadingAction {
 pub struct TitleBar {
     title: Option<String>,
     sidebar_width: f32,
+    sidebar_visible: bool,
     on_toggle_sidebar: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
     leading: LeadingAction,
     ports_element: Option<gpui::AnyElement>,
@@ -48,11 +49,13 @@ impl TitleBar {
     pub fn new(
         title: Option<String>,
         sidebar_width: f32,
+        sidebar_visible: bool,
         on_toggle_sidebar: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
     ) -> Self {
         Self {
             title,
             sidebar_width,
+            sidebar_visible,
             on_toggle_sidebar,
             leading: LeadingAction::SidebarToggle,
             ports_element: None,
@@ -80,6 +83,7 @@ impl RenderOnce for TitleBar {
         let on_toggle = self.on_toggle_sidebar;
         let title = self.title;
         let sidebar_width = self.sidebar_width;
+        let sidebar_visible = self.sidebar_visible;
         let leading_inset = if window.is_fullscreen() {
             8.0
         } else {
@@ -122,7 +126,11 @@ impl RenderOnce for TitleBar {
                             .active(|s| s.bg(theme.overlay_strong))
                             .on_click(move |_, window, cx| (on_toggle)(window, cx))
                             .tooltip(Tooltip::text("Toggle sidebar"))
-                            .child(app_icon(IconName::PanelLeft, 14.0, theme.text_tertiary)),
+                            .child(if sidebar_visible {
+                                app_icon(IconName::PanelLeftFilled, 14.0, theme.text)
+                            } else {
+                                app_icon(IconName::PanelLeft, 14.0, theme.text_tertiary)
+                            }),
                         LeadingAction::Back(on_back) => div()
                             .id("titlebar-back")
                             .mt(px(4.0))
