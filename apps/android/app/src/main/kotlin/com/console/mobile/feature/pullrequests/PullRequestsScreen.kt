@@ -16,7 +16,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,14 +40,14 @@ import com.console.mobile.ui.components.common.new.HeaderIconButton
 import com.console.mobile.ui.components.common.new.LoadingState
 import com.console.mobile.ui.components.common.new.PageBottomPadding
 import com.console.mobile.ui.components.common.new.PageHeader
-import com.console.mobile.ui.components.common.new.SearchInput
+import com.console.mobile.ui.components.common.new.ExpandingSearchHeader
 import com.console.mobile.ui.components.common.new.FilterDropdown
 import com.console.mobile.ui.components.common.new.TintPill
 import com.console.mobile.ui.theme.NewTheme
 import console.v1.PullRequestSummary
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.GitPullRequest
-import io.github.lyxnx.compose.ui.tablericons.outline.Refresh
+import io.github.lyxnx.compose.ui.tablericons.outline.Search
 
 private enum class Scope(val wire: String, val label: String) {
     Mine("mine", "Mine"),
@@ -133,16 +135,36 @@ fun PullRequestsScreen(
         }
     }
 
+    var searchOpen by remember { mutableStateOf(false) }
+
     Column(modifier = modifier.fillMaxSize().background(NewTheme.Background)) {
-        PageHeader(
-            title = "Pull requests",
-            actions = { HeaderIconButton(TablerIcons.Outline.Refresh, "Refresh", { reload++ }) },
-        )
+        ExpandingSearchHeader(
+            open = searchOpen,
+            query = query,
+            onQueryChange = { query = it },
+            onClose = {
+                searchOpen = false
+                query = ""
+            },
+            placeholder = "Search pull requests…",
+            blurred = false,
+        ) {
+            PageHeader(
+                title = "Pull requests",
+                actions = {
+                    HeaderIconButton(
+                        icon = TablerIcons.Outline.Search,
+                        contentDescription = "Search pull requests",
+                        onClick = { searchOpen = true },
+                        modifier = Modifier.padding(end = 4.dp),
+                    )
+                },
+            )
+        }
         Column(
             modifier = Modifier.padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            SearchInput(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), placeholder = "Filter by title, author or branch")
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterDropdown("${scopeFilter.label}", "Show pull requests", Scope.entries, scopeFilter, { it.label }) { scopeFilter = it }
                 if (scopeFilter == Scope.Repo) {
@@ -163,32 +185,48 @@ fun PullRequestsScreen(
         }
         Box(Modifier.padding(top = 10.dp).fillMaxWidth().height(1.dp).background(NewTheme.Divider))
 
-        when {
-            serverId == null -> EmptyView("No server", description = "Add a server to see its pull requests.", icon = TablerIcons.Outline.GitPullRequest)
-            loading && rows == null -> LoadingState("Loading pull requests")
-            error != null -> EmptyView(
-                title = "Could not load pull requests",
-                description = error,
-                icon = TablerIcons.Outline.GitPullRequest,
-                iconTint = NewTheme.Danger,
-                action = { ActionButton("Retry", { reload++ }) },
-            )
-            visible.isEmpty() -> EmptyView(
-                title = "No pull requests",
-                description = "Nothing matches these filters.",
-                icon = TablerIcons.Outline.GitPullRequest,
-            )
-            else -> LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = PageBottomPadding),
-            ) {
-                items(visible, key = { "${it.repo_owner}/${it.repo_name}#${it.number}" }) { pr ->
-                    PullRequestRow(pr, showRepo = scopeFilter != Scope.Repo, onClick = { onOpen(serverId, pr) })
+        PullToRefreshBox(
+            isRefreshing = loading && rows != null,
+            onRefresh = { reload++ },
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            when {
+                serverId == null -> Scrollable { EmptyView("No server", description = "Add a server to see its pull requests.", icon = TablerIcons.Outline.GitPullRequest) }
+                loading && rows == null -> LoadingState("Loading pull requests")
+                error != null -> Scrollable {
+                    EmptyView(
+                        title = "Could not load pull requests",
+                        description = error,
+                        icon = TablerIcons.Outline.GitPullRequest,
+                        iconTint = NewTheme.Danger,
+                        action = { ActionButton("Retry", { reload++ }) },
+                    )
+                }
+                visible.isEmpty() -> Scrollable {
+                    EmptyView(
+                        title = "No pull requests",
+                        description = "Nothing matches these filters.",
+                        icon = TablerIcons.Outline.GitPullRequest,
+                    )
+                }
+                else -> LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = PageBottomPadding),
+                ) {
+                    items(visible, key = { "${it.repo_owner}/${it.repo_name}#${it.number}" }) { pr ->
+                        PullRequestRow(pr, showRepo = scopeFilter != Scope.Repo, onClick = { onOpen(serverId, pr) })
+                    }
                 }
             }
         }
     }
 
+}
+
+/** Empty and error states scroll so a pull down still reaches the refresh box. */
+@Composable
+private fun Scrollable(content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { content() }
 }
 
 @Composable
