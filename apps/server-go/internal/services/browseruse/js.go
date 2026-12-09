@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"github.com/MoeForge/moego/json"
 	"github.com/MoeForge/moego/regexp"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -123,79 +124,407 @@ func NewJSRuntime(manager *Manager, sessionID string, handler tools.BrowserHandl
 	return r, nil
 }
 
-// methods is the `browser` API. One object argument each, plain results.
-func (r *JSRuntime) methods() []jskernel.Method {
-	methods := []jskernel.Method{
-		{Name: "open", Call: r.method(r.open)},
-		{Name: "page", Call: r.method(r.page)},
-		{Name: "tabs", Call: r.method(r.tabs)},
-		{Name: "goto", Call: r.method(r.gotoTab)},
-		{Name: "snapshot", Call: r.method(r.snapshot)},
-		{Name: "content", Call: r.method(r.content)},
-		{Name: "query", Call: r.method(r.query)},
-		{Name: "click", Call: r.method(r.click)},
-		{Name: "type", Call: r.method(r.typeText)},
-		{Name: "waitFor", Call: r.method(r.waitFor)},
-		{Name: "extract", Call: r.method(r.extract)},
-		{Name: "scroll", Call: r.method(r.scroll)},
-		{Name: "screenshot", Call: r.method(r.screenshot)},
-		{Name: "paginate", Call: r.method(r.paginate)},
-		{Name: "find", Call: r.method(r.find)},
-		{Name: "close", Call: r.method(r.close)},
-		{Name: "closeAll", Call: r.method(r.closeAll)},
+// browserArgSpec documents one argument a browser method accepts. It is
+// the single source for validation, help and describe.
+type browserArgSpec struct {
+	typeName string
+	doc      string
+}
+
+// browserMethodDef is one browser.* method: what the model sees and the
+// handler that serves it. The catalog drives kernel registration, argument
+// validation, help and describe, so those cannot drift apart.
+type browserMethodDef struct {
+	name        string
+	description string
+	args        map[string]browserArgSpec
+	handler     func(*JSRuntime, context.Context, map[string]any) (any, error)
+}
+
+func arg(typeName, doc string) browserArgSpec {
+	return browserArgSpec{typeName: typeName, doc: doc}
+}
+
+// argNames lists accepted arguments with required ones first. The special
+// trace key is universal and is never listed in a method's contract.
+func (d browserMethodDef) argNames() []string {
+	names := make([]string, 0, len(d.args))
+	for name := range d.args {
+		names = append(names, name)
 	}
-	// Every method refuses keys it does not take, so a typo such as
-	// {projectId: ...} fails with the accepted names instead of being ignored.
-	// "trace" is the one universal opt-in: it is removed before validation and
-	// turns on the action trace for the whole evaluation.
-	for i := range methods {
-		allowed, known := methodArgs[methods[i].Name]
-		if !known {
-			continue
+	sort.Slice(names, func(i, j int) bool {
+		ri := strings.HasSuffix(d.args[names[i]].doc, "|required")
+		rj := strings.HasSuffix(d.args[names[j]].doc, "|required")
+		if ri != rj {
+			return ri
 		}
-		call := methods[i].Call
-		methods[i].Call = func(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
-			cleaned := make(map[string]any, len(args))
-			for key, value := range args {
-				if key == "trace" {
-					if enabled, ok := value.(bool); ok && enabled {
-						r.mu.Lock()
-						r.traceOptIn = true
-						r.mu.Unlock()
+		return names[i] < names[j]
+	})
+	return names
+}
+
+func (d browserMethodDef) argSummary() string {
+	parts := make([]string, 0, len(d.args))
+	for _, name := range d.argNames() {
+		doc := d.args[name].doc
+		if strings.HasSuffix(doc, "|required") {
+			parts = append(parts, name+"*")
+		} else {
+			parts = append(parts, name+"?")
+		}
+	}
+	return strings.Join(parts, ", ")
+}
+
+func (d browserMethodDef) requiredArgs() []string {
+	var out []string
+	for _, name := range d.argNames() {
+		if strings.HasSuffix(d.args[name].doc, "|required") {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+func (d browserMethodDef) example() string {
+	var b strings.Builder
+	b.WriteString("browser.")
+	b.WriteString(d.name)
+	b.WriteString("({")
+	for i, name := range d.requiredArgs() {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString(name)
+		b.WriteString(": ")
+		switch d.args[name].typeName {
+		case "integer":
+			b.WriteString("0")
+		case "boolean":
+			b.WriteString("true")
+		case "object":
+			b.WriteString("{}")
+		case "array":
+			b.WriteString("[]")
+		default:
+			b.WriteString("\"…\"")
+		}
+	}
+	b.WriteString("})")
+	return b.String()
+}
+
+// browserCatalog is every method the browser object exposes. Descriptions
+// say when to use a method; argument docs carry the detail help and describe
+// return on demand, so the skill stays short.
+//
+// A doc ending in "|required" marks a required argument. The marker is
+// stripped before the doc reaches the model.
+func browserCatalog() []browserMethodDef {
+	return []browserMethodDef{
+		{
+			name: "open", description: "Open a fresh tab, make it the target, and return its id, url, title and redirect status.",
+			args:    map[string]browserArgSpec{"url": arg("string", "page URL|required")},
+			handler: (*JSRuntime).open,
+		},
+		{
+			name: "page", description: "Attach to an existing tab without owning it, or return the active tab when tabId is omitted.",
+			args:    map[string]browserArgSpec{"tabId": arg("string", "tab id from browser.tabs or browser.open")},
+			handler: (*JSRuntime).page,
+		},
+		{
+			name: "tabs", description: "List visible tabs with ids, urls, titles, active and owned flags.",
+			handler: (*JSRuntime).tabs,
+		},
+		{
+			name: "goto", description: "Navigate the active tab, or open a new owned tab when none exists.",
+			args: map[string]browserArgSpec{
+				"url":   arg("string", "page URL|required"),
+				"tabId": arg("string", "target tab id"),
+			},
+			handler: (*JSRuntime).gotoTab,
+		},
+		{
+			name: "snapshot", description: "Read the accessibility tree as compact text with refs like e12 for precise clicks; scope it to keep the result small.",
+			args: map[string]browserArgSpec{
+				"selector": arg("string", "CSS selector to scope the tree"),
+				"tabId":    arg("string", "target tab id"),
+			},
+			handler: (*JSRuntime).snapshot,
+		},
+		{
+			name: "content", description: "Read page text, or the text of one CSS selector.",
+			args: map[string]browserArgSpec{
+				"selector": arg("string", "CSS selector; omit for the whole page"),
+				"tabId":    arg("string", "target tab id"),
+			},
+			handler: (*JSRuntime).content,
+		},
+		{
+			name: "query", description: "Extract up to 30 visible matches for a CSS selector as {count, items} with text and attributes.",
+			args: map[string]browserArgSpec{
+				"selector": arg("string", "CSS selector|required"),
+				"tabId":    arg("string", "target tab id"),
+			},
+			handler: (*JSRuntime).query,
+		},
+		{
+			name: "click", description: "Click one element. Use a fresh snapshot ref or a handle; a click on a page that may change state needs fresh verification before retrying.",
+			args: map[string]browserArgSpec{
+				"ref":      arg("string", "ref from the latest browser.snapshot"),
+				"selector": arg("string", "CSS selector, first visible match"),
+				"text":     arg("string", "exact visible text, falling back to substring"),
+				"role":     arg("string", "ARIA role such as button, link or textbox"),
+				"name":     arg("string", "accessible name to go with role"),
+				"handle":   arg("string", "handle from browser.find"),
+				"tabId":    arg("string", "target tab id"),
+			},
+			handler: (*JSRuntime).click,
+		},
+		{
+			name: "type", description: "Clear and fill a text field; submit: true presses Enter.",
+			args: map[string]browserArgSpec{
+				"text":     arg("string", "text to type|required"),
+				"ref":      arg("string", "ref from the latest browser.snapshot"),
+				"selector": arg("string", "CSS selector"),
+				"role":     arg("string", "ARIA role such as textbox"),
+				"name":     arg("string", "accessible name to go with role"),
+				"handle":   arg("string", "handle from browser.find"),
+				"submit":   arg("boolean", "press Enter after filling"),
+				"tabId":    arg("string", "target tab id"),
+			},
+			handler: (*JSRuntime).typeText,
+		},
+		{
+			name: "waitFor", description: "Wait until a CSS selector, visible text or URL substring appears; returns {ok, url, title}.",
+			args: map[string]browserArgSpec{
+				"selector":  arg("string", "CSS selector to wait for"),
+				"text":      arg("string", "visible page text to wait for"),
+				"url":       arg("string", "URL substring to wait for"),
+				"timeoutMs": arg("integer", "wait budget, default 10000, max 60000"),
+				"tabId":     arg("string", "target tab id"),
+			},
+			handler: (*JSRuntime).waitFor,
+		},
+		{
+			name: "extract", description: "Pull named fields out of a list in one call; without items the scope itself is one row. Missing fields are null.",
+			args: map[string]browserArgSpec{
+				"scope":      arg("string", "CSS selector for the container; alternatives separated by commas"),
+				"items":      arg("string", "CSS selector for rows inside scope"),
+				"fields":     arg("object", "field name to selector string, or {selector, attribute, all, optional, trim} object|required"),
+				"limit":      arg("integer", "maximum rows, default 30"),
+				"waitForNew": arg("boolean", "wait for rows that were not on the page before"),
+				"waitMs":     arg("integer", "wait budget for waitForNew"),
+				"tabId":      arg("string", "target tab id"),
+			},
+			handler: (*JSRuntime).extract,
+		},
+		{
+			name: "scroll", description: "Scroll the page and return the new position and whether it is at an end.",
+			args: map[string]browserArgSpec{
+				"direction": arg("string", "up, down, top or bottom|required"),
+				"amount":    arg("integer", "pixels; defaults to most of a viewport"),
+				"tabId":     arg("string", "target tab id"),
+			},
+			handler: (*JSRuntime).scroll,
+		},
+		{
+			name: "screenshot", description: "Capture the target tab as a PNG; make it the final expression so the image is attached.",
+			args:    map[string]browserArgSpec{"tabId": arg("string", "target tab id")},
+			handler: (*JSRuntime).screenshot,
+		},
+		{
+			name: "paginate", description: "Extract rows, click next and repeat with deduplication; returns {items, pages, truncated, warnings}.",
+			args: map[string]browserArgSpec{
+				"itemSelector": arg("string", "CSS selector for one row|required"),
+				"next":         arg("object", "next control: {text}, {selector} or {role, name}|required"),
+				"maxPages":     arg("integer", "page budget, default 5, max 20"),
+				"extract":      arg("object", "field name to selector, as in browser.extract"),
+				"scope":        arg("string", "CSS selector to scope each page"),
+				"tabId":        arg("string", "target tab id"),
+			},
+			handler: (*JSRuntime).paginate,
+		},
+		{
+			name: "find", description: "Resolve one element now into a reusable handle that survives re-renders but not navigation.",
+			args: map[string]browserArgSpec{
+				"text":     arg("string", "exact visible text, falling back to substring"),
+				"selector": arg("string", "CSS selector"),
+				"role":     arg("string", "ARIA role such as button"),
+				"name":     arg("string", "accessible name to go with role"),
+				"tabId":    arg("string", "target tab id"),
+			},
+			handler: (*JSRuntime).find,
+		},
+		{
+			name: "close", description: "Close one kernel-owned tab; refuses tabs the kernel did not open.",
+			args:    map[string]browserArgSpec{"tabId": arg("string", "owned tab id|required")},
+			handler: (*JSRuntime).close,
+		},
+		{
+			name: "closeAll", description: "Close every kernel-owned tab in this session.",
+			handler: (*JSRuntime).closeAll,
+		},
+		{
+			name: "help", description: "List browser methods or search them by keyword; returns {matches: [{name, description, args}]}.",
+			args: map[string]browserArgSpec{
+				"query": arg("string", "keywords to search names, descriptions and argument docs"),
+			},
+			handler: (*JSRuntime).help,
+		},
+		{
+			name: "describe", description: "Full contract for one method: description, argument docs and a ready-to-adapt example.",
+			args: map[string]browserArgSpec{
+				"name": arg("string", "method name, e.g. click or browser.click|required"),
+			},
+			handler: (*JSRuntime).describe,
+		},
+	}
+}
+
+// MethodSignatures lists the methods exposed on the browser object, for the
+// capability's tool metadata. Help and describe carry the detail on demand.
+func MethodSignatures() []string {
+	catalog := browserCatalog()
+	out := make([]string, 0, len(catalog))
+	for _, def := range catalog {
+		out = append(out, "browser."+def.name+"("+def.argSummary()+")")
+	}
+	return out
+}
+
+// methods builds the kernel methods from the catalog. Every call strips the
+// universal trace opt-in, then refuses other unknown keys so a typo fails
+// with the accepted names instead of being ignored.
+func (r *JSRuntime) methods() []jskernel.Method {
+	catalog := browserCatalog()
+	methods := make([]jskernel.Method, 0, len(catalog))
+	for _, def := range catalog {
+		def := def
+		allowed := def.argNames()
+		handler := def.handler
+		methods = append(methods, jskernel.Method{
+			Name: def.name,
+			Call: func(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
+				cleaned := make(map[string]any, len(args))
+				for key, value := range args {
+					if key == "trace" {
+						if enabled, ok := value.(bool); ok && enabled {
+							r.mu.Lock()
+							r.traceOptIn = true
+							r.mu.Unlock()
+						}
+						continue
 					}
-					continue
+					cleaned[key] = value
 				}
-				cleaned[key] = value
-			}
-			if err := jskernel.OnlyArgs(cleaned, allowed...); err != nil {
-				return nil, err
-			}
-			return call(ctx, cleaned)
-		}
+				if err := jskernel.OnlyArgs(cleaned, allowed...); err != nil {
+					return nil, err
+				}
+				return r.method(func(ctx context.Context, args map[string]any) (any, error) {
+					return handler(r, ctx, args)
+				})(ctx, cleaned)
+			},
+		})
 	}
 	return methods
 }
 
-// methodArgs lists the arguments each browser method accepts. Every method
-// must be listed; kernel_test pins the coverage.
-var methodArgs = map[string][]string{
-	"open":       {"url"},
-	"page":       {"tabId"},
-	"tabs":       {},
-	"goto":       {"url", "tabId"},
-	"snapshot":   {"selector", "tabId"},
-	"content":    {"selector", "tabId"},
-	"query":      {"selector", "tabId"},
-	"click":      {"ref", "selector", "text", "role", "name", "handle", "tabId"},
-	"type":       {"text", "ref", "selector", "role", "name", "handle", "submit", "tabId"},
-	"waitFor":    {"selector", "text", "url", "timeoutMs", "tabId"},
-	"extract":    {"scope", "items", "fields", "limit", "waitForNew", "waitMs", "tabId"},
-	"scroll":     {"direction", "amount", "tabId"},
-	"screenshot": {"tabId"},
-	"paginate":   {"itemSelector", "next", "maxPages", "extract", "scope", "tabId"},
-	"find":       {"text", "selector", "role", "name", "tabId"},
-	"close":      {"tabId"},
-	"closeAll":   {},
+func findBrowserMethod(name string) (browserMethodDef, bool) {
+	name = strings.TrimPrefix(strings.TrimSpace(name), "browser.")
+	for _, def := range browserCatalog() {
+		if def.name == name {
+			return def, true
+		}
+	}
+	return browserMethodDef{}, false
+}
+
+// help lists every browser method for a bare call, or the best keyword
+// matches for {query}. Name hits rank above description and argument hits.
+func (r *JSRuntime) help(_ context.Context, args map[string]any) (any, error) {
+	query, _ := args["query"].(string)
+	var matches []browserMethodDef
+	for _, def := range browserCatalog() {
+		if query == "" || browserScore(def, query) > 0 {
+			matches = append(matches, def)
+		}
+	}
+	sort.SliceStable(matches, func(i, j int) bool {
+		return browserScore(matches[i], query) > browserScore(matches[j], query)
+	})
+	if query != "" && len(matches) > 15 {
+		matches = matches[:15]
+	}
+	out := make([]map[string]any, 0, len(matches))
+	for _, def := range matches {
+		entry := map[string]any{"name": "browser." + def.name, "description": def.description}
+		if summary := def.argSummary(); summary != "" {
+			entry["args"] = summary
+		}
+		out = append(out, entry)
+	}
+	if len(out) == 0 {
+		return map[string]any{"matches": out, "note": "no methods matched; try browser.help() to list everything"}, nil
+	}
+	return map[string]any{"matches": out}, nil
+}
+
+func browserScore(def browserMethodDef, query string) int {
+	words := strings.Fields(strings.ToLower(query))
+	if len(words) == 0 {
+		return 1
+	}
+	name := strings.ToLower(def.name)
+	desc := strings.ToLower(def.description)
+	var argText strings.Builder
+	for key, spec := range def.args {
+		argText.WriteString(strings.ToLower(key))
+		argText.WriteString(" ")
+		argText.WriteString(strings.ToLower(spec.doc))
+		argText.WriteString(" ")
+	}
+	args := argText.String()
+	score := 0
+	for _, word := range words {
+		switch {
+		case strings.Contains(name, word):
+			score += 3
+		case strings.Contains(desc, word) || strings.Contains(args, word):
+			score++
+		default:
+			return 0
+		}
+	}
+	return score
+}
+
+// describe returns one method's full contract, including typed argument
+// docs and an example call with required arguments filled in.
+func (r *JSRuntime) describe(_ context.Context, args map[string]any) (any, error) {
+	name, _ := args["name"].(string)
+	def, ok := findBrowserMethod(name)
+	if !ok {
+		return nil, jskernel.Errorf("unknown browser method %q; call browser.help({query: %q}) to find it", name, strings.TrimPrefix(name, "browser."))
+	}
+	argList := make([]map[string]any, 0, len(def.args))
+	for _, argName := range def.argNames() {
+		spec := def.args[argName]
+		doc := spec.doc
+		required := strings.HasSuffix(doc, "|required")
+		if required {
+			doc = strings.TrimSuffix(doc, "|required")
+		}
+		argList = append(argList, map[string]any{
+			"name": argName, "type": spec.typeName, "required": required, "doc": doc,
+		})
+	}
+	return map[string]any{
+		"name":        "browser." + def.name,
+		"description": def.description,
+		"args":        argList,
+		"example":     def.example(),
+	}, nil
 }
 
 // method adapts one API function to the kernel's method signature and counts

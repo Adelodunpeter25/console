@@ -32,7 +32,7 @@ type browserTool struct {
 // variables and owned tabs never leak into another session's kernel.
 func NewBrowserTool(manager *Manager, sessionID string, handler tools.BrowserHandler) tools.Tool {
 	inner := tools.NewTool("browser",
-		"Drive the built-in desktop browser with the preinstalled browser object (browser.open, browser.click, browser.query, ...). One call can navigate, wait, extract and loop; variables persist until reset. The /browser-use instructions in this conversation document the methods; when they are not loaded, always read the browser-use skill to load them. Always close the tabs you opened with the browser_reset tool when the browser workflow is done.",
+		"Drive the built-in desktop browser with the preinstalled browser object (browser.open, browser.click, browser.query, ...). One call can navigate, wait, extract and loop; variables persist until reset. Use browser.help() and browser.describe({name}) to discover methods and arguments. Read the /browser-use skill for calling rules and safety limits. Always close the tabs you opened with the browser_reset tool when the browser workflow is done.",
 		// Read-tier, like the low-level tool it replaced: browsing is
 		// observation, and plan mode may read pages. A click on a page is
 		// gated by the skill's risk rules, not the approval table.
@@ -41,26 +41,6 @@ func NewBrowserTool(manager *Manager, sessionID string, handler tools.BrowserHan
 			return nil, tools.NewToolError("browser requires call context")
 		})
 	return &browserTool{Tool: inner, manager: manager, sessionID: sessionID, handler: handler}
-}
-
-// MethodSignatures lists the methods available on the browser object.
-func MethodSignatures() []string {
-	return []string{
-		"browser.open({url})",
-		"browser.goto({url, tabId?})",
-		"browser.snapshot({tabId?})",
-		"browser.content({tabId?})",
-		"browser.query({selector, tabId?})",
-		"browser.screenshot({tabId?})",
-		"browser.click({selector? | text? | ref?})",
-		"browser.type({text, selector? | ref?})",
-		"browser.waitFor({selector? | text? | url?})",
-		"browser.extract({fields})",
-		"browser.scroll({direction})",
-		"browser.tabs()",
-		"browser.close({tabId})",
-		"browser.paginate({nextSelector})",
-	}
 }
 
 func (t *browserTool) Methods() []string {
