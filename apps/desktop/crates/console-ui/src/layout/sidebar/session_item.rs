@@ -218,10 +218,9 @@ impl RenderOnce for SidebarSessionItem {
         );
 
         let group_name = format!("sidebar-session-{}", session.id);
-        // Status colour is information, not decoration. Unread and needs
-        // attention share the badge red whether or not the row is selected:
-        // both mean "this chat wants you", and the mark's whole job is to be
-        // noticed in a long list, usually on an unfocused row.
+        // Status colour is information, not decoration. Unread shares the
+        // running accent so activity and new messages read as one warm family;
+        // needs attention keeps the badge red to mean "this chat wants you".
         let status_id = || ElementId::Name(format!("status-{}", session.id).into());
         // A pending question or permission prompt is local state the last
         // session list may not carry yet, and the server keeps the run active
@@ -250,7 +249,7 @@ impl RenderOnce for SidebarSessionItem {
             sidebar::RowStatus::Unread => status_slot()
                 .id(status_id())
                 .tooltip(Tooltip::text("Unread"))
-                .child(app_icon(IconName::Unread, 15.0, theme.badge))
+                .child(app_icon(IconName::Unread, 15.0, theme.accent))
                 .into_any_element(),
             sidebar::RowStatus::Done => status_slot()
                 .id(status_id())
@@ -410,7 +409,7 @@ impl RenderOnce for SidebarSessionItem {
                 ),
                 sidebar::RowStatus::Unread => (
                     "Unread",
-                    theme.badge,
+                    theme.accent,
                     CardStatusMark::Icon(IconName::Unread),
                 ),
                 sidebar::RowStatus::Done => {
