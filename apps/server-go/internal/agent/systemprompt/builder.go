@@ -234,7 +234,7 @@ func BuildSystemPrompt(opts BuildOptions) Result {
 	}
 	add(&stable, section("identity", identity))
 	add(&stable, section("skills-guide", renderSkillsGuide(context.Skills)))
-	add(&stable, section("tool-use", "Use tools or the repo to answer questions instead of asking the user.\nDev servers you start are forwarded to the user automatically; if one is still unreachable, call console.port.forward."))
+	add(&stable, section("tool-use", "Use tools or the repo to answer questions instead of asking the user."))
 	add(&stable, section("append", opts.AppendPrompt))
 
 	add(&setup, section("skills", renderSkills(context.Skills)))
