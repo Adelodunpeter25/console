@@ -36,14 +36,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
 import com.console.mobile.core.util.formatMessageTime
 import com.console.mobile.core.util.parseFileMentions
 import com.console.mobile.core.util.formatSelectorLabel
 import com.console.mobile.data.model.BrowserAnnotation
 import com.console.mobile.data.model.ImagePart
-import com.console.mobile.data.repo.SessionImageLoader
+import com.console.mobile.data.repo.ChatImageLoader
 import com.console.mobile.ui.components.ImagePreviewDialog
-import com.console.mobile.ui.components.attachmentBytes
 import com.console.mobile.ui.theme.NewTheme
 
 private const val SEND_ANIMATION_MS = 180
@@ -169,44 +169,19 @@ fun UserBubble(
                                 }
                             }
                             val shot = ann.screenshotBase64
-                            if (shot != null && SessionImageLoader.refOf(shot) != null) {
-                                LazyImageThumbnail(
+                            when {
+                                shot == null -> ThumbnailPlaceholder(label)
+                                ChatImageLoader.refOf(shot) != null -> LazyImageThumbnail(
                                     sessionId = sessionId,
                                     data = shot,
                                     contentDescription = label,
                                     onLoaded = { preview = it },
                                 )
-                            } else {
-                                val shotBytes = remember(shot) { shot?.let { attachmentBytes(it) } }
-                                if (shotBytes != null) {
-                                    AsyncImage(
-                                        model = shotBytes,
-                                        contentDescription = label,
-                                        modifier = Modifier
-                                            .size(80.dp)
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .clickable { preview = shotBytes },
-                                        contentScale = ContentScale.Crop,
-                                    )
-                                } else {
-                                androidx.compose.foundation.layout.Box(
-                                    modifier = Modifier
-                                        .size(80.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(NewTheme.Raised)
-                                        .padding(6.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = label,
-                                        color = NewTheme.OnUserBubble.copy(alpha = 0.8f),
-                                        fontSize = 10.5.sp,
-                                        lineHeight = 14.sp,
-                                        maxLines = 3,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                }
+                                else -> LazyInlineThumbnail(
+                                    data = shot,
+                                    contentDescription = label,
+                                    onLoaded = { preview = it },
+                                )
                             }
                         }
                     }
@@ -282,7 +257,7 @@ fun UserBubble(
     }
 }
 
-/** Loads an attachment thumbnail when the row is composed, then shows it. */
+/** Loads a cached attachment thumbnail when the row is composed. */
 @Composable
 private fun LazyImageThumbnail(
     sessionId: String,
@@ -293,14 +268,55 @@ private fun LazyImageThumbnail(
     var bytes by remember(data) { mutableStateOf<ByteArray?>(null) }
     var failed by remember(data) { mutableStateOf(false) }
     LaunchedEffect(sessionId, data) {
-        val loaded = SessionImageLoader.load(sessionId, data)
+        val loaded = ChatImageLoader.loadAttachment(sessionId, data)
         bytes = loaded
         failed = loaded == null
     }
+    Thumbnail(
+        bytes = bytes,
+        cacheKey = ChatImageLoader.attachmentKey(sessionId, data),
+        contentDescription = contentDescription,
+        label = if (failed) "Image unavailable" else "Image",
+        onLoaded = onLoaded,
+    )
+}
+
+/** Inline annotation screenshots stay off the compose path and out of the cache churn. */
+@Composable
+private fun LazyInlineThumbnail(
+    data: String,
+    contentDescription: String,
+    onLoaded: (ByteArray) -> Unit,
+) {
+    var bytes by remember(data) { mutableStateOf<ByteArray?>(null) }
+    LaunchedEffect(data) {
+        bytes = ChatImageLoader.loadInline(data)
+    }
+    Thumbnail(
+        bytes = bytes,
+        cacheKey = ChatImageLoader.inlineKey(data),
+        contentDescription = contentDescription,
+        label = contentDescription,
+        onLoaded = onLoaded,
+    )
+}
+
+@Composable
+private fun Thumbnail(
+    bytes: ByteArray?,
+    cacheKey: String,
+    contentDescription: String,
+    label: String,
+    onLoaded: (ByteArray) -> Unit,
+) {
     val loaded = bytes
     if (loaded != null) {
+        val context = LocalContext.current
         AsyncImage(
-            model = loaded,
+            model = ImageRequest.Builder(context)
+                .data(loaded)
+                .memoryCacheKey(cacheKey)
+                .build(),
             contentDescription = contentDescription,
             modifier = Modifier
                 .size(80.dp)
@@ -309,22 +325,27 @@ private fun LazyImageThumbnail(
             contentScale = ContentScale.Crop,
         )
     } else {
-        androidx.compose.foundation.layout.Box(
-            modifier = Modifier
-                .size(80.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(NewTheme.Raised)
-                .padding(6.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = if (failed) "Image unavailable" else "Image",
-                color = NewTheme.OnUserBubble.copy(alpha = 0.8f),
-                fontSize = 10.5.sp,
-                lineHeight = 14.sp,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        ThumbnailPlaceholder(label)
+    }
+}
+
+@Composable
+private fun ThumbnailPlaceholder(label: String) {
+    androidx.compose.foundation.layout.Box(
+        modifier = Modifier
+            .size(80.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(NewTheme.Raised)
+            .padding(6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            color = NewTheme.OnUserBubble.copy(alpha = 0.8f),
+            fontSize = 10.5.sp,
+            lineHeight = 14.sp,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

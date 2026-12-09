@@ -2,9 +2,9 @@ package com.console.mobile
 
 import com.console.mobile.data.model.VisualArtifact
 import com.console.mobile.data.model.toUi
-import com.console.mobile.feature.chat.visual.VisualBlock
-import com.console.mobile.feature.chat.visual.VisualParse
-import com.console.mobile.feature.chat.visual.parseVisual
+import com.console.mobile.data.model.VisualBlock
+import com.console.mobile.data.model.VisualParse
+import com.console.mobile.data.model.parseVisual
 import com.squareup.moshi.Moshi
 import com.squareup.wire.WireJsonAdapterFactory
 import console.v1.AgentMessage as WireMessage

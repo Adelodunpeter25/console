@@ -86,13 +86,15 @@ data class RunPromptDto(
  *
  * Identity equality (a ByteArray compares by reference anyway): the composer
  * strip and the preview dialog both rely on the instance in the list being the
- * same one the user tapped.
+ * same one the user tapped. `thumbnailBytes` is a small decode used only by
+ * the strip; the serializer ignores it because the wire form needs full bytes.
  */
 @Serializable(with = ImageAttachmentSerializer::class)
 class ImageAttachment(
     val id: String,
     val bytes: ByteArray,
     val mimeType: String,
+    val thumbnailBytes: ByteArray? = null,
 )
 
 /** The on-the-wire / on-disk shape of an [ImageAttachment]. */

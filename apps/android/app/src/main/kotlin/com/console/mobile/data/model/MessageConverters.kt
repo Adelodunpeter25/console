@@ -51,7 +51,12 @@ internal fun console.v1.ToolResult.toUi(): ToolResult = ToolResult(
     isError = is_error ?: false,
     calls = calls.map { InnerCall(tool = it.tool, summary = it.summary, isError = it.is_error) },
     // A malformed spec drops only the artifact; the summary content stays.
-    visual = visual?.let { v -> bytesToJson(v.spec)?.let { VisualArtifact(v.version, it) } },
+    visual = visual?.let { v ->
+        bytesToJson(v.spec)?.let { spec ->
+            val artifact = VisualArtifact(v.version, spec)
+            artifact.copy(parsed = parseVisual(artifact))
+        }
+    },
     html = html?.takeIf { it.path.isNotEmpty() }?.let { h ->
         HtmlArtifact(
             path = h.path,

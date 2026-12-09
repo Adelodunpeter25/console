@@ -23,12 +23,10 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.svg.SvgDecoder
-import com.console.mobile.AppContainer
 import com.console.mobile.core.util.chatImagePath
+import com.console.mobile.data.repo.ChatImageLoader
 import com.console.mobile.ui.components.ImagePreviewDialog
 import com.console.mobile.ui.theme.NewTheme
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 /** The chat an image is shown in, so its file is read from that chat's own server. */
 val LocalChatSessionId = androidx.compose.runtime.compositionLocalOf<String?> { null }
@@ -42,20 +40,16 @@ val LocalChatSessionId = androidx.compose.runtime.compositionLocalOf<String?> { 
 fun WorkspaceImage(path: String, alt: String?, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val trimmed = path.trim()
-    val lower = trimmed.lowercase()
-    val isDirectModel = lower.startsWith("http://") || lower.startsWith("https://") || lower.startsWith("data:")
+    val isData = trimmed.startsWith("data:", ignoreCase = true)
+    val isDirectModel = trimmed.startsWith("http://", ignoreCase = true) ||
+        trimmed.startsWith("https://", ignoreCase = true) || isData
     val absPath = if (isDirectModel) trimmed else (chatImagePath(trimmed) ?: trimmed)
     val chatId = LocalChatSessionId.current
     val bytes by produceState<ByteArray?>(initialValue = null, absPath, chatId, isDirectModel) {
-        if (isDirectModel) {
-            value = null
-            return@produceState
-        }
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                if (chatId != null) AppContainer.fsRepository.readFileRawForChat(chatId, absPath)
-                else AppContainer.fsRepository.readFileRaw(AppContainer.settingsServers.defaultId().orEmpty(), absPath)
-            }.getOrNull()
+        value = when {
+            isData -> ChatImageLoader.loadDataUri(trimmed)
+            isDirectModel -> null
+            else -> ChatImageLoader.loadWorkspace(chatId, absPath)
         }
     }
     val caption = alt?.takeIf { it.isNotBlank() }.orEmpty()
@@ -67,6 +61,13 @@ fun WorkspaceImage(path: String, alt: String?, modifier: Modifier = Modifier) {
             AsyncImage(
                 model = ImageRequest.Builder(context)
                     .data(data)
+                    .memoryCacheKey(
+                        when {
+                            !isDirectModel -> ChatImageLoader.workspaceKey(chatId, absPath)
+                            isData -> ChatImageLoader.dataUriKey(trimmed)
+                            else -> trimmed
+                        }
+                    )
                     .decoderFactory(SvgDecoder.Factory())
                     .build(),
                 contentDescription = caption,

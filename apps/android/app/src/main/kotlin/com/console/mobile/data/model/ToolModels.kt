@@ -1,6 +1,7 @@
 package com.console.mobile.data.model
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 @Serializable
 enum class ApprovalMode(val value: String) {
@@ -73,12 +74,18 @@ data class ToolResult(
 @Serializable
 data class InnerCall(val tool: String, val summary: String, val isError: Boolean = false)
 
-/** A versioned visual spec riding on a tool result; the spec stays raw JSON until rendered. */
+/** A versioned visual spec, parsed once at the wire boundary and reused while rendering. */
 @Serializable
 data class VisualArtifact(
     val version: Int,
     val spec: kotlinx.serialization.json.JsonElement,
+    val id: String = newVisualId(),
+    @Transient val parsed: VisualParse? = null,
 )
+
+private val visualSeq = java.util.concurrent.atomic.AtomicLong()
+
+internal fun newVisualId(): String = "vis-${visualSeq.incrementAndGet()}"
 
 /** An HTML page artifact attached to a render tool result. */
 @Serializable

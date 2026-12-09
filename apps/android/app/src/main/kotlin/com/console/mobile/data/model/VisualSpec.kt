@@ -1,6 +1,5 @@
-package com.console.mobile.feature.chat.visual
+package com.console.mobile.data.model
 
-import com.console.mobile.data.model.VisualArtifact
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -34,10 +33,23 @@ sealed interface VisualParse {
 }
 
 private val specJson = Json { ignoreUnknownKeys = true }
+private val parsedCache = object : LinkedHashMap<String, VisualParse>(32, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, VisualParse>?): Boolean =
+        size > 32
+}
 
 const val SUPPORTED_VISUAL_VERSION = 1
 
 fun parseVisual(artifact: VisualArtifact): VisualParse {
+    artifact.parsed?.let { return it }
+    val cached = synchronized(parsedCache) { parsedCache[artifact.id] }
+    if (cached != null) return cached
+    val parsed = parseSpec(artifact)
+    synchronized(parsedCache) { parsedCache[artifact.id] = parsed }
+    return parsed
+}
+
+private fun parseSpec(artifact: VisualArtifact): VisualParse {
     if (artifact.version != SUPPORTED_VISUAL_VERSION) return VisualParse.Unsupported
     return try {
         val spec = specJson.decodeFromJsonElement(VisualSpec.serializer(), artifact.spec)

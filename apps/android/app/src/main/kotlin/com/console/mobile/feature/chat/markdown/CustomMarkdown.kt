@@ -35,6 +35,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -45,6 +46,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalTextToolbar
@@ -66,6 +68,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
 import com.console.mobile.core.util.FILE_LINK_PREFIX
 import com.console.mobile.core.util.BARE_FILE_PATH_REGEX
 import com.console.mobile.core.util.BARE_FILE_URL_REGEX
@@ -77,6 +80,7 @@ import com.console.mobile.core.util.bareWebUrls
 import com.console.mobile.core.util.faviconHostOrNull
 import com.console.mobile.core.util.fileLinkTarget
 import com.console.mobile.core.util.filePathOrNull
+import com.console.mobile.data.repo.ChatImageLoader
 import com.console.mobile.ui.components.Favicon
 import com.console.mobile.ui.components.FileIcon
 import com.console.mobile.ui.components.ImagePreviewDialog
@@ -304,23 +308,34 @@ private fun AnnotatedString.Builder.appendIcon(kind: String, value: String) {
 @Composable
 private fun MarkdownImage(url: String, alt: String) {
     // Workspace paths (no scheme) resolve against the session cwd and load
-    // through the authenticated fs endpoint; remote/data URLs use Coil.
+    // through the authenticated fs endpoint; remote URLs use Coil.
     val path = com.console.mobile.core.util.chatImagePath(url)
     if (path != null) {
         com.console.mobile.feature.chat.visual.WorkspaceImage(path = path, alt = alt.ifBlank { null })
         return
     }
+    val isData = url.startsWith("data:", ignoreCase = true)
+    val bytes by produceState<ByteArray?>(initialValue = null, url) {
+        value = if (isData) ChatImageLoader.loadDataUri(url) else null
+    }
     var preview by remember { mutableStateOf<Any?>(null) }
+    val model = if (isData) bytes else url
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        AsyncImage(
-            model = url,
-            contentDescription = alt.ifBlank { null },
-            contentScale = ContentScale.Fit,
-            modifier = Modifier
-                .widthIn(max = 480.dp)
-                .heightIn(max = 360.dp)
-                .clickable { preview = url },
-        )
+        if (model != null) {
+            val context = LocalContext.current
+            AsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(model)
+                    .memoryCacheKey(if (isData) ChatImageLoader.dataUriKey(url) else url)
+                    .build(),
+                contentDescription = alt.ifBlank { null },
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .widthIn(max = 480.dp)
+                    .heightIn(max = 360.dp)
+                    .clickable { preview = model },
+            )
+        }
         if (alt.isNotBlank()) Text(alt, color = NewTheme.TextMuted, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
     }
     preview?.let { ImagePreviewDialog(image = it, onDismiss = { preview = null }) }

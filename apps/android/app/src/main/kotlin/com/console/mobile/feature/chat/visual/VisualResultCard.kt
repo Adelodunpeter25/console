@@ -10,12 +10,14 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.console.mobile.data.model.VisualArtifact
+import com.console.mobile.data.model.VisualBlock
+import com.console.mobile.data.model.VisualParse
+import com.console.mobile.data.model.parseVisual
 import com.console.mobile.ui.theme.NewTheme
 
 /**
@@ -24,7 +26,7 @@ import com.console.mobile.ui.theme.NewTheme
  */
 @Composable
 fun VisualResultCard(artifact: VisualArtifact, modifier: Modifier = Modifier) {
-    val parsed = remember(artifact) { parseVisual(artifact) }
+    val parsed = artifact.parsed ?: parseVisual(artifact)
     when (parsed) {
         is VisualParse.Ok -> {
             Surface(

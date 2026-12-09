@@ -32,16 +32,6 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.svg.SvgDecoder
 
-/** Decode a base64 attachment payload for Coil (data: URIs don't render). */
-fun attachmentBytes(data: String): ByteArray? {
-    if (data.isBlank()) return null
-    return try {
-        android.util.Base64.decode(data, android.util.Base64.DEFAULT)
-    } catch (_: Exception) {
-        null
-    }
-}
-
 /**
  * Fullscreen image preview with pinch-to-zoom and drag-to-pan.
  * Shared by composer attachments and sent message images.

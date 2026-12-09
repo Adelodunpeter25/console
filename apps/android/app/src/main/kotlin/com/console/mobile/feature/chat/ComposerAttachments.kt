@@ -1,6 +1,10 @@
 package com.console.mobile.feature.chat
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -35,6 +39,7 @@ import androidx.compose.ui.unit.sp
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.Photo
 import io.github.lyxnx.compose.ui.tablericons.outline.X
+import coil3.request.ImageRequest
 import com.console.mobile.AppContainer
 import com.console.mobile.data.model.ImageAttachment
 import com.console.mobile.data.model.newAttachmentId
@@ -43,9 +48,11 @@ import com.console.mobile.ui.theme.NewTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 
 /** Per-file memory guard, not a cap on how many you can attach. */
 private const val MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
+private const val THUMBNAIL_MAX_PX = 256
 
 /** Thumbnails shown before the strip collapses the rest behind a "+N" card. */
 private const val VISIBLE_ATTACHMENTS = 4
@@ -90,10 +97,56 @@ private fun readAttachment(context: Context, uri: Uri): ImageAttachment? = try {
         // A memory guard, not a product limit: one oversized photo should not
         // take the app down, and the user can still attach everything else.
         if (bytes.size > MAX_ATTACHMENT_BYTES) null
-        else ImageAttachment(id = newAttachmentId(), bytes = bytes, mimeType = mime)
+        else ImageAttachment(
+            id = newAttachmentId(),
+            bytes = bytes,
+            mimeType = mime,
+            thumbnailBytes = thumbnailBytes(context, uri, bytes),
+        )
     }
 } catch (_: Exception) {
     null
+}
+
+/** Decode one small, correctly oriented bitmap for the picker strip. */
+private fun thumbnailBytes(context: Context, uri: Uri, bytes: ByteArray): ByteArray? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    val longest = maxOf(bounds.outWidth, bounds.outHeight)
+    if (longest <= 0) return null
+
+    var sample = 1
+    while (sample * 2 * THUMBNAIL_MAX_PX <= longest) sample *= 2
+    val decoded = BitmapFactory.decodeByteArray(
+        bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample },
+    ) ?: return null
+    val orientation = try {
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            ExifInterface(stream).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+        } ?: ExifInterface.ORIENTATION_NORMAL
+    } catch (_: Exception) {
+        ExifInterface.ORIENTATION_NORMAL
+    }
+    val bitmap = when (orientation) {
+        ExifInterface.ORIENTATION_ROTATE_90 -> decoded.rotated(90f)
+        ExifInterface.ORIENTATION_ROTATE_180 -> decoded.rotated(180f)
+        ExifInterface.ORIENTATION_ROTATE_270 -> decoded.rotated(270f)
+        else -> decoded
+    }
+    val output = ByteArrayOutputStream()
+    try {
+        if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 82, output)) return null
+        return output.toByteArray()
+    } finally {
+        output.close()
+        if (bitmap !== decoded) bitmap.recycle()
+        decoded.recycle()
+    }
+}
+
+private fun Bitmap.rotated(degrees: Float): Bitmap {
+    val matrix = Matrix().apply { postRotate(degrees) }
+    return Bitmap.createBitmap(this, 0, 0, width, height, matrix, true)
 }
 
 /**
@@ -138,9 +191,13 @@ private fun AttachmentCard(attachment: ImageAttachment, onClick: () -> Unit, onR
             .background(NewTheme.Card)
             .clickable(onClick = onClick),
     ) {
-        if (attachment.bytes.isNotEmpty()) {
+        val thumbnail = attachment.thumbnailBytes ?: attachment.bytes
+        if (thumbnail.isNotEmpty()) {
             coil3.compose.AsyncImage(
-                model = attachment.bytes,
+                model = ImageRequest.Builder(LocalContext.current)
+                    .data(thumbnail)
+                    .memoryCacheKey(attachment.id)
+                    .build(),
                 contentDescription = "Attachment",
                 modifier = Modifier.size(56.dp).clip(shape),
                 contentScale = ContentScale.Crop,
