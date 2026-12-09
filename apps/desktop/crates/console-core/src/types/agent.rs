@@ -1,5 +1,8 @@
+use std::sync::Arc;
+use std::sync::OnceLock;
+
 use super::model::ThinkingLevel;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer, ser::SerializeStruct};
 
 // Canonical wire types from the shared protobuf schema
 // (proto/console/v1/message.proto). These hand-written message types are the
@@ -428,13 +431,60 @@ pub struct ToolResult {
 
 pub use console_proto::InnerCall;
 
-/// A versioned visual spec riding on a tool result; the spec stays raw JSON
-/// until the renderer parses it (docs/plan/visualize.md).
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+/// A versioned visual spec riding on a tool result. The raw JSON and its
+/// parsed form are shared across clones, so rebuilding a transcript row never
+/// copies the inline image payload or parses it again.
+#[derive(Clone, Debug)]
 pub struct VisualArtifact {
     pub version: u32,
-    pub spec: serde_json::Value,
+    inner: Arc<VisualArtifactInner>,
+}
+
+#[derive(Debug)]
+struct VisualArtifactInner {
+    spec: serde_json::Value,
+    parsed: OnceLock<super::visual::VisualParse>,
+}
+
+impl VisualArtifact {
+    pub fn new(version: u32, spec: serde_json::Value) -> Self {
+        Self {
+            version,
+            inner: Arc::new(VisualArtifactInner {
+                spec,
+                parsed: OnceLock::new(),
+            }),
+        }
+    }
+
+    pub(crate) fn spec(&self) -> &serde_json::Value {
+        &self.inner.spec
+    }
+
+    pub(crate) fn parsed(&self) -> &OnceLock<super::visual::VisualParse> {
+        &self.inner.parsed
+    }
+}
+
+impl Serialize for VisualArtifact {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut artifact = serializer.serialize_struct("VisualArtifact", 2)?;
+        artifact.serialize_field("version", &self.version)?;
+        artifact.serialize_field("spec", &self.inner.spec)?;
+        artifact.end()
+    }
+}
+
+impl<'de> Deserialize<'de> for VisualArtifact {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct Wire {
+            version: u32,
+            spec: serde_json::Value,
+        }
+        let wire = Wire::deserialize(deserializer)?;
+        Ok(Self::new(wire.version, wire.spec))
+    }
 }
 
 /// An HTML page artifact attached to a `render` tool result.
@@ -453,10 +503,7 @@ pub struct HtmlArtifact {
 fn visual_from_proto(msg: &ProtoToolResult) -> Option<VisualArtifact> {
     let v = msg.visual.as_ref()?;
     let spec: serde_json::Value = serde_json::from_slice(&v.spec).ok()?;
-    Some(VisualArtifact {
-        version: v.version,
-        spec,
-    })
+    Some(VisualArtifact::new(v.version, spec))
 }
 
 fn html_from_proto(msg: &ProtoToolResult) -> Option<HtmlArtifact> {

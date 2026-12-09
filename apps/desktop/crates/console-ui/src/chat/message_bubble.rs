@@ -874,19 +874,11 @@ impl RenderOnce for AssistantMessageBubble {
                         // streamed turn is replaced by its persisted form.
                         AssistantContentPart::ToolCall { .. } => div().into_any_element(),
                         AssistantContentPart::Image { data, mime_type } => {
-                            // Decode the payload; skip the part when the format is not
-                            // supported by gpui rather than rendering a blank tile.
                             let decoded =
-                                gpui::ImageFormat::from_mime_type(mime_type).and_then(|format| {
-                                    base64::engine::general_purpose::STANDARD
-                                        .decode(data)
-                                        .ok()
-                                        .map(|bytes| {
-                                            let dims = crate::image_dimensions(&bytes);
-                                            (Arc::new(gpui::Image::from_bytes(format, bytes)), dims)
-                                        })
-                                });
-                            let Some((image, dims)) = decoded else {
+                                crate::chat::image::cached_inline_image_state(data, mime_type);
+                            let crate::chat::image::WorkspaceImageState::Ready { image, dims } =
+                                decoded
+                            else {
                                 return div().into_any_element();
                             };
                             let scale_factor = window.scale_factor();

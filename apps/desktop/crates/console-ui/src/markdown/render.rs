@@ -2227,15 +2227,7 @@ fn show_code_copied(feedback: CodeCopyFeedback, ordinal: usize, cx: &mut gpui::A
 
 /// Decode a `data:` image URL. Shared with the transcript's tool-output images.
 pub fn decode_data_url(url: &str) -> Option<std::sync::Arc<gpui::Image>> {
-    use base64::Engine as _;
-
-    let (header, encoded) = url.split_once(',')?;
-    let mime_type = header.strip_prefix("data:")?.split(';').next()?;
-    let format = gpui::ImageFormat::from_mime_type(mime_type)?;
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(encoded)
-        .ok()?;
-    (!bytes.is_empty()).then(|| std::sync::Arc::new(gpui::Image::from_bytes(format, bytes)))
+    crate::chat::image::cached_data_uri_image(url)
 }
 
 fn is_markdown_fence(language: Option<&str>) -> bool {

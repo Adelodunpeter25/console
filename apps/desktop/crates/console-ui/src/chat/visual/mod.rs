@@ -45,7 +45,7 @@ impl RenderOnce for VisualCard {
                             .text_size(px(13.0))
                             .font_weight(gpui::FontWeight::MEDIUM)
                             .text_color(theme.text)
-                            .child(title),
+                            .child(title.to_string()),
                     );
                 }
                 if let Some(subtitle) = spec.subtitle.filter(|s| !s.trim().is_empty()) {
@@ -55,7 +55,7 @@ impl RenderOnce for VisualCard {
                             .text_center()
                             .text_size(px(12.0))
                             .text_color(theme.text_secondary)
-                            .child(subtitle),
+                            .child(subtitle.to_string()),
                     );
                 }
                 for block in spec.blocks {
@@ -63,7 +63,7 @@ impl RenderOnce for VisualCard {
                         VisualBlock::Image { path, alt } => {
                             col = col.child(
                                 crate::chat::image::ChatImage::new(path, None)
-                                    .alt(alt)
+                                    .alt(alt.as_deref().map(str::to_owned))
                                     .centered(),
                             );
                         }

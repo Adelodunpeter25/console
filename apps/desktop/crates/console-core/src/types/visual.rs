@@ -1,30 +1,26 @@
 //! Render models for workspace image visuals (`read_file`).
 
+use std::sync::Arc;
+
 use serde::Deserialize;
 
 use crate::types::agent::VisualArtifact;
 
 pub const SUPPORTED_VISUAL_VERSION: u32 = 1;
 
-#[derive(Clone, Debug, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, PartialEq)]
 pub struct VisualSpec {
     pub version: u32,
-    #[serde(default)]
-    pub title: Option<String>,
-    #[serde(default)]
-    pub subtitle: Option<String>,
-    #[serde(default)]
+    pub title: Option<Arc<str>>,
+    pub subtitle: Option<Arc<str>>,
     pub blocks: Vec<VisualBlock>,
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq)]
-#[serde(tag = "type", rename_all = "camelCase")]
+#[derive(Clone, Debug, PartialEq)]
 pub enum VisualBlock {
     Image {
-        path: String,
-        #[serde(default)]
-        alt: Option<String>,
+        path: Arc<str>,
+        alt: Option<Arc<str>>,
     },
 }
 
@@ -35,13 +31,56 @@ pub enum VisualParse {
     Invalid,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireVisualSpec {
+    version: u32,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    subtitle: Option<String>,
+    #[serde(default)]
+    blocks: Vec<WireVisualBlock>,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+enum WireVisualBlock {
+    Image {
+        path: String,
+        #[serde(default)]
+        alt: Option<String>,
+    },
+}
+
 pub fn parse_visual(artifact: &VisualArtifact) -> VisualParse {
-    if artifact.version != SUPPORTED_VISUAL_VERSION {
-        return VisualParse::Unsupported;
-    }
-    match serde_json::from_value::<VisualSpec>(artifact.spec.clone()) {
-        Ok(spec) if spec.version == SUPPORTED_VISUAL_VERSION => VisualParse::Ok(spec),
-        Ok(_) => VisualParse::Unsupported,
-        Err(_) => VisualParse::Invalid,
-    }
+    artifact
+        .parsed()
+        .get_or_init(|| {
+            if artifact.version != SUPPORTED_VISUAL_VERSION {
+                return VisualParse::Unsupported;
+            }
+            match serde_json::from_value::<WireVisualSpec>(artifact.spec().clone()) {
+                Ok(wire) if wire.version == SUPPORTED_VISUAL_VERSION => {
+                    VisualParse::Ok(VisualSpec {
+                        version: wire.version,
+                        title: wire.title.map(|value| Arc::from(value.as_str())),
+                        subtitle: wire.subtitle.map(|value| Arc::from(value.as_str())),
+                        blocks: wire
+                            .blocks
+                            .into_iter()
+                            .map(|block| match block {
+                                WireVisualBlock::Image { path, alt } => VisualBlock::Image {
+                                    path: Arc::from(path.as_str()),
+                                    alt: alt.map(|value| Arc::from(value.as_str())),
+                                },
+                            })
+                            .collect(),
+                    })
+                }
+                Ok(_) => VisualParse::Unsupported,
+                Err(_) => VisualParse::Invalid,
+            }
+        })
+        .clone()
 }

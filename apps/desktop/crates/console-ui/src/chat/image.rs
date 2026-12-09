@@ -325,7 +325,7 @@ fn decode_image(bytes: &[u8], content_type: &str) -> Option<Arc<gpui::Image>> {
 /// nothing silently disappears.
 #[derive(gpui::IntoElement)]
 pub struct ChatImage {
-    path: String,
+    path: Arc<str>,
     alt: Option<String>,
     cwd: Option<String>,
     preview: Option<ImagePreviewHandler>,
@@ -333,9 +333,16 @@ pub struct ChatImage {
 }
 
 impl ChatImage {
-    pub fn new(path: impl Into<String>, cwd: Option<String>) -> Self {
+    pub fn new(path: impl Into<Arc<str>>, cwd: Option<String>) -> Self {
+        let path = path.into();
+        let trimmed = path.trim();
+        let path = if trimmed.len() == path.len() {
+            path
+        } else {
+            Arc::from(trimmed)
+        };
         Self {
-            path: path.into(),
+            path,
             alt: None,
             cwd,
             preview: None,
@@ -386,48 +393,117 @@ fn decode_data_uri(uri: &str) -> WorkspaceImageState {
         .unwrap_or(WorkspaceImageState::Failed)
 }
 
-fn data_uri_cache_key(uri: &str) -> String {
+/// Hashing a full data URI would scan megabytes on every scroll frame. A
+/// length and evenly spaced samples identify the payload without that cost.
+fn inline_cache_key(kind: &str, mime: &str, data: &str) -> String {
+    const SAMPLE_BYTES: usize = 64;
+    const SAMPLES: usize = 8;
+
+    let bytes = data.as_bytes();
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    uri.hash(&mut hasher);
-    format!("data:{:016x}", hasher.finish())
+    kind.hash(&mut hasher);
+    mime.hash(&mut hasher);
+    bytes.len().hash(&mut hasher);
+    for index in 0..SAMPLES {
+        let start = bytes.len().saturating_sub(SAMPLE_BYTES) * index / (SAMPLES - 1);
+        let end = (start + SAMPLE_BYTES).min(bytes.len());
+        bytes[start..end].hash(&mut hasher);
+    }
+    format!("{kind}:{mime}:{:016x}", hasher.finish())
 }
 
-fn cached_data_uri_state(uri: &str) -> (String, WorkspaceImageState) {
-    let key = data_uri_cache_key(uri);
+fn cached_state(
+    key: String,
+    decode: impl FnOnce() -> WorkspaceImageState,
+) -> (String, WorkspaceImageState) {
     if let Ok(reg) = REGISTRY.lock()
         && let Some(state) = reg.states.get(&key)
     {
         return (key, state.clone());
     }
-    let state = decode_data_uri(uri);
+    let state = decode();
     if let Ok(mut reg) = REGISTRY.lock() {
         reg.states.insert(key.clone(), state.clone());
     }
     (key, state)
 }
 
+fn cached_data_uri_state(uri: &str) -> (String, WorkspaceImageState) {
+    let Some(rest) = uri.strip_prefix("data:") else {
+        return (uri.to_owned(), WorkspaceImageState::Failed);
+    };
+    let Some((meta, payload)) = rest.split_once(',') else {
+        return (uri.to_owned(), WorkspaceImageState::Failed);
+    };
+    let mime = meta.split(';').next().unwrap_or("").trim();
+    let key = inline_cache_key("data-uri", mime, payload);
+    cached_state(key, || decode_data_uri(uri))
+}
+
+/// Decoded assistant image parts, keyed by their inline payload rather than
+/// decoded again whenever a virtualized row is rebuilt.
+pub fn cached_inline_image_state(data: &str, mime_type: &str) -> WorkspaceImageState {
+    let key = inline_cache_key("assistant-image", mime_type, data);
+    cached_state(key, || {
+        let Some(format) = gpui::ImageFormat::from_mime_type(mime_type) else {
+            return WorkspaceImageState::Failed;
+        };
+        let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(data) else {
+            return WorkspaceImageState::Failed;
+        };
+        if bytes.is_empty() {
+            return WorkspaceImageState::Failed;
+        }
+        let dims = crate::image_dimensions(&bytes);
+        WorkspaceImageState::Ready {
+            image: Arc::new(gpui::Image::from_bytes(format, bytes)),
+            dims,
+        }
+    })
+    .1
+}
+
+/// The shared decode used by Markdown data URLs.
+pub fn cached_data_uri_image(uri: &str) -> Option<Arc<gpui::Image>> {
+    match cached_data_uri_state(uri).1 {
+        WorkspaceImageState::Ready { image, .. } => Some(image),
+        _ => None,
+    }
+}
+
 fn is_remote_url(s: &str) -> bool {
-    let lower = s.trim().to_ascii_lowercase();
-    lower.starts_with("http://") || lower.starts_with("https://")
+    let bytes = s.as_bytes();
+    bytes
+        .get(..7)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"http://"))
+        || bytes
+            .get(..8)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"https://"))
+}
+
+fn is_data_uri(s: &str) -> bool {
+    s.as_bytes()
+        .get(..5)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"data:"))
 }
 
 impl RenderOnce for ChatImage {
     fn render(self, window: &mut gpui::Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::current(cx);
-        let trimmed = self.path.trim().to_string();
-        let is_remote = is_remote_url(&trimmed);
-        let is_data = trimmed.to_ascii_lowercase().starts_with("data:");
+        let path = self.path.as_ref();
+        let is_remote = is_remote_url(path);
+        let is_data = is_data_uri(path);
 
         let (display_key, state) = if is_remote {
-            (trimmed.clone(), None)
+            (Arc::<str>::from(path), None)
         } else if is_data {
-            let (key, st) = cached_data_uri_state(&trimmed);
-            (key, Some(st))
+            let (key, st) = cached_data_uri_state(path);
+            (Arc::from(key), Some(st))
         } else {
-            let target = workspace_image_target(&trimmed).unwrap_or_else(|| trimmed.clone());
+            let target = workspace_image_target(path).unwrap_or_else(|| path.to_owned());
             let abs = resolve_workspace_path(&target, self.cwd.as_deref());
             let st = workspace_image_state(&abs, cx);
-            (abs, st)
+            (Arc::from(abs), st)
         };
 
         let caption = self.alt.clone().unwrap_or_default();
@@ -514,7 +590,7 @@ impl RenderOnce for ChatImage {
                         .rounded(px(6.0))
                         .overflow_hidden()
                         .child(
-                            img(display_key)
+                            img(display_key.as_ref().to_owned())
                                 .max_w(gpui::relative(1.0))
                                 .max_h(px(320.0))
                                 .object_fit(gpui::ObjectFit::ScaleDown)
