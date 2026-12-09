@@ -142,6 +142,10 @@ pub struct TranscriptView {
     pub(crate) prompts: Rc<[console_core::SessionPrompt]>,
     /// The pointer is over the transcript: the floating controls show only then.
     pub(crate) hovered: bool,
+    /// The pointer is over the scroll controls' own overlay zone. The transcript's
+    /// hover comes from the base surface, which a native webview blocks, so the
+    /// controls need a hover source of their own to survive being drawn over one.
+    pub(crate) controls_hovered: bool,
     pub(crate) prompts_scroll: UniformListScrollHandle,
     /// The fetched prompt list no longer matches the chat (new prompt, or a
     /// different chat); reopening the popup refetches only then.
@@ -247,6 +251,7 @@ impl TranscriptView {
             prompts_focus: cx.focus_handle(),
             prompts: Rc::from([]),
             hovered: false,
+            controls_hovered: false,
             prompts_scroll: UniformListScrollHandle::new(),
             prompts_stale: true,
             on_request_prompts: None,

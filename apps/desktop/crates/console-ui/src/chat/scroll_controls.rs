@@ -78,9 +78,10 @@ impl TranscriptView {
     ) -> AnyElement {
         let has_prompts = !self.turns.is_empty();
         let show_down = !self.list_state.is_following_tail();
-        if (!has_prompts && !show_down) || !(self.hovered || self.prompts_open) {
+        if !has_prompts && !show_down {
             return div().into_any_element();
         }
+        let visible = self.hovered || self.controls_hovered || self.prompts_open;
         let both = has_prompts && show_down;
         let button = |id: &'static str, icon: IconName, is_left: bool| {
             let mut el = div()
@@ -241,7 +242,23 @@ impl TranscriptView {
                             .flex()
                             .items_center()
                             .when_some(popup_element, |el, popup| el.child(popup))
-                            .child(div().absolute().right_0().child(pill)),
+                            .child(
+                                div()
+                                    .id("transcript-scroll-controls")
+                                    .absolute()
+                                    .right_0()
+                                    .h(px(31.0))
+                                    .w(px(if both { 63.0 } else { 31.0 }))
+                                    .flex()
+                                    .justify_end()
+                                    .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                                        if this.controls_hovered != *hovered {
+                                            this.controls_hovered = *hovered;
+                                            cx.notify();
+                                        }
+                                    }))
+                                    .when(visible, |zone| zone.child(pill)),
+                            ),
                     ),
             )
             .into_any_element()
