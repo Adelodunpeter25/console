@@ -36,7 +36,6 @@ func (s *Service) AppendMessages(sessionID string, messages []types.AgentMessage
 
 	now := utils.NowMillis()
 	images := s.imagesFor(sessionID, projectID)
-	withContent := hasContentColumn(conn)
 	tx, err := conn.Begin()
 	if err != nil {
 		return err
@@ -50,7 +49,7 @@ func (s *Service) AppendMessages(sessionID string, messages []types.AgentMessage
 			sum := sha256.Sum256(msg.Data)
 			id = hex.EncodeToString(sum[:])[:32]
 		}
-		added, err := insertMessage(tx, images, true, withContent, id, msg.Role, string(msg.Data), now)
+		added, err := insertMessage(tx, images, true, id, msg.Role, string(msg.Data), now)
 		if err != nil {
 			tx.Rollback()
 			return err
@@ -93,7 +92,6 @@ func (s *Service) ReplaceMessages(sessionID string, messages []types.AgentMessag
 
 	now := utils.NowMillis()
 	images := s.imagesFor(sessionID, projectID)
-	withContent := hasContentColumn(conn)
 	tx, err := conn.Begin()
 	if err != nil {
 		return err
@@ -114,7 +112,7 @@ func (s *Service) ReplaceMessages(sessionID string, messages []types.AgentMessag
 			sum := sha256.Sum256([]byte(jsonEncodeMessage(i, msg.Data)))
 			id = hex.EncodeToString(sum[:])
 		}
-		if _, err := insertMessage(tx, images, false, withContent, id, msg.Role, string(msg.Data), now); err != nil {
+		if _, err := insertMessage(tx, images, false, id, msg.Role, string(msg.Data), now); err != nil {
 			tx.Rollback()
 			return err
 		}

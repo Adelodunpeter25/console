@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/db"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
@@ -33,14 +32,6 @@ var ErrCwdMissing = errors.New("working directory does not exist")
 
 type Service struct {
 	manager *db.DB
-	// migrated remembers sessions whose database no longer has a `content`
-	// column (or whose migration was decided), so the check is skipped on
-	// every later open in this process. A pointer so WithOrigin can clone
-	// the service without copying the map.
-	migrated *sync.Map
-	// contentShape caches the decisive `messages.content` column shape per
-	// session: true while the column is present, false once it is dropped.
-	contentShape *sync.Map
 	// isBusy reports whether a run is in flight on a session. Wired by the
 	// caller (the run service's IsActive) rather than imported, since run
 	// already depends on this package.
@@ -51,12 +42,12 @@ type Service struct {
 }
 
 func New(manager *db.DB) *Service {
-	return &Service{manager: manager, migrated: &sync.Map{}, contentShape: &sync.Map{}}
+	return &Service{manager: manager}
 }
 
 // WithOrigin returns a copy of the service that tags its events with the
-// writing device. The manager, migration cache and busy probe are shared;
-// only the event origin differs. Callers that do not scope a request get the
+// writing device. The manager and busy probe are shared; only the event origin
+// differs. Callers that do not scope a request get the
 // base service and publish without an origin.
 func (s *Service) WithOrigin(origin string) *Service {
 	if origin == "" {
@@ -398,7 +389,6 @@ func (s *Service) openForRead(sessionID string, includeDeleted bool) (*types.Ses
 	if err != nil {
 		return nil, nil, err
 	}
-	s.ensureContentDropped(sessionID, projectIDFrom(headers[0].ProjectID), conn)
 	return &headers[0], conn, nil
 }
 
@@ -409,14 +399,7 @@ func (s *Service) load(sessionID string, limit int64, before int64, includeDelet
 	}
 	headers := []types.SessionHeader{*header}
 
-	// The content column exists only while the stage-6 migration is pending or
-	// its audit refused the drop; literals keep one query shape for both and
-	// avoid reading split columns that cannot be used in that state.
-	contentSel, skeletonSel, stateSel := "''", "skeleton", "split_state"
-	if s.contentColumnPresent(sessionID, conn) {
-		contentSel, skeletonSel, stateSel = "content", "''", "0"
-	}
-	query := `SELECT ` + contentSel + `, created_at, rowid, id, ` + skeletonSel + `, ` + stateSel + ` FROM messages`
+	query := `SELECT skeleton, created_at, rowid, id, split_state FROM messages`
 	var args []any
 	if before > 0 {
 		query += ` WHERE rowid < ?`
@@ -434,7 +417,7 @@ func (s *Service) load(sessionID string, limit int64, before int64, includeDelet
 	fetched := make([]storedRow, 0)
 	for msgRows.Next() {
 		var r storedRow
-		if err := msgRows.Scan(&r.content, &r.createdAt, &r.rowid, &r.id, &r.skeleton, &r.state); err != nil {
+		if err := msgRows.Scan(&r.skeleton, &r.createdAt, &r.rowid, &r.id, &r.state); err != nil {
 			msgRows.Close()
 			return nil, err
 		}

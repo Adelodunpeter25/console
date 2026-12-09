@@ -1,10 +1,14 @@
-// Daemon log file lifecycle: open for append, and roll it over before it
-// grows without a bound.
+// Daemon log file lifecycle: open for append, roll it over, and expire old logs.
 package daemon
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
 )
 
 const (
@@ -14,22 +18,56 @@ const (
 	logRotateBytes int64 = 32 << 20
 	// logKeepRotated is how many rolled files are kept (daemon.log.1 … .N).
 	logKeepRotated = 3
+	// logRetention is how long a log may stay before it is expired.
+	logRetention = 30 * 24 * time.Hour
 )
 
 // OpenLogFile opens the daemon log for append, rotating first when it has
-// grown past logRotateBytes. Rolling here rather than inside the writer keeps
-// it to one check per daemon start: a server that runs for weeks without a
-// restart is not the case this is protecting against, and the CLI can trim a
-// log on demand via TrimLogFile.
+// grown past logRotateBytes or is older than logRetention. Rolling here rather
+// than inside the writer keeps it to one check per daemon start; the server
+// prunes aged logs on a timer while it stays alive.
 func OpenLogFile() (*os.File, error) {
 	if err := EnsureConsoleDir(); err != nil {
 		return nil, err
 	}
 	path := LogFilePath()
-	if fi, err := os.Stat(path); err == nil && fi.Size() >= logRotateBytes {
+	now := time.Now()
+	if fi, err := os.Stat(path); err == nil && (fi.Size() >= logRotateBytes || fi.ModTime().Before(now.Add(-logRetention))) {
 		rotateLogFile(path)
 	}
+	PruneOldLogs(now)
 	return os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+}
+
+// PruneOldLogs deletes rotated daemon logs whose modification time is older
+// than 30 days. The active log is left alone: the daemon's stdout is still
+// attached to it. Missing directories and unrelated files are ignored.
+func PruneOldLogs(now time.Time) {
+	dir := LogsDir()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	cutoff := now.Add(-logRetention)
+	for _, entry := range entries {
+		suffix, ok := strings.CutPrefix(entry.Name(), "daemon.log.")
+		if !ok || entry.IsDir() {
+			continue
+		}
+		n, err := strconv.Atoi(suffix)
+		if err != nil || n < 1 || n > logKeepRotated {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil || !info.ModTime().Before(cutoff) {
+			continue
+		}
+		path := filepath.Join(dir, entry.Name())
+		if err := os.Remove(path); err != nil {
+			continue
+		}
+		slog.Info("removed expired daemon log", "path", path, "age", now.Sub(info.ModTime()))
+	}
 }
 
 // rotateLogFile shifts daemon.log → .1 → .2 → .3, dropping the oldest.

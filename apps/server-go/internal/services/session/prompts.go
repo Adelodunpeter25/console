@@ -29,30 +29,21 @@ func (s *Service) ListPrompts(sessionID string) ([]PromptEntry, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.ensureContentDropped(sessionID, projectID, conn)
-
-	// The content column exists only while the stage-6 migration is pending or
-	// its audit refused the drop; literals keep one query shape for both.
-	contentSel, skeletonSel, stateSel := "''", "skeleton", "split_state"
-	if s.contentColumnPresent(sessionID, conn) {
-		contentSel, skeletonSel, stateSel = "content", "''", "0"
-	}
-	rows, err := conn.Query(`SELECT id, created_at, ` + contentSel + `, ` + skeletonSel + `, ` + stateSel +
-		` FROM messages WHERE role = 'user' ORDER BY rowid`)
+	rows, err := conn.Query(
+		`SELECT id, created_at, skeleton, split_state FROM messages WHERE role = 'user' ORDER BY rowid`)
 	if err != nil {
 		return nil, err
 	}
 	type promptRow struct {
 		id        string
 		createdAt int64
-		content   sql.NullString
 		skeleton  sql.NullString
 		state     int
 	}
 	scan := make([]promptRow, 0)
 	for rows.Next() {
 		var r promptRow
-		if err := rows.Scan(&r.id, &r.createdAt, &r.content, &r.skeleton, &r.state); err != nil {
+		if err := rows.Scan(&r.id, &r.createdAt, &r.skeleton, &r.state); err != nil {
 			return nil, err
 		}
 		scan = append(scan, r)
@@ -63,7 +54,7 @@ func (s *Service) ListPrompts(sessionID string) ([]PromptEntry, error) {
 	rows.Close()
 	srows := make([]storedRow, len(scan))
 	for i, r := range scan {
-		srows[i] = storedRow{id: r.id, content: r.content, skeleton: r.skeleton, state: r.state}
+		srows[i] = storedRow{id: r.id, skeleton: r.skeleton, state: r.state}
 	}
 	bodies := s.materialize(sessionID, projectID, conn, srows)
 	prompts := []PromptEntry{}

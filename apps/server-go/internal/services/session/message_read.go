@@ -1,12 +1,6 @@
-// Reading messages back. Once a database has completed the stage-6 drop (its
-// `content` column is gone), every message is rebuilt from its skeleton and
-// parts: the rebuild is the source of truth. A row that cannot be rebuilt has
-// no original to fall back on, so it is logged loudly and left out of the
-// result rather than served wrong.
-//
-// While `content` is still present — the migration has not run yet, or its
-// audit refused the drop — reads serve the original directly, which is the
-// pre-split behavior.
+// Reading messages back. Every message is rebuilt from its skeleton and parts.
+// A row that cannot be rebuilt has no original to fall back on, so it is logged
+// loudly and left out of the result rather than served wrong.
 package session
 
 import (
@@ -22,7 +16,6 @@ import (
 const partsQueryChunk = 400
 
 type storedRow struct {
-	content   sql.NullString
 	createdAt int64
 	rowid     int64
 	id        string
@@ -30,58 +23,11 @@ type storedRow struct {
 	state     int
 }
 
-// contentColumnShape reports whether the messages table still has a `content`
-// column and whether the pragma could be read. An unreadable pragma gets the
-// conservative answer but is not decisive, so it is never cached.
-func contentColumnShape(conn *sql.DB) (hasContent, decisive bool) {
-	var n int
-	if err := conn.QueryRow(
-		`SELECT COUNT(*) FROM pragma_table_info('messages') WHERE name = 'content'`,
-	).Scan(&n); err != nil {
-		return true, false
-	}
-	return n > 0, true
-}
-
-// hasContentColumn is the uncached probe used by the migration and writers.
-func hasContentColumn(conn *sql.DB) bool {
-	hasContent, _ := contentColumnShape(conn)
-	return hasContent
-}
-
-// contentColumnPresent reuses the per-session shape when it is known. Readers
-// share this cache, so a transcript load probes the schema at most once.
-func (s *Service) contentColumnPresent(sessionID string, conn *sql.DB) bool {
-	if s.contentShape != nil {
-		if cached, ok := s.contentShape.Load(sessionID); ok {
-			return cached.(bool)
-		}
-	}
-	hasContent, decisive := contentColumnShape(conn)
-	if decisive {
-		s.rememberContentShape(sessionID, hasContent)
-	}
-	return hasContent
-}
-
-func (s *Service) rememberContentShape(sessionID string, hasContent bool) {
-	if s.contentShape != nil {
-		s.contentShape.Store(sessionID, hasContent)
-	}
-}
-
-// materialize returns the JSON of each row. With `content` still present it is
-// served as stored; after the drop every row is rebuilt from its skeleton and
+// materialize returns the JSON of each row, rebuilt from its skeleton and
 // parts. A row that cannot be rebuilt is returned empty, so callers leave that
 // message out; each such row is logged.
 func (s *Service) materialize(sessionID, projectID string, conn *sql.DB, rows []storedRow) []string {
 	out := make([]string, len(rows))
-	if s.contentColumnPresent(sessionID, conn) {
-		for i, r := range rows {
-			out[i] = r.content.String
-		}
-		return out
-	}
 	var need []string
 	for _, r := range rows {
 		if r.state == splitDone && r.skeleton.Valid {

@@ -19,6 +19,7 @@ import (
 	_ "net/http/pprof"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/auth"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/cli/daemon"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/db"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/gitconfig"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/antigravity"
@@ -49,8 +50,12 @@ func logLevelFromEnv() slog.Level {
 	}
 }
 
+// retentionSweepInterval is how often the server repeats chat retention and
+// daemon log cleanup while it is alive.
+const retentionSweepInterval = time.Hour
+
 // startDeletedChatSweep soft-deletes chats settled past retention and purges
-// soft-deleted chats past retention, once immediately, then daily. It returns
+// soft-deleted chats past retention, once immediately, then hourly. It returns
 // a stop func for shutdown.
 func startDeletedChatSweep(runs *run.Service) func() {
 	sweep := func() {
@@ -63,13 +68,36 @@ func startDeletedChatSweep(runs *run.Service) func() {
 		}
 	}
 	sweep()
-	ticker := time.NewTicker(24 * time.Hour)
+	ticker := time.NewTicker(retentionSweepInterval)
 	done := make(chan struct{})
 	go func() {
 		for {
 			select {
 			case <-ticker.C:
 				sweep()
+			case <-done:
+				return
+			}
+		}
+	}()
+	return func() {
+		ticker.Stop()
+		close(done)
+	}
+}
+
+// startLogPrune expires rotated daemon logs once immediately, then hourly.
+// It returns a stop func for shutdown; cleanup never fails server startup.
+func startLogPrune() func() {
+	prune := func() { daemon.PruneOldLogs(time.Now()) }
+	prune()
+	ticker := time.NewTicker(retentionSweepInterval)
+	done := make(chan struct{})
+	go func() {
+		for {
+			select {
+			case <-ticker.C:
+				prune()
 			case <-done:
 				return
 			}
@@ -188,9 +216,14 @@ func Run() error {
 
 	// Chats settled for 7 days are soft-deleted; deleted chats stay
 	// restorable for 7 days, then the backend purges them permanently. The
-	// sweep runs once at startup plus once a day.
+	// sweep runs once at startup plus once an hour.
 	stopSweep := startDeletedChatSweep(runs)
 	defer stopSweep()
+
+	// Servers often outlive the daemon's startup-only log roll, so expired
+	// rotated logs are pruned on the same hourly schedule.
+	stopLogPrune := startLogPrune()
+	defer stopLogPrune()
 
 	// Spent pairing grants are purged hourly as well as at startup: a
 	// server that hands out a URL every few minutes would otherwise

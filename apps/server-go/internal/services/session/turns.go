@@ -54,7 +54,7 @@ func (s *Service) LoadTurns(sessionID string, limit int64, before int64, active 
 	if err != nil {
 		return nil, err
 	}
-	rows, err := readTurnRows(conn, s.contentColumnPresent(sessionID, conn), lower, before, "")
+	rows, err := readTurnRows(conn, lower, before, "")
 	if err != nil {
 		return nil, err
 	}
@@ -117,12 +117,8 @@ func turnLowerBound(conn *sql.DB, limit, before int64) (lower int64, hasMore boo
 	return 0, false, nil
 }
 
-func readTurnRows(conn *sql.DB, hasContent bool, lower, before int64, id string) ([]storedRow, error) {
-	contentSel, skeletonSel, stateSel := "''", "skeleton", "split_state"
-	if hasContent {
-		contentSel, skeletonSel, stateSel = "content", "''", "0"
-	}
-	query := "SELECT " + contentSel + ", created_at, rowid, id, " + skeletonSel + ", " + stateSel + " FROM messages"
+func readTurnRows(conn *sql.DB, lower, before int64, id string) ([]storedRow, error) {
+	query := "SELECT skeleton, created_at, rowid, id, split_state FROM messages"
 	var conds []string
 	var args []any
 	if id != "" {
@@ -151,7 +147,7 @@ func readTurnRows(conn *sql.DB, hasContent bool, lower, before int64, id string)
 	var rows []storedRow
 	for rs.Next() {
 		var r storedRow
-		if err := rs.Scan(&r.content, &r.createdAt, &r.rowid, &r.id, &r.skeleton, &r.state); err != nil {
+		if err := rs.Scan(&r.skeleton, &r.createdAt, &r.rowid, &r.id, &r.state); err != nil {
 			return nil, err
 		}
 		rows = append(rows, r)
@@ -172,7 +168,7 @@ func (s *Service) ToolResult(sessionID, messageID, callID string) (*consolev1.To
 	if header == nil {
 		return nil, ErrToolResultNotFound
 	}
-	rows, err := readTurnRows(conn, s.contentColumnPresent(sessionID, conn), 0, 0, messageID)
+	rows, err := readTurnRows(conn, 0, 0, messageID)
 	if err != nil {
 		return nil, err
 	}

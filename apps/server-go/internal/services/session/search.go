@@ -5,11 +5,6 @@
 // Only words are searched: what the user wrote, what the assistant replied, and
 // one line per tool call. Tool output, thinking, images and server-injected
 // messages are never searched, because nobody wrote them to be read.
-//
-// A session whose old messages have not yet been split has no searchable text
-// for them, so search converts a session on the way through (cheap, safe, and
-// the same conversion the first read would have done) rather than silently
-// skipping history.
 package session
 
 import (
@@ -224,8 +219,6 @@ func (s *Service) searchSession(h types.SessionHeader, words, roles []string, pe
 	if err != nil {
 		return nil, err
 	}
-	// Old messages have no searchable text until they are split.
-	s.ensureContentDropped(h.ID, projectID, conn)
 
 	roleMarks := strings.TrimSuffix(strings.Repeat("?,", len(roles)), ",")
 	args := make([]any, 0, len(roles))

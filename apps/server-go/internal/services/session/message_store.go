@@ -1,35 +1,28 @@
 // Writing a message: the message is split into a skeleton, searchable text and
-// raw part bodies. While the database still has a `content` column (before the
-// stage-6 drop), the original JSON is written there too; every path that stores
-// a message goes through insertMessage, so the copies cannot drift apart.
+// raw part bodies. Every path that stores a message goes through insertMessage,
+// so stored messages have one shape.
 package session
 
 import (
 	"database/sql"
-	"github.com/MoeForge/moego/json"
 	"log/slog"
-	"strings"
+
+	"github.com/MoeForge/moego/json"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/msgparts"
 )
 
-const (
-	splitPending      = 0
-	splitDone         = 1
-	splitUnsplittable = 2
-)
+const splitDone = 1
 
 // insertMessage stores one message. Image bodies go to the session's image
 // store (images may be nil, which keeps them in the database). With ignore it
 // behaves like INSERT OR IGNORE and reports whether a row was actually added.
-// withContent writes the original JSON to the `content` column and is only
-// true while that column still exists. A message that cannot be split is
-// stored whole: its JSON becomes its own skeleton, with no parts to refill.
-func insertMessage(tx *sql.Tx, images *imageStore, ignore, withContent bool, id, role, content string, createdAt int64) (bool, error) {
+// A message that cannot be split is stored whole: its JSON becomes its own
+// skeleton, with no parts to refill.
+func insertMessage(tx *sql.Tx, images *imageStore, ignore bool, id, role, content string, createdAt int64) (bool, error) {
 	var (
 		skeleton any
 		text     any
-		state    = splitDone
 		parts    []msgparts.Part
 	)
 	res, err := msgparts.Split([]byte(content))
@@ -44,14 +37,8 @@ func insertMessage(tx *sql.Tx, images *imageStore, ignore, withContent bool, id,
 	if ignore {
 		verb = "INSERT OR IGNORE"
 	}
-	args := []any{id, role, createdAt, skeleton, text, state}
-	cols := "(id, role, created_at, skeleton, text, split_state)"
-	if withContent {
-		args = []any{id, role, content, createdAt, skeleton, text, state}
-		cols = "(id, role, content, created_at, skeleton, text, split_state)"
-	}
-	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(args)), ",")
-	r, err := tx.Exec(verb+" INTO messages "+cols+" VALUES ("+placeholders+")", args...)
+	r, err := tx.Exec(verb+` INTO messages (id, role, created_at, skeleton, text, split_state) VALUES (?, ?, ?, ?, ?, ?)`,
+		id, role, createdAt, skeleton, text, splitDone)
 	if err != nil {
 		return false, err
 	}

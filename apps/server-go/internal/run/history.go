@@ -48,12 +48,6 @@ func (s *Service) LoadHistory(sessionID string) ([]any, error) {
 	}
 	out := make([]any, 0, len(splits))
 	for _, row := range splits {
-		if row.Content != "" {
-			if msg, err := loop.MessageFromProtoBytes([]byte(row.Content)); err == nil && !isCompactionMarker(msg) {
-				out = append(out, msg)
-			}
-			continue
-		}
 		if row.Skeleton == "" {
 			continue
 		}

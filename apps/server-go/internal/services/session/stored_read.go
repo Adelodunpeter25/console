@@ -17,7 +17,6 @@ type StoredSplit struct {
 	RowID     int64
 	Skeleton  string
 	State     int
-	Content   string // present only before stage-6 migration drops it
 	Parts     []msgparts.Part
 }
 
@@ -53,23 +52,15 @@ func (s *Service) LoadSplit(sessionID string) ([]StoredSplit, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.ensureContentDropped(sessionID, projectID, conn)
-
-	withContent := s.contentColumnPresent(sessionID, conn)
-	contentSel, skeletonSel, stateSel := "''", "COALESCE(skeleton, '')", "split_state"
-	if withContent {
-		contentSel, skeletonSel, stateSel = "content", "''", "0"
-	}
 
 	// Read chronological order (oldest first) for history replay.
-	query := `SELECT ` + contentSel + `, created_at, rowid, id, role, ` + skeletonSel + `, ` + stateSel + ` FROM messages ORDER BY rowid ASC`
-	msgRows, err := conn.Query(query)
+	msgRows, err := conn.Query(
+		`SELECT COALESCE(skeleton, ''), split_state, created_at, rowid, id, role FROM messages ORDER BY rowid ASC`)
 	if err != nil {
 		return nil, err
 	}
 
 	type rawRow struct {
-		content   sql.NullString
 		createdAt int64
 		rowid     int64
 		id        string
@@ -82,12 +73,12 @@ func (s *Service) LoadSplit(sessionID string) ([]StoredSplit, error) {
 	var needParts []string
 	for msgRows.Next() {
 		var r rawRow
-		if err := msgRows.Scan(&r.content, &r.createdAt, &r.rowid, &r.id, &r.role, &r.skeleton, &r.state); err != nil {
+		if err := msgRows.Scan(&r.skeleton, &r.state, &r.createdAt, &r.rowid, &r.id, &r.role); err != nil {
 			msgRows.Close()
 			return nil, err
 		}
 		fetched = append(fetched, r)
-		if !withContent && r.state == splitDone && r.skeleton != "" {
+		if r.state == splitDone && r.skeleton != "" {
 			needParts = append(needParts, r.id)
 		}
 	}
@@ -124,7 +115,6 @@ func (s *Service) LoadSplit(sessionID string) ([]StoredSplit, error) {
 			RowID:     r.rowid,
 			Skeleton:  r.skeleton,
 			State:     r.state,
-			Content:   r.content.String,
 			Parts:     pList,
 		}
 	}
