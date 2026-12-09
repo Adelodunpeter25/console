@@ -22,6 +22,7 @@ import com.console.mobile.data.repo.IntegrationsRepository
 import com.console.mobile.data.repo.McpRepository
 import com.console.mobile.data.repo.ProjectRepository
 import com.console.mobile.data.repo.PortsRepository
+import com.console.mobile.data.repo.PullRequestRepository
 import com.console.mobile.data.repo.ProviderRepository
 import com.console.mobile.data.repo.ScriptsRepository
 import com.console.mobile.data.repo.SessionRepository
@@ -232,6 +233,7 @@ object AppContainer {
 
 
     lateinit var portsRepository: PortsRepository
+    lateinit var pullRequestRepository: PullRequestRepository
         private set
 
     lateinit var scriptsRepository: ScriptsRepository
@@ -422,6 +424,7 @@ object AppContainer {
         // tunnels into them, so the built-in browser can open a dev server that
         // only exists on the backend's own localhost.
         portsRepository = PortsRepository(servers = settingsServers, httpClient = httpClient)
+        pullRequestRepository = PullRequestRepository(servers = settingsServers)
         // Run scripts: console.toml [scripts] for the chat's project, with live
         // run output over the run's SSE stream.
         scriptsRepository = ScriptsRepository(servers = settingsServers, httpClient = httpClient)

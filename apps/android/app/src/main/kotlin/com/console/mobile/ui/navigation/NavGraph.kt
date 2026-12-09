@@ -182,6 +182,7 @@ fun AppNavGraph() {
     CompositionLocalProvider(LocalUriHandler provides linkHandler) {
     val currentRoute = backStackEntry?.destination?.route.orEmpty()
     val activeNavTab = when {
+        currentRoute.contains("RoutePullRequests", ignoreCase = true) -> FloatingNavTab.PullRequests
         currentRoute.contains("RouteUsage", ignoreCase = true) -> FloatingNavTab.Usage
         currentRoute.contains("RouteSettings", ignoreCase = true) &&
             !currentRoute.contains("RouteSettingsFromSetup", ignoreCase = true) &&
@@ -354,6 +355,23 @@ fun AppNavGraph() {
                     onAddProject = { serverId -> navController.navigate(RouteAddProject(serverId)) },
                 )
             }
+            composable<RoutePullRequests> {
+                com.console.mobile.feature.pullrequests.PullRequestsScreen(
+                    onOpen = { serverId, pr ->
+                        navController.navigate(RoutePullRequest(serverId, pr.repo_owner, pr.repo_name, pr.number)) { launchSingleTop = true }
+                    },
+                )
+            }
+            composable<RoutePullRequest> { entry ->
+                val route = entry.toRoute<RoutePullRequest>()
+                com.console.mobile.feature.pullrequests.PullRequestDetailScreen(
+                    serverId = route.serverId,
+                    owner = route.owner,
+                    repo = route.repo,
+                    number = route.number,
+                    onBack = { navController.popBackStack() },
+                )
+            }
             composable<RouteUsage> {
                 UsageSettings(onBack = null)
             }
@@ -438,7 +456,7 @@ fun AppNavGraph() {
                             }
                         }
                         FloatingNavTab.PullRequests -> {
-                            // No-op for now.
+                            navController.navigate(RoutePullRequests) { launchSingleTop = true }
                         }
                         FloatingNavTab.Usage -> {
                             navController.navigate(RouteUsage) { launchSingleTop = true }

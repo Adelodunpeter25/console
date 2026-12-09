@@ -134,6 +134,11 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
     private val sttTranscriptAdapter by lazy { wireMoshi.adapter(console.v1.SttTranscript::class.java) }
     private val integrationsAdapter by lazy { wireMoshi.adapter(console.v1.IntegrationsResponse::class.java) }
     private val deviceAdapter by lazy { wireMoshi.adapter(DeviceDescriptor::class.java) }
+    private val prListAdapter by lazy { wireMoshi.adapter(console.v1.PullRequestListResponse::class.java) }
+    private val prDetailAdapter by lazy { wireMoshi.adapter(console.v1.PullRequestDetail::class.java) }
+    private val prFilesAdapter by lazy { wireMoshi.adapter(console.v1.PullRequestFilesResponse::class.java) }
+    private val prFileDiffAdapter by lazy { wireMoshi.adapter(console.v1.PullRequestFileDiffResponse::class.java) }
+    private val prMergeAdapter by lazy { wireMoshi.adapter(console.v1.MergePullRequestResponse::class.java) }
     private val forwardedPortAdapter by lazy { wireMoshi.adapter(ForwardedPort::class.java) }
     private val projectScriptsResultAdapter by lazy { wireMoshi.adapter(ProjectScriptsResult::class.java) }
     private val scriptRunAdapter by lazy { wireMoshi.adapter(ScriptRun::class.java) }
@@ -1038,6 +1043,35 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         val body = deviceActionAdapter.toJson(action)
         val raw = http.post("/api/devices/${enc(id)}/interact?platform=${enc(platform)}", body)
         ensureOk(raw, "interact with device")
+    }
+
+    override suspend fun listPullRequests(scope: String, state: String, projectId: String?, draft: Boolean?): List<console.v1.PullRequestSummary> {
+        val raw = http.get("/api/pull-requests", mapOf("scope" to scope, "state" to state, "project_id" to projectId, "draft" to draft?.toString()))
+        return http.unwrapOrRawAdapter(raw, prListAdapter, "load pull requests").pull_requests
+    }
+
+    override suspend fun getPullRequest(owner: String, repo: String, number: Int): console.v1.PullRequestDetail {
+        val raw = http.get("/api/pull-requests/${enc(owner)}/${enc(repo)}/$number")
+        return http.unwrapOrRawAdapter(raw, prDetailAdapter, "load the pull request")
+    }
+
+    override suspend fun getPullRequestFiles(owner: String, repo: String, number: Int): List<console.v1.PullRequestFile> {
+        val raw = http.get("/api/pull-requests/${enc(owner)}/${enc(repo)}/$number/files")
+        return http.unwrapOrRawAdapter(raw, prFilesAdapter, "load the changed files").files
+    }
+
+    override suspend fun getPullRequestFileDiff(owner: String, repo: String, number: Int, path: String): console.v1.PullRequestFileDiffResponse {
+        val raw = http.get("/api/pull-requests/${enc(owner)}/${enc(repo)}/$number/files/${path.split('/').joinToString("/") { enc(it) }}")
+        return http.unwrapOrRawAdapter(raw, prFileDiffAdapter, "load the diff")
+    }
+
+    override suspend fun mergePullRequest(owner: String, repo: String, number: Int, method: String, expectedHead: String): console.v1.MergePullRequestResponse {
+        val body = buildJsonObject {
+            put("method", method)
+            put("expectedHead", expectedHead)
+        }.toString()
+        val raw = http.post("/api/pull-requests/${enc(owner)}/${enc(repo)}/$number/merge", body)
+        return http.unwrapOrRawAdapter(raw, prMergeAdapter, "merge the pull request")
     }
 
     override suspend fun getPorts(projectId: String?): List<ForwardedPort> {

@@ -15,6 +15,8 @@ import kotlinx.serialization.Serializable
 @Serializable object RouteDevices
 @Serializable object RouteComputer
 @Serializable object RoutePorts
+@Serializable object RoutePullRequests
+@Serializable data class RoutePullRequest(val serverId: String, val owner: String, val repo: String, val number: Int)
 @Serializable object RouteChanges
 @Serializable data class RouteBrowser(val url: String)
 @Serializable data class RouteHtmlPreview(val path: String, val title: String = "")
