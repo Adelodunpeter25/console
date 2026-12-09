@@ -169,6 +169,7 @@ fn port_row(
 
     let open = icon_button(
         format!("open-port-{port_num}"),
+        "Open in browser",
         IconName::Globe,
         12.0,
         theme.text_secondary,
@@ -183,6 +184,7 @@ fn port_row(
     );
     let unforward = icon_button(
         format!("unforward-port-{port_num}"),
+        "Stop forwarding",
         IconName::X,
         11.0,
         theme.text_tertiary,
@@ -237,6 +239,7 @@ fn port_row(
 
 fn icon_button(
     id: String,
+    tooltip: &'static str,
     icon: IconName,
     size: f32,
     color: gpui::Hsla,
@@ -252,6 +255,7 @@ fn icon_button(
         .justify_center()
         .cursor_pointer()
         .hover(move |s| s.bg(hover_bg))
+        .tooltip(Tooltip::text(tooltip))
         .on_click(move |_, window, cx| on_click(window, cx))
         .child(app_icon(icon, size, color))
 }
