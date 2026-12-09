@@ -71,10 +71,32 @@ impl RenderOnce for PortsPopover {
             MenuAlign::BelowLeft,
             move |handle, _window, cx| {
                 let theme = Theme::current(cx);
-                let ports = ports.clone();
-                let on_open = on_open.clone();
-                let on_unforward = on_unforward.clone();
-                let handle_close = handle.clone();
+                let count = ports.len();
+
+                let body = if ports.is_empty() {
+                    div()
+                        .px(px(6.0))
+                        .py(px(8.0))
+                        .text_size(px(11.5))
+                        .text_color(theme.text_ghost)
+                        .child("No active forwarded ports")
+                        .into_any_element()
+                } else {
+                    div()
+                        .id("ports-popover-scroll")
+                        .max_h(MAX_LIST_HEIGHT)
+                        .overflow_y_scroll()
+                        .on_scroll(|_, _, cx| cx.stop_propagation())
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.0))
+                        .children(
+                            ports
+                                .iter()
+                                .map(|p| port_row(p, &theme, handle, &on_open, &on_unforward)),
+                        )
+                        .into_any_element()
+                };
 
                 div()
                     .w(px(240.0))
@@ -91,123 +113,125 @@ impl RenderOnce for PortsPopover {
                         div()
                             .px(px(6.0))
                             .py(px(4.0))
-                            .text_size(px(12.0))
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(theme.text_secondary)
-                            .child("Forwarded ports"),
-                    )
-                    .child(if ports.is_empty() {
-                        div()
-                            .px(px(6.0))
-                            .py(px(8.0))
-                            .text_size(px(11.5))
-                            .text_color(theme.text_ghost)
-                            .child("No active forwarded ports")
-                            .into_any_element()
-                    } else {
-                        div()
                             .flex()
-                            .flex_col()
-                            .gap(px(2.0))
-                            .children(ports.iter().map(|p| {
-                                // The popover callback takes u16 socket ports;
-                                // the wire type is i32, cast at the boundary.
-                                let port_num = p.port as u16;
-                                let port_url = p.url.clone();
-                                let on_open = on_open.clone();
-                                let on_unforward = on_unforward.clone();
-                                let handle_close = handle_close.clone();
-
+                            .items_center()
+                            .justify_between()
+                            .text_size(px(12.0))
+                            .text_color(theme.text_secondary)
+                            .child(
                                 div()
-                                    .h(px(28.0))
-                                    .px(px(6.0))
-                                    .rounded(px(4.0))
-                                    .flex()
-                                    .items_center()
-                                    .justify_between()
-                                    .hover(|s| s.bg(theme.overlay))
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .items_center()
-                                            .gap(px(6.0))
-                                            // Active green dot
-                                            .child(
-                                                div()
-                                                    .size(px(6.0))
-                                                    .rounded_full()
-                                                    .bg(theme.success),
-                                            )
-                                            // Port number
-                                            .child(
-                                                div()
-                                                    .text_size(px(12.5))
-                                                    .font_weight(gpui::FontWeight::MEDIUM)
-                                                    .text_color(theme.text)
-                                                    .child(port_num.to_string()),
-                                            ),
-                                    )
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .items_center()
-                                            .gap(px(2.0))
-                                            // Globe icon button -> open in browser
-                                            .child(
-                                                div()
-                                                    .id(format!("open-port-{}", port_num))
-                                                    .size(px(22.0))
-                                                    .rounded(px(4.0))
-                                                    .flex()
-                                                    .items_center()
-                                                    .justify_center()
-                                                    .cursor_pointer()
-                                                    .hover(|s| s.bg(theme.overlay_strong))
-                                                    .on_click({
-                                                        let on_open = on_open.clone();
-                                                        let handle_close = handle_close.clone();
-                                                        move |_, window, cx| {
-                                                            handle_close.close(window, cx);
-                                                            (on_open)(port_url.clone(), window, cx);
-                                                        }
-                                                    })
-                                                    .child(app_icon(
-                                                        IconName::Globe,
-                                                        12.0,
-                                                        theme.text_secondary,
-                                                    )),
-                                            )
-                                            // X icon button -> unforward
-                                            .child(
-                                                div()
-                                                    .id(format!("unforward-port-{}", port_num))
-                                                    .size(px(22.0))
-                                                    .rounded(px(4.0))
-                                                    .flex()
-                                                    .items_center()
-                                                    .justify_center()
-                                                    .cursor_pointer()
-                                                    .hover(|s| s.bg(theme.danger_soft))
-                                                    .on_click({
-                                                        let on_unforward = on_unforward.clone();
-                                                        let handle_close = handle_close;
-                                                        move |_, window, cx| {
-                                                            handle_close.close(window, cx);
-                                                            (on_unforward)(port_num, window, cx);
-                                                        }
-                                                    })
-                                                    .child(app_icon(
-                                                        IconName::X,
-                                                        11.0,
-                                                        theme.text_tertiary,
-                                                    )),
-                                            ),
-                                    )
-                            }))
-                            .into_any_element()
-                    })
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .child("Forwarded ports"),
+                            )
+                            .when(count > 0, |header| {
+                                header.child(
+                                    div()
+                                        .text_size(px(11.0))
+                                        .text_color(theme.text_tertiary)
+                                        .child(count.to_string()),
+                                )
+                            }),
+                    )
+                    .child(body)
                     .into_any_element()
             },
         )
     }
+}
+
+/// Six rows (28px + 2px gap) before the list scrolls.
+const MAX_LIST_HEIGHT: gpui::Pixels = px(180.0);
+
+fn port_row(
+    port: &ForwardedPort,
+    theme: &Theme,
+    handle: &ContextMenuHandle,
+    on_open: &Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
+    on_unforward: &Rc<dyn Fn(u16, &mut Window, &mut App) + 'static>,
+) -> impl IntoElement {
+    // The popover callback takes u16 socket ports; the wire type is i32.
+    let port_num = port.port as u16;
+    let url = port.url.clone();
+
+    let open = icon_button(
+        format!("open-port-{port_num}"),
+        IconName::Globe,
+        12.0,
+        theme.text_secondary,
+        theme.overlay_strong,
+        {
+            let (on_open, handle) = (on_open.clone(), handle.clone());
+            move |window, cx| {
+                handle.close(window, cx);
+                on_open(url.clone(), window, cx);
+            }
+        },
+    );
+    let unforward = icon_button(
+        format!("unforward-port-{port_num}"),
+        IconName::X,
+        11.0,
+        theme.text_tertiary,
+        theme.danger_soft,
+        {
+            let (on_unforward, handle) = (on_unforward.clone(), handle.clone());
+            move |window, cx| {
+                handle.close(window, cx);
+                on_unforward(port_num, window, cx);
+            }
+        },
+    );
+
+    div()
+        .h(px(28.0))
+        .flex_none()
+        .px(px(6.0))
+        .rounded(px(4.0))
+        .flex()
+        .items_center()
+        .justify_between()
+        .hover(|s| s.bg(theme.overlay))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .child(div().size(px(6.0)).rounded_full().bg(theme.success))
+                .child(
+                    div()
+                        .text_size(px(12.5))
+                        .font_weight(gpui::FontWeight::MEDIUM)
+                        .text_color(theme.text)
+                        .child(port_num.to_string()),
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(2.0))
+                .child(open)
+                .child(unforward),
+        )
+}
+
+fn icon_button(
+    id: String,
+    icon: IconName,
+    size: f32,
+    color: gpui::Hsla,
+    hover_bg: gpui::Hsla,
+    on_click: impl Fn(&mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    div()
+        .id(id)
+        .size(px(22.0))
+        .rounded(px(4.0))
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover_bg))
+        .on_click(move |_, window, cx| on_click(window, cx))
+        .child(app_icon(icon, size, color))
 }
