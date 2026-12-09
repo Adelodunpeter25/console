@@ -55,10 +55,20 @@ func InitGlobalDB(db *sql.DB, path string) error {
 			worktree_repo TEXT
 		);
 
-		CREATE INDEX IF NOT EXISTS idx_projects_dir ON projects(dir);
 		CREATE INDEX IF NOT EXISTS idx_sessions_cwd ON sessions(cwd);
 		CREATE INDEX IF NOT EXISTS idx_sessions_project_id ON sessions(project_id);
 		CREATE INDEX IF NOT EXISTS idx_sessions_updated_at ON sessions(updated_at DESC);
+
+		-- The list sorts pinned sessions first with an expression, so a plain
+		-- (pinned_at, updated_at) index cannot serve its ORDER BY.
+		CREATE INDEX IF NOT EXISTS idx_sessions_live_list
+			ON sessions(pinned_at IS NULL, pinned_at DESC, updated_at DESC)
+			WHERE deleted_at IS NULL;
+		CREATE INDEX IF NOT EXISTS idx_sessions_deleted_sweep
+			ON sessions(deleted_at) WHERE deleted_at IS NOT NULL;
+		CREATE INDEX IF NOT EXISTS idx_sessions_settled_sweep
+			ON sessions(settled_at, updated_at)
+			WHERE deleted_at IS NULL AND pinned_at IS NULL;
 
 		-- Automations: server-side schedules an agent created for its own
 		-- session (console.automation.* tools). Global, not per-session: the
@@ -191,6 +201,9 @@ func InitGlobalDB(db *sql.DB, path string) error {
 			revoked_at INTEGER
 		);
 		CREATE INDEX IF NOT EXISTS idx_auth_pairing_grants_expiry ON auth_pairing_grants(expires_at, consumed_at, revoked_at);
+
+		-- dir is UNIQUE, so SQLite's autoindex already serves project lookups.
+		DROP INDEX IF EXISTS idx_projects_dir;
 	`)
 	if err != nil {
 		return err
@@ -276,6 +289,8 @@ func InitSessionDB(db *sql.DB, path string) error {
 
 		CREATE INDEX IF NOT EXISTS idx_session_file_changes_turn
 			ON session_file_changes (turn_index, updated_at DESC);
+		CREATE INDEX IF NOT EXISTS idx_session_file_changes_updated
+			ON session_file_changes (updated_at DESC);
 
 		CREATE TABLE IF NOT EXISTS session_suggestions (
 			id INTEGER PRIMARY KEY CHECK (id = 1),
