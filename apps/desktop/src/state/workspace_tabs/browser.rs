@@ -51,6 +51,16 @@ impl ConsoleDesktopApp {
             });
         });
 
+        let refused_bid = browser_id.to_string();
+        let refused_app = cx.entity().downgrade();
+        view.update(cx, |v, _cx| {
+            v.set_local_refused_handler(move |port, cx| {
+                let _ = refused_app.update(cx, |this, cx| {
+                    this.forward_refused_local_port(&refused_bid, port, cx)
+                });
+            });
+        });
+
         let focus_bid = browser_id.to_string();
         let focus_app = cx.entity().downgrade();
         view.update(cx, |v, _cx| {

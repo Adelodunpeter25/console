@@ -311,6 +311,17 @@ pub fn url_host(url: &str) -> &str {
         .trim_end_matches(']')
 }
 
+/// Port of a `localhost`/loopback URL, or `None` for any other host.
+pub fn local_url_port(url: &str) -> Option<u16> {
+    let host = url_host(url);
+    if !(host.eq_ignore_ascii_case("localhost") || host.starts_with("127.") || host == "::1") {
+        return None;
+    }
+    let without_scheme = url.split_once("://").map(|(_, rest)| rest).unwrap_or(url);
+    let authority = without_scheme.split(['/', '?', '#']).next()?;
+    authority.rsplit_once(':')?.1.parse().ok()
+}
+
 /// Google favicon service URL for the given page URL (size 32, with fallback).
 /// Uses the direct gstatic endpoint so clients receive HTTP 200 PNG bytes directly without redirects.
 pub fn favicon_url(page_url: &str, size: u32) -> String {

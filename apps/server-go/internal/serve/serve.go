@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -183,6 +184,11 @@ func Run() error {
 
 	ports := terminal.NewPortRegistry()
 	defer ports.CloseAll()
+	if p, err := strconv.Atoi(os.Getenv("PORT")); err == nil {
+		ports.Reserve(p)
+	} else {
+		ports.Reserve(3000)
+	}
 	ports.StartReaper(5 * time.Second)
 	notifications := notification.NewService()
 

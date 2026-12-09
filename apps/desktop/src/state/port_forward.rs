@@ -31,6 +31,55 @@ pub(crate) async fn map_ports(
 }
 
 impl ConsoleDesktopApp {
+    /// A browser tab hit a refused `localhost:port`. Ask the server to forward
+    /// it (it probes first), refresh the local forwards, and reload the tab on
+    /// the local port the forward landed on.
+    pub(crate) fn forward_refused_local_port(
+        &mut self,
+        browser_id: &str,
+        port: u16,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(server_id) = self.desk_server_id() else {
+            return;
+        };
+        let Some(view) = self.browser_views.get(browser_id).cloned() else {
+            return;
+        };
+        let client = self.client_for_server(&server_id);
+        let entity = cx.entity().downgrade();
+        cx.spawn(async move |_, cx| {
+            if client.ports.forward(port, None).await.is_err() {
+                return;
+            }
+            let Ok(ports) = client.ports.list(None).await else {
+                return;
+            };
+            let mapped = map_ports(&client, &ports).await;
+            let local = mapped
+                .iter()
+                .find(|p| p.port == port as i32)
+                .and_then(|p| console_ui::browser::local_url_port(&p.url));
+            let _ = cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        this.forwarded_ports_by_server
+                            .insert(server_id, Rc::from(mapped));
+                        cx.notify();
+                    });
+                }
+                let Some(local) = local else { return };
+                view.update(cx, |view, cx| {
+                    if let Some(url) = view.current_url() {
+                        let url = url.replacen(&format!(":{port}"), &format!(":{local}"), 1);
+                        view.navigate_to_url(url, cx);
+                    }
+                });
+            });
+        })
+        .detach();
+    }
+
     /// The forwarded ports of the server the workspace on screen belongs to.
     /// Port forwards belong to a server, not to an individual project.
     pub fn forwarded_ports_for_active_workspace(&self) -> Rc<[console_core::ForwardedPort]> {

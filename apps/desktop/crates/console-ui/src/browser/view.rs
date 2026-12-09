@@ -23,12 +23,13 @@ use gpui::{
 
 use super::actions::*;
 use super::address::{
-    AddressTarget, default_browser_title, display_url, is_secure_url, resolve_address, search_url,
-    url_host,
+    AddressTarget, default_browser_title, display_url, is_secure_url, local_url_port,
+    resolve_address, search_url, url_host,
 };
 use super::agent_script::cap_result;
 use super::host::{
-    BrowserHost, HostCallbacks, HostContent, NativeNavigationError, SystemWebviewHost,
+    BrowserHost, HostCallbacks, HostContent, NativeNavigationError, NavigationErrorCategory,
+    SystemWebviewHost,
 };
 use super::inspector::{BrowserElementInspection, INSPECTOR_SCRIPT, InspectorIpcMessage};
 use crate::common::input::{ComposerEvent, ComposerInput};
@@ -128,6 +129,12 @@ pub struct BrowserView {
     /// Owner callback: the user clicked into the page. The native view paints
     /// above the app, so the click never reaches the pane that hosts it.
     on_user_focus: Option<Rc<dyn Fn(&mut gpui::App) + 'static>>,
+    /// Owner callback: a localhost page refused the connection, so the owner can
+    /// forward that port from the server and reload.
+    on_local_refused: Option<Rc<dyn Fn(u16, &mut gpui::App) + 'static>>,
+    /// Port already tried for the address in front of the user, so a refusal
+    /// after forwarding is shown instead of retried forever.
+    forward_attempted: Option<u16>,
     /// Results posted back by agent-run scripts, keyed by request id.
     script_results: HashMap<String, ScriptOutcome>,
     _subscriptions: Vec<Subscription>,
@@ -265,6 +272,8 @@ impl BrowserView {
             surface_size: std::rc::Rc::new(std::cell::Cell::new(None)),
             annotation_handler: None,
             on_user_focus: None,
+            on_local_refused: None,
+            forward_attempted: None,
             script_results: HashMap::new(),
             _subscriptions: vec![
                 submit_subscription,
@@ -349,7 +358,16 @@ impl BrowserView {
             Box::new(move |err| {
                 deferred.update(move |this, cx| {
                     this.loading = false;
+                    let refused = err.category == NavigationErrorCategory::ConnectionRefused;
                     this.navigation_error = Some(err);
+                    if refused
+                        && let Some(port) = this.current_url.as_deref().and_then(local_url_port)
+                        && this.forward_attempted != Some(port)
+                        && let Some(handler) = this.on_local_refused.clone()
+                    {
+                        this.forward_attempted = Some(port);
+                        cx.defer(move |cx| handler(port, cx));
+                    }
                     if let Some(host) = &this.host {
                         host.set_visible(false);
                     }
@@ -527,6 +545,10 @@ impl BrowserView {
     /// pane that holds this view.
     pub fn set_user_focus_handler(&mut self, handler: impl Fn(&mut gpui::App) + 'static) {
         self.on_user_focus = Some(Rc::new(handler));
+    }
+
+    pub fn set_local_refused_handler(&mut self, handler: impl Fn(u16, &mut gpui::App) + 'static) {
+        self.on_local_refused = Some(Rc::new(handler));
     }
 
     pub fn set_annotation_handler(
@@ -829,6 +851,7 @@ impl BrowserView {
             AddressTarget::Url(url) => url,
             AddressTarget::Search(query) => search_url(&query),
         };
+        self.forward_attempted = None;
         self.navigate_to_url(url, cx);
     }
 

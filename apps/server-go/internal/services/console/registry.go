@@ -37,8 +37,8 @@ func array(required bool, doc string) ArgSpec {
 func consoleCatalog() []methodDef {
 	primaries := []methodDef{
 		{name: "port.list", description: "List the ports forwarded for this project.", handler: (*Runtime).portsList},
-		{name: "port.forward", description: "Forward a local port so it is reachable.", requiresFullAccess: true, args: map[string]ArgSpec{"port": integer(true, "local port number, 1-65535")}, handler: (*Runtime).portsForward},
-		{name: "port.unforward", description: "Remove a port forward.", requiresFullAccess: true, args: map[string]ArgSpec{"port": integer(true, "local port number")}, handler: (*Runtime).portsUnforward},
+		{name: "port.forward", description: "Forward a local port so it is reachable from the user's machine. Console already forwards listening dev servers automatically; use this when one you started is still unreachable.", args: map[string]ArgSpec{"port": integer(true, "local port number, 1-65535")}, handler: (*Runtime).portsForward},
+		{name: "port.unforward", description: "Remove a port forward.", args: map[string]ArgSpec{"port": integer(true, "local port number")}, handler: (*Runtime).portsUnforward},
 
 		{name: "script.list", description: "List the project's runnable scripts.", handler: (*Runtime).scriptsList},
 		{name: "script.run", description: "Run a project script by id.", requiresFullAccess: true, args: map[string]ArgSpec{

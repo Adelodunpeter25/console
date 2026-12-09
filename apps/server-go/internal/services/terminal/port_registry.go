@@ -30,7 +30,7 @@ const (
 )
 
 var (
-	candidatePattern = regexp.MustCompile(`(?i)(?:https?://)?(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?::|\s*:\s*)(\d{1,5})`)
+	candidatePattern = regexp.MustCompile(`(?i)(?:https?://)?(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|\d{1,3}(?:\.\d{1,3}){3})(?::|\s*:\s*)(\d{1,5})`)
 	osc8Pattern      = regexp.MustCompile("\x1b]8;[^\x1b\x07]*?(?:\x07|\x1b\\\\)([\\s\\S]*?)\x1b]8;[^\x1b\x07]*?(?:\x07|\x1b\\\\)")
 	oscPattern       = regexp.MustCompile("\x1b][^\x07]*(?:\x07|\x1b\\\\)")
 	csiPattern       = regexp.MustCompile("\x1b\\[[0-?]*[ -/]*[@-~]")
@@ -69,6 +69,8 @@ type PortRegistry struct {
 	nextProxy  int
 	reaping    bool
 	closed     bool
+	reserved   map[int]bool
+	nonHTTP    map[int]time.Time
 }
 
 func NewPortRegistry() *PortRegistry {
@@ -77,6 +79,8 @@ func NewPortRegistry() *PortRegistry {
 		probing:    make(map[int]bool),
 		ownerBuf:   make(map[string]string),
 		ownerEpoch: make(map[string]int),
+		reserved:   make(map[int]bool),
+		nonHTTP:    make(map[int]time.Time),
 		proxyStart: rangeFromEnv("PROXY_PORT_START", defaultProxyStart),
 		proxyEnd:   rangeFromEnv("PROXY_PORT_END", defaultProxyEnd),
 		nextProxy:  rangeFromEnv("PROXY_PORT_START", defaultProxyStart),
@@ -375,36 +379,65 @@ func (r *PortRegistry) Unforward(port int, projectID string) bool {
 	return r.Remove(port, projectID)
 }
 
-// DetectListening scans common dev ports and known entries for active localhost listeners.
+// Reserve keeps a port (the API's own) out of auto-detection.
+func (r *PortRegistry) Reserve(port int) {
+	r.mu.Lock()
+	r.reserved[port] = true
+	r.mu.Unlock()
+}
+
+// DetectListening returns listening ports worth forwarding: any port in
+// 1024-65535 that is not ours, not a proxy port and not already tracked.
+// Without /proc it falls back to probing common dev ports.
 func (r *PortRegistry) DetectListening() []int {
-	seen := make(map[int]bool)
-	for _, p := range defaultCandidatePorts {
-		seen[p] = true
+	ports, ok := scanListeningPorts()
+	if !ok {
+		ports = nil
+		for _, p := range defaultCandidatePorts {
+			if isListening(p) {
+				ports = append(ports, p)
+			}
+		}
 	}
 	r.mu.Lock()
-	for p := range r.entries {
-		seen[p] = true
+	defer r.mu.Unlock()
+	out := make([]int, 0, len(ports))
+	for _, p := range ports {
+		if p < 1024 || r.reserved[p] || (p >= r.proxyStart && p <= r.proxyEnd) {
+			continue
+		}
+		if _, tracked := r.entries[p]; tracked {
+			continue
+		}
+		if t, bad := r.nonHTTP[p]; bad && time.Since(t) < nonHTTPRetry {
+			continue
+		}
+		out = append(out, p)
 	}
-	r.mu.Unlock()
+	slices.Sort(out)
+	return out
+}
 
-	var wg sync.WaitGroup
-	var mu sync.Mutex
-	var active []int
-
-	for p := range seen {
-		wg.Add(1)
-		go func(port int) {
-			defer wg.Done()
-			if isListening(port) {
-				mu.Lock()
-				active = append(active, port)
-				mu.Unlock()
-			}
-		}(p)
+// autoForward registers newly listening HTTP servers regardless of how they
+// were started, so a nohup/systemd/docker server needs no terminal output.
+func (r *PortRegistry) autoForward() {
+	count := 0
+	for _, p := range r.DetectListening() {
+		if count >= maxAutoPerSweep {
+			return
+		}
+		if !speaksHTTP(p) {
+			r.mu.Lock()
+			r.nonHTTP[p] = time.Now()
+			r.mu.Unlock()
+			continue
+		}
+		if _, err := r.createEntry(p, nil, false, ""); err != nil {
+			slog.Warn("auto-forward failed", "port", p, "error", err)
+			return
+		}
+		count++
 	}
-	wg.Wait()
-	slices.Sort(active)
-	return active
 }
 
 // RemoveOwner drops every entry owned by a terminal/job and bumps its epoch
@@ -446,6 +479,7 @@ func (r *PortRegistry) StartReaper(interval time.Duration) {
 		defer ticker.Stop()
 		for range ticker.C {
 			r.reap()
+			r.autoForward()
 		}
 	}()
 }
