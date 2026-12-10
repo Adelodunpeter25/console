@@ -203,6 +203,41 @@ impl ConsoleDesktopApp {
         self.schedule_draft_push(FLOATING_KEY.to_string(), cx);
     }
 
+    /// Put a failed launch's prompt back into the card.
+    ///
+    /// Submitting clears the field and deletes its draft before the request
+    /// runs; staged images stay in the attachment store until creation
+    /// succeeds, so only the text, mentions and saved draft need rebuilding.
+    fn restore_floating_submission(
+        &mut self,
+        prompt: &str,
+        mentions: &[console_ui::ComposerMention],
+        cx: &mut Context<Self>,
+    ) {
+        // A request can take a moment; if the user started a new prompt in
+        // the meantime, keep it rather than replacing it with the old one.
+        let untouched = self
+            .floating_composer
+            .input
+            .read(cx)
+            .content()
+            .trim()
+            .is_empty();
+        if untouched {
+            self.floating_composer.input.update(cx, |input, cx| {
+                input.set_content_with_mentions(prompt.to_owned(), mentions.to_vec(), cx);
+                input.set_context_files(
+                    mentions
+                        .iter()
+                        .map(|mention| mention.path.clone())
+                        .collect(),
+                );
+            });
+        }
+        self.stash_floating_prompt(cx);
+        cx.notify();
+    }
+
     /// Re-apply the pickers stashed with the prompt. Each one is checked
     /// against live state and left at its default when it no longer exists.
     fn restore_floating_choices(&mut self, choices: FloatingDraftChoices, cx: &mut Context<Self>) {
@@ -940,10 +975,10 @@ impl ConsoleDesktopApp {
         // happened to be set to.
         let approval_mode = submit.approval_mode;
         let prompt = submit.prompt.clone();
-        // Attachments staged in the card move onto the new session; the card's
-        // own copy is dropped so reopening starts clean.
+        // Attachments staged in the card move onto the new session; they stay
+        // on the card until creation succeeds so a failed launch can put the
+        // whole submission back.
         let staged_attachments = submit.attachments.to_vec();
-        self.set_attachments_for_pane(FLOATING_KEY, Vec::new());
         self.autocomplete_states.remove(FLOATING_AUTOCOMPLETE_KEY);
         // Only pastes whose chip is still in the prompt are uploaded.
         let live_pastes: Vec<_> = submit
@@ -1014,6 +1049,7 @@ impl ConsoleDesktopApp {
                 cx.update(|cx| {
                     if let Some(app) = entity.upgrade() {
                         app.update(cx, |this, cx| {
+                            this.restore_floating_submission(&prompt, &mentions, cx);
                             this.floating_composer.set_error(Some(message));
                             cx.notify();
                         });
@@ -1062,6 +1098,7 @@ impl ConsoleDesktopApp {
                 move |this: &mut Self, window: Option<&mut Window>, cx: &mut Context<Self>| {
                     match result {
                         Ok(new_session) => {
+                            this.set_attachments_for_pane(FLOATING_KEY, Vec::new());
                             this.floating_composer.hide();
                             this.clear_floating_draft(cx);
                             this.open_floating_session(
@@ -1095,12 +1132,12 @@ impl ConsoleDesktopApp {
                         Err(error) => {
                             // Keep the card open with the prompt intact so a failed
                             // launch costs one retry, not a retype.
+                            this.restore_floating_submission(&prompt, &mentions, cx);
                             this.floating_composer
                                 .set_error(Some(format!("Unable to create a session: {error}")));
                             cx.notify();
                         }
                     }
-                    let _ = mentions;
                 };
             cx.update(|cx| {
                 if let Some(handle) = window_handle {
@@ -1229,6 +1266,8 @@ impl ConsoleDesktopApp {
             approval_mode: Some(approval_mode.value().to_string()),
             source: None,
         };
+        let restore_prompt = prompt.clone();
+        let restore_mentions = submit.mentions.clone();
         let launch = LaunchWorktreeDto {
             cwd: submit.cwd.clone(),
             project_id: submit.project_id.clone(),
@@ -1257,6 +1296,7 @@ impl ConsoleDesktopApp {
                 move |this: &mut Self, window: Option<&mut Window>, cx: &mut Context<Self>| {
                     match result {
                         Ok(new_session) => {
+                            this.set_attachments_for_pane(FLOATING_KEY, Vec::new());
                             this.floating_composer.hide();
                             this.clear_floating_draft(cx);
                             this.open_floating_session(
@@ -1290,6 +1330,11 @@ impl ConsoleDesktopApp {
                         Err(error) => {
                             // Nothing was created; the card stays open with the
                             // prompt intact so a failed launch costs one retry.
+                            this.restore_floating_submission(
+                                &restore_prompt,
+                                &restore_mentions,
+                                cx,
+                            );
                             this.floating_composer
                                 .set_error(Some(format!("Unable to create a session: {error}")));
                             cx.notify();
