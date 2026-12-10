@@ -385,13 +385,7 @@ impl SettingsWindow {
             self.mcp.fetch_mcp_servers_with_client(client.clone(), cx);
         }
         if tab == SettingsTab::Prompts {
-            self.prompts.fetch_for(
-                self.app
-                    .upgrade()
-                    .and_then(|app| app.read(cx).settings_server_id()),
-                client,
-                cx,
-            );
+            self.fetch_prompts(cx);
         }
         cx.notify();
     }
@@ -582,6 +576,17 @@ impl SettingsWindow {
         self.mcp.fetch_mcp_servers(cx);
     }
 
+    pub fn fetch_prompts(&mut self, cx: &mut Context<Self>) {
+        let Some(app_entity) = self.app.upgrade() else {
+            return;
+        };
+        let (server, client) = {
+            let app = app_entity.read(cx);
+            (app.settings_server_id(), app.client_for_selected_server())
+        };
+        self.prompts.fetch_for(server, client, cx);
+    }
+
     /// The settings server changed: drop the previous server's MCP list and
     /// read the new one's, so no edit or delete can reach a server the list
     /// does not belong to.
@@ -672,6 +677,11 @@ impl Render for SettingsWindow {
                 if tab == SettingsTab::Mcp {
                     entity.update(cx, |this, cx| {
                         this.fetch_mcp_servers(cx);
+                    });
+                }
+                if tab == SettingsTab::Prompts {
+                    entity.update(cx, |this, cx| {
+                        this.fetch_prompts(cx);
                     });
                 }
                 if tab == SettingsTab::Browser
