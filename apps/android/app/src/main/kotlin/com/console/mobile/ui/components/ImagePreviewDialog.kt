@@ -12,6 +12,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -23,6 +24,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -38,17 +41,33 @@ import coil3.svg.SvgDecoder
  */
 @Composable
 fun ImagePreviewDialog(image: Any, onDismiss: () -> Unit) {
-    var scale by remember(image) { mutableStateOf(1f) }
+    var scale by remember(image) { mutableFloatStateOf(1f) }
     var offset by remember(image) { mutableStateOf(Offset.Zero) }
+    var box by remember { mutableStateOf(IntSize.Zero) }
     val transformState = rememberTransformableState { zoomChange, panChange, _ ->
         scale = (scale * zoomChange).coerceIn(1f, 5f)
-        offset = if (scale > 1f) offset + panChange else Offset.Zero
+        // The picture can only be dragged as far as its zoomed edge, so it never
+        // slides out of reach.
+        val maxX = box.width * (scale - 1f) / 2f
+        val maxY = box.height * (scale - 1f) / 2f
+        offset = if (scale > 1f) {
+            Offset(
+                (offset.x + panChange.x).coerceIn(-maxX, maxX),
+                (offset.y + panChange.y).coerceIn(-maxY, maxY),
+            )
+        } else {
+            Offset.Zero
+        }
     }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.94f))) {
+        Box(
+            modifier = Modifier.fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.94f))
+                .onSizeChanged { box = it },
+        ) {
             AsyncImage(
                 model = ImageRequest.Builder(LocalContext.current)
                     .data(image)
@@ -56,12 +75,15 @@ fun ImagePreviewDialog(image: Any, onDismiss: () -> Unit) {
                     .build(),
                 contentDescription = "Image preview",
                 modifier = Modifier.fillMaxSize()
-                    .graphicsLayer(
-                        scaleX = scale,
-                        scaleY = scale,
-                        translationX = offset.x,
-                        translationY = offset.y,
-                    )
+                    // The lambda form reads zoom and pan in the draw phase, so a
+                    // gesture only redraws the layer instead of recomposing the
+                    // whole dialog (and re-running the image request) per frame.
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        translationX = offset.x
+                        translationY = offset.y
+                    }
                     .transformable(transformState),
                 contentScale = ContentScale.Fit,
             )
