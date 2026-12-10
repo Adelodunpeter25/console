@@ -20,7 +20,20 @@ import (
 var GraphQLBase = "https://api.github.com/graphql"
 
 // pullRequestClient is the shared HTTP client for PR reads.
-var pullRequestClient = &http.Client{Timeout: 15 * time.Second}
+// Every call goes to api.github.com, and the file pages fan out in parallel, so
+// the idle pool is sized for that: the default keeps only two connections per
+// host and the rest would re-handshake TLS on every read.
+var pullRequestClient = &http.Client{
+	Timeout: 15 * time.Second,
+	Transport: &http.Transport{
+		Proxy:               http.ProxyFromEnvironment,
+		ForceAttemptHTTP2:   true,
+		MaxIdleConns:        16,
+		MaxIdleConnsPerHost: 8,
+		IdleConnTimeout:     90 * time.Second,
+		TLSHandshakeTimeout: 10 * time.Second,
+	},
+}
 
 // graphqlRequest posts one GraphQL document and decodes the `data` field.
 // GraphQL failures come back as HTTP 200 with an errors array (or a plain

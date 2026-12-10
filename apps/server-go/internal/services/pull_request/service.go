@@ -14,6 +14,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/errgroup"
+
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/github"
 	projectssvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/projects"
@@ -23,9 +25,19 @@ import (
 // invalidates the affected PR and the lists.
 const prCacheTTL = 30 * time.Second
 
+// mergeMethodsTTL is longer than prCacheTTL: which merge methods a repository
+// allows is a setting, not activity, and it used to cost one extra GitHub round
+// trip on every detail read.
+var mergeMethodsTTL = 10 * time.Minute
+
+// prCacheSweepAt is the entry count past which a write to the cache drops the
+// expired entries first, so it cannot grow for the life of the process.
+var prCacheSweepAt = 256
+
 type prCacheEntry struct {
 	value     any
 	fetchedAt time.Time
+	ttl       time.Duration
 }
 
 type prCall struct {
@@ -124,12 +136,22 @@ func (s *Service) detailUncached(ctx context.Context, owner, repo string, number
 	if err != nil {
 		return nil, err
 	}
-	detail, err := github.FetchPRDetail(ctx, token, owner, repo, number)
-	if err != nil {
-		return nil, err
-	}
-	methods, err := github.FetchAllowedMergeMethods(ctx, token, owner, repo)
-	if err != nil {
+	// The two reads are independent, so they run together: a detail used to
+	// wait for the PR and then, one round trip later, for the repo settings.
+	var (
+		detail  *github.DetailData
+		methods []string
+	)
+	group, groupCtx := errgroup.WithContext(ctx)
+	group.Go(func() (err error) {
+		detail, err = github.FetchPRDetail(groupCtx, token, owner, repo, number)
+		return err
+	})
+	group.Go(func() (err error) {
+		methods, err = s.mergeMethods(groupCtx, token, owner, repo)
+		return err
+	})
+	if err := group.Wait(); err != nil {
 		return nil, err
 	}
 
@@ -146,9 +168,19 @@ func (s *Service) detailUncached(ctx context.Context, owner, repo string, number
 			detail = reread
 		}
 	}
+	return prDetailToProto(detail, methods), nil
+}
 
-	out := prDetailToProto(detail, methods)
-	return out, nil
+// mergeMethods is a repository's allowed merge methods, cached far longer than
+// a PR read because it only changes when someone edits the repo settings.
+func (s *Service) mergeMethods(ctx context.Context, token, owner, repo string) ([]string, error) {
+	value, err := s.cachedAnyTTL("methods|"+owner+"/"+repo, mergeMethodsTTL, func() (any, error) {
+		return github.FetchAllowedMergeMethods(ctx, token, owner, repo)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return value.([]string), nil
 }
 
 // prIsChecking reports whether a cached value is an interim "checking"
@@ -222,8 +254,12 @@ func (s *Service) filesFull(ctx context.Context, owner, repo string, number uint
 // cachedAny serves a 30s-cached response, coalescing concurrent identical
 // reads into one upstream call (the providers/usage pattern).
 func (s *Service) cachedAny(key string, fetch func() (any, error)) (any, error) {
+	return s.cachedAnyTTL(key, prCacheTTL, fetch)
+}
+
+func (s *Service) cachedAnyTTL(key string, ttl time.Duration, fetch func() (any, error)) (any, error) {
 	s.mu.Lock()
-	if entry, ok := s.cache[key]; ok && time.Since(entry.fetchedAt) < prCacheTTL {
+	if entry, ok := s.cache[key]; ok && time.Since(entry.fetchedAt) < entry.ttl {
 		s.mu.Unlock()
 		return entry.value, nil
 	}
@@ -244,10 +280,23 @@ func (s *Service) cachedAny(key string, fetch func() (any, error)) (any, error) 
 	// A "checking" detail is deliberately not cached: the next read should
 	// get GitHub's verdict instead of the interim answer.
 	if call.err == nil && !prIsChecking(call.value) {
-		s.cache[key] = prCacheEntry{value: call.value, fetchedAt: time.Now()}
+		if len(s.cache) >= prCacheSweepAt {
+			s.sweepLocked()
+		}
+		s.cache[key] = prCacheEntry{value: call.value, fetchedAt: time.Now(), ttl: ttl}
 	}
 	s.mu.Unlock()
 	return call.value, call.err
+}
+
+// sweepLocked drops expired entries. Reads only ever replaced a key, so a
+// long-running server accumulated one entry per PR it had ever shown.
+func (s *Service) sweepLocked() {
+	for key, entry := range s.cache {
+		if time.Since(entry.fetchedAt) >= entry.ttl {
+			delete(s.cache, key)
+		}
+	}
 }
 
 // prToken loads the stored credential for this one call. The token never

@@ -7,6 +7,8 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+
+	"golang.org/x/sync/errgroup"
 )
 
 // FetchAllowedMergeMethods reads which merge methods the repository allows
@@ -37,16 +39,38 @@ func FetchAllowedMergeMethods(ctx context.Context, token, owner, repo string) ([
 // at 3000 files). Patches are included here; the service strips them for
 // the file list and keeps them for single-file diffs.
 func FetchPRFiles(ctx context.Context, token, owner, repo string, number uint32) ([]FileData, error) {
-	var files []FileData
-	for page := 1; page <= 30; page++ {
-		var batch []FileData
-		q := url.Values{"per_page": {"100"}, "page": {fmt.Sprint(page)}}
-		if err := restGet(ctx, token, fmt.Sprintf("/repos/%s/%s/pulls/%d/files", owner, repo, number), q, &batch); err != nil {
+	const pageSize, maxPages, batch = 100, 30, 5
+	fetch := func(ctx context.Context, page int) ([]FileData, error) {
+		var out []FileData
+		q := url.Values{"per_page": {fmt.Sprint(pageSize)}, "page": {fmt.Sprint(page)}}
+		err := restGet(ctx, token, fmt.Sprintf("/repos/%s/%s/pulls/%d/files", owner, repo, number), q, &out)
+		return out, err
+	}
+	// The first page alone settles the common small PR. A full page means more
+	// exist, and those are independent requests, so they go out in parallel
+	// batches instead of one round trip per page.
+	files, err := fetch(ctx, 1)
+	if err != nil || len(files) < pageSize {
+		return files, err
+	}
+	for start := 2; start <= maxPages; start += batch {
+		end := min(start+batch-1, maxPages)
+		pages := make([][]FileData, end-start+1)
+		group, groupCtx := errgroup.WithContext(ctx)
+		for page := start; page <= end; page++ {
+			group.Go(func() (err error) {
+				pages[page-start], err = fetch(groupCtx, page)
+				return err
+			})
+		}
+		if err := group.Wait(); err != nil {
 			return nil, err
 		}
-		files = append(files, batch...)
-		if len(batch) < 100 {
-			return files, nil
+		for _, batchFiles := range pages {
+			files = append(files, batchFiles...)
+			if len(batchFiles) < pageSize {
+				return files, nil
+			}
 		}
 	}
 	return files, nil
