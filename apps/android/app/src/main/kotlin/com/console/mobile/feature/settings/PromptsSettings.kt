@@ -60,6 +60,11 @@ fun PromptsSettings(onBack: () -> Unit) {
     val envState by AppContainer.environmentsStateHolder.state.collectAsStateWithLifecycle()
     val serverId = settingsServerId(AppContainer.settingsSelection, envState)
     val promptState by AppContainer.promptsStateHolder.slices.collectFor(serverId)
+    val projectState by AppContainer.projectStateHolder.state.collectAsStateWithLifecycle()
+    val projectNames = remember(serverId, projectState) {
+        serverId?.let { projectState.projectsOf(it) }.orEmpty()
+            .associate { it.id to it.name.ifBlank { it.path } }
+    }
     val editing = remember { mutableStateOf<String?>(null) }
     val editingId = editing.value
 
@@ -96,6 +101,7 @@ fun PromptsSettings(onBack: () -> Unit) {
                             promptState.prompts.forEachIndexed { index, prompt ->
                                 PromptRow(
                                     prompt = prompt,
+                                    scopeLabel = if (prompt.project_id.isBlank()) "Global" else "Project: ${projectNames[prompt.project_id] ?: prompt.project_id}",
                                     busy = prompt.id in promptState.busyPromptIds,
                                     onEnabled = { enabled ->
                                         serverId?.let { AppContainer.promptsRepository.setEnabled(it, prompt.id, enabled) }
@@ -141,6 +147,7 @@ fun PromptsSettings(onBack: () -> Unit) {
 @Composable
 private fun PromptRow(
     prompt: PromptEntry,
+    scopeLabel: String,
     busy: Boolean,
     onEnabled: (Boolean) -> Unit,
     onEdit: () -> Unit,
@@ -150,18 +157,10 @@ private fun PromptRow(
         Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
             Text(prompt.name, color = NewTheme.TextPrimary, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                if (prompt.project_id.isBlank()) "Global" else "Project: ${prompt.project_id}",
+                scopeLabel,
                 color = NewTheme.TextSecondary,
                 fontSize = 12.sp,
                 modifier = Modifier.padding(top = 2.dp),
-            )
-            Text(
-                prompt.content,
-                color = NewTheme.TextMuted,
-                fontSize = 12.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 6.dp),
             )
         }
         Switch(checked = prompt.enabled, onCheckedChange = onEnabled, enabled = !busy)
