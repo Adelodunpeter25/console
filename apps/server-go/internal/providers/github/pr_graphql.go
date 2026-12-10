@@ -69,8 +69,13 @@ func searchList(ctx context.Context, token, qualifiers string) ([]SummaryData, e
 			} `json:"nodes"`
 		} `json:"search"`
 	}
-	query := "is:pr sort:updated-desc " + qualifiers
-	if err := graphqlRequest(ctx, token, query, map[string]any{}, &out); err != nil {
+	query := `query($q: String!) {
+		search(query: $q, type: ISSUE, first: 30) {
+			nodes { ... on PullRequest {` + prSummaryFields + `} }
+		}
+	}`
+	vars := map[string]any{"q": "is:pr sort:updated-desc " + qualifiers}
+	if err := graphqlRequest(ctx, token, query, vars, &out); err != nil {
 		return nil, err
 	}
 	rows := make([]SummaryData, 0, len(out.Search.Nodes))
