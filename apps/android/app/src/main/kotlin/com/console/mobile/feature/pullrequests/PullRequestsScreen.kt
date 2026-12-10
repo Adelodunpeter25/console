@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.verticalScroll
@@ -213,7 +213,8 @@ fun PullRequestsScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = PageBottomPadding),
                 ) {
-                    items(visible, key = { "${it.repo_owner}/${it.repo_name}#${it.number}" }) { pr ->
+                    itemsIndexed(visible, key = { _, it -> "${it.repo_owner}/${it.repo_name}#${it.number}" }) { index, pr ->
+                        if (index > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(NewTheme.Divider))
                         PullRequestRow(pr, showRepo = scopeFilter != Scope.Repo, onClick = { onOpen(serverId, pr) })
                     }
                 }
