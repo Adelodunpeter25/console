@@ -37,7 +37,7 @@ import com.console.mobile.AppContainer
 import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.EmptyView
 import com.console.mobile.ui.components.common.new.HeaderIconButton
-import com.console.mobile.ui.components.common.new.LoadingState
+import com.console.mobile.ui.components.common.new.SkeletonBlock
 import com.console.mobile.ui.components.common.new.PageBottomPadding
 import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.components.common.new.ExpandingSearchHeader
@@ -192,7 +192,7 @@ fun PullRequestsScreen(
         ) {
             when {
                 serverId == null -> Scrollable { EmptyView("No server", description = "Add a server to see its pull requests.", icon = TablerIcons.Outline.GitPullRequest) }
-                loading && rows == null -> LoadingState("Loading pull requests")
+                loading && rows == null -> PullRequestsSkeleton()
                 error != null -> Scrollable {
                     EmptyView(
                         title = "Could not load pull requests",
@@ -221,6 +221,29 @@ fun PullRequestsScreen(
         }
     }
 
+}
+
+/** Loading placeholder shaped like [PullRequestRow]. */
+@Composable
+private fun PullRequestsSkeleton() {
+    Column(Modifier.fillMaxWidth()) {
+        repeat(5) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SkeletonBlock(width = 18.dp, height = 18.dp, radius = 9.dp)
+                    SkeletonBlock(modifier = Modifier.weight(1f).padding(end = 24.dp), width = null, height = 16.dp, radius = 5.dp)
+                }
+                SkeletonBlock(modifier = Modifier.padding(start = 28.dp).fillMaxWidth(0.55f), height = 11.dp, radius = 4.dp)
+                Row(Modifier.padding(start = 28.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SkeletonBlock(width = 64.dp, height = 20.dp, radius = 10.dp)
+                    SkeletonBlock(width = 96.dp, height = 20.dp, radius = 10.dp)
+                }
+            }
+        }
+    }
 }
 
 /** Empty and error states scroll so a pull down still reaches the refresh box. */
