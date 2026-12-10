@@ -22,6 +22,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.console.mobile.AppContainer
+import com.console.mobile.data.repo.PullRequestRepository
 import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.EmptyView
 import com.console.mobile.ui.components.common.new.HeaderIconButton
@@ -99,7 +101,10 @@ fun PullRequestsScreen(
     var query by remember { mutableStateOf("") }
     var projectId by remember { mutableStateOf<String?>(null) }
 
-    var rows by remember { mutableStateOf<List<PullRequestSummary>?>(null) }
+    // The last list for these filters paints at once; the fetch below refreshes it.
+    val listKey = PullRequestRepository.ListKey(serverId.orEmpty(), scopeFilter.wire, stateFilter.wire, projectId.takeIf { scopeFilter == Scope.Repo }, draftFilter.wire)
+    var rows by remember { mutableStateOf<List<PullRequestSummary>?>(repo.cachedList(listKey)) }
+    var rowsKey by remember { mutableStateOf(listKey) }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
     var reload by remember { mutableStateOf(0) }
@@ -115,23 +120,33 @@ fun PullRequestsScreen(
             rows = emptyList()
             return@LaunchedEffect
         }
+        // A different filter set starts from its own cached list, or from nothing. A
+        // plain refresh of the same filters keeps what is on screen.
+        if (rowsKey != listKey) {
+            rows = repo.cachedList(listKey)
+            rowsKey = listKey
+        }
         loading = true
         error = null
-        repo.list(id, scopeFilter.wire, stateFilter.wire, projectId.takeIf { scopeFilter == Scope.Repo }, draftFilter.wire)
+        repo.list(listKey.copy(serverId = id))
             .onSuccess { rows = it }
-            .onFailure {
-                error = it.message ?: "Could not load pull requests"
-                rows = null
-            }
+            .onFailure { error = it.message ?: "Could not load pull requests" }
         loading = false
     }
 
-    val visible = remember(rows, checksFilter, reviewFilter, query) {
-        val q = query.trim().lowercase()
-        rows.orEmpty().filter { pr ->
-            (checksFilter.wire == null || pr.checks_state == checksFilter.wire) &&
-                (reviewFilter.wire == null || pr.review_decision == reviewFilter.wire) &&
-                (q.isEmpty() || listOf(pr.title, pr.author, pr.head_ref_name, pr.repo_name).any { it.lowercase().contains(q) })
+    // Lower-cased once per fetched list, not once per row per keystroke.
+    val searchable = remember(rows) { rows.orEmpty().map { pr -> pr to "${pr.title}\n${pr.author}\n${pr.head_ref_name}\n${pr.repo_name}".lowercase() } }
+    val visible by remember(searchable, checksFilter, reviewFilter) {
+        derivedStateOf {
+            val q = query.trim().lowercase()
+            searchable.asSequence()
+                .filter { (pr, haystack) ->
+                    (checksFilter.wire == null || pr.checks_state == checksFilter.wire) &&
+                        (reviewFilter.wire == null || pr.review_decision == reviewFilter.wire) &&
+                        (q.isEmpty() || haystack.contains(q))
+                }
+                .map { it.first }
+                .toList()
         }
     }
 
@@ -213,7 +228,7 @@ fun PullRequestsScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = PageBottomPadding),
                 ) {
-                    itemsIndexed(visible, key = { _, it -> "${it.repo_owner}/${it.repo_name}#${it.number}" }) { index, pr ->
+                    itemsIndexed(visible, key = { _, it -> "${it.repo_owner}/${it.repo_name}#${it.number}" }, contentType = { _, _ -> "pull-request-row" }) { index, pr ->
                         if (index > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(NewTheme.Divider))
                         PullRequestRow(pr, showRepo = scopeFilter != Scope.Repo, onClick = { onOpen(serverId, pr) })
                     }

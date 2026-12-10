@@ -8,22 +8,59 @@ import console.v1.PullRequestSummary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Pull requests (`/api/pull-requests`). The server owns every presentation field; this only fetches. */
+/**
+ * Pull requests (`/api/pull-requests`). The server owns every presentation field; this fetches
+ * and remembers.
+ *
+ * Reads are kept in memory so a screen that comes back (a list after its detail, a tab after
+ * another tab) paints what it last had at once and refreshes behind it, instead of starting
+ * from a spinner. Each cache is a small LRU: a pull request is read a few times, then not again.
+ */
 class PullRequestRepository(private val servers: SettingsServers) {
-    suspend fun list(serverId: String, scope: String, state: String, projectId: String?, draft: Boolean?): Result<List<PullRequestSummary>> =
-        call { servers.requireApi(serverId).listPullRequests(scope, state, projectId, draft) }
+    data class ListKey(val serverId: String, val scope: String, val state: String, val projectId: String?, val draft: Boolean?)
+
+    private class Lru<K, V>(private val max: Int) : LinkedHashMap<K, V>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<K, V>?) = size > max
+    }
+
+    private val lists = Lru<ListKey, List<PullRequestSummary>>(12)
+    private val details = Lru<String, PullRequestDetail>(24)
+    private val files = Lru<String, List<PullRequestFile>>(24)
+    private val diffs = Lru<String, PullRequestFileDiffResponse>(48)
+
+    private fun id(serverId: String, owner: String, repo: String, number: Int) = "$serverId|$owner/$repo#$number"
+
+    @Synchronized fun cachedList(key: ListKey): List<PullRequestSummary>? = lists[key]
+    @Synchronized fun cachedDetail(serverId: String, owner: String, repo: String, number: Int): PullRequestDetail? = details[id(serverId, owner, repo, number)]
+    @Synchronized fun cachedFiles(serverId: String, owner: String, repo: String, number: Int): List<PullRequestFile>? = files[id(serverId, owner, repo, number)]
+    @Synchronized fun cachedDiff(serverId: String, owner: String, repo: String, number: Int, path: String): PullRequestFileDiffResponse? =
+        diffs["${id(serverId, owner, repo, number)}|$path"]
+
+    suspend fun list(key: ListKey): Result<List<PullRequestSummary>> =
+        call { servers.requireApi(key.serverId).listPullRequests(key.scope, key.state, key.projectId, key.draft) }
+            .onSuccess { synchronized(this) { lists[key] = it } }
 
     suspend fun detail(serverId: String, owner: String, repo: String, number: Int): Result<PullRequestDetail> =
         call { servers.requireApi(serverId).getPullRequest(owner, repo, number) }
+            .onSuccess { synchronized(this) { details[id(serverId, owner, repo, number)] = it } }
 
     suspend fun files(serverId: String, owner: String, repo: String, number: Int): Result<List<PullRequestFile>> =
         call { servers.requireApi(serverId).getPullRequestFiles(owner, repo, number) }
+            .onSuccess { synchronized(this) { files[id(serverId, owner, repo, number)] = it } }
 
     suspend fun fileDiff(serverId: String, owner: String, repo: String, number: Int, path: String): Result<PullRequestFileDiffResponse> =
         call { servers.requireApi(serverId).getPullRequestFileDiff(owner, repo, number, path) }
+            .onSuccess { synchronized(this) { diffs["${id(serverId, owner, repo, number)}|$path"] = it } }
 
     suspend fun merge(serverId: String, owner: String, repo: String, number: Int, method: String, expectedHead: String): Result<MergePullRequestResponse> =
         call { servers.requireApi(serverId).mergePullRequest(owner, repo, number, method, expectedHead) }
+            .onSuccess {
+                // A merge changes this PR and every list it appears in.
+                synchronized(this) {
+                    details.remove(id(serverId, owner, repo, number))
+                    lists.clear()
+                }
+            }
 
     private suspend fun <T> call(block: suspend () -> T): Result<T> = withContext(Dispatchers.IO) {
         try {

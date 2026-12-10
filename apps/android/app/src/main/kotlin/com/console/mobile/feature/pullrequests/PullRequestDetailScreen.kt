@@ -70,7 +70,7 @@ fun PullRequestDetailScreen(
     val repository = AppContainer.pullRequestRepository
     val scope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
-    var detail by remember { mutableStateOf<PullRequestDetail?>(null) }
+    var detail by remember { mutableStateOf<PullRequestDetail?>(repository.cachedDetail(serverId, owner, repo, number)) }
     var error by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableStateOf(0) }
     var tab by remember { mutableStateOf(DetailTab.Summary) }
@@ -319,14 +319,14 @@ private fun TimelineTab(d: PullRequestDetail) {
 @Composable
 private fun CodeTab(serverId: String, owner: String, repo: String, number: Int) {
     val repository = AppContainer.pullRequestRepository
-    var files by remember { mutableStateOf<List<PullRequestFile>?>(null) }
+    var files by remember { mutableStateOf<List<PullRequestFile>?>(repository.cachedFiles(serverId, owner, repo, number)) }
     var error by remember { mutableStateOf<String?>(null) }
     var open by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(serverId, owner, repo, number) {
         repository.files(serverId, owner, repo, number)
             .onSuccess { files = it }
-            .onFailure { error = it.message ?: "Could not load the changed files" }
+            .onFailure { if (files == null) error = it.message ?: "Could not load the changed files" }
     }
     val list = files
     when {
@@ -338,7 +338,7 @@ private fun CodeTab(serverId: String, owner: String, repo: String, number: Int) 
             contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            items(list.size, key = { list[it].filename }) { i ->
+            items(list.size, key = { list[it].filename }, contentType = { "file-card" }) { i ->
                 val f = list[i]
                 FileCard(serverId, owner, repo, number, f, expanded = open == f.filename, onToggle = { open = if (open == f.filename) null else f.filename })
             }
@@ -368,8 +368,15 @@ private fun FileDiffBody(serverId: String, owner: String, repo: String, number: 
     var diff by remember(path) { mutableStateOf<SharedNative.Diff?>(null) }
     var note by remember(path) { mutableStateOf<String?>(null) }
     LaunchedEffect(path) {
-        AppContainer.pullRequestRepository.fileDiff(serverId, owner, repo, number, path)
-            .onSuccess { r -> if (r.too_large) note = "This diff is too large to show here." else diff = SharedNative.parseDiff(r.diff) }
+        val repository = AppContainer.pullRequestRepository
+        val cached = repository.cachedDiff(serverId, owner, repo, number, path)
+        val result = if (cached != null) Result.success(cached) else repository.fileDiff(serverId, owner, repo, number, path)
+        result
+            .onSuccess { r ->
+                if (r.too_large) note = "This diff is too large to show here."
+                // Parsing a large patch is native work proportional to its size; keep it off the main thread.
+                else diff = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { SharedNative.parseDiff(r.diff) }
+            }
             .onFailure { note = it.message ?: "Could not load the diff" }
     }
     Box(Modifier.fillMaxWidth().background(NewTheme.Output).padding(vertical = 4.dp)) {
