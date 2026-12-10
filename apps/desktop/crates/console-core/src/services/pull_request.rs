@@ -2,7 +2,7 @@
 
 use crate::types::{
     ApiResponse, MergePullRequestResponse, PullRequestDetail, PullRequestFileDiffResponse,
-    PullRequestFilesResponse, PullRequestListResponse, PullRequestSummary,
+    PullRequestFilesResponse, PullRequestListResponse,
 };
 use crate::utils::HttpTransport;
 use anyhow::{Context, Result, anyhow};
@@ -18,15 +18,18 @@ impl PullRequestService {
         Self { transport }
     }
 
-    /// `scope` is mine | review | repo, `state` open | closed | merged. `repo`
-    /// requires a project id; `draft` narrows to drafts or ready PRs.
+    /// One page of the list. `scope` is mine | review | repo, `state` open |
+    /// closed | merged; `repo` requires a project id and `draft` narrows to
+    /// drafts or ready PRs. `cursor` is empty for the first page, else the
+    /// previous page's cursor.
     pub async fn list(
         &self,
         scope: &str,
         state: &str,
         project_id: Option<&str>,
         draft: Option<bool>,
-    ) -> Result<Vec<PullRequestSummary>> {
+        cursor: Option<&str>,
+    ) -> Result<PullRequestListResponse> {
         let mut endpoint = format!("/api/pull-requests?scope={scope}&state={state}");
         if let Some(project_id) = project_id {
             endpoint.push_str(&format!("&project_id={}", urlencoding::encode(project_id)));
@@ -34,8 +37,10 @@ impl PullRequestService {
         if let Some(draft) = draft {
             endpoint.push_str(&format!("&draft={draft}"));
         }
-        let list: PullRequestListResponse = self.get(&endpoint, "pull requests").await?;
-        Ok(list.pull_requests)
+        if let Some(cursor) = cursor.filter(|c| !c.is_empty()) {
+            endpoint.push_str(&format!("&cursor={}", urlencoding::encode(cursor)));
+        }
+        self.get(&endpoint, "pull requests").await
     }
 
     pub async fn detail(&self, owner: &str, repo: &str, number: u32) -> Result<PullRequestDetail> {

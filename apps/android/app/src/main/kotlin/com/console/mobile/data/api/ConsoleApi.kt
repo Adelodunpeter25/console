@@ -223,7 +223,8 @@ interface ConsoleApi {
     suspend fun getWebhooks(sessionId: String? = null): List<WebhookSubscription>
     suspend fun deleteWebhook(id: String)
     // pull requests (GitHub; the server owns every presentation field)
-    suspend fun listPullRequests(scope: String, state: String, projectId: String? = null, draft: Boolean? = null): List<console.v1.PullRequestSummary>
+    /** One page of the list; [cursor] is the previous page's cursor, null for the first. */
+    suspend fun listPullRequests(scope: String, state: String, projectId: String? = null, draft: Boolean? = null, cursor: String? = null): console.v1.PullRequestListResponse
     suspend fun getPullRequest(owner: String, repo: String, number: Int): console.v1.PullRequestDetail
     /** One page of changed files; [cursor] is the previous page's cursor, null for the first. */
     suspend fun getPullRequestFiles(owner: String, repo: String, number: Int, cursor: String? = null): console.v1.PullRequestFilesResponse

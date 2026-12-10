@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.verticalScroll
@@ -103,11 +106,17 @@ fun PullRequestsScreen(
 
     // The last list for these filters paints at once; the fetch below refreshes it.
     val listKey = PullRequestRepository.ListKey(serverId.orEmpty(), scopeFilter.wire, stateFilter.wire, projectId.takeIf { scopeFilter == Scope.Repo }, draftFilter.wire)
-    var rows by remember { mutableStateOf<List<PullRequestSummary>?>(repo.cachedList(listKey)) }
+    var rows by remember { mutableStateOf<List<PullRequestSummary>?>(repo.cachedList(listKey)?.rows) }
+    // Where the next page starts; null when the list has no more.
+    var nextCursor by remember { mutableStateOf(repo.cachedList(listKey)?.cursor) }
+    var loadingMore by remember { mutableStateOf(false) }
+    var moreError by remember { mutableStateOf<String?>(null) }
     var rowsKey by remember { mutableStateOf(listKey) }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
     var reload by remember { mutableStateOf(0) }
+    // True when the reload was asked for (pull down, Retry): that starts over from page one instead of keeping loaded pages.
+    var hardRefresh by remember { mutableStateOf(false) }
 
     val allProjects = projects.allProjects
     LaunchedEffect(scopeFilter, allProjects.size) {
@@ -123,16 +132,42 @@ fun PullRequestsScreen(
         // A different filter set starts from its own cached list, or from nothing. A
         // plain refresh of the same filters keeps what is on screen.
         if (rowsKey != listKey) {
-            rows = repo.cachedList(listKey)
+            val cached = repo.cachedList(listKey)
+            rows = cached?.rows
+            nextCursor = cached?.cursor
             rowsKey = listKey
         }
+        loadingMore = false
+        moreError = null
         loading = true
         error = null
-        repo.list(listKey.copy(serverId = id))
-            .onSuccess { rows = it }
+        val replace = hardRefresh
+        hardRefresh = false
+        repo.list(listKey.copy(serverId = id), replace = replace)
+            .onSuccess {
+                rows = it.rows
+                nextCursor = it.cursor
+            }
             .onFailure { error = it.message ?: "Could not load pull requests" }
         loading = false
     }
+
+    // Page in more rows. Keyed on the cursor so a filter change cancels a request meant for the old list.
+    suspend fun loadMore() {
+        val cursor = nextCursor ?: return
+        val id = serverId ?: return
+        if (loadingMore || rows == null) return
+        loadingMore = true
+        moreError = null
+        repo.list(listKey.copy(serverId = id), cursor)
+            .onSuccess {
+                rows = it.rows
+                nextCursor = it.cursor
+            }
+            .onFailure { moreError = it.message ?: "Could not load more pull requests" }
+        loadingMore = false
+    }
+    val scope = rememberCoroutineScope()
 
     // Lower-cased once per fetched list, not once per row per keystroke.
     val searchable = remember(rows) { rows.orEmpty().map { pr -> pr to "${pr.title}\n${pr.author}\n${pr.head_ref_name}\n${pr.repo_name}".lowercase() } }
@@ -149,6 +184,17 @@ fun PullRequestsScreen(
                 .toList()
         }
     }
+
+    val listState = rememberLazyListState()
+    // Ask for the next page while the reader is still a few rows from the end, so it is there when they arrive.
+    val nearEnd by remember(listState) {
+        derivedStateOf {
+            val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+            val total = listState.layoutInfo.totalItemsCount
+            total > 0 && last >= total - PREFETCH_ROWS
+        }
+    }
+    LaunchedEffect(nearEnd, nextCursor, rows?.size) { if (nearEnd && nextCursor != null) loadMore() }
 
     var searchOpen by remember { mutableStateOf(false) }
 
@@ -202,7 +248,7 @@ fun PullRequestsScreen(
 
         PullToRefreshBox(
             isRefreshing = loading && rows != null,
-            onRefresh = { reload++ },
+            onRefresh = { hardRefresh = true; reload++ },
             modifier = Modifier.fillMaxSize(),
         ) {
             when {
@@ -214,7 +260,7 @@ fun PullRequestsScreen(
                         description = error,
                         icon = TablerIcons.Outline.GitPullRequest,
                         iconTint = NewTheme.Danger,
-                        action = { ActionButton("Retry", { reload++ }) },
+                        action = { ActionButton("Retry", { hardRefresh = true; reload++ }) },
                     )
                 }
                 visible.isEmpty() -> Scrollable {
@@ -225,12 +271,27 @@ fun PullRequestsScreen(
                     )
                 }
                 else -> LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = PageBottomPadding),
                 ) {
                     itemsIndexed(visible, key = { _, it -> "${it.repo_owner}/${it.repo_name}#${it.number}" }, contentType = { _, _ -> "pull-request-row" }) { index, pr ->
                         if (index > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(NewTheme.Divider))
                         PullRequestRow(pr, showRepo = scopeFilter != Scope.Repo, onClick = { onOpen(serverId, pr) })
+                    }
+                    if (moreError != null) {
+                        item(key = "more-error") {
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(moreError.orEmpty(), color = NewTheme.Danger, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                                ActionButton("Retry", { scope.launch { moreError = null; loadMore() } }, compact = true)
+                            }
+                        }
+                    } else if (loadingMore || nextCursor != null) {
+                        item(key = "more-loading", contentType = "pull-request-skeleton") { PullRequestRowSkeleton() }
                     }
                 }
             }
@@ -239,27 +300,32 @@ fun PullRequestsScreen(
 
 }
 
-/** Loading placeholder shaped like [PullRequestRow]. */
+/** How many rows from the end of the list the next page is requested. */
+private const val PREFETCH_ROWS = 6
+
+/** Loading placeholder shaped like [PullRequestRow]: one row, which also stands in for the next page. */
 @Composable
-private fun PullRequestsSkeleton() {
-    Column(Modifier.fillMaxWidth()) {
-        repeat(5) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    SkeletonBlock(width = 18.dp, height = 18.dp, radius = 9.dp)
-                    SkeletonBlock(modifier = Modifier.weight(1f).padding(end = 24.dp), width = null, height = 16.dp, radius = 5.dp)
-                }
-                SkeletonBlock(modifier = Modifier.padding(start = 28.dp).fillMaxWidth(0.55f), height = 11.dp, radius = 4.dp)
-                Row(Modifier.padding(start = 28.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SkeletonBlock(width = 64.dp, height = 20.dp, radius = 10.dp)
-                    SkeletonBlock(width = 96.dp, height = 20.dp, radius = 10.dp)
-                }
-            }
+private fun PullRequestRowSkeleton() {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            SkeletonBlock(width = 18.dp, height = 18.dp, radius = 9.dp)
+            SkeletonBlock(modifier = Modifier.weight(1f).padding(end = 24.dp), width = null, height = 16.dp, radius = 5.dp)
+        }
+        SkeletonBlock(modifier = Modifier.padding(start = 28.dp).fillMaxWidth(0.55f), height = 11.dp, radius = 4.dp)
+        Row(Modifier.padding(start = 28.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SkeletonBlock(width = 64.dp, height = 20.dp, radius = 10.dp)
+            SkeletonBlock(width = 96.dp, height = 20.dp, radius = 10.dp)
         }
     }
+}
+
+/** Placeholder rows shown while the first page of a never-seen list loads. */
+@Composable
+private fun PullRequestsSkeleton() {
+    Column(Modifier.fillMaxWidth()) { repeat(5) { PullRequestRowSkeleton() } }
 }
 
 /** Empty and error states scroll so a pull down still reaches the refresh box. */

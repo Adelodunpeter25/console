@@ -91,6 +91,10 @@ impl PullRequestsView {
         let theme = *theme;
         let rows = self.shown.clone();
         let entity = cx.entity().downgrade();
+        // The footer under the last row: placeholders while the next page loads,
+        // or the reason it could not.
+        let footer_loading = self.loading_more || self.next_cursor.is_some();
+        let footer_error = self.more_error.clone();
         let show_repo = self.scope != Scope::Project;
 
         let content: AnyElement = match &self.rows {
@@ -120,6 +124,9 @@ impl PullRequestsView {
                         repo: pr.repo_name.clone(),
                         number: pr.number,
                     };
+                    let is_last = index + 1 == rows.len();
+                    let footer_error = footer_error.clone();
+                    let retry = entity.clone();
                     let entity = entity.clone();
                     div()
                         .flex_none()
@@ -133,6 +140,56 @@ impl PullRequestsView {
                                 }
                             },
                         ))
+                        .when(is_last && footer_error.is_none() && footer_loading, |el| {
+                            el.child(
+                                div()
+                                    .border_t_1()
+                                    .border_color(theme.border)
+                                    .child(skeleton_row(theme, 0)),
+                            )
+                        })
+                        .when_some(footer_error.filter(|_| is_last), |el, message| {
+                            el.child(
+                                div()
+                                    .id("pull-requests-more-error")
+                                    .px(px(20.0))
+                                    .py(px(14.0))
+                                    .border_t_1()
+                                    .border_color(theme.border)
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .child(
+                                        div()
+                                            .text_size(px(12.5))
+                                            .text_color(theme.danger)
+                                            .child(message),
+                                    )
+                                    .child(
+                                        div()
+                                            .id("pull-requests-more-retry")
+                                            .px(px(12.0))
+                                            .h(px(26.0))
+                                            .rounded(px(7.0))
+                                            .bg(theme.surface)
+                                            .flex()
+                                            .items_center()
+                                            .cursor_pointer()
+                                            .hover(|s| s.bg(theme.overlay))
+                                            .text_size(px(12.5))
+                                            .text_color(theme.text)
+                                            .on_click(move |_, _w, cx| {
+                                                if let Some(view) = retry.upgrade() {
+                                                    view.update(cx, |this, cx| {
+                                                        this.more_error = None;
+                                                        this.load_more(cx);
+                                                    });
+                                                }
+                                            })
+                                            .child("Retry"),
+                                    ),
+                            )
+                        })
                         .into_any_element()
                 })
                 .flex_1()
@@ -204,7 +261,7 @@ impl PullRequestsView {
                             .justify_center()
                             .cursor_pointer()
                             .hover(|s| s.bg(theme.overlay))
-                            .on_click(cx.listener(|this, _, _window, cx| this.reload(cx)))
+                            .on_click(cx.listener(|this, _, _window, cx| this.refresh(cx)))
                             .child(app_icon(
                                 IconName::Refresh,
                                 14.0,
@@ -564,49 +621,57 @@ fn notice(
                     .hover(|s| s.bg(theme.overlay))
                     .text_size(px(13.0))
                     .text_color(theme.text)
-                    .on_click(cx.listener(|this, _, _window, cx| this.reload(cx)))
+                    .on_click(cx.listener(|this, _, _window, cx| this.refresh(cx)))
                     .child("Retry"),
             )
         })
         .into_any_element()
 }
 
-/// Placeholder rows shaped like real ones, pulsing while the list loads.
-fn skeleton(theme: Theme) -> AnyElement {
+/// One placeholder row shaped like a real one. `variant` varies the title width
+/// so a stack of them does not look like a pattern.
+fn skeleton_row(theme: Theme, variant: usize) -> AnyElement {
     motion::pulse(PULSE_PERIOD, move |phase| {
         let wave = 0.5 - 0.5 * (phase * std::f32::consts::TAU).cos();
         let color = theme.raised.opacity(0.45 + 0.35 * wave);
         let bar = |w: f32, h: f32, r: f32| div().w(px(w)).h(px(h)).rounded(px(r)).bg(color);
         div()
-            .flex_1()
-            .overflow_hidden()
+            .px(px(20.0))
+            .py(px(14.0))
             .flex()
-            .flex_col()
-            .children((0..6).map(|i| {
+            .gap(px(12.0))
+            .child(bar(16.0, 16.0, 8.0))
+            .child(
                 div()
-                    .px(px(20.0))
-                    .py(px(14.0))
                     .flex()
-                    .gap(px(12.0))
-                    .when(i > 0, |el| el.border_t_1().border_color(theme.border))
-                    .child(bar(16.0, 16.0, 8.0))
+                    .flex_col()
+                    .gap(px(8.0))
+                    .child(bar(420.0 - (variant as f32 % 3.0) * 70.0, 14.0, 5.0))
+                    .child(bar(250.0, 11.0, 4.0))
                     .child(
                         div()
                             .flex()
-                            .flex_col()
                             .gap(px(8.0))
-                            .child(bar(420.0 - (i as f32 % 3.0) * 70.0, 14.0, 5.0))
-                            .child(bar(250.0, 11.0, 4.0))
-                            .child(
-                                div()
-                                    .flex()
-                                    .gap(px(8.0))
-                                    .child(bar(62.0, 20.0, 10.0))
-                                    .child(bar(96.0, 20.0, 10.0)),
-                            ),
-                    )
-            }))
+                            .child(bar(62.0, 20.0, 10.0))
+                            .child(bar(96.0, 20.0, 10.0)),
+                    ),
+            )
             .into_any_element()
     })
     .into_any_element()
+}
+
+/// Placeholder rows shown while the first page of a never-seen list loads.
+fn skeleton(theme: Theme) -> AnyElement {
+    div()
+        .flex_1()
+        .overflow_hidden()
+        .flex()
+        .flex_col()
+        .children((0..6).map(|i| {
+            div()
+                .when(i > 0, |el| el.border_t_1().border_color(theme.border))
+                .child(skeleton_row(theme, i))
+        }))
+        .into_any_element()
 }

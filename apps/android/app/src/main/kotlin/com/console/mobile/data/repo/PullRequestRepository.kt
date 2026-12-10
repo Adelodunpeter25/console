@@ -2,7 +2,6 @@ package com.console.mobile.data.repo
 
 import console.v1.MergePullRequestResponse
 import console.v1.PullRequestDetail
-import console.v1.PullRequestFile
 import console.v1.PullRequestFileDiffResponse
 import console.v1.PullRequestFilesResponse
 import console.v1.PullRequestSummary
@@ -20,28 +19,60 @@ import kotlinx.coroutines.withContext
 class PullRequestRepository(private val servers: SettingsServers) {
     data class ListKey(val serverId: String, val scope: String, val state: String, val projectId: String?, val draft: Boolean?)
 
+    /** Every page loaded so far for one filter set, and where the next one starts (null when there is none). */
+    class ListPages(val rows: List<PullRequestSummary>, val cursor: String?)
+
     private class Lru<K, V>(private val max: Int) : LinkedHashMap<K, V>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<K, V>?) = size > max
     }
 
-    private val lists = Lru<ListKey, List<PullRequestSummary>>(12)
+    private val lists = Lru<ListKey, ListPages>(12)
     private val details = Lru<String, PullRequestDetail>(24)
+
     /** Pages of changed files, keyed by PR and cursor ("" is the first page). */
     private val files = Lru<String, PullRequestFilesResponse>(48)
     private val diffs = Lru<String, PullRequestFileDiffResponse>(48)
 
     private fun id(serverId: String, owner: String, repo: String, number: Int) = "$serverId|$owner/$repo#$number"
 
-    @Synchronized fun cachedList(key: ListKey): List<PullRequestSummary>? = lists[key]
+    @Synchronized fun cachedList(key: ListKey): ListPages? = lists[key]
     @Synchronized fun cachedDetail(serverId: String, owner: String, repo: String, number: Int): PullRequestDetail? = details[id(serverId, owner, repo, number)]
     @Synchronized fun cachedFiles(serverId: String, owner: String, repo: String, number: Int, cursor: String? = null): PullRequestFilesResponse? =
         files["${id(serverId, owner, repo, number)}|${cursor.orEmpty()}"]
     @Synchronized fun cachedDiff(serverId: String, owner: String, repo: String, number: Int, path: String): PullRequestFileDiffResponse? =
         diffs["${id(serverId, owner, repo, number)}|$path"]
 
-    suspend fun list(key: ListKey): Result<List<PullRequestSummary>> =
-        call { servers.requireApi(key.serverId).listPullRequests(key.scope, key.state, key.projectId, key.draft) }
-            .onSuccess { synchronized(this) { lists[key] = it } }
+    /**
+     * One page of a list. A later page ([cursor] set) is appended to what is cached, skipping rows
+     * already held: search can repeat a row across a page boundary when it updates between requests.
+     *
+     * The first page (no [cursor]) normally keeps the pages already loaded: its fresh rows go first
+     * and the cached rest stays behind them, so revisiting a filter does not drop the reader back to
+     * page one. [replace] is for an explicit refresh, which starts over.
+     */
+    suspend fun list(key: ListKey, cursor: String? = null, replace: Boolean = false): Result<ListPages> =
+        call {
+            val page = servers.requireApi(key.serverId).listPullRequests(key.scope, key.state, key.projectId, key.draft, cursor)
+            val next = page.cursor.takeIf { page.has_more && it.isNotEmpty() }
+            fun rowId(p: PullRequestSummary) = Triple(p.repo_owner, p.repo_name, p.number)
+            synchronized(this) {
+                val cached = lists[key]
+                val merged = when {
+                    cursor != null -> {
+                        val held = cached?.rows.orEmpty()
+                        val known = held.mapTo(HashSet()) { rowId(it) }
+                        ListPages(held + page.pull_requests.filter { rowId(it) !in known }, next)
+                    }
+                    !replace && cached != null && cached.rows.size > page.pull_requests.size -> {
+                        val fresh = page.pull_requests.mapTo(HashSet()) { rowId(it) }
+                        ListPages(page.pull_requests + cached.rows.filter { rowId(it) !in fresh }, cached.cursor)
+                    }
+                    else -> ListPages(page.pull_requests, next)
+                }
+                lists[key] = merged
+                merged
+            }
+        }
 
     suspend fun detail(serverId: String, owner: String, repo: String, number: Int): Result<PullRequestDetail> =
         call { servers.requireApi(serverId).getPullRequest(owner, repo, number) }

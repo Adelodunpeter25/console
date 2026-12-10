@@ -1082,9 +1082,9 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         ensureOk(raw, "interact with device")
     }
 
-    override suspend fun listPullRequests(scope: String, state: String, projectId: String?, draft: Boolean?): List<console.v1.PullRequestSummary> {
-        val raw = http.get("/api/pull-requests", mapOf("scope" to scope, "state" to state, "project_id" to projectId, "draft" to draft?.toString()))
-        return http.unwrapOrRawAdapter(raw, prListAdapter, "load pull requests").pull_requests
+    override suspend fun listPullRequests(scope: String, state: String, projectId: String?, draft: Boolean?, cursor: String?): console.v1.PullRequestListResponse {
+        val raw = http.get("/api/pull-requests", mapOf("scope" to scope, "state" to state, "project_id" to projectId, "draft" to draft?.toString(), "cursor" to cursor))
+        return http.unwrapOrRawAdapter(raw, prListAdapter, "load pull requests")
     }
 
     override suspend fun getPullRequest(owner: String, repo: String, number: Int): console.v1.PullRequestDetail {

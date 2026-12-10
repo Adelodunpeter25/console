@@ -222,7 +222,7 @@ impl PullRequestsView {
                 }
                 if merged {
                     this.fetch_detail(cx);
-                    this.reload(cx);
+                    this.refresh(cx);
                 }
                 cx.notify();
             });

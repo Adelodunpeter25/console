@@ -78,8 +78,15 @@ impl FilesState {
 /// already seen, from starting at a blank skeleton.
 #[derive(Default)]
 pub(super) struct Cache {
-    pub lists: HashMap<ListKey, Vec<PullRequestSummary>>,
+    pub lists: HashMap<ListKey, CachedList>,
     pub details: HashMap<PrKey, PullRequestDetail>,
+}
+
+/// Every page loaded so far for one filter combination, and where the next starts.
+#[derive(Clone)]
+pub(super) struct CachedList {
+    pub rows: Vec<PullRequestSummary>,
+    pub cursor: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -130,6 +137,11 @@ pub struct PullRequestsView {
     pub(super) project_id: Option<String>,
     pub(super) rows: Load<Vec<PullRequestSummary>>,
     pub(super) refreshing: bool,
+    /// Where the next page of the list starts, when there is one, and whether
+    /// that page is being fetched.
+    pub(super) next_cursor: Option<String>,
+    pub(super) loading_more: bool,
+    pub(super) more_error: Option<String>,
     pub(super) cache: Cache,
     /// Virtualised rows: only the ones in view are built. The count is kept in
     /// step with the filtered rows by `sync_list`.
@@ -176,6 +188,9 @@ impl PullRequestsView {
             project_id: None,
             rows: Load::Loading,
             refreshing: false,
+            next_cursor: None,
+            loading_more: false,
+            more_error: None,
             cache: Cache::default(),
             list_state: ListState::new(0, ListAlignment::Top, px(240.0)),
             shown: std::rc::Rc::new(Vec::new()),
@@ -184,6 +199,7 @@ impl PullRequestsView {
             detail: None,
             _subscriptions: subscriptions,
         };
+        view.watch_scroll(cx);
         view.reload(cx);
         view
     }
@@ -214,31 +230,55 @@ impl PullRequestsView {
         }
     }
 
-    /// Fetch the list for the current scope, state and draft filters. What this
-    /// combination looked like last time is shown at once, and only a combination
-    /// never seen before starts from the skeleton; the fetch then replaces it.
+    /// Fetch the first page of the list for the current scope, state and draft
+    /// filters. What this combination looked like last time (every page loaded)
+    /// is shown at once, and only a combination never seen before starts from the
+    /// skeleton; the fetch then replaces the first page.
     pub fn reload(&mut self, cx: &mut Context<Self>) {
+        self.fetch_first_page(false, cx);
+    }
+
+    /// The Refresh button and Retry: start over from page one, dropping the pages
+    /// read so far, since the reader asked for fresh data rather than a recheck.
+    pub(super) fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.fetch_first_page(true, cx);
+    }
+
+    /// `hard` replaces the list with the fresh first page. Otherwise (switching
+    /// back to a filter, reopening the page) the fresh first page is merged into
+    /// what was cached: its rows come first, and the cached rows after them stay,
+    /// so every page the reader loaded is still there and the scroll does not jump.
+    fn fetch_first_page(&mut self, hard: bool, cx: &mut Context<Self>) {
         if self.scope == Scope::Project && self.project_id.is_none() {
             self.project_id = self.projects.first().map(|p| p.id.clone());
         }
         if self.scope == Scope::Project && self.project_id.is_none() {
             self.rows = Load::Ready(Vec::new());
+            self.next_cursor = None;
             self.refilter(cx);
             return;
         }
         let key = self.list_key();
         self.generation += 1;
         let generation = self.generation;
+        self.loading_more = false;
+        self.more_error = None;
+        let cached_before = if hard {
+            None
+        } else {
+            self.cache.lists.get(&key).cloned()
+        };
         match self.cache.lists.get(&key) {
             Some(cached) => {
-                self.rows = Load::Ready(cached.clone());
-                self.refilter(cx);
+                self.rows = Load::Ready(cached.rows.clone());
+                self.next_cursor = cached.cursor.clone();
             }
             None => {
                 self.rows = Load::Loading;
-                self.refilter(cx);
+                self.next_cursor = None;
             }
         }
+        self.refilter(cx);
         self.refreshing = true;
         cx.notify();
 
@@ -248,7 +288,7 @@ impl PullRequestsView {
         cx.spawn(async move |this, cx| {
             let result = client
                 .pull_requests
-                .list(scope, state, project.as_deref(), draft)
+                .list(scope, state, project.as_deref(), draft, None)
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if this.generation != generation {
@@ -256,13 +296,101 @@ impl PullRequestsView {
                 }
                 this.refreshing = false;
                 match result {
-                    Ok(rows) => {
-                        this.cache.lists.insert(key, rows.clone());
+                    Ok(page) => {
+                        let first_cursor = page.has_more.then_some(page.cursor);
+                        let (rows, cursor) = match cached_before {
+                            // More than the first page was loaded: keep the rest.
+                            Some(cached) if cached.rows.len() > page.pull_requests.len() => {
+                                let fresh: std::collections::HashSet<_> =
+                                    page.pull_requests.iter().map(row_id).collect();
+                                let mut merged = page.pull_requests;
+                                merged.extend(
+                                    cached
+                                        .rows
+                                        .into_iter()
+                                        .filter(|r| !fresh.contains(&row_id(r))),
+                                );
+                                (merged, cached.cursor)
+                            }
+                            _ => (page.pull_requests, first_cursor),
+                        };
+                        this.cache.lists.insert(
+                            key,
+                            CachedList {
+                                rows: rows.clone(),
+                                cursor: cursor.clone(),
+                            },
+                        );
+                        this.next_cursor = cursor;
                         this.rows = Load::Ready(rows);
                     }
                     // A failed refresh keeps what was already showing.
                     Err(_) if matches!(this.rows, Load::Ready(_)) => {}
                     Err(error) => this.rows = Load::Failed(error.to_string()),
+                }
+                this.refilter(cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Load the page after the last one, when there is one. Called as the list
+    /// scrolls near its end; a request already in flight makes it a no-op.
+    pub(super) fn load_more(&mut self, cx: &mut Context<Self>) {
+        let Some(cursor) = self.next_cursor.clone() else {
+            return;
+        };
+        if self.loading_more || !matches!(self.rows, Load::Ready(_)) {
+            return;
+        }
+        self.loading_more = true;
+        self.more_error = None;
+        let key = self.list_key();
+        let generation = self.generation;
+        let client = self.client.clone();
+        let (scope, state, draft) = (self.scope.wire(), self.state.wire(), self.draft.wire());
+        let project = key.project.clone();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = client
+                .pull_requests
+                .list(scope, state, project.as_deref(), draft, Some(&cursor))
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                // The filters changed while this was in flight: its page belongs
+                // to a list that is no longer on screen.
+                if this.generation != generation {
+                    return;
+                }
+                this.loading_more = false;
+                match result {
+                    Ok(page) => {
+                        let next = page.has_more.then_some(page.cursor);
+                        if let Load::Ready(rows) = &mut this.rows {
+                            // GitHub's search can repeat a row across a page
+                            // boundary when one updates between requests.
+                            let known: std::collections::HashSet<(String, String, u32)> = rows
+                                .iter()
+                                .map(|r| (r.repo_owner.clone(), r.repo_name.clone(), r.number))
+                                .collect();
+                            rows.extend(page.pull_requests.into_iter().filter(|r| {
+                                !known.contains(&(
+                                    r.repo_owner.clone(),
+                                    r.repo_name.clone(),
+                                    r.number,
+                                ))
+                            }));
+                            this.cache.lists.insert(
+                                key,
+                                CachedList {
+                                    rows: rows.clone(),
+                                    cursor: next.clone(),
+                                },
+                            );
+                        }
+                        this.next_cursor = next;
+                    }
+                    Err(error) => this.more_error = Some(error.to_string()),
                 }
                 this.refilter(cx);
             });
@@ -319,11 +447,50 @@ impl PullRequestsView {
                 .collect(),
             _ => Vec::new(),
         };
-        self.list_state.reset(shown.len());
+        // Rows added at the end (the next page) are spliced in so the reader
+        // keeps their place; anything else (a filter, a search, a fresh first
+        // page) is a different list and starts again at the top.
+        let appended = !self.shown.is_empty()
+            && shown.len() > self.shown.len()
+            && shown[..self.shown.len()]
+                .iter()
+                .zip(self.shown.iter())
+                .all(|(a, b)| {
+                    a.number == b.number
+                        && a.repo_name == b.repo_name
+                        && a.repo_owner == b.repo_owner
+                });
+        if appended {
+            let before = self.shown.len();
+            self.list_state.splice(before..before, shown.len() - before);
+        } else if self.list_state.item_count() != shown.len() || self.shown.len() != shown.len() {
+            self.list_state.reset(shown.len());
+        }
         self.shown = std::rc::Rc::new(shown);
         cx.notify();
     }
+
+    /// A page is wanted once the reader is within a few rows of the end.
+    pub(super) fn watch_scroll(&self, cx: &mut Context<Self>) {
+        let entity = cx.entity().downgrade();
+        self.list_state
+            .set_scroll_handler(move |event, _window, cx| {
+                if event.count > 0
+                    && event.visible_range.end + LIST_PREFETCH_ROWS >= event.count
+                    && let Some(view) = entity.upgrade()
+                {
+                    cx.defer(move |cx| view.update(cx, |this, cx| this.load_more(cx)));
+                }
+            });
+    }
 }
+
+fn row_id(row: &PullRequestSummary) -> (String, String, u32) {
+    (row.repo_owner.clone(), row.repo_name.clone(), row.number)
+}
+
+/// How many rows from the end of the list the next page is requested.
+const LIST_PREFETCH_ROWS: usize = 8;
 
 impl Render for PullRequestsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
