@@ -22,10 +22,8 @@ private const val SAMPLES = 8
  */
 object ChatImageLoader {
     private val mutex = Mutex()
-    private val cache = object : LinkedHashMap<String, ByteArray>(MAX_CACHED_IMAGES, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray>?): Boolean =
-            size > MAX_CACHED_IMAGES
-    }
+    // Evicted only in `cached`, so `cachedBytes` stays in step with the map.
+    private val cache = LinkedHashMap<String, ByteArray>(MAX_CACHED_IMAGES, 0.75f, true)
     private val inFlight = HashMap<String, CompletableDeferred<ByteArray?>>()
     private var cachedBytes = 0L
 
@@ -104,7 +102,7 @@ object ChatImageLoader {
             if (bytes != null && !cache.containsKey(key)) {
                 cache[key] = bytes
                 cachedBytes += bytes.size
-                while (cachedBytes > MAX_CACHED_BYTES && cache.isNotEmpty()) {
+                while ((cachedBytes > MAX_CACHED_BYTES || cache.size > MAX_CACHED_IMAGES) && cache.size > 1) {
                     val eldest = cache.entries.first()
                     cachedBytes -= eldest.value.size
                     cache.remove(eldest.key)
