@@ -49,7 +49,9 @@ type FsTreeEntry struct {
 	Children []*FsTreeEntry         `protobuf:"bytes,5,rep,name=children,proto3" json:"children,omitempty"`
 	// Server's PreviewKind: "image", "video", "audio", "pdf", "text", "details".
 	// Absent for directories and hand-written legacy rows without a path.
-	PreviewKind   *string `protobuf:"bytes,6,opt,name=preview_kind,json=previewKind,proto3,oneof" json:"preview_kind,omitempty"`
+	PreviewKind *string `protobuf:"bytes,6,opt,name=preview_kind,json=previewKind,proto3,oneof" json:"preview_kind,omitempty"`
+	// Whether this entry is hidden: a dotfile or git-ignored by the checkout.
+	IsHidden      bool `protobuf:"varint,7,opt,name=is_hidden,json=isHidden,proto3" json:"is_hidden,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -124,6 +126,13 @@ func (x *FsTreeEntry) GetPreviewKind() string {
 		return *x.PreviewKind
 	}
 	return ""
+}
+
+func (x *FsTreeEntry) GetIsHidden() bool {
+	if x != nil {
+		return x.IsHidden
+	}
+	return false
 }
 
 type FsBrowseResult struct {
@@ -962,14 +971,15 @@ var File_console_v1_fs_proto protoreflect.FileDescriptor
 const file_console_v1_fs_proto_rawDesc = "" +
 	"\n" +
 	"\x13console/v1/fs.proto\x12\n" +
-	"console.v1\"\xdc\x01\n" +
+	"console.v1\"\xf9\x01\n" +
 	"\vFsTreeEntry\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x15\n" +
 	"\x06is_dir\x18\x03 \x01(\bR\x05isDir\x12\x17\n" +
 	"\x04size\x18\x04 \x01(\x04H\x00R\x04size\x88\x01\x01\x123\n" +
 	"\bchildren\x18\x05 \x03(\v2\x17.console.v1.FsTreeEntryR\bchildren\x12&\n" +
-	"\fpreview_kind\x18\x06 \x01(\tH\x01R\vpreviewKind\x88\x01\x01B\a\n" +
+	"\fpreview_kind\x18\x06 \x01(\tH\x01R\vpreviewKind\x88\x01\x01\x12\x1b\n" +
+	"\tis_hidden\x18\a \x01(\bR\bisHiddenB\a\n" +
 	"\x05_sizeB\x0f\n" +
 	"\r_preview_kind\"\x9c\x01\n" +
 	"\x0eFsBrowseResult\x12!\n" +

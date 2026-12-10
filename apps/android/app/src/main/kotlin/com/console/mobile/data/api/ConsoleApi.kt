@@ -105,7 +105,7 @@ interface ConsoleApi {
     suspend fun deleteProject(projectId: String)
     suspend fun getFsBrowse(path: String?, showHidden: Boolean = false): FsBrowseResult
     suspend fun getFsTree(path: String?): FsDirectoryTree
-    suspend fun getFsEntries(path: String, depth: Int = 1): List<FsTreeEntry>
+    suspend fun getFsEntries(path: String, depth: Int = 1, showHidden: Boolean = false): List<FsTreeEntry>
     suspend fun searchFiles(root: String, query: String, limit: Int = 20, includeDirs: Boolean = true): List<FileSearchResult>
     suspend fun readFile(path: String): FsFileContent
     suspend fun readFileRaw(path: String): ByteArray

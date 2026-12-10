@@ -32,6 +32,8 @@ message FsTreeEntry {
   // Server's PreviewKind: "image", "video", "audio", "pdf", "text", "details".
   // Absent for directories and hand-written legacy rows without a path.
   optional string preview_kind = 6;
+  // Whether this entry is hidden: a dotfile or git-ignored by the checkout.
+  bool is_hidden = 7;
 }
 
 message FsBrowseResult {

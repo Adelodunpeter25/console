@@ -20,19 +20,21 @@ fn decodes_golden_browse_fixture() {
         serde_json::from_str(fixture("browse.json").trim()).expect("decode browse");
     assert_eq!(msg.current_path, "/tmp/proj");
     assert_eq!(msg.parent_path.as_deref(), Some("/tmp"));
-    assert_eq!(msg.entries.len(), 2);
+    assert_eq!(msg.entries.len(), 3);
     assert!(msg.entries[0].is_dir);
     // Sizes arrive as protojson strings, not numbers.
     assert_eq!(msg.entries[1].size, Some(1234));
+    assert!(msg.entries[2].is_hidden);
 }
 
 #[test]
 fn decodes_golden_entries_fixture() {
     let items: Vec<FsTreeEntry> =
         serde_json::from_str(fixture("entries.json").trim()).expect("decode entries");
-    assert_eq!(items.len(), 2);
+    assert_eq!(items.len(), 3);
     assert_eq!(items[0].children.len(), 1);
     assert_eq!(items[0].children[0].name, "a.go");
+    assert!(items[2].is_hidden);
 }
 
 #[test]

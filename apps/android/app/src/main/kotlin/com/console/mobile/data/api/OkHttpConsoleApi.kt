@@ -548,8 +548,11 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
             ?: throw ApiException("Failed to load fs tree")
     }
 
-    override suspend fun getFsEntries(path: String, depth: Int): List<FsTreeEntry> {
-        val raw = http.get("/api/fs/entries", mapOf("path" to path, "depth" to depth.toString()))
+    override suspend fun getFsEntries(path: String, depth: Int, showHidden: Boolean): List<FsTreeEntry> {
+        val raw = http.get(
+            "/api/fs/entries",
+            mapOf("path" to path, "depth" to depth.toString(), "hidden" to if (showHidden) "true" else null),
+        )
         val element = http.unwrapOrRaw(raw, JsonElement.serializer(), "load fs entries")
         val array = element as? JsonArray ?: throw ApiException("Failed to load fs entries")
         return array.map { item ->

@@ -49,18 +49,20 @@ class FsFixtureTest {
         val msg = browseAdapter.fromJson(fixture("browse.json"))!!
         assertEquals("/tmp/proj", msg.current_path)
         assertEquals("/tmp", msg.parent_path)
-        assertEquals(2, msg.entries.size)
+        assertEquals(3, msg.entries.size)
         assertTrue(msg.entries[0].is_dir)
         // Sizes arrive as protojson strings, not numbers.
         assertEquals(1234L, msg.entries[1].size)
+        assertTrue(msg.entries[2].is_hidden)
     }
 
     @Test
     fun decodesGoldenEntriesFixture() {
         val items = entryListAdapter.fromJson(fixture("entries.json"))!!
-        assertEquals(2, items.size)
+        assertEquals(3, items.size)
         assertEquals(1, items[0].children.size)
         assertEquals("a.go", items[0].children[0].name)
+        assertTrue(items[2].is_hidden)
     }
 
     @Test

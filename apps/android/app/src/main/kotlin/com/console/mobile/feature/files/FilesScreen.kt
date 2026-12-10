@@ -64,6 +64,8 @@ import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.AlertTriangle
 import io.github.lyxnx.compose.ui.tablericons.outline.Code
 import io.github.lyxnx.compose.ui.tablericons.outline.DotsVertical
+import io.github.lyxnx.compose.ui.tablericons.outline.Eye
+import io.github.lyxnx.compose.ui.tablericons.outline.EyeOff
 import io.github.lyxnx.compose.ui.tablericons.outline.FolderOpen
 import io.github.lyxnx.compose.ui.tablericons.outline.Globe
 import io.github.lyxnx.compose.ui.tablericons.outline.Search
@@ -93,6 +95,7 @@ fun FilesScreen(onBack: () -> Unit) {
     val resultsListState = rememberLazyListState()
     var searching by remember { mutableStateOf(false) }
     var entries by remember { mutableStateOf<List<FsTreeEntry>>(emptyList()) }
+    var showHidden by remember { mutableStateOf(false) }
     var entriesLoading by remember { mutableStateOf(false) }
     var entriesError by remember { mutableStateOf<String?>(null) }
     var expanded by remember { mutableStateOf(setOf<String>()) }
@@ -112,12 +115,12 @@ fun FilesScreen(onBack: () -> Unit) {
         }
     }
 
-    LaunchedEffect(projectRoot, serverId) {
+    LaunchedEffect(projectRoot, serverId, showHidden) {
         if (projectRoot == null || serverId == null) return@LaunchedEffect
         entriesLoading = true
         entriesError = null
         try {
-            val res = withContext(Dispatchers.IO) { AppContainer.fsRepository.browseDirectory(serverId, projectRoot) }
+            val res = withContext(Dispatchers.IO) { AppContainer.fsRepository.browseDirectory(serverId, projectRoot, showHidden) }
             entries = res.entries
         } catch (e: Exception) {
             entriesError = e.message ?: "Failed to load directory."
@@ -135,7 +138,7 @@ fun FilesScreen(onBack: () -> Unit) {
         }
     }
 
-    LaunchedEffect(searchQuery, projectRoot, serverId) {
+    LaunchedEffect(searchQuery, projectRoot, serverId, showHidden) {
         searchJob?.cancel()
         val q = searchQuery.trim()
         if (projectRoot == null || serverId == null || q.isEmpty()) {
@@ -148,7 +151,8 @@ fun FilesScreen(onBack: () -> Unit) {
             delay(SEARCH_DEBOUNCE_MS)
             try {
                 val res = withContext(Dispatchers.IO) { AppContainer.fsRepository.searchFiles(serverId, projectRoot, q, 20, false) }
-                searchResults = res.map { FsTreeEntry(name = it.absolute_path.split("/").lastOrNull() ?: it.relative_path, path = it.absolute_path, is_dir = it.is_dir) }
+                searchResults = res.filter { showHidden || !it.absolute_path.split("/").any { part -> part.startsWith(".") } }
+                    .map { FsTreeEntry(name = it.absolute_path.split("/").lastOrNull() ?: it.relative_path, path = it.absolute_path, is_dir = it.is_dir) }
             } catch (_: Exception) {
                 searchResults = emptyList()
             } finally {
@@ -170,7 +174,7 @@ fun FilesScreen(onBack: () -> Unit) {
         loadingDirs = loadingDirs + path
         scope.launch {
             try {
-                val kids = withContext(Dispatchers.IO) { (context.api ?: error("No server is saved")).getFsEntries(path, 1) }
+                val kids = withContext(Dispatchers.IO) { (context.api ?: error("No server is saved")).getFsEntries(path, 1, showHidden) }
                 childrenByPath = childrenByPath + (path to kids)
             } catch (_: Exception) {
             } finally {
@@ -195,7 +199,7 @@ fun FilesScreen(onBack: () -> Unit) {
         scope.launch {
             entriesLoading = true
             try {
-                val res = withContext(Dispatchers.IO) { AppContainer.fsRepository.browseDirectory(serverId ?: error("No server is saved"), projectRoot) }
+                val res = withContext(Dispatchers.IO) { AppContainer.fsRepository.browseDirectory(serverId ?: error("No server is saved"), projectRoot, showHidden) }
                 entries = res.entries
                 entriesError = null
             } catch (e: Exception) {
@@ -393,7 +397,7 @@ fun FilesScreen(onBack: () -> Unit) {
                     }
                 }
                 else -> LazyColumn(contentPadding = PaddingValues(top = PageHeaderHeight, bottom = PageBottomPadding), modifier = Modifier.fillMaxSize()) {
-                    items(flattenTree(entries, expanded, childrenByPath, loadingDirs), key = { it.key }) { row ->
+                    items(flattenTree(entries, expanded, childrenByPath, loadingDirs, showHidden), key = { it.key }) { row ->
                         val e = row.entry
                         FlatTreeRow(
                             row = row,
@@ -427,6 +431,11 @@ fun FilesScreen(onBack: () -> Unit) {
                 backgroundColor = NewTheme.Black,
                 onBack = onBack,
                 actions = {
+                    HeaderIconButton(
+                        if (showHidden) TablerIcons.Outline.EyeOff else TablerIcons.Outline.Eye,
+                        if (showHidden) "Hide hidden files" else "Show hidden files",
+                        onClick = { showHidden = !showHidden },
+                    )
                     HeaderIconButton(TablerIcons.Outline.Search, "Search files", onClick = { searchOpen = true })
                 },
             )

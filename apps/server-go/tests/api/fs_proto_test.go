@@ -64,12 +64,14 @@ func checkFsArrayFixture(t *testing.T, name string, items []proto.Message) {
 func TestFsProtoMatchesFixtures(t *testing.T) {
 	size1234 := uint64(1234)
 	size42 := uint64(42)
+	size256 := uint64(256)
 	kind := "text"
 	checkFsFixture(t, "browse.json", &consolev1.FsBrowseResult{
 		CurrentPath: "/tmp/proj", ParentPath: strptr("/tmp"),
 		Entries: []*consolev1.FsTreeEntry{
 			{Name: "src", Path: "/tmp/proj/src", IsDir: true, PreviewKind: &kind},
 			{Name: "main.go", Path: "/tmp/proj/main.go", Size: &size1234, PreviewKind: &kind},
+			{Name: ".env", Path: "/tmp/proj/.env", Size: &size256, PreviewKind: &kind, IsHidden: true},
 		},
 	})
 	checkFsArrayFixture(t, "entries.json", []proto.Message{
@@ -80,6 +82,7 @@ func TestFsProtoMatchesFixtures(t *testing.T) {
 			},
 		},
 		&consolev1.FsTreeEntry{Name: "README.md", Path: "/p/README.md", Size: &size42, PreviewKind: &kind},
+		&consolev1.FsTreeEntry{Name: "secret.txt", Path: "/p/secret.txt", Size: &size256, PreviewKind: &kind, IsHidden: true},
 	})
 	checkFsArrayFixture(t, "search.json", []proto.Message{
 		&consolev1.FileSearchResult{

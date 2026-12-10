@@ -55,6 +55,13 @@ func appendFsEntryJSON(buf []byte, e *types.FsTreeEntry) []byte {
 		buf = append(buf, `"isDir":true`...)
 		comma = true
 	}
+	if e.Hidden {
+		if comma {
+			buf = append(buf, ',')
+		}
+		buf = append(buf, `"isHidden":true`...)
+		comma = true
+	}
 	if e.Size != nil {
 		if comma {
 			buf = append(buf, ',')
