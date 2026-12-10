@@ -8,7 +8,7 @@ use console_ui::workspace::{
     ContentRenderer, WorkspaceDrag, WorkspaceDropAction, WorkspacePane, WorkspaceTabMenuAction,
     cancel_workspace_drags,
 };
-use console_ui::{ImageViewerModal, SidebarView, Theme, TitleBar};
+use console_ui::{SidebarView, Theme, TitleBar};
 use gpui::{
     App, Context, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseMoveEvent,
     MouseUpEvent, ParentElement, Render, Styled, Window, div, prelude::FluentBuilder,
@@ -913,36 +913,10 @@ impl Render for ConsoleDesktopApp {
             .when_some(self.floating_composer_view(window, cx), |el, card| {
                 el.child(gpui::deferred(card))
             })
-            .when_some(self.zoomed_image.clone(), |el, (image, state)| {
-                el.child(gpui::deferred(ImageViewerModal::new(
-                    image,
-                    "Image preview",
-                    state,
-                    {
-                        let entity = entity.clone();
-                        move |state, _w, cx| {
-                            if let Some(app) = entity.upgrade() {
-                                app.update(cx, |this, cx| {
-                                    if let Some((_, current)) = &mut this.zoomed_image {
-                                        *current = state;
-                                    }
-                                    cx.notify();
-                                });
-                            }
-                        }
-                    },
-                    {
-                        let entity = entity.clone();
-                        move |_w, cx| {
-                            if let Some(app) = entity.upgrade() {
-                                app.update(cx, |this, cx| {
-                                    this.zoomed_image = None;
-                                    cx.notify();
-                                });
-                            }
-                        }
-                    },
-                )))
+            .when_some(self.zoomed_image.clone(), |el, viewer| {
+                el.child(gpui::deferred(
+                    viewer.cached(console_ui::ImageViewer::cached_style()),
+                ))
             })
             .child(gpui::deferred(self.global_search_panel.clone()))
             // Boxed so both render paths share a single return type — the

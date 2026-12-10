@@ -58,7 +58,7 @@ pub use floating_composer::{
 };
 pub use github_menu::github_menu_section;
 pub use global_search_panel::GlobalSearchPanel;
-pub use image_viewer::{ImageViewerModal, ImageViewerState, fit_scale, image_bounds};
+pub use image_viewer::{ImageViewer, ImageViewerModal, ImageViewerState, fit_scale, image_bounds};
 pub use input::*;
 pub use model_picker::{
     ModelDropdownMenu, ModelRolePicker, PickerTab, format_model_name,

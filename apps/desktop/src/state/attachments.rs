@@ -325,8 +325,7 @@ impl ConsoleDesktopApp {
             .cloned()
             && let Some(image) = attachment_image(&attachment)
         {
-            self.zoomed_image = Some((image, Default::default()));
-            cx.notify();
+            self.open_image_viewer(image, cx);
         }
     }
 
@@ -336,7 +335,26 @@ impl ConsoleDesktopApp {
         image: std::sync::Arc<gpui::Image>,
         cx: &mut Context<Self>,
     ) {
-        self.zoomed_image = Some((image, Default::default()));
+        self.open_image_viewer(image, cx);
+    }
+
+    /// Open the zoomable image viewer, replacing any viewer already open.
+    pub fn open_image_viewer(
+        &mut self,
+        image: std::sync::Arc<gpui::Image>,
+        cx: &mut Context<Self>,
+    ) {
+        let app = cx.entity().downgrade();
+        self.zoomed_image = Some(cx.new(|_| {
+            console_ui::ImageViewer::new(image, move |_window, cx| {
+                if let Some(app) = app.upgrade() {
+                    app.update(cx, |this, cx| {
+                        this.zoomed_image = None;
+                        cx.notify();
+                    });
+                }
+            })
+        }));
         cx.notify();
     }
 

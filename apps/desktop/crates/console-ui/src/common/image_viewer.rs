@@ -19,8 +19,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    App, Bounds, Corners, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    ParentElement, PinchEvent, Pixels, Point, RenderOnce, ScrollDelta, ScrollEvent, SharedString,
+    App, Bounds, Context, Corners, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    ParentElement, PinchEvent, Pixels, Point, Render, RenderOnce, ScrollDelta, ScrollEvent, SharedString,
     Size, Styled, Window, canvas, div, point, prelude::*, px, size,
 };
 
@@ -191,6 +191,54 @@ fn zoom_steps(delta: &ScrollDelta) -> f32 {
     match delta {
         ScrollDelta::Lines(lines) => -lines.y,
         ScrollDelta::Pixels(pixels) => -f32::from(pixels.y) / 40.0,
+    }
+}
+
+/// The open viewer as its own entity. Zoom and pan change on every wheel tick
+/// and mouse move; keeping them here, not in the app, means only this view
+/// repaints for them instead of the whole window behind it.
+pub struct ImageViewer {
+    image: Arc<gpui::Image>,
+    state: ImageViewerState,
+    on_close: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
+}
+
+impl ImageViewer {
+    pub fn new(
+        image: Arc<gpui::Image>,
+        on_close: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Self {
+        Self {
+            image,
+            state: ImageViewerState::default(),
+            on_close: Rc::new(on_close),
+        }
+    }
+
+    /// Layout style for `Entity::cached`: the modal covers its parent.
+    pub fn cached_style() -> gpui::StyleRefinement {
+        gpui::StyleRefinement::default().absolute().inset_0()
+    }
+}
+
+impl Render for ImageViewer {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let viewer = cx.entity().downgrade();
+        let on_close = self.on_close.clone();
+        ImageViewerModal::new(
+            self.image.clone(),
+            "Image preview",
+            self.state.clone(),
+            move |state, _window, cx| {
+                if let Some(viewer) = viewer.upgrade() {
+                    viewer.update(cx, |this, cx| {
+                        this.state = state;
+                        cx.notify();
+                    });
+                }
+            },
+            move |window, cx| (on_close)(window, cx),
+        )
     }
 }
 

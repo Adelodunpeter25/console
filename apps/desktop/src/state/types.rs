@@ -285,10 +285,9 @@ pub struct ConsoleDesktopApp {
     pub error_selection: TranscriptSelection,
     /// Monotonic token so a stale auto-dismiss timer never clears a newer error.
     pub(crate) error_generation: u64,
-    /// Decoded image shown in the image preview modal, with its zoom and pan.
-    /// The state rides along here so it survives the modal's re-render and is
-    /// dropped the moment another image opens.
-    pub zoomed_image: Option<(std::sync::Arc<gpui::Image>, console_ui::ImageViewerState)>,
+    /// The open image preview. It owns its zoom and pan, so dragging and
+    /// scrolling never re-render the app.
+    pub zoomed_image: Option<Entity<console_ui::ImageViewer>>,
     /// Sessions with a locally active run, keyed by session id. The value is
     /// the Unix seconds when the run began, used by the sidebar's live
     /// Working-for label until the next canonical session refresh. A session is
