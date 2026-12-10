@@ -2023,7 +2023,7 @@ checksum = "ab03c107fafeb3ee9f5925686dbb7a73bc76e3932abb0d2b365cb64b169cf04c"
 [[package]]
 name = "diff"
 version = "0.1.0"
-source = "git+https://github.com/Adelodunpeter25/gpui-editor.git?rev=27cba26750ee9ebe88789a170ef46438a78e2fd8#27cba26750ee9ebe88789a170ef46438a78e2fd8"
+source = "git+https://github.com/Adelodunpeter25/gpui-editor.git?rev=c008af3ca90f665c14f9f4d9a76a0aa0ba177aa0#c008af3ca90f665c14f9f4d9a76a0aa0ba177aa0"
 dependencies = [
  "similar 2.7.0",
 ]
@@ -2225,7 +2225,7 @@ dependencies = [
 [[package]]
 name = "edit-buffer"
 version = "0.1.0"
-source = "git+https://github.com/Adelodunpeter25/gpui-editor.git?rev=27cba26750ee9ebe88789a170ef46438a78e2fd8#27cba26750ee9ebe88789a170ef46438a78e2fd8"
+source = "git+https://github.com/Adelodunpeter25/gpui-editor.git?rev=c008af3ca90f665c14f9f4d9a76a0aa0ba177aa0#c008af3ca90f665c14f9f4d9a76a0aa0ba177aa0"
 dependencies = [
  "memchr",
  "ropey",
@@ -2234,7 +2234,7 @@ dependencies = [
 [[package]]
 name = "editor-ui"
 version = "0.1.0"
-source = "git+https://github.com/Adelodunpeter25/gpui-editor.git?rev=27cba26750ee9ebe88789a170ef46438a78e2fd8#27cba26750ee9ebe88789a170ef46438a78e2fd8"
+source = "git+https://github.com/Adelodunpeter25/gpui-editor.git?rev=c008af3ca90f665c14f9f4d9a76a0aa0ba177aa0#c008af3ca90f665c14f9f4d9a76a0aa0ba177aa0"
 dependencies = [
  "diff",
  "edit-buffer",
@@ -2394,7 +2394,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6939,7 +6939,7 @@ version = "0.14.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "03da047801ff44bb6a4d407d4860c05fd70bb81714e6b2f3812603d5b145b042"
 dependencies = [
- "heck 0.5.0",
+ "heck 0.4.1",
  "itertools 0.13.0",
  "log",
  "multimap",
@@ -7172,7 +7172,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -7856,7 +7856,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -7925,7 +7925,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -8716,7 +8716,7 @@ version = "0.2.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6c2499c2d826531388872b2268718aed907a39bd785ab0dcfe57fab26283f92e"
 dependencies = [
- "skrifa 0.44.0",
+ "skrifa 0.40.0",
  "yazi",
  "zeno",
 ]
@@ -8777,7 +8777,7 @@ dependencies = [
 [[package]]
 name = "syntax"
 version = "0.1.0"
-source = "git+https://github.com/Adelodunpeter25/gpui-editor.git?rev=27cba26750ee9ebe88789a170ef46438a78e2fd8#27cba26750ee9ebe88789a170ef46438a78e2fd8"
+source = "git+https://github.com/Adelodunpeter25/gpui-editor.git?rev=c008af3ca90f665c14f9f4d9a76a0aa0ba177aa0#c008af3ca90f665c14f9f4d9a76a0aa0ba177aa0"
 dependencies = [
  "lumis",
 ]
@@ -8911,7 +8911,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -10780,7 +10780,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
