@@ -85,12 +85,14 @@ func RegisterPullRequestRoutes(app *fiber.App, svc *pullrequest.Service) {
 		return ok(c, threads)
 	})
 
+	// GET /api/pull-requests/:owner/:repo/:number/files?cursor= — one page of the
+	// changed files; the response carries the cursor for the next page.
 	app.Get("/api/pull-requests/:owner/:repo/:number/files", func(c *fiber.Ctx) error {
 		number, err := prNumber(c)
 		if err != nil {
 			return fail(c, err)
 		}
-		files, err := svc.Files(c.Context(), c.Params("owner"), c.Params("repo"), number)
+		files, err := svc.Files(c.Context(), c.Params("owner"), c.Params("repo"), number, c.Query("cursor"))
 		if err != nil {
 			return fail(c, err)
 		}

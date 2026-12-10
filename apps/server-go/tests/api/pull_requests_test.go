@@ -313,6 +313,18 @@ func TestPullRequestsRepoListAndDetailMatchFixtures(t *testing.T) {
 		t.Fatalf("checks: %+v", detail.Checks)
 	}
 	requireFixtureEqual(t, "detail.json", marshalPRJSON(t, &detail))
+
+	// Changed files: one page, patches stripped, cursor/has_more for the next.
+	code, out = do(t, app, "GET", "/api/pull-requests/octo/hello/12/files", "")
+	if code != http.StatusOK || out["success"] != true {
+		t.Fatalf("files: %d %v", code, out)
+	}
+	var files consolev1.PullRequestFilesResponse
+	decodePRData(t, out, &files)
+	if len(files.Files) != 2 || files.HasMore || files.Cursor != "" {
+		t.Fatalf("files page: %+v", &files)
+	}
+	requireFixtureEqual(t, "files.json", marshalPRJSON(t, &files))
 }
 
 // --- Write path. ---

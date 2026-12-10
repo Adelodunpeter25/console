@@ -1,0 +1,50 @@
+package com.console.mobile
+
+import com.squareup.moshi.Moshi
+import com.squareup.wire.WireJsonAdapterFactory
+import console.v1.PullRequestDetail
+import console.v1.PullRequestFilesResponse
+import console.v1.PullRequestSummary
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Test
+import java.io.File
+
+/**
+ * Golden-fixture tests for the pull-request domain
+ * (proto/console/v1/pull_requests.proto). Fixtures live in
+ * proto/testdata/pull_requests and are shared by Go, Rust, and Kotlin.
+ */
+class PullRequestFixtureTest {
+    private val moshi: Moshi = Moshi.Builder()
+        .add(WireJsonAdapterFactory())
+        .build()
+
+    private fun fixture(name: String): String =
+        File("../../../proto/testdata/pull_requests/$name").readText().trim()
+
+    @Test
+    fun decodesGoldenSummaryFixture() {
+        val summary = moshi.adapter(PullRequestSummary::class.java).fromJson(fixture("summary.json"))!!
+        assertEquals(12, summary.number)
+        assertEquals("octo", summary.repo_owner)
+        assertEquals(42, summary.additions)
+    }
+
+    @Test
+    fun decodesGoldenDetailFixture() {
+        val detail = moshi.adapter(PullRequestDetail::class.java).fromJson(fixture("detail.json"))!!
+        assertNotNull(detail.summary)
+        assertEquals("abc123def", detail.head_ref_oid)
+    }
+
+    @Test
+    fun decodesGoldenFilesFixture() {
+        val files = moshi.adapter(PullRequestFilesResponse::class.java).fromJson(fixture("files.json"))!!
+        assertEquals(2, files.files.size)
+        assertEquals("src/retry.go", files.files[0].filename)
+        assertFalse(files.has_more)
+        assertEquals("", files.cursor)
+    }
+}

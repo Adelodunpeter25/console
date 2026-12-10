@@ -7,8 +7,6 @@ import (
 	"context"
 	"fmt"
 	"net/url"
-
-	"golang.org/x/sync/errgroup"
 )
 
 // FetchAllowedMergeMethods reads which merge methods the repository allows
@@ -35,43 +33,20 @@ func FetchAllowedMergeMethods(ctx context.Context, token, owner, repo string) ([
 	return methods, nil
 }
 
-// FetchPRFiles lists a PR's changed files across all pages (GitHub caps PRs
-// at 3000 files). Patches are included here; the service strips them for
-// the file list and keeps them for single-file diffs.
-func FetchPRFiles(ctx context.Context, token, owner, repo string, number uint32) ([]FileData, error) {
-	const pageSize, maxPages, batch = 100, 30, 5
-	fetch := func(ctx context.Context, page int) ([]FileData, error) {
-		var out []FileData
-		q := url.Values{"per_page": {fmt.Sprint(pageSize)}, "page": {fmt.Sprint(page)}}
-		err := restGet(ctx, token, fmt.Sprintf("/repos/%s/%s/pulls/%d/files", owner, repo, number), q, &out)
-		return out, err
+// FilesPageSize is how many changed files one page holds. It is GitHub's
+// per-page maximum, so a page costs one request however many files it carries.
+var FilesPageSize = 100
+
+// FilesMaxPages is GitHub's own cap: it lists at most 3000 files of a PR.
+var FilesMaxPages = 30
+
+// FetchPRFilesPage reads one page of a PR's changed files, patches included.
+// Pages are 1-based. hasMore is true when the page came back full, which is the
+// only signal GitHub's list gives for another page behind it.
+func FetchPRFilesPage(ctx context.Context, token, owner, repo string, number uint32, page int) (files []FileData, hasMore bool, err error) {
+	q := url.Values{"per_page": {fmt.Sprint(FilesPageSize)}, "page": {fmt.Sprint(page)}}
+	if err := restGet(ctx, token, fmt.Sprintf("/repos/%s/%s/pulls/%d/files", owner, repo, number), q, &files); err != nil {
+		return nil, false, err
 	}
-	// The first page alone settles the common small PR. A full page means more
-	// exist, and those are independent requests, so they go out in parallel
-	// batches instead of one round trip per page.
-	files, err := fetch(ctx, 1)
-	if err != nil || len(files) < pageSize {
-		return files, err
-	}
-	for start := 2; start <= maxPages; start += batch {
-		end := min(start+batch-1, maxPages)
-		pages := make([][]FileData, end-start+1)
-		group, groupCtx := errgroup.WithContext(ctx)
-		for page := start; page <= end; page++ {
-			group.Go(func() (err error) {
-				pages[page-start], err = fetch(groupCtx, page)
-				return err
-			})
-		}
-		if err := group.Wait(); err != nil {
-			return nil, err
-		}
-		for _, batchFiles := range pages {
-			files = append(files, batchFiles...)
-			if len(batchFiles) < pageSize {
-				return files, nil
-			}
-		}
-	}
-	return files, nil
+	return files, len(files) == FilesPageSize && page < FilesMaxPages, nil
 }

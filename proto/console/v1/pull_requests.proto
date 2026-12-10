@@ -126,8 +126,14 @@ message PullRequestFile {
   optional uint32 deletions = 4;
 }
 
+// One page of changed files. A PR can change thousands, so they load a page at
+// a time as the reader gets there.
 message PullRequestFilesResponse {
   repeated PullRequestFile files = 1;
+  // Pass as `cursor` to load the next page; empty on the last page.
+  string cursor = 2;
+  // True when more files exist after this page.
+  bool has_more = 3;
 }
 
 message PullRequestFileDiffResponse {

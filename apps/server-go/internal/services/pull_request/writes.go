@@ -181,5 +181,11 @@ func (s *Service) invalidate(owner, repo string) {
 			delete(s.cache, key)
 		}
 	}
+	indexPrefix := fmt.Sprintf("%s/%s#", owner, repo)
+	for key := range s.fileIndex {
+		if strings.HasPrefix(key, indexPrefix) {
+			delete(s.fileIndex, key)
+		}
+	}
 	s.mu.Unlock()
 }

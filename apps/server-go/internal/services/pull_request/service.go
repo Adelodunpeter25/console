@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -51,9 +52,10 @@ type prCall struct {
 type Service struct {
 	projects *projectssvc.ProjectService
 
-	mu       sync.Mutex
-	cache    map[string]prCacheEntry
-	inflight map[string]*prCall
+	mu        sync.Mutex
+	cache     map[string]prCacheEntry
+	inflight  map[string]*prCall
+	fileIndex map[string]*fileIndexEntry
 
 	// RetryDelay is how long to wait before the single re-read when GitHub
 	// still reports mergeability as UNKNOWN. One second in production; tests
@@ -66,6 +68,7 @@ func NewService(projects *projectssvc.ProjectService) *Service {
 		projects:   projects,
 		cache:      map[string]prCacheEntry{},
 		inflight:   map[string]*prCall{},
+		fileIndex:  map[string]*fileIndexEntry{},
 		RetryDelay: time.Second,
 	}
 }
@@ -191,14 +194,22 @@ func prIsChecking(value any) bool {
 	return ok && detail.MergeState == "checking"
 }
 
-// Files lists a PR's changed files without patches (paths, status, +/−).
-func (s *Service) Files(ctx context.Context, owner, repo string, number uint32) (*consolev1.PullRequestFilesResponse, error) {
-	full, err := s.filesFull(ctx, owner, repo, number)
+// Files lists one page of a PR's changed files without patches (paths, status,
+// +/−). cursor is empty for the first page, else the previous page's cursor.
+func (s *Service) Files(ctx context.Context, owner, repo string, number uint32, cursor string) (*consolev1.PullRequestFilesResponse, error) {
+	page, err := parseFilesCursor(cursor)
 	if err != nil {
 		return nil, err
 	}
-	out := &consolev1.PullRequestFilesResponse{}
-	for _, f := range full {
+	pageData, err := s.filesPage(ctx, owner, repo, number, page)
+	if err != nil {
+		return nil, err
+	}
+	out := &consolev1.PullRequestFilesResponse{HasMore: pageData.hasMore}
+	if pageData.hasMore {
+		out.Cursor = strconv.Itoa(page + 1)
+	}
+	for _, f := range pageData.files {
 		additions, deletions := f.Additions, f.Deletions
 		out.Files = append(out.Files, &consolev1.PullRequestFile{
 			Filename: f.Filename, Status: f.Status,
@@ -209,46 +220,141 @@ func (s *Service) Files(ctx context.Context, owner, repo string, number uint32) 
 }
 
 // FileDiff converts one changed file's GitHub patch into the unified-diff
-// text the existing desktop and Android diff viewers render unchanged.
+// text the existing desktop and Android diff viewers render unchanged. It reads
+// only the page that holds the file: the index recorded while listing says
+// which, and a file never listed is searched for page by page.
 func (s *Service) FileDiff(ctx context.Context, owner, repo string, number uint32, path string) (*consolev1.PullRequestFileDiffResponse, error) {
-	full, err := s.filesFull(ctx, owner, repo, number)
-	if err != nil {
-		return nil, err
-	}
 	prURL := fmt.Sprintf("https://github.com/%s/%s/pull/%d", owner, repo, number)
-	for _, fd := range full {
-		if fd.Filename != path {
-			continue
+	find := func(page filesPage) *consolev1.PullRequestFileDiffResponse {
+		for _, fd := range page.files {
+			if fd.Filename != path {
+				continue
+			}
+			if strings.TrimSpace(fd.Patch) == "" {
+				// GitHub omits patches for very large or binary files.
+				return &consolev1.PullRequestFileDiffResponse{Filename: path, TooLarge: true, Url: prURL}
+			}
+			return &consolev1.PullRequestFileDiffResponse{Filename: path, Diff: unifiedDiff(fd.Filename, fd.Patch), Url: prURL}
 		}
-		if strings.TrimSpace(fd.Patch) == "" {
-			// GitHub omits patches for very large or binary files.
-			return &consolev1.PullRequestFileDiffResponse{Filename: path, TooLarge: true, Url: prURL}, nil
+		return nil
+	}
+
+	if known, ok := s.indexedPage(owner, repo, number, path); ok {
+		page, err := s.filesPage(ctx, owner, repo, number, known)
+		if err != nil {
+			return nil, err
 		}
-		return &consolev1.PullRequestFileDiffResponse{
-			Filename: path,
-			Diff:     unifiedDiff(fd.Filename, fd.Patch),
-			Url:      prURL,
-		}, nil
+		if found := find(page); found != nil {
+			return found, nil
+		}
+	}
+	for page := 1; page <= github.FilesMaxPages; page++ {
+		data, err := s.filesPage(ctx, owner, repo, number, page)
+		if err != nil {
+			return nil, err
+		}
+		if found := find(data); found != nil {
+			return found, nil
+		}
+		if !data.hasMore {
+			break
+		}
 	}
 	return nil, fmt.Errorf("File %q is not part of this pull request.", path)
 }
 
-// filesFull fetches every changed file, patches included, through the shared
-// cache. Patches stay server-side: the file list strips them, and a single
-// file's patch leaves only when that file is opened.
-func (s *Service) filesFull(ctx context.Context, owner, repo string, number uint32) ([]github.FileData, error) {
-	key := fmt.Sprintf("files|%s/%s|%d", owner, repo, number)
+// filesPage is one page of changed files, patches included, through the shared
+// cache. Patches stay server-side: the list strips them, and a single file's
+// patch leaves only when that file is opened.
+type filesPage struct {
+	files   []github.FileData
+	hasMore bool
+}
+
+func (s *Service) filesPage(ctx context.Context, owner, repo string, number uint32, page int) (filesPage, error) {
+	key := fmt.Sprintf("files|%s/%s|%d|%d", owner, repo, number, page)
 	value, err := s.cachedAny(key, func() (any, error) {
 		token, err := prToken()
 		if err != nil {
 			return nil, err
 		}
-		return github.FetchPRFiles(ctx, token, owner, repo, number)
+		files, hasMore, err := github.FetchPRFilesPage(ctx, token, owner, repo, number, page)
+		if err != nil {
+			return nil, err
+		}
+		s.indexFiles(owner, repo, number, page, files)
+		return filesPage{files: files, hasMore: hasMore}, nil
 	})
 	if err != nil {
-		return nil, err
+		return filesPage{}, err
 	}
-	return value.([]github.FileData), nil
+	return value.(filesPage), nil
+}
+
+// parseFilesCursor turns a files cursor into a page number. The cursor is
+// opaque to clients; it is the next page's number, and empty means the first.
+func parseFilesCursor(cursor string) (int, error) {
+	if cursor == "" {
+		return 1, nil
+	}
+	page, err := strconv.Atoi(cursor)
+	if err != nil || page < 1 || page > github.FilesMaxPages {
+		return 0, errors.New("That page of changed files does not exist.")
+	}
+	return page, nil
+}
+
+// fileIndexTTL outlives a page's cache entry on purpose: a diff opened a minute
+// after the list was read should still go straight to its page.
+var fileIndexTTL = 10 * time.Minute
+
+// fileIndexMax bounds how many PRs the index remembers.
+var fileIndexMax = 64
+
+type fileIndexEntry struct {
+	pages map[string]int
+	at    time.Time
+}
+
+func fileIndexKey(owner, repo string, number uint32) string {
+	return fmt.Sprintf("%s/%s#%d", owner, repo, number)
+}
+
+// indexFiles records which page each file of a fetched page lives on.
+func (s *Service) indexFiles(owner, repo string, number uint32, page int, files []github.FileData) {
+	key := fileIndexKey(owner, repo, number)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entry, ok := s.fileIndex[key]
+	if !ok || time.Since(entry.at) >= fileIndexTTL {
+		if len(s.fileIndex) >= fileIndexMax {
+			for k, e := range s.fileIndex {
+				if time.Since(e.at) >= fileIndexTTL {
+					delete(s.fileIndex, k)
+				}
+			}
+			if len(s.fileIndex) >= fileIndexMax {
+				s.fileIndex = map[string]*fileIndexEntry{}
+			}
+		}
+		entry = &fileIndexEntry{pages: map[string]int{}}
+		s.fileIndex[key] = entry
+	}
+	entry.at = time.Now()
+	for _, f := range files {
+		entry.pages[f.Filename] = page
+	}
+}
+
+func (s *Service) indexedPage(owner, repo string, number uint32, path string) (int, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entry, ok := s.fileIndex[fileIndexKey(owner, repo, number)]
+	if !ok || time.Since(entry.at) >= fileIndexTTL {
+		return 0, false
+	}
+	page, ok := entry.pages[path]
+	return page, ok
 }
 
 // cachedAny serves a 30s-cached response, coalescing concurrent identical
