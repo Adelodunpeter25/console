@@ -65,6 +65,11 @@ fun PromptsSettings(onBack: () -> Unit) {
         serverId?.let { projectState.projectsOf(it) }.orEmpty()
             .associate { it.id to it.name.ifBlank { it.path } }
     }
+    val visiblePrompts = remember(promptState.prompts, projectNames) {
+        promptState.prompts.filter { prompt ->
+            prompt.project_id.isBlank() || !projectNames[prompt.project_id].isNullOrBlank()
+        }
+    }
     val editing = remember { mutableStateOf<String?>(null) }
     val editingId = editing.value
 
@@ -88,7 +93,7 @@ fun PromptsSettings(onBack: () -> Unit) {
                     promptState.error?.let { Banner(it, modifier = Modifier.padding(top = 16.dp)) }
                     if (promptState.loading && promptState.prompts.isEmpty()) {
                         LoadingState("Loading prompts…")
-                    } else if (promptState.prompts.isEmpty()) {
+                    } else if (visiblePrompts.isEmpty()) {
                         EmptyView(
                             title = "No prompts saved",
                             description = "Add a named prompt to reuse its instructions from the chat composer.",
@@ -98,10 +103,10 @@ fun PromptsSettings(onBack: () -> Unit) {
                         )
                     } else {
                         SectionCard {
-                            promptState.prompts.forEachIndexed { index, prompt ->
+                            visiblePrompts.forEachIndexed { index, prompt ->
                                 PromptRow(
                                     prompt = prompt,
-                                    scopeLabel = if (prompt.project_id.isBlank()) "Global" else "Project: ${projectNames[prompt.project_id] ?: prompt.project_id}",
+                                    scopeLabel = if (prompt.project_id.isBlank()) "Global" else "Project: ${projectNames.getValue(prompt.project_id)}",
                                     busy = prompt.id in promptState.busyPromptIds,
                                     onEnabled = { enabled ->
                                         serverId?.let { AppContainer.promptsRepository.setEnabled(it, prompt.id, enabled) }
@@ -111,7 +116,7 @@ fun PromptsSettings(onBack: () -> Unit) {
                                         serverId?.let { AppContainer.promptsRepository.deletePrompt(it, prompt.id) }
                                     },
                                 )
-                                if (index < promptState.prompts.lastIndex) SectionDivider()
+                                if (index < visiblePrompts.lastIndex) SectionDivider()
                             }
                         }
                     }
