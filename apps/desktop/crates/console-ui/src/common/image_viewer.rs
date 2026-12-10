@@ -185,6 +185,28 @@ pub fn image_bounds(
     )
 }
 
+/// Whether any pixel of the decoded image is not fully opaque. The scan reads
+/// the whole buffer, so the answer is kept for the image being viewed instead
+/// of being recomputed every frame.
+fn has_transparency(data: &gpui::RenderImage) -> bool {
+    thread_local! {
+        static LAST: std::cell::Cell<Option<(gpui::ImageId, bool)>> =
+            const { std::cell::Cell::new(None) };
+    }
+    if let Some((id, answer)) = LAST.get()
+        && id == data.id
+    {
+        return answer;
+    }
+    // Pixels are BGRA, so alpha is every fourth byte.
+    let answer = (0..data.frame_count()).any(|frame| {
+        data.as_bytes(frame)
+            .is_some_and(|bytes| bytes.chunks_exact(4).any(|px| px[3] != 255))
+    });
+    LAST.set(Some((data.id, answer)));
+    answer
+}
+
 /// Wheel deltas arrive in lines on some platforms and in pixels on others;
 /// both must feel like the same number of notches.
 fn zoom_steps(delta: &ScrollDelta) -> f32 {
@@ -322,8 +344,16 @@ impl RenderOnce for ImageViewerModal {
                 // Transparent artwork needs something behind it, so the
                 // checkerboard covers the visible portion of the image rect
                 // while the rest of the screen stays dark.
+                let Some(data) = image.get_render_image(window, cx) else {
+                    return;
+                };
+                // An opaque picture hides the checkerboard completely, and
+                // zoomed in it is thousands of quads painted for nothing.
                 let visible = rect.intersect(&bounds);
-                if visible.size.width > px(0.0) && visible.size.height > px(0.0) {
+                if has_transparency(&data)
+                    && visible.size.width > px(0.0)
+                    && visible.size.height > px(0.0)
+                {
                     window.paint_quad(gpui::quad(
                         visible,
                         px(4.0),
@@ -334,9 +364,6 @@ impl RenderOnce for ImageViewerModal {
                     ));
                     paint_grid(visible, window);
                 }
-                let Some(data) = image.get_render_image(window, cx) else {
-                    return;
-                };
                 let radii = px(4.0);
                 let _ = window.paint_image(
                     bounds,
