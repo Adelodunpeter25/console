@@ -379,15 +379,7 @@ impl PromptTabState {
                         .flex_col()
                         .gap(px(6.0))
                         .child(label("Scope", cx))
-                        .child(choice(
-                            "Global",
-                            global,
-                            {
-                                let on_global = on_global.clone();
-                                move |window, cx| on_global(true, window, cx)
-                            },
-                            cx,
-                        ))
+                        .child(scope_segmented(global, on_global.clone(), cx))
                         .when(!global, |el| {
                             let project_label = projects
                                 .iter()
@@ -513,6 +505,76 @@ impl PromptTabState {
     }
 }
 
+/// Two-option segmented selector for the prompt's scope: Global vs one project.
+/// Selecting either side always switches the other side off, so the choice is
+/// never stuck on Global.
+fn scope_segmented(
+    global: bool,
+    on_global: Rc<dyn Fn(bool, &mut Window, &mut App) + 'static>,
+    cx: &App,
+) -> gpui::AnyElement {
+    let theme = Theme::current(cx);
+    let on_global_true = on_global.clone();
+    let on_global_false = on_global;
+    div()
+        .flex()
+        .items_center()
+        .rounded(px(6.0))
+        .border_1()
+        .border_color(theme.border)
+        .overflow_hidden()
+        .child(scope_option(
+            "Global",
+            global,
+            move |window, cx| on_global_true(true, window, cx),
+            cx,
+        ))
+        .child(scope_option(
+            "Project",
+            !global,
+            move |window, cx| on_global_false(false, window, cx),
+            cx,
+        ))
+        .into_any_element()
+}
+
+fn scope_option<F>(
+    text: &'static str,
+    selected: bool,
+    on_click: F,
+    cx: &App,
+) -> gpui::AnyElement
+where
+    F: Fn(&mut Window, &mut App) + 'static,
+{
+    let theme = Theme::current(cx);
+    div()
+        .flex_1()
+        .py(px(5.0))
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(if selected {
+            theme.accent.opacity(0.2)
+        } else {
+            theme.overlay
+        })
+        .text_size(px(12.0))
+        .font_weight(gpui::FontWeight::MEDIUM)
+        .text_color(if selected {
+            theme.text
+        } else {
+            theme.text_secondary
+        })
+        .cursor_pointer()
+        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            cx.stop_propagation();
+            on_click(window, cx);
+        })
+        .child(text.to_string())
+        .into_any_element()
+}
+
 fn label(text: &str, cx: &App) -> gpui::AnyElement {
     let theme = Theme::current(cx);
     div()
@@ -540,36 +602,5 @@ fn field(caption: &str, input: Entity<ComposerInput>, cx: &App) -> gpui::AnyElem
                 .bg(theme.canvas)
                 .child(input),
         )
-        .into_any_element()
-}
-
-fn choice<F>(text: &str, selected: bool, on_click: F, cx: &App) -> gpui::AnyElement
-where
-    F: Fn(&mut Window, &mut App) + 'static,
-{
-    let theme = Theme::current(cx);
-    div()
-        .px(px(10.0))
-        .py(px(5.0))
-        .rounded(px(999.0))
-        .border_1()
-        .border_color(if selected { theme.accent } else { theme.border })
-        .bg(if selected {
-            theme.accent.opacity(0.2)
-        } else {
-            theme.overlay
-        })
-        .text_size(px(12.0))
-        .text_color(if selected {
-            theme.text
-        } else {
-            theme.text_secondary
-        })
-        .cursor_pointer()
-        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-            cx.stop_propagation();
-            on_click(window, cx);
-        })
-        .child(text.to_string())
         .into_any_element()
 }

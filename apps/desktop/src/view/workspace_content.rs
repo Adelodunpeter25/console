@@ -1414,8 +1414,11 @@ impl ConsoleDesktopApp {
                 .filter(|item| seen.insert(item.prompt.clone()))
                 .collect::<Vec<_>>()
         };
-        let suggestions_pill =
-            (!chip_items.is_empty() && snapshot.queued_prompts.is_empty()).then(|| {
+        // Chips vanish while the model is streaming, matching mobile.
+        let suggestions_pill = (!chip_items.is_empty()
+            && snapshot.queued_prompts.is_empty()
+            && !self.is_active_session_running_for_pane(&pane_id))
+            .then(|| {
                 let entity_pick = entity.clone();
                 let pane_for_pick = pane_id.to_owned();
                 SuggestionsPill {

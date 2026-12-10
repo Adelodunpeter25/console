@@ -204,6 +204,7 @@ impl RenderOnce for PromptsPage {
                                     theme.border,
                                     theme.accent,
                                     theme.overlay,
+                                    theme.on_inverse,
                                     move |enabled, window, cx| {
                                         (on_toggle)(toggle_id.clone(), enabled, window, cx)
                                     },
@@ -246,6 +247,7 @@ fn toggle_button<F>(
     border: gpui::Hsla,
     accent: gpui::Hsla,
     overlay: gpui::Hsla,
+    on_inverse: gpui::Hsla,
     on_click: F,
 ) -> gpui::AnyElement
 where
@@ -253,13 +255,13 @@ where
 {
     div()
         .id(id)
-        .w(px(34.0))
-        .h(px(18.0))
+        .w(px(28.0))
+        .h(px(16.0))
         .rounded(px(999.0))
         .border_1()
         .border_color(if enabled { accent } else { border })
         .bg(if enabled {
-            accent.opacity(0.22)
+            accent
         } else {
             overlay
         })
@@ -270,12 +272,12 @@ where
         })
         .child(
             div()
-                .ml(if enabled { px(15.0) } else { px(2.0) })
+                .ml(if enabled { px(15.0) } else { px(3.0) })
                 .mt(px(2.0))
-                .w(px(12.0))
-                .h(px(12.0))
+                .w(px(10.0))
+                .h(px(10.0))
                 .rounded(px(999.0))
-                .bg(if enabled { accent } else { border }),
+                .bg(if enabled { on_inverse } else { border }),
         )
         .into_any_element()
 }
