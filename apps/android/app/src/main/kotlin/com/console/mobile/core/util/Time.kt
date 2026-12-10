@@ -52,5 +52,11 @@ fun formatRelativeTime(dateInput: Any?, nowMs: Long = System.currentTimeMillis()
     if (diffMin < 60) return "${diffMin}m ago"
     val diffHr = diffMin / 60
     if (diffHr < 24) return "${diffHr}h ago"
-    return "${diffHr / 24}d ago"
+    val diffDays = diffHr / 24
+    if (diffDays < 7) return "${diffDays}d ago"
+    return try {
+        Instant.ofEpochMilli(ms).atZone(ZONE_ID).format(DATE_AGO_FORMATTER)
+    } catch (_: Exception) {
+        ""
+    }
 }

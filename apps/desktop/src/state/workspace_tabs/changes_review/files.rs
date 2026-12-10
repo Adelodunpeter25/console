@@ -34,24 +34,22 @@ impl ConsoleDesktopApp {
         let key = Self::changes_review_rows_key(tab_id, commit.as_deref());
         let checkout_key = self.changes_review_checkout_key(server_id, &repo_path);
         cx.spawn(async move |entity, cx| {
-            let files = match &commit {
-                None => client
-                    .git
-                    .get_status(Some(&repo_path))
-                    .await
-                    .map(|summary| summary.files),
-                Some(sha) => client
-                    .git
-                    .commit_files(&repo_path, sha)
-                    .await
-                    .map(|response| response.files),
-            };
-            let files = match files {
-                Ok(files) => files,
-                Err(err) => {
-                    log::warn!("Failed to fetch changes review data: {err}");
-                    Vec::new()
-                }
+            let (files, load_error) = match &commit {
+                None => match client.git.get_status(Some(&repo_path)).await {
+                    Ok(summary) if !summary.is_git_repository => (
+                        Vec::new(),
+                        Some("This folder is not a git repository.".to_string()),
+                    ),
+                    Ok(summary) => (summary.files, None),
+                    Err(err) => (Vec::new(), Some(format!("Unable to load changes: {err}"))),
+                },
+                Some(sha) => match client.git.commit_files(&repo_path, sha).await {
+                    Ok(response) => (response.files, None),
+                    Err(err) => (
+                        Vec::new(),
+                        Some(format!("Unable to load this commit: {err}")),
+                    ),
+                },
             };
             let rows = git_change_rows(&files, Some(&repo_path));
             cx.update(|cx| {
@@ -60,9 +58,19 @@ impl ConsoleDesktopApp {
                         // The working tree's entries are kept as the live list
                         // too: it is the same fetch, and the pill and the review
                         // tab must not disagree about the same checkout.
+                        // The error slot belongs to the working tree; a failed
+                        // commit fetch is logged but must not label the checkout
+                        // as unreadable.
                         if commit.is_none() {
-                            this.changes_review_status
-                                .insert(checkout_key, std::rc::Rc::from(files));
+                            if let Some(error) = &load_error {
+                                this.changes_review_errors
+                                    .insert(checkout_key.clone(), error.clone());
+                                this.changes_review_status.remove(&checkout_key);
+                            } else {
+                                this.changes_review_errors.remove(&checkout_key);
+                                this.changes_review_status
+                                    .insert(checkout_key, std::rc::Rc::from(files));
+                            }
                         }
                         this.changes_review_data
                             .insert(key, std::rc::Rc::from(rows));
@@ -113,6 +121,21 @@ impl ConsoleDesktopApp {
                     .await
                     .map_err(|err| log::warn!("Failed to connect to changes status watch: {err}"))
                     .ok();
+                if stream.is_none() {
+                    let watched_key = watched_key.clone();
+                    cx.update(|cx| {
+                        if let Some(app) = entity.upgrade() {
+                            app.update(cx, |this, cx| {
+                                this.changes_review_errors
+                                    .entry(watched_key)
+                                    .or_insert_with(|| {
+                                        "Unable to load changes. Retrying…".to_string()
+                                    });
+                                cx.notify();
+                            });
+                        }
+                    });
+                }
                 if let Some(stream) = stream.as_mut() {
                     backoff = std::time::Duration::from_secs(1);
                     while let Some(Ok(status)) = stream.next().await {
@@ -120,10 +143,19 @@ impl ConsoleDesktopApp {
                         cx.update(|cx| {
                             if let Some(app) = entity.upgrade() {
                                 app.update(cx, |this, cx| {
-                                    this.changes_review_status.insert(
-                                        watched_key.clone(),
-                                        std::rc::Rc::from(status.files),
-                                    );
+                                    if status.is_git_repository {
+                                        this.changes_review_errors.remove(&watched_key);
+                                        this.changes_review_status.insert(
+                                            watched_key.clone(),
+                                            std::rc::Rc::from(status.files),
+                                        );
+                                    } else {
+                                        this.changes_review_status.remove(&watched_key);
+                                        this.changes_review_errors.insert(
+                                            watched_key.clone(),
+                                            "This folder is not a git repository.".to_string(),
+                                        );
+                                    }
                                     // Every cached patch for this checkout describes
                                     // the version of the tree that just changed.
                                     // Dropping them re-fetches whatever is still

@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -39,6 +40,11 @@ func LogsDaemon(options LogsOptions) error {
 		return err
 	}
 	logFile := daemon.LogFilePath()
+	// A daemon may be running in the other storage mode; its pid file names
+	// the directory its log lives in, which is not necessarily this CLI's.
+	if status := daemon.GetStatus(); status.Running && status.Dir != "" {
+		logFile = filepath.Join(status.Dir, "logs", "daemon.log")
+	}
 	fi, err := os.Stat(logFile)
 	if err != nil {
 		fmt.Println("No log file found")

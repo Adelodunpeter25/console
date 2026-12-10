@@ -22,7 +22,7 @@ func gitFileEntryToProto(f types.GitFileEntry) *consolev1.GitFileEntry {
 
 // GitSummaryToProto converts a git status summary to the canonical wire type.
 func GitSummaryToProto(s types.GitStatusSummary) *consolev1.GitStatusSummary {
-	out := &consolev1.GitStatusSummary{Branch: s.Branch, Clean: s.Clean}
+	out := &consolev1.GitStatusSummary{Branch: s.Branch, Clean: s.Clean, IsGitRepository: s.IsGitRepository}
 	for _, f := range s.Files {
 		out.Files = append(out.Files, gitFileEntryToProto(f))
 	}

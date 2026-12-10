@@ -6,7 +6,9 @@ import console.v1.GitCommitsResponse
 import console.v1.GitStatusSummary
 import console.v1.ProjectInfo
 import com.squareup.moshi.Moshi
+import com.console.mobile.data.api.ServerConnection
 import com.squareup.wire.WireJsonAdapterFactory
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -21,11 +23,14 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Commits per page. 50 halves the round-trips against git's own default of 30
@@ -53,41 +58,15 @@ class GitRepository(
     private val _projectBranches = MutableStateFlow<Map<String, String>>(emptyMap())
     val projectBranches: StateFlow<Map<String, String>> = _projectBranches
 
-    /** Live git status via GET /api/git/status/watch SSE; the server sends a snapshot on subscribe. */
-    fun watchStatus(path: String, sessionId: String? = null, serverId: String? = null): Flow<GitStatusSummary> = callbackFlow {
+    /** Live git status via GET /api/git/status/watch; reconnects when the stream drops. */
+    fun watchStatus(path: String, sessionId: String? = null, serverId: String? = null): Flow<GitStatusSummary> {
         val connection = connectionFor(sessionId, serverId)
-        val baseUrl = connection.baseUrl()
-        val token = connection.authToken()
-        val url = baseUrl.trimEnd('/').toHttpUrl().newBuilder()
+        val url = connection.baseUrl().trimEnd('/').toHttpUrl().newBuilder()
             .addEncodedPathSegments("api/git/status/watch")
             .addQueryParameter("path", path)
             .build()
-        val req = Request.Builder().url(url)
-            .addHeader("Accept", "text/event-stream")
-            .addHeader("Cache-Control", "no-cache")
-        token?.let { req.addHeader("Authorization", "Bearer $it") }
-        val call = httpClient.newCall(req.build())
-        val job = launch(Dispatchers.IO) {
-            try {
-                call.execute().use { response ->
-                    if (!response.isSuccessful) return@use
-                    val reader = BufferedReader(InputStreamReader(response.body?.byteStream() ?: return@use, Charsets.UTF_8))
-                    var line: String?
-                    while (reader.readLine().also { line = it } != null) {
-                        val l = line?.trim() ?: continue
-                        if (!l.startsWith("data:")) continue
-                        val raw = l.substring(5).trim()
-                        if (raw.isEmpty()) continue
-                        runCatching { statusAdapter.fromJson(raw) }.getOrNull()?.let { trySend(it) }
-                    }
-                }
-            } catch (_: Exception) {
-            }
-            close()
-        }
-        awaitClose {
-            job.cancel()
-            call.cancel()
+        return reconnectSse(connection, url) { raw ->
+            runCatching { statusAdapter.fromJson(raw) }.getOrNull()
         }
     }
 
@@ -129,39 +108,70 @@ class GitRepository(
         sessionId: String? = null,
         serverId: String? = null,
         limit: Int = COMMIT_PAGE_SIZE,
-    ): Flow<GitCommitsResponse> = callbackFlow {
+    ): Flow<GitCommitsResponse> {
         val connection = connectionFor(sessionId, serverId)
         val url = connection.baseUrl().trimEnd('/').toHttpUrl().newBuilder()
             .addEncodedPathSegments("api/git/log/watch")
             .addQueryParameter("path", path)
             .addQueryParameter("limit", limit.toString())
             .build()
-        val req = Request.Builder().url(url)
-            .addHeader("Accept", "text/event-stream")
-            .addHeader("Cache-Control", "no-cache")
-        connection.authToken()?.let { req.addHeader("Authorization", "Bearer $it") }
-        val call = httpClient.newCall(req.build())
+        return reconnectSse(connection, url) { raw ->
+            runCatching { commitsAdapter.fromJson(raw) }.getOrNull()
+        }
+    }
+
+    /**
+     * One SSE subscription that reopens whenever the server closes or the
+     * connection drops. Both git watches use it: their screens stay mounted,
+     * so a one-shot flow would leave the list frozen until the screen was
+     * reopened.
+     */
+    private fun <T> reconnectSse(
+        connection: ServerConnection,
+        url: HttpUrl,
+        decode: (String) -> T?,
+    ): Flow<T> = callbackFlow {
+        val active = AtomicReference<Call?>(null)
         val job = launch(Dispatchers.IO) {
-            try {
-                call.execute().use { response ->
-                    if (!response.isSuccessful) return@use
-                    val reader = BufferedReader(InputStreamReader(response.body?.byteStream() ?: return@use, Charsets.UTF_8))
-                    var line: String?
-                    while (reader.readLine().also { line = it } != null) {
-                        val l = line?.trim() ?: continue
-                        if (!l.startsWith("data:")) continue
-                        val raw = l.substring(5).trim()
-                        if (raw.isEmpty()) continue
-                        runCatching { commitsAdapter.fromJson(raw) }.getOrNull()?.let { trySend(it) }
+            var backoff = 1_000L
+            while (isActive) {
+                val request = Request.Builder().url(url)
+                    .addHeader("Accept", "text/event-stream")
+                    .addHeader("Cache-Control", "no-cache")
+                connection.authToken()?.let { request.addHeader("Authorization", "Bearer $it") }
+                val call = httpClient.newCall(request.build())
+                active.set(call)
+                try {
+                    call.execute().use { response ->
+                        if (!response.isSuccessful) return@use
+                        backoff = 1_000L
+                        val reader = BufferedReader(
+                            InputStreamReader(response.body?.byteStream() ?: return@use, Charsets.UTF_8),
+                        )
+                        var line: String?
+                        while (reader.readLine().also { line = it } != null) {
+                            val l = line?.trim() ?: continue
+                            if (!l.startsWith("data:")) continue
+                            val raw = l.substring(5).trim()
+                            if (raw.isEmpty()) continue
+                            decode(raw)?.let { trySend(it) }
+                        }
                     }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                } finally {
+                    active.compareAndSet(call, null)
+                    call.cancel()
                 }
-            } catch (_: Exception) {
+                if (!isActive) return@launch
+                delay(backoff)
+                backoff = (backoff * 2).coerceAtMost(15_000L)
             }
-            close()
         }
         awaitClose {
             job.cancel()
-            call.cancel()
+            active.getAndSet(null)?.cancel()
         }
     }
 

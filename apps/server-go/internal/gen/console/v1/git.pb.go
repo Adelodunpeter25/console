@@ -105,12 +105,14 @@ func (x *GitFileEntry) GetDeletions() uint32 {
 }
 
 type GitStatusSummary struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Branch        string                 `protobuf:"bytes,1,opt,name=branch,proto3" json:"branch,omitempty"`
-	Clean         bool                   `protobuf:"varint,2,opt,name=clean,proto3" json:"clean,omitempty"`
-	Files         []*GitFileEntry        `protobuf:"bytes,3,rep,name=files,proto3" json:"files,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Branch string                 `protobuf:"bytes,1,opt,name=branch,proto3" json:"branch,omitempty"`
+	Clean  bool                   `protobuf:"varint,2,opt,name=clean,proto3" json:"clean,omitempty"`
+	Files  []*GitFileEntry        `protobuf:"bytes,3,rep,name=files,proto3" json:"files,omitempty"`
+	// False when the path is not a git repository or git could not read it.
+	IsGitRepository bool `protobuf:"varint,4,opt,name=is_git_repository,json=isGitRepository,proto3" json:"is_git_repository,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *GitStatusSummary) Reset() {
@@ -162,6 +164,13 @@ func (x *GitStatusSummary) GetFiles() []*GitFileEntry {
 		return x.Files
 	}
 	return nil
+}
+
+func (x *GitStatusSummary) GetIsGitRepository() bool {
+	if x != nil {
+		return x.IsGitRepository
+	}
+	return false
 }
 
 type GitDiffResponse struct {
@@ -645,11 +654,12 @@ const file_console_v1_git_proto_rawDesc = "" +
 	"\n" +
 	"_additionsB\f\n" +
 	"\n" +
-	"_deletions\"p\n" +
+	"_deletions\"\x9c\x01\n" +
 	"\x10GitStatusSummary\x12\x16\n" +
 	"\x06branch\x18\x01 \x01(\tR\x06branch\x12\x14\n" +
 	"\x05clean\x18\x02 \x01(\bR\x05clean\x12.\n" +
-	"\x05files\x18\x03 \x03(\v2\x18.console.v1.GitFileEntryR\x05files\"l\n" +
+	"\x05files\x18\x03 \x03(\v2\x18.console.v1.GitFileEntryR\x05files\x12*\n" +
+	"\x11is_git_repository\x18\x04 \x01(\bR\x0fisGitRepository\"l\n" +
 	"\x0fGitDiffResponse\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x12\n" +
 	"\x04diff\x18\x02 \x01(\tR\x04diff\x12\"\n" +

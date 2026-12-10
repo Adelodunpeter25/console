@@ -80,7 +80,7 @@ func RegisterPasteRoutes(app *fiber.App, runs *run.Service) {
 		return c.JSON(fiber.Map{"success": true, "data": result})
 	})
 
-	go sweepPastes(utils.PastesDir(), runs.SessionExists)
+	go sweepPastes(utils.PastesDir(), runs.SessionRecordExists)
 }
 
 // pasteResult is the response payload: name for the chip's tooltip, path for

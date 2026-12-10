@@ -33,6 +33,7 @@ class GitFixtureTest {
         val msg = statusAdapter.fromJson(fixture("status.json"))!!
         assertEquals("main", msg.branch)
         assertFalse(msg.clean)
+        assertTrue(msg.is_git_repository)
         assertEquals(2, msg.files.size)
         assertEquals("M", msg.files[0].status)
         assertTrue(msg.files[0].staged)

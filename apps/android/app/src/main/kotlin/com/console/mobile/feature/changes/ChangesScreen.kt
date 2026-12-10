@@ -114,14 +114,22 @@ fun ChangesScreen(onBack: () -> Unit) {
         error = null
         scope.launch {
             try {
-                val files = withContext(Dispatchers.IO) {
-                    if (sha == null) {
-                        AppContainer.gitRepository.getStatus(repo, sessionId, serverId)?.files.orEmpty()
-                    } else {
+                if (sha == null) {
+                    val status = withContext(Dispatchers.IO) {
+                        AppContainer.gitRepository.getStatus(repo, sessionId, serverId)
+                    }
+                    if (status != null && !status.is_git_repository) {
+                        error = "This folder is not a git repository."
+                        rows = emptyList()
+                        return@launch
+                    }
+                    rows = gitChangeRows(status?.files.orEmpty(), repo)
+                } else {
+                    val files = withContext(Dispatchers.IO) {
                         AppContainer.gitRepository.getCommitFiles(repo, sha, sessionId, serverId)?.files.orEmpty()
                     }
+                    rows = gitChangeRows(files, repo)
                 }
-                rows = gitChangeRows(files, repo)
             } catch (e: Exception) {
                 error = e.message ?: "Failed to load changes."
             } finally {
@@ -193,6 +201,12 @@ fun ChangesScreen(onBack: () -> Unit) {
         val repo = repoPath ?: return@LaunchedEffect
         if (selectedSha != null) return@LaunchedEffect
         AppContainer.gitRepository.watchStatus(repo, sessionId, serverId).drop(1).collect { status ->
+            if (!status.is_git_repository) {
+                error = "This folder is not a git repository."
+                rows = emptyList()
+                return@collect
+            }
+            error = null
             rows = gitChangeRows(status.files, repo)
             // A patch already on screen describes the old file. Dropping it and
             // bumping the version makes the open row ask again, instead of the

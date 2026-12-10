@@ -50,7 +50,8 @@ func TestGitProtoMatchesFixtures(t *testing.T) {
 	}
 
 	check("status.json", &consolev1.GitStatusSummary{
-		Branch: "main",
+		Branch:          "main",
+		IsGitRepository: true,
 		Files: []*consolev1.GitFileEntry{
 			{Path: "/r/a.go", Status: "M", Staged: true, Additions: &twelve, Deletions: &four},
 			{Path: "/r/b.go", Status: "?", Additions: &zero, Deletions: &zero},
@@ -97,7 +98,7 @@ func TestGitProtoMatchesFixtures(t *testing.T) {
 	if err := unmarshal.Unmarshal([]byte(gitFixture(t, "status.json")), &decoded); err != nil {
 		t.Fatal(err)
 	}
-	if decoded.GetBranch() != "main" || len(decoded.GetFiles()) != 2 {
+	if decoded.GetBranch() != "main" || len(decoded.GetFiles()) != 2 || !decoded.GetIsGitRepository() {
 		t.Fatalf("decoded: %+v", &decoded)
 	}
 }

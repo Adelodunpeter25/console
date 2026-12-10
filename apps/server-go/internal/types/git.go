@@ -15,6 +15,9 @@ type GitStatusSummary struct {
 	Branch string         `json:"branch"`
 	Clean  bool           `json:"clean"`
 	Files  []GitFileEntry `json:"files"`
+	// IsGitRepository is false when the path is not a repository or git
+	// could not read it; Clean alone cannot tell those from an empty tree.
+	IsGitRepository bool `json:"isGitRepository"`
 }
 
 type GitBranchInfo struct {

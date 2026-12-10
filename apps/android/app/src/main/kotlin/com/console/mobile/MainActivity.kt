@@ -40,6 +40,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Each handler consumes its extras, so a recreated Activity (rotation,
+        // theme change) cannot replay the launch a second time.
         handleNotificationLaunchIntent(intent)
         handleHarnessPairingIntent(intent)
         AppUpdateManager.handleLaunchIntent(intent)
@@ -84,6 +86,8 @@ class MainActivity : ComponentActivity() {
     private fun handleHarnessPairingIntent(intent: Intent?) {
         val host = intent?.getStringExtra(EXTRA_HARNESS_HOST)?.trim().orEmpty()
         val grant = intent?.getStringExtra(EXTRA_HARNESS_GRANT)?.trim().orEmpty()
+        intent?.removeExtra(EXTRA_HARNESS_HOST)
+        intent?.removeExtra(EXTRA_HARNESS_GRANT)
         if (host.isEmpty() || grant.isEmpty()) return
         // The shared native library is not shipped for every emulator ABI,
         // and it is only a URL parser here. Accept the two forms the harness
@@ -141,11 +145,11 @@ class MainActivity : ComponentActivity() {
 
     private fun handleNotificationLaunchIntent(intent: Intent?) {
         val tid = intent?.getStringExtra(LocalNotificationPresenter.EXTRA_THREAD_ID)?.trim() ?: return
+        val serverId = intent.getStringExtra(LocalNotificationPresenter.EXTRA_SERVER_ID)?.trim()
+            ?.takeIf { it.isNotEmpty() }
         if (tid.isNotEmpty() && LocalNotificationPresenter.consumeLaunchToken(this, intent, tid)) {
             // A cold start has no stream yet, so the banner says which server the chat is on.
-            intent.getStringExtra(LocalNotificationPresenter.EXTRA_SERVER_ID)?.trim()
-                ?.takeIf { it.isNotEmpty() }
-                ?.let { AppContainer.chatServerRouter.noteOwner(tid, it) }
+            serverId?.let { AppContainer.chatServerRouter.noteOwner(tid, it) }
             AppContainer.setPendingOpenFromNotification(tid)
         }
     }

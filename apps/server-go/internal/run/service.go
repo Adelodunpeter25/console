@@ -345,6 +345,22 @@ func (s *Service) SessionExists(sessionID string) bool {
 	return err == nil && header != nil
 }
 
+// SessionRecordExists reports whether the session row still exists, including
+// a soft-deleted chat that can still be restored. The paste sweeper uses this:
+// deleting the files of a trashed chat would make a restore lose attachments.
+func (s *Service) SessionRecordExists(sessionID string) bool {
+	if s == nil || s.sessions == nil {
+		return false
+	}
+	header, err := s.sessions.HeaderIncludingDeleted(sessionID)
+	if err != nil {
+		// A database hiccup is not proof the chat is gone; keeping its files is
+		// safer than deleting a live chat's attachments.
+		return true
+	}
+	return header != nil
+}
+
 func (s *Service) IsActive(sessionID string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -965,6 +965,7 @@ impl ConsoleDesktopApp {
             .get(&rows_key)
             .cloned()
             .unwrap_or_else(|| Rc::from([]));
+        let changes_error = self.changes_review_errors.get(&checkout_key).cloned();
         let expanded = self
             .changes_review_expanded
             .get(&tab_id)
@@ -1267,7 +1268,8 @@ impl ConsoleDesktopApp {
             on_pick_commit,
         )
         .list_state(list_state)
-        .commit_list_state(commit_list_state.clone());
+        .commit_list_state(commit_list_state.clone())
+        .empty_message(changes_error);
         // The scroll listener is installed on the row list itself, and only
         // when that list is new: it cannot be replaced from a render, and
         // re-registering every frame would drop the handler that is mid-scroll.

@@ -182,7 +182,7 @@ func (s *GitService) computeGitStatus(repoPath string) types.GitStatusSummary {
 	statusOut, err := RunGit(repoPath, "--no-optional-locks", "status", "--porcelain=v1", "--branch", "-u")
 	if err != nil {
 		// Not a git repository or git failed — clean empty summary.
-		return types.GitStatusSummary{Branch: "", Clean: true, Files: []types.GitFileEntry{}}
+		return types.GitStatusSummary{Branch: "", Clean: true, Files: []types.GitFileEntry{}, IsGitRepository: false}
 	}
 	branch, statusOut := splitStatusBranch(statusOut)
 
@@ -243,7 +243,7 @@ func (s *GitService) computeGitStatus(repoPath string) types.GitStatusSummary {
 			Additions: additions, Deletions: deletions,
 		})
 	}
-	return types.GitStatusSummary{Branch: branch, Clean: len(files) == 0, Files: files}
+	return types.GitStatusSummary{Branch: branch, Clean: len(files) == 0, Files: files, IsGitRepository: true}
 }
 
 // numstatMap returns per-file added/deleted line counts for everything that

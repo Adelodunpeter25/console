@@ -17,6 +17,7 @@ fn decodes_golden_status_fixture() {
         serde_json::from_str(fixture("status.json").trim()).expect("decode status");
     assert_eq!(msg.branch, "main");
     assert!(!msg.clean);
+    assert!(msg.is_git_repository);
     assert_eq!(msg.files.len(), 2);
     assert_eq!(msg.files[0].status, "M");
     assert!(msg.files[0].staged);

@@ -161,6 +161,9 @@ class RunStreamController(
                     when (outcome) {
                         is StreamOutcome.Opened -> {
                             runStarted = true
+                            // A reconnect succeeded: the next normal end is the
+                            // run's end, not the failure that scheduled this open.
+                            awaitingEndAfterFailure = false
                             deps.onRunOpened()
                         }
                         is StreamOutcome.Frame -> onEvent(outcome.frame.event, outcome.frame.seq)

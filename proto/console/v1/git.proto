@@ -23,6 +23,8 @@ message GitStatusSummary {
   string branch = 1;
   bool clean = 2;
   repeated GitFileEntry files = 3;
+  // False when the path is not a git repository or git could not read it.
+  bool is_git_repository = 4;
 }
 
 message GitDiffResponse {

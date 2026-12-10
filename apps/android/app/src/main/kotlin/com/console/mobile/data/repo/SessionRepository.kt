@@ -25,6 +25,7 @@ import com.console.mobile.data.store.SessionStateHolder
 import com.console.mobile.data.store.SessionViewState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -72,19 +73,19 @@ class SessionRepository(
         const val OLDER_PAGE = 40
     }
 
-    /** Refresh every saved server's chats and projects. */
-    fun loadAllServers() {
+    /** Refresh every saved server's chats and projects; the jobs can be awaited. */
+    fun loadAllServers(): List<Job> {
         val envs = environmentsState?.state?.value?.environments.orEmpty()
         connections?.sync(envs)
-        for (env in envs) loadServer(env.id)
+        return envs.mapNotNull { loadServer(it.id) }
     }
 
     /** Refresh one server's chats and projects. */
-    fun loadServer(serverId: String) {
-        val registry = connections ?: return
-        val env = environmentsState?.state?.value?.environments?.firstOrNull { it.id == serverId } ?: return
+    fun loadServer(serverId: String): Job? {
+        val registry = connections ?: return null
+        val env = environmentsState?.state?.value?.environments?.firstOrNull { it.id == serverId } ?: return null
         val connection = registry.upsert(env)
-        scope.launch {
+        return scope.launch {
             projectState.setServerLoading(serverId, true)
             try {
                 val (serverSessions, serverProjects) = withContext(Dispatchers.IO) {

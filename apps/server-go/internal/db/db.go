@@ -53,7 +53,14 @@ func Open(opts OpenOptions) (*DB, error) {
 
 	globalPath := opts.Path
 	if globalPath == "" {
-		globalPath = utils.GlobalDBPath()
+		if opts.StorageDir != "" {
+			// A caller that named a storage directory (pairing for the running
+			// daemon) must read and write that directory's database, not the
+			// CLI process's current mode.
+			globalPath = filepath.Join(opts.StorageDir, "console-global.db")
+		} else {
+			globalPath = utils.GlobalDBPath()
+		}
 	}
 	if dir := filepath.Dir(globalPath); dir != "." && dir != "/" {
 		if err := os.MkdirAll(dir, 0o755); err != nil {

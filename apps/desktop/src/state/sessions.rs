@@ -535,31 +535,51 @@ impl ConsoleDesktopApp {
         self.set_settled(session_id, !settled, cx);
     }
 
-    /// Delete a session: tear down its open tabs, cleanup in-memory state,
-    /// select the next appropriate session, and notify the backend to soft-delete.
+    /// Delete a session. The server removes it first; only then do its tabs,
+    /// workspace and cached state go, so a refused delete changes nothing.
     pub(crate) fn delete_session(&mut self, id: String, cx: &mut Context<Self>) {
-        // The owning server is read first: once the chat leaves the lists and its
-        // hint is dropped below, nothing says which server holds it, and the
-        // delete would go to the wrong one.
         let client = self.client_for_session(&id);
+        let del_id = id.clone();
+        cx.spawn(async move |entity, cx| {
+            if let Err(error) = client.sessions.delete(&del_id).await {
+                let message = format!("Unable to delete the session: {error}");
+                cx.update(|cx| {
+                    if let Some(app) = entity.upgrade() {
+                        app.update(cx, |this, cx| this.set_error(message, cx));
+                    }
+                });
+                return;
+            }
+            let _ = cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| this.finish_delete_session(del_id, cx));
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Local teardown for a session the server has already deleted.
+    fn finish_delete_session(&mut self, id: String, cx: &mut Context<Self>) {
+        // The owning server is read first: once the chat leaves the lists and
+        // its hint is dropped below, nothing says which server held it.
         if let Some(env_id) = self.env_id_for_session(&id) {
             self.forget_session_caches(&env_id, &id);
         }
-        let del_id = id.clone();
         self.edit_all_sessions(|v| v.retain(|s| s.id != id));
         self.refresh_dock_badge();
         // The chat is gone, so its remembered position is too.
         self.forget_transcript_scroll_position(&id, cx);
-        self.close_matching_workspace_tabs(|t| t.id() == format!("chat:{}", id), cx);
+        self.close_matching_workspace_tabs(|t| t.id() == format!("chat:{id}"), cx);
         for root in self.project_workspace_roots.values_mut() {
             console_ui::workspace::ops::close_matching_tabs(root, |t| {
-                t.id() == format!("chat:{}", id)
+                t.id() == format!("chat:{id}")
             });
         }
         // Deleting a chat removes its own desk with it (worktree desks too,
         // once their last chat goes).
         self.sweep_dead_workspaces(cx);
-        // Drop all run-derived state for the deleted session, now keyed by session id.
+        // Drop all run-derived state for the deleted session.
         self.running_sessions.remove(&id);
         self.pending_questions.remove(&id);
         self.question_selected.remove(&id);
@@ -587,18 +607,6 @@ impl ConsoleDesktopApp {
         }
         self.refresh_file_tree(cx);
         cx.notify();
-
-        cx.spawn(async move |entity, cx| {
-            if let Err(error) = client.sessions.delete(&del_id).await {
-                let message = format!("Unable to delete the session: {error}");
-                cx.update(|cx| {
-                    if let Some(app) = entity.upgrade() {
-                        app.update(cx, |this, cx| this.set_error(message, cx));
-                    }
-                });
-            }
-        })
-        .detach();
     }
 
     /// Delete the currently focused chat session. If the session is running
@@ -658,14 +666,6 @@ impl ConsoleDesktopApp {
         // A settled chat drops out of the Dock badge count, an unsettled one
         // comes back into it.
         self.refresh_dock_badge();
-        // Settling a chat closes its tab(s), active or not. The optimistic
-        // mark lands first so the pane sync below sees the settled session.
-        if settled {
-            self.close_session_chat_tabs(&session_id, cx);
-            // Settling closes the whole workspace, not just the chat tab: the
-            // splits, terminals and browsers go with it.
-            self.sweep_dead_workspaces(cx);
-        }
         cx.notify();
 
         let client = self.client_for_session(&session_id);
@@ -677,7 +677,23 @@ impl ConsoleDesktopApp {
                 client.sessions.unsettle(&session_id).await
             };
             match outcome {
-                Ok(()) => {}
+                Ok(()) => {
+                    if settled {
+                        let sid = session_id.clone();
+                        let _ = cx.update(|cx| {
+                            if let Some(app) = entity.upgrade() {
+                                app.update(cx, |this, cx| {
+                                    this.close_session_chat_tabs(&sid, cx);
+                                    // Settling closes the whole workspace, not
+                                    // just the chat tab: splits, terminals and
+                                    // browsers go with it.
+                                    this.sweep_dead_workspaces(cx);
+                                    cx.notify();
+                                });
+                            }
+                        });
+                    }
+                }
                 Err(error) => {
                     let message = format!("Unable to settle: {error}");
                     cx.update(|cx| {
@@ -757,6 +773,14 @@ impl ConsoleDesktopApp {
                     let _ = cx.update(|cx| {
                         if let Some(app) = entity.upgrade() {
                             app.update(cx, |this, cx| {
+                                // The pane may have moved to another chat while
+                                // the request was in flight; its reply belongs
+                                // to the chat it changed, not the new one.
+                                if this.active_session_for_pane(&pid).as_deref()
+                                    != Some(sid.as_str())
+                                {
+                                    return;
+                                }
                                 this.apply_session_header_for_pane(&pid, &header, cx);
                                 cx.notify();
                             });
@@ -831,8 +855,11 @@ impl ConsoleDesktopApp {
         answer: serde_json::Value,
         cx: &mut Context<Self>,
     ) {
-        self.answered_question_ids
-            .insert(question.request_id.clone());
+        let request_id = question.request_id.clone();
+        let restore_question = question.clone();
+        // Suppress a bootstrap that lands while the answer is in flight; a
+        // refusal removes this again so the card can come back.
+        self.answered_question_ids.insert(request_id.clone());
         self.clear_question_selected_for_session(&session_id);
         self.clear_question_inputs_for_session(&session_id, cx);
         self.clear_error_for_session(&session_id, cx);
@@ -852,26 +879,37 @@ impl ConsoleDesktopApp {
         let client = self.client_for_session(&session_id);
         let entity = cx.entity().downgrade();
         cx.spawn(async move |_, cx| {
-            if let Err(error) = client
+            let result = client
                 .runs
                 .answer_question(
                     &session_id,
                     console_core::AnswerQuestionDto {
-                        request_id: question.request_id,
+                        request_id: request_id.clone(),
                         answer,
                     },
                 )
-                .await
-            {
-                let message = format!("Unable to answer the agent question: {error}");
-                cx.update(|cx| {
-                    if let Some(app) = entity.upgrade() {
-                        app.update(cx, |this, cx| {
-                            this.set_error_for_session(&session_id, message, cx)
-                        });
-                    }
-                });
-            }
+                .await;
+            cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| match result {
+                        Ok(()) => {}
+                        Err(error) => {
+                            // The agent is still waiting: put its card back and
+                            // stop suppressing it from reloads.
+                            this.answered_question_ids.remove(&request_id);
+                            this.set_pending_question_for_session(
+                                &session_id,
+                                Some(restore_question),
+                            );
+                            this.set_error_for_session(
+                                &session_id,
+                                format!("Unable to answer the agent question: {error}"),
+                                cx,
+                            );
+                        }
+                    });
+                }
+            });
         })
         .detach();
     }

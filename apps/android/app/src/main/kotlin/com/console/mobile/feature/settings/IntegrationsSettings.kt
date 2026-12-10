@@ -18,9 +18,6 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -61,7 +58,6 @@ fun IntegrationsSettings(onBack: () -> Unit) {
     val envState by AppContainer.environmentsStateHolder.state.collectAsStateWithLifecycle()
     val serverId = com.console.mobile.data.store.settingsServerId(AppContainer.settingsSelection, envState)
     val integrationsState by AppContainer.integrationsStateHolder.slices.collectFor(serverId)
-    var refreshing by remember { mutableStateOf(false) }
 
     LaunchedEffect(serverId) { serverId?.let { AppContainer.integrationsRepository.loadIntegrations(it) } }
 
@@ -79,11 +75,9 @@ fun IntegrationsSettings(onBack: () -> Unit) {
             },
         ) {
             PullToRefreshBox(
-                isRefreshing = refreshing,
+                isRefreshing = integrationsState.loading && integrationsState.integrations.isNotEmpty(),
                 onRefresh = {
-                    refreshing = true
                     serverId?.let { AppContainer.integrationsRepository.loadIntegrations(it) }
-                    refreshing = false
                 },
                 modifier = Modifier.fillMaxSize(),
             ) {

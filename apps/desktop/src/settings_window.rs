@@ -447,6 +447,7 @@ impl SettingsWindow {
         self.mcp.is_modal_open = false;
         self.prompts.is_modal_open = false;
         self.editing_env_id = None;
+        self.mcp.is_modal_open = false;
         // The rename dialog belongs to the app state.
         if let Some(app) = self.app.upgrade() {
             app.update(cx, |app_state, cx| {
@@ -708,6 +709,9 @@ impl Render for SettingsWindow {
                         this.is_adding_env = false;
                         this.editing_env_id = None;
                         this.pair_modal_open = false;
+                    }
+                    if tab != SettingsTab::Mcp {
+                        this.mcp.is_modal_open = false;
                     }
                     // The rename dialog belongs to the providers tab the
                     // same way.

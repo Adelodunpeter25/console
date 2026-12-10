@@ -77,7 +77,6 @@ fun UsageSettings(onBack: (() -> Unit)? = null) {
     val serverId = com.console.mobile.data.store.settingsServerId(AppContainer.settingsSelection, envState)
     val usageState by AppContainer.usageStateHolder.slices.collectFor(serverId)
     val authState by AppContainer.authStateHolder.slices.collectFor(serverId)
-    var refreshing by remember { mutableStateOf(false) }
     var serverPickerOpen by remember { mutableStateOf(false) }
     val shownEnv = envState.environments.firstOrNull { it.id == serverId }
 
@@ -114,11 +113,9 @@ fun UsageSettings(onBack: (() -> Unit)? = null) {
             },
         ) {
             PullToRefreshBox(
-                isRefreshing = refreshing,
+                isRefreshing = usageState.loading && usageState.reports.isNotEmpty(),
                 onRefresh = {
-                    refreshing = true
                     serverId?.let { AppContainer.usageRepository.loadAllUsage(it, force = true) }
-                    refreshing = false
                 },
                 modifier = Modifier.fillMaxSize(),
             ) {

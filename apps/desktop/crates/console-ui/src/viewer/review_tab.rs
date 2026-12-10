@@ -86,6 +86,8 @@ pub struct ReviewTab {
     /// scroll — so it is what drives paging (see [`ReviewTab::load_more`]).
     commit_list_state: ListState,
     loading: bool,
+    /// Shown instead of the clean-tree line when the list could not be read.
+    empty_message: Option<String>,
     expanded: std::collections::HashSet<String>,
     on_toggle_collapsed: Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
     on_comment_target: ReviewCommentTargetHandler,
@@ -146,6 +148,7 @@ impl ReviewTab {
             search,
             menu,
             loading,
+            empty_message: None,
             expanded,
             on_toggle_collapsed,
             on_comment_target,
@@ -154,6 +157,11 @@ impl ReviewTab {
             list_state: None,
             commit_list_state: ListState::new(0, gpui::ListAlignment::Top, px(0.0)),
         }
+    }
+
+    pub fn empty_message(mut self, message: Option<String>) -> Self {
+        self.empty_message = message;
+        self
     }
 
     pub fn list_state(mut self, list_state: ListState) -> Self {
@@ -245,6 +253,13 @@ impl RenderOnce for ReviewTab {
                     ),
             )
             .child(if rows.is_empty() {
+                let empty_text = self.empty_message.clone().unwrap_or_else(|| {
+                    if is_worktree {
+                        "No uncommitted changes".to_string()
+                    } else {
+                        "Nothing changed in this commit".to_string()
+                    }
+                });
                 div()
                     .id("changes-review-scroll")
                     .flex_1()
@@ -258,11 +273,7 @@ impl RenderOnce for ReviewTab {
                             .py(px(48.0))
                             .text_size(px(12.0))
                             .text_color(theme.text_tertiary)
-                            .child(if is_worktree {
-                                "No uncommitted changes"
-                            } else {
-                                "Nothing changed in this commit"
-                            }),
+                            .child(empty_text),
                     )
                     .into_any_element()
             } else if let Some(list_state) = self.list_state {

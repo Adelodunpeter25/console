@@ -47,9 +47,8 @@ class FsRepository(
     }
 
     suspend fun readFile(serverId: String, path: String): FsFileContent = withContext(Dispatchers.IO) {
-        val cached = fsState.stateOf(serverId).fileContentsByPath[path]
-        if (cached != null) return@withContext FsFileContent(content = cached, path = path)
-
+        // Preview content is never served from a cache: the agent or another
+        // device may have rewritten the file since it was last opened.
         val file = servers.requireApi(serverId).readFile(path)
         fsState.patch(serverId) { it.copy(fileContentsByPath = it.fileContentsByPath + (path to file.content)) }
         file

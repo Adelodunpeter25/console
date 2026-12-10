@@ -43,6 +43,7 @@ import com.console.mobile.data.store.MobileTab
 import com.console.mobile.feature.files.FilePreviewSheet
 import com.console.mobile.feature.scripts.ScriptsSheet
 import com.console.mobile.feature.subagents.SubagentDetailsSheet
+import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.ChatLoadingSkeleton
 import com.console.mobile.ui.components.common.new.EmptyView
 import com.console.mobile.ui.components.common.new.PageHeader
@@ -53,6 +54,7 @@ import com.console.mobile.ui.components.common.new.ScrollThumb
 import com.console.mobile.ui.theme.NewTheme
 import console.v1.SessionFileChange
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
+import io.github.lyxnx.compose.ui.tablericons.outline.AlertTriangle
 import io.github.lyxnx.compose.ui.tablericons.outline.Message
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -131,6 +133,8 @@ fun ChatScreen(
     // initial skeleton is replaced.
     var sessionDetailLoaded by remember(sessionId) { mutableStateOf(false) }
     var loadingMessages by remember(sessionId) { mutableStateOf(true) }
+    var loadFailed by remember(sessionId) { mutableStateOf(false) }
+    var loadAttempt by remember(sessionId) { mutableStateOf(0) }
     var subagentPanelOpen by remember(sessionId) { mutableStateOf(false) }
     var selectedSubagentId by remember(sessionId) { mutableStateOf<String?>(null) }
     var shellSheet by remember { mutableStateOf(false) }
@@ -174,10 +178,12 @@ fun ChatScreen(
     }
 
     // Load detail + hydrate subagents/changes on entry; attach to server run if working.
-    LaunchedEffect(sessionId) {
+    LaunchedEffect(sessionId, loadAttempt) {
         AppContainer.chatServerRouter.serverOrDefault(sessionId)?.let {
             AppContainer.promptsRepository.loadPrompts(it)
         }
+        loadingMessages = true
+        loadFailed = false
         if (isNewChat) {
             sessionDetailLoaded = true
             loadingMessages = false
@@ -201,6 +207,7 @@ fun ChatScreen(
         // any order.
         sessionDetailLoaded = true
         loadingMessages = false
+        loadFailed = header == null
         if (header?.status == "working") {
             AppContainer.chatRepository.attachServerRun(sessionId)
         }
@@ -394,6 +401,16 @@ fun ChatScreen(
         Box(modifier = Modifier.fillMaxSize().imePadding().hazeSource(state = hazeState)) {
         when {
             loadingMessages && !hasMessages -> ChatLoadingSkeleton(modifier = Modifier.padding(top = PageHeaderHeight))
+            loadFailed && !hasMessages -> EmptyView(
+                title = "Couldn't load this chat",
+                description = "Check the connection and try again.",
+                icon = TablerIcons.Outline.AlertTriangle,
+                iconTint = NewTheme.Danger,
+                modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight, bottom = 80.dp),
+                action = {
+                    ActionButton(text = "Retry", onClick = { loadAttempt++ })
+                },
+            )
             !hasMessages && !isStreaming -> EmptyView(title = "Start the conversation", description = "Ask anything about your project.", icon = TablerIcons.Outline.Message, modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight, bottom = 80.dp))
             else -> {
                 ChatTranscript(

@@ -88,6 +88,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import com.console.mobile.data.repo.mergeServerLists
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -218,7 +219,7 @@ fun HomeScreen(
         refreshing = true
         scope.launch {
             try {
-                AppContainer.sessionRepository.loadAllServers()
+                AppContainer.sessionRepository.loadAllServers().joinAll()
             } finally {
                 refreshing = false
             }

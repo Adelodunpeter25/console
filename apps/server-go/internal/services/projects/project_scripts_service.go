@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -22,6 +23,10 @@ import (
 )
 
 const scriptMaxOutput = 256 * 1024
+
+// scriptRunHistoryLimit is how many finished runs one checkout keeps. Running
+// processes are never evicted; older finished runs drop off with their output.
+const scriptRunHistoryLimit = 20
 
 type managedRun struct {
 	types.ScriptRun
@@ -297,6 +302,7 @@ func (s *ProjectScriptsService) RunIn(projectID, scriptID, cwd string) (types.Sc
 	s.mu.Lock()
 	s.runs[run.RunID] = run
 	s.mu.Unlock()
+	s.pruneFinishedRuns(projectID, root)
 	run.publish(types.ScriptRunEvent{Type: "status", Status: "running"})
 
 	// Script-run dev servers expose their ports through the registry like
@@ -367,6 +373,34 @@ func pumpOutput(run *managedRun, file interface{ Read([]byte) (int, error) }, st
 		if err != nil {
 			return
 		}
+	}
+}
+
+// pruneFinishedRuns drops the oldest finished runs for one checkout so a
+// repeatedly restarted script cannot grow the daemon's memory forever.
+func (s *ProjectScriptsService) pruneFinishedRuns(projectID, root string) {
+	type finishedRun struct {
+		id      string
+		started string
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	finished := make([]finishedRun, 0)
+	for _, run := range s.runs {
+		if run.ProjectID != projectID || run.root != root {
+			continue
+		}
+		snap := run.snapshot()
+		if snap.Status != "running" {
+			finished = append(finished, finishedRun{id: snap.RunID, started: snap.StartedAt})
+		}
+	}
+	if len(finished) <= scriptRunHistoryLimit {
+		return
+	}
+	sort.Slice(finished, func(i, j int) bool { return finished[i].started > finished[j].started })
+	for _, run := range finished[scriptRunHistoryLimit:] {
+		delete(s.runs, run.id)
 	}
 }
 
@@ -464,7 +498,14 @@ func (s *ProjectScriptsService) Subscribe(projectID, runID string) (chan types.S
 	if run == nil || run.ProjectID != projectID {
 		return nil, false
 	}
-	snap := run.snapshot()
+
+	// Register and seed under the run lock: the finish path publishes `exit`
+	// and then replaces the subscriber map, so registering after reading the
+	// status can land on the fresh map and never see the terminal event.
+	run.mu.Lock()
+	snap := run.ScriptRun
+	snap.Stdout = run.Stdout
+	snap.Stderr = run.Stderr
 	ch := make(chan types.ScriptRunEvent, 256)
 	ch <- types.ScriptRunEvent{Type: "status", Status: snap.Status}
 	if snap.Stdout != "" {
@@ -476,11 +517,11 @@ func (s *ProjectScriptsService) Subscribe(projectID, runID string) (chan types.S
 	if snap.Status != "running" {
 		ch <- types.ScriptRunEvent{Type: "exit", Status: snap.Status, ExitCode: snap.ExitCode}
 		close(ch)
-	} else {
-		run.mu.Lock()
-		run.subscribers[ch] = true
 		run.mu.Unlock()
+		return ch, true
 	}
+	run.subscribers[ch] = true
+	run.mu.Unlock()
 	return ch, true
 }
 

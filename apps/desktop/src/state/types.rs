@@ -421,6 +421,10 @@ pub struct ConsoleDesktopApp {
     /// Only the working tree has anything to watch; a commit is fixed.
     pub(crate) changes_review_status:
         std::collections::HashMap<String, Rc<[console_core::types::GitFileEntry]>>,
+    /// Why a checkout's change list could not be read (not a repository, or a
+    /// failed request), keyed like `changes_review_status`. The review tab
+    /// shows this instead of claiming the tree is clean.
+    pub(crate) changes_review_errors: std::collections::HashMap<String, String>,
     pub(crate) changes_review_status_watch: Option<(String, gpui::Task<()>)>,
     /// A commit's file list, keyed by checkout + sha. Separate from the tab's
     /// rows because the pill needs it with no review tab open.

@@ -89,6 +89,9 @@ object LocalNotificationPresenter {
     }
 
     fun consumeLaunchToken(context: Context, intent: Intent?, threadId: String): Boolean {
-        return threadId.isNotEmpty()
+        if (threadId.isEmpty()) return false
+        intent?.removeExtra(EXTRA_THREAD_ID)
+        intent?.removeExtra(EXTRA_SERVER_ID)
+        return true
     }
 }
