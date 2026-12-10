@@ -276,7 +276,7 @@ private fun LazyImageThumbnail(
         bytes = bytes,
         cacheKey = ChatImageLoader.attachmentKey(sessionId, data),
         contentDescription = contentDescription,
-        label = if (failed) "Image unavailable" else "Image",
+        label = if (failed) "Image unavailable" else "Loading…",
         onLoaded = onLoaded,
     )
 }
@@ -289,14 +289,17 @@ private fun LazyInlineThumbnail(
     onLoaded: (ByteArray) -> Unit,
 ) {
     var bytes by remember(data) { mutableStateOf<ByteArray?>(null) }
+    var failed by remember(data) { mutableStateOf(false) }
     LaunchedEffect(data) {
-        bytes = ChatImageLoader.loadInline(data)
+        val loaded = ChatImageLoader.loadInline(data)
+        bytes = loaded
+        failed = loaded == null
     }
     Thumbnail(
         bytes = bytes,
         cacheKey = ChatImageLoader.inlineKey(data),
         contentDescription = contentDescription,
-        label = contentDescription,
+        label = if (failed) "Image unavailable" else "Loading…",
         onLoaded = onLoaded,
     )
 }

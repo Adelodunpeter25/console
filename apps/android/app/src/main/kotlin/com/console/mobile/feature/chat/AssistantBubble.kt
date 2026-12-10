@@ -31,7 +31,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.console.mobile.core.util.formatMessageTime
 import com.console.mobile.core.util.formatTokensPerSecond
+import com.console.mobile.data.model.ImagePart
 import com.console.mobile.feature.chat.markdown.CustomMarkdown
+import com.console.mobile.feature.chat.visual.InlineChatImage
 import com.console.mobile.ui.theme.NewTheme
 import console.v1.SessionFileChange
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
@@ -53,6 +55,7 @@ fun AssistantBubble(
     tokPerSec: Double? = null,
     onReply: ((String) -> Unit)? = null,
     isError: Boolean = false,
+    images: List<ImagePart> = emptyList(),
 ) {
     val context = LocalContext.current
     val hasContent = !textContent.isNullOrEmpty() || !thinkingContent.isNullOrEmpty()
@@ -75,7 +78,8 @@ fun AssistantBubble(
                 color = if (isError) NewTheme.Danger else null,
             )
         }
-        if (!isStreaming && !showTyping && textContent.isNullOrEmpty() && thinkingContent.isNullOrEmpty()) {
+        images.forEach { InlineChatImage(data = it.data) }
+        if (!isStreaming && !showTyping && textContent.isNullOrEmpty() && thinkingContent.isNullOrEmpty() && images.isEmpty()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(TablerIcons.Outline.Check, contentDescription = null, tint = NewTheme.Success, modifier = Modifier.size(14.dp))
                 Text("Done", color = NewTheme.TextSecondary, fontSize = 13.sp, modifier = Modifier.padding(start = 6.dp))
@@ -106,7 +110,7 @@ fun AssistantBubble(
                 }
             }
         }
-        if (!isStreaming && (createdAt != null || !textContent.isNullOrEmpty() || !thinkingContent.isNullOrEmpty() || fileChanges.isNotEmpty())) {
+        if (!isStreaming && (createdAt != null || !textContent.isNullOrEmpty() || !thinkingContent.isNullOrEmpty() || images.isNotEmpty() || fileChanges.isNotEmpty())) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp, start = 2.dp)) {
                 Text(formatMessageTime(createdAt ?: System.currentTimeMillis()), color = NewTheme.TextMuted, fontSize = 12.sp)
                 formatTokensPerSecond(tokPerSec)?.let { rate ->

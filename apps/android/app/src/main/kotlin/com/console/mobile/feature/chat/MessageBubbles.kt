@@ -3,6 +3,7 @@ package com.console.mobile.feature.chat
 import androidx.compose.runtime.Composable
 import com.console.mobile.data.model.AgentMessage
 import com.console.mobile.data.model.AssistantMessage
+import com.console.mobile.data.model.ImagePart
 import com.console.mobile.data.model.ThinkingPart
 import com.console.mobile.data.model.TextPart
 import com.console.mobile.data.model.ToolCallPart
@@ -37,10 +38,12 @@ fun MessageBubbleItem(
             if (hasToolCalls) return
             val text = item.content.filterIsInstance<TextPart>().joinToString("\n\n") { it.text }
             val thinking = item.content.filterIsInstance<ThinkingPart>().joinToString("\n\n") { it.text }
-            if (text.isBlank() && thinking.isBlank() && fileChanges.isEmpty() && item.stopReason != "error") return
+            val images = item.content.filterIsInstance<ImagePart>()
+            if (text.isBlank() && thinking.isBlank() && images.isEmpty() && fileChanges.isEmpty() && item.stopReason != "error") return
             AssistantBubble(
                 textContent = text.ifBlank { null },
                 thinkingContent = thinking.ifBlank { null },
+                images = images,
                 isStreaming = false,
                 createdAt = item.createdAt,
                 fileChanges = fileChanges,

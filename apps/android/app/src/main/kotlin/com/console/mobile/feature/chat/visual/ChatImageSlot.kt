@@ -9,11 +9,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
@@ -21,6 +24,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.console.mobile.ui.components.ImagePreviewDialog
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.svg.SvgDecoder
@@ -36,6 +41,34 @@ internal sealed interface ImageLoad {
 private val MAX_WIDTH_DP = 480f
 private val MAX_HEIGHT_DP = 360f
 private val UNKNOWN_HEIGHT_DP = 180.dp
+private val FAILED_HEIGHT_DP = 72.dp
+
+/** A quiet tile that holds the image's place while it loads, or says it could not. */
+@Composable
+private fun ImageNotice(text: String, height: androidx.compose.ui.unit.Dp) {
+    Box(
+        modifier = Modifier.fillMaxWidth().widthIn(max = MAX_WIDTH_DP.dp).height(height)
+            .clip(RoundedCornerShape(8.dp)).background(NewTheme.Raised),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, color = NewTheme.TextMuted, fontSize = 12.sp)
+    }
+}
+
+/**
+ * An image carried inline as base64 (an assistant image part). Decoding runs
+ * off the main thread and the tile shows loading and unavailable states.
+ */
+@Composable
+fun InlineChatImage(data: String, contentDescription: String? = null) {
+    val key = ChatImageLoader.inlineKey(data)
+    val load by produceState<ImageLoad>(ImageLoad.Loading, data) {
+        value = ChatImageLoader.loadInline(data)?.let { ImageLoad.Ready(it) } ?: ImageLoad.Failed
+    }
+    var preview by remember { mutableStateOf<Any?>(null) }
+    ChatImageSlot(load, key, contentDescription, onClick = { preview = it })
+    preview?.let { ImagePreviewDialog(image = it, onDismiss = { preview = null }) }
+}
 
 /**
  * One inline chat image that holds its final size from the first frame.
@@ -53,14 +86,16 @@ internal fun ChatImageSlot(
     onClick: (Any) -> Unit,
 ) {
     when (load) {
-        ImageLoad.Failed -> Unit
-        ImageLoad.Loading -> Box(
-            Modifier.fillMaxWidth().widthIn(max = MAX_WIDTH_DP.dp).height(UNKNOWN_HEIGHT_DP)
-                .clip(RoundedCornerShape(8.dp)).background(NewTheme.Raised),
-        )
+        ImageLoad.Failed -> ImageNotice("Image unavailable", FAILED_HEIGHT_DP)
+        ImageLoad.Loading -> ImageNotice("Loading image…", UNKNOWN_HEIGHT_DP)
         is ImageLoad.Ready -> {
             val density = LocalDensity.current
             var size by remember(key) { mutableStateOf(ChatImageLoader.sizeOf(key)) }
+            var failed by remember(key) { mutableStateOf(false) }
+            if (failed) {
+                ImageNotice("Image unavailable", FAILED_HEIGHT_DP)
+                return
+            }
             AsyncImage(
                 model = ImageRequest.Builder(LocalContext.current)
                     .data(load.model)
@@ -69,6 +104,7 @@ internal fun ChatImageSlot(
                     .build(),
                 contentDescription = contentDescription,
                 contentScale = ContentScale.Fit,
+                onError = { failed = true },
                 onSuccess = { state ->
                     val image = state.result.image
                     ChatImageLoader.rememberSize(key, image.width, image.height)
