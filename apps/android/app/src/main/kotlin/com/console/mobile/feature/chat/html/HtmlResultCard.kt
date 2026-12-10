@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
@@ -64,6 +65,7 @@ fun HtmlResultCard(
         mutableStateOf(initial)
     }
 
+    DisableSelection {
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -76,6 +78,7 @@ fun HtmlResultCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .clickable { expanded = !expanded }
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -93,7 +96,7 @@ fun HtmlResultCard(
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).clickable { expanded = !expanded },
+                    modifier = Modifier.weight(1f),
                 )
                 Box {
                     IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(32.dp)) {
@@ -141,4 +144,5 @@ fun HtmlResultCard(
             }
         }
     }
+}
 }
