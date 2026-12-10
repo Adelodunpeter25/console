@@ -1,14 +1,11 @@
 package com.console.mobile.ui.components.common.new
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -24,22 +21,23 @@ fun RollingDotSpinner(
     modifier: Modifier = Modifier,
     strokeWidth: Dp = 1.9.dp,
 ) {
-    val transition = rememberInfiniteTransition(label = "rolling-dot-spinner")
-    val angle by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1100, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "rolling-dot-angle",
-    )
+    val angle = remember { mutableFloatStateOf(0f) }
+    // Frame-clock loop intentionally keeps this indeterminate spinner moving
+    // when Android's animation scale is zero; a frozen arc reads as idle.
+    LaunchedEffect(Unit) {
+        var startNanos: Long? = null
+        while (true) {
+            val frameNanos = withFrameNanos { it }
+            val start = startNanos ?: frameNanos.also { startNanos = it }
+            angle.floatValue = ((frameNanos - start) / 1_100_000_000f * 360f) % 360f
+        }
+    }
 
     Canvas(modifier) {
         val stroke = strokeWidth.toPx()
         val radius = (size.minDimension - stroke) / 2f
         drawCircle(color = color.copy(alpha = 0.32f), radius = radius, style = Stroke(stroke))
-        rotate(angle) {
+        rotate(angle.floatValue) {
             drawArc(
                 color = color,
                 startAngle = 30f,
