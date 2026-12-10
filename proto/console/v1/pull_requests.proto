@@ -47,6 +47,10 @@ message PullRequestSummary {
 
 message PullRequestListResponse {
   repeated PullRequestSummary pull_requests = 1;
+  // Pass as `cursor` to load the next page; empty on the last page.
+  string cursor = 2;
+  // True when more pull requests exist after this page.
+  bool has_more = 3;
 }
 
 message PullRequestCheck {

@@ -32,11 +32,11 @@ func RegisterPullRequestRoutes(app *fiber.App, svc *pullrequest.Service) {
 		return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw)})
 	}
 
-	// GET /api/pull-requests?scope=mine|review|repo&state=&project_id=&draft=
+	// GET /api/pull-requests?scope=mine|review|repo&state=&project_id=&draft=&cursor=
 	app.Get("/api/pull-requests", func(c *fiber.Ctx) error {
 		list, err := svc.List(c.Context(),
 			c.Query("scope", "mine"), c.Query("state", "open"),
-			c.Query("project_id"), c.Query("draft"))
+			c.Query("project_id"), c.Query("draft"), c.Query("cursor"))
 		if err != nil {
 			return fail(c, err)
 		}

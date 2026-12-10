@@ -75,7 +75,8 @@ func NewService(projects *projectssvc.ProjectService) *Service {
 
 // List returns trimmed PR rows. scope is mine | review | repo; repo requires
 // project_id and resolves it to the project's origin remote.
-func (s *Service) List(ctx context.Context, scope, state, projectID, draft string) (*consolev1.PullRequestListResponse, error) {
+// cursor is empty for the first page, else the previous page's cursor.
+func (s *Service) List(ctx context.Context, scope, state, projectID, draft, cursor string) (*consolev1.PullRequestListResponse, error) {
 	var owner, repo string
 	switch scope {
 	case "mine", "review":
@@ -88,8 +89,8 @@ func (s *Service) List(ctx context.Context, scope, state, projectID, draft strin
 		return nil, errors.New("scope must be one of mine, review, repo.")
 	}
 
-	value, err := s.cachedAny(prListKey(scope, state, draft, projectID, owner+"/"+repo), func() (any, error) {
-		return s.listUncached(ctx, scope, state, draft, owner, repo)
+	value, err := s.cachedAny(prListKey(scope, state, draft, projectID, owner+"/"+repo, cursor), func() (any, error) {
+		return s.listUncached(ctx, scope, state, draft, owner, repo, cursor)
 	})
 	if err != nil {
 		return nil, err
@@ -97,26 +98,29 @@ func (s *Service) List(ctx context.Context, scope, state, projectID, draft strin
 	return value.(*consolev1.PullRequestListResponse), nil
 }
 
-func (s *Service) listUncached(ctx context.Context, scope, state, draft, owner, repo string) (*consolev1.PullRequestListResponse, error) {
+func (s *Service) listUncached(ctx context.Context, scope, state, draft, owner, repo, cursor string) (*consolev1.PullRequestListResponse, error) {
 	token, err := prToken()
 	if err != nil {
 		return nil, err
 	}
-	var rows []github.SummaryData
+	var page github.ListPage
 	switch scope {
 	case "mine":
-		rows, err = github.ListMine(ctx, token, state, draft)
+		page, err = github.ListMine(ctx, token, state, draft, cursor)
 	case "review":
-		rows, err = github.ListReviewRequested(ctx, token, state, draft)
+		page, err = github.ListReviewRequested(ctx, token, state, draft, cursor)
 	case "repo":
-		rows, err = github.ListRepo(ctx, token, owner, repo, state, draft)
-		// The repository query has no draft filter; apply it here.
-		rows = filterDraft(rows, draft)
+		page, err = github.ListRepo(ctx, token, owner, repo, state, draft, cursor)
 	}
 	if err != nil {
 		return nil, err
 	}
-	return prListToProto(rows), nil
+	out := prListToProto(page.Rows)
+	out.HasMore = page.HasMore
+	if page.HasMore {
+		out.Cursor = page.Cursor
+	}
+	return out, nil
 }
 
 // Detail reads one PR: summary fields, body, checks, reviews, comments, and
@@ -417,33 +421,8 @@ func prToken() (string, error) {
 
 // prListKey builds the cache key for a list read; repo is empty outside the
 // repo scope.
-func prListKey(scope, state, draft, projectID, repo string) string {
-	return fmt.Sprintf("list|%s|%s|%s|%s|%s", scope, state, draft, projectID, repo)
-}
-
-// filterDraft applies the draft filter the repository query cannot express;
-// the search API already folded it into its qualifiers.
-func filterDraft(rows []github.SummaryData, draft string) []github.SummaryData {
-	switch draft {
-	case "true":
-		filtered := rows[:0]
-		for _, r := range rows {
-			if r.IsDraft {
-				filtered = append(filtered, r)
-			}
-		}
-		return filtered
-	case "false":
-		filtered := rows[:0]
-		for _, r := range rows {
-			if !r.IsDraft {
-				filtered = append(filtered, r)
-			}
-		}
-		return filtered
-	default:
-		return rows
-	}
+func prListKey(scope, state, draft, projectID, repo, cursor string) string {
+	return fmt.Sprintf("list|%s|%s|%s|%s|%s|%s", scope, state, draft, projectID, repo, cursor)
 }
 
 // prListToProto maps rows to the trimmed wire type. Kept next to the list

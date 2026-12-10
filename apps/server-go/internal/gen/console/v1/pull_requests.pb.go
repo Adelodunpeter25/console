@@ -205,8 +205,12 @@ func (x *PullRequestSummary) GetUrl() string {
 }
 
 type PullRequestListResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	PullRequests  []*PullRequestSummary  `protobuf:"bytes,1,rep,name=pull_requests,json=pullRequests,proto3" json:"pull_requests,omitempty"`
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	PullRequests []*PullRequestSummary  `protobuf:"bytes,1,rep,name=pull_requests,json=pullRequests,proto3" json:"pull_requests,omitempty"`
+	// Pass as `cursor` to load the next page; empty on the last page.
+	Cursor string `protobuf:"bytes,2,opt,name=cursor,proto3" json:"cursor,omitempty"`
+	// True when more pull requests exist after this page.
+	HasMore       bool `protobuf:"varint,3,opt,name=has_more,json=hasMore,proto3" json:"has_more,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -246,6 +250,20 @@ func (x *PullRequestListResponse) GetPullRequests() []*PullRequestSummary {
 		return x.PullRequests
 	}
 	return nil
+}
+
+func (x *PullRequestListResponse) GetCursor() string {
+	if x != nil {
+		return x.Cursor
+	}
+	return ""
+}
+
+func (x *PullRequestListResponse) GetHasMore() bool {
+	if x != nil {
+		return x.HasMore
+	}
+	return false
 }
 
 type PullRequestCheck struct {
@@ -1653,9 +1671,11 @@ const file_console_v1_pull_requests_proto_rawDesc = "" +
 	"\n" +
 	"_additionsB\f\n" +
 	"\n" +
-	"_deletions\"^\n" +
+	"_deletions\"\x91\x01\n" +
 	"\x17PullRequestListResponse\x12C\n" +
-	"\rpull_requests\x18\x01 \x03(\v2\x1e.console.v1.PullRequestSummaryR\fpullRequests\"p\n" +
+	"\rpull_requests\x18\x01 \x03(\v2\x1e.console.v1.PullRequestSummaryR\fpullRequests\x12\x16\n" +
+	"\x06cursor\x18\x02 \x01(\tR\x06cursor\x12\x19\n" +
+	"\bhas_more\x18\x03 \x01(\bR\ahasMore\"p\n" +
 	"\x10PullRequestCheck\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\x12\x1e\n" +

@@ -58,10 +58,19 @@ func newPullRequestEnv(t *testing.T, graphql func(query string) graphqlReply, re
 		var reply graphqlReply
 		if strings.HasSuffix(r.URL.Path, "/graphql") {
 			var body struct {
-				Query string `json:"query"`
+				Query     string         `json:"query"`
+				Variables map[string]any `json:"variables"`
 			}
 			_ = json.NewDecoder(r.Body).Decode(&body)
-			reply = graphql(body.Query)
+			// The search text and the page cursor travel as variables; the fakes
+			// dispatch on one string, so they are appended to the query.
+			query := body.Query
+			for _, name := range []string{"q", "after"} {
+				if value, ok := body.Variables[name].(string); ok {
+					query += "\n#" + name + "=" + value
+				}
+			}
+			reply = graphql(query)
 		} else {
 			raw, _ := io.ReadAll(r.Body)
 			reply = rest(r.URL.Path, string(raw))
@@ -137,9 +146,12 @@ const prNode2 = `{
 	"commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "FAILURE"}}}]}
 }`
 
-const prSearchResponse = `{"data": {"search": {"nodes": [` + prNode1 + `, ` + prNode2 + `]}}}`
+const prSearchResponse = `{"data": {"search": {"nodes": [` + prNode1 + `, ` + prNode2 + `],
+	"pageInfo": {"hasNextPage": true, "endCursor": "cur-2"}}}}`
 
-const prRepoListResponse = `{"data": {"repository": {"pullRequests": {"nodes": [` + prNode1 + `, ` + prNode2 + `]}}}}`
+// prSearchLastPage is the page a follow-up cursor returns: one row, nothing after.
+const prSearchLastPage = `{"data": {"search": {"nodes": [` + prNode2 + `],
+	"pageInfo": {"hasNextPage": false, "endCursor": "cur-3"}}}}`
 
 const prDetailResponse = `{"data": {"repository": {"pullRequest": {
 	"number": 12, "title": "Add retry", "state": "OPEN", "isDraft": false,
@@ -189,9 +201,9 @@ func newFakeGitHub(t *testing.T, detail string) (*fiber.App, *pullrequest.Servic
 	return newPullRequestEnv(t,
 		func(query string) graphqlReply {
 			switch {
-			case strings.Contains(query, "author:@me"):
-				return okReply(prSearchResponse)
-			case strings.Contains(query, "review-requested:@me"):
+			case strings.Contains(query, "#after=cur-2"):
+				return okReply(prSearchLastPage)
+			case strings.Contains(query, "author:@me"), strings.Contains(query, "review-requested:@me"), strings.Contains(query, "repo:octo/hello"):
 				return okReply(prSearchResponse)
 			case strings.Contains(query, "reviewThreads("):
 				return okReply(prThreadsResponse)
@@ -199,8 +211,6 @@ func newFakeGitHub(t *testing.T, detail string) (*fiber.App, *pullrequest.Servic
 				return okReply(prCommentsPageResponse)
 			case strings.Contains(query, "pullRequest(number:"):
 				return okReply(detail)
-			case strings.Contains(query, "pullRequests(states:"):
-				return okReply(prRepoListResponse)
 			}
 			return graphqlReply{code: http.StatusBadRequest, body: `{"errors":[{"message":"unknown query"}]}`}
 		},
@@ -281,6 +291,20 @@ func TestPullRequestsRepoListAndDetailMatchFixtures(t *testing.T) {
 	if len(list.PullRequests) != 2 {
 		t.Fatalf("expected 2 rows, got %d", len(list.PullRequests))
 	}
+	// The first page says another follows, and hands back the cursor for it.
+	if !list.HasMore || list.Cursor != "cur-2" {
+		t.Fatalf("list paging: has_more=%v cursor=%q", list.HasMore, list.Cursor)
+	}
+	code, out = do(t, app, "GET", "/api/pull-requests?scope=repo&project_id=p-hello&cursor=cur-2", "")
+	if code != http.StatusOK || out["success"] != true {
+		t.Fatalf("list page 2: %d %v", code, out)
+	}
+	var next consolev1.PullRequestListResponse
+	decodePRData(t, out, &next)
+	if len(next.PullRequests) != 1 || next.HasMore || next.Cursor != "" {
+		t.Fatalf("last page: %+v", &next)
+	}
+	requireFixtureEqual(t, "list.json", marshalPRJSON(t, &list))
 	row := list.PullRequests[0]
 	if row.Number != 12 || row.State != "open" || row.Author != "octocat" ||
 		row.ChecksState != "passing" || row.StatusLabel != "Approved" ||

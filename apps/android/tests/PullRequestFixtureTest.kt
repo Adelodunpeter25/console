@@ -4,9 +4,11 @@ import com.squareup.moshi.Moshi
 import com.squareup.wire.WireJsonAdapterFactory
 import console.v1.PullRequestDetail
 import console.v1.PullRequestFilesResponse
+import console.v1.PullRequestListResponse
 import console.v1.PullRequestSummary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNotNull
 import org.junit.Test
 import java.io.File
@@ -46,5 +48,14 @@ class PullRequestFixtureTest {
         assertEquals("src/retry.go", files.files[0].filename)
         assertFalse(files.has_more)
         assertEquals("", files.cursor)
+    }
+
+    @Test
+    fun decodesGoldenListFixture() {
+        val list = moshi.adapter(PullRequestListResponse::class.java).fromJson(fixture("list.json"))!!
+        assertEquals(2, list.pull_requests.size)
+        assertEquals(12, list.pull_requests[0].number)
+        assertTrue(list.has_more)
+        assertEquals("cur-2", list.cursor)
     }
 }

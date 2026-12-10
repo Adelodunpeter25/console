@@ -94,7 +94,8 @@ func (r *Runtime) PrList(ctx context.Context, args map[string]any) (*jskernel.Re
 	if scope == "repo" && projectID == "" {
 		projectID = r.projectID
 	}
-	list, err := pulls.List(ctx, scope, state, projectID, draft)
+	cursor, _ := args["cursor"].(string)
+	list, err := pulls.List(ctx, scope, state, projectID, draft, cursor)
 	if err != nil {
 		return nil, err
 	}

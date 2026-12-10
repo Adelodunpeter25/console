@@ -38,11 +38,12 @@ func prTarget(withNumber bool, extra map[string]ArgSpec) map[string]ArgSpec {
 
 func githubCatalog() []methodDef {
 	return []methodDef{
-		{name: "pr.list", description: "List pull requests: mine (default), awaiting your review, or the project's repo.", args: map[string]ArgSpec{
+		{name: "pr.list", description: "List pull requests (30 per page): mine (default), awaiting your review, or the project's repo. Pass the returned cursor to read the next page.", args: map[string]ArgSpec{
 			"scope":      str(false, "mine (default), review or repo"),
 			"state":      str(false, "open (default), closed or all"),
 			"project_id": str(false, "project whose repository to use"),
 			"draft":      str(false, "filter drafts when given"),
+			"cursor":     str(false, "the cursor from the previous page; the response has_more says when another page exists"),
 		}, handler: (*Runtime).PrList},
 		{name: "pr.read", description: "One pull request's full detail, including merge_blocker, allowed_merge_methods and head SHA.", args: prTarget(true, nil), handler: (*Runtime).PrRead},
 		{name: "pr.comments", description: "One page of a pull request's discussion comments, oldest first; pass the returned cursor as before for older ones.", args: prTarget(true, map[string]ArgSpec{

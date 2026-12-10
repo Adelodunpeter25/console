@@ -25,20 +25,38 @@ const prSummaryFields = `
 	commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
 `
 
+// ListPageSize is how many pull requests one page of a list holds.
+var ListPageSize = 30
+
+// ListPage is one page of a pull-request list. Cursor is GitHub's own end
+// cursor, passed back untouched to read the next page.
+type ListPage struct {
+	Rows    []SummaryData
+	Cursor  string
+	HasMore bool
+}
+
 // ListMine returns PRs the token's account authored, across every repo.
-func ListMine(ctx context.Context, token, state, draft string) ([]SummaryData, error) {
-	return searchList(ctx, token, "author:@me "+stateQualifier(state)+draftQualifier(draft))
+func ListMine(ctx context.Context, token, state, draft, after string) (ListPage, error) {
+	return searchList(ctx, token, "author:@me "+stateQualifier(state)+draftQualifier(draft), after)
 }
 
 // ListReviewRequested returns PRs where the account's review is requested.
-func ListReviewRequested(ctx context.Context, token, state, draft string) ([]SummaryData, error) {
-	return searchList(ctx, token, "review-requested:@me "+stateQualifier(state)+draftQualifier(draft))
+func ListReviewRequested(ctx context.Context, token, state, draft, after string) (ListPage, error) {
+	return searchList(ctx, token, "review-requested:@me "+stateQualifier(state)+draftQualifier(draft), after)
 }
 
-// searchList fetches one page of a cross-repo PR search. GitHub's search
-// API is the only way to span repos; it is also the most expensive query,
-// so callers cache and never retry.
-func searchList(ctx context.Context, token, qualifiers string) ([]SummaryData, error) {
+// ListRepo returns one repository's PRs. It goes through search like the other
+// scopes, which is what lets GitHub apply the draft filter itself: filtering a
+// page afterwards left pages short and the cursor counting rows that were hidden.
+func ListRepo(ctx context.Context, token, owner, repo, state, draft, after string) (ListPage, error) {
+	return searchList(ctx, token, "repo:"+owner+"/"+repo+" "+stateQualifier(state)+draftQualifier(draft), after)
+}
+
+// searchList fetches one page of a PR search. GitHub's search API is the only
+// way to span repos; it is also the most expensive query, so callers cache and
+// never retry.
+func searchList(ctx context.Context, token, qualifiers, after string) (ListPage, error) {
 	var out struct {
 		Search struct {
 			Nodes []struct {
@@ -67,16 +85,24 @@ func searchList(ctx context.Context, token, qualifiers string) ([]SummaryData, e
 					}
 				}
 			} `json:"nodes"`
+			PageInfo struct {
+				HasNextPage bool
+				EndCursor   string
+			}
 		} `json:"search"`
 	}
-	query := `query($q: String!) {
-		search(query: $q, type: ISSUE, first: 30) {
+	query := `query($q: String!, $first: Int!, $after: String) {
+		search(query: $q, type: ISSUE, first: $first, after: $after) {
 			nodes { ... on PullRequest {` + prSummaryFields + `} }
+			pageInfo { hasNextPage endCursor }
 		}
 	}`
-	vars := map[string]any{"q": "is:pr sort:updated-desc " + qualifiers}
+	vars := map[string]any{"q": "is:pr sort:updated-desc " + qualifiers, "first": ListPageSize}
+	if after != "" {
+		vars["after"] = after
+	}
 	if err := graphqlRequest(ctx, token, query, vars, &out); err != nil {
-		return nil, err
+		return ListPage{}, err
 	}
 	rows := make([]SummaryData, 0, len(out.Search.Nodes))
 	for _, n := range out.Search.Nodes {
@@ -101,81 +127,7 @@ func searchList(ctx context.Context, token, qualifiers string) ([]SummaryData, e
 		}
 		rows = append(rows, row)
 	}
-	return rows, nil
-}
-
-// ListRepo returns a repository's open PRs (single GraphQL query, no
-// search). The repository query has no draft filter; callers apply one.
-func ListRepo(ctx context.Context, token, owner, repo, state, draft string) ([]SummaryData, error) {
-	var out struct {
-		Repository struct {
-			PullRequests struct {
-				Nodes []struct {
-					Number         uint32
-					Title          string
-					State          string
-					IsDraft        bool
-					Author         *struct{ Login string }
-					UpdatedAt      string
-					HeadRefName    string
-					BaseRefName    string
-					ReviewDecision *string
-					Additions      *uint32
-					Deletions      *uint32
-					ChangedFiles   uint32
-					URL            string
-					Commits        struct {
-						Nodes []struct {
-							Commit struct {
-								StatusCheckRollup *struct{ State string }
-							}
-						}
-					}
-				} `json:"nodes"`
-			} `json:"pullRequests"`
-		} `json:"repository"`
-	}
-	states := "OPEN"
-	switch state {
-	case "closed":
-		states = "CLOSED"
-	case "merged":
-		states = "MERGED"
-	}
-	query := fmt.Sprintf(`query($owner: String!, $name: String!, $states: [PullRequestState!]) {
-		repository(owner: $owner, name: $name) {
-			pullRequests(states: $states, first: 30, orderBy: {field: UPDATED_AT, direction: DESC}) {
-				nodes { %s }
-			}
-		}
-	}`, prSummaryFields)
-	if err := graphqlRequest(ctx, token, query, map[string]any{"owner": owner, "name": repo, "states": []string{states}}, &out); err != nil {
-		return nil, err
-	}
-	rows := make([]SummaryData, 0, len(out.Repository.PullRequests.Nodes))
-	for _, n := range out.Repository.PullRequests.Nodes {
-		row := SummaryData{
-			Number: n.Number, Title: n.Title, State: lower(n.State), IsDraft: n.IsDraft,
-			Author: loginOf(n.Author), UpdatedAt: n.UpdatedAt,
-			HeadRefName: n.HeadRefName, BaseRefName: n.BaseRefName,
-			ChangedFiles: n.ChangedFiles, URL: n.URL,
-			Owner: owner, Repo: repo,
-		}
-		if n.ReviewDecision != nil {
-			row.ReviewDecision = *n.ReviewDecision
-		}
-		if n.Additions != nil {
-			row.Additions, row.HasAdditions = *n.Additions, true
-		}
-		if n.Deletions != nil {
-			row.Deletions, row.HasDeletions = *n.Deletions, true
-		}
-		if len(n.Commits.Nodes) > 0 && n.Commits.Nodes[0].Commit.StatusCheckRollup != nil {
-			row.RollupState = n.Commits.Nodes[0].Commit.StatusCheckRollup.State
-		}
-		rows = append(rows, row)
-	}
-	return rows, nil
+	return ListPage{Rows: rows, Cursor: out.Search.PageInfo.EndCursor, HasMore: out.Search.PageInfo.HasNextPage}, nil
 }
 
 // FetchPRDetail reads one PR's full detail: the summary fields plus body,

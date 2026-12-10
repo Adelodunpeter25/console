@@ -1,4 +1,6 @@
-use console_proto::{PullRequestDetail, PullRequestFilesResponse, PullRequestSummary};
+use console_proto::{
+    PullRequestDetail, PullRequestFilesResponse, PullRequestListResponse, PullRequestSummary,
+};
 use std::path::PathBuf;
 
 fn fixture(name: &str) -> String {
@@ -35,4 +37,14 @@ fn decodes_golden_files_fixture() {
     assert_eq!(msg.files[0].filename, "src/retry.go");
     assert!(!msg.has_more);
     assert!(msg.cursor.is_empty());
+}
+
+#[test]
+fn decodes_golden_list_fixture() {
+    let msg: PullRequestListResponse =
+        serde_json::from_str(fixture("list.json").trim()).expect("decode list fixture");
+    assert_eq!(msg.pull_requests.len(), 2);
+    assert_eq!(msg.pull_requests[0].number, 12);
+    assert!(msg.has_more);
+    assert_eq!(msg.cursor, "cur-2");
 }
