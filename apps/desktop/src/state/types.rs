@@ -523,13 +523,13 @@ pub struct ConsoleDesktopApp {
     pub sidebar_list_state: ListState,
     /// Live drag-resize anchor, owned by `layout`.
     pub(crate) sidebar_resize_start: Option<(f32, f32)>,
-    /// Active split divider drag: (split_id, direction, start_pos, start_sizes, viewport_size)
+    /// Active split divider drag: (split_id, direction, start_pos, start_sizes, extent_px)
     pub(crate) split_resize: Option<(
         String,
         console_core::SplitDirection,
         gpui::Point<gpui::Pixels>,
         [f32; 2],
-        gpui::Size<gpui::Pixels>,
+        f32,
     )>,
     pub sidebar_sections: super::SidebarSections,
     /// Last window frame known to be on disk. Seeded from storage at startup

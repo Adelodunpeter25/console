@@ -890,11 +890,11 @@ impl Render for ConsoleDesktopApp {
                                         }
                                     })
                                     .with_resize_split(
-                                        move |split_id, direction, start_pos, window, cx| {
+                                        move |split_id, direction, start_pos, extent, _window, cx| {
                                             if let Some(app) = entity_for_split.upgrade() {
                                                 app.update(cx, |this, cx| {
                                                     this.begin_split_resize(
-                                                        split_id, direction, start_pos, window,
+                                                        split_id, direction, start_pos, extent,
                                                     );
                                                     cx.notify();
                                                 });

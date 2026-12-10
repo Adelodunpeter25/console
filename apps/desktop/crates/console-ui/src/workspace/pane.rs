@@ -69,6 +69,7 @@ pub struct WorkspacePane {
                     String,
                     console_core::SplitDirection,
                     gpui::Point<gpui::Pixels>,
+                    f32,
                     &mut Window,
                     &mut App,
                 ) + 'static,
@@ -160,6 +161,7 @@ impl WorkspacePane {
             String,
             console_core::SplitDirection,
             gpui::Point<gpui::Pixels>,
+            f32,
             &mut Window,
             &mut App,
         ) + 'static,
@@ -393,6 +395,7 @@ fn render_node(
                     String,
                     console_core::SplitDirection,
                     gpui::Point<gpui::Pixels>,
+                    f32,
                     &mut Window,
                     &mut App,
                 ) + 'static,
@@ -424,8 +427,9 @@ fn render_node(
         WorkspaceNode::Split(split) => {
             let theme = Theme::current(cx);
             let is_horizontal = matches!(split.direction, console_core::SplitDirection::Horizontal);
-            let size_0 = split.sizes[0].clamp(5.0, 95.0);
-            let size_1 = split.sizes[1].clamp(5.0, 95.0);
+            let size_0 = split.sizes[0].clamp(10.0, 90.0);
+            let size_1 = split.sizes[1].clamp(10.0, 90.0);
+            let extent: std::rc::Rc<std::cell::Cell<f32>> = Default::default();
             let on_resize = on_resize_split.clone();
             let split_id = split.id.clone();
             let direction = split.direction;
@@ -442,13 +446,29 @@ fn render_node(
                 .flex()
                 .when(is_horizontal, |el| el.flex_row())
                 .when(!is_horizontal, |el| el.flex_col())
+                .child({
+                    let extent = extent.clone();
+                    gpui::canvas(
+                        move |bounds, _, _| {
+                            extent.set(f32::from(if is_horizontal {
+                                bounds.size.width
+                            } else {
+                                bounds.size.height
+                            }));
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .size_full()
+                })
                 .child(
                     div()
                         .min_w_0()
                         .min_h_0()
                         .flex_grow(size_0)
                         .flex_shrink(1.0)
-                        .flex_basis(gpui::relative(size_0 / 100.0))
+                        .flex_basis(px(0.0))
+                        .overflow_hidden()
                         .flex()
                         .flex_col()
                         .child(render_node(
@@ -496,13 +516,16 @@ fn render_node(
                         .hover(|s| s.bg(theme.accent.opacity(0.4)))
                         .when_some(on_resize, |el, on_resize| {
                             let split_id = split_id.clone();
+                            let extent = extent.clone();
                             el.on_mouse_down(
                                 gpui::MouseButton::Left,
                                 move |event: &gpui::MouseDownEvent, window, cx| {
+                                    cx.stop_propagation();
                                     (on_resize)(
                                         split_id.clone(),
                                         direction,
                                         event.position,
+                                        extent.get(),
                                         window,
                                         cx,
                                     );
@@ -510,50 +533,57 @@ fn render_node(
                             )
                         }),
                 )
-                .child(
-                    div()
+                .child({
+                    let child = render_node(
+                        &split.children[1],
+                        active_pane_id,
+                        render_content,
+                        on_select_tab,
+                        on_close_tab,
+                        on_drop_tab,
+                        on_close_pane,
+                        on_focus_pane,
+                        new_tab_menu,
+                        tab_follow,
+                        dirty_paths,
+                        tab_menu,
+                        on_resize_split,
+                        can_close_pane,
+                        new_pane,
+                        window,
+                        cx,
+                    );
+                    let pane = div()
                         .min_w_0()
                         .min_h_0()
                         .overflow_hidden()
                         .flex()
-                        .flex_col()
-                        .with_spring(
+                        .flex_col();
+                    if animate {
+                        pane.with_spring(
                             ElementId::Name(format!("workspace-split-size1-{}", split.id).into()),
-                            {
-                                let spring =
-                                    SpringAnimation::new(SpringConfig::new(1800.0, 85.0, 1.0))
-                                        .to(size_1)
-                                        .with_epsilon(0.5);
-                                if animate { spring.from(0.0) } else { spring }
-                            },
+                            SpringAnimation::new(SpringConfig::new(1800.0, 85.0, 1.0))
+                                .to(size_1)
+                                .with_epsilon(0.5)
+                                .from(0.0),
                             move |el, s| {
                                 let progress = (s / size_1.max(1.0)).clamp(0.0, 1.0);
                                 el.flex_grow(s)
                                     .flex_shrink(1.0)
-                                    .flex_basis(gpui::relative(s / 100.0))
+                                    .flex_basis(px(0.0))
                                     .opacity(progress)
                             },
                         )
-                        .child(render_node(
-                            &split.children[1],
-                            active_pane_id,
-                            render_content,
-                            on_select_tab,
-                            on_close_tab,
-                            on_drop_tab,
-                            on_close_pane,
-                            on_focus_pane,
-                            new_tab_menu,
-                            tab_follow,
-                            dirty_paths,
-                            tab_menu,
-                            on_resize_split,
-                            can_close_pane,
-                            new_pane,
-                            window,
-                            cx,
-                        )),
-                )
+                        .child(child)
+                        .into_any_element()
+                    } else {
+                        pane.flex_grow(size_1)
+                            .flex_shrink(1.0)
+                            .flex_basis(px(0.0))
+                            .child(child)
+                            .into_any_element()
+                    }
+                })
                 .into_any_element()
         }
     }
