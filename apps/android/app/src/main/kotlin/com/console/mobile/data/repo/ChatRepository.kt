@@ -938,14 +938,18 @@ class ChatRepository(
     }
 
     fun answerQuestion(sessionId: String, requestId: String, answer: JsonElement) {
-        answeredQuestionIds.add(requestId)
         scope.launch {
             try {
                 withContext(Dispatchers.IO) {
                     apiFor(sessionId).answerQuestion(sessionId, com.console.mobile.data.model.AnswerQuestionDto(requestId, answer))
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                // Keep the card: the agent is still waiting for this answer, and
+                // a failed request must not look like a successful one.
+                markError(sessionId, e.message ?: "Failed to send your answer. Check the connection and try again.")
+                return@launch
             }
+            answeredQuestionIds.add(requestId)
             chats.update(sessionId) { s ->
                 s.copy(pendingQuestions = s.pendingQuestions.filterNot { it.request.requestId == requestId })
             }

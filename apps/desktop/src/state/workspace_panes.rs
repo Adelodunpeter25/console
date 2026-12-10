@@ -900,8 +900,6 @@ impl ConsoleDesktopApp {
                 .and_then(|id| self.active_session_for_pane(id));
             if let Some(next_pane_id) = next_pane_id {
                 let transcript = self.transcript_for_pane(&next_pane_id);
-                let composer = self.composer_for_pane(&next_pane_id);
-                composer.update(cx, |input, cx| input.set_content("", cx));
                 if let Some(session_id) = self.selected_session_id.clone() {
                     self.load_session_messages_for_pane(next_pane_id, session_id, cx);
                 } else {

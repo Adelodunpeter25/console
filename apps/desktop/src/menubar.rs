@@ -81,8 +81,11 @@ fn menu_row(theme: &Theme, id: String, entry: Entry, handle: &ContextMenuHandle)
         .into_any_element()
 }
 
-/// Indices into `entries` that render as separators instead of rows.
-const FILE_SEPARATORS: &[usize] = &[5, 6, 7];
+/// Indices into `entries` before which a separator renders.
+#[cfg(target_os = "windows")]
+const FILE_SEPARATORS: &[usize] = &[3, 6, 8];
+#[cfg(not(target_os = "windows"))]
+const FILE_SEPARATORS: &[usize] = &[4, 7, 9];
 const EDIT_SEPARATORS: &[usize] = &[2];
 
 fn dropdown_card(
@@ -104,12 +107,14 @@ fn dropdown_card(
         .flex()
         .flex_col()
         .gap(px(1.0))
-        .children(entries.into_iter().enumerate().map(|(index, item)| {
-            if separators.contains(&index) {
-                separator()
-            } else {
-                menu_row(&theme, format!("menu-item-{index}"), item, &handle)
-            }
+        .children(entries.into_iter().enumerate().flat_map(|(index, item)| {
+            let before = separators.contains(&index).then(separator);
+            before.into_iter().chain(std::iter::once(menu_row(
+                &theme,
+                format!("menu-item-{index}"),
+                item,
+                &handle,
+            )))
         }))
         .into_any_element()
 }

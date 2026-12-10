@@ -306,7 +306,10 @@ func (m *Manager) RevokeOtherDevices(keepID string) (int64, error) {
 		if device.ID == keepID {
 			continue
 		}
-		if device.RevokedAt != nil && *device.RevokedAt == now {
+		// Any device that is revoked now must not keep a grant minted before
+		// the sign-out. Compare the revoked flag, not a second clock reading:
+		// the revoke statement and this loop can straddle a millisecond.
+		if device.RevokedAt != nil {
 			_ = m.DB.RevokePairingGrantsForDevice(device.ID, now)
 		}
 	}

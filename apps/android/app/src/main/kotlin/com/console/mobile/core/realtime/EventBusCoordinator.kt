@@ -205,15 +205,17 @@ class EventBusCoordinator(
             } catch (e: Exception) {
                 failure = e
             }
-            connections.report(serverId, failure)
-            when (ServerConnections.classify(failure)) {
-                ServerStatus.Unauthorized -> sessionRepository.markServerUnauthorized(serverId)
-                ServerStatus.Offline -> noteReconnectFailure(serverId)
-                else -> {
-                    // The server answered, even with an error: reachable.
-                    reconnectStartedAt.remove(serverId)
-                    reconnectFailures.remove(serverId)
-                    sessionRepository.markServerOnline(serverId)
+            if (!suspended) {
+                connections.report(serverId, failure)
+                when (ServerConnections.classify(failure)) {
+                    ServerStatus.Unauthorized -> sessionRepository.markServerUnauthorized(serverId)
+                    ServerStatus.Offline -> noteReconnectFailure(serverId)
+                    else -> {
+                        // The server answered, even with an error: reachable.
+                        reconnectStartedAt.remove(serverId)
+                        reconnectFailures.remove(serverId)
+                        sessionRepository.markServerOnline(serverId)
+                    }
                 }
             }
             delay(backoffMs)
@@ -234,17 +236,21 @@ class EventBusCoordinator(
         }
     }
 
-    /** The app went to the background: close sockets, do not call them down. */
+    /**
+     * The app went to the background. Keep the streams open: completion
+     * banners are live frames on this bus, so tearing it down here means a
+     * run that finishes while the phone is locked is never announced.
+     */
     fun onBackground() {
         if (suspended) return
         suspended = true
-        for (job in streams.values.map { it.second }) job.cancel()
-        streams.clear()
+        // Do not report connectivity while hidden: a transient drop must not
+        // paint the server offline before the user returns.
         reconnectStartedAt.clear()
         reconnectFailures.clear()
     }
 
-    /** The app is back: reconnect and recheck without counting an outage. */
+    /** The app is back: recheck without counting the time it was hidden. */
     fun onForeground() {
         if (!suspended) return
         suspended = false
@@ -254,7 +260,8 @@ class EventBusCoordinator(
             it.id to it.url.trim().trimEnd('/')
         }
         for (id in desired.keys) {
-            sessionRepository.markServerReconnecting(id)
+            // The streams stayed open, so let the list fetch confirm the
+            // server instead of marking every server "reconnecting".
             sessionRepository.loadServer(id)
         }
         reconcile(desired)

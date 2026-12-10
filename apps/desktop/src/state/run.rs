@@ -1396,12 +1396,20 @@ impl ConsoleDesktopApp {
                     }
                 }
             }
-            AgentSessionEvent::Error { .. } => {
+            AgentSessionEvent::Error { error } => {
                 self.set_session_running(run_session_id, None);
                 if pane_shows_run {
                     self.transcript_for_pane(run_pane_id).update(cx, |t, cx| {
                         t.finish_streaming(cx);
                     });
+                }
+                let message = error.message.trim();
+                if !message.is_empty() {
+                    self.set_error_for_session(
+                        &run_session_id,
+                        format!("Agent run failed: {message}"),
+                        cx,
+                    );
                 }
             }
             _ => {}
