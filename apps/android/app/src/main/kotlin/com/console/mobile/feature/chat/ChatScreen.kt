@@ -494,7 +494,7 @@ fun ChatScreen(
                         .filter { it.enabled && (it.project_id.isBlank() || it.project_id == view?.projectId) }
                         .map { PromptChip(it.name, it.content) }
                 }
-                val promptChips = if (chat.running || chat.queuedPrompt != null) {
+                val promptChips = if (isNewChat || chat.running || chat.queuedPrompt != null) {
                     emptyList()
                 } else {
                     (savedChips + chat.suggestions.map { PromptChip(it, it) }).distinctBy { it.prompt }
