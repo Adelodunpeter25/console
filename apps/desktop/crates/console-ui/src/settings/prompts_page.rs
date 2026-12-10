@@ -11,6 +11,7 @@ use gpui::{
 };
 
 use crate::primitives::icons::{IconName, app_icon};
+use crate::primitives::motion;
 use crate::theme::Theme;
 
 type PromptHandler = Rc<dyn Fn(String, &mut Window, &mut App) + 'static>;
@@ -20,6 +21,7 @@ type ToggleHandler = Rc<dyn Fn(String, bool, &mut Window, &mut App) + 'static>;
 pub struct PromptsPage {
     pub prompts: Rc<[Prompt]>,
     pub projects: Rc<[ProjectInfo]>,
+    pub loading: bool,
     pub on_open_add: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
     pub on_open_edit: PromptHandler,
     pub on_toggle: ToggleHandler,
@@ -91,7 +93,28 @@ impl RenderOnce for PromptsPage {
                             ),
                     ),
             )
-            .when(self.prompts.is_empty(), |el| {
+            .when(self.loading, |el| {
+                el.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .justify_center()
+                        .py(px(48.0))
+                        .gap(px(8.0))
+                        .rounded(px(8.0))
+                        .border_1()
+                        .border_color(theme.border)
+                        .child(motion::spin(IconName::LoadingDot, 14.0, theme.accent))
+                        .child(
+                            div()
+                                .text_size(px(12.0))
+                                .text_color(theme.text_secondary)
+                                .child("Loading prompts…"),
+                        ),
+                )
+            })
+            .when(!self.loading && self.prompts.is_empty(), |el| {
                 el.child(
                     div()
                         .flex()
@@ -118,7 +141,7 @@ impl RenderOnce for PromptsPage {
                         ),
                 )
             })
-            .when(!self.prompts.is_empty(), |el| {
+            .when(!self.loading && !self.prompts.is_empty(), |el| {
                 el.child(
                     div()
                         .flex()

@@ -31,6 +31,7 @@ pub struct PromptTabState {
     pub project_menu: ContextMenuHandle,
     pub action_error: Option<String>,
     pub is_submitting: bool,
+    pub is_loading: bool,
 }
 
 impl PromptTabState {
@@ -62,6 +63,7 @@ impl PromptTabState {
             project_menu: ContextMenuHandle::new(cx),
             action_error: None,
             is_submitting: false,
+            is_loading: false,
         }
     }
 
@@ -73,6 +75,8 @@ impl PromptTabState {
         client: ConsoleClient,
         cx: &mut Context<SettingsWindow>,
     ) {
+        self.is_loading = true;
+        cx.notify();
         let app = self.app.clone();
         cx.spawn(async move |entity, cx| {
             let (prompts, projects) =
@@ -99,6 +103,7 @@ impl PromptTabState {
                     if let Ok(list) = projects {
                         window.prompts.projects = list;
                     }
+                    window.prompts.is_loading = false;
                     cx.notify();
                 });
             });
@@ -213,6 +218,7 @@ impl PromptTabState {
         PromptsPage {
             prompts: Rc::from(self.prompts.clone()),
             projects: Rc::from(self.projects.clone()),
+            loading: self.is_loading,
             on_open_add,
             on_open_edit,
             on_toggle,
