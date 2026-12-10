@@ -63,6 +63,7 @@ pub struct WorkspacePane {
     /// The pane just created by opening a tab in a new split; only the split
     /// that holds it plays the grow-in animation.
     new_pane: Option<String>,
+    resizing: bool,
     on_resize_split: Option<
         Rc<
             dyn Fn(
@@ -105,6 +106,7 @@ impl WorkspacePane {
             tab_follow: None,
             dirty_paths: std::collections::HashSet::new(),
             new_pane: None,
+            resizing: false,
             on_resize_split: None,
         }
     }
@@ -152,6 +154,13 @@ impl WorkspacePane {
     /// Supply the dirty file paths for the tab strip's modified dot.
     pub fn with_dirty_paths(mut self, dirty_paths: std::collections::HashSet<String>) -> Self {
         self.dirty_paths = dirty_paths;
+        self
+    }
+
+    /// While a divider drag is live the second pane follows the cursor
+    /// directly; the spring would lag behind it.
+    pub fn with_resizing(mut self, resizing: bool) -> Self {
+        self.resizing = resizing;
         self
     }
 
@@ -403,6 +412,7 @@ fn render_node(
     >,
     can_close_pane: bool,
     new_pane: Option<&str>,
+    resizing: bool,
     window: &mut Window,
     cx: &mut App,
 ) -> gpui::AnyElement {
@@ -487,6 +497,7 @@ fn render_node(
                             on_resize_split,
                             can_close_pane,
                             new_pane,
+                            resizing,
                             window,
                             cx,
                         )),
@@ -550,6 +561,7 @@ fn render_node(
                         on_resize_split,
                         can_close_pane,
                         new_pane,
+                        resizing,
                         window,
                         cx,
                     );
@@ -559,13 +571,16 @@ fn render_node(
                         .overflow_hidden()
                         .flex()
                         .flex_col();
-                    if animate {
+                    if !resizing {
                         pane.with_spring(
                             ElementId::Name(format!("workspace-split-size1-{}", split.id).into()),
-                            SpringAnimation::new(SpringConfig::new(1800.0, 85.0, 1.0))
-                                .to(size_1)
-                                .with_epsilon(0.5)
-                                .from(0.0),
+                            {
+                                let spring =
+                                    SpringAnimation::new(SpringConfig::new(1800.0, 85.0, 1.0))
+                                        .to(size_1)
+                                        .with_epsilon(0.5);
+                                if animate { spring.from(0.0) } else { spring }
+                            },
                             move |el, s| {
                                 let progress = (s / size_1.max(1.0)).clamp(0.0, 1.0);
                                 el.flex_grow(s)
@@ -620,6 +635,7 @@ impl RenderOnce for WorkspacePane {
             &self.on_resize_split,
             can_close_pane,
             self.new_pane.as_deref(),
+            self.resizing,
             window,
             cx,
         )
