@@ -59,17 +59,34 @@ struct ImageRegistry {
     order: std::collections::VecDeque<String>,
 }
 
-/// Decoded images kept alive at once; the oldest are dropped past this.
-const MAX_CACHED_IMAGES: usize = 48;
+/// Decoded images kept alive at once; the least recently rendered are
+/// dropped past this. Every visible image is touched each frame, so with a
+/// cap far above one screenful an on-screen image is never the one evicted.
+const MAX_CACHED_IMAGES: usize = 64;
 /// Longest edges of a transcript tile's backing image: 2x the largest tile
 /// (560x320) so it stays sharp on HiDPI.
 const TILE_THUMB_MAX: (u32, u32) = (1120, 640);
 const ANNOTATION_THUMB_MAX: (u32, u32) = (256, 256);
 
 impl ImageRegistry {
+    fn get_state(&mut self, key: &str) -> Option<WorkspaceImageState> {
+        let state = self.states.get(key).cloned()?;
+        if self.order.back().is_none_or(|last| last != key)
+            && let Some(pos) = self.order.iter().position(|k| k == key)
+            && let Some(k) = self.order.remove(pos)
+        {
+            self.order.push_back(k);
+        }
+        Some(state)
+    }
+
     /// Store a state and evict the oldest past the cap, returning the evicted
     /// images so the caller can release their GPUI texture caches.
-    fn insert_state(&mut self, key: String, state: WorkspaceImageState) -> Vec<Arc<gpui::Image>> {
+    fn insert_state(
+        &mut self,
+        key: String,
+        state: WorkspaceImageState,
+    ) -> Vec<(Arc<gpui::Image>, Arc<gpui::Image>)> {
         if self.states.insert(key.clone(), state).is_none() {
             self.order.push_back(key);
         }
@@ -79,11 +96,9 @@ impl ImageRegistry {
                 break;
             };
             if let Some(WorkspaceImageState::Ready { image, full, .. }) = self.states.remove(&old) {
-                if let Some(ref_id) = old.rsplit(':').next() {
-                    self.ref_images.remove(ref_id);
-                }
-                evicted.push(image);
-                evicted.push(full);
+                self.ref_images
+                    .retain(|_, (thumb, _)| !Arc::ptr_eq(thumb, &image));
+                evicted.push((image, full));
             }
         }
         evicted
@@ -233,9 +248,28 @@ pub fn cached_ref_thumb(ref_id: &str) -> Option<Arc<gpui::Image>> {
     REGISTRY.lock().ok()?.ref_images.get(ref_id).map(|(thumb, _)| thumb.clone())
 }
 
-fn release_images(images: Vec<Arc<gpui::Image>>, cx: &mut App) {
-    for image in images {
-        image.remove_asset(cx);
+/// Free an evicted image's decoded frames and, for the painted thumbnail, its
+/// texture in every window's sprite atlas (`remove_asset` alone leaves that
+/// behind). The original is only decoded if the preview opened, so it is not
+/// looked up here: that would start a full-size decode just to drop it.
+fn release_images(evicted: Vec<(Arc<gpui::Image>, Arc<gpui::Image>)>, cx: &mut App) {
+    for (thumb, full) in evicted {
+        // The thumbnail was painted, so its decode is already cached and this
+        // only looks it up.
+        let render = cx.windows().into_iter().next().and_then(|handle| {
+            handle
+                .update(cx, |_, window, cx| thumb.clone().get_render_image(window, cx))
+                .ok()
+                .flatten()
+        });
+        if let Some(render) = render {
+            cx.drop_image(render, None);
+        }
+        let same = Arc::ptr_eq(&thumb, &full);
+        thumb.remove_asset(cx);
+        if !same {
+            full.remove_asset(cx);
+        }
     }
 }
 
@@ -255,8 +289,8 @@ pub fn session_image_state(
             .or_else(|| reg.sessions.clone())?
     };
     let key = session_image_key(session_id, ref_id);
-    if let Some(state) = REGISTRY.lock().ok()?.states.get(&key) {
-        return Some(state.clone());
+    if let Some(state) = REGISTRY.lock().ok()?.get_state(&key) {
+        return Some(state);
     }
     let mut reg = REGISTRY.lock().ok()?;
     if !reg.in_flight.insert(key.clone()) {
@@ -306,8 +340,8 @@ pub fn session_image_state(
 pub fn workspace_image_state(path: &str, cx: &mut App) -> Option<WorkspaceImageState> {
     let fs = REGISTRY.lock().ok()?.fs.clone()?;
     let mut reg = REGISTRY.lock().ok()?;
-    if let Some(state) = reg.states.get(path) {
-        return Some(state.clone());
+    if let Some(state) = reg.get_state(path) {
+        return Some(state);
     }
     if !reg.in_flight.insert(path.to_string()) {
         return Some(WorkspaceImageState::Loading);
@@ -481,10 +515,10 @@ fn cached_state(
     key: String,
     decode: impl FnOnce() -> WorkspaceImageState,
 ) -> (String, WorkspaceImageState) {
-    if let Ok(reg) = REGISTRY.lock()
-        && let Some(state) = reg.states.get(&key)
+    if let Ok(mut reg) = REGISTRY.lock()
+        && let Some(state) = reg.get_state(&key)
     {
-        return (key, state.clone());
+        return (key, state);
     }
     let state = decode();
     if let Ok(mut reg) = REGISTRY.lock() {
