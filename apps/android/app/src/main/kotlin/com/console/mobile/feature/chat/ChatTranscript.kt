@@ -10,16 +10,22 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalTextToolbar
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.console.mobile.core.chat.ActivityEvent
 import com.console.mobile.core.chat.RunStatus
 import com.console.mobile.core.chat.TranscriptTurn
+import com.console.mobile.feature.chat.markdown.SelectionActionToolbar
 import com.console.mobile.ui.components.common.new.PageHeaderHeight
 import com.console.mobile.ui.components.common.new.ProvideStillScroll
 import com.console.mobile.ui.theme.NewTheme
@@ -55,7 +61,15 @@ internal fun ChatTranscript(
     LaunchedEffect(running) {
         if (running) expandedRuns.clear()
     }
+    val view = LocalView.current
+    @Suppress("DEPRECATION")
+    val clipboardManager = LocalClipboardManager.current
+    val toolbar = remember(view, onReply) {
+        SelectionActionToolbar(view, onReply) { clipboardManager.getText()?.text.orEmpty() }
+    }
+    DisposableEffect(toolbar) { onDispose { toolbar.hide() } }
     ProvideStillScroll {
+    CompositionLocalProvider(LocalTextToolbar provides toolbar) {
     // One transcript-wide selection container: text selection crosses message
     // boundaries instead of stopping at each bubble. Items inside the lazy
     // list still lose their selection once they leave composition — a Compose
@@ -165,6 +179,7 @@ internal fun ChatTranscript(
                 WorkingFooterRow(startedAt = startedAt, toolCount = toolCount)
             }
         }
+    }
     }
     }
     }
