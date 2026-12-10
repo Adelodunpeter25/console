@@ -32,7 +32,11 @@ pub type ImagePreviewHandler =
 pub enum WorkspaceImageState {
     /// Decoded and ready to paint, with sniffed pixel dimensions when known.
     Ready {
+        /// Downscaled copy the tiles paint, so a huge screenshot is never
+        /// decoded to full-size RGBA just to fill a 560px tile.
         image: Arc<gpui::Image>,
+        /// The original encoded bytes, decoded only when the preview opens.
+        full: Arc<gpui::Image>,
         dims: Option<(u32, u32)>,
     },
     /// A fetch is running; the card shows a placeholder until repaint.
@@ -50,8 +54,40 @@ struct ImageRegistry {
     session_clients: HashMap<String, SessionService>,
     preview: Option<ImagePreviewHandler>,
     states: HashMap<String, WorkspaceImageState>,
-    ref_images: HashMap<String, Arc<gpui::Image>>,
+    ref_images: HashMap<String, (Arc<gpui::Image>, Arc<gpui::Image>)>,
     in_flight: std::collections::HashSet<String>,
+    order: std::collections::VecDeque<String>,
+}
+
+/// Decoded images kept alive at once; the oldest are dropped past this.
+const MAX_CACHED_IMAGES: usize = 48;
+/// Longest edges of a transcript tile's backing image: 2x the largest tile
+/// (560x320) so it stays sharp on HiDPI.
+const TILE_THUMB_MAX: (u32, u32) = (1120, 640);
+const ANNOTATION_THUMB_MAX: (u32, u32) = (256, 256);
+
+impl ImageRegistry {
+    /// Store a state and evict the oldest past the cap, returning the evicted
+    /// images so the caller can release their GPUI texture caches.
+    fn insert_state(&mut self, key: String, state: WorkspaceImageState) -> Vec<Arc<gpui::Image>> {
+        if self.states.insert(key.clone(), state).is_none() {
+            self.order.push_back(key);
+        }
+        let mut evicted = Vec::new();
+        while self.order.len() > MAX_CACHED_IMAGES {
+            let Some(old) = self.order.pop_front() else {
+                break;
+            };
+            if let Some(WorkspaceImageState::Ready { image, full, .. }) = self.states.remove(&old) {
+                if let Some(ref_id) = old.rsplit(':').next() {
+                    self.ref_images.remove(ref_id);
+                }
+                evicted.push(image);
+                evicted.push(full);
+            }
+        }
+        evicted
+    }
 }
 
 static REGISTRY: LazyLock<Mutex<ImageRegistry>> = LazyLock::new(|| {
@@ -63,6 +99,7 @@ static REGISTRY: LazyLock<Mutex<ImageRegistry>> = LazyLock::new(|| {
         states: HashMap::new(),
         ref_images: HashMap::new(),
         in_flight: std::collections::HashSet::new(),
+        order: std::collections::VecDeque::new(),
     })
 });
 
@@ -188,7 +225,18 @@ fn session_image_key(session_id: &str, ref_id: &str) -> String {
 /// Decoded bytes for a content-addressed ref, independent of session. Lets
 /// synchronous bubble and hover renderers use an image after a fetch completes.
 pub fn cached_ref_image(ref_id: &str) -> Option<Arc<gpui::Image>> {
-    REGISTRY.lock().ok()?.ref_images.get(ref_id).cloned()
+    REGISTRY.lock().ok()?.ref_images.get(ref_id).map(|(_, full)| full.clone())
+}
+
+/// The downscaled copy of a fetched ref, for small in-place renderers.
+pub fn cached_ref_thumb(ref_id: &str) -> Option<Arc<gpui::Image>> {
+    REGISTRY.lock().ok()?.ref_images.get(ref_id).map(|(thumb, _)| thumb.clone())
+}
+
+fn release_images(images: Vec<Arc<gpui::Image>>, cx: &mut App) {
+    for image in images {
+        image.remove_asset(cx);
+    }
 }
 
 /// Kick off a fetch for a session image ref when it first comes into view.
@@ -227,12 +275,7 @@ pub fn session_image_state(
     // image loader above.
     tokio::spawn(async move {
         let state = match fetch_sessions.get_image(&fetch_session, &fetch_ref).await {
-            Ok(bytes) => decode_image(&bytes, &fetch_mime)
-                .map(|image| WorkspaceImageState::Ready {
-                    dims: crate::image_dimensions(&bytes),
-                    image,
-                })
-                .unwrap_or(WorkspaceImageState::Failed),
+            Ok(bytes) => ready_state(&bytes, &fetch_mime, TILE_THUMB_MAX),
             Err(_) => WorkspaceImageState::Failed,
         };
         let _ = tx.send(state);
@@ -240,13 +283,16 @@ pub fn session_image_state(
     cx.spawn(async move |cx| {
         let state = rx.await.unwrap_or(WorkspaceImageState::Failed);
         cx.update(|cx| {
+            let mut evicted = Vec::new();
             if let Ok(mut reg) = REGISTRY.lock() {
                 reg.in_flight.remove(&fetch_key);
-                if let WorkspaceImageState::Ready { image, .. } = &state {
-                    reg.ref_images.insert(cache_ref.clone(), image.clone());
+                if let WorkspaceImageState::Ready { image, full, .. } = &state {
+                    reg.ref_images
+                        .insert(cache_ref.clone(), (image.clone(), full.clone()));
                 }
-                reg.states.insert(fetch_key, state);
+                evicted = reg.insert_state(fetch_key, state);
             }
+            release_images(evicted, cx);
             cx.refresh_windows();
         });
     })
@@ -275,12 +321,7 @@ pub fn workspace_image_state(path: &str, cx: &mut App) -> Option<WorkspaceImageS
     // it before gpui starts), so tokio::spawn works from render code.
     tokio::spawn(async move {
         let state = match fetch_fs.read_file_bytes(&fetch_path).await {
-            Ok((bytes, content_type)) => decode_image(&bytes, &content_type)
-                .map(|image| WorkspaceImageState::Ready {
-                    dims: crate::image_dimensions(&bytes),
-                    image,
-                })
-                .unwrap_or(WorkspaceImageState::Failed),
+            Ok((bytes, content_type)) => ready_state(&bytes, &content_type, TILE_THUMB_MAX),
             Err(_) => WorkspaceImageState::Failed,
         };
         let _ = tx.send(state);
@@ -289,10 +330,12 @@ pub fn workspace_image_state(path: &str, cx: &mut App) -> Option<WorkspaceImageS
     cx.spawn(async move |cx| {
         let state = rx.await.unwrap_or(WorkspaceImageState::Failed);
         cx.update(|cx| {
+            let mut evicted = Vec::new();
             if let Ok(mut reg) = REGISTRY.lock() {
                 reg.in_flight.remove(&cache_path);
-                reg.states.insert(cache_path.clone(), state);
+                evicted = reg.insert_state(cache_path.clone(), state);
             }
+            release_images(evicted, cx);
             cx.refresh_windows();
         });
     })
@@ -317,6 +360,33 @@ fn decode_image(bytes: &[u8], content_type: &str) -> Option<Arc<gpui::Image>> {
         }
     })?;
     Some(Arc::new(gpui::Image::from_bytes(format, bytes.to_vec())))
+}
+
+/// Decode once into a tile-sized thumbnail plus the untouched original.
+/// Falls back to the original when the format cannot be re-decoded (GIF
+/// stays animated) or is already small enough.
+fn ready_state(bytes: &[u8], content_type: &str, max: (u32, u32)) -> WorkspaceImageState {
+    let Some(full) = decode_image(bytes, content_type) else {
+        return WorkspaceImageState::Failed;
+    };
+    let dims = crate::image_dimensions(bytes);
+    let image = match dims {
+        Some((w, h)) if w > max.0 || h > max.1 => {
+            downscale(bytes, max).unwrap_or_else(|| full.clone())
+        }
+        _ => full.clone(),
+    };
+    WorkspaceImageState::Ready { image, full, dims }
+}
+
+fn downscale(bytes: &[u8], (max_w, max_h): (u32, u32)) -> Option<Arc<gpui::Image>> {
+    let thumb = image::load_from_memory(bytes).ok()?.thumbnail(max_w, max_h);
+    let mut out = std::io::Cursor::new(Vec::new());
+    thumb.write_to(&mut out, image::ImageFormat::Png).ok()?;
+    Some(Arc::new(gpui::Image::from_bytes(
+        gpui::ImageFormat::Png,
+        out.into_inner(),
+    )))
 }
 
 /// A workspace image: bounded height, rounded corners, optional alt caption,
@@ -385,12 +455,7 @@ fn decode_data_uri(uri: &str) -> WorkspaceImageState {
     let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(payload.trim()) else {
         return WorkspaceImageState::Failed;
     };
-    decode_image(&bytes, mime)
-        .map(|image| WorkspaceImageState::Ready {
-            dims: crate::image_dimensions(&bytes),
-            image,
-        })
-        .unwrap_or(WorkspaceImageState::Failed)
+    ready_state(&bytes, mime, TILE_THUMB_MAX)
 }
 
 /// Hashing a full data URI would scan megabytes on every scroll frame. A
@@ -423,7 +488,7 @@ fn cached_state(
     }
     let state = decode();
     if let Ok(mut reg) = REGISTRY.lock() {
-        reg.states.insert(key.clone(), state.clone());
+        reg.insert_state(key.clone(), state.clone());
     }
     (key, state)
 }
@@ -445,20 +510,13 @@ fn cached_data_uri_state(uri: &str) -> (String, WorkspaceImageState) {
 pub fn cached_inline_image_state(data: &str, mime_type: &str) -> WorkspaceImageState {
     let key = inline_cache_key("assistant-image", mime_type, data);
     cached_state(key, || {
-        let Some(format) = gpui::ImageFormat::from_mime_type(mime_type) else {
-            return WorkspaceImageState::Failed;
-        };
         let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(data) else {
             return WorkspaceImageState::Failed;
         };
         if bytes.is_empty() {
             return WorkspaceImageState::Failed;
         }
-        let dims = crate::image_dimensions(&bytes);
-        WorkspaceImageState::Ready {
-            image: Arc::new(gpui::Image::from_bytes(format, bytes)),
-            dims,
-        }
+        ready_state(&bytes, mime_type, TILE_THUMB_MAX)
     })
     .1
 }
@@ -467,6 +525,33 @@ pub fn cached_inline_image_state(data: &str, mime_type: &str) -> WorkspaceImageS
 pub fn cached_data_uri_image(uri: &str) -> Option<Arc<gpui::Image>> {
     match cached_data_uri_state(uri).1 {
         WorkspaceImageState::Ready { image, .. } => Some(image),
+        _ => None,
+    }
+}
+
+/// Thumbnail and original of a browser-annotation screenshot: a fetched ref
+/// or inline base64. Cached so scrolling never decodes it again.
+pub fn annotation_images(
+    session_id: Option<&str>,
+    data: &str,
+    cx: &mut App,
+) -> Option<(Arc<gpui::Image>, Arc<gpui::Image>)> {
+    let state = if let Some(ref_id) = session_image_ref(data) {
+        session_image_state(session_id?, ref_id, "image/png", cx)?
+    } else {
+        let key = inline_cache_key("annotation", "image/png", data);
+        cached_state(key, || {
+            match base64::engine::general_purpose::STANDARD.decode(data) {
+                Ok(bytes) if !bytes.is_empty() => {
+                    ready_state(&bytes, "image/png", ANNOTATION_THUMB_MAX)
+                }
+                _ => WorkspaceImageState::Failed,
+            }
+        })
+        .1
+    };
+    match state {
+        WorkspaceImageState::Ready { image, full, .. } => Some((image, full)),
         _ => None,
     }
 }
@@ -508,7 +593,9 @@ impl RenderOnce for ChatImage {
 
         let caption = self.alt.clone().unwrap_or_default();
         let ready = match &state {
-            Some(WorkspaceImageState::Ready { image, dims }) => Some((image.clone(), *dims)),
+            Some(WorkspaceImageState::Ready { image, full, dims }) => {
+                Some((image.clone(), full.clone(), *dims))
+            }
             _ => None,
         };
         let preview = self.preview.clone().or_else(workspace_image_preview);
@@ -523,7 +610,7 @@ impl RenderOnce for ChatImage {
             .gap(px(4.0));
         match state {
             Some(WorkspaceImageState::Ready { .. }) => {
-                let (image, dims) = ready.expect("ready state carries an image");
+                let (image, full, dims) = ready.expect("ready state carries an image");
                 let scale_factor = window.scale_factor();
                 let sized = dims.and_then(|(w, h)| {
                     if w == 0 || h == 0 {
@@ -557,7 +644,7 @@ impl RenderOnce for ChatImage {
                     });
                 let tile = match preview {
                     Some(handler) => tile.on_click(move |_, window, cx| {
-                        (handler)(image.clone(), window, cx);
+                        (handler)(full.clone(), window, cx);
                         cx.stop_propagation();
                     }),
                     None => tile,

@@ -188,6 +188,7 @@ impl RenderOnce for UserMessageBubble {
         let timestamp = format_message_time(self.created_at);
 
         let preview_handler = self.on_preview_image.clone();
+        let session_id = self.session_id.clone();
         const FROM_PREFIX: &str = "Message from ";
         let message_from_title = self
             .source
@@ -351,20 +352,13 @@ impl RenderOnce for UserMessageBubble {
                                         } else {
                                             format!("{label}\n{comment}")
                                         };
-                                        let thumb =
-                                            ann.screenshot_base64.as_ref().and_then(|b64| {
-                                                let bytes =
-                                                    base64::engine::general_purpose::STANDARD
-                                                        .decode(b64)
-                                                        .ok()?;
-                                                if bytes.is_empty() {
-                                                    return None;
-                                                }
-                                                Some(Arc::new(gpui::Image::from_bytes(
-                                                    gpui::ImageFormat::Png,
-                                                    bytes,
-                                                )))
-                                            });
+                                        let thumb = ann.screenshot_base64.as_ref().and_then(|b64| {
+                                            crate::chat::image::annotation_images(
+                                                session_id.as_deref(),
+                                                b64,
+                                                cx,
+                                            )
+                                        });
                                         let on_preview = preview_handler.clone();
                                         let (chip_bg, chip_border, chip_text_color) =
                                             crate::common::file_mention_colors(theme);
@@ -373,7 +367,7 @@ impl RenderOnce for UserMessageBubble {
                                             .flex_col()
                                             .items_end()
                                             .gap(px(4.0))
-                                            .when_some(thumb, |column, image| {
+                                            .when_some(thumb, |column, (thumb, image)| {
                                                 column.child(
                                                     div()
                                                         .id(ElementId::Name(
@@ -392,7 +386,7 @@ impl RenderOnce for UserMessageBubble {
                                                         // screenshot keeps its
                                                         // whole shape in the tile.
                                                         .child(
-                                                            img(image.clone())
+                                                            img(thumb)
                                                                 .size_full()
                                                                 .object_fit(
                                                                     gpui::ObjectFit::Contain,
@@ -876,7 +870,7 @@ impl RenderOnce for AssistantMessageBubble {
                         AssistantContentPart::Image { data, mime_type } => {
                             let decoded =
                                 crate::chat::image::cached_inline_image_state(data, mime_type);
-                            let crate::chat::image::WorkspaceImageState::Ready { image, dims } =
+                            let crate::chat::image::WorkspaceImageState::Ready { image, full, dims } =
                                 decoded
                             else {
                                 return div().into_any_element();
@@ -902,9 +896,9 @@ impl RenderOnce for AssistantMessageBubble {
                                 .cursor_pointer()
                                 .when_some(sized, |tile, (w, h)| tile.w(px(w)).h(px(h)))
                                 .when_some(on_preview, |tile, on_preview| {
-                                    let image = image.clone();
+                                    let full = full.clone();
                                     tile.on_click(move |_, window, cx| {
-                                        (on_preview)(image.clone(), window, cx);
+                                        (on_preview)(full.clone(), window, cx);
                                         cx.stop_propagation();
                                     })
                                 })
