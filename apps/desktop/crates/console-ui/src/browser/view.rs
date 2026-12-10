@@ -954,9 +954,8 @@ impl BrowserView {
 
     /// Whether the native view should be on screen right now. See
     /// [`should_show_native`].
-    fn has_overlay_open(&self, cx: &App) -> bool {
+    fn has_overlay_open(&self, _cx: &App) -> bool {
         self.active_inspection.is_some()
-            || (self.address_focused && self.address_dirty && !self.suggestions(cx).is_empty())
     }
 
     fn should_show(&self, cx: &App) -> bool {
