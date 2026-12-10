@@ -88,6 +88,14 @@ class PreferencesStore(context: Context) {
             else prefs.edit().remove(KEY_SETTINGS_SERVER).apply()
         }
 
+    /** The server the pull requests list was last shown for. Validated against the saved servers on read. */
+    var pullRequestsServerId: String?
+        get() = prefs.getString(KEY_PULL_REQUESTS_SERVER, null)
+        set(value) {
+            if (value != null) prefs.edit().putString(KEY_PULL_REQUESTS_SERVER, value).apply()
+            else prefs.edit().remove(KEY_PULL_REQUESTS_SERVER).apply()
+        }
+
     /** Home section keys the user collapsed. Settled is collapsed until the
      * user first toggles something. */
     fun loadCollapsedSections(): Set<String> =
@@ -120,5 +128,6 @@ class PreferencesStore(context: Context) {
         const val KEY_ONBOARDING_SEEN = "onboarding_seen"
         const val KEY_COLLAPSED_SECTIONS = "home_collapsed_sections"
         const val KEY_SETTINGS_SERVER = "settings_server_id"
+        const val KEY_PULL_REQUESTS_SERVER = "pull_requests_server_id"
     }
 }

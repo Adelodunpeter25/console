@@ -99,6 +99,17 @@ impl PullRequestsView {
 
         let content: AnyElement = match &self.rows {
             Load::Loading => skeleton(theme),
+            Load::Failed(message) if message.to_lowercase().contains("not connected") => {
+                // This server has no token; the others are unaffected, so say so
+                // for this one instead of a generic failure.
+                notice(
+                    theme,
+                    "GitHub isn't connected on this server",
+                    "Add a personal access token in Settings, then refresh.".to_string(),
+                    true,
+                    cx,
+                )
+            }
             Load::Failed(message) => notice(
                 theme,
                 "Could not load pull requests",
@@ -280,6 +291,23 @@ impl PullRequestsView {
         let theme = *theme;
         let entity = cx.entity().downgrade();
 
+        // A picker with one choice is noise, so it only appears once a second
+        // server is saved.
+        let server = (self.servers.len() > 1).then(|| {
+            let current = self
+                .current_server()
+                .map(|s| s.name.clone())
+                .unwrap_or_else(|| "Server".to_string());
+            let options: Vec<_> = self
+                .servers
+                .iter()
+                .map(|s| {
+                    let selected = self.server_id.as_deref() == Some(s.id.as_str());
+                    (s.name.clone(), selected, entity.clone(), s.id.clone())
+                })
+                .collect();
+            choice_chip_server(theme, current, &self.menus.server, options)
+        });
         let scope = choice_chip(
             theme,
             "pr-filter-scope",
@@ -303,11 +331,11 @@ impl PullRequestsView {
             let current = self
                 .project_id
                 .as_ref()
-                .and_then(|id| self.projects.iter().find(|p| &p.id == id))
+                .and_then(|id| self.projects().iter().find(|p| &p.id == id))
                 .map(|p| p.name.clone())
                 .unwrap_or_else(|| "Project".to_string());
             let options: Vec<_> = self
-                .projects
+                .projects()
                 .iter()
                 .map(|p| {
                     let (id, name) = (p.id.clone(), p.name.clone());
@@ -407,6 +435,7 @@ impl PullRequestsView {
             .flex()
             .flex_wrap()
             .gap(px(8.0))
+            .children(server)
             .child(scope)
             .children(project)
             .child(state)
@@ -483,6 +512,36 @@ fn row(
                 ),
         )
         .child(div().flex_none().self_end().child(diff_counts(pr, theme)))
+}
+
+/// The server chip: same shape as the others, but picking rebinds the whole page.
+fn choice_chip_server(
+    theme: Theme,
+    label: String,
+    handle: &ContextMenuHandle,
+    options: Vec<(String, bool, gpui::WeakEntity<PullRequestsView>, String)>,
+) -> AnyElement {
+    let options = std::rc::Rc::new(options);
+    dropdown_menu(
+        chip_trigger(theme, "pr-filter-server", &label),
+        "pr-filter-server",
+        handle,
+        MenuAlign::BelowLeft,
+        move |_| {
+            options
+                .iter()
+                .map(|(name, selected, entity, server_id)| {
+                    let (entity, server_id) = (entity.clone(), server_id.clone());
+                    MenuItem::new(name.clone(), move |_window, cx| {
+                        if let Some(view) = entity.upgrade() {
+                            view.update(cx, |this, cx| this.set_server(server_id.clone(), cx));
+                        }
+                    })
+                    .selected(*selected)
+                })
+                .collect()
+        },
+    )
 }
 
 /// A chip that drops a single-choice menu: the current choice and a chevron.

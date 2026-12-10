@@ -14,6 +14,19 @@ use crate::markdown::render::MarkdownView;
 use crate::primitives::ContextMenuHandle;
 use crate::theme::Theme;
 
+/// One saved server, as the page needs it: who it is, how to talk to it, and
+/// which projects it has. The app supplies these; the page never looks servers up.
+#[derive(Clone)]
+pub struct PullRequestServer {
+    pub id: String,
+    pub name: String,
+    pub client: ConsoleClient,
+    pub projects: Vec<ProjectInfo>,
+}
+
+/// Called with the server's id when the reader picks one, so it can be remembered.
+pub type PickedServer = std::rc::Rc<dyn Fn(&str, &mut gpui::App)>;
+
 pub(super) enum Load<T> {
     Loading,
     Ready(T),
@@ -79,7 +92,7 @@ impl FilesState {
 #[derive(Default)]
 pub(super) struct Cache {
     pub lists: HashMap<ListKey, CachedList>,
-    pub details: HashMap<PrKey, PullRequestDetail>,
+    pub details: HashMap<(String, PrKey), PullRequestDetail>,
 }
 
 /// Every page loaded so far for one filter combination, and where the next starts.
@@ -91,6 +104,7 @@ pub(super) struct CachedList {
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(super) struct ListKey {
+    pub server: String,
     pub scope: Scope,
     pub state: StateFilter,
     pub draft: DraftFilter,
@@ -116,6 +130,7 @@ pub(super) struct DetailState {
 }
 
 pub(super) struct Menus {
+    pub server: ContextMenuHandle,
     pub scope: ContextMenuHandle,
     pub project: ContextMenuHandle,
     pub state: ContextMenuHandle,
@@ -126,8 +141,9 @@ pub(super) struct Menus {
 }
 
 pub struct PullRequestsView {
-    pub(super) client: ConsoleClient,
-    pub(super) projects: Vec<ProjectInfo>,
+    pub(super) servers: Vec<PullRequestServer>,
+    pub(super) server_id: Option<String>,
+    pub(super) on_pick_server: Option<PickedServer>,
     pub(super) search: Entity<ComposerInput>,
     pub(super) scope: Scope,
     pub(super) state: StateFilter,
@@ -156,7 +172,7 @@ pub struct PullRequestsView {
 }
 
 impl PullRequestsView {
-    pub fn new(client: ConsoleClient, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| {
             ComposerInput::new(window, cx)
                 .search_field()
@@ -168,6 +184,7 @@ impl PullRequestsView {
             }
         })];
         let menus = Menus {
+            server: ContextMenuHandle::new(cx),
             scope: ContextMenuHandle::new(cx),
             project: ContextMenuHandle::new(cx),
             state: ContextMenuHandle::new(cx),
@@ -177,8 +194,9 @@ impl PullRequestsView {
             merge: ContextMenuHandle::new(cx),
         };
         let mut view = Self {
-            client,
-            projects: Vec::new(),
+            servers: Vec::new(),
+            server_id: None,
+            on_pick_server: None,
             search,
             scope: Scope::Mine,
             state: StateFilter::Open,
@@ -204,23 +222,77 @@ impl PullRequestsView {
         view
     }
 
-    pub fn set_client(&mut self, client: ConsoleClient) {
-        self.client = client;
-    }
-
-    pub fn set_projects(&mut self, projects: Vec<ProjectInfo>) {
-        self.projects = projects;
+    /// The saved servers, the one to show if none is chosen yet, and what to do
+    /// when the reader picks another. A choice that is no longer saved falls back
+    /// to `preferred`, then to the first server.
+    pub fn set_servers(
+        &mut self,
+        servers: Vec<PullRequestServer>,
+        preferred: Option<String>,
+        on_pick: PickedServer,
+    ) {
+        let valid = |id: &Option<String>| {
+            id.as_ref()
+                .is_some_and(|id| servers.iter().any(|s| &s.id == id))
+        };
+        let chosen = if valid(&self.server_id) {
+            self.server_id.clone()
+        } else if valid(&preferred) {
+            preferred
+        } else {
+            servers.first().map(|s| s.id.clone())
+        };
+        let changed = chosen != self.server_id;
+        self.servers = servers;
+        self.server_id = chosen;
+        self.on_pick_server = Some(on_pick);
+        if changed {
+            self.project_id = None;
+            self.detail = None;
+        }
+        // Only the chosen server's projects can be resolved by it.
         if self
             .project_id
             .as_ref()
-            .is_some_and(|id| !self.projects.iter().any(|p| &p.id == id))
+            .is_some_and(|id| !self.projects().iter().any(|p| &p.id == id))
         {
             self.project_id = None;
         }
     }
 
+    pub(super) fn current_server(&self) -> Option<&PullRequestServer> {
+        let id = self.server_id.as_ref()?;
+        self.servers.iter().find(|s| &s.id == id)
+    }
+
+    pub(super) fn client(&self) -> Option<ConsoleClient> {
+        self.current_server().map(|s| s.client.clone())
+    }
+
+    pub(super) fn projects(&self) -> &[ProjectInfo] {
+        self.current_server()
+            .map(|s| s.projects.as_slice())
+            .unwrap_or(&[])
+    }
+
+    /// Switch to another server: its own cached lists show at once, a project of
+    /// the old server is dropped, and a pull request open on the old one closes.
+    pub(super) fn set_server(&mut self, id: String, cx: &mut Context<Self>) {
+        if self.server_id.as_deref() == Some(id.as_str()) {
+            return;
+        }
+        self.server_id = Some(id.clone());
+        self.project_id = None;
+        self.detail = None;
+        if let Some(on_pick) = self.on_pick_server.clone() {
+            on_pick(&id, cx);
+        }
+        self.reload(cx);
+    }
+
     fn list_key(&self) -> ListKey {
         ListKey {
+            server: self.server_id.clone().unwrap_or_default(),
             scope: self.scope,
             state: self.state,
             draft: self.draft,
@@ -250,7 +322,7 @@ impl PullRequestsView {
     /// so every page the reader loaded is still there and the scroll does not jump.
     fn fetch_first_page(&mut self, hard: bool, cx: &mut Context<Self>) {
         if self.scope == Scope::Project && self.project_id.is_none() {
-            self.project_id = self.projects.first().map(|p| p.id.clone());
+            self.project_id = self.projects().first().map(|p| p.id.clone());
         }
         if self.scope == Scope::Project && self.project_id.is_none() {
             self.rows = Load::Ready(Vec::new());
@@ -282,7 +354,12 @@ impl PullRequestsView {
         self.refreshing = true;
         cx.notify();
 
-        let client = self.client.clone();
+        let Some(client) = self.client() else {
+            self.rows = Load::Ready(Vec::new());
+            self.refreshing = false;
+            self.refilter(cx);
+            return;
+        };
         let (scope, state, draft) = (self.scope.wire(), self.state.wire(), self.draft.wire());
         let project = key.project.clone();
         cx.spawn(async move |this, cx| {
@@ -347,7 +424,10 @@ impl PullRequestsView {
         self.more_error = None;
         let key = self.list_key();
         let generation = self.generation;
-        let client = self.client.clone();
+        let Some(client) = self.client() else {
+            self.loading_more = false;
+            return;
+        };
         let (scope, state, draft) = (self.scope.wire(), self.state.wire(), self.draft.wire());
         let project = key.project.clone();
         cx.notify();

@@ -111,6 +111,16 @@ object AppContainer {
         saved = environmentsStateHolder.state.value.environments.map { it.id },
     )
 
+    /**
+     * The server the pull requests list starts on: the one picked there last time, else the server
+     * of the chat opened last, else the first saved. A choice that is no longer saved is skipped.
+     */
+    fun pullRequestsServerId(): String? = com.console.mobile.data.repo.startingServerFor(
+        filterServer = preferencesStore.pullRequestsServerId,
+        lastChatServer = lastChatServerId,
+        saved = environmentsStateHolder.state.value.environments.map { it.id },
+    )
+
     /** Open a new chat on [serverId] (the starting server when null), in that server's first project. */
     fun startNewChat(serverId: String? = null, projectId: String? = null): String {
         val server = serverId ?: startingServerId()

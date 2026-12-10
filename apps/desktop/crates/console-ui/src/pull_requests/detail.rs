@@ -26,6 +26,7 @@ const DIFF_MAX_LINES: usize = 1500;
 
 impl PullRequestsView {
     pub(super) fn open_detail(&mut self, key: PrKey, cx: &mut Context<Self>) {
+        let server_key = self.server_id.clone().unwrap_or_default();
         let mut state = DetailState {
             key: key.clone(),
             detail: Load::Loading,
@@ -42,7 +43,7 @@ impl PullRequestsView {
         };
         // A pull request seen before shows what it had at once; the fetch below
         // refreshes it. Only one never opened starts from the skeleton.
-        if let Some(cached) = self.cache.details.get(&key) {
+        if let Some(cached) = self.cache.details.get(&(server_key.clone(), key.clone())) {
             state.body_md = parsed(&cached.body);
             state.timeline = timeline_entries(cached);
             state.detail = Load::Ready(cached.clone());
@@ -60,9 +61,12 @@ impl PullRequestsView {
     /// Fetch the pull request itself: summary, checks, reviews, comments. The
     /// changed files are not part of it; they load when the Code tab opens.
     fn fetch_detail(&mut self, cx: &mut Context<Self>) {
+        let server_key = self.server_id.clone().unwrap_or_default();
         let Some(state) = &self.detail else { return };
         let key = state.key.clone();
-        let client = self.client.clone();
+        let Some(client) = self.client() else {
+            return;
+        };
         cx.spawn(async move |this, cx| {
             let detail = client
                 .pull_requests
@@ -71,7 +75,9 @@ impl PullRequestsView {
             let _ = this.update(cx, |this, cx| {
                 match &detail {
                     Ok(d) => {
-                        this.cache.details.insert(key.clone(), d.clone());
+                        this.cache
+                            .details
+                            .insert((server_key.clone(), key.clone()), d.clone());
                     }
                     Err(_) => {}
                 }
@@ -96,6 +102,9 @@ impl PullRequestsView {
     /// Load the next page of changed files, or the first if none has been asked
     /// for. Called when the Code tab opens and again as the list nears its end.
     pub(super) fn load_files(&mut self, cx: &mut Context<Self>) {
+        let Some(client) = self.client() else {
+            return;
+        };
         let Some(state) = self.detail.as_mut() else {
             return;
         };
@@ -108,7 +117,6 @@ impl PullRequestsView {
         files.error = None;
         let cursor = files.cursor.clone();
         let key = state.key.clone();
-        let client = self.client.clone();
         cx.notify();
         cx.spawn(async move |this, cx| {
             let result = client
@@ -141,6 +149,7 @@ impl PullRequestsView {
     }
 
     fn toggle_file(&mut self, path: String, cx: &mut Context<Self>) {
+        let client = self.client();
         let Some(state) = self.detail.as_mut() else {
             return;
         };
@@ -153,7 +162,9 @@ impl PullRequestsView {
         if !state.diffs.contains_key(&path) {
             state.diffs.insert(path.clone(), FileDiff::Loading);
             let key = state.key.clone();
-            let client = self.client.clone();
+            let Some(client) = client else {
+                return;
+            };
             cx.spawn(async move |this, cx| {
                 let result = client
                     .pull_requests
@@ -191,6 +202,9 @@ impl PullRequestsView {
     }
 
     fn merge(&mut self, method: String, cx: &mut Context<Self>) {
+        let Some(client) = self.client() else {
+            return;
+        };
         let Some(state) = self.detail.as_mut() else {
             return;
         };
@@ -204,7 +218,6 @@ impl PullRequestsView {
         let key = state.key.clone();
         state.merging = true;
         state.merge_error = None;
-        let client = self.client.clone();
         cx.notify();
         cx.spawn(async move |this, cx| {
             let result = client

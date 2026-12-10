@@ -93,7 +93,12 @@ fun PullRequestsScreen(
     modifier: Modifier = Modifier,
 ) {
     val repo = AppContainer.pullRequestRepository
-    val serverId = remember { AppContainer.settingsServers.defaultId() }
+    val environments by AppContainer.environmentsStateHolder.state.collectAsStateWithLifecycle()
+    val servers = environments.environments
+    // The server the list is for. It is remembered between launches, and falls back to the last chat's
+    // server when nothing was picked or the pick was removed.
+    var pickedServer by remember { mutableStateOf(AppContainer.pullRequestsServerId()) }
+    val serverId = pickedServer?.takeIf { id -> servers.any { it.id == id } } ?: servers.firstOrNull()?.id
     val projects by AppContainer.projectStateHolder.state.collectAsStateWithLifecycle()
 
     var scopeFilter by remember { mutableStateOf(Scope.Mine) }
@@ -118,9 +123,10 @@ fun PullRequestsScreen(
     // True when the reload was asked for (pull down, Retry): that starts over from page one instead of keeping loaded pages.
     var hardRefresh by remember { mutableStateOf(false) }
 
-    val allProjects = projects.allProjects
-    LaunchedEffect(scopeFilter, allProjects.size) {
-        if (scopeFilter == Scope.Repo && projectId == null) projectId = allProjects.firstOrNull()?.id
+    // Only the chosen server's projects: a project on another server cannot be resolved by this one.
+    val allProjects = remember(projects.projectsByServer, serverId) { projects.projectsOf(serverId) }
+    LaunchedEffect(scopeFilter, allProjects, serverId) {
+        if (scopeFilter == Scope.Repo && allProjects.none { it.id == projectId }) projectId = allProjects.firstOrNull()?.id
     }
 
     LaunchedEffect(serverId, scopeFilter, stateFilter, draftFilter, projectId, reload) {
@@ -227,6 +233,21 @@ fun PullRequestsScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // A picker with one choice is noise, so it only appears once a second server is saved.
+                if (servers.size > 1 && serverId != null) {
+                    FilterDropdown(
+                        label = servers.firstOrNull { it.id == serverId }?.name ?: "Server",
+                        title = "Show pull requests from",
+                        options = servers.map { it.id },
+                        selected = serverId,
+                        optionLabel = { id -> servers.firstOrNull { it.id == id }?.name ?: id },
+                        onSelect = { id ->
+                            pickedServer = id
+                            AppContainer.preferencesStore.pullRequestsServerId = id
+                            projectId = null
+                        },
+                    )
+                }
                 FilterDropdown("${scopeFilter.label}", "Show pull requests", Scope.entries, scopeFilter, { it.label }) { scopeFilter = it }
                 if (scopeFilter == Scope.Repo) {
                     FilterDropdown(
@@ -255,9 +276,10 @@ fun PullRequestsScreen(
                 serverId == null -> Scrollable { EmptyView("No server", description = "Add a server to see its pull requests.", icon = TablerIcons.Outline.GitPullRequest) }
                 loading && rows == null -> PullRequestsSkeleton()
                 error != null -> Scrollable {
+                    val notConnected = error.orEmpty().contains("not connected", ignoreCase = true)
                     EmptyView(
-                        title = "Could not load pull requests",
-                        description = error,
+                        title = if (notConnected) "GitHub isn't connected on this server" else "Could not load pull requests",
+                        description = if (notConnected) "Add a personal access token in Settings, then pull to refresh." else error,
                         icon = TablerIcons.Outline.GitPullRequest,
                         iconTint = NewTheme.Danger,
                         action = { ActionButton("Retry", { hardRefresh = true; reload++ }) },

@@ -60,6 +60,9 @@ impl ConsoleDesktopApp {
         let saved_last_chat = persisted
             .as_ref()
             .and_then(|state| state.last_chat_server_id.clone());
+        let persisted_pr_server = persisted
+            .as_ref()
+            .and_then(|state| state.pull_requests_server_id.clone());
         // Only write back when something actually changed: this runs on every
         // launch and a save is a full store read + rewrite.
         let mut mutated = false;
@@ -98,6 +101,8 @@ impl ConsoleDesktopApp {
         // A saved server that was removed since is simply not used.
         self.last_chat_server_id =
             saved_last_chat.filter(|id| self.environments.iter().any(|e| &e.id == id));
+        self.pull_requests_server_id =
+            persisted_pr_server.filter(|id| self.environments.iter().any(|e| &e.id == id));
         if mutated {
             self.save_persisted_environments();
         }
@@ -180,6 +185,7 @@ impl ConsoleDesktopApp {
         save_environments(PersistedEnvironmentsState {
             environments,
             last_chat_server_id: self.last_chat_server_id.clone(),
+            pull_requests_server_id: self.pull_requests_server_id.clone(),
             chat_servers: self.known_chat_servers(),
         });
     }
@@ -376,6 +382,9 @@ impl ConsoleDesktopApp {
         }
         if self.last_chat_server_id.as_deref() == Some(env_id.as_str()) {
             self.last_chat_server_id = None;
+        }
+        if self.pull_requests_server_id.as_deref() == Some(env_id.as_str()) {
+            self.pull_requests_server_id = None;
         }
         self.environments.retain(|e| e.id != env_id);
         self.env_probes.remove(&env_id);

@@ -654,6 +654,8 @@ pub struct ConsoleDesktopApp {
     pub selected_server_id: Option<String>,
     /// The server of the chat opened last, remembered for the starting rule.
     pub last_chat_server_id: Option<String>,
+    /// The server picked on the pull requests page, remembered between launches.
+    pub pull_requests_server_id: Option<String>,
     /// One server-wide event stream per server, keyed like the notification
     /// streams. Its cursor lives in `bus_cursors`.
     pub(crate) bus_streams: std::collections::HashMap<String, (String, gpui::Task<()>)>,
