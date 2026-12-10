@@ -1092,9 +1092,9 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         return http.unwrapOrRawAdapter(raw, prDetailAdapter, "load the pull request")
     }
 
-    override suspend fun getPullRequestFiles(owner: String, repo: String, number: Int): List<console.v1.PullRequestFile> {
-        val raw = http.get("/api/pull-requests/${enc(owner)}/${enc(repo)}/$number/files")
-        return http.unwrapOrRawAdapter(raw, prFilesAdapter, "load the changed files").files
+    override suspend fun getPullRequestFiles(owner: String, repo: String, number: Int, cursor: String?): console.v1.PullRequestFilesResponse {
+        val raw = http.get("/api/pull-requests/${enc(owner)}/${enc(repo)}/$number/files", mapOf("cursor" to cursor))
+        return http.unwrapOrRawAdapter(raw, prFilesAdapter, "load the changed files")
     }
 
     override suspend fun getPullRequestFileDiff(owner: String, repo: String, number: Int, path: String): console.v1.PullRequestFileDiffResponse {

@@ -225,7 +225,8 @@ interface ConsoleApi {
     // pull requests (GitHub; the server owns every presentation field)
     suspend fun listPullRequests(scope: String, state: String, projectId: String? = null, draft: Boolean? = null): List<console.v1.PullRequestSummary>
     suspend fun getPullRequest(owner: String, repo: String, number: Int): console.v1.PullRequestDetail
-    suspend fun getPullRequestFiles(owner: String, repo: String, number: Int): List<console.v1.PullRequestFile>
+    /** One page of changed files; [cursor] is the previous page's cursor, null for the first. */
+    suspend fun getPullRequestFiles(owner: String, repo: String, number: Int, cursor: String? = null): console.v1.PullRequestFilesResponse
     suspend fun getPullRequestFileDiff(owner: String, repo: String, number: Int, path: String): console.v1.PullRequestFileDiffResponse
     suspend fun mergePullRequest(owner: String, repo: String, number: Int, method: String, expectedHead: String): console.v1.MergePullRequestResponse
 }

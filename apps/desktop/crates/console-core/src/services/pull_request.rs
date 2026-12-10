@@ -1,9 +1,8 @@
 //! Pull request reads and merge: `/api/pull-requests/*`.
 
 use crate::types::{
-    ApiResponse, MergePullRequestResponse, PullRequestDetail, PullRequestFile,
-    PullRequestFileDiffResponse, PullRequestFilesResponse, PullRequestListResponse,
-    PullRequestSummary,
+    ApiResponse, MergePullRequestResponse, PullRequestDetail, PullRequestFileDiffResponse,
+    PullRequestFilesResponse, PullRequestListResponse, PullRequestSummary,
 };
 use crate::utils::HttpTransport;
 use anyhow::{Context, Result, anyhow};
@@ -44,16 +43,23 @@ impl PullRequestService {
             .await
     }
 
+    /// One page of changed files. `cursor` is empty for the first page, else the
+    /// previous page's cursor; the response says whether another follows.
     pub async fn files(
         &self,
         owner: &str,
         repo: &str,
         number: u32,
-    ) -> Result<Vec<PullRequestFile>> {
-        let files: PullRequestFilesResponse = self
-            .get(&Self::path(owner, repo, number, "/files"), "changed files")
-            .await?;
-        Ok(files.files)
+        cursor: Option<&str>,
+    ) -> Result<PullRequestFilesResponse> {
+        let tail = match cursor {
+            Some(cursor) if !cursor.is_empty() => {
+                format!("/files?cursor={}", urlencoding::encode(cursor))
+            }
+            _ => "/files".to_string(),
+        };
+        self.get(&Self::path(owner, repo, number, &tail), "changed files")
+            .await
     }
 
     pub async fn file_diff(

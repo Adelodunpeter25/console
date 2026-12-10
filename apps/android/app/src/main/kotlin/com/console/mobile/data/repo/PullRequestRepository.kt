@@ -4,6 +4,7 @@ import console.v1.MergePullRequestResponse
 import console.v1.PullRequestDetail
 import console.v1.PullRequestFile
 import console.v1.PullRequestFileDiffResponse
+import console.v1.PullRequestFilesResponse
 import console.v1.PullRequestSummary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -25,14 +26,16 @@ class PullRequestRepository(private val servers: SettingsServers) {
 
     private val lists = Lru<ListKey, List<PullRequestSummary>>(12)
     private val details = Lru<String, PullRequestDetail>(24)
-    private val files = Lru<String, List<PullRequestFile>>(24)
+    /** Pages of changed files, keyed by PR and cursor ("" is the first page). */
+    private val files = Lru<String, PullRequestFilesResponse>(48)
     private val diffs = Lru<String, PullRequestFileDiffResponse>(48)
 
     private fun id(serverId: String, owner: String, repo: String, number: Int) = "$serverId|$owner/$repo#$number"
 
     @Synchronized fun cachedList(key: ListKey): List<PullRequestSummary>? = lists[key]
     @Synchronized fun cachedDetail(serverId: String, owner: String, repo: String, number: Int): PullRequestDetail? = details[id(serverId, owner, repo, number)]
-    @Synchronized fun cachedFiles(serverId: String, owner: String, repo: String, number: Int): List<PullRequestFile>? = files[id(serverId, owner, repo, number)]
+    @Synchronized fun cachedFiles(serverId: String, owner: String, repo: String, number: Int, cursor: String? = null): PullRequestFilesResponse? =
+        files["${id(serverId, owner, repo, number)}|${cursor.orEmpty()}"]
     @Synchronized fun cachedDiff(serverId: String, owner: String, repo: String, number: Int, path: String): PullRequestFileDiffResponse? =
         diffs["${id(serverId, owner, repo, number)}|$path"]
 
@@ -44,9 +47,9 @@ class PullRequestRepository(private val servers: SettingsServers) {
         call { servers.requireApi(serverId).getPullRequest(owner, repo, number) }
             .onSuccess { synchronized(this) { details[id(serverId, owner, repo, number)] = it } }
 
-    suspend fun files(serverId: String, owner: String, repo: String, number: Int): Result<List<PullRequestFile>> =
-        call { servers.requireApi(serverId).getPullRequestFiles(owner, repo, number) }
-            .onSuccess { synchronized(this) { files[id(serverId, owner, repo, number)] = it } }
+    suspend fun files(serverId: String, owner: String, repo: String, number: Int, cursor: String? = null): Result<PullRequestFilesResponse> =
+        call { servers.requireApi(serverId).getPullRequestFiles(owner, repo, number, cursor) }
+            .onSuccess { synchronized(this) { files["${id(serverId, owner, repo, number)}|${cursor.orEmpty()}"] = it } }
 
     suspend fun fileDiff(serverId: String, owner: String, repo: String, number: Int, path: String): Result<PullRequestFileDiffResponse> =
         call { servers.requireApi(serverId).getPullRequestFileDiff(owner, repo, number, path) }

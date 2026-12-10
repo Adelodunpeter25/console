@@ -5,7 +5,9 @@ use gpui::{
 };
 
 use super::list::{pill, state_color};
-use super::view::{DetailState, DetailTab, FileDiff, Load, PrKey, PullRequestsView, TimelineEntry};
+use super::view::{
+    DetailState, DetailTab, FileDiff, FilesState, Load, PrKey, PullRequestsView, TimelineEntry,
+};
 use crate::markdown::render::{
     Ctx, MONO_FAMILY, MarkdownView, Metrics, Palette, TranscriptSelection, markdown,
 };
@@ -15,6 +17,8 @@ use crate::theme::Theme;
 use crate::utils::time::format_commit_time_ago;
 use crate::viewer::diff_viewer::{build_editor_diff_capped, file_diff_block};
 
+/// How many rows from the end of the files list the next page is requested.
+const FILES_PREFETCH_ROWS: usize = 12;
 const DIFF_MAX_HEIGHT: f32 = 460.0;
 /// A diff longer than this is cut: building the editor view is linear in lines,
 /// and nobody reviews a 40,000-line diff inline.
@@ -22,10 +26,10 @@ const DIFF_MAX_LINES: usize = 1500;
 
 impl PullRequestsView {
     pub(super) fn open_detail(&mut self, key: PrKey, cx: &mut Context<Self>) {
-        self.detail = Some(DetailState {
+        let mut state = DetailState {
             key: key.clone(),
             detail: Load::Loading,
-            files: Load::Loading,
+            files: FilesState::new(),
             tab: DetailTab::Summary,
             open_file: None,
             diffs: Default::default(),
@@ -35,7 +39,15 @@ impl PullRequestsView {
             body_md: None,
             timeline: Vec::new(),
             files_list: gpui::ListState::new(0, gpui::ListAlignment::Top, px(240.0)),
-        });
+        };
+        // A pull request seen before shows what it had at once; the fetch below
+        // refreshes it. Only one never opened starts from the skeleton.
+        if let Some(cached) = self.cache.details.get(&key) {
+            state.body_md = parsed(&cached.body);
+            state.timeline = timeline_entries(cached);
+            state.detail = Load::Ready(cached.clone());
+        }
+        self.detail = Some(state);
         self.fetch_detail(cx);
         cx.notify();
     }
@@ -45,6 +57,8 @@ impl PullRequestsView {
         cx.notify();
     }
 
+    /// Fetch the pull request itself: summary, checks, reviews, comments. The
+    /// changed files are not part of it; they load when the Code tab opens.
     fn fetch_detail(&mut self, cx: &mut Context<Self>) {
         let Some(state) = &self.detail else { return };
         let key = state.key.clone();
@@ -54,29 +68,73 @@ impl PullRequestsView {
                 .pull_requests
                 .detail(&key.owner, &key.repo, key.number)
                 .await;
-            let files = client
-                .pull_requests
-                .files(&key.owner, &key.repo, key.number)
-                .await;
             let _ = this.update(cx, |this, cx| {
+                match &detail {
+                    Ok(d) => {
+                        this.cache.details.insert(key.clone(), d.clone());
+                    }
+                    Err(_) => {}
+                }
                 if let Some(state) = this.detail.as_mut().filter(|s| s.key == key) {
-                    state.detail = match detail {
+                    match detail {
                         Ok(d) => {
                             state.body_md = parsed(&d.body);
                             state.timeline = timeline_entries(&d);
-                            Load::Ready(d)
+                            state.detail = Load::Ready(d);
                         }
-                        Err(e) => Load::Failed(e.to_string()),
-                    };
-                    state.files = match files {
-                        Ok(f) => {
-                            state.files_list.reset(f.len());
-                            Load::Ready(f)
-                        }
-                        Err(e) => Load::Failed(e.to_string()),
-                    };
+                        // A failed refresh keeps what was already showing.
+                        Err(_) if matches!(state.detail, Load::Ready(_)) => {}
+                        Err(e) => state.detail = Load::Failed(e.to_string()),
+                    }
                     cx.notify();
                 }
+            });
+        })
+        .detach();
+    }
+
+    /// Load the next page of changed files, or the first if none has been asked
+    /// for. Called when the Code tab opens and again as the list nears its end.
+    pub(super) fn load_files(&mut self, cx: &mut Context<Self>) {
+        let Some(state) = self.detail.as_mut() else {
+            return;
+        };
+        let files = &mut state.files;
+        if files.loading || (files.requested && files.cursor.is_none()) {
+            return;
+        }
+        files.loading = true;
+        files.requested = true;
+        files.error = None;
+        let cursor = files.cursor.clone();
+        let key = state.key.clone();
+        let client = self.client.clone();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = client
+                .pull_requests
+                .files(&key.owner, &key.repo, key.number, cursor.as_deref())
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                let Some(state) = this.detail.as_mut().filter(|s| s.key == key) else {
+                    return;
+                };
+                state.files.loading = false;
+                match result {
+                    Ok(page) => {
+                        let before = state.files.files.len();
+                        state.files.files.extend(page.files);
+                        state.files.cursor = page.has_more.then_some(page.cursor);
+                        let after = state.files.files.len();
+                        if before == 0 {
+                            state.files_list.reset(after);
+                        } else {
+                            state.files_list.splice(before..before, after - before);
+                        }
+                    }
+                    Err(error) => state.files.error = Some(error.to_string()),
+                }
+                cx.notify();
             });
         })
         .detach();
@@ -118,8 +176,7 @@ impl PullRequestsView {
                         Err(e) => FileDiff::Failed(e.to_string()),
                     };
                     if let Some(state) = this.detail.as_mut().filter(|s| s.key == key) {
-                        if let Load::Ready(files) = &state.files
-                            && let Some(ix) = files.iter().position(|f| f.filename == path)
+                        if let Some(ix) = state.files.files.iter().position(|f| f.filename == path)
                         {
                             state.files_list.splice(ix..ix + 1, 1);
                         }
@@ -232,6 +289,10 @@ impl PullRequestsView {
                         if let Some(state) = this.detail.as_mut() {
                             state.tab = value;
                         }
+                        // The files are fetched when somebody looks at them.
+                        if value == DetailTab::Code {
+                            this.load_files(cx);
+                        }
                         cx.notify();
                     }))
                     .child(label)
@@ -270,15 +331,11 @@ impl PullRequestsView {
         }
 
         let body: AnyElement = match &state.detail {
-            Load::Loading => div()
-                .flex_1()
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_size(px(13.0))
-                .text_color(theme.text_tertiary)
-                .child("Loading pull request…")
-                .into_any_element(),
+            Load::Loading => match tab {
+                DetailTab::Summary => skeleton_detail(theme),
+                DetailTab::Timeline => skeleton_timeline(theme),
+                DetailTab::Code => self.code_tab(&theme, state, cx),
+            },
             Load::Failed(message) => div()
                 .flex_1()
                 .flex()
@@ -427,19 +484,22 @@ impl PullRequestsView {
 
     fn code_tab(&self, theme: &Theme, state: &DetailState, cx: &mut Context<Self>) -> AnyElement {
         let theme = *theme;
-        let files = match &state.files {
-            Load::Loading => return centered(theme, "Loading files…", false),
-            Load::Failed(message) => return centered(theme, message, true),
-            Load::Ready(files) if files.is_empty() => {
-                return centered(theme, "No changed files", false);
-            }
-            Load::Ready(files) => files,
-        };
+        let files = &state.files;
+        if files.files.is_empty() {
+            return match &files.error {
+                Some(message) => centered(theme, message, true),
+                None if files.requested && !files.loading => {
+                    centered(theme, "No changed files", false)
+                }
+                None => skeleton_files(theme),
+            };
+        }
         // The list builds rows later, outside this render, so what it needs is
         // snapshotted here rather than read back from the view (which is
         // borrowed for the whole of this render).
         let rows: std::rc::Rc<Vec<FileRow>> = std::rc::Rc::new(
             files
+                .files
                 .iter()
                 .map(|file| FileRow {
                     file: file.clone(),
@@ -449,6 +509,22 @@ impl PullRequestsView {
                 .collect(),
         );
         let entity = cx.entity().downgrade();
+        let more = files.cursor.is_some();
+        let loading_more = files.loading;
+        let error = files.error.clone();
+        // Ask for the next page while the reader is still a screen away from
+        // the end, so it arrives before they stall at the bottom.
+        let paging = entity.clone();
+        state
+            .files_list
+            .set_scroll_handler(move |event, _window, cx| {
+                if event.count > 0
+                    && event.visible_range.end + FILES_PREFETCH_ROWS >= event.count
+                    && let Some(view) = paging.upgrade()
+                {
+                    cx.defer(move |cx| view.update(cx, |this, cx| this.load_files(cx)));
+                }
+            });
         gpui::list(state.files_list.clone(), move |index, _window, _cx| {
             let Some(row) = rows.get(index) else {
                 return div().into_any_element();
@@ -458,6 +534,12 @@ impl PullRequestsView {
                 .pb(px(8.0))
                 .when(index == 0, |el| el.pt(px(14.0)))
                 .child(file_card(&theme, index, row, entity.clone()))
+                .when(index + 1 == rows.len() && (more || loading_more), |el| {
+                    el.child(div().pt(px(8.0)).child(skeleton_file_row(theme)))
+                })
+                .when(index + 1 == rows.len() && error.is_some(), |el| {
+                    el.child(note(&theme, error.as_deref().unwrap_or_default(), true))
+                })
                 .into_any_element()
         })
         .flex_1()
@@ -616,6 +698,128 @@ fn timeline_entries(detail: &PullRequestDetail) -> Vec<TimelineEntry> {
         .collect();
     entries.sort_by(|a, b| a.at.cmp(&b.at));
     entries
+}
+
+const PULSE_PERIOD: std::time::Duration = std::time::Duration::from_millis(1400);
+
+/// A pulsing placeholder: `body` gets the bar colour for this instant of the
+/// shared clock, so every bar on the page breathes together.
+fn pulsing(
+    theme: Theme,
+    body: impl Fn(&dyn Fn(f32, f32, f32) -> gpui::Div) -> AnyElement + 'static,
+) -> AnyElement {
+    crate::primitives::motion::pulse(PULSE_PERIOD, move |phase| {
+        let wave = 0.5 - 0.5 * (phase * std::f32::consts::TAU).cos();
+        let color = theme.raised.opacity(0.45 + 0.35 * wave);
+        let bar = move |w: f32, h: f32, r: f32| div().w(px(w)).h(px(h)).rounded(px(r)).bg(color);
+        body(&bar)
+    })
+    .into_any_element()
+}
+
+fn skeleton_file_row(theme: Theme) -> AnyElement {
+    pulsing(theme, move |bar| {
+        div()
+            .rounded(px(8.0))
+            .bg(theme.surface)
+            .px(px(12.0))
+            .py(px(12.0))
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .child(bar(13.0, 13.0, 4.0))
+            .child(bar(13.0, 13.0, 4.0))
+            .child(div().flex_1().child(bar(280.0, 12.0, 4.0)))
+            .child(bar(34.0, 12.0, 4.0))
+            .child(bar(26.0, 12.0, 4.0))
+            .into_any_element()
+    })
+}
+
+fn skeleton_files(theme: Theme) -> AnyElement {
+    div()
+        .flex_1()
+        .overflow_hidden()
+        .px(px(20.0))
+        .py(px(14.0))
+        .flex()
+        .flex_col()
+        .gap(px(8.0))
+        .children((0..9).map(|_| skeleton_file_row(theme)))
+        .into_any_element()
+}
+
+/// Placeholder shaped like the Summary tab while the pull request loads.
+fn skeleton_detail(theme: Theme) -> AnyElement {
+    pulsing(theme, move |bar| {
+        let card = |rows: usize| {
+            div()
+                .p(px(16.0))
+                .rounded(px(10.0))
+                .bg(theme.surface)
+                .flex()
+                .flex_col()
+                .gap(px(14.0))
+                .children((0..rows).map(|i| {
+                    div()
+                        .flex()
+                        .gap(px(12.0))
+                        .child(bar(80.0, 12.0, 4.0))
+                        .child(bar(240.0 - (i as f32) * 30.0, 12.0, 4.0))
+                }))
+        };
+        div()
+            .flex_1()
+            .overflow_hidden()
+            .px(px(20.0))
+            .py(px(18.0))
+            .flex()
+            .flex_col()
+            .gap(px(16.0))
+            .child(bar(560.0, 22.0, 6.0))
+            .child(
+                div()
+                    .flex()
+                    .gap(px(8.0))
+                    .child(bar(58.0, 20.0, 10.0))
+                    .child(bar(84.0, 20.0, 10.0))
+                    .child(bar(150.0, 14.0, 4.0)),
+            )
+            .child(card(4))
+            .child(card(3))
+            .child(bar(110.0, 13.0, 4.0))
+            .child(bar(640.0, 14.0, 4.0))
+            .child(bar(600.0, 14.0, 4.0))
+            .child(bar(420.0, 14.0, 4.0))
+            .into_any_element()
+    })
+}
+
+/// Placeholder shaped like the timeline's comment cards.
+fn skeleton_timeline(theme: Theme) -> AnyElement {
+    pulsing(theme, move |bar| {
+        div()
+            .flex_1()
+            .overflow_hidden()
+            .px(px(20.0))
+            .py(px(16.0))
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .children((0..3).map(|_| {
+                div()
+                    .p(px(14.0))
+                    .rounded(px(10.0))
+                    .bg(theme.surface)
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.0))
+                    .child(bar(180.0, 13.0, 4.0))
+                    .child(bar(520.0, 13.0, 4.0))
+                    .child(bar(340.0, 13.0, 4.0))
+            }))
+            .into_any_element()
+    })
 }
 
 fn note(theme: &Theme, text: &str, error: bool) -> AnyElement {

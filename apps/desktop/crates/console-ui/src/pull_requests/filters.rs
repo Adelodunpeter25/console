@@ -1,7 +1,7 @@
 //! The list's filter choices. Scope, state and draft are sent to the server;
 //! checks and review narrow what came back.
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Scope {
     Mine,
     Review,
@@ -28,7 +28,7 @@ impl Scope {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum StateFilter {
     Open,
     Closed,
@@ -55,7 +55,7 @@ impl StateFilter {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum DraftFilter {
     All,
     Drafts,

@@ -16,7 +16,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,7 +41,7 @@ import com.console.mobile.ui.components.common.new.ActionButtonKind
 import com.console.mobile.ui.components.common.new.BaseSheet
 import com.console.mobile.ui.components.common.new.EmptyView
 import com.console.mobile.ui.components.common.new.HeaderIconButton
-import com.console.mobile.ui.components.common.new.LoadingState
+import com.console.mobile.ui.components.common.new.SkeletonBlock
 import com.console.mobile.ui.components.common.new.OptionRow
 import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.components.common.new.TabPill
@@ -123,7 +125,7 @@ fun PullRequestDetailScreen(
                 iconTint = NewTheme.Danger,
                 action = { ActionButton("Retry", { reload++ }) },
             )
-            else -> LoadingState("Loading pull request")
+            else -> DetailSkeleton()
         }
     }
 
@@ -316,33 +318,127 @@ private fun TimelineTab(d: PullRequestDetail) {
     }
 }
 
+/** How many rows from the end of the files list the next page is requested. */
+private const val FILES_PREFETCH_ROWS = 10
+
 @Composable
 private fun CodeTab(serverId: String, owner: String, repo: String, number: Int) {
     val repository = AppContainer.pullRequestRepository
-    var files by remember { mutableStateOf<List<PullRequestFile>?>(repository.cachedFiles(serverId, owner, repo, number)) }
-    var error by remember { mutableStateOf<String?>(null) }
+    // Only this tab asks for the changed files, so a pull request nobody opens the code of never costs them.
+    val state = remember(serverId, owner, repo, number) { FilesPager(repository, serverId, owner, repo, number) }
     var open by remember { mutableStateOf<String?>(null) }
+    val listState = rememberLazyListState()
 
-    LaunchedEffect(serverId, owner, repo, number) {
-        repository.files(serverId, owner, repo, number)
-            .onSuccess { files = it }
-            .onFailure { if (files == null) error = it.message ?: "Could not load the changed files" }
+    LaunchedEffect(state) { state.loadMore() }
+    // Ask for the next page while the reader is still a screen from the end.
+    val nearEnd by remember(listState, state.files.size) {
+        derivedStateOf {
+            val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+            state.files.isNotEmpty() && last >= state.files.size - FILES_PREFETCH_ROWS
+        }
     }
-    val list = files
+    LaunchedEffect(nearEnd, state.files.size) { if (nearEnd) state.loadMore() }
+
     when {
-        error != null -> EmptyView("Could not load files", description = error, icon = TablerIcons.Outline.GitPullRequest, iconTint = NewTheme.Danger)
-        list == null -> LoadingState("Loading files")
-        list.isEmpty() -> EmptyView("No changed files", icon = TablerIcons.Outline.GitPullRequest)
+        state.files.isEmpty() && state.error != null -> EmptyView("Could not load files", description = state.error, icon = TablerIcons.Outline.GitPullRequest, iconTint = NewTheme.Danger)
+        state.files.isEmpty() && (state.loading || !state.requested) -> FilesSkeleton()
+        state.files.isEmpty() -> EmptyView("No changed files", icon = TablerIcons.Outline.GitPullRequest)
         else -> LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            items(list.size, key = { list[it].filename }, contentType = { "file-card" }) { i ->
-                val f = list[i]
+            items(state.files.size, key = { state.files[it].filename }, contentType = { "file-card" }) { i ->
+                val f = state.files[i]
                 FileCard(serverId, owner, repo, number, f, expanded = open == f.filename, onToggle = { open = if (open == f.filename) null else f.filename })
             }
+            if (state.hasMore || state.loading) item(key = "files-more", contentType = "file-skeleton") { FileRowSkeleton() }
+            state.error?.let { message -> item(key = "files-error") { Text(message, color = NewTheme.Danger, fontSize = 13.sp, modifier = Modifier.padding(8.dp)) } }
         }
+    }
+}
+
+/** The changed files of one pull request, a page at a time. Page one is served from the cache when there is one. */
+private class FilesPager(
+    private val repository: com.console.mobile.data.repo.PullRequestRepository,
+    private val serverId: String,
+    private val owner: String,
+    private val repo: String,
+    private val number: Int,
+) {
+    var files by mutableStateOf<List<PullRequestFile>>(emptyList())
+        private set
+    var cursor by mutableStateOf<String?>(null)
+        private set
+    var hasMore by mutableStateOf(true)
+        private set
+    var loading by mutableStateOf(false)
+        private set
+    var requested by mutableStateOf(false)
+        private set
+    var error by mutableStateOf<String?>(null)
+        private set
+
+    suspend fun loadMore() {
+        if (loading || (requested && !hasMore)) return
+        loading = true
+        requested = true
+        error = null
+        val page = cursor
+        val cached = repository.cachedFiles(serverId, owner, repo, number, page)
+        if (cached != null) apply(cached)
+        repository.files(serverId, owner, repo, number, page)
+            .onSuccess { if (cached == null) apply(it) }
+            .onFailure { if (cached == null) error = it.message ?: "Could not load the changed files" }
+        loading = false
+    }
+
+    private fun apply(page: console.v1.PullRequestFilesResponse) {
+        files = files + page.files
+        hasMore = page.has_more
+        cursor = page.cursor.takeIf { page.has_more && it.isNotEmpty() }
+    }
+}
+
+@Composable
+private fun FileRowSkeleton() {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(NewTheme.FieldRadius)).background(NewTheme.Card).padding(horizontal = 14.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        SkeletonBlock(width = 16.dp, height = 16.dp, radius = 4.dp)
+        SkeletonBlock(modifier = Modifier.weight(1f), height = 13.dp, radius = 4.dp)
+        SkeletonBlock(width = 32.dp, height = 12.dp, radius = 4.dp)
+    }
+}
+
+@Composable
+private fun FilesSkeleton() {
+    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        repeat(9) { FileRowSkeleton() }
+    }
+}
+
+@Composable
+private fun DetailSkeleton() {
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SkeletonBlock(height = 24.dp, radius = 6.dp)
+        SkeletonBlock(modifier = Modifier.fillMaxWidth(0.6f), height = 24.dp, radius = 6.dp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SkeletonBlock(width = 56.dp, height = 22.dp, radius = 11.dp)
+            SkeletonBlock(width = 84.dp, height = 22.dp, radius = 11.dp)
+            SkeletonBlock(width = 120.dp, height = 16.dp, radius = 4.dp)
+        }
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(NewTheme.FieldRadius)).background(NewTheme.Card).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            repeat(4) { SkeletonBlock(modifier = Modifier.fillMaxWidth(1f - it * 0.12f), height = 14.dp, radius = 4.dp) }
+        }
+        SkeletonBlock(width = 100.dp, height = 14.dp, radius = 4.dp)
+        repeat(3) { SkeletonBlock(modifier = Modifier.fillMaxWidth(1f - it * 0.18f), height = 14.dp, radius = 4.dp) }
     }
 }
 

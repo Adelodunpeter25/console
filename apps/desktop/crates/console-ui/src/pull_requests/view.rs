@@ -20,7 +20,7 @@ pub(super) enum Load<T> {
     Failed(String),
 }
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub(super) struct PrKey {
     pub owner: String,
     pub repo: String,
@@ -50,10 +50,50 @@ pub(super) struct TimelineEntry {
     pub body: Option<std::rc::Rc<MarkdownView>>,
 }
 
+/// The changed files, loaded a page at a time and only once the Code tab has
+/// been opened.
+pub(super) struct FilesState {
+    pub files: Vec<PullRequestFile>,
+    pub cursor: Option<String>,
+    pub loading: bool,
+    pub error: Option<String>,
+    /// False until the first page has been asked for.
+    pub requested: bool,
+}
+
+impl FilesState {
+    pub fn new() -> Self {
+        Self {
+            files: Vec::new(),
+            cursor: None,
+            loading: false,
+            error: None,
+            requested: false,
+        }
+    }
+}
+
+/// What a list or detail looked like the last time it loaded. Showing it at
+/// once while the fetch runs is what stops going back to a filter, or into a PR
+/// already seen, from starting at a blank skeleton.
+#[derive(Default)]
+pub(super) struct Cache {
+    pub lists: HashMap<ListKey, Vec<PullRequestSummary>>,
+    pub details: HashMap<PrKey, PullRequestDetail>,
+}
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub(super) struct ListKey {
+    pub scope: Scope,
+    pub state: StateFilter,
+    pub draft: DraftFilter,
+    pub project: Option<String>,
+}
+
 pub(super) struct DetailState {
     pub key: PrKey,
     pub detail: Load<PullRequestDetail>,
-    pub files: Load<Vec<PullRequestFile>>,
+    pub files: FilesState,
     pub tab: DetailTab,
     pub open_file: Option<String>,
     pub diffs: HashMap<String, FileDiff>,
@@ -90,6 +130,7 @@ pub struct PullRequestsView {
     pub(super) project_id: Option<String>,
     pub(super) rows: Load<Vec<PullRequestSummary>>,
     pub(super) refreshing: bool,
+    pub(super) cache: Cache,
     /// Virtualised rows: only the ones in view are built. The count is kept in
     /// step with the filtered rows by `sync_list`.
     pub(super) list_state: ListState,
@@ -135,6 +176,7 @@ impl PullRequestsView {
             project_id: None,
             rows: Load::Loading,
             refreshing: false,
+            cache: Cache::default(),
             list_state: ListState::new(0, ListAlignment::Top, px(240.0)),
             shown: std::rc::Rc::new(Vec::new()),
             generation: 0,
@@ -161,8 +203,20 @@ impl PullRequestsView {
         }
     }
 
-    /// Fetch the list for the current scope, state and draft filters. The rows
-    /// already on screen stay up while it runs, so a refresh never flashes empty.
+    fn list_key(&self) -> ListKey {
+        ListKey {
+            scope: self.scope,
+            state: self.state,
+            draft: self.draft,
+            project: (self.scope == Scope::Project)
+                .then(|| self.project_id.clone())
+                .flatten(),
+        }
+    }
+
+    /// Fetch the list for the current scope, state and draft filters. What this
+    /// combination looked like last time is shown at once, and only a combination
+    /// never seen before starts from the skeleton; the fetch then replaces it.
     pub fn reload(&mut self, cx: &mut Context<Self>) {
         if self.scope == Scope::Project && self.project_id.is_none() {
             self.project_id = self.projects.first().map(|p| p.id.clone());
@@ -172,19 +226,25 @@ impl PullRequestsView {
             self.refilter(cx);
             return;
         }
+        let key = self.list_key();
         self.generation += 1;
         let generation = self.generation;
-        if !matches!(self.rows, Load::Ready(_)) {
-            self.rows = Load::Loading;
+        match self.cache.lists.get(&key) {
+            Some(cached) => {
+                self.rows = Load::Ready(cached.clone());
+                self.refilter(cx);
+            }
+            None => {
+                self.rows = Load::Loading;
+                self.refilter(cx);
+            }
         }
         self.refreshing = true;
         cx.notify();
 
         let client = self.client.clone();
         let (scope, state, draft) = (self.scope.wire(), self.state.wire(), self.draft.wire());
-        let project = (self.scope == Scope::Project)
-            .then(|| self.project_id.clone())
-            .flatten();
+        let project = key.project.clone();
         cx.spawn(async move |this, cx| {
             let result = client
                 .pull_requests
@@ -195,10 +255,15 @@ impl PullRequestsView {
                     return;
                 }
                 this.refreshing = false;
-                this.rows = match result {
-                    Ok(rows) => Load::Ready(rows),
-                    Err(error) => Load::Failed(error.to_string()),
-                };
+                match result {
+                    Ok(rows) => {
+                        this.cache.lists.insert(key, rows.clone());
+                        this.rows = Load::Ready(rows);
+                    }
+                    // A failed refresh keeps what was already showing.
+                    Err(_) if matches!(this.rows, Load::Ready(_)) => {}
+                    Err(error) => this.rows = Load::Failed(error.to_string()),
+                }
                 this.refilter(cx);
             });
         })
