@@ -1,5 +1,6 @@
 package com.console.mobile.data.repo
 
+import android.graphics.BitmapFactory
 import android.util.Base64
 import com.console.mobile.AppContainer
 import kotlinx.coroutines.CompletableDeferred
@@ -12,6 +13,7 @@ import kotlinx.coroutines.withContext
 private const val REF_PREFIX = "ref:"
 private const val MAX_CACHED_IMAGES = 32
 private const val MAX_CACHED_BYTES = 24L * 1024 * 1024
+private const val MAX_REMEMBERED_SIZES = 512
 private const val SAMPLE_BYTES = 64
 private const val SAMPLES = 8
 
@@ -25,6 +27,27 @@ object ChatImageLoader {
     // Evicted only in `cached`, so `cachedBytes` stays in step with the map.
     private val cache = LinkedHashMap<String, ByteArray>(MAX_CACHED_IMAGES, 0.75f, true)
     private val inFlight = HashMap<String, CompletableDeferred<ByteArray?>>()
+
+    // Pixel size of every image seen, kept after its bytes leave the cache above.
+    // Rows reserve this size up front so a late-loading image never shifts the
+    // rows around it or the saved scroll position.
+    private val sizes = object : LinkedHashMap<String, Pair<Int, Int>>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Int, Int>>?): Boolean =
+            size > MAX_REMEMBERED_SIZES
+    }
+
+    fun sizeOf(key: String): Pair<Int, Int>? = synchronized(sizes) { sizes[key] }
+
+    fun rememberSize(key: String, width: Int, height: Int) {
+        if (width <= 0 || height <= 0) return
+        synchronized(sizes) { sizes[key] = width to height }
+    }
+
+    private fun recordSize(key: String, bytes: ByteArray) {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        rememberSize(key, bounds.outWidth, bounds.outHeight)
+    }
     private var cachedBytes = 0L
 
     fun refOf(data: String): String? = data.takeIf { it.startsWith(REF_PREFIX) }?.removePrefix(REF_PREFIX)
@@ -92,7 +115,7 @@ object ChatImageLoader {
         waiter?.let { return it.await() }
 
         val bytes = try {
-            withContext(Dispatchers.IO + NonCancellable) { load() }
+            withContext(Dispatchers.IO + NonCancellable) { load()?.also { recordSize(key, it) } }
         } catch (e: Exception) {
             android.util.Log.w("ChatImageLoader", "load image $key failed", e)
             null

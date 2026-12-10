@@ -81,6 +81,8 @@ import com.console.mobile.core.util.faviconHostOrNull
 import com.console.mobile.core.util.fileLinkTarget
 import com.console.mobile.core.util.filePathOrNull
 import com.console.mobile.data.repo.ChatImageLoader
+import com.console.mobile.feature.chat.visual.ImageLoad
+import com.console.mobile.feature.chat.visual.ChatImageSlot
 import com.console.mobile.ui.components.Favicon
 import com.console.mobile.ui.components.FileIcon
 import com.console.mobile.ui.components.ImagePreviewDialog
@@ -315,27 +317,17 @@ private fun MarkdownImage(url: String, alt: String) {
         return
     }
     val isData = url.startsWith("data:", ignoreCase = true)
-    val bytes by produceState<ByteArray?>(initialValue = null, url) {
-        value = if (isData) ChatImageLoader.loadDataUri(url) else null
+    val key = if (isData) ChatImageLoader.dataUriKey(url) else url
+    val load by produceState<ImageLoad>(ImageLoad.Loading, url) {
+        value = if (isData) {
+            ChatImageLoader.loadDataUri(url)?.let { ImageLoad.Ready(it) } ?: ImageLoad.Failed
+        } else {
+            ImageLoad.Ready(url)
+        }
     }
     var preview by remember { mutableStateOf<Any?>(null) }
-    val model = if (isData) bytes else url
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        if (model != null) {
-            val context = LocalContext.current
-            AsyncImage(
-                model = ImageRequest.Builder(context)
-                    .data(model)
-                    .memoryCacheKey(if (isData) ChatImageLoader.dataUriKey(url) else url)
-                    .build(),
-                contentDescription = alt.ifBlank { null },
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .widthIn(max = 480.dp)
-                    .heightIn(max = 360.dp)
-                    .clickable { preview = model },
-            )
-        }
+        ChatImageSlot(load, key, alt.ifBlank { null }, onClick = { preview = it })
         if (alt.isNotBlank()) Text(alt, color = NewTheme.TextMuted, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
     }
     preview?.let { ImagePreviewDialog(image = it, onDismiss = { preview = null }) }

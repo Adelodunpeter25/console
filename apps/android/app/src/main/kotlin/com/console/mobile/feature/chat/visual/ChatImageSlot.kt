@@ -1,0 +1,92 @@
+package com.console.mobile.feature.chat.visual
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.svg.SvgDecoder
+import com.console.mobile.data.repo.ChatImageLoader
+import com.console.mobile.ui.theme.NewTheme
+
+internal sealed interface ImageLoad {
+    data object Loading : ImageLoad
+    data object Failed : ImageLoad
+    class Ready(val model: Any) : ImageLoad
+}
+
+private val MAX_WIDTH_DP = 480f
+private val MAX_HEIGHT_DP = 360f
+private val UNKNOWN_HEIGHT_DP = 180.dp
+
+/**
+ * One inline chat image that holds its final size from the first frame.
+ *
+ * A list row that grows when its image arrives moves everything below it, and
+ * moves the saved scroll position with it. So the slot is sized from the
+ * image's remembered pixel size, and a first-time image shows a placeholder of
+ * fixed height instead of collapsing to nothing and then jumping open.
+ */
+@Composable
+internal fun ChatImageSlot(
+    load: ImageLoad,
+    key: String,
+    contentDescription: String?,
+    onClick: (Any) -> Unit,
+) {
+    when (load) {
+        ImageLoad.Failed -> Unit
+        ImageLoad.Loading -> Box(
+            Modifier.fillMaxWidth().widthIn(max = MAX_WIDTH_DP.dp).height(UNKNOWN_HEIGHT_DP)
+                .clip(RoundedCornerShape(8.dp)).background(NewTheme.Raised),
+        )
+        is ImageLoad.Ready -> {
+            val density = LocalDensity.current
+            var size by remember(key) { mutableStateOf(ChatImageLoader.sizeOf(key)) }
+            AsyncImage(
+                model = ImageRequest.Builder(LocalContext.current)
+                    .data(load.model)
+                    .memoryCacheKey(key)
+                    .decoderFactory(SvgDecoder.Factory())
+                    .build(),
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Fit,
+                onSuccess = { state ->
+                    val image = state.result.image
+                    ChatImageLoader.rememberSize(key, image.width, image.height)
+                    if (size == null) size = image.width to image.height
+                },
+                modifier = Modifier.tileSize(size, density).clickable { onClick(load.model) },
+            )
+        }
+    }
+}
+
+private fun Modifier.tileSize(size: Pair<Int, Int>?, density: Density): Modifier {
+    if (size == null) {
+        return fillMaxWidth().widthIn(max = MAX_WIDTH_DP.dp).heightIn(min = UNKNOWN_HEIGHT_DP, max = MAX_HEIGHT_DP.dp)
+    }
+    val (w, h) = size
+    val widthDp = w / density.density
+    val heightDp = h / density.density
+    val scale = minOf(1f, MAX_WIDTH_DP / widthDp, MAX_HEIGHT_DP / heightDp)
+    return widthIn(max = (widthDp * scale).dp).aspectRatio(w.toFloat() / h)
+}
