@@ -352,7 +352,7 @@ impl RenderOnce for UserMessageBubble {
                                         } else {
                                             format!("{label}\n{comment}")
                                         };
-                                        let thumb = ann.screenshot_base64.as_ref().and_then(|b64| {
+                                        let thumb = ann.screenshot_base64.as_ref().map(|b64| {
                                             crate::chat::image::annotation_images(
                                                 session_id.as_deref(),
                                                 b64,
@@ -367,7 +367,14 @@ impl RenderOnce for UserMessageBubble {
                                             .flex_col()
                                             .items_end()
                                             .gap(px(4.0))
-                                            .when_some(thumb, |column, (thumb, image)| {
+                                            .when_some(thumb, |column, state| {
+                                                let crate::chat::image::WorkspaceImageState::Ready { image: thumb, full: image, .. } = state else {
+                                                    let text = match state {
+                                                        crate::chat::image::WorkspaceImageState::Failed => "Image unavailable",
+                                                        _ => "Loading…",
+                                                    };
+                                                    return column.child(crate::chat::image::image_notice(text, 80.0, 80.0, &theme));
+                                                };
                                                 column.child(
                                                     div()
                                                         .id(ElementId::Name(
@@ -873,7 +880,11 @@ impl RenderOnce for AssistantMessageBubble {
                             let crate::chat::image::WorkspaceImageState::Ready { image, full, dims } =
                                 decoded
                             else {
-                                return div().into_any_element();
+                                let text = match decoded {
+                                    crate::chat::image::WorkspaceImageState::Failed => "Image unavailable",
+                                    _ => "Loading…",
+                                };
+                                return crate::chat::image::image_notice(text, 240.0, 120.0, &theme);
                             };
                             let scale_factor = window.scale_factor();
                             let sized = dims.and_then(|(w, h)| {
