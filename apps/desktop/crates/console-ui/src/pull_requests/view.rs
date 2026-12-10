@@ -6,9 +6,11 @@ use gpui::{
     AnyElement, AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement,
     Render, Styled, Subscription, Window, div, px,
 };
+use gpui::{ListAlignment, ListState};
 
 use super::filters::{ChecksFilter, DraftFilter, ReviewFilter, Scope, StateFilter};
 use crate::input::{ComposerEvent, ComposerInput};
+use crate::markdown::render::MarkdownView;
 use crate::primitives::ContextMenuHandle;
 use crate::theme::Theme;
 
@@ -34,9 +36,18 @@ pub(super) enum DetailTab {
 
 pub(super) enum FileDiff {
     Loading,
-    Ready(crate::viewer::diff_viewer::EditorDiff),
+    /// The built diff, and the true line count when it was cut short.
+    Ready(crate::viewer::diff_viewer::EditorDiff, Option<usize>),
     TooLarge,
     Failed(String),
+}
+
+/// One timeline row. Its markdown is parsed once, when the detail arrives.
+pub(super) struct TimelineEntry {
+    pub author: String,
+    pub verb: String,
+    pub at: String,
+    pub body: Option<std::rc::Rc<MarkdownView>>,
 }
 
 pub(super) struct DetailState {
@@ -49,6 +60,12 @@ pub(super) struct DetailState {
     pub merging: bool,
     pub merge_error: Option<String>,
     pub merged: bool,
+    /// The description and timeline, parsed once per load instead of per frame.
+    pub body_md: Option<std::rc::Rc<MarkdownView>>,
+    pub timeline: Vec<TimelineEntry>,
+    /// Virtualised changed-files list; an expanded diff changes a row's height,
+    /// so toggling and loading splice the affected row.
+    pub files_list: ListState,
 }
 
 pub(super) struct Menus {
@@ -73,6 +90,12 @@ pub struct PullRequestsView {
     pub(super) project_id: Option<String>,
     pub(super) rows: Load<Vec<PullRequestSummary>>,
     pub(super) refreshing: bool,
+    /// Virtualised rows: only the ones in view are built. The count is kept in
+    /// step with the filtered rows by `sync_list`.
+    pub(super) list_state: ListState,
+    /// The rows the list is showing, filtered once per change rather than on
+    /// every render.
+    pub(super) shown: std::rc::Rc<Vec<PullRequestSummary>>,
     generation: u64,
     pub(super) menus: Menus,
     pub(super) detail: Option<DetailState>,
@@ -86,9 +109,9 @@ impl PullRequestsView {
                 .search_field()
                 .placeholder("Search pull requests...")
         });
-        let subscriptions = vec![cx.subscribe(&search, |_, _, event: &ComposerEvent, cx| {
+        let subscriptions = vec![cx.subscribe(&search, |this, _, event: &ComposerEvent, cx| {
             if let ComposerEvent::Edited = event {
-                cx.notify();
+                this.refilter(cx);
             }
         })];
         let menus = Menus {
@@ -112,6 +135,8 @@ impl PullRequestsView {
             project_id: None,
             rows: Load::Loading,
             refreshing: false,
+            list_state: ListState::new(0, ListAlignment::Top, px(240.0)),
+            shown: std::rc::Rc::new(Vec::new()),
             generation: 0,
             menus,
             detail: None,
@@ -144,7 +169,7 @@ impl PullRequestsView {
         }
         if self.scope == Scope::Project && self.project_id.is_none() {
             self.rows = Load::Ready(Vec::new());
-            cx.notify();
+            self.refilter(cx);
             return;
         }
         self.generation += 1;
@@ -174,7 +199,7 @@ impl PullRequestsView {
                     Ok(rows) => Load::Ready(rows),
                     Err(error) => Load::Failed(error.to_string()),
                 };
-                cx.notify();
+                this.refilter(cx);
             });
         })
         .detach();
@@ -202,31 +227,36 @@ impl PullRequestsView {
 
     pub(super) fn set_checks(&mut self, checks: ChecksFilter, cx: &mut Context<Self>) {
         self.checks = checks;
-        cx.notify();
+        self.refilter(cx);
     }
 
     pub(super) fn set_review(&mut self, review: ReviewFilter, cx: &mut Context<Self>) {
         self.review = review;
-        cx.notify();
+        self.refilter(cx);
     }
 
-    /// The loaded rows that pass the client-side filters and the search text.
-    pub(super) fn visible_rows(&self, cx: &gpui::App) -> Vec<PullRequestSummary> {
-        let Load::Ready(rows) = &self.rows else {
-            return Vec::new();
-        };
+    /// Re-derive the rows on screen from the loaded ones, and tell the list how
+    /// many there are. Runs when the data or a filter changes, not per frame.
+    pub(super) fn refilter(&mut self, cx: &mut Context<Self>) {
         let query = self.search.read(cx).content().trim().to_lowercase();
-        rows.iter()
-            .filter(|pr| {
-                self.checks.wire().is_none_or(|c| pr.checks_state == c)
-                    && self.review.wire().is_none_or(|r| pr.review_decision == r)
-                    && (query.is_empty()
-                        || [&pr.title, &pr.author, &pr.head_ref_name, &pr.repo_name]
-                            .iter()
-                            .any(|field| field.to_lowercase().contains(&query)))
-            })
-            .cloned()
-            .collect()
+        let shown: Vec<PullRequestSummary> = match &self.rows {
+            Load::Ready(rows) => rows
+                .iter()
+                .filter(|pr| {
+                    self.checks.wire().is_none_or(|c| pr.checks_state == c)
+                        && self.review.wire().is_none_or(|r| pr.review_decision == r)
+                        && (query.is_empty()
+                            || [&pr.title, &pr.author, &pr.head_ref_name, &pr.repo_name]
+                                .iter()
+                                .any(|field| field.to_lowercase().contains(&query)))
+                })
+                .cloned()
+                .collect(),
+            _ => Vec::new(),
+        };
+        self.list_state.reset(shown.len());
+        self.shown = std::rc::Rc::new(shown);
+        cx.notify();
     }
 }
 

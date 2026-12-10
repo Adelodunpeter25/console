@@ -89,7 +89,8 @@ fn diff_counts(pr: &PullRequestSummary, theme: &Theme) -> AnyElement {
 impl PullRequestsView {
     pub(super) fn render_list(&mut self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let theme = *theme;
-        let rows = self.visible_rows(cx);
+        let rows = self.shown.clone();
+        let entity = cx.entity().downgrade();
         let show_repo = self.scope != Scope::Project;
 
         let content: AnyElement = match &self.rows {
@@ -108,31 +109,36 @@ impl PullRequestsView {
                 false,
                 cx,
             ),
-            Load::Ready(_) => div()
-                .id("pull-requests-list")
-                .flex_1()
-                .min_h_0()
-                .overflow_y_scroll()
-                .flex()
-                .flex_col()
-                .children(rows.into_iter().enumerate().map(|(index, pr)| {
+            Load::Ready(_) => {
+                let rows = rows.clone();
+                gpui::list(self.list_state.clone(), move |index, _window, _cx| {
+                    let Some(pr) = rows.get(index) else {
+                        return div().into_any_element();
+                    };
                     let key = PrKey {
                         owner: pr.repo_owner.clone(),
                         repo: pr.repo_name.clone(),
                         number: pr.number,
                     };
-                    let row = self.row(&theme, index, &pr, show_repo, cx);
+                    let entity = entity.clone();
                     div()
                         .flex_none()
                         .when(index > 0, |el| el.border_t_1().border_color(theme.border))
-                        .child(row.on_mouse_down(
+                        .child(row(&theme, index, pr, show_repo).on_mouse_down(
                             MouseButton::Left,
-                            cx.listener(move |this, _, _window, cx| {
-                                this.open_detail(key.clone(), cx);
-                            }),
+                            move |_, _window, cx| {
+                                if let Some(view) = entity.upgrade() {
+                                    let key = key.clone();
+                                    view.update(cx, |this, cx| this.open_detail(key, cx));
+                                }
+                            },
                         ))
-                }))
-                .into_any_element(),
+                        .into_any_element()
+                })
+                .flex_1()
+                .min_h_0()
+                .into_any_element()
+            }
         };
 
         div()
@@ -352,76 +358,74 @@ impl PullRequestsView {
             .child(review)
             .into_any_element()
     }
+}
 
-    fn row(
-        &self,
-        theme: &Theme,
-        index: usize,
-        pr: &PullRequestSummary,
-        show_repo: bool,
-        _cx: &mut Context<Self>,
-    ) -> gpui::Stateful<gpui::Div> {
-        let meta = format!(
-            "{}#{} · {} · {}",
-            if show_repo {
-                format!("{}/{} · ", pr.repo_owner, pr.repo_name)
-            } else {
-                String::new()
-            },
-            pr.number,
-            pr.author,
-            format_commit_time_ago(&pr.updated_at),
-        );
-        let checks = checks_label(&pr.checks_state)
-            .filter(|label| *label != pr.status_label)
-            .map(|label| pill(label, checks_color(&pr.checks_state, theme)));
-        div()
-            .id(("pull-request-row", index))
-            .px(px(20.0))
-            .py(px(12.0))
-            .flex()
-            .gap(px(12.0))
-            .cursor_pointer()
-            .hover(|s| s.bg(theme.overlay))
-            .child(div().pt(px(2.0)).child(app_icon(
-                IconName::GitPullRequest,
-                16.0,
-                state_color(pr, theme),
-            )))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap(px(5.0))
-                    .child(
-                        div()
-                            .text_size(px(14.0))
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(theme.text)
-                            .child(pr.title.clone()),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(12.0))
-                            .text_color(theme.text_tertiary)
-                            .truncate()
-                            .child(meta),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.0))
-                            .when(!pr.status_label.is_empty(), |el| {
-                                el.child(pill(pr.status_label.clone(), status_color(pr, theme)))
-                            })
-                            .children(checks),
-                    ),
-            )
-            .child(div().flex_none().self_end().child(diff_counts(pr, theme)))
-    }
+fn row(
+    theme: &Theme,
+    index: usize,
+    pr: &PullRequestSummary,
+    show_repo: bool,
+) -> gpui::Stateful<gpui::Div> {
+    let meta = format!(
+        "{}#{} · {} · {}",
+        if show_repo {
+            format!("{}/{} · ", pr.repo_owner, pr.repo_name)
+        } else {
+            String::new()
+        },
+        pr.number,
+        pr.author,
+        format_commit_time_ago(&pr.updated_at),
+    );
+    let checks = checks_label(&pr.checks_state)
+        .filter(|label| *label != pr.status_label)
+        .map(|label| pill(label, checks_color(&pr.checks_state, theme)));
+    div()
+        .id(("pull-request-row", index))
+        .px(px(20.0))
+        .py(px(12.0))
+        .flex()
+        .gap(px(12.0))
+        .cursor_pointer()
+        .hover(|s| s.bg(theme.overlay))
+        .child(div().pt(px(2.0)).child(app_icon(
+            IconName::GitPullRequest,
+            16.0,
+            state_color(pr, theme),
+        )))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(5.0))
+                .child(
+                    div()
+                        .text_size(px(14.0))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(theme.text)
+                        .child(pr.title.clone()),
+                )
+                .child(
+                    div()
+                        .text_size(px(12.0))
+                        .text_color(theme.text_tertiary)
+                        .truncate()
+                        .child(meta),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .when(!pr.status_label.is_empty(), |el| {
+                            el.child(pill(pr.status_label.clone(), status_color(pr, theme)))
+                        })
+                        .children(checks),
+                ),
+        )
+        .child(div().flex_none().self_end().child(diff_counts(pr, theme)))
 }
 
 /// A chip that drops a single-choice menu: the current choice and a chevron.

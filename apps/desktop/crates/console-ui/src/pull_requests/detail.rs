@@ -5,15 +5,20 @@ use gpui::{
 };
 
 use super::list::{pill, state_color};
-use super::view::{DetailState, DetailTab, FileDiff, Load, PrKey, PullRequestsView};
-use crate::markdown::render::{MONO_FAMILY, render_markdown};
+use super::view::{DetailState, DetailTab, FileDiff, Load, PrKey, PullRequestsView, TimelineEntry};
+use crate::markdown::render::{
+    Ctx, MONO_FAMILY, MarkdownView, Metrics, Palette, TranscriptSelection, markdown,
+};
 use crate::primitives::menu::{MenuAlign, MenuItem, dropdown_menu};
 use crate::primitives::{IconName, app_icon, file_type_icon};
 use crate::theme::Theme;
 use crate::utils::time::format_commit_time_ago;
-use crate::viewer::diff_viewer::{build_editor_diff, file_diff_block};
+use crate::viewer::diff_viewer::{build_editor_diff_capped, file_diff_block};
 
 const DIFF_MAX_HEIGHT: f32 = 460.0;
+/// A diff longer than this is cut: building the editor view is linear in lines,
+/// and nobody reviews a 40,000-line diff inline.
+const DIFF_MAX_LINES: usize = 1500;
 
 impl PullRequestsView {
     pub(super) fn open_detail(&mut self, key: PrKey, cx: &mut Context<Self>) {
@@ -27,6 +32,9 @@ impl PullRequestsView {
             merging: false,
             merge_error: None,
             merged: false,
+            body_md: None,
+            timeline: Vec::new(),
+            files_list: gpui::ListState::new(0, gpui::ListAlignment::Top, px(240.0)),
         });
         self.fetch_detail(cx);
         cx.notify();
@@ -53,11 +61,18 @@ impl PullRequestsView {
             let _ = this.update(cx, |this, cx| {
                 if let Some(state) = this.detail.as_mut().filter(|s| s.key == key) {
                     state.detail = match detail {
-                        Ok(d) => Load::Ready(d),
+                        Ok(d) => {
+                            state.body_md = parsed(&d.body);
+                            state.timeline = timeline_entries(&d);
+                            Load::Ready(d)
+                        }
                         Err(e) => Load::Failed(e.to_string()),
                     };
                     state.files = match files {
-                        Ok(f) => Load::Ready(f),
+                        Ok(f) => {
+                            state.files_list.reset(f.len());
+                            Load::Ready(f)
+                        }
                         Err(e) => Load::Failed(e.to_string()),
                     };
                     cx.notify();
@@ -90,10 +105,24 @@ impl PullRequestsView {
                     let theme = Theme::current(cx);
                     let diff = match result {
                         Ok(r) if r.too_large => FileDiff::TooLarge,
-                        Ok(r) => FileDiff::Ready(build_editor_diff(&r.diff, &path, &theme, cx)),
+                        Ok(r) => {
+                            let (diff, total) = build_editor_diff_capped(
+                                &r.diff,
+                                &path,
+                                &theme,
+                                DIFF_MAX_LINES,
+                                cx,
+                            );
+                            FileDiff::Ready(diff, (total > DIFF_MAX_LINES).then_some(total))
+                        }
                         Err(e) => FileDiff::Failed(e.to_string()),
                     };
                     if let Some(state) = this.detail.as_mut().filter(|s| s.key == key) {
+                        if let Load::Ready(files) = &state.files
+                            && let Some(ix) = files.iter().position(|f| f.filename == path)
+                        {
+                            state.files_list.splice(ix..ix + 1, 1);
+                        }
                         state.diffs.insert(path, diff);
                         cx.notify();
                     }
@@ -261,7 +290,7 @@ impl PullRequestsView {
                 .into_any_element(),
             Load::Ready(detail) => match tab {
                 DetailTab::Summary => summary_tab(&theme, detail, state),
-                DetailTab::Timeline => timeline_tab(&theme, detail),
+                DetailTab::Timeline => timeline_tab(&theme, state),
                 DetailTab::Code => self.code_tab(&theme, state, cx),
             },
         };
@@ -406,108 +435,187 @@ impl PullRequestsView {
             }
             Load::Ready(files) => files,
         };
-        div()
-            .id("pull-request-files")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .px(px(20.0))
-            .py(px(14.0))
-            .flex()
-            .flex_col()
-            .gap(px(8.0))
-            .children(
-                files
-                    .iter()
-                    .enumerate()
-                    .map(|(index, file)| self.file_card(&theme, index, file, state, cx)),
-            )
-            .into_any_element()
+        // The list builds rows later, outside this render, so what it needs is
+        // snapshotted here rather than read back from the view (which is
+        // borrowed for the whole of this render).
+        let rows: std::rc::Rc<Vec<FileRow>> = std::rc::Rc::new(
+            files
+                .iter()
+                .map(|file| FileRow {
+                    file: file.clone(),
+                    open: state.open_file.as_deref() == Some(file.filename.as_str()),
+                    diff: state.diffs.get(&file.filename).map(FileDiff::snapshot),
+                })
+                .collect(),
+        );
+        let entity = cx.entity().downgrade();
+        gpui::list(state.files_list.clone(), move |index, _window, _cx| {
+            let Some(row) = rows.get(index) else {
+                return div().into_any_element();
+            };
+            div()
+                .px(px(20.0))
+                .pb(px(8.0))
+                .when(index == 0, |el| el.pt(px(14.0)))
+                .child(file_card(&theme, index, row, entity.clone()))
+                .into_any_element()
+        })
+        .flex_1()
+        .min_h_0()
+        .into_any_element()
     }
+}
 
-    fn file_card(
-        &self,
-        theme: &Theme,
-        index: usize,
-        file: &PullRequestFile,
-        state: &DetailState,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let open = state.open_file.as_deref() == Some(file.filename.as_str());
-        let path = file.filename.clone();
-        let body = open.then(|| match state.diffs.get(&file.filename) {
-            Some(FileDiff::Ready(diff)) => div()
-                .px(px(10.0))
-                .pb(px(10.0))
-                .child(file_diff_block(
-                    "",
-                    file.additions.unwrap_or(0) as usize,
-                    file.deletions.unwrap_or(0) as usize,
-                    diff.clone(),
-                    DIFF_MAX_HEIGHT,
-                    theme,
-                ))
-                .into_any_element(),
-            Some(FileDiff::TooLarge) => note(theme, "This diff is too large to show here.", false),
-            Some(FileDiff::Failed(message)) => note(theme, message, true),
-            _ => note(theme, "Loading…", false),
-        });
-        div()
-            .flex_none()
-            .rounded(px(8.0))
-            .bg(theme.surface)
+/// What one changed-file row needs to draw, copied out of the detail state.
+struct FileRow {
+    file: PullRequestFile,
+    open: bool,
+    diff: Option<FileDiff>,
+}
+
+impl FileDiff {
+    fn snapshot(&self) -> FileDiff {
+        match self {
+            FileDiff::Loading => FileDiff::Loading,
+            FileDiff::Ready(diff, cut) => FileDiff::Ready(diff.clone(), *cut),
+            FileDiff::TooLarge => FileDiff::TooLarge,
+            FileDiff::Failed(message) => FileDiff::Failed(message.clone()),
+        }
+    }
+}
+
+fn file_card(
+    theme: &Theme,
+    index: usize,
+    row: &FileRow,
+    entity: gpui::WeakEntity<PullRequestsView>,
+) -> AnyElement {
+    let file = &row.file;
+    let open = row.open;
+    let path = file.filename.clone();
+    let body = open.then(|| match &row.diff {
+        Some(FileDiff::Ready(diff, cut)) => div()
+            .px(px(10.0))
+            .pb(px(10.0))
             .flex()
             .flex_col()
-            .child(
+            .gap(px(6.0))
+            .child(file_diff_block(
+                "",
+                file.additions.unwrap_or(0) as usize,
+                file.deletions.unwrap_or(0) as usize,
+                diff.clone(),
+                DIFF_MAX_HEIGHT,
+                theme,
+            ))
+            .children(cut.map(|total| {
                 div()
-                    .id(("pull-request-file", index))
-                    .px(px(12.0))
-                    .py(px(10.0))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    .cursor_pointer()
-                    .hover(|s| s.bg(theme.overlay))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _, _w, cx| this.toggle_file(path.clone(), cx)),
-                    )
-                    .child(app_icon(
-                        if open {
-                            IconName::ChevronDown
-                        } else {
-                            IconName::ChevronRight
-                        },
-                        13.0,
-                        theme.text_tertiary,
+                    .text_size(px(12.0))
+                    .text_color(theme.text_tertiary)
+                    .child(format!(
+                        "Showing the first {DIFF_MAX_LINES} of {total} lines. Open on GitHub for the rest."
                     ))
-                    .child(file_type_icon(&file.filename, 13.0))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .font_family(MONO_FAMILY)
-                            .text_size(px(12.0))
-                            .text_color(theme.text)
-                            .child(file.filename.clone()),
-                    )
-                    .children(file.additions.map(|n| {
-                        div()
-                            .text_size(px(12.0))
-                            .text_color(theme.success)
-                            .child(format!("+{n}"))
-                    }))
-                    .children(file.deletions.map(|n| {
-                        div()
-                            .text_size(px(12.0))
-                            .text_color(theme.danger)
-                            .child(format!("-{n}"))
-                    })),
-            )
-            .children(body)
-            .into_any_element()
+            }))
+            .into_any_element(),
+        Some(FileDiff::TooLarge) => note(theme, "This diff is too large to show here.", false),
+        Some(FileDiff::Failed(message)) => note(theme, message, true),
+        _ => note(theme, "Loading…", false),
+    });
+    div()
+        .flex_none()
+        .rounded(px(8.0))
+        .bg(theme.surface)
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .id(("pull-request-file", index))
+                .px(px(12.0))
+                .py(px(10.0))
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .cursor_pointer()
+                .hover(|s| s.bg(theme.overlay))
+                .on_mouse_down(MouseButton::Left, move |_, _window, cx| {
+                    if let Some(view) = entity.upgrade() {
+                        let path = path.clone();
+                        view.update(cx, |this, cx| this.toggle_file(path, cx));
+                    }
+                })
+                .child(app_icon(
+                    if open {
+                        IconName::ChevronDown
+                    } else {
+                        IconName::ChevronRight
+                    },
+                    13.0,
+                    theme.text_tertiary,
+                ))
+                .child(file_type_icon(&file.filename, 13.0))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .font_family(MONO_FAMILY)
+                        .text_size(px(12.0))
+                        .text_color(theme.text)
+                        .child(file.filename.clone()),
+                )
+                .children(file.additions.map(|n| {
+                    div()
+                        .text_size(px(12.0))
+                        .text_color(theme.success)
+                        .child(format!("+{n}"))
+                }))
+                .children(file.deletions.map(|n| {
+                    div()
+                        .text_size(px(12.0))
+                        .text_color(theme.danger)
+                        .child(format!("-{n}"))
+                })),
+        )
+        .children(body)
+        .into_any_element()
+}
+
+/// Parse markdown once; `None` for an empty body.
+fn parsed(text: &str) -> Option<std::rc::Rc<MarkdownView>> {
+    if text.trim().is_empty() {
+        return None;
     }
+    let mut view = MarkdownView::new();
+    view.set_text(text, false);
+    Some(std::rc::Rc::new(view))
+}
+
+fn render_parsed(view: &MarkdownView, id: &str, theme: &Theme) -> AnyElement {
+    let palette = Palette::from_theme(theme);
+    let ctx = Ctx::new(id, &palette, Metrics::BODY, TranscriptSelection::default());
+    markdown(view, &ctx).unwrap_or_else(|| div().into_any_element())
+}
+
+fn timeline_entries(detail: &PullRequestDetail) -> Vec<TimelineEntry> {
+    let mut entries: Vec<TimelineEntry> = detail
+        .reviews
+        .iter()
+        .filter(|r| !r.body.is_empty() || r.state != "COMMENTED")
+        .map(|r| TimelineEntry {
+            author: r.author.clone(),
+            verb: review_label(&r.state).to_string(),
+            at: r.submitted_at.clone(),
+            body: parsed(&r.body),
+        })
+        .chain(detail.comments.iter().map(|c| TimelineEntry {
+            author: c.author.clone(),
+            verb: "commented".to_string(),
+            at: c.created_at.clone(),
+            body: parsed(&c.body),
+        }))
+        .collect();
+    entries.sort_by(|a, b| a.at.cmp(&b.at));
+    entries
 }
 
 fn note(theme: &Theme, text: &str, error: bool) -> AnyElement {
@@ -716,14 +824,13 @@ fn summary_tab(theme: &Theme, detail: &PullRequestDetail, state: &DetailState) -
                 .text_color(theme.text_secondary)
                 .child("Description"),
         )
-        .child(if detail.body.trim().is_empty() {
-            div()
+        .child(match &state.body_md {
+            Some(view) => render_parsed(view, "pr-body", &theme),
+            None => div()
                 .text_size(px(14.0))
                 .text_color(theme.text_tertiary)
                 .child("No description provided.")
-                .into_any_element()
-        } else {
-            render_markdown(&detail.body, &theme)
+                .into_any_element(),
         })
         .into_any_element()
 }
@@ -766,43 +873,28 @@ fn check_row(theme: &Theme, index: usize, check: &PullRequestCheck) -> AnyElemen
         .into_any_element()
 }
 
-fn review_style(state: &str, theme: &Theme) -> (&'static str, gpui::Hsla) {
+fn review_label(state: &str) -> &'static str {
     match state {
-        "APPROVED" => ("Approved", theme.success),
-        "CHANGES_REQUESTED" => ("Changes requested", theme.danger),
-        "COMMENTED" => ("Commented", theme.text_secondary),
-        "DISMISSED" => ("Dismissed", theme.text_secondary),
-        _ => ("Pending", theme.text_secondary),
+        "APPROVED" => "Approved",
+        "CHANGES_REQUESTED" => "Changes requested",
+        "COMMENTED" => "Commented",
+        "DISMISSED" => "Dismissed",
+        _ => "Pending",
     }
 }
 
-fn timeline_tab(theme: &Theme, detail: &PullRequestDetail) -> AnyElement {
+fn review_style(state: &str, theme: &Theme) -> (&'static str, gpui::Hsla) {
+    let color = match state {
+        "APPROVED" => theme.success,
+        "CHANGES_REQUESTED" => theme.danger,
+        _ => theme.text_secondary,
+    };
+    (review_label(state), color)
+}
+
+fn timeline_tab(theme: &Theme, state: &DetailState) -> AnyElement {
     let theme = *theme;
-    struct Entry<'a> {
-        author: &'a str,
-        verb: String,
-        body: &'a str,
-        at: &'a str,
-    }
-    let mut entries: Vec<Entry> = detail
-        .reviews
-        .iter()
-        .filter(|r| !r.body.is_empty() || r.state != "COMMENTED")
-        .map(|r| Entry {
-            author: &r.author,
-            verb: review_style(&r.state, &theme).0.to_string(),
-            body: &r.body,
-            at: &r.submitted_at,
-        })
-        .chain(detail.comments.iter().map(|c| Entry {
-            author: &c.author,
-            verb: "commented".to_string(),
-            body: &c.body,
-            at: &c.created_at,
-        }))
-        .collect();
-    entries.sort_by(|a, b| a.at.cmp(b.at));
-    if entries.is_empty() {
+    if state.timeline.is_empty() {
         return centered(theme, "No activity yet", false);
     }
     div()
@@ -815,7 +907,7 @@ fn timeline_tab(theme: &Theme, detail: &PullRequestDetail) -> AnyElement {
         .flex()
         .flex_col()
         .gap(px(10.0))
-        .children(entries.into_iter().map(|e| {
+        .children(state.timeline.iter().enumerate().map(|(index, e)| {
             div()
                 .flex_none()
                 .p(px(14.0))
@@ -834,18 +926,20 @@ fn timeline_tab(theme: &Theme, detail: &PullRequestDetail) -> AnyElement {
                                 .text_size(px(13.5))
                                 .font_weight(gpui::FontWeight::SEMIBOLD)
                                 .text_color(theme.text)
-                                .child(e.author.to_string()),
+                                .child(e.author.clone()),
                         )
                         .child(
                             div()
                                 .text_size(px(12.0))
                                 .text_color(theme.text_tertiary)
-                                .child(format!("{} · {}", e.verb, format_commit_time_ago(e.at))),
+                                .child(format!("{} · {}", e.verb, format_commit_time_ago(&e.at))),
                         ),
                 )
-                .when(!e.body.is_empty(), |el| {
-                    el.child(render_markdown(e.body, &theme))
-                })
+                .children(
+                    e.body
+                        .as_ref()
+                        .map(|view| render_parsed(view, &format!("pr-timeline-{index}"), &theme)),
+                )
         }))
         .into_any_element()
 }
