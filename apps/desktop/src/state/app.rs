@@ -854,6 +854,8 @@ impl ConsoleDesktopApp {
             deleted_sessions: Vec::new(),
             settings_view: None,
             settings_open: false,
+            pull_requests_view: None,
+            pull_requests_open: false,
             new_project_dialog_handle: None,
             file_browser_window_handle: None,
             new_project_dialog_view: None,

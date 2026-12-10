@@ -38,6 +38,7 @@ mod projects;
 mod prompts;
 mod provider_credentials;
 mod providers;
+mod pull_requests;
 mod repo_tasks;
 mod run;
 mod server_auth;

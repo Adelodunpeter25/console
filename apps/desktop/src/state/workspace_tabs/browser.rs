@@ -149,7 +149,7 @@ impl ConsoleDesktopApp {
 
         // Settings take over the window; native webviews paint above GPUI, so
         // they must be hidden rather than left at their old bounds.
-        if self.settings_open {
+        if self.settings_open || self.pull_requests_open {
             active_browser_ids.clear();
         }
 
@@ -176,7 +176,7 @@ impl ConsoleDesktopApp {
             .filter(|path| self.file_preview_kind(path).is_media())
             .collect();
         for (path, view) in &self.file_media_views {
-            let is_active = active_media_paths.contains(path);
+            let is_active = !self.pull_requests_open && active_media_paths.contains(path);
             view.update(cx, |v, cx| {
                 v.sync_native_state(is_active, cx);
             });

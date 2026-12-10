@@ -731,6 +731,14 @@ impl Render for ConsoleDesktopApp {
                             },
                         )
                         .scheduled_sessions(automation_sessions, webhook_sessions)
+                        .pull_requests(self.pull_requests_open, {
+                            let entity = entity.clone();
+                            move |window: &mut Window, cx: &mut App| {
+                                if let Some(app) = entity.upgrade() {
+                                    app.update(cx, |this, cx| this.open_pull_requests(window, cx));
+                                }
+                            }
+                        })
                         .multihost(
                             row_meta,
                             console_ui::layout::sidebar::SidebarFilter {
@@ -823,67 +831,77 @@ impl Render for ConsoleDesktopApp {
                             .flex()
                             .flex_col()
                             .overflow_hidden()
-                            .child({
-                                let entity_for_split = entity.clone();
-                                self.ensure_new_tab_menus(cx);
-                                // Handed over once: a later render of the same
-                                // split must not animate it again.
-                                let new_split_pane = self.new_split_pane.take();
-                                let zoomed_pane = self.zoomed_pane_id();
-                                let new_tab_menus = self.new_tab_menus.clone();
-                                let tab_follows: std::collections::HashMap<
-                                    String,
-                                    console_ui::workspace::TabStripFollow,
-                                > = workspace_root
-                                    .leaves()
-                                    .into_iter()
-                                    .filter_map(|leaf| {
-                                        self.workspace_pane_states.get(&leaf.id).map(|state| {
-                                            (leaf.id.clone(), state.tab_strip_follow.clone())
+                            .when_some(
+                                self.pull_requests_view
+                                    .clone()
+                                    .filter(|_| self.pull_requests_open),
+                                |el, page| el.child(div().size_full().child(page)),
+                            )
+                            .when(!self.pull_requests_open, |el| {
+                                el.child({
+                                    let entity_for_split = entity.clone();
+                                    self.ensure_new_tab_menus(cx);
+                                    // Handed over once: a later render of the same
+                                    // split must not animate it again.
+                                    let new_split_pane = self.new_split_pane.take();
+                                    let zoomed_pane = self.zoomed_pane_id();
+                                    let new_tab_menus = self.new_tab_menus.clone();
+                                    let tab_follows: std::collections::HashMap<
+                                        String,
+                                        console_ui::workspace::TabStripFollow,
+                                    > = workspace_root
+                                        .leaves()
+                                        .into_iter()
+                                        .filter_map(|leaf| {
+                                            self.workspace_pane_states.get(&leaf.id).map(|state| {
+                                                (leaf.id.clone(), state.tab_strip_follow.clone())
+                                            })
                                         })
+                                        .collect();
+                                    WorkspacePane::new(
+                                        workspace_root,
+                                        active_pane,
+                                        render_content,
+                                        on_select_tab,
+                                        on_close_tab,
+                                        on_drop_tab,
+                                        on_close_pane,
+                                        on_focus_pane,
+                                    )
+                                    .with_tab_follow(move |pane_id| {
+                                        tab_follows.get(pane_id).cloned()
                                     })
-                                    .collect();
-                                WorkspacePane::new(
-                                    workspace_root,
-                                    active_pane,
-                                    render_content,
-                                    on_select_tab,
-                                    on_close_tab,
-                                    on_drop_tab,
-                                    on_close_pane,
-                                    on_focus_pane,
-                                )
-                                .with_tab_follow(move |pane_id| tab_follows.get(pane_id).cloned())
-                                .with_dirty_paths(dirty_file_paths)
-                                .with_tab_menu(on_tab_menu)
-                                .with_zoomed_pane(zoomed_pane)
-                                .with_new_pane(new_split_pane)
-                                .with_new_tab_menu({
-                                    let entity = entity.clone();
-                                    let menus = new_tab_menus;
-                                    move |pane_id| {
-                                        let handle = menus.get(pane_id)?.clone();
-                                        Some((
-                                            handle,
-                                            crate::state::new_tab_menu_items(
-                                                entity.clone(),
-                                                pane_id.to_string(),
-                                            ),
-                                        ))
-                                    }
-                                })
-                                .with_resize_split(
-                                    move |split_id, direction, start_pos, window, cx| {
-                                        if let Some(app) = entity_for_split.upgrade() {
-                                            app.update(cx, |this, cx| {
-                                                this.begin_split_resize(
-                                                    split_id, direction, start_pos, window,
-                                                );
-                                                cx.notify();
-                                            });
+                                    .with_dirty_paths(dirty_file_paths)
+                                    .with_tab_menu(on_tab_menu)
+                                    .with_zoomed_pane(zoomed_pane)
+                                    .with_new_pane(new_split_pane)
+                                    .with_new_tab_menu({
+                                        let entity = entity.clone();
+                                        let menus = new_tab_menus;
+                                        move |pane_id| {
+                                            let handle = menus.get(pane_id)?.clone();
+                                            Some((
+                                                handle,
+                                                crate::state::new_tab_menu_items(
+                                                    entity.clone(),
+                                                    pane_id.to_string(),
+                                                ),
+                                            ))
                                         }
-                                    },
-                                )
+                                    })
+                                    .with_resize_split(
+                                        move |split_id, direction, start_pos, window, cx| {
+                                            if let Some(app) = entity_for_split.upgrade() {
+                                                app.update(cx, |this, cx| {
+                                                    this.begin_split_resize(
+                                                        split_id, direction, start_pos, window,
+                                                    );
+                                                    cx.notify();
+                                                });
+                                            }
+                                        },
+                                    )
+                                })
                             }),
                     ),
             )

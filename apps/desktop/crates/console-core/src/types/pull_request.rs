@@ -1,0 +1,10 @@
+//! Pull request models.
+//!
+//! Canonical wire types from the shared protobuf schema
+//! (proto/console/v1/pull_requests.proto). The server owns every presentation
+//! field (status label, merge readiness), so clients only render them.
+pub use console_proto::{
+    MergePullRequestResponse, PullRequestCheck, PullRequestComment, PullRequestDetail,
+    PullRequestFile, PullRequestFileDiffResponse, PullRequestFilesResponse,
+    PullRequestListResponse, PullRequestReview, PullRequestSummary,
+};

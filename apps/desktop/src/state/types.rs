@@ -698,6 +698,11 @@ pub struct ConsoleDesktopApp {
     /// inspector — rather than sitting in a tab beside a conversation: a
     /// settings page is not something you read next to a chat.
     pub settings_open: bool,
+    /// The pull requests page. Created on first open and kept, so the filters
+    /// and the open pull request survive switching back to a chat.
+    pub(crate) pull_requests_view: Option<gpui::Entity<console_ui::PullRequestsView>>,
+    /// True while the page replaces the workspace. The sidebar stays.
+    pub(crate) pull_requests_open: bool,
     /// New Project dialog window (File ▸ New Project…). Tracked like the
     /// settings window so a second menu click focuses the open dialog instead
     /// of stacking copies.

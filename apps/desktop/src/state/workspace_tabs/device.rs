@@ -31,6 +31,7 @@ impl ConsoleDesktopApp {
     /// tab of some pane and settings are closed.
     pub(crate) fn sync_device_webview(&self, cx: &mut Context<Self>) {
         let visible = !self.settings_open
+            && !self.pull_requests_open
             && self.visible_leaves().iter().any(|leaf| {
                 matches!(
                     leaf.active_tab_id

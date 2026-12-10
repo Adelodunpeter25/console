@@ -1,0 +1,147 @@
+//! Pull request reads and merge: `/api/pull-requests/*`.
+
+use crate::types::{
+    ApiResponse, MergePullRequestResponse, PullRequestDetail, PullRequestFile,
+    PullRequestFileDiffResponse, PullRequestFilesResponse, PullRequestListResponse,
+    PullRequestSummary,
+};
+use crate::utils::HttpTransport;
+use anyhow::{Context, Result, anyhow};
+use serde::de::DeserializeOwned;
+
+#[derive(Clone)]
+pub struct PullRequestService {
+    transport: HttpTransport,
+}
+
+impl PullRequestService {
+    pub fn new(transport: HttpTransport) -> Self {
+        Self { transport }
+    }
+
+    /// `scope` is mine | review | repo, `state` open | closed | merged. `repo`
+    /// requires a project id; `draft` narrows to drafts or ready PRs.
+    pub async fn list(
+        &self,
+        scope: &str,
+        state: &str,
+        project_id: Option<&str>,
+        draft: Option<bool>,
+    ) -> Result<Vec<PullRequestSummary>> {
+        let mut endpoint = format!("/api/pull-requests?scope={scope}&state={state}");
+        if let Some(project_id) = project_id {
+            endpoint.push_str(&format!("&project_id={}", urlencoding::encode(project_id)));
+        }
+        if let Some(draft) = draft {
+            endpoint.push_str(&format!("&draft={draft}"));
+        }
+        let list: PullRequestListResponse = self.get(&endpoint, "pull requests").await?;
+        Ok(list.pull_requests)
+    }
+
+    pub async fn detail(&self, owner: &str, repo: &str, number: u32) -> Result<PullRequestDetail> {
+        self.get(&Self::path(owner, repo, number, ""), "pull request")
+            .await
+    }
+
+    pub async fn files(
+        &self,
+        owner: &str,
+        repo: &str,
+        number: u32,
+    ) -> Result<Vec<PullRequestFile>> {
+        let files: PullRequestFilesResponse = self
+            .get(&Self::path(owner, repo, number, "/files"), "changed files")
+            .await?;
+        Ok(files.files)
+    }
+
+    pub async fn file_diff(
+        &self,
+        owner: &str,
+        repo: &str,
+        number: u32,
+        path: &str,
+    ) -> Result<PullRequestFileDiffResponse> {
+        let file = path
+            .split('/')
+            .map(|part| urlencoding::encode(part).into_owned())
+            .collect::<Vec<_>>()
+            .join("/");
+        self.get(
+            &Self::path(owner, repo, number, &format!("/files/{file}")),
+            "diff",
+        )
+        .await
+    }
+
+    /// `expected_head` is the head SHA from the last read; GitHub refuses the
+    /// merge with a 409 if the branch moved since.
+    pub async fn merge(
+        &self,
+        owner: &str,
+        repo: &str,
+        number: u32,
+        method: &str,
+        expected_head: &str,
+    ) -> Result<MergePullRequestResponse> {
+        let url = self
+            .transport
+            .url(&Self::path(owner, repo, number, "/merge"))
+            .await;
+        let response = self
+            .transport
+            .client()
+            .post(url)
+            .headers(self.transport.build_headers().await)
+            .json(&serde_json::json!({ "method": method, "expectedHead": expected_head }))
+            .send()
+            .await
+            .context("Failed to merge the pull request")?;
+        Self::unwrap(
+            self.transport.decode_json(response).await?,
+            "merge the pull request",
+        )
+    }
+
+    fn path(owner: &str, repo: &str, number: u32, tail: &str) -> String {
+        format!(
+            "/api/pull-requests/{}/{}/{number}{tail}",
+            urlencoding::encode(owner),
+            urlencoding::encode(repo)
+        )
+    }
+
+    async fn get<T: DeserializeOwned + Send + 'static>(
+        &self,
+        endpoint: &str,
+        what: &str,
+    ) -> Result<T> {
+        let url = self.transport.url(endpoint).await;
+        let response = self
+            .transport
+            .client()
+            .get(url)
+            .headers(self.transport.build_headers().await)
+            .send()
+            .await
+            .with_context(|| format!("Failed to fetch {what}"))?;
+        let body: ApiResponse<T> = self
+            .transport
+            .decode_json(response)
+            .await
+            .with_context(|| format!("Failed to parse {what}"))?;
+        Self::unwrap(body, &format!("load {what}"))
+    }
+
+    fn unwrap<T>(body: ApiResponse<T>, action: &str) -> Result<T> {
+        if body.success {
+            body.data
+                .ok_or_else(|| anyhow!("The server sent no data to {action}"))
+        } else {
+            Err(anyhow!(
+                body.error.unwrap_or_else(|| format!("Failed to {action}"))
+            ))
+        }
+    }
+}

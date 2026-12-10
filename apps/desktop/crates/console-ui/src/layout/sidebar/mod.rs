@@ -313,6 +313,8 @@ pub struct SidebarView {
     pub on_start_search: Option<Rc<dyn Fn(&mut Window, &mut App) + 'static>>,
     pub on_clear_search: Option<Rc<dyn Fn(&mut Window, &mut App) + 'static>>,
     pub on_close_search: Option<Rc<dyn Fn(&mut Window, &mut App) + 'static>>,
+    pub pull_requests_active: bool,
+    pub on_pull_requests: Option<Rc<dyn Fn(&mut Window, &mut App) + 'static>>,
 }
 
 impl SidebarView {
@@ -401,7 +403,20 @@ impl SidebarView {
             on_start_search: None,
             on_clear_search: None,
             on_close_search: None,
+            pull_requests_active: false,
+            on_pull_requests: None,
         }
+    }
+
+    /// The Pull requests row under Search. `active` marks the page as open.
+    pub fn pull_requests(
+        mut self,
+        active: bool,
+        on_open: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.pull_requests_active = active;
+        self.on_pull_requests = Some(Rc::new(on_open));
+        self
     }
 
     pub fn search(
@@ -990,6 +1005,57 @@ impl RenderOnce for SidebarView {
                     })
                     .when_some(filter_button, |el, button| el.child(button))
                     .when(!self.search_active, |el| el.child(compose_button)),
+            )
+            .when_some(
+                self.on_pull_requests
+                    .clone()
+                    .filter(|_| !self.search_active),
+                |el, on_open| {
+                    let active = self.pull_requests_active;
+                    el.child(
+                        div()
+                            .id("btn-pull-requests")
+                            .tab_index(0)
+                            .w_full()
+                            .h(px(32.0))
+                            .px(px(6.0))
+                            .mb(px(2.0))
+                            .rounded(px(7.0))
+                            .flex()
+                            .items_center()
+                            .gap(px(10.0))
+                            .cursor_default()
+                            .when(active, |el| el.bg(theme.sidebar_item_background))
+                            .hover(|s| s.bg(theme.sidebar_item_background))
+                            .active(|s| s.bg(theme.overlay_strong))
+                            .on_click(move |_, window, cx| (on_open)(window, cx))
+                            .child(
+                                div()
+                                    .size(px(20.0))
+                                    .flex_none()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .child(app_icon(
+                                        IconName::GitPullRequest,
+                                        16.0,
+                                        theme.text_secondary,
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_size(px(13.0))
+                                    .text_color(if active {
+                                        theme.text
+                                    } else {
+                                        theme.text_secondary
+                                    })
+                                    .child("Pull requests"),
+                            ),
+                    )
+                },
             )
             .children(filter_chips)
             .when(!unreachable.is_empty(), |el| {
