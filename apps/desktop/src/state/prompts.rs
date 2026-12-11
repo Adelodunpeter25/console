@@ -31,6 +31,17 @@ impl ConsoleDesktopApp {
         .detach();
     }
 
+    pub(crate) fn replace_saved_prompts(
+        &mut self,
+        server_id: String,
+        list: Vec<Prompt>,
+        cx: &mut Context<Self>,
+    ) {
+        self.saved_prompts_by_server
+            .insert(server_id, Rc::from(list));
+        cx.notify();
+    }
+
     /// Global prompts plus prompts scoped to this chat's project. Disabled
     /// prompts stay stored but never become chips.
     pub(crate) fn saved_prompts_for_session(&self, session_id: &str) -> Vec<Prompt> {
