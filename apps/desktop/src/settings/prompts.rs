@@ -362,26 +362,24 @@ impl PromptTabState {
                         client.prompts.create(&body).await
                     }
                 };
-                let _ = cx.update(|cx| {
-                    match result {
-                        Ok(prompt) => {
-                            let mut prompts = Vec::new();
-                            let _ = entity.update(cx, |window: &mut SettingsWindow, cx| {
-                                window.prompts.is_submitting = false;
-                                window.prompts.is_modal_open = false;
-                                window.prompts.apply_prompt(prompt);
-                                prompts = window.prompts.prompts.clone();
-                                cx.notify();
-                            });
-                            mirror_prompts_to_app(&app_for_mirror, &server, &prompts, cx);
-                        }
-                        Err(error) => {
-                            let _ = entity.update(cx, |window: &mut SettingsWindow, cx| {
-                                window.prompts.is_submitting = false;
-                                window.prompts.action_error = Some(error.to_string());
-                                cx.notify();
-                            });
-                        }
+                let _ = cx.update(|cx| match result {
+                    Ok(prompt) => {
+                        let mut prompts = Vec::new();
+                        let _ = entity.update(cx, |window: &mut SettingsWindow, cx| {
+                            window.prompts.is_submitting = false;
+                            window.prompts.is_modal_open = false;
+                            window.prompts.apply_prompt(prompt);
+                            prompts = window.prompts.prompts.clone();
+                            cx.notify();
+                        });
+                        mirror_prompts_to_app(&app_for_mirror, &server, &prompts, cx);
+                    }
+                    Err(error) => {
+                        let _ = entity.update(cx, |window: &mut SettingsWindow, cx| {
+                            window.prompts.is_submitting = false;
+                            window.prompts.action_error = Some(error.to_string());
+                            cx.notify();
+                        });
                     }
                 });
             })
@@ -589,12 +587,7 @@ fn scope_segmented(
         .into_any_element()
 }
 
-fn scope_option<F>(
-    text: &'static str,
-    selected: bool,
-    on_click: F,
-    cx: &App,
-) -> gpui::AnyElement
+fn scope_option<F>(text: &'static str, selected: bool, on_click: F, cx: &App) -> gpui::AnyElement
 where
     F: Fn(&mut Window, &mut App) + 'static,
 {

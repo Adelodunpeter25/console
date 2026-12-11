@@ -1292,55 +1292,52 @@ impl ConsoleDesktopApp {
         };
         cx.spawn(async move |entity, cx| {
             let result = client.sessions.launch_with_worktree(launch).await;
-            let finish =
-                move |this: &mut Self, window: Option<&mut Window>, cx: &mut Context<Self>| {
-                    match result {
-                        Ok(new_session) => {
-                            this.set_attachments_for_pane(FLOATING_KEY, Vec::new());
-                            this.floating_composer.hide();
-                            this.clear_floating_draft(cx);
-                            this.open_floating_session(
-                                &pane_id,
-                                create_server.as_deref(),
-                                &new_session,
-                                card_model,
-                                card_thinking,
-                                approval_mode,
-                                None,
-                                window,
-                                cx,
-                            );
-                            let target_pane = this
-                                .active_pane_id
-                                .clone()
-                                .unwrap_or_else(|| pane_id.clone());
-                            // The prompt and its images are in the transcript
-                            // now; the pane that opened the new chat must not
-                            // keep the card's staged images in its composer.
-                            this.clear_draft_for_session(Some(&new_session.id), cx);
-                            this.set_attachments_for_pane(&target_pane, Vec::new());
-                            this.transcript_for_pane(&target_pane).update(cx, |t, cx| {
-                                t.push_message(optimistic_user_msg, cx);
-                            });
-                            // The server starts the run once the worktree exists;
-                            // watch the launch state and attach when it lands.
-                            this.watch_worktree_launch(&target_pane, new_session.id.clone(), cx);
-                            cx.notify();
-                        }
-                        Err(error) => {
-                            // Nothing was created; the card stays open with the
-                            // prompt intact so a failed launch costs one retry.
-                            this.restore_floating_submission(
-                                &restore_prompt,
-                                &restore_mentions,
-                                cx,
-                            );
-                            this.floating_composer
-                                .set_error(Some(format!("Unable to create a session: {error}")));
-                            cx.notify();
-                        }
+            let finish = move |this: &mut Self,
+                               window: Option<&mut Window>,
+                               cx: &mut Context<Self>| {
+                match result {
+                    Ok(new_session) => {
+                        this.set_attachments_for_pane(FLOATING_KEY, Vec::new());
+                        this.floating_composer.hide();
+                        this.clear_floating_draft(cx);
+                        this.open_floating_session(
+                            &pane_id,
+                            create_server.as_deref(),
+                            &new_session,
+                            card_model,
+                            card_thinking,
+                            approval_mode,
+                            None,
+                            window,
+                            cx,
+                        );
+                        let target_pane = this
+                            .active_pane_id
+                            .clone()
+                            .unwrap_or_else(|| pane_id.clone());
+                        // The prompt and its images are in the transcript
+                        // now; the pane that opened the new chat must not
+                        // keep the card's staged images in its composer.
+                        this.clear_draft_for_session(Some(&new_session.id), cx);
+                        this.set_attachments_for_pane(&target_pane, Vec::new());
+                        this.transcript_for_pane(&target_pane).update(cx, |t, cx| {
+                            t.push_message(optimistic_user_msg, cx);
+                        });
+                        // The server starts the run once the worktree exists;
+                        // watch the launch state and attach when it lands.
+                        this.watch_worktree_launch(&target_pane, new_session.id.clone(), cx);
+                        cx.notify();
                     }
-                };
+                    Err(error) => {
+                        // Nothing was created; the card stays open with the
+                        // prompt intact so a failed launch costs one retry.
+                        this.restore_floating_submission(&restore_prompt, &restore_mentions, cx);
+                        this.floating_composer
+                            .set_error(Some(format!("Unable to create a session: {error}")));
+                        cx.notify();
+                    }
+                }
+            };
             cx.update(|cx| {
                 if let Some(handle) = window_handle {
                     let _ = handle.update(cx, move |_, window, cx| {

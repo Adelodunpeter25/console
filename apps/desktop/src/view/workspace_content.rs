@@ -845,7 +845,11 @@ impl ConsoleDesktopApp {
                     app.update(cx, |this, cx| this.open_file_tab(path, cx));
                 }
             });
-        let show_hidden = self.file_tree_show_hidden.get(&tab_id).copied().unwrap_or(false);
+        let show_hidden = self
+            .file_tree_show_hidden
+            .get(&tab_id)
+            .copied()
+            .unwrap_or(false);
         let on_toggle_hidden: Rc<dyn Fn(&mut Window, &mut App)> = {
             let entity = entity.clone();
             let tab_id = tab_id.clone();
@@ -855,7 +859,11 @@ impl ConsoleDesktopApp {
                 }
             })
         };
-        let scroll_handle = self.file_tree_scrolls.entry(tab_id.clone()).or_default().clone();
+        let scroll_handle = self
+            .file_tree_scrolls
+            .entry(tab_id.clone())
+            .or_default()
+            .clone();
         let theme = Theme::current(cx);
         div()
             .size_full()
@@ -893,18 +901,18 @@ impl ConsoleDesktopApp {
             )
             .child(
                 div().flex_1().min_h_0().child(
-                console_ui::FileTreeView::new(
-                    tree,
-                    expanded,
-                    self.file_tree_selected_path.clone(),
-                    String::new(),
-                    show_hidden,
-                    on_toggle_folder,
-                    self.git_badges.clone(),
-                    on_select_file,
-                )
-                .on_open_browser(Some(on_open_browser))
-                .track_scroll(scroll_handle),
+                    console_ui::FileTreeView::new(
+                        tree,
+                        expanded,
+                        self.file_tree_selected_path.clone(),
+                        String::new(),
+                        show_hidden,
+                        on_toggle_folder,
+                        self.git_badges.clone(),
+                        on_select_file,
+                    )
+                    .on_open_browser(Some(on_open_browser))
+                    .track_scroll(scroll_handle),
                 ),
             )
             .into_any_element()
@@ -1464,33 +1472,33 @@ impl ConsoleDesktopApp {
         let suggestions_pill = (!chip_items.is_empty()
             && snapshot.queued_prompts.is_empty()
             && !self.is_active_session_running_for_pane(&pane_id))
-            .then(|| {
-                let entity_pick = entity.clone();
-                let pane_for_pick = pane_id.to_owned();
-                SuggestionsPill {
-                    items: chip_items.clone(),
-                    on_pick: Rc::new(move |prompt, _window, cx| {
-                        if let Some(app) = entity_pick.upgrade() {
-                            let pid = pane_for_pick.clone();
+        .then(|| {
+            let entity_pick = entity.clone();
+            let pane_for_pick = pane_id.to_owned();
+            SuggestionsPill {
+                items: chip_items.clone(),
+                on_pick: Rc::new(move |prompt, _window, cx| {
+                    if let Some(app) = entity_pick.upgrade() {
+                        let pid = pane_for_pick.clone();
+                        app.update(cx, |this, cx| {
+                            this.send_suggestion_for_pane(&pid, prompt, cx);
+                        });
+                    }
+                }),
+                on_edit: {
+                    let entity_edit = entity.clone();
+                    let pane_for_edit = pane_id.to_owned();
+                    Rc::new(move |prompt, window, cx| {
+                        if let Some(app) = entity_edit.upgrade() {
+                            let pid = pane_for_edit.clone();
                             app.update(cx, |this, cx| {
-                                this.send_suggestion_for_pane(&pid, prompt, cx);
+                                this.edit_suggestion_for_pane(&pid, prompt, window, cx);
                             });
                         }
-                    }),
-                    on_edit: {
-                        let entity_edit = entity.clone();
-                        let pane_for_edit = pane_id.to_owned();
-                        Rc::new(move |prompt, window, cx| {
-                            if let Some(app) = entity_edit.upgrade() {
-                                let pid = pane_for_edit.clone();
-                                app.update(cx, |this, cx| {
-                                    this.edit_suggestion_for_pane(&pid, prompt, window, cx);
-                                });
-                            }
-                        })
-                    },
-                }
-            });
+                    })
+                },
+            }
+        });
         let automations_pill = (!snapshot.automations.is_empty() || !snapshot.webhooks.is_empty())
             .then(|| {
                 let entity_pause = entity.clone();

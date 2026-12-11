@@ -32,7 +32,10 @@ impl ConsoleDesktopApp {
     }
 
     pub fn toggle_file_tree_hidden(&mut self, tab_id: &str, cx: &mut Context<Self>) {
-        let show = self.file_tree_show_hidden.entry(tab_id.to_string()).or_default();
+        let show = self
+            .file_tree_show_hidden
+            .entry(tab_id.to_string())
+            .or_default();
         *show = !*show;
         self.refresh_file_tree(cx);
         cx.notify();
@@ -237,12 +240,23 @@ impl ConsoleDesktopApp {
             // Tokio runtime entered by `main`. GPUI's background executor is
             // not a Tokio runtime, and polling reqwest there makes its
             // connector call `tokio::spawn` without a runtime handle.
-            let show_hidden = entity.upgrade().map(|app| {
-                cx.read_entity(&app, |state: &ConsoleDesktopApp, _cx| {
-                    state.file_tree_show_hidden.get(&tab_id_for_fetch).copied().unwrap_or(false)
+            let show_hidden = entity
+                .upgrade()
+                .map(|app| {
+                    cx.read_entity(&app, |state: &ConsoleDesktopApp, _cx| {
+                        state
+                            .file_tree_show_hidden
+                            .get(&tab_id_for_fetch)
+                            .copied()
+                            .unwrap_or(false)
+                    })
                 })
-            }).unwrap_or(false);
-            let result = match client.fs.get_entries(&cwd, Some(25), Some(show_hidden)).await {
+                .unwrap_or(false);
+            let result = match client
+                .fs
+                .get_entries(&cwd, Some(25), Some(show_hidden))
+                .await
+            {
                 Ok(entries) => {
                     let kinds: std::collections::HashMap<String, String> = entries
                         .iter()

@@ -240,12 +240,22 @@ fn session_image_key(session_id: &str, ref_id: &str) -> String {
 /// Decoded bytes for a content-addressed ref, independent of session. Lets
 /// synchronous bubble and hover renderers use an image after a fetch completes.
 pub fn cached_ref_image(ref_id: &str) -> Option<Arc<gpui::Image>> {
-    REGISTRY.lock().ok()?.ref_images.get(ref_id).map(|(_, full)| full.clone())
+    REGISTRY
+        .lock()
+        .ok()?
+        .ref_images
+        .get(ref_id)
+        .map(|(_, full)| full.clone())
 }
 
 /// The downscaled copy of a fetched ref, for small in-place renderers.
 pub fn cached_ref_thumb(ref_id: &str) -> Option<Arc<gpui::Image>> {
-    REGISTRY.lock().ok()?.ref_images.get(ref_id).map(|(thumb, _)| thumb.clone())
+    REGISTRY
+        .lock()
+        .ok()?
+        .ref_images
+        .get(ref_id)
+        .map(|(thumb, _)| thumb.clone())
 }
 
 /// Free an evicted image's decoded frames and, for the painted thumbnail, its
@@ -258,7 +268,9 @@ fn release_images(evicted: Vec<(Arc<gpui::Image>, Arc<gpui::Image>)>, cx: &mut A
         // only looks it up.
         let render = cx.windows().into_iter().next().and_then(|handle| {
             handle
-                .update(cx, |_, window, cx| thumb.clone().get_render_image(window, cx))
+                .update(cx, |_, window, cx| {
+                    thumb.clone().get_render_image(window, cx)
+                })
                 .ok()
                 .flatten()
         });

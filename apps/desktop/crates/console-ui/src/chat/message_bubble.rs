@@ -877,14 +877,21 @@ impl RenderOnce for AssistantMessageBubble {
                         AssistantContentPart::Image { data, mime_type } => {
                             let decoded =
                                 crate::chat::image::cached_inline_image_state(data, mime_type);
-                            let crate::chat::image::WorkspaceImageState::Ready { image, full, dims } =
-                                decoded
+                            let crate::chat::image::WorkspaceImageState::Ready {
+                                image,
+                                full,
+                                dims,
+                            } = decoded
                             else {
                                 let text = match decoded {
-                                    crate::chat::image::WorkspaceImageState::Failed => "Image unavailable",
+                                    crate::chat::image::WorkspaceImageState::Failed => {
+                                        "Image unavailable"
+                                    }
                                     _ => "Loading…",
                                 };
-                                return crate::chat::image::image_notice(text, 240.0, 120.0, &theme);
+                                return crate::chat::image::image_notice(
+                                    text, 240.0, 120.0, &theme,
+                                );
                             };
                             let scale_factor = window.scale_factor();
                             let sized = dims.and_then(|(w, h)| {

@@ -99,24 +99,31 @@ fn server_line(host: Option<&str>, branch: Option<&str>, theme: Theme) -> gpui::
                     .flex_none()
                     .child(app_icon(IconName::Server, 11.0, theme.text_ghost)),
             )
-            .child(div().flex_none().whitespace_nowrap().child(host.to_string()))
+            .child(
+                div()
+                    .flex_none()
+                    .whitespace_nowrap()
+                    .child(host.to_string()),
+            )
         })
         .when_some(branch, |line, branch| {
-            line.when(host.is_some(), |line| line.child(div().flex_none().child("·")))
-                .child(
-                    div()
-                        .flex_none()
-                        .child(app_icon(IconName::GitBranch, 11.0, theme.text_ghost)),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .text_ellipsis()
-                        .child(branch.to_string()),
-                )
+            line.when(host.is_some(), |line| {
+                line.child(div().flex_none().child("·"))
+            })
+            .child(
+                div()
+                    .flex_none()
+                    .child(app_icon(IconName::GitBranch, 11.0, theme.text_ghost)),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .child(branch.to_string()),
+            )
         })
 }
 

@@ -299,11 +299,7 @@ where
         .rounded(px(999.0))
         .border_1()
         .border_color(if enabled { accent } else { border })
-        .bg(if enabled {
-            accent
-        } else {
-            overlay
-        })
+        .bg(if enabled { accent } else { overlay })
         .cursor_pointer()
         .on_mouse_down(MouseButton::Left, move |_, window, cx| {
             cx.stop_propagation();
