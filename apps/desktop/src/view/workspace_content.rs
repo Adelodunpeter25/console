@@ -860,9 +860,12 @@ impl ConsoleDesktopApp {
         div()
             .size_full()
             .min_h_0()
+            .flex()
+            .flex_col()
             .child(
                 div()
                     .h(px(28.0))
+                    .flex_none()
                     .flex()
                     .justify_end()
                     .px(px(8.0))
@@ -886,8 +889,9 @@ impl ConsoleDesktopApp {
                                 14.0,
                                 theme.text_secondary,
                             )),
-                    )
-                    .child(
+                    ),
+            )
+            .child(
                 div().flex_1().min_h_0().child(
                 console_ui::FileTreeView::new(
                     tree,
@@ -902,7 +906,6 @@ impl ConsoleDesktopApp {
                 .on_open_browser(Some(on_open_browser))
                 .track_scroll(scroll_handle),
                 ),
-                    ),
             )
             .into_any_element()
     }

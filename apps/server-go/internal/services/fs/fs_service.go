@@ -167,14 +167,17 @@ func (s *FsService) ListAllEntries(targetPath string, maxDepth int, showHidden b
 		ignored := IgnoredPaths(resolved)
 		visible := make([]os.DirEntry, 0, len(dirEntries))
 		hiddenByEntry := make(map[string]bool, len(dirEntries))
+		gitIgnored := make(map[string]bool)
 		for _, de := range dirEntries {
 			abs := filepath.Join(dir, de.Name())
 			rel, _ := filepath.Rel(resolved, abs)
 			rel = filepath.ToSlash(rel)
-			hidden := utils.IsHiddenName(de.Name()) || ignored[rel] || ignored[rel+"/"]
+			isIgnored := ignored[rel] || ignored[rel+"/"]
+			hidden := utils.IsHiddenName(de.Name()) || isIgnored
 			if hidden && !showHidden {
 				continue
 			}
+			gitIgnored[de.Name()] = isIgnored
 			if utils.IsPathIgnored(de.Name()) {
 				continue
 			}
@@ -211,7 +214,7 @@ func (s *FsService) ListAllEntries(targetPath string, maxDepth int, showHidden b
 		}
 		// Interleave children DFS-style after their parent directory.
 		for i, entry := range local {
-			if !entry.IsDir {
+			if !entry.IsDir || gitIgnored[entry.Name] {
 				continue
 			}
 			children := walk(entry.Path, depth+1)
