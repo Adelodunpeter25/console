@@ -7,9 +7,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
@@ -29,24 +29,32 @@ val LocalChatSessionId = androidx.compose.runtime.compositionLocalOf<String?> { 
  * Bounded height, alt caption, and a quiet fallback when the fetch fails.
  */
 @Composable
-fun WorkspaceImage(path: String, alt: String?, modifier: Modifier = Modifier) {
+fun WorkspaceImage(
+    path: String,
+    alt: String?,
+    modifier: Modifier = Modifier,
+) {
     val trimmed = path.trim()
     val isData = trimmed.startsWith("data:", ignoreCase = true)
-    val isDirectModel = trimmed.startsWith("http://", ignoreCase = true) ||
-        trimmed.startsWith("https://", ignoreCase = true) || isData
+    val isDirectModel =
+        trimmed.startsWith("http://", ignoreCase = true) ||
+            trimmed.startsWith("https://", ignoreCase = true) ||
+            isData
     val absPath = if (isDirectModel) trimmed else (chatImagePath(trimmed) ?: trimmed)
     val chatId = LocalChatSessionId.current
-    val key = when {
-        !isDirectModel -> ChatImageLoader.workspaceKey(chatId, absPath)
-        isData -> ChatImageLoader.dataUriKey(trimmed)
-        else -> trimmed
-    }
-    val load by produceState<ImageLoad>(ImageLoad.Loading, absPath, chatId, isDirectModel) {
-        value = if (isDirectModel) {
-            ImageLoad.Ready(trimmed)
-        } else {
-            ChatImageLoader.loadWorkspace(chatId, absPath)?.let { ImageLoad.Ready(it) } ?: ImageLoad.Failed
+    val key =
+        when {
+            !isDirectModel -> ChatImageLoader.workspaceKey(chatId, absPath)
+            isData -> ChatImageLoader.dataUriKey(trimmed)
+            else -> trimmed
         }
+    val load by produceState<ImageLoad>(ImageLoad.Loading, absPath, chatId, isDirectModel) {
+        value =
+            if (isDirectModel) {
+                ImageLoad.Ready(trimmed)
+            } else {
+                ChatImageLoader.loadWorkspace(chatId, absPath)?.let { ImageLoad.Ready(it) } ?: ImageLoad.Failed
+            }
     }
     val caption = alt?.takeIf { it.isNotBlank() }.orEmpty()
     var preview by remember { mutableStateOf<Any?>(null) }

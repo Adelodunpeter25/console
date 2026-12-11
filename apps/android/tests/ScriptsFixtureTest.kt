@@ -20,17 +20,18 @@ import java.io.File
  * proto/testdata/scripts and are shared by Go, Rust, and Kotlin.
  */
 class ScriptsFixtureTest {
-    private val moshi: Moshi = Moshi.Builder()
-        .add(WireJsonAdapterFactory())
-        .build()
+    private val moshi: Moshi =
+        Moshi
+            .Builder()
+            .add(WireJsonAdapterFactory())
+            .build()
     private val resultAdapter = moshi.adapter(ProjectScriptsResult::class.java)
     private val scriptAdapter = moshi.adapter(ProjectScript::class.java)
     private val runAdapter = moshi.adapter(ScriptRun::class.java)
     private val eventAdapter = moshi.adapter(ScriptRunEvent::class.java)
     private val stopAdapter = moshi.adapter(StopScriptRunResponse::class.java)
 
-    private fun fixture(name: String): String =
-        File("../../../proto/testdata/scripts/$name").readText().trim()
+    private fun fixture(name: String): String = File("../../../proto/testdata/scripts/$name").readText().trim()
 
     @Test
     fun decodesGoldenScriptsFixture() {

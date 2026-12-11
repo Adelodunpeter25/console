@@ -41,7 +41,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -52,11 +51,12 @@ import com.console.mobile.AppContainer
 import com.console.mobile.data.model.displayName
 import com.console.mobile.data.model.isBooted
 import com.console.mobile.data.model.isBooting
-import console.v1.DeviceDescriptor
 import com.console.mobile.ui.components.common.new.EmptyView
 import com.console.mobile.ui.components.common.new.HeaderIconButton
 import com.console.mobile.ui.components.common.new.PageHeader
+import com.console.mobile.ui.components.common.new.TintPill
 import com.console.mobile.ui.theme.NewTheme
+import console.v1.DeviceDescriptor
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.ChevronDown
 import io.github.lyxnx.compose.ui.tablericons.outline.DeviceMobile
@@ -69,20 +69,23 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import com.console.mobile.ui.components.common.new.EmptyView
-import com.console.mobile.ui.components.common.new.TintPill
 
-private class AndroidBridge(private val onStatus: (String) -> Unit) {
+private class AndroidBridge(
+    private val onStatus: (String) -> Unit,
+) {
     @JavascriptInterface
     fun postMessage(json: String) {
         try {
-            val root = kotlinx.serialization.json.Json.parseToJsonElement(json) as? kotlinx.serialization.json.JsonObject ?: return
+            val root =
+                kotlinx.serialization.json.Json
+                    .parseToJsonElement(json) as? kotlinx.serialization.json.JsonObject ?: return
             val type = root["type"]?.toString()?.trim('"')
             if (type == "status") {
                 val status = root["status"]?.toString()?.trim('"') ?: ""
                 onStatus(status)
             }
-        } catch (_: Exception) {}
+        } catch (_: Exception) {
+        }
     }
 }
 
@@ -93,7 +96,9 @@ fun DevicesScreen(
     onBack: (() -> Unit)? = null,
 ) {
     val repo = AppContainer.deviceRepository
-    val server = com.console.mobile.ui.components.common.new.rememberChatServer()
+    val server =
+        com.console.mobile.ui.components.common.new
+            .rememberChatServer()
     val serverId = server.serverId
     val devices by repo.devices.collectAsStateWithLifecycle()
     val isLoading by repo.isLoading.collectAsStateWithLifecycle()
@@ -141,9 +146,10 @@ fun DevicesScreen(
         val dev = selectedDevice
         if (dev != null && dev.isBooted) {
             val streamUrl = repo.getStreamUrl(serverId ?: return@LaunchedEffect, dev.id, dev.platform)
-            val config = buildJsonObject {
-                put("streamUrl", streamUrl)
-            }.toString()
+            val config =
+                buildJsonObject {
+                    put("streamUrl", streamUrl)
+                }.toString()
             val escaped = config.replace("\\", "\\\\").replace("'", "\\'")
             wv.evaluateJavascript("window.__consoleDevice && window.__consoleDevice.start('$escaped')", null)
         } else {
@@ -153,9 +159,10 @@ fun DevicesScreen(
     }
 
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(NewTheme.Background),
+        modifier =
+            modifier
+                .fillMaxSize()
+                .background(NewTheme.Background),
     ) {
         PageHeader(
             title = "Devices",
@@ -176,24 +183,26 @@ fun DevicesScreen(
             },
         )
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .clip(RoundedCornerShape(NewTheme.FieldRadius))
-                .background(NewTheme.Card)
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .clip(RoundedCornerShape(NewTheme.FieldRadius))
+                    .background(NewTheme.Card)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Box(modifier = Modifier.weight(1f)) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(40.dp)
-                        .clip(RoundedCornerShape(NewTheme.ChipRadius))
-                        .background(NewTheme.Raised)
-                        .clickable { dropdownExpanded = true }
-                        .padding(horizontal = 12.dp),
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .height(40.dp)
+                            .clip(RoundedCornerShape(NewTheme.ChipRadius))
+                            .background(NewTheme.Raised)
+                            .clickable { dropdownExpanded = true }
+                            .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
@@ -213,12 +222,22 @@ fun DevicesScreen(
                     )
                     selectedDevice?.let { dev ->
                         // Same status colours as the chat list: working = accent, ready = green.
-                        val badgeColor = when {
-                            isBooting -> NewTheme.Accent
-                            dev.isBooted -> NewTheme.Success
-                            else -> NewTheme.TextMuted
-                        }
-                        TintPill(if (isBooting) "Booting" else if (dev.isBooted) "Ready" else dev.state, badgeColor)
+                        val badgeColor =
+                            when {
+                                isBooting -> NewTheme.Accent
+                                dev.isBooted -> NewTheme.Success
+                                else -> NewTheme.TextMuted
+                            }
+                        TintPill(
+                            if (isBooting) {
+                                "Booting"
+                            } else if (dev.isBooted) {
+                                "Ready"
+                            } else {
+                                dev.state
+                            },
+                            badgeColor,
+                        )
                         Spacer(Modifier.width(8.dp))
                     }
                     Icon(
@@ -278,7 +297,12 @@ fun DevicesScreen(
                 if (isLoading) {
                     CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = NewTheme.TextPrimary)
                 } else {
-                    Icon(TablerIcons.Outline.Refresh, contentDescription = "Refresh", tint = NewTheme.TextSecondary, modifier = Modifier.size(18.dp))
+                    Icon(
+                        TablerIcons.Outline.Refresh,
+                        contentDescription = "Refresh",
+                        tint = NewTheme.TextSecondary,
+                        modifier = Modifier.size(18.dp),
+                    )
                 }
             }
 
@@ -351,25 +375,39 @@ fun DevicesScreen(
                             // but the stream socket is usually plain ws:// on a LAN.
                             settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                             setBackgroundColor(0xFF0A0A0B.toInt())
-                            addJavascriptInterface(AndroidBridge { s ->
-                                streamStatus = s
-                            }, "AndroidBridge")
-                            webChromeClient = object : WebChromeClient() {
-                                override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
-                                    Log.d("DevicesPlayer", "${consoleMessage.message()} -- From line ${consoleMessage.lineNumber()} of ${consoleMessage.sourceId()}")
-                                    return true
+                            addJavascriptInterface(
+                                AndroidBridge { s ->
+                                    streamStatus = s
+                                },
+                                "AndroidBridge",
+                            )
+                            webChromeClient =
+                                object : WebChromeClient() {
+                                    override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
+                                        Log.d(
+                                            "DevicesPlayer",
+                                            "${consoleMessage.message()} -- From line ${consoleMessage.lineNumber()} of ${consoleMessage.sourceId()}",
+                                        )
+                                        return true
+                                    }
                                 }
-                            }
-                            webViewClient = object : WebViewClient() {
-                                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-                                    if (request.url.toString() != DEVICES_PLAYER_URL) return null
-                                    return WebResourceResponse("text/html", "utf-8", view.context.assets.open(DEVICES_PLAYER_ASSET))
-                                }
+                            webViewClient =
+                                object : WebViewClient() {
+                                    override fun shouldInterceptRequest(
+                                        view: WebView,
+                                        request: WebResourceRequest,
+                                    ): WebResourceResponse? {
+                                        if (request.url.toString() != DEVICES_PLAYER_URL) return null
+                                        return WebResourceResponse("text/html", "utf-8", view.context.assets.open(DEVICES_PLAYER_ASSET))
+                                    }
 
-                                override fun onPageFinished(view: WebView, url: String?) {
-                                    if (url == DEVICES_PLAYER_URL) pageReady = true
+                                    override fun onPageFinished(
+                                        view: WebView,
+                                        url: String?,
+                                    ) {
+                                        if (url == DEVICES_PLAYER_URL) pageReady = true
+                                    }
                                 }
-                            }
                             loadUrl(DEVICES_PLAYER_URL)
                             webViewRef = this
                         }
@@ -396,16 +434,21 @@ fun DevicesScreen(
 
 /** Human-readable stream state, so a dead stream isn't just a blank panel. */
 @Composable
-private fun StreamStatusOverlay(device: DeviceDescriptor, status: String, isBooting: Boolean) {
-    val message = when {
-        isBooting -> "Booting ${device.displayName}…"
-        !device.isBooted -> "${device.displayName} is not running. Tap play to boot it."
-        status == "streaming" -> null
-        status == "idle" || status == "ready" || status == "connecting" -> "Connecting…"
-        status == "waiting for video" -> "Waiting for video…"
-        status == "disconnected" -> "Stream disconnected. Retrying…"
-        else -> status
-    } ?: return
+private fun StreamStatusOverlay(
+    device: DeviceDescriptor,
+    status: String,
+    isBooting: Boolean,
+) {
+    val message =
+        when {
+            isBooting -> "Booting ${device.displayName}…"
+            !device.isBooted -> "${device.displayName} is not running. Tap play to boot it."
+            status == "streaming" -> null
+            status == "idle" || status == "ready" || status == "connecting" -> "Connecting…"
+            status == "waiting for video" -> "Waiting for video…"
+            status == "disconnected" -> "Stream disconnected. Retrying…"
+            else -> status
+        } ?: return
     val isError = status == "disconnected" || status.contains("unavailable") || status.contains("error")
     Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
         Text(

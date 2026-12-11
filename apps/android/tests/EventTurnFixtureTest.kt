@@ -18,16 +18,19 @@ import java.io.File
  * schema and context numbers stay JSON numbers.
  */
 class EventTurnFixtureTest {
-    private val moshi: Moshi = Moshi.Builder()
-        .add(WireJsonAdapterFactory())
-        .build()
+    private val moshi: Moshi =
+        Moshi
+            .Builder()
+            .add(WireJsonAdapterFactory())
+            .build()
     private val turnAdapter = moshi.adapter(AgentAssistantMessage::class.java)
 
-    private fun fixture(name: String): String =
-        File("../../../proto/testdata/event/$name").readText().trim()
+    private fun fixture(name: String): String = File("../../../proto/testdata/event/$name").readText().trim()
 
     private fun frame(name: String): kotlinx.serialization.json.JsonObject =
-        kotlinx.serialization.json.Json.parseToJsonElement(fixture(name)).jsonObject
+        kotlinx.serialization.json.Json
+            .parseToJsonElement(fixture(name))
+            .jsonObject
 
     @Test
     fun decodesGoldenTurnFrame() {
@@ -41,7 +44,11 @@ class EventTurnFixtureTest {
         assertEquals(2, ui.content.size)
         val toolCall = ui.content.filterIsInstance<ToolCallPart>().single()
         assertEquals("c1", toolCall.call.id)
-        assertTrue(toolCall.call.arguments.toString().contains("ls"))
+        assertTrue(
+            toolCall.call.arguments
+                .toString()
+                .contains("ls"),
+        )
     }
 
     @Test

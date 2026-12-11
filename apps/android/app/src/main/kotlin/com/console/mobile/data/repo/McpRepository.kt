@@ -2,7 +2,6 @@ package com.console.mobile.data.repo
 
 import com.console.mobile.data.model.McpOAuthCallbackPayload
 import com.console.mobile.data.model.McpSavePayload
-import console.v1.McpServerStatus as McpServerEntry
 import com.console.mobile.data.store.McpStateHolder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -10,6 +9,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import console.v1.McpServerStatus as McpServerEntry
 
 /**
  * MCP servers: list / save / delete / connect / disconnect plus the OAuth
@@ -25,6 +25,7 @@ class McpRepository(
     companion object {
         /** Poll cadence mirrors the desktop client's 250ms. */
         const val POLL_MS = 250L
+
         /** Upper bound waiting for discovery + registration before auth. */
         const val SETTLE_TIMEOUT_MS = 60_000L
     }
@@ -43,7 +44,11 @@ class McpRepository(
         }
     }
 
-    suspend fun saveServer(serverId: String, payload: McpSavePayload, id: String? = null): Boolean {
+    suspend fun saveServer(
+        serverId: String,
+        payload: McpSavePayload,
+        id: String? = null,
+    ): Boolean {
         val api = servers.api(serverId) ?: return false
         mcpState.patch(serverId) { it.copy(error = null) }
         setBusy(serverId, id, true)
@@ -62,7 +67,10 @@ class McpRepository(
         }
     }
 
-    fun deleteServer(serverId: String, id: String) {
+    fun deleteServer(
+        serverId: String,
+        id: String,
+    ) {
         val api = servers.api(serverId) ?: return
         scope.launch {
             setBusy(serverId, id, true)
@@ -78,7 +86,10 @@ class McpRepository(
         }
     }
 
-    fun disconnectServer(serverId: String, id: String) {
+    fun disconnectServer(
+        serverId: String,
+        id: String,
+    ) {
         val api = servers.api(serverId) ?: return
         scope.launch {
             setBusy(serverId, id, true)
@@ -101,7 +112,11 @@ class McpRepository(
      * caller opens `authUrl` on `needs_auth` and forwards the captured
      * result via [forwardOAuthCallback], then calls [awaitTerminal].
      */
-    suspend fun startConnect(serverId: String, id: String, redirectUri: String?): McpServerEntry? {
+    suspend fun startConnect(
+        serverId: String,
+        id: String,
+        redirectUri: String?,
+    ): McpServerEntry? {
         val api = servers.api(serverId) ?: return null
         return try {
             withContext(Dispatchers.IO) { api.connectMcpServer(id, redirectUri) }
@@ -114,10 +129,19 @@ class McpRepository(
     }
 
     /** Polls until the row reaches a terminal state (connected / error / disconnected). */
-    suspend fun awaitTerminal(serverId: String, id: String, timeoutMs: Long = 90_000L): McpServerEntry? =
-        pollUntil(serverId, id, timeoutMs) { it.status != "connecting" && it.status != "needs_auth" }
+    suspend fun awaitTerminal(
+        serverId: String,
+        id: String,
+        timeoutMs: Long = 90_000L,
+    ): McpServerEntry? = pollUntil(serverId, id, timeoutMs) { it.status != "connecting" && it.status != "needs_auth" }
 
-    suspend fun forwardOAuthCallback(serverId: String, id: String, state: String, code: String?, error: String?): Boolean {
+    suspend fun forwardOAuthCallback(
+        serverId: String,
+        id: String,
+        state: String,
+        code: String?,
+        error: String?,
+    ): Boolean {
         val api = servers.api(serverId) ?: return false
         return try {
             withContext(Dispatchers.IO) {
@@ -142,7 +166,12 @@ class McpRepository(
         }
     }
 
-    private suspend fun pollUntil(serverId: String, id: String, timeoutMs: Long, done: (McpServerEntry) -> Boolean): McpServerEntry? {
+    private suspend fun pollUntil(
+        serverId: String,
+        id: String,
+        timeoutMs: Long,
+        done: (McpServerEntry) -> Boolean,
+    ): McpServerEntry? {
         val api = servers.api(serverId) ?: return null
         val deadline = System.currentTimeMillis() + timeoutMs
         var last: McpServerEntry? = null
@@ -162,7 +191,11 @@ class McpRepository(
         return last
     }
 
-    private fun setBusy(serverId: String, id: String?, busy: Boolean) {
+    private fun setBusy(
+        serverId: String,
+        id: String?,
+        busy: Boolean,
+    ) {
         if (id == null) return
         mcpState.patch(serverId) {
             it.copy(busyServerIds = if (busy) it.busyServerIds + id else it.busyServerIds - id)

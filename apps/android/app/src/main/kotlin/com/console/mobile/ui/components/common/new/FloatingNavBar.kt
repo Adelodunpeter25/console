@@ -49,6 +49,7 @@ enum class FloatingNavTab { Chats, PullRequests, Usage, Settings }
  * active workspaces (Chat, Files, Terminal) so they keep full vertical space.
  */
 /** The bar, its selected tab and the new-chat button are all full pills/circles. */
+
 /** The bar's height; [FloatingBarClearance] in Header.kt is derived from it. */
 internal val NavBarHeight = 62.dp
 private val BarShape = CircleShape
@@ -64,34 +65,36 @@ fun FloatingNavBar(
     hazeState: HazeState? = null,
 ) {
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(
-            modifier = Modifier
-                .weight(1f)
-                .height(NavBarHeight)
-                .shadow(12.dp, BarShape, ambientColor = Color.Black, spotColor = Color.Black)
-                .clip(BarShape)
-                .then(
-                    if (hazeState != null) {
-                        Modifier.hazeEffect(
-                            state = hazeState,
-                            style = HazeStyle(
-                                backgroundColor = NewTheme.Card,
-                                tint = HazeTint(NewTheme.Card.copy(alpha = 0.72f)),
-                                blurRadius = 20.dp,
-                            ),
-                        )
-                    } else {
-                        Modifier.background(NewTheme.Card)
-                    }
-                )
-                .border(1.dp, NewTheme.CardBorder, BarShape)
-                .padding(4.dp),
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .height(NavBarHeight)
+                    .shadow(12.dp, BarShape, ambientColor = Color.Black, spotColor = Color.Black)
+                    .clip(BarShape)
+                    .then(
+                        if (hazeState != null) {
+                            Modifier.hazeEffect(
+                                state = hazeState,
+                                style =
+                                    HazeStyle(
+                                        backgroundColor = NewTheme.Card,
+                                        tint = HazeTint(NewTheme.Card.copy(alpha = 0.72f)),
+                                        blurRadius = 20.dp,
+                                    ),
+                            )
+                        } else {
+                            Modifier.background(NewTheme.Card)
+                        },
+                    ).border(1.dp, NewTheme.CardBorder, BarShape)
+                    .padding(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             NavPillItem(
@@ -133,21 +136,21 @@ fun FloatingNavBar(
         )
         val fabShape = BarShape
         Box(
-            modifier = Modifier
-                .size(NavBarHeight)
-                .graphicsLayer {
-                    scaleX = fabScale
-                    scaleY = fabScale
-                }
-                .shadow(12.dp, fabShape, ambientColor = Color.Black, spotColor = Color.Black)
-                .clip(fabShape)
-                .background(NewTheme.Accent)
-                .clickable(
-                    interactionSource = fabInteraction,
-                    indication = null,
-                    onClickLabel = "New chat",
-                    onClick = onNewChat,
-                ),
+            modifier =
+                Modifier
+                    .size(NavBarHeight)
+                    .graphicsLayer {
+                        scaleX = fabScale
+                        scaleY = fabScale
+                    }.shadow(12.dp, fabShape, ambientColor = Color.Black, spotColor = Color.Black)
+                    .clip(fabShape)
+                    .background(NewTheme.Accent)
+                    .clickable(
+                        interactionSource = fabInteraction,
+                        indication = null,
+                        onClickLabel = "New chat",
+                        onClick = onNewChat,
+                    ),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -187,20 +190,20 @@ private fun NavPillItem(
         label = "navPillTint",
     )
     Box(
-        modifier = modifier
-            .height(NavBarHeight - 8.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(TabShape)
-            .background(bg)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClickLabel = contentDescription,
-                onClick = onClick,
-            ),
+        modifier =
+            modifier
+                .height(NavBarHeight - 8.dp)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }.clip(TabShape)
+                .background(bg)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClickLabel = contentDescription,
+                    onClick = onClick,
+                ),
         contentAlignment = Alignment.Center,
     ) {
         Icon(

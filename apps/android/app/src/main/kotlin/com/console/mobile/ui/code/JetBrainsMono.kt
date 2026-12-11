@@ -21,11 +21,12 @@ import com.console.mobile.R
  * `ResourcesCompat`. The terminal's JetBrains Mono Nerd Font lives in assets —
  * nothing but the terminal canvas reads it.
  */
-val JetBrainsMono: FontFamily = FontFamily(
-    Font(R.font.jetbrains_mono_regular, FontWeight.Normal),
-    Font(R.font.jetbrains_mono_medium, FontWeight.Medium),
-    Font(R.font.jetbrains_mono_bold, FontWeight.Bold),
-)
+val JetBrainsMono: FontFamily =
+    FontFamily(
+        Font(R.font.jetbrains_mono_regular, FontWeight.Normal),
+        Font(R.font.jetbrains_mono_medium, FontWeight.Medium),
+        Font(R.font.jetbrains_mono_bold, FontWeight.Bold),
+    )
 
 /**
  * The same face as an Android [Typeface] for the Sora editor, which paints with
@@ -40,5 +41,4 @@ fun rememberJetBrainsMonoTypeface(): Typeface {
     return remember(context) { loadJetBrainsMono(context) }
 }
 
-private fun loadJetBrainsMono(context: Context): Typeface =
-    ResourcesCompat.getFont(context, R.font.jetbrains_mono_regular) ?: Typeface.MONOSPACE
+private fun loadJetBrainsMono(context: Context): Typeface = ResourcesCompat.getFont(context, R.font.jetbrains_mono_regular) ?: Typeface.MONOSPACE

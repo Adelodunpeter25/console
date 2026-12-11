@@ -64,11 +64,12 @@ fun SectionCard(
 ) {
     val shape = RoundedCornerShape(NewTheme.CardRadius)
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(NewTheme.Card)
-            .border(1.dp, NewTheme.CardBorder, shape),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(NewTheme.Card)
+                .border(1.dp, NewTheme.CardBorder, shape),
         content = content,
     )
 }
@@ -76,12 +77,22 @@ fun SectionCard(
 /** A hairline between rows inside a [Section], inset to line up with the row text. */
 @Composable
 fun SectionDivider(startInset: Dp = 18.dp) {
-    Box(modifier = Modifier.fillMaxWidth().padding(start = startInset, end = 18.dp).height(1.dp).background(NewTheme.Divider))
+    Box(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(start = startInset, end = 18.dp)
+                .height(1.dp)
+                .background(NewTheme.Divider),
+    )
 }
 
 /** Quiet text for an empty/unavailable state inside a [Section]. */
 @Composable
-fun Note(text: String, color: Color = NewTheme.TextSecondary) {
+fun Note(
+    text: String,
+    color: Color = NewTheme.TextSecondary,
+) {
     Text(text, color = color, fontSize = 13.sp, modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp))
 }
 
@@ -104,7 +115,11 @@ fun ActionRow(
 
 /** A row that opens another screen: icon, title, a one-line summary and a chevron. */
 @Composable
-fun NavRow(icon: ImageVector, title: String, onClick: () -> Unit) {
+fun NavRow(
+    icon: ImageVector,
+    title: String,
+    onClick: () -> Unit,
+) {
     Row(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,

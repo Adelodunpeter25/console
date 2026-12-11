@@ -1,22 +1,17 @@
 package com.console.mobile.feature.home
 
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.shape.RoundedCornerShape
-import io.github.lyxnx.compose.ui.tablericons.outline.AlertTriangle
-import com.console.mobile.ui.theme.ConsoleMonoFamily
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,22 +22,26 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.console.mobile.core.chat.isSessionTitlePending
 import com.console.mobile.core.util.formatRelativeTime
-import io.github.lyxnx.compose.ui.tablericons.outline.Check
-import com.console.mobile.ui.theme.NewTheme
-import console.v1.SessionListItem
 import com.console.mobile.data.model.SessionRowStatus
-import io.github.lyxnx.compose.ui.tablericons.TablerIcons
-import io.github.lyxnx.compose.ui.tablericons.outline.Bolt
-import io.github.lyxnx.compose.ui.tablericons.outline.Calendar
-import io.github.lyxnx.compose.ui.tablericons.outline.Pencil
 import com.console.mobile.ui.components.common.new.RollingDotSpinner
 import com.console.mobile.ui.components.common.new.ServerIconVector
+import com.console.mobile.ui.theme.ConsoleMonoFamily
+import com.console.mobile.ui.theme.NewTheme
+import console.v1.SessionListItem
+import io.github.lyxnx.compose.ui.tablericons.TablerIcons
+import io.github.lyxnx.compose.ui.tablericons.outline.AlertTriangle
+import io.github.lyxnx.compose.ui.tablericons.outline.Bolt
+import io.github.lyxnx.compose.ui.tablericons.outline.Calendar
+import io.github.lyxnx.compose.ui.tablericons.outline.Check
+import io.github.lyxnx.compose.ui.tablericons.outline.Pencil
 import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -61,11 +60,12 @@ internal fun SessionRow(
 ) {
     val titlePending = isSessionTitlePending(session)
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(NewTheme.FieldRadius))
-            .combinedClickable(onClick = onClick, onLongClick = onLongPress)
-            .padding(horizontal = 4.dp, vertical = 10.dp),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(NewTheme.FieldRadius))
+                .combinedClickable(onClick = onClick, onLongClick = onLongPress)
+                .padding(horizontal = 4.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -73,28 +73,33 @@ internal fun SessionRow(
             contentAlignment = Alignment.Center,
         ) {
             when (rowStatus) {
-                SessionRowStatus.Running -> RollingDotSpinner(
-                    color = NewTheme.Accent,
-                    modifier = Modifier.size(19.dp),
-                )
-                SessionRowStatus.NeedsAttention -> Icon(
-                    TablerIcons.Outline.AlertTriangle,
-                    contentDescription = "Needs attention",
-                    tint = NewTheme.Warning,
-                    modifier = Modifier.size(20.dp),
-                )
-                SessionRowStatus.Unread -> Box(
-                    modifier = Modifier.size(14.dp).clip(CircleShape).background(NewTheme.Accent),
-                )
-                SessionRowStatus.Done -> Icon(
-                    TablerIcons.Outline.Check,
-                    contentDescription = "Ready",
-                    tint = NewTheme.TextMuted,
-                    modifier = Modifier.size(20.dp),
-                )
-                SessionRowStatus.Quiet -> Box(
-                    modifier = Modifier.size(11.dp).clip(CircleShape).background(NewTheme.TextGhost),
-                )
+                SessionRowStatus.Running ->
+                    RollingDotSpinner(
+                        color = NewTheme.Accent,
+                        modifier = Modifier.size(19.dp),
+                    )
+                SessionRowStatus.NeedsAttention ->
+                    Icon(
+                        TablerIcons.Outline.AlertTriangle,
+                        contentDescription = "Needs attention",
+                        tint = NewTheme.Warning,
+                        modifier = Modifier.size(20.dp),
+                    )
+                SessionRowStatus.Unread ->
+                    Box(
+                        modifier = Modifier.size(14.dp).clip(CircleShape).background(NewTheme.Accent),
+                    )
+                SessionRowStatus.Done ->
+                    Icon(
+                        TablerIcons.Outline.Check,
+                        contentDescription = "Ready",
+                        tint = NewTheme.TextMuted,
+                        modifier = Modifier.size(20.dp),
+                    )
+                SessionRowStatus.Quiet ->
+                    Box(
+                        modifier = Modifier.size(11.dp).clip(CircleShape).background(NewTheme.TextGhost),
+                    )
             }
         }
 
@@ -156,35 +161,36 @@ internal fun SessionRow(
             when (session.launch_state) {
                 "provisioning" -> SubLine("Creating worktree…", NewTheme.Accent)
                 "failed" -> SubLine("Worktree failed", NewTheme.Danger)
-                else -> Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (!hostLabel.isNullOrBlank()) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            Icon(
-                                ServerIconVector,
-                                contentDescription = hostLabel,
-                                tint = NewTheme.TextSecondary,
-                                modifier = Modifier.size(12.dp),
-                            )
-                            Text(
-                                hostLabel,
-                                color = NewTheme.TextSecondary,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                else ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (!hostLabel.isNullOrBlank()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Icon(
+                                    ServerIconVector,
+                                    contentDescription = hostLabel,
+                                    tint = NewTheme.TextSecondary,
+                                    modifier = Modifier.size(12.dp),
+                                )
+                                Text(
+                                    hostLabel,
+                                    color = NewTheme.TextSecondary,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        val meta = listOfNotNull(projectName.ifBlank { null }, branch).joinToString(" · ")
+                        if (meta.isNotBlank()) {
+                            SubLine(meta, NewTheme.TextMuted)
                         }
                     }
-                    val meta = listOfNotNull(projectName.ifBlank { null }, branch).joinToString(" · ")
-                    if (meta.isNotBlank()) {
-                        SubLine(meta, NewTheme.TextMuted)
-                    }
-                }
             }
         }
 
@@ -194,8 +200,7 @@ internal fun SessionRow(
 }
 
 /** The unread dot follows the server's row state, not the cached run status. */
-internal fun showsUnreadDot(session: SessionListItem): Boolean =
-    SessionRowStatus.fromValue(session.row_status) == SessionRowStatus.Unread
+internal fun showsUnreadDot(session: SessionListItem): Boolean = SessionRowStatus.fromValue(session.row_status) == SessionRowStatus.Unread
 
 private fun shortRelative(ts: Long): String {
     if (ts <= 0) return ""
@@ -203,7 +208,10 @@ private fun shortRelative(ts: Long): String {
 }
 
 @Composable
-private fun SubLine(text: String, color: androidx.compose.ui.graphics.Color) {
+private fun SubLine(
+    text: String,
+    color: androidx.compose.ui.graphics.Color,
+) {
     Text(
         text,
         color = color,

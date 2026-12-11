@@ -19,7 +19,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,20 +51,29 @@ import kotlinx.coroutines.withContext
  * or the server cannot be reached: the tree then shows no badges rather than
  * wrong ones.
  */
-internal suspend fun loadGitBadges(api: ConsoleApi?, root: String?): Map<String, GitBadgeInfo> = withContext(Dispatchers.IO) {
-    val repo = root ?: return@withContext emptyMap()
-    try {
-        val status = (api ?: return@withContext emptyMap()).getGitStatus(repo) ?: return@withContext emptyMap()
-        val files = status.files
-        gitBadges(files.map { it.path }, files.map { it.status })
-    } catch (_: Exception) {
-        emptyMap()
+internal suspend fun loadGitBadges(
+    api: ConsoleApi?,
+    root: String?,
+): Map<String, GitBadgeInfo> =
+    withContext(Dispatchers.IO) {
+        val repo = root ?: return@withContext emptyMap()
+        try {
+            val status = (api ?: return@withContext emptyMap()).getGitStatus(repo) ?: return@withContext emptyMap()
+            val files = status.files
+            gitBadges(files.map { it.path }, files.map { it.status })
+        } catch (_: Exception) {
+            emptyMap()
+        }
     }
-}
 
 internal enum class TreeKind { Entry, Loading, Empty }
 
-internal data class FlatRow(val key: String, val kind: TreeKind, val entry: FsTreeEntry? = null, val depth: Int)
+internal data class FlatRow(
+    val key: String,
+    val kind: TreeKind,
+    val entry: FsTreeEntry? = null,
+    val depth: Int,
+)
 
 internal fun flattenTree(
     roots: List<FsTreeEntry>,
@@ -75,7 +83,11 @@ internal fun flattenTree(
     showHidden: Boolean = false,
 ): List<FlatRow> {
     val out = mutableListOf<FlatRow>()
-    fun visit(list: List<FsTreeEntry>, depth: Int) {
+
+    fun visit(
+        list: List<FsTreeEntry>,
+        depth: Int,
+    ) {
         val sorted = list.sortedWith(compareBy({ !it.is_dir }, { it.name.lowercase() }))
         for (e in sorted) {
             if (e.is_hidden && !showHidden) continue
@@ -87,9 +99,10 @@ internal fun flattenTree(
                     // expanded folder with no children and no fetch in flight
                     // is one whose load failed, and a spinner there would spin
                     // forever.
-                    children[e.path] == null -> if (loading.contains(e.path)) {
-                        out.add(FlatRow("loading:${e.path}", TreeKind.Loading, null, depth + 1))
-                    }
+                    children[e.path] == null ->
+                        if (loading.contains(e.path)) {
+                            out.add(FlatRow("loading:${e.path}", TreeKind.Loading, null, depth + 1))
+                        }
                     kids.isEmpty() -> out.add(FlatRow("empty:${e.path}", TreeKind.Empty, null, depth + 1))
                     else -> visit(kids, depth + 1)
                 }
@@ -112,11 +125,31 @@ internal fun FlatTreeRow(
     onOpenHtmlEditor: () -> Unit,
 ) {
     when (row.kind) {
-        TreeKind.Loading -> Row(modifier = Modifier.fillMaxWidth().padding(start = (16 + row.depth * 18).dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            CircularProgressIndicator(color = NewTheme.TextMuted, strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
-            Text("Loading…", color = NewTheme.TextMuted, fontSize = 13.sp, modifier = Modifier.padding(start = 8.dp))
-        }
-        TreeKind.Empty -> Text("(empty)", color = NewTheme.TextMuted, fontSize = 13.sp, fontStyle = FontStyle.Italic, modifier = Modifier.padding(start = (16 + row.depth * 18).dp, top = 2.dp, bottom = 8.dp))
+        TreeKind.Loading ->
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(start = (16 + row.depth * 18).dp).padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CircularProgressIndicator(color = NewTheme.TextMuted, strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
+                Text("Loading…", color = NewTheme.TextMuted, fontSize = 13.sp, modifier = Modifier.padding(start = 8.dp))
+            }
+        TreeKind.Empty ->
+            Text(
+                "(empty)",
+                color = NewTheme.TextMuted,
+                fontSize = 13.sp,
+                fontStyle = FontStyle.Italic,
+                modifier =
+                    Modifier.padding(
+                        start =
+                            (
+                                16 +
+                                    row.depth * 18
+                            ).dp,
+                        top = 2.dp,
+                        bottom = 8.dp,
+                    ),
+            )
         TreeKind.Entry -> {
             val entry = row.entry ?: return
             TreeRowEntry(
@@ -148,20 +181,26 @@ internal fun TreeRowEntry(
     var htmlMenuOpen by remember { mutableStateOf(false) }
     Box(modifier = Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.fillMaxWidth()
-                .background(if (selected) Color.White.copy(alpha = 0.06f) else Color.Transparent)
-                .clickable {
-                    when {
-                        entry.is_dir -> onPressDir()
-                        isHtml -> htmlMenuOpen = true
-                        else -> onPressFile()
-                    }
-                }
-                .padding(start = (16 + depth * 18).dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .background(if (selected) Color.White.copy(alpha = 0.06f) else Color.Transparent)
+                    .clickable {
+                        when {
+                            entry.is_dir -> onPressDir()
+                            isHtml -> htmlMenuOpen = true
+                            else -> onPressFile()
+                        }
+                    }.padding(start = (16 + depth * 18).dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (entry.is_dir) {
-                Icon(if (expanded) TablerIcons.Outline.ChevronUp else TablerIcons.Outline.ChevronRight, contentDescription = null, tint = NewTheme.TextMuted, modifier = Modifier.size(14.dp))
+                Icon(
+                    if (expanded) TablerIcons.Outline.ChevronUp else TablerIcons.Outline.ChevronRight,
+                    contentDescription = null,
+                    tint = NewTheme.TextMuted,
+                    modifier = Modifier.size(14.dp),
+                )
             } else {
                 Box(modifier = Modifier.size(14.dp))
             }
@@ -193,7 +232,13 @@ internal fun TreeRowEntry(
             // The letter sits after the name, so a long name truncates instead of
             // pushing the badge off the row.
             if (badge != null) {
-                Text(badge.label, color = gitRoleColor(badge.role), fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(14.dp))
+                Text(
+                    badge.label,
+                    color = gitRoleColor(badge.role),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.width(14.dp),
+                )
             }
         }
         if (isHtml) {

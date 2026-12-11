@@ -36,17 +36,26 @@ import io.ratex.RaTeXRenderer
 private const val INLINE_SP = 15f
 private const val DISPLAY_SP = 19f
 
-private data class TypesetKey(val latex: String, val display: Boolean, val color: Int, val fontPx: Float)
+private data class TypesetKey(
+    val latex: String,
+    val display: Boolean,
+    val color: Int,
+    val fontPx: Float,
+)
 
 /** Typeset formulas, so a settled message does not re-typeset on every recomposition. */
 private object TypesetCache {
     private const val LIMIT = 128
-    private val entries = object : LinkedHashMap<TypesetKey, RaTeXRenderer?>(LIMIT, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<TypesetKey, RaTeXRenderer?>?) = size > LIMIT
-    }
+    private val entries =
+        object : LinkedHashMap<TypesetKey, RaTeXRenderer?>(LIMIT, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<TypesetKey, RaTeXRenderer?>?) = size > LIMIT
+        }
 
     @Synchronized
-    fun get(key: TypesetKey, build: () -> RaTeXRenderer?): RaTeXRenderer? {
+    fun get(
+        key: TypesetKey,
+        build: () -> RaTeXRenderer?,
+    ): RaTeXRenderer? {
         if (entries.containsKey(key)) return entries[key]
         return build().also { entries[key] = it }
     }
@@ -56,7 +65,13 @@ private object TypesetCache {
  * Typeset [latex], or null when RaTeX cannot parse it. A half-streamed formula
  * is the common case, so the caller shows the source text instead.
  */
-internal fun typeset(context: Context, latex: String, display: Boolean, color: Int, fontPx: Float): RaTeXRenderer? =
+internal fun typeset(
+    context: Context,
+    latex: String,
+    display: Boolean,
+    color: Int,
+    fontPx: Float,
+): RaTeXRenderer? =
     TypesetCache.get(TypesetKey(latex.trim(), display, color, fontPx)) {
         runCatching {
             // Idempotent; loads the bundled KaTeX faces on first use.
@@ -67,7 +82,10 @@ internal fun typeset(context: Context, latex: String, display: Boolean, color: I
 
 /** A formula drawn at its own size. */
 @Composable
-internal fun Latex(expression: String, display: Boolean) {
+internal fun Latex(
+    expression: String,
+    display: Boolean,
+) {
     val context = LocalContext.current
     val density = LocalDensity.current
     val color = NewTheme.TextPrimary.toArgb()
@@ -100,7 +118,10 @@ internal fun Latex(expression: String, display: Boolean) {
 }
 
 /** Reserved size of an inline formula's placeholder, from the typeset result. */
-internal data class InlineMathSize(val widthSp: Float, val heightSp: Float)
+internal data class InlineMathSize(
+    val widthSp: Float,
+    val heightSp: Float,
+)
 
 @Composable
 internal fun rememberInlineMathSize(expression: String): InlineMathSize {

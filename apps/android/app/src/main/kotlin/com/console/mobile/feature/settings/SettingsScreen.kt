@@ -11,17 +11,29 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import com.console.mobile.ui.components.picker.ServerPickerSheet
-import io.github.lyxnx.compose.ui.tablericons.outline.Adjustments
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.console.mobile.AppContainer
+import com.console.mobile.ui.components.common.new.HeaderIconButton
+import com.console.mobile.ui.components.common.new.NavRow
+import com.console.mobile.ui.components.common.new.PageBottomPadding
+import com.console.mobile.ui.components.common.new.PageHeader
+import com.console.mobile.ui.components.common.new.PageHeaderHeight
+import com.console.mobile.ui.components.common.new.ProvideHazeState
+import com.console.mobile.ui.components.common.new.Section
+import com.console.mobile.ui.components.picker.ServerPickerSheet
+import com.console.mobile.ui.theme.NewTheme
+import dev.chrisbanes.haze.hazeSource
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
+import io.github.lyxnx.compose.ui.tablericons.outline.Adjustments
 import io.github.lyxnx.compose.ui.tablericons.outline.BrandGithubCopilot
 import io.github.lyxnx.compose.ui.tablericons.outline.Folder
 import io.github.lyxnx.compose.ui.tablericons.outline.MessageChatbot
@@ -30,26 +42,6 @@ import io.github.lyxnx.compose.ui.tablericons.outline.PlugConnected
 import io.github.lyxnx.compose.ui.tablericons.outline.Trash
 import io.github.lyxnx.compose.ui.tablericons.outline.UserCircle
 import io.github.lyxnx.compose.ui.tablericons.outline.Wifi
-import com.console.mobile.AppContainer
-import com.console.mobile.ui.components.common.new.ProvideHazeState
-import com.console.mobile.ui.theme.NewTheme
-import dev.chrisbanes.haze.hazeSource
-import com.console.mobile.ui.components.common.new.NavRow
-import com.console.mobile.ui.components.common.new.Section
-import com.console.mobile.ui.components.common.new.HeaderIconButton
-import com.console.mobile.ui.components.common.new.PageHeader
-import com.console.mobile.ui.components.common.new.PageHeaderHeight
-import com.console.mobile.ui.components.common.new.PageBottomPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
-import io.github.lyxnx.compose.ui.tablericons.outline.ChevronRight
 
 enum class SettingsSection { Servers, Providers, Models, Integrations, Projects, DeletedChats, Mcp, Prompts }
 
@@ -89,11 +81,12 @@ fun SettingsScreen(
         when (val s = section) {
             null -> SettingsLanding(onBack = onBackToHome, onOpen = { section = it })
             SettingsSection.Servers -> ServersSettings(onBack = { section = null })
-            SettingsSection.Providers -> ProvidersSettings(onBack = {
-                // Leaving Providers from setup goes back to setup; elsewhere it
-                // returns to the Settings landing list.
-                if (openedFromSetup) onBackToHome() else section = null
-            })
+            SettingsSection.Providers ->
+                ProvidersSettings(onBack = {
+                    // Leaving Providers from setup goes back to setup; elsewhere it
+                    // returns to the Settings landing list.
+                    if (openedFromSetup) onBackToHome() else section = null
+                })
             SettingsSection.Models -> ModelsSettings(onBack = { section = null })
             SettingsSection.Integrations -> IntegrationsSettings(onBack = { section = null })
             SettingsSection.Projects -> ProjectsSettings(onBack = { section = null }, onAddProject = onAddProject)
@@ -105,57 +98,63 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsLanding(onBack: () -> Unit, onOpen: (SettingsSection) -> Unit) {
+private fun SettingsLanding(
+    onBack: () -> Unit,
+    onOpen: (SettingsSection) -> Unit,
+) {
     val envState by AppContainer.environmentsStateHolder.state.collectAsStateWithLifecycle()
-    val shownServerId = com.console.mobile.data.store.settingsServerId(AppContainer.settingsSelection, envState)
+    val shownServerId =
+        com.console.mobile.data.store
+            .settingsServerId(AppContainer.settingsSelection, envState)
     val shownEnv = envState.environments.firstOrNull { it.id == shownServerId }
     var serverPickerOpen by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     ProvideHazeState { hazeState ->
-    Box(modifier = Modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .hazeSource(state = hazeState)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp)
-                .padding(top = PageHeaderHeight, bottom = PageBottomPadding),
-        ) {
-            Section("Connections") {
-                NavRow(icon = TablerIcons.Outline.Wifi, title = "Servers") { onOpen(SettingsSection.Servers) }
-                NavRow(icon = TablerIcons.Outline.UserCircle, title = "Providers") { onOpen(SettingsSection.Providers) }
-            }
-            Section("AI & tools") {
-                NavRow(icon = TablerIcons.Outline.BrandGithubCopilot, title = "Models") { onOpen(SettingsSection.Models) }
-                NavRow(icon = TablerIcons.Outline.Package, title = "Integrations") { onOpen(SettingsSection.Integrations) }
-                NavRow(icon = TablerIcons.Outline.PlugConnected, title = "MCP Servers") { onOpen(SettingsSection.Mcp) }
-                NavRow(icon = TablerIcons.Outline.MessageChatbot, title = "Prompts") { onOpen(SettingsSection.Prompts) }
-            }
-            Section("Projects & chats") {
-                NavRow(icon = TablerIcons.Outline.Folder, title = "Projects") { onOpen(SettingsSection.Projects) }
-                NavRow(icon = TablerIcons.Outline.Trash, title = "Deleted Chats") { onOpen(SettingsSection.DeletedChats) }
-            }
-            AppUpdateSection()
-        }
-        PageHeader(
-            title = "Settings",
-            subtitle = shownEnv?.name,
-            blurred = true,
-            onBack = { onBack() },
-            actions = {
-                if (envState.environments.size > 1) {
-                    HeaderIconButton(
-                        icon = TablerIcons.Outline.Adjustments,
-                        contentDescription = "Switch server",
-                        onClick = { serverPickerOpen = true },
-                        tint = NewTheme.Accent,
-                    )
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .hazeSource(state = hazeState)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp)
+                        .padding(top = PageHeaderHeight, bottom = PageBottomPadding),
+            ) {
+                Section("Connections") {
+                    NavRow(icon = TablerIcons.Outline.Wifi, title = "Servers") { onOpen(SettingsSection.Servers) }
+                    NavRow(icon = TablerIcons.Outline.UserCircle, title = "Providers") { onOpen(SettingsSection.Providers) }
                 }
-            },
-            modifier = Modifier.align(Alignment.TopCenter),
-        )
-    }
+                Section("AI & tools") {
+                    NavRow(icon = TablerIcons.Outline.BrandGithubCopilot, title = "Models") { onOpen(SettingsSection.Models) }
+                    NavRow(icon = TablerIcons.Outline.Package, title = "Integrations") { onOpen(SettingsSection.Integrations) }
+                    NavRow(icon = TablerIcons.Outline.PlugConnected, title = "MCP Servers") { onOpen(SettingsSection.Mcp) }
+                    NavRow(icon = TablerIcons.Outline.MessageChatbot, title = "Prompts") { onOpen(SettingsSection.Prompts) }
+                }
+                Section("Projects & chats") {
+                    NavRow(icon = TablerIcons.Outline.Folder, title = "Projects") { onOpen(SettingsSection.Projects) }
+                    NavRow(icon = TablerIcons.Outline.Trash, title = "Deleted Chats") { onOpen(SettingsSection.DeletedChats) }
+                }
+                AppUpdateSection()
+            }
+            PageHeader(
+                title = "Settings",
+                subtitle = shownEnv?.name,
+                blurred = true,
+                onBack = { onBack() },
+                actions = {
+                    if (envState.environments.size > 1) {
+                        HeaderIconButton(
+                            icon = TablerIcons.Outline.Adjustments,
+                            contentDescription = "Switch server",
+                            onClick = { serverPickerOpen = true },
+                            tint = NewTheme.Accent,
+                        )
+                    }
+                },
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
+        }
     }
 
     if (serverPickerOpen) {

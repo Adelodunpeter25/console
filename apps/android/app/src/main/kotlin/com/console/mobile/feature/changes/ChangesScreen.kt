@@ -25,11 +25,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.flow.drop
-import io.github.lyxnx.compose.ui.tablericons.TablerIcons
-import io.github.lyxnx.compose.ui.tablericons.outline.AlertTriangle
-import io.github.lyxnx.compose.ui.tablericons.outline.GitBranch
-import io.github.lyxnx.compose.ui.tablericons.outline.Search
 import com.console.mobile.AppContainer
 import com.console.mobile.core.chat.projectForSession
 import com.console.mobile.core.util.ChangesRow
@@ -43,7 +38,12 @@ import com.console.mobile.ui.components.common.new.ProvideHazeState
 import com.console.mobile.ui.theme.NewTheme
 import console.v1.GitCommit
 import dev.chrisbanes.haze.hazeSource
+import io.github.lyxnx.compose.ui.tablericons.TablerIcons
+import io.github.lyxnx.compose.ui.tablericons.outline.AlertTriangle
+import io.github.lyxnx.compose.ui.tablericons.outline.GitBranch
+import io.github.lyxnx.compose.ui.tablericons.outline.Search
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -68,8 +68,9 @@ fun ChangesScreen(onBack: () -> Unit) {
     val sessionId = appState.selectedSessionId
     val sessionCwd = sessionId?.let { sessionViews[it]?.sessionCwd }
     val serverProjects = projectState.projectsForChat(sessionId, AppContainer.chatServerRouter.serverOrDefault(sessionId))
-    val project = projectForSession(serverProjects, sessionId?.let { sessionViews[it]?.projectId }, sessionCwd)
-        ?: serverProjects.firstOrNull { it.id == appState.selectedProjectId } ?: serverProjects.firstOrNull()
+    val project =
+        projectForSession(serverProjects, sessionId?.let { sessionViews[it]?.projectId }, sessionCwd)
+            ?: serverProjects.firstOrNull { it.id == appState.selectedProjectId } ?: serverProjects.firstOrNull()
     val repoPath = sessionCwd ?: project?.path
     val serverId = AppContainer.chatServerRouter.serverOrDefault(sessionId)
 
@@ -78,6 +79,7 @@ fun ChangesScreen(onBack: () -> Unit) {
     // checkout would be meaningless, so it is keyed by chat.
     val changesSelection by AppContainer.sessionStateHolder.changesSelection.collectAsStateWithLifecycle()
     val selectedSha = sessionId?.let { changesSelection[it] }
+
     fun selectSha(sha: String?) {
         sessionId?.let { AppContainer.sessionStateHolder.setChangesSelection(it, sha) }
     }
@@ -108,16 +110,21 @@ fun ChangesScreen(onBack: () -> Unit) {
     var searching by remember(repoPath) { mutableStateOf(false) }
 
     fun reload() {
-        val repo = repoPath ?: run { loading = false; return }
+        val repo =
+            repoPath ?: run {
+                loading = false
+                return
+            }
         val sha = selectedSha
         loading = true
         error = null
         scope.launch {
             try {
                 if (sha == null) {
-                    val status = withContext(Dispatchers.IO) {
-                        AppContainer.gitRepository.getStatus(repo, sessionId, serverId)
-                    }
+                    val status =
+                        withContext(Dispatchers.IO) {
+                            AppContainer.gitRepository.getStatus(repo, sessionId, serverId)
+                        }
                     if (status != null && !status.is_git_repository) {
                         error = "This folder is not a git repository."
                         rows = emptyList()
@@ -125,9 +132,13 @@ fun ChangesScreen(onBack: () -> Unit) {
                     }
                     rows = gitChangeRows(status?.files.orEmpty(), repo)
                 } else {
-                    val files = withContext(Dispatchers.IO) {
-                        AppContainer.gitRepository.getCommitFiles(repo, sha, sessionId, serverId)?.files.orEmpty()
-                    }
+                    val files =
+                        withContext(Dispatchers.IO) {
+                            AppContainer.gitRepository
+                                .getCommitFiles(repo, sha, sessionId, serverId)
+                                ?.files
+                                .orEmpty()
+                        }
                     rows = gitChangeRows(files, repo)
                 }
             } catch (e: Exception) {
@@ -144,9 +155,10 @@ fun ChangesScreen(onBack: () -> Unit) {
         loadingMore = true
         scope.launch {
             try {
-                val page = withContext(Dispatchers.IO) {
-                    AppContainer.gitRepository.getCommits(repo, sessionId, serverId, before = cursor, query = searchQuery)
-                }
+                val page =
+                    withContext(Dispatchers.IO) {
+                        AppContainer.gitRepository.getCommits(repo, sessionId, serverId, before = cursor, query = searchQuery)
+                    }
                 if (page != null) {
                     // The list being paged is whichever one is on screen: a
                     // search has its own rows and its own cursor, and appending
@@ -174,9 +186,10 @@ fun ChangesScreen(onBack: () -> Unit) {
         searching = true
         scope.launch {
             try {
-                val page = withContext(Dispatchers.IO) {
-                    AppContainer.gitRepository.getCommits(repo, sessionId, serverId, before = null, query = query)
-                }
+                val page =
+                    withContext(Dispatchers.IO) {
+                        AppContainer.gitRepository.getCommits(repo, sessionId, serverId, before = null, query = query)
+                    }
                 searchResults = page?.commits.orEmpty()
                 nextCursor = page?.next_cursor
                 hasMore = page?.has_more ?: false
@@ -235,13 +248,14 @@ fun ChangesScreen(onBack: () -> Unit) {
                 // and only prepend what we do not have. A rebase replaces the
                 // history outright, which shows up as no overlap at all.
                 val overlaps = head.any { it.sha in seen }
-                commits = if (overlaps) {
-                    head.filter { it.sha !in seen } + commits
-                } else if (commits.isEmpty() || head.size >= commits.size) {
-                    head
-                } else {
-                    commits
-                }
+                commits =
+                    if (overlaps) {
+                        head.filter { it.sha !in seen } + commits
+                    } else if (commits.isEmpty() || head.size >= commits.size) {
+                        head
+                    } else {
+                        commits
+                    }
             }
         }
     }
@@ -263,80 +277,108 @@ fun ChangesScreen(onBack: () -> Unit) {
     val listState = rememberLazyListState()
     val nearEnd by remember {
         derivedStateOf {
-            val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            val last =
+                listState.layoutInfo.visibleItemsInfo
+                    .lastOrNull()
+                    ?.index ?: 0
             last >= listState.layoutInfo.totalItemsCount - 4
         }
     }
 
     ProvideHazeState { hazeState ->
-    Box(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
-        Box(modifier = Modifier.fillMaxSize().hazeSource(state = hazeState)) {
-        Column(modifier = Modifier.fillMaxSize()) {
-        Spacer(modifier = Modifier.height(PageHeaderHeight))
-        if (sessionId != null) {
-            SourceBar(
-                selectedSha = selectedSha,
-                commit = commits.firstOrNull { it.sha == selectedSha || it.short_sha == selectedSha },
-                fileCount = rows.size,
-                additions = rows.sumOf { it.additions },
-                deletions = rows.sumOf { it.deletions },
-                onOpenPicker = { pickerOpen = true },
-            )
-        }
-        when {
-            sessionId == null -> EmptyView(title = "No active session", description = "Open a chat to see its file changes.", icon = TablerIcons.Outline.GitBranch, modifier = Modifier.fillMaxSize())
-            loading -> Column(modifier = Modifier.fillMaxSize().padding(top = 12.dp)) { ChangesRowsSkeleton() }
-            error != null -> EmptyView(title = "Couldn't load changes", description = error ?: "Failed to load changes.", icon = TablerIcons.Outline.AlertTriangle, iconTint = NewTheme.Danger, modifier = Modifier.fillMaxSize())
-            rows.isEmpty() -> EmptyView(
-                title = if (viewingCommit) "Nothing changed in this commit" else "No file changes yet",
-                description = if (viewingCommit) "Pick another commit, or switch to the working tree." else "Files the working tree touches will show up here.",
-                icon = TablerIcons.Outline.GitBranch,
-                modifier = Modifier.fillMaxSize(),
-            )
-            else -> LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 12.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(rows, key = { it.key }) { row ->
-                    val isOpen = expanded.contains(row.path)
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        FileChangeRow(
-                            row = row,
-                            open = isOpen,
-                            onToggle = { expanded = if (isOpen) expanded - row.path else expanded + row.path },
+        Box(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
+            Box(modifier = Modifier.fillMaxSize().hazeSource(state = hazeState)) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Spacer(modifier = Modifier.height(PageHeaderHeight))
+                    if (sessionId != null) {
+                        SourceBar(
+                            selectedSha = selectedSha,
+                            commit = commits.firstOrNull { it.sha == selectedSha || it.short_sha == selectedSha },
+                            fileCount = rows.size,
+                            additions = rows.sumOf { it.additions },
+                            deletions = rows.sumOf { it.deletions },
+                            onOpenPicker = { pickerOpen = true },
                         )
-                        if (isOpen) {
-                            GitDiffBody(repoPath = repoPath, sessionId = sessionId, serverId = serverId, row = row, sha = selectedSha, cache = diffCache, version = listVersion)
-                        }
+                    }
+                    when {
+                        sessionId == null ->
+                            EmptyView(
+                                title = "No active session",
+                                description = "Open a chat to see its file changes.",
+                                icon = TablerIcons.Outline.GitBranch,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        loading -> Column(modifier = Modifier.fillMaxSize().padding(top = 12.dp)) { ChangesRowsSkeleton() }
+                        error != null ->
+                            EmptyView(
+                                title = "Couldn't load changes",
+                                description = error ?: "Failed to load changes.",
+                                icon = TablerIcons.Outline.AlertTriangle,
+                                iconTint = NewTheme.Danger,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        rows.isEmpty() ->
+                            EmptyView(
+                                title = if (viewingCommit) "Nothing changed in this commit" else "No file changes yet",
+                                description = if (viewingCommit) "Pick another commit, or switch to the working tree." else "Files the working tree touches will show up here.",
+                                icon = TablerIcons.Outline.GitBranch,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        else ->
+                            LazyColumn(
+                                state = listState,
+                                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                                contentPadding =
+                                    androidx.compose.foundation.layout
+                                        .PaddingValues(top = 12.dp, bottom = 24.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                items(rows, key = { it.key }) { row ->
+                                    val isOpen = expanded.contains(row.path)
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        FileChangeRow(
+                                            row = row,
+                                            open = isOpen,
+                                            onToggle = { expanded = if (isOpen) expanded - row.path else expanded + row.path },
+                                        )
+                                        if (isOpen) {
+                                            GitDiffBody(
+                                                repoPath = repoPath,
+                                                sessionId = sessionId,
+                                                serverId = serverId,
+                                                row = row,
+                                                sha = selectedSha,
+                                                cache = diffCache,
+                                                version = listVersion,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                     }
                 }
             }
-        }
-        }
-        }
-        ExpandingSearchHeader(
-            open = searchOpen,
-            query = searchQuery,
-            onQueryChange = { searchQuery = it },
-            onClose = {
-                searchOpen = false
-                searchQuery = ""
-            },
-            placeholder = "Search commits",
-            modifier = Modifier.align(Alignment.TopCenter),
-        ) {
-            PageHeader(
-                title = "Changes",
-                blurred = true,
-                onBack = onBack,
-                actions = {
-                    HeaderIconButton(TablerIcons.Outline.Search, "Search commits", onClick = { searchOpen = true })
+            ExpandingSearchHeader(
+                open = searchOpen,
+                query = searchQuery,
+                onQueryChange = { searchQuery = it },
+                onClose = {
+                    searchOpen = false
+                    searchQuery = ""
                 },
-            )
+                placeholder = "Search commits",
+                modifier = Modifier.align(Alignment.TopCenter),
+            ) {
+                PageHeader(
+                    title = "Changes",
+                    blurred = true,
+                    onBack = onBack,
+                    actions = {
+                        HeaderIconButton(TablerIcons.Outline.Search, "Search commits", onClick = { searchOpen = true })
+                    },
+                )
+            }
         }
-    }
     }
 
     if (pickerOpen) {

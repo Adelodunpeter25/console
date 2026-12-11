@@ -29,7 +29,10 @@ data class PortRow(
  * A port with no tunnel is still listed: it exists server-side, and tapping it
  * is what asks [com.console.mobile.data.repo.PortsRepository] to open one.
  */
-fun portRows(ports: List<ForwardedPort>, locals: List<LocalForward>): List<PortRow> =
+fun portRows(
+    ports: List<ForwardedPort>,
+    locals: List<LocalForward>,
+): List<PortRow> =
     ports.sortedBy { it.port }.map { port ->
         PortRow(
             port = port.port,

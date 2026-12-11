@@ -23,14 +23,17 @@ import kotlin.math.max
  * TerminalCanvasView, and bridges IME input through a 1x1 hidden EditText.
  * No Expo module wrapper — Compose hosts this directly via AndroidView.
  */
-class NativeTerminalView(context: Context) : FrameLayout(context) {
+class NativeTerminalView(
+    context: Context,
+) : FrameLayout(context) {
     private val terminalCanvas = TerminalCanvasView(context)
-    private val inputView = object : EditText(context) {
-        override fun onCreateInputConnection(outAttrs: EditorInfo?): InputConnection? {
-            val connection = super.onCreateInputConnection(outAttrs) ?: return null
-            return PtyInputConnection(connection)
+    private val inputView =
+        object : EditText(context) {
+            override fun onCreateInputConnection(outAttrs: EditorInfo?): InputConnection? {
+                val connection = super.onCreateInputConnection(outAttrs) ?: return null
+                return PtyInputConnection(connection)
+            }
         }
-    }
 
     var onInput: ((String) -> Unit)? = null
     var onResize: ((cols: Int, rows: Int) -> Unit)? = null
@@ -75,40 +78,49 @@ class NativeTerminalView(context: Context) : FrameLayout(context) {
             }
         }
         terminalCanvas.onCellMetricsChanged = { emitResize() }
-        terminalCanvas.selectionDelegate = object : TerminalSelectionDelegate {
-            override fun selectWordAt(col: Int, row: Int): Boolean {
-                if (terminalHandle == 0L) return false
-                val selected = GhosttyBridge.nativeSelectWordAt(terminalHandle, col, row)
-                if (selected) renderSnapshot()
-                return selected
-            }
-
-            override fun extendSelection(anchorCol: Int, anchorRow: Int, col: Int, row: Int) {
-                if (terminalHandle == 0L) return
-                GhosttyBridge.nativeExtendSelection(terminalHandle, anchorCol, anchorRow, col, row)
-                renderSnapshot()
-            }
-
-            override fun selectAll(): Boolean {
-                if (terminalHandle == 0L) return false
-                val selected = GhosttyBridge.nativeSelectAll(terminalHandle)
-                if (selected) renderSnapshot()
-                return selected
-            }
-
-            override fun clearSelection() {
-                if (terminalHandle == 0L) return
-                GhosttyBridge.nativeClearSelection(terminalHandle)
-                renderSnapshot()
-            }
-
-            override fun selectionText(): String? =
-                if (terminalHandle == 0L) {
-                    null
-                } else {
-                    GhosttyBridge.nativeGetSelectionText(terminalHandle)?.let { String(it, Charsets.UTF_8) }
+        terminalCanvas.selectionDelegate =
+            object : TerminalSelectionDelegate {
+                override fun selectWordAt(
+                    col: Int,
+                    row: Int,
+                ): Boolean {
+                    if (terminalHandle == 0L) return false
+                    val selected = GhosttyBridge.nativeSelectWordAt(terminalHandle, col, row)
+                    if (selected) renderSnapshot()
+                    return selected
                 }
-        }
+
+                override fun extendSelection(
+                    anchorCol: Int,
+                    anchorRow: Int,
+                    col: Int,
+                    row: Int,
+                ) {
+                    if (terminalHandle == 0L) return
+                    GhosttyBridge.nativeExtendSelection(terminalHandle, anchorCol, anchorRow, col, row)
+                    renderSnapshot()
+                }
+
+                override fun selectAll(): Boolean {
+                    if (terminalHandle == 0L) return false
+                    val selected = GhosttyBridge.nativeSelectAll(terminalHandle)
+                    if (selected) renderSnapshot()
+                    return selected
+                }
+
+                override fun clearSelection() {
+                    if (terminalHandle == 0L) return
+                    GhosttyBridge.nativeClearSelection(terminalHandle)
+                    renderSnapshot()
+                }
+
+                override fun selectionText(): String? =
+                    if (terminalHandle == 0L) {
+                        null
+                    } else {
+                        GhosttyBridge.nativeGetSelectionText(terminalHandle)?.let { String(it, Charsets.UTF_8) }
+                    }
+            }
 
         configureInputView()
         addView(terminalCanvas, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -116,7 +128,12 @@ class NativeTerminalView(context: Context) : FrameLayout(context) {
         applyTheme()
     }
 
-    override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
+    override fun onSizeChanged(
+        width: Int,
+        height: Int,
+        oldWidth: Int,
+        oldHeight: Int,
+    ) {
         super.onSizeChanged(width, height, oldWidth, oldHeight)
         // Fires before child views (terminalCanvas) are laid out on the first pass, so
         // terminalCanvas.width/height are still 0 here — defer past this layout pass.
@@ -192,9 +209,19 @@ class NativeTerminalView(context: Context) : FrameLayout(context) {
         }
         inputView.addTextChangedListener(
             object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun beforeTextChanged(
+                    s: CharSequence?,
+                    start: Int,
+                    count: Int,
+                    after: Int,
+                ) = Unit
 
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                override fun onTextChanged(
+                    s: CharSequence?,
+                    start: Int,
+                    before: Int,
+                    count: Int,
+                ) {
                     if (clearingInput || s == null || count <= 0) return
                     val end = (start + count).coerceAtMost(s.length)
                     if (start >= end) return
@@ -230,7 +257,10 @@ class NativeTerminalView(context: Context) : FrameLayout(context) {
     private inner class PtyInputConnection(
         delegate: InputConnection,
     ) : InputConnectionWrapper(delegate, true) {
-        override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
+        override fun deleteSurroundingText(
+            beforeLength: Int,
+            afterLength: Int,
+        ): Boolean {
             if (afterLength == 0 && beforeLength > 0 && inputView.text.isNullOrEmpty()) {
                 repeat(beforeLength) {
                     onInput?.invoke("\u007F")
@@ -252,12 +282,19 @@ class NativeTerminalView(context: Context) : FrameLayout(context) {
         if (nextCols == cols && nextRows == rows && terminalHandle != 0L) return
         cols = nextCols
         rows = nextRows
-        val response = if (terminalHandle == 0L) {
-            createTerminal()
-            ByteArray(0)
-        } else {
-            GhosttyBridge.nativeResize(terminalHandle, cols, rows, terminalCanvas.cellWidthPx.toInt(), terminalCanvas.cellHeightPx.toInt())
-        }
+        val response =
+            if (terminalHandle == 0L) {
+                createTerminal()
+                ByteArray(0)
+            } else {
+                GhosttyBridge.nativeResize(
+                    terminalHandle,
+                    cols,
+                    rows,
+                    terminalCanvas.cellWidthPx.toInt(),
+                    terminalCanvas.cellHeightPx.toInt(),
+                )
+            }
         emitResponse(response)
         onResize?.invoke(cols, rows)
         feedPendingBuffer()
@@ -267,16 +304,17 @@ class NativeTerminalView(context: Context) : FrameLayout(context) {
     @Suppress("ComplexCondition")
     private fun createTerminal() {
         if (terminalHandle != 0L || cols <= 0 || rows <= 0 || isCleanedUp) return
-        terminalHandle = GhosttyBridge.nativeCreate(
-            cols,
-            rows,
-            terminalCanvas.cellWidthPx.toInt(),
-            terminalCanvas.cellHeightPx.toInt(),
-            foregroundColorValue,
-            backgroundColorValue,
-            cursorColorValue,
-            paletteColors,
-        )
+        terminalHandle =
+            GhosttyBridge.nativeCreate(
+                cols,
+                rows,
+                terminalCanvas.cellWidthPx.toInt(),
+                terminalCanvas.cellHeightPx.toInt(),
+                foregroundColorValue,
+                backgroundColorValue,
+                cursorColorValue,
+                paletteColors,
+            )
         fedBuffer = ""
     }
 

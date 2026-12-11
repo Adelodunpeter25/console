@@ -34,8 +34,8 @@ import com.console.mobile.data.store.settingsServerId
 import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.ActionButtonKind
 import com.console.mobile.ui.components.common.new.AddButton
-import com.console.mobile.ui.components.common.new.BaseSheet
 import com.console.mobile.ui.components.common.new.Banner
+import com.console.mobile.ui.components.common.new.BaseSheet
 import com.console.mobile.ui.components.common.new.ChoiceGroup
 import com.console.mobile.ui.components.common.new.EmptyView
 import com.console.mobile.ui.components.common.new.LoadingState
@@ -48,12 +48,12 @@ import com.console.mobile.ui.components.common.new.SectionCard
 import com.console.mobile.ui.components.common.new.SectionDivider
 import com.console.mobile.ui.components.common.new.TextInput
 import com.console.mobile.ui.theme.NewTheme
-import console.v1.Prompt as PromptEntry
 import dev.chrisbanes.haze.hazeSource
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.Pencil
 import io.github.lyxnx.compose.ui.tablericons.outline.Trash
 import kotlinx.coroutines.launch
+import console.v1.Prompt as PromptEntry
 
 @Composable
 fun PromptsSettings(onBack: () -> Unit) {
@@ -61,15 +61,19 @@ fun PromptsSettings(onBack: () -> Unit) {
     val serverId = settingsServerId(AppContainer.settingsSelection, envState)
     val promptState by AppContainer.promptsStateHolder.slices.collectFor(serverId)
     val projectState by AppContainer.projectStateHolder.state.collectAsStateWithLifecycle()
-    val projectNames = remember(serverId, projectState) {
-        serverId?.let { projectState.projectsOf(it) }.orEmpty()
-            .associate { it.id to it.name.ifBlank { it.path } }
-    }
-    val visiblePrompts = remember(promptState.prompts, projectNames) {
-        promptState.prompts.filter { prompt ->
-            prompt.project_id.isBlank() || !projectNames[prompt.project_id].isNullOrBlank()
+    val projectNames =
+        remember(serverId, projectState) {
+            serverId
+                ?.let { projectState.projectsOf(it) }
+                .orEmpty()
+                .associate { it.id to it.name.ifBlank { it.path } }
         }
-    }
+    val visiblePrompts =
+        remember(promptState.prompts, projectNames) {
+            promptState.prompts.filter { prompt ->
+                prompt.project_id.isBlank() || !projectNames[prompt.project_id].isNullOrBlank()
+            }
+        }
     val editing = remember { mutableStateOf<String?>(null) }
     val editingId = editing.value
 
@@ -79,10 +83,13 @@ fun PromptsSettings(onBack: () -> Unit) {
         ProvideHazeState { hazeState ->
             Box(modifier = Modifier.fillMaxSize()) {
                 Column(
-                    modifier = Modifier.fillMaxSize().hazeSource(state = hazeState)
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp)
-                        .padding(top = PageHeaderHeight, bottom = PageBottomPadding),
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .hazeSource(state = hazeState)
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp)
+                            .padding(top = PageHeaderHeight, bottom = PageBottomPadding),
                 ) {
                     Text(
                         "Reusable prompts appear as chips in chat. Turning one off hides its chip without deleting it.",
@@ -106,7 +113,14 @@ fun PromptsSettings(onBack: () -> Unit) {
                             visiblePrompts.forEachIndexed { index, prompt ->
                                 PromptRow(
                                     prompt = prompt,
-                                    scopeLabel = if (prompt.project_id.isBlank()) "Global" else "Project: ${projectNames.getValue(prompt.project_id)}",
+                                    scopeLabel =
+                                        if (prompt.project_id.isBlank()) {
+                                            "Global"
+                                        } else {
+                                            "Project: ${projectNames.getValue(
+                                                prompt.project_id,
+                                            )}"
+                                        },
                                     busy = prompt.id in promptState.busyPromptIds,
                                     onEnabled = { enabled ->
                                         serverId?.let { AppContainer.promptsRepository.setEnabled(it, prompt.id, enabled) }
@@ -170,7 +184,12 @@ private fun PromptRow(
         }
         Switch(checked = prompt.enabled, onCheckedChange = onEnabled, enabled = !busy)
         IconButton(onClick = onEdit, enabled = !busy) {
-            Icon(TablerIcons.Outline.Pencil, contentDescription = "Edit prompt", tint = NewTheme.TextSecondary, modifier = Modifier.size(20.dp))
+            Icon(
+                TablerIcons.Outline.Pencil,
+                contentDescription = "Edit prompt",
+                tint = NewTheme.TextSecondary,
+                modifier = Modifier.size(20.dp),
+            )
         }
         IconButton(onClick = onDelete, enabled = !busy) {
             Icon(TablerIcons.Outline.Trash, contentDescription = "Delete prompt", tint = NewTheme.Danger, modifier = Modifier.size(20.dp))
@@ -210,13 +229,14 @@ private fun PromptEditorForm(
         saving = true
         formError = null
         scope.launch {
-            val ok = AppContainer.promptsRepository.savePrompt(
-                serverId = owner,
-                name = name.trim(),
-                content = content.trim(),
-                projectId = selectedProject,
-                id = prompt?.id,
-            )
+            val ok =
+                AppContainer.promptsRepository.savePrompt(
+                    serverId = owner,
+                    name = name.trim(),
+                    content = content.trim(),
+                    projectId = selectedProject,
+                    id = prompt?.id,
+                )
             saving = false
             if (!ok) formError = "Could not save prompt" else onDone()
         }
@@ -239,15 +259,21 @@ private fun PromptEditorForm(
             val selectedProject = options.firstOrNull { it.id == effectiveProjectId }
             SectionCard {
                 OptionRow(
-                    title = selectedProject?.name?.ifBlank { selectedProject.path }
-                        ?: "Choose project",
+                    title =
+                        selectedProject?.name?.ifBlank { selectedProject.path }
+                            ?: "Choose project",
                     subtitle = "Project · tap to change",
                     onClick = { projectSheetOpen = true },
                 )
             }
         }
         formError?.let { Banner(it, modifier = Modifier.padding(top = 16.dp)) }
-        Row(modifier = Modifier.fillMaxWidth().padding(top = 24.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
+            horizontalArrangement =
+                androidx.compose.foundation.layout.Arrangement
+                    .spacedBy(12.dp),
+        ) {
             ActionButton("Cancel", onDone, modifier = Modifier.weight(1f), enabled = !saving)
             ActionButton(
                 text = if (saving) "Saving…" else "Save prompt",

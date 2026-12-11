@@ -12,17 +12,29 @@ class RunStreamController(
 ) {
     interface Deps {
         fun handleEvent(event: AgentSessionEvent)
+
         fun markError(message: String)
+
         /** Client-only failures: server-persisted errors arrive as transcript rows. */
-        fun markError(message: String, persistent: Boolean) = markError(message)
+        fun markError(
+            message: String,
+            persistent: Boolean,
+        ) = markError(message)
+
         fun finalize(hadError: Boolean)
+
         /** The server accepted the run request; render the pending prompt now. */
         fun onRunOpened()
+
         /** The server's replay buffer no longer covers our cursor; refetch the transcript. */
         fun onStreamReset()
+
         fun baseUrl(): String
+
         fun authToken(): String?
+
         fun runBodyJson(): String
+
         fun scope(): kotlinx.coroutines.CoroutineScope
     }
 
@@ -40,6 +52,7 @@ class RunStreamController(
     private var attempts = 0
     private var lastSeq: Long? = null
     private var stream: ChatStreamClient? = null
+
     /** Set once the server accepted the run POST; before that, errors must re-POST, not attach. */
     private var runStarted = false
 
@@ -61,7 +74,10 @@ class RunStreamController(
     }
 
     /** Attach to the server-side active run, replaying events newer than since. */
-    fun attach(since: Long? = null, client: ChatStreamClient? = stream) {
+    fun attach(
+        since: Long? = null,
+        client: ChatStreamClient? = stream,
+    ) {
         val c = client ?: return
         stream = c
         runStarted = true
@@ -77,7 +93,10 @@ class RunStreamController(
         collectJob = null
     }
 
-    fun onEvent(event: AgentSessionEvent, seq: Long?) {
+    fun onEvent(
+        event: AgentSessionEvent,
+        seq: Long?,
+    ) {
         if (userCancelled || finished) return
         if (seq != null) lastSeq = seq
         if (event.type == "streamReset") {
@@ -96,7 +115,10 @@ class RunStreamController(
         deps.handleEvent(event)
     }
 
-    fun onError(message: String, statusCode: Int?) {
+    fun onError(
+        message: String,
+        statusCode: Int?,
+    ) {
         if (userCancelled || finished) return
         if (!runStarted) {
             // The run POST itself failed — the prompt was never accepted, so
@@ -109,11 +131,12 @@ class RunStreamController(
                 val delayMs = RECONNECT_BACKOFF_MS.getOrElse(attempts - 1) { 4_000 }
                 val client = stream ?: return
                 reconnectJob?.cancel()
-                reconnectJob = deps.scope().launch {
-                    delay(delayMs)
-                    if (userCancelled || finished) return@launch
-                    startRun(client)
-                }
+                reconnectJob =
+                    deps.scope().launch {
+                        delay(delayMs)
+                        if (userCancelled || finished) return@launch
+                        startRun(client)
+                    }
                 return
             }
             hadError = true
@@ -132,11 +155,12 @@ class RunStreamController(
             val delayMs = RECONNECT_BACKOFF_MS.getOrElse(attempts - 1) { 4_000 }
             val client = stream ?: return
             reconnectJob?.cancel()
-            reconnectJob = deps.scope().launch {
-                delay(delayMs)
-                if (userCancelled || finished) return@launch
-                attach(lastSeq, client)
-            }
+            reconnectJob =
+                deps.scope().launch {
+                    delay(delayMs)
+                    if (userCancelled || finished) return@launch
+                    attach(lastSeq, client)
+                }
             return
         }
         hadError = true
@@ -155,33 +179,35 @@ class RunStreamController(
 
     private fun open(flows: () -> kotlinx.coroutines.flow.Flow<StreamOutcome>) {
         collectJob?.cancel()
-        collectJob = deps.scope().launch {
-            try {
-                flows().collect { outcome ->
-                    when (outcome) {
-                        is StreamOutcome.Opened -> {
-                            runStarted = true
-                            // A reconnect succeeded: the next normal end is the
-                            // run's end, not the failure that scheduled this open.
-                            awaitingEndAfterFailure = false
-                            deps.onRunOpened()
-                        }
-                        is StreamOutcome.Frame -> onEvent(outcome.frame.event, outcome.frame.seq)
-                        is StreamOutcome.End -> when (val e = outcome.end) {
-                            is StreamEnd.Aborted -> onEnd(true)
-                            is StreamEnd.Completed -> onEnd(false)
-                            is StreamEnd.Failed -> {
-                                onError(e.message, e.statusCode)
-                                // Pair with the terminal end unless a reconnect was scheduled.
-                                if (!awaitingEndAfterFailure) onEnd(false)
+        collectJob =
+            deps.scope().launch {
+                try {
+                    flows().collect { outcome ->
+                        when (outcome) {
+                            is StreamOutcome.Opened -> {
+                                runStarted = true
+                                // A reconnect succeeded: the next normal end is the
+                                // run's end, not the failure that scheduled this open.
+                                awaitingEndAfterFailure = false
+                                deps.onRunOpened()
                             }
+                            is StreamOutcome.Frame -> onEvent(outcome.frame.event, outcome.frame.seq)
+                            is StreamOutcome.End ->
+                                when (val e = outcome.end) {
+                                    is StreamEnd.Aborted -> onEnd(true)
+                                    is StreamEnd.Completed -> onEnd(false)
+                                    is StreamEnd.Failed -> {
+                                        onError(e.message, e.statusCode)
+                                        // Pair with the terminal end unless a reconnect was scheduled.
+                                        if (!awaitingEndAfterFailure) onEnd(false)
+                                    }
+                                }
                         }
                     }
+                } catch (_: kotlinx.coroutines.CancellationException) {
+                    // cancel() path — stay inert.
                 }
-            } catch (_: kotlinx.coroutines.CancellationException) {
-                // cancel() path — stay inert.
             }
-        }
     }
 
     private fun finish(withError: Boolean) {

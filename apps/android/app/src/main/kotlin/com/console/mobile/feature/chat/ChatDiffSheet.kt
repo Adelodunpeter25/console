@@ -1,11 +1,6 @@
 package com.console.mobile.feature.chat
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -13,23 +8,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.console.mobile.AppContainer
-import com.console.mobile.core.util.getFileName
 import com.console.mobile.SharedNative
-import com.console.mobile.ui.components.FileIcon
+import com.console.mobile.core.util.getFileName
 import com.console.mobile.ui.components.common.new.BaseSheet
 import com.console.mobile.ui.components.common.new.InlineEmptyState
-import io.github.lyxnx.compose.ui.tablericons.TablerIcons
-import io.github.lyxnx.compose.ui.tablericons.outline.FileDiff
 import com.console.mobile.ui.components.common.new.LoadingState
-import com.console.mobile.ui.components.common.new.SectionCard
 import com.console.mobile.ui.theme.NewTheme
 import console.v1.SessionFileChange
+import io.github.lyxnx.compose.ui.tablericons.TablerIcons
+import io.github.lyxnx.compose.ui.tablericons.outline.FileDiff
 
 /**
  * In-chat modal bottom sheet for inspecting a turn's file change and unified diff.

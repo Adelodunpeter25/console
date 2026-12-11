@@ -1,11 +1,9 @@
 package com.console.mobile
 
 import android.app.Application
-import com.console.mobile.core.notification.AppForegroundTracker
-
 import androidx.compose.foundation.ComposeFoundationFlags
 import androidx.compose.foundation.ExperimentalFoundationApi
-
+import com.console.mobile.core.notification.AppForegroundTracker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob

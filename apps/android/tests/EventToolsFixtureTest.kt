@@ -20,17 +20,20 @@ import java.io.File
  * transcript schema (args/content as JSON bytes).
  */
 class EventToolsFixtureTest {
-    private val moshi: Moshi = Moshi.Builder()
-        .add(WireJsonAdapterFactory())
-        .build()
+    private val moshi: Moshi =
+        Moshi
+            .Builder()
+            .add(WireJsonAdapterFactory())
+            .build()
     private val callAdapter = moshi.adapter(ToolCall::class.java)
     private val resultAdapter = moshi.adapter(ToolResult::class.java)
 
-    private fun fixture(name: String): String =
-        File("../../../proto/testdata/event/$name").readText().trim()
+    private fun fixture(name: String): String = File("../../../proto/testdata/event/$name").readText().trim()
 
     private fun frame(name: String): kotlinx.serialization.json.JsonObject =
-        kotlinx.serialization.json.Json.parseToJsonElement(fixture(name)).jsonObject
+        kotlinx.serialization.json.Json
+            .parseToJsonElement(fixture(name))
+            .jsonObject
 
     @Test
     fun decodesGoldenStartFrame() {
@@ -43,7 +46,16 @@ class EventToolsFixtureTest {
         assertEquals("terminal", first.icon)
         assertEquals("sig", first.thought_signature)
         // Render model recovers the JSON args from the bytes.
-        assertEquals("ls", first.toUi().arguments?.jsonObject?.getValue("cmd")?.toString()?.trim('"'))
+        assertEquals(
+            "ls",
+            first
+                .toUi()
+                .arguments
+                ?.jsonObject
+                ?.getValue("cmd")
+                ?.toString()
+                ?.trim('"'),
+        )
         // The server's classification must survive the wire-to-UI conversion: the
         // rows render from these, and a dropped field shows a raw name and no icon.
         val ui = first.toUi()
@@ -71,7 +83,14 @@ class EventToolsFixtureTest {
         assertEquals("sh", result.tool_name)
         assertEquals("\"ok\"", result.content.utf8())
         assertNull(result.is_error)
-        assertEquals("ok", result.toUi().content?.toString()?.trim('"'))
+        assertEquals(
+            "ok",
+            result
+                .toUi()
+                .content
+                ?.toString()
+                ?.trim('"'),
+        )
     }
 
     @Test

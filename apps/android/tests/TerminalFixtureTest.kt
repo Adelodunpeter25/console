@@ -1,9 +1,9 @@
 package com.console.mobile
 
-import com.squareup.moshi.Moshi
-import com.squareup.wire.WireJsonAdapterFactory
 import com.console.mobile.data.model.encodeKillFrame
 import com.console.mobile.data.model.encodeResizeFrame
+import com.squareup.moshi.Moshi
+import com.squareup.wire.WireJsonAdapterFactory
 import console.v1.TerminalClientMessage
 import console.v1.TerminalKill
 import console.v1.TerminalResize
@@ -19,16 +19,17 @@ import java.io.File
  * Raw PTY bytes and the tag framing are untouched and untested here.
  */
 class TerminalFixtureTest {
-    private val moshi: Moshi = Moshi.Builder()
-        .add(WireJsonAdapterFactory())
-        .build()
+    private val moshi: Moshi =
+        Moshi
+            .Builder()
+            .add(WireJsonAdapterFactory())
+            .build()
     private val serverAdapter = moshi.adapter(TerminalServerMessage::class.java)
     private val clientAdapter = moshi.adapter(TerminalClientMessage::class.java)
     private val resizeAdapter = moshi.adapter(TerminalResize::class.java)
     private val killAdapter = moshi.adapter(TerminalKill::class.java)
 
-    private fun fixture(name: String): String =
-        File("../../../proto/testdata/terminal/$name").readText().trim()
+    private fun fixture(name: String): String = File("../../../proto/testdata/terminal/$name").readText().trim()
 
     @Test
     fun decodesGoldenServerFrames() {
@@ -60,9 +61,10 @@ class TerminalFixtureTest {
     @Test
     fun ignoresUnknownFields() {
         // Dropped spawned label must be ignored, not fatal.
-        val msg = serverAdapter.fromJson(
-            "{\"spawned\":{\"id\":\"t\",\"pid\":1,\"cwd\":\"/\",\"shell\":\"sh\",\"cols\":80,\"rows\":24,\"label\":\"x\"}}",
-        )!!
+        val msg =
+            serverAdapter.fromJson(
+                "{\"spawned\":{\"id\":\"t\",\"pid\":1,\"cwd\":\"/\",\"shell\":\"sh\",\"cols\":80,\"rows\":24,\"label\":\"x\"}}",
+            )!!
         assertEquals("t", (msg.event as TerminalServerMessage.Event.Spawned).value.id)
     }
 

@@ -7,24 +7,26 @@ import androidx.core.content.FileProvider
 import com.console.mobile.AppContainer
 import com.console.mobile.BuildConfig
 import com.console.mobile.SharedNative
-import java.io.File
-import java.io.IOException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.Request
+import java.io.File
+import java.io.IOException
 
 private const val RELEASE_BASE = "https://github.com/Adelodunpeter25/console/releases/download/console-android"
 
 /** `latest.json` published next to the APK by the console-android workflow. */
 @Serializable
-data class UpdateManifest(val versionCode: Int, val versionName: String)
+data class UpdateManifest(
+    val versionCode: Int,
+    val versionName: String,
+)
 
 private val json = Json { ignoreUnknownKeys = true }
 
 fun parseUpdateManifest(text: String): UpdateManifest = json.decodeFromString(text)
 
-fun UpdateManifest.isNewerThan(installedVersionCode: Int): Boolean =
-    SharedNative.updateIsNewer(versionCode.toLong(), installedVersionCode.toLong())
+fun UpdateManifest.isNewerThan(installedVersionCode: Int): Boolean = SharedNative.updateIsNewer(versionCode.toLong(), installedVersionCode.toLong())
 
 object AppUpdater {
     private val installedVersionCode get() = BuildConfig.VERSION_CODE
@@ -43,7 +45,11 @@ object AppUpdater {
     fun download(onProgress: (Float) -> Unit): File {
         val dir = File(AppContainer.appContext.cacheDir, "updates").apply { mkdirs() }
         val target = File(dir, "app-release.apk")
-        val client = AppContainer.httpCallClient.newBuilder().callTimeout(0, java.util.concurrent.TimeUnit.SECONDS).build()
+        val client =
+            AppContainer.httpCallClient
+                .newBuilder()
+                .callTimeout(0, java.util.concurrent.TimeUnit.SECONDS)
+                .build()
         client.newCall(Request.Builder().url("$RELEASE_BASE/app-release.apk").build()).execute().use { response ->
             if (!response.isSuccessful) throw IOException("Download failed (HTTP ${response.code})")
             val body = response.body!!

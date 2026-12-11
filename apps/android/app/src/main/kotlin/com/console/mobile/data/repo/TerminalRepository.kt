@@ -6,20 +6,17 @@ import com.console.mobile.data.model.TerminalSpawnParams
 import com.console.mobile.data.model.buildTerminalWsUrl
 import com.console.mobile.data.model.encodeKillFrame
 import com.console.mobile.data.model.encodeResizeFrame
+import com.console.mobile.data.store.TerminalRecord
+import com.console.mobile.data.store.TerminalStateHolder
+import com.console.mobile.data.store.TerminalStatus
 import com.squareup.moshi.Moshi
 import com.squareup.wire.WireJsonAdapterFactory
 import console.v1.TerminalServerMessage
 import console.v1.TerminalSpawned
-import com.console.mobile.data.store.TerminalRecord
-import com.console.mobile.data.store.TerminalStateHolder
-import com.console.mobile.data.store.TerminalStatus
-import java.nio.charset.StandardCharsets
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -28,11 +25,19 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.ByteString
 import okio.ByteString.Companion.toByteString
+import java.nio.charset.StandardCharsets
+import java.util.concurrent.ConcurrentHashMap
 
 interface TerminalSink {
     fun input(data: String)
-    fun resize(cols: Int, rows: Int)
+
+    fun resize(
+        cols: Int,
+        rows: Int,
+    )
+
     fun kill()
+
     fun close()
 }
 
@@ -69,14 +74,15 @@ class TerminalRepository(
         val serverAdapter = wireMoshi.adapter(TerminalServerMessage::class.java)
         openingDeferreds[cacheKey] = deferred
 
-        val params = TerminalSpawnParams(
-            cwd = cwd,
-            cols = cols,
-            rows = rows,
-            label = label,
-            shell = shell,
-            proto = "binary",
-        )
+        val params =
+            TerminalSpawnParams(
+                cwd = cwd,
+                cols = cols,
+                rows = rows,
+                label = label,
+                shell = shell,
+                proto = "binary",
+            )
         val url = buildTerminalWsUrl(connection.baseUrl(), params)
 
         val reqBuilder = Request.Builder().url(url)
@@ -86,134 +92,156 @@ class TerminalRepository(
 
         var assignedId: String? = null
 
-        val sinkRef = object : TerminalSink {
-            var ws: WebSocket? = null
+        val sinkRef =
+            object : TerminalSink {
+                var ws: WebSocket? = null
 
-            override fun input(data: String) {
-                val bytes = data.toByteArray(StandardCharsets.UTF_8)
-                val frame = ByteArray(bytes.size + 1)
-                frame[0] = INPUT_FRAME_TAG
-                System.arraycopy(bytes, 0, frame, 1, bytes.size)
-                ws?.send(frame.toByteString())
-            }
+                override fun input(data: String) {
+                    val bytes = data.toByteArray(StandardCharsets.UTF_8)
+                    val frame = ByteArray(bytes.size + 1)
+                    frame[0] = INPUT_FRAME_TAG
+                    System.arraycopy(bytes, 0, frame, 1, bytes.size)
+                    ws?.send(frame.toByteString())
+                }
 
-            override fun resize(cols: Int, rows: Int) {
-                ws?.send(encodeResizeFrame(cols, rows))
-            }
+                override fun resize(
+                    cols: Int,
+                    rows: Int,
+                ) {
+                    ws?.send(encodeResizeFrame(cols, rows))
+                }
 
-            override fun kill() {
-                ws?.send(encodeKillFrame())
-            }
+                override fun kill() {
+                    ws?.send(encodeKillFrame())
+                }
 
-            override fun close() {
-                ws?.close(1000, "normal")
-            }
-        }
-
-        val listener = object : WebSocketListener() {
-            override fun onOpen(webSocket: WebSocket, response: Response) {
-                sinkRef.ws = webSocket
-            }
-
-            override fun onMessage(webSocket: WebSocket, text: String) {
-                try {
-                    // Control frames arrive as the oneof shape ({"spawned":{...}}).
-                    val msg = serverAdapter.fromJson(text) ?: return
-                    when (val event = msg.event) {
-                        is TerminalServerMessage.Event.Spawned -> {
-                            val spawned = event.value
-                            assignedId = spawned.id
-                            sinks[spawned.id] = sinkRef
-                            terminalState.set(
-                                spawned.id,
-                                TerminalRecord(
-                                    id = spawned.id,
-                                    serverId = serverId,
-                                    projectId = projectId,
-                                    status = TerminalStatus.Running,
-                                    pid = spawned.pid,
-                                    shell = spawned.shell,
-                                    cwd = spawned.cwd,
-                                    cols = spawned.cols,
-                                    rows = spawned.rows,
-                                ),
-                            )
-                            openingDeferreds.remove(cacheKey)
-                            deferred.complete(spawned)
-                        }
-                        is TerminalServerMessage.Event.Exit -> {
-                            val id = assignedId
-                            if (id != null) {
-                                terminalState.patch(id) { it.copy(status = TerminalStatus.Exited) }
-                            }
-                        }
-                        is TerminalServerMessage.Event.Error -> {
-                            val message = event.value.message
-                            val id = assignedId
-                            if (id != null) {
-                                terminalState.patch(id) { it.copy(status = TerminalStatus.Error, error = message) }
-                            }
-                            if (!deferred.isCompleted) {
-                                openingDeferreds.remove(cacheKey)
-                                deferred.completeExceptionally(Exception(message))
-                            }
-                        }
-                        is TerminalServerMessage.Event.Output -> {
-                            val id = assignedId
-                            if (id != null) {
-                                terminalState.appendOutput(id, event.value.data_)
-                            }
-                        }
-                        null -> {
-                            // Unknown control frame; binary output keeps flowing.
-                        }
-                    }
-                } catch (_: Exception) {
+                override fun close() {
+                    ws?.close(1000, "normal")
                 }
             }
 
-            override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
-                if (bytes.size <= 1) return
-                val tag = bytes[0]
-                if (tag == OUTPUT_FRAME_TAG) {
-                    val rawData = bytes.substring(1).utf8()
+        val listener =
+            object : WebSocketListener() {
+                override fun onOpen(
+                    webSocket: WebSocket,
+                    response: Response,
+                ) {
+                    sinkRef.ws = webSocket
+                }
+
+                override fun onMessage(
+                    webSocket: WebSocket,
+                    text: String,
+                ) {
+                    try {
+                        // Control frames arrive as the oneof shape ({"spawned":{...}}).
+                        val msg = serverAdapter.fromJson(text) ?: return
+                        when (val event = msg.event) {
+                            is TerminalServerMessage.Event.Spawned -> {
+                                val spawned = event.value
+                                assignedId = spawned.id
+                                sinks[spawned.id] = sinkRef
+                                terminalState.set(
+                                    spawned.id,
+                                    TerminalRecord(
+                                        id = spawned.id,
+                                        serverId = serverId,
+                                        projectId = projectId,
+                                        status = TerminalStatus.Running,
+                                        pid = spawned.pid,
+                                        shell = spawned.shell,
+                                        cwd = spawned.cwd,
+                                        cols = spawned.cols,
+                                        rows = spawned.rows,
+                                    ),
+                                )
+                                openingDeferreds.remove(cacheKey)
+                                deferred.complete(spawned)
+                            }
+                            is TerminalServerMessage.Event.Exit -> {
+                                val id = assignedId
+                                if (id != null) {
+                                    terminalState.patch(id) { it.copy(status = TerminalStatus.Exited) }
+                                }
+                            }
+                            is TerminalServerMessage.Event.Error -> {
+                                val message = event.value.message
+                                val id = assignedId
+                                if (id != null) {
+                                    terminalState.patch(id) { it.copy(status = TerminalStatus.Error, error = message) }
+                                }
+                                if (!deferred.isCompleted) {
+                                    openingDeferreds.remove(cacheKey)
+                                    deferred.completeExceptionally(Exception(message))
+                                }
+                            }
+                            is TerminalServerMessage.Event.Output -> {
+                                val id = assignedId
+                                if (id != null) {
+                                    terminalState.appendOutput(id, event.value.data_)
+                                }
+                            }
+                            null -> {
+                                // Unknown control frame; binary output keeps flowing.
+                            }
+                        }
+                    } catch (_: Exception) {
+                    }
+                }
+
+                override fun onMessage(
+                    webSocket: WebSocket,
+                    bytes: ByteString,
+                ) {
+                    if (bytes.size <= 1) return
+                    val tag = bytes[0]
+                    if (tag == OUTPUT_FRAME_TAG) {
+                        val rawData = bytes.substring(1).utf8()
+                        val id = assignedId
+                        if (id != null) {
+                            terminalState.appendOutput(id, rawData)
+                        }
+                    }
+                }
+
+                override fun onFailure(
+                    webSocket: WebSocket,
+                    t: Throwable,
+                    response: Response?,
+                ) {
                     val id = assignedId
                     if (id != null) {
-                        terminalState.appendOutput(id, rawData)
+                        terminalState.patch(id) { it.copy(status = TerminalStatus.Error, error = t.message) }
+                    }
+                    if (!deferred.isCompleted) {
+                        openingDeferreds.remove(cacheKey)
+                        deferred.completeExceptionally(t)
+                    }
+                }
+
+                override fun onClosed(
+                    webSocket: WebSocket,
+                    code: Int,
+                    reason: String,
+                ) {
+                    val id = assignedId
+                    if (id != null) {
+                        sinks.remove(id)
+                        terminalState.patch(id) { it.copy(status = TerminalStatus.Exited) }
+                    }
+                    // The socket can close before "spawned" ever arrives — spawn limit
+                    // reached, backend restarted, upgrade rejected after accept. Without
+                    // completing here, openTerminal() waits forever and, worse, the dead
+                    // deferred stays cached under this project::cwd so every later retry
+                    // awaits the same never-completing future.
+                    if (!deferred.isCompleted) {
+                        openingDeferreds.remove(cacheKey)
+                        deferred.completeExceptionally(
+                            IllegalStateException("Terminal closed before it finished starting (code $code)."),
+                        )
                     }
                 }
             }
-
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                val id = assignedId
-                if (id != null) {
-                    terminalState.patch(id) { it.copy(status = TerminalStatus.Error, error = t.message) }
-                }
-                if (!deferred.isCompleted) {
-                    openingDeferreds.remove(cacheKey)
-                    deferred.completeExceptionally(t)
-                }
-            }
-
-            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                val id = assignedId
-                if (id != null) {
-                    sinks.remove(id)
-                    terminalState.patch(id) { it.copy(status = TerminalStatus.Exited) }
-                }
-                // The socket can close before "spawned" ever arrives — spawn limit
-                // reached, backend restarted, upgrade rejected after accept. Without
-                // completing here, openTerminal() waits forever and, worse, the dead
-                // deferred stays cached under this project::cwd so every later retry
-                // awaits the same never-completing future.
-                if (!deferred.isCompleted) {
-                    openingDeferreds.remove(cacheKey)
-                    deferred.completeExceptionally(
-                        IllegalStateException("Terminal closed before it finished starting (code $code)."),
-                    )
-                }
-            }
-        }
 
         // Never let a failed or silent open leave a dead deferred cached: clean it
         // up on any throw, including our own timeout and a bad URL in newWebSocket.
@@ -229,11 +257,18 @@ class TerminalRepository(
         }
     }
 
-    fun write(terminalId: String, data: String) {
+    fun write(
+        terminalId: String,
+        data: String,
+    ) {
         sinks[terminalId]?.input(data)
     }
 
-    fun resize(terminalId: String, cols: Int, rows: Int) {
+    fun resize(
+        terminalId: String,
+        cols: Int,
+        rows: Int,
+    ) {
         terminalState.patch(terminalId) { it.copy(cols = cols, rows = rows) }
         sinks[terminalId]?.resize(cols, rows)
     }
@@ -247,9 +282,15 @@ class TerminalRepository(
 
     /** Close this server's terminals only; other servers' keep running. */
     fun closeServer(serverId: String) {
-        val ids = terminalState.terminals.value.values.filter { it.serverId == serverId }.map { it.id }
+        val ids =
+            terminalState.terminals.value.values
+                .filter { it.serverId == serverId }
+                .map { it.id }
         for (id in ids) {
-            try { sinks.remove(id)?.close() } catch (_: Exception) {}
+            try {
+                sinks.remove(id)?.close()
+            } catch (_: Exception) {
+            }
             terminalState.remove(id)
         }
         openingDeferreds.keys.filter { it.startsWith("$serverId::") }.forEach { openingDeferreds.remove(it) }
@@ -257,7 +298,10 @@ class TerminalRepository(
 
     fun clearAll() {
         for ((_, sink) in sinks) {
-            try { sink.close() } catch (_: Exception) {}
+            try {
+                sink.close()
+            } catch (_: Exception) {
+            }
         }
         sinks.clear()
         openingDeferreds.clear()

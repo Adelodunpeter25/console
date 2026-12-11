@@ -18,15 +18,16 @@ import java.io.File
  * are the shared protobuf types, so all three must read them identically.
  */
 class ServerAuthFixtureTest {
-    private val moshi: Moshi = Moshi.Builder()
-        .add(WireJsonAdapterFactory())
-        .build()
+    private val moshi: Moshi =
+        Moshi
+            .Builder()
+            .add(WireJsonAdapterFactory())
+            .build()
     private val pairAdapter = moshi.adapter(PairDeviceResponse::class.java)
     private val grantAdapter = moshi.adapter(PairingGrantResponse::class.java)
     private val devicesAdapter = moshi.adapter(ServerDevicesResponse::class.java)
 
-    private fun fixture(name: String): String =
-        File("../../../proto/testdata/auth/$name").readText().trim()
+    private fun fixture(name: String): String = File("../../../proto/testdata/auth/$name").readText().trim()
 
     @Test
     fun decodesGoldenPairDeviceFixture() {
@@ -60,7 +61,10 @@ class ServerAuthFixtureTest {
         // has to arrive intact: a phone that mangles it scans nothing.
         val qr = grant.qr_png.toByteArray()
         assertEquals("the QR must arrive as PNG bytes", 68, qr.size)
-        assertTrue("the QR must be a PNG", qr.copyOfRange(0, 8).contentEquals(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)))
+        assertTrue(
+            "the QR must be a PNG",
+            qr.copyOfRange(0, 8).contentEquals(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)),
+        )
     }
 
     @Test

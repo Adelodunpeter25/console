@@ -6,7 +6,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.console.mobile.AppContainer
 
 /** The server a chat-scoped screen acts on, and its name for the header. */
-class ChatServer(val serverId: String?, val name: String?)
+class ChatServer(
+    val serverId: String?,
+    val name: String?,
+)
 
 /**
  * Computer, Devices and Ports are only opened from a chat, so they act on that

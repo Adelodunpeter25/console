@@ -3,17 +3,18 @@ package com.console.mobile.data.repo
 import console.v1.DeviceActionRequest
 import console.v1.DeviceDescriptor
 import console.v1.DeviceDiagnostics
-import java.net.URLEncoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import java.net.URLEncoder
 
 class DeviceRepository(
     private val servers: SettingsServers,
 ) {
     private fun api(serverId: String) = servers.requireConnection(serverId).api
+
     private val _devices = MutableStateFlow<List<DeviceDescriptor>>(emptyList())
     val devices: StateFlow<List<DeviceDescriptor>> = _devices.asStateFlow()
 
@@ -23,50 +24,67 @@ class DeviceRepository(
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
-    suspend fun refreshDevices(serverId: String): Result<List<DeviceDescriptor>> = withContext(Dispatchers.IO) {
-        _isLoading.value = true
-        _error.value = null
-        try {
-            val list = api(serverId).getDevices()
-            _devices.value = list
-            _isLoading.value = false
-            Result.success(list)
-        } catch (e: Exception) {
-            val msg = e.message ?: "Failed to load devices"
-            _error.value = msg
-            _isLoading.value = false
-            Result.failure(e)
+    suspend fun refreshDevices(serverId: String): Result<List<DeviceDescriptor>> =
+        withContext(Dispatchers.IO) {
+            _isLoading.value = true
+            _error.value = null
+            try {
+                val list = api(serverId).getDevices()
+                _devices.value = list
+                _isLoading.value = false
+                Result.success(list)
+            } catch (e: Exception) {
+                val msg = e.message ?: "Failed to load devices"
+                _error.value = msg
+                _isLoading.value = false
+                Result.failure(e)
+            }
         }
-    }
 
-    suspend fun getDiagnostics(serverId: String): Result<DeviceDiagnostics> = withContext(Dispatchers.IO) {
-        try {
-            Result.success(api(serverId).getDeviceDiagnostics())
-        } catch (e: Exception) {
-            Result.failure(e)
+    suspend fun getDiagnostics(serverId: String): Result<DeviceDiagnostics> =
+        withContext(Dispatchers.IO) {
+            try {
+                Result.success(api(serverId).getDeviceDiagnostics())
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
         }
-    }
 
-    suspend fun bootDevice(serverId: String, id: String, platform: String): Result<Unit> = withContext(Dispatchers.IO) {
-        try {
-            api(serverId).bootDevice(id, platform)
-            Result.success(Unit)
-        } catch (e: Exception) {
-            Result.failure(e)
+    suspend fun bootDevice(
+        serverId: String,
+        id: String,
+        platform: String,
+    ): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            try {
+                api(serverId).bootDevice(id, platform)
+                Result.success(Unit)
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
         }
-    }
 
-    suspend fun shutdownDevice(serverId: String, id: String, platform: String): Result<Unit> = withContext(Dispatchers.IO) {
-        try {
-            api(serverId).shutdownDevice(id, platform)
-            refreshDevices(serverId)
-            Result.success(Unit)
-        } catch (e: Exception) {
-            Result.failure(e)
+    suspend fun shutdownDevice(
+        serverId: String,
+        id: String,
+        platform: String,
+    ): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            try {
+                api(serverId).shutdownDevice(id, platform)
+                refreshDevices(serverId)
+                Result.success(Unit)
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
         }
-    }
 
-    suspend fun interact(serverId: String, id: String, platform: String, action: DeviceActionRequest): Result<Unit> =
+    suspend fun interact(
+        serverId: String,
+        id: String,
+        platform: String,
+        action: DeviceActionRequest,
+    ): Result<Unit> =
         withContext(Dispatchers.IO) {
             try {
                 api(serverId).interactDevice(id, platform, action)
@@ -83,21 +101,29 @@ class DeviceRepository(
      * Authorization header, so the device token rides in the query string —
      * the server accepts it there for this upgrade only.
      */
-    fun getStreamUrl(serverId: String, id: String, platform: String): String {
+    fun getStreamUrl(
+        serverId: String,
+        id: String,
+        platform: String,
+    ): String {
         val connection = servers.requireConnection(serverId)
         val base = connection.baseUrl().trimEnd('/')
-        val wsBase = if (base.startsWith("https://", ignoreCase = true)) {
-            "wss://" + base.substring(8)
-        } else if (base.startsWith("http://", ignoreCase = true)) {
-            "ws://" + base.substring(7)
-        } else {
-            base
-        }
+        val wsBase =
+            if (base.startsWith("https://", ignoreCase = true)) {
+                "wss://" + base.substring(8)
+            } else if (base.startsWith("http://", ignoreCase = true)) {
+                "ws://" + base.substring(7)
+            } else {
+                base
+            }
         val encId = URLEncoder.encode(id, "UTF-8")
         val encPlat = URLEncoder.encode(platform, "UTF-8")
-        val token = connection.authToken()?.takeIf { it.isNotBlank() }
-            ?.let { "&token=" + URLEncoder.encode(it, "UTF-8") }
-            .orEmpty()
+        val token =
+            connection
+                .authToken()
+                ?.takeIf { it.isNotBlank() }
+                ?.let { "&token=" + URLEncoder.encode(it, "UTF-8") }
+                .orEmpty()
         // Phone screens and mobile links: 720px at 3 Mbps is plenty.
         return "$wsBase/api/devices/$encId/stream?platform=$encPlat&max_size=720&bitrate=3000000$token"
     }
@@ -106,17 +132,20 @@ class DeviceRepository(
     fun getComputerStreamUrl(serverId: String): String {
         val connection = servers.requireConnection(serverId)
         val base = connection.baseUrl().trimEnd('/')
-        val wsBase = if (base.startsWith("https://", ignoreCase = true)) {
-            "wss://" + base.substring(8)
-        } else if (base.startsWith("http://", ignoreCase = true)) {
-            "ws://" + base.substring(7)
-        } else {
-            base
-        }
-        val token = connection.authToken()?.takeIf { it.isNotBlank() }
-            ?.let { "?token=" + URLEncoder.encode(it, "UTF-8") }
-            .orEmpty()
+        val wsBase =
+            if (base.startsWith("https://", ignoreCase = true)) {
+                "wss://" + base.substring(8)
+            } else if (base.startsWith("http://", ignoreCase = true)) {
+                "ws://" + base.substring(7)
+            } else {
+                base
+            }
+        val token =
+            connection
+                .authToken()
+                ?.takeIf { it.isNotBlank() }
+                ?.let { "?token=" + URLEncoder.encode(it, "UTF-8") }
+                .orEmpty()
         return "$wsBase/api/computer/ws$token"
     }
-
 }

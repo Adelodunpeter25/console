@@ -13,9 +13,11 @@ import java.io.File
  * proto/testdata and is shared by Go, Rust, and Kotlin.
  */
 class VersionFixtureTest {
-    private val moshi: Moshi = Moshi.Builder()
-        .add(WireJsonAdapterFactory())
-        .build()
+    private val moshi: Moshi =
+        Moshi
+            .Builder()
+            .add(WireJsonAdapterFactory())
+            .build()
     private val adapter = moshi.adapter(GetApiVersionResponse::class.java)
 
     @Test
@@ -33,9 +35,10 @@ class VersionFixtureTest {
 
     @Test
     fun binaryRoundTrip() {
-        val decoded = GetApiVersionResponse.ADAPTER.decode(
-            GetApiVersionResponse(api_version = 1).encode(),
-        )
+        val decoded =
+            GetApiVersionResponse.ADAPTER.decode(
+                GetApiVersionResponse(api_version = 1).encode(),
+            )
         assertEquals(1, decoded.api_version)
     }
 

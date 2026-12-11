@@ -1,22 +1,18 @@
 package com.console.mobile.data.repo
 
-import com.console.mobile.core.chat.ChatSessionState
 import com.console.mobile.core.chat.PendingQuestion
+import com.console.mobile.core.chat.RunActivityState
+import com.console.mobile.core.chat.RunStatus
+import com.console.mobile.core.chat.TranscriptTurn
 import com.console.mobile.core.chat.abortSessionRun
 import com.console.mobile.core.chat.applyChatEvent
-import com.console.mobile.core.chat.createChatSessionState
 import com.console.mobile.core.chat.finalizeSessionRun
 import com.console.mobile.core.chat.isAbortError
 import com.console.mobile.core.chat.newMessageId
 import com.console.mobile.core.chat.toChatSnapshot
-import com.console.mobile.core.chat.RunActivityState
-import com.console.mobile.core.chat.RunStatus
-import com.console.mobile.core.chat.TranscriptTurn
-
 import com.console.mobile.core.util.mentionPaths
 import com.console.mobile.data.api.ConsoleApi
 import com.console.mobile.data.api.ConsoleJson
-import com.console.mobile.data.model.AgentMessage
 import com.console.mobile.data.model.AgentSessionEvent
 import com.console.mobile.data.model.AskQuestionRequest
 import com.console.mobile.data.model.AssistantMessage
@@ -24,9 +20,6 @@ import com.console.mobile.data.model.BackgroundWorkOutputFrame
 import com.console.mobile.data.model.ImageAttachment
 import com.console.mobile.data.model.RunPromptDto
 import com.console.mobile.data.model.SessionStatus
-import com.squareup.moshi.Moshi
-import com.squareup.wire.WireJsonAdapterFactory
-import console.v1.SubagentInfo
 import com.console.mobile.data.model.TextPart
 import com.console.mobile.data.model.UserMessage
 import com.console.mobile.data.model.encodeBase64
@@ -34,7 +27,9 @@ import com.console.mobile.data.store.ChatStateHolder
 import com.console.mobile.data.store.SessionStateHolder
 import com.console.mobile.data.stream.ChatStreamClient
 import com.console.mobile.data.stream.RunStreamController
-import java.util.UUID
+import com.squareup.moshi.Moshi
+import com.squareup.wire.WireJsonAdapterFactory
+import console.v1.SubagentInfo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -42,9 +37,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonPrimitive
+import java.util.UUID
 
 class ChatRepository(
     private val router: ChatServerRouter,
@@ -77,11 +70,8 @@ class ChatRepository(
         val attachments: List<ImageAttachment>,
     )
 
-
-
     /** The server that owns this chat, or the one a new chat is going to. */
-    private fun serverOf(sessionId: String): String? =
-        router.serverIdFor(sessionId) ?: router.serverForNewChat()
+    private fun serverOf(sessionId: String): String? = router.serverIdFor(sessionId) ?: router.serverForNewChat()
 
     /** The api for the server that owns this chat; new chats go to the active server. */
     private fun apiFor(sessionId: String): ConsoleApi = router.apiFor(sessionId)
@@ -89,10 +79,12 @@ class ChatRepository(
     fun snapshot(sessionId: String) = toChatSnapshot(chats.get(sessionId))
 
     /** Whether this device is streaming this chat's run right now. */
-    fun isRunning(sessionId: String): Boolean =
-        chats.get(sessionId).running || controllers[sessionId]?.isActive == true
+    fun isRunning(sessionId: String): Boolean = chats.get(sessionId).running || controllers[sessionId]?.isActive == true
 
-    fun setInput(sessionId: String, value: String) {
+    fun setInput(
+        sessionId: String,
+        value: String,
+    ) {
         chats.update(sessionId) {
             it.copy(
                 input = value,
@@ -108,14 +100,18 @@ class ChatRepository(
     }
 
     /** Append a quoted reply to the draft. Reads the current input here, so callers need not capture it. */
-    fun appendQuote(sessionId: String, quote: String) {
+    fun appendQuote(
+        sessionId: String,
+        quote: String,
+    ) {
         val current = chats.get(sessionId).input
-        val next = if (current.isBlank()) {
-            quote
-        } else {
-            val separator = if (current.endsWith("\n")) "\n" else "\n\n"
-            "$current$separator$quote"
-        }
+        val next =
+            if (current.isBlank()) {
+                quote
+            } else {
+                val separator = if (current.endsWith("\n")) "\n" else "\n\n"
+                "$current$separator$quote"
+            }
         setInput(sessionId, next)
         chats.update(sessionId) { it.copy(focusRequest = it.focusRequest + 1) }
     }
@@ -125,11 +121,18 @@ class ChatRepository(
     // here from the last pull and echoed back on every push; dropping them
     // would delete them from the desktop.
     private val serverDrafts = mutableMapOf<String, console.v1.ChatDraft>()
+
     /** Draft key to its session id and pending push job; the id is what a background flush re-pushes. */
     private val draftPushJobs = mutableMapOf<String, Pair<String, kotlinx.coroutines.Job>>()
 
     private fun draftKey(sessionId: String): String =
-        if (com.console.mobile.core.chat.isNewChatId(sessionId)) FLOATING_DRAFT_KEY else sessionId
+        if (com.console.mobile.core.chat
+                .isNewChatId(sessionId)
+        ) {
+            FLOATING_DRAFT_KEY
+        } else {
+            sessionId
+        }
 
     /** Pull the chat's synced draft on open; adopt it when it is newer than ours. */
     fun loadDraft(sessionId: String) {
@@ -143,7 +146,10 @@ class ChatRepository(
         }
     }
 
-    private fun adoptDraft(sessionId: String, remote: console.v1.ChatDraft) {
+    private fun adoptDraft(
+        sessionId: String,
+        remote: console.v1.ChatDraft,
+    ) {
         val key = draftKey(sessionId)
         serverDrafts[key] = remote
         val local = chats.get(sessionId)
@@ -154,12 +160,17 @@ class ChatRepository(
                 draftUpdatedAt = if (remote.text.trim().isNotEmpty() || remote.floating != null) remote.updated_at else null,
             )
         }
-        if (com.console.mobile.core.chat.isNewChatId(sessionId)) {
+        if (com.console.mobile.core.chat
+                .isNewChatId(sessionId)
+        ) {
             remote.floating?.let { applyFloatingChoices(sessionId, it) }
         }
     }
 
-    private fun applyFloatingChoices(sessionId: String, choices: console.v1.FloatingDraftChoices) {
+    private fun applyFloatingChoices(
+        sessionId: String,
+        choices: console.v1.FloatingDraftChoices,
+    ) {
         val current = sessions.getView(sessionId)
         val worktreePending = choices.branch_mode == "new_worktree"
 
@@ -168,25 +179,32 @@ class ChatRepository(
         // the derived default, with the view's own pick kept while that stays
         // valid.
         val saved = router.savedServerIds()
-        val serverId = when {
-            choices.server_id.isNotBlank() && choices.server_id in saved -> choices.server_id
-            current.serverId in saved -> current.serverId
-            else -> router.serverForNewChat()
-        }
+        val serverId =
+            when {
+                choices.server_id.isNotBlank() && choices.server_id in saved -> choices.server_id
+                current.serverId in saved -> current.serverId
+                else -> router.serverForNewChat()
+            }
 
         // The restored project must belong to the restored server, like
         // onServer's first-project pick. A project list that has not loaded yet
         // cannot disprove the id, so the pick is kept rather than dropped.
-        val projects = projectState?.state?.value?.projectsOf(serverId).orEmpty()
+        val projects =
+            projectState
+                ?.state
+                ?.value
+                ?.projectsOf(serverId)
+                .orEmpty()
         val pick = choices.project_id.takeIf { it.isNotBlank() }
-        val (projectId, cwd) = when {
-            pick == null -> current.projectId to current.sessionCwd
-            projects.isEmpty() -> pick to current.sessionCwd
-            else -> {
-                val found = projects.firstOrNull { it.id == pick } ?: projects.firstOrNull()
-                found?.id to found?.path
+        val (projectId, cwd) =
+            when {
+                pick == null -> current.projectId to current.sessionCwd
+                projects.isEmpty() -> pick to current.sessionCwd
+                else -> {
+                    val found = projects.firstOrNull { it.id == pick } ?: projects.firstOrNull()
+                    found?.id to found?.path
+                }
             }
-        }
 
         val provider = choices.provider.takeIf { it.isNotBlank() }
         val modelId = choices.model_id.takeIf { it.isNotBlank() }
@@ -224,11 +242,12 @@ class ChatRepository(
 
     private fun buildFloatingChoices(sessionId: String): console.v1.FloatingDraftChoices {
         val view = sessions.getView(sessionId)
-        val (branchMode, branchName) = when {
-            view.worktreePending -> "new_worktree" to ""
-            !view.worktreeBranch.isNullOrBlank() -> "from_branch" to view.worktreeBranch
-            else -> "project" to ""
-        }
+        val (branchMode, branchName) =
+            when {
+                view.worktreePending -> "new_worktree" to ""
+                !view.worktreeBranch.isNullOrBlank() -> "from_branch" to view.worktreeBranch
+                else -> "project" to ""
+            }
         return console.v1.FloatingDraftChoices(
             project_id = view.projectId.orEmpty(),
             branch_mode = branchMode,
@@ -249,15 +268,20 @@ class ChatRepository(
      * wins when it is newer than the local one. Messages and changes are
      * applied by [SessionRepository].
      */
-    fun applyBootstrap(sessionId: String, b: com.console.mobile.data.model.SessionBootstrapResponse) {
+    fun applyBootstrap(
+        sessionId: String,
+        b: com.console.mobile.data.model.SessionBootstrapResponse,
+    ) {
         setSuggestions(sessionId, if (chats.get(sessionId).running) emptyList() else b.suggestions)
-        val bootstrapQuestions = b.pendingQuestions
-            .filter { it.request_id.isNotBlank() && it.question.isNotBlank() }
-            .filter { it.request_id !in answeredQuestionIds }
-            .map { PendingQuestion(it.toUi()) }
+        val bootstrapQuestions =
+            b.pendingQuestions
+                .filter { it.request_id.isNotBlank() && it.question.isNotBlank() }
+                .filter { it.request_id !in answeredQuestionIds }
+                .map { PendingQuestion(it.toUi()) }
         chats.update(sessionId) {
-            val mergedQuestions = (it.pendingQuestions + bootstrapQuestions)
-                .distinctBy { q -> q.request.requestId }
+            val mergedQuestions =
+                (it.pendingQuestions + bootstrapQuestions)
+                    .distinctBy { q -> q.request.requestId }
             it.copy(
                 backgroundWork = if (it.backgroundWork == b.backgroundWork) it.backgroundWork else b.backgroundWork,
                 queuedPrompt = b.queuedPrompts.firstOrNull(),
@@ -273,10 +297,11 @@ class ChatRepository(
     fun scheduleDraftPush(sessionId: String) {
         val key = draftKey(sessionId)
         draftPushJobs.remove(key)?.second?.cancel()
-        draftPushJobs[key] = sessionId to scope.launch {
-            kotlinx.coroutines.delay(DRAFT_PUSH_DEBOUNCE_MS)
-            pushDraft(sessionId)
-        }
+        draftPushJobs[key] = sessionId to
+            scope.launch {
+                kotlinx.coroutines.delay(DRAFT_PUSH_DEBOUNCE_MS)
+                pushDraft(sessionId)
+            }
     }
 
     /** Push immediately, e.g. when leaving the chat; also used after a send clears the composer. */
@@ -304,11 +329,12 @@ class ChatRepository(
         draftPushJobs.remove(FLOATING_DRAFT_KEY)?.second?.cancel()
         val apis = router.allApis()
         scope.launch {
-            val draft = console.v1.ChatDraft(
-                session_id = FLOATING_DRAFT_KEY,
-                text = "",
-                updated_at = System.currentTimeMillis(),
-            )
+            val draft =
+                console.v1.ChatDraft(
+                    session_id = FLOATING_DRAFT_KEY,
+                    text = "",
+                    updated_at = System.currentTimeMillis(),
+                )
             // The draft follows the server the composer was opened on, which
             // can change before a send. A tombstone on one server would leave
             // the old text on the other, so every saved server gets one.
@@ -324,18 +350,21 @@ class ChatRepository(
 
     private suspend fun pushDraft(sessionId: String) {
         val key = draftKey(sessionId)
-        val isFloating = com.console.mobile.core.chat.isNewChatId(sessionId)
+        val isFloating =
+            com.console.mobile.core.chat
+                .isNewChatId(sessionId)
         val state = chats.get(sessionId)
         val text = state.input
         val held = serverDrafts[key]
-        val draft = console.v1.ChatDraft(
-            session_id = key,
-            text = text,
-            mentions = if (held?.text == text) held.mentions else emptyList(),
-            comments = held?.comments ?: emptyList(),
-            updated_at = state.draftUpdatedAt ?: System.currentTimeMillis(),
-            floating = if (isFloating) buildFloatingChoices(sessionId) else null,
-        )
+        val draft =
+            console.v1.ChatDraft(
+                session_id = key,
+                text = text,
+                mentions = if (held?.text == text) held.mentions else emptyList(),
+                comments = held?.comments ?: emptyList(),
+                updated_at = state.draftUpdatedAt ?: System.currentTimeMillis(),
+                floating = if (isFloating) buildFloatingChoices(sessionId) else null,
+            )
         try {
             val result = withContext(Dispatchers.IO) { apiFor(sessionId).putDraft(draft) }
             val stored = result.draft
@@ -355,7 +384,10 @@ class ChatRepository(
         }
     }
 
-    fun addAttachments(sessionId: String, attachments: List<ImageAttachment>) {
+    fun addAttachments(
+        sessionId: String,
+        attachments: List<ImageAttachment>,
+    ) {
         if (attachments.isEmpty()) return
         chats.update(sessionId) { current ->
             current.copy(
@@ -365,7 +397,10 @@ class ChatRepository(
         }
     }
 
-    fun removeAttachment(sessionId: String, index: Int) {
+    fun removeAttachment(
+        sessionId: String,
+        index: Int,
+    ) {
         chats.update(sessionId) { current ->
             val next = current.attachments.filterIndexed { i, _ -> i != index }
             current.copy(
@@ -384,11 +419,17 @@ class ChatRepository(
         }
     }
 
-    fun setSubagents(sessionId: String, subagents: List<SubagentInfo>) {
+    fun setSubagents(
+        sessionId: String,
+        subagents: List<SubagentInfo>,
+    ) {
         chats.update(sessionId) { it.copy(subagents = subagents) }
     }
 
-    fun setSuggestions(sessionId: String, items: List<String>) {
+    fun setSuggestions(
+        sessionId: String,
+        items: List<String>,
+    ) {
         chats.update(sessionId) { if (it.suggestions == items) it else it.copy(suggestions = items) }
     }
 
@@ -409,7 +450,10 @@ class ChatRepository(
     }
 
     /** A chip tap: a normal turn (or a queued one mid-run) that leaves the typed draft and attachments in the composer. */
-    fun sendSuggestion(sessionId: String, text: String) {
+    fun sendSuggestion(
+        sessionId: String,
+        text: String,
+    ) {
         val prompt = text.trim()
         if (prompt.isEmpty()) return
         // Mid-run it is staged for after the turn, like any prompt sent then.
@@ -422,7 +466,10 @@ class ChatRepository(
     }
 
     /** Fill the composer with a suggestion for editing, replacing its draft. */
-    fun editSuggestion(sessionId: String, text: String) {
+    fun editSuggestion(
+        sessionId: String,
+        text: String,
+    ) {
         val prompt = text.trim()
         if (prompt.isEmpty()) return
         chats.update(sessionId) { current ->
@@ -460,7 +507,10 @@ class ChatRepository(
     }
 
     /** Stop one detached shell and fold the server's cancelled record back into state. */
-    fun cancelBackgroundWork(sessionId: String, workId: String) {
+    fun cancelBackgroundWork(
+        sessionId: String,
+        workId: String,
+    ) {
         scope.launch {
             try {
                 val work = withContext(Dispatchers.IO) { apiFor(sessionId).cancelBackgroundWork(sessionId, workId) }
@@ -479,8 +529,10 @@ class ChatRepository(
      * shell writes. Emits one frame per update and completes when the shell is
      * no longer running; it throws if the stream cannot be opened.
      */
-    fun backgroundWorkOutputStream(sessionId: String, workId: String): Flow<BackgroundWorkOutputFrame> =
-        streamClient.shellOutput(router.baseUrl(sessionId), sessionId, workId, router.authToken(sessionId))
+    fun backgroundWorkOutputStream(
+        sessionId: String,
+        workId: String,
+    ): Flow<BackgroundWorkOutputFrame> = streamClient.shellOutput(router.baseUrl(sessionId), sessionId, workId, router.authToken(sessionId))
 
     /** Load any staged next-turn prompt into state on session open. */
     fun loadQueuedPrompt(sessionId: String) {
@@ -504,17 +556,21 @@ class ChatRepository(
         }
     }
 
-    fun loadTurns(sessionId: String, turns: List<TranscriptTurn>) {
+    fun loadTurns(
+        sessionId: String,
+        turns: List<TranscriptTurn>,
+    ) {
         if (turns.isEmpty()) return
         chats.update(sessionId) { current ->
             if (current.running) {
                 val serverIds = turns.mapTo(HashSet()) { it.id }
                 val localTail = current.turns.lastOrNull()?.takeIf { it.id !in serverIds && it.run?.status == RunStatus.Working }
-                val merged = if (localTail != null && turns.lastOrNull()?.run?.status != RunStatus.Working) {
-                    turns + localTail
-                } else {
-                    turns
-                }
+                val merged =
+                    if (localTail != null && turns.lastOrNull()?.run?.status != RunStatus.Working) {
+                        turns + localTail
+                    } else {
+                        turns
+                    }
                 current.copy(turns = merged)
             } else {
                 current.copy(
@@ -528,15 +584,25 @@ class ChatRepository(
         }
     }
 
-    fun setPagination(sessionId: String, hasMore: Boolean, nextCursor: Long?) {
+    fun setPagination(
+        sessionId: String,
+        hasMore: Boolean,
+        nextCursor: Long?,
+    ) {
         chats.update(sessionId) { it.copy(hasMoreMessages = hasMore, nextCursor = nextCursor) }
     }
 
-    fun setLoadingOlder(sessionId: String, loading: Boolean) {
+    fun setLoadingOlder(
+        sessionId: String,
+        loading: Boolean,
+    ) {
         chats.update(sessionId) { it.copy(loadingOlder = loading) }
     }
 
-    fun prependTurns(sessionId: String, older: List<TranscriptTurn>) {
+    fun prependTurns(
+        sessionId: String,
+        older: List<TranscriptTurn>,
+    ) {
         if (older.isEmpty()) return
         chats.update(sessionId) { current ->
             val seen = current.turns.mapTo(HashSet()) { it.id }
@@ -545,22 +611,30 @@ class ChatRepository(
         }
     }
 
-    fun fetchToolResult(sessionId: String, messageId: String, callId: String) {
+    fun fetchToolResult(
+        sessionId: String,
+        messageId: String,
+        callId: String,
+    ) {
         scope.launch {
             try {
                 val full = withContext(Dispatchers.IO) { apiFor(sessionId).getToolResult(sessionId, messageId, callId) }
                 chats.update(sessionId) { current ->
-                    val updatedTurns = current.turns.map { turn ->
-                        val run = turn.run ?: return@map turn
-                        var changed = false
-                        val updatedEvents = run.events.map { ev ->
-                            if (ev is com.console.mobile.core.chat.ActivityEvent.ToolCallEvent && ev.call.id == callId) {
-                                changed = true
-                                ev.copy(result = full)
-                            } else ev
+                    val updatedTurns =
+                        current.turns.map { turn ->
+                            val run = turn.run ?: return@map turn
+                            var changed = false
+                            val updatedEvents =
+                                run.events.map { ev ->
+                                    if (ev is com.console.mobile.core.chat.ActivityEvent.ToolCallEvent && ev.call.id == callId) {
+                                        changed = true
+                                        ev.copy(result = full)
+                                    } else {
+                                        ev
+                                    }
+                                }
+                            if (changed) turn.copy(run = run.copy(events = updatedEvents)) else turn
                         }
-                        if (changed) turn.copy(run = run.copy(events = updatedEvents)) else turn
-                    }
                     current.copy(turns = updatedTurns)
                 }
             } catch (_: Exception) {
@@ -568,7 +642,10 @@ class ChatRepository(
         }
     }
 
-    fun handleEvent(sessionId: String, event: AgentSessionEvent) {
+    fun handleEvent(
+        sessionId: String,
+        event: AgentSessionEvent,
+    ) {
         if (event.type == "askQuestion") {
             sessions.setStatus(sessionId, SessionStatus.NeedsAttention)
         }
@@ -576,8 +653,11 @@ class ChatRepository(
             "askQuestion" -> {
                 val req = parseQuestion(event) ?: return
                 chats.update(sessionId) {
-                    if (it.pendingQuestions.any { q -> q.request.requestId == req.requestId }) it
-                    else it.copy(pendingQuestions = it.pendingQuestions + PendingQuestion(req))
+                    if (it.pendingQuestions.any { q -> q.request.requestId == req.requestId }) {
+                        it
+                    } else {
+                        it.copy(pendingQuestions = it.pendingQuestions + PendingQuestion(req))
+                    }
                 }
                 return
             }
@@ -615,7 +695,10 @@ class ChatRepository(
     }
 
     /** Send a prompt — appends the user bubble then opens POST /run SSE (or queues if running). */
-    fun sendMessage(sessionId: String, promptOverride: String? = null) {
+    fun sendMessage(
+        sessionId: String,
+        promptOverride: String? = null,
+    ) {
         val session = chats.get(sessionId)
         val prompt = (promptOverride ?: session.input).trim()
         if (prompt.isEmpty()) return
@@ -641,13 +724,19 @@ class ChatRepository(
     ) {
         val view = sessions.getView(sessionId)
 
-        if (attachments.isNotEmpty() && providerRepo?.supportsImages(serverOf(sessionId), view.sessionProvider, view.sessionModelId) == false) {
+        if (attachments.isNotEmpty() &&
+            providerRepo?.supportsImages(serverOf(sessionId), view.sessionProvider, view.sessionModelId) == false
+        ) {
             chats.update(sessionId) { current ->
-                val errMsg = AssistantMessage(
-                    id = newMessageId(),
-                    createdAt = System.currentTimeMillis(),
-                    content = listOf(TextPart("Error: The selected model '${view.sessionModelId}' does not support image attachments.")),
-                )
+                val errMsg =
+                    AssistantMessage(
+                        id = newMessageId(),
+                        createdAt = System.currentTimeMillis(),
+                        content =
+                            listOf(
+                                TextPart("Error: The selected model '${view.sessionModelId}' does not support image attachments."),
+                            ),
+                    )
                 val turns = current.turns.toMutableList()
                 if (turns.isEmpty()) {
                     turns.add(TranscriptTurn(id = newMessageId(), createdAt = System.currentTimeMillis(), responses = listOf(errMsg)))
@@ -661,22 +750,27 @@ class ChatRepository(
 
         // ImageAttachment holds raw bytes; the transcript and the request body
         // are the boundaries where base64 is actually needed.
-        val userMessageAttachments = attachments.map {
-            com.console.mobile.data.model.ImagePart(data = encodeBase64(it.bytes), mimeType = it.mimeType)
-        }
+        val userMessageAttachments =
+            attachments.map {
+                com.console.mobile.data.model
+                    .ImagePart(data = encodeBase64(it.bytes), mimeType = it.mimeType)
+            }
 
         // The run request and the stored message carry the desktop's chip text
         // (label + padding, no `@`); the raw prompt goes back to the composer
         // if the send fails.
-        val sentPrompt = com.console.mobile.core.util.sentPromptText(prompt)
-        val userMessage = UserMessage(
-            id = newMessageId(),
-            createdAt = System.currentTimeMillis(),
-            content = sentPrompt,
-            attachments = userMessageAttachments,
-            contextFiles = contextFiles,
-            approvalMode = view.approvalMode.takeIf { it.isNotBlank() },
-        )
+        val sentPrompt =
+            com.console.mobile.core.util
+                .sentPromptText(prompt)
+        val userMessage =
+            UserMessage(
+                id = newMessageId(),
+                createdAt = System.currentTimeMillis(),
+                content = sentPrompt,
+                attachments = userMessageAttachments,
+                contextFiles = contextFiles,
+                approvalMode = view.approvalMode.takeIf { it.isNotBlank() },
+            )
         // The bubble is held back until the server accepts the run POST — a
         // rejected prompt (e.g. 409 right after a stop) must not render as a
         // sent message, or it silently vanishes on the next restart.
@@ -699,15 +793,18 @@ class ChatRepository(
         }
         sessions.setStatus(sessionId, SessionStatus.Working)
 
-        val body = RunPromptDto(
-            prompt = sentPrompt,
-            modelId = view.sessionModelId,
-            provider = view.sessionProvider,
-            approvalMode = view.approvalMode.takeIf { it.isNotBlank() },
-            thinkingLevel = providerRepo?.validThinkingLevel(serverOf(sessionId), view.sessionProvider, view.sessionModelId, view.thinkingLevel) ?: view.thinkingLevel.takeIf { providerRepo == null },
-            attachments = attachments,
-            contextFiles = contextFiles,
-        )
+        val body =
+            RunPromptDto(
+                prompt = sentPrompt,
+                modelId = view.sessionModelId,
+                provider = view.sessionProvider,
+                approvalMode = view.approvalMode.takeIf { it.isNotBlank() },
+                thinkingLevel =
+                    providerRepo?.validThinkingLevel(serverOf(sessionId), view.sessionProvider, view.sessionModelId, view.thinkingLevel)
+                        ?: view.thinkingLevel.takeIf { providerRepo == null },
+                attachments = attachments,
+                contextFiles = contextFiles,
+            )
         val bodyJson = ConsoleJson.encodeToString(RunPromptDto.serializer(), body)
         val controller = getOrCreate(sessionId, bodyJson)
         try {
@@ -731,7 +828,9 @@ class ChatRepository(
                     attachments = pending.attachments,
                     draftUpdatedAt = System.currentTimeMillis(),
                 )
-            } else s
+            } else {
+                s
+            }
         }
     }
 
@@ -751,7 +850,11 @@ class ChatRepository(
     }
 
     /** Stage prompt to run right after the active turn settles (POST /api/sessions/:id/queue). */
-    fun queuePrompt(sessionId: String, promptText: String? = null, clearComposer: Boolean = true) {
+    fun queuePrompt(
+        sessionId: String,
+        promptText: String? = null,
+        clearComposer: Boolean = true,
+    ) {
         val session = chats.get(sessionId)
         val prompt = (promptText ?: session.input).trim()
         if (prompt.isEmpty()) return
@@ -772,15 +875,20 @@ class ChatRepository(
         }
         projectState?.unsettleSession(sessionId)
 
-        val body = RunPromptDto(
-            prompt = com.console.mobile.core.util.sentPromptText(prompt),
-            modelId = view.sessionModelId,
-            provider = view.sessionProvider,
-            approvalMode = view.approvalMode.takeIf { it.isNotBlank() },
-            thinkingLevel = providerRepo?.validThinkingLevel(serverOf(sessionId), view.sessionProvider, view.sessionModelId, view.thinkingLevel) ?: view.thinkingLevel.takeIf { providerRepo == null },
-            attachments = attachments,
-            contextFiles = mentionPaths(prompt),
-        )
+        val body =
+            RunPromptDto(
+                prompt =
+                    com.console.mobile.core.util
+                        .sentPromptText(prompt),
+                modelId = view.sessionModelId,
+                provider = view.sessionProvider,
+                approvalMode = view.approvalMode.takeIf { it.isNotBlank() },
+                thinkingLevel =
+                    providerRepo?.validThinkingLevel(serverOf(sessionId), view.sessionProvider, view.sessionModelId, view.thinkingLevel)
+                        ?: view.thinkingLevel.takeIf { providerRepo == null },
+                attachments = attachments,
+                contextFiles = mentionPaths(prompt),
+            )
         scope.launch {
             try {
                 val queued = withContext(Dispatchers.IO) { apiFor(sessionId).queuePrompt(sessionId, body) }
@@ -809,7 +917,8 @@ class ChatRepository(
                 withContext(Dispatchers.IO) { apiFor(sessionId).deleteQueuedPrompt(sessionId, q.id) }
                 chats.update(sessionId) { it.copy(queuedPrompt = null) }
                 loadQueuedPrompt(sessionId)
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -820,16 +929,18 @@ class ChatRepository(
         scope.launch {
             try {
                 withContext(Dispatchers.IO) { apiFor(sessionId).deleteQueuedPrompt(sessionId, q.id) }
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+            }
             loadQueuedPrompt(sessionId)
             chats.update(sessionId) { current ->
-                val attachments = q.attachments.map {
-                    ImageAttachment(
-                        id = UUID.randomUUID().toString(),
-                        bytes = android.util.Base64.decode(it.data_, android.util.Base64.DEFAULT),
-                        mimeType = it.mime_type,
-                    )
-                }
+                val attachments =
+                    q.attachments.map {
+                        ImageAttachment(
+                            id = UUID.randomUUID().toString(),
+                            bytes = android.util.Base64.decode(it.data_, android.util.Base64.DEFAULT),
+                            mimeType = it.mime_type,
+                        )
+                    }
                 current.copy(
                     queuedPrompt = null,
                     input = q.prompt,
@@ -851,38 +962,42 @@ class ChatRepository(
             // settling; the composer's fresh note survives (clearComposer =
             // false).
             chats.update(sessionId) { it.copy(queuedPrompt = null) }
-            val attachments = q.attachments.map {
+            val attachments =
+                q.attachments.map {
+                    ImageAttachment(
+                        id = UUID.randomUUID().toString(),
+                        bytes = android.util.Base64.decode(it.data_, android.util.Base64.DEFAULT),
+                        mimeType = it.mime_type,
+                    )
+                }
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) { apiFor(sessionId).deleteQueuedPrompt(sessionId, q.id) }
+                } catch (_: Exception) {
+                }
+                startRun(sessionId, q.prompt, attachments, contextFiles = q.context_files, clearComposer = false)
+            }
+            return
+        }
+        val view = sessions.getView(sessionId)
+        val attachments =
+            q.attachments.map {
                 ImageAttachment(
                     id = UUID.randomUUID().toString(),
                     bytes = android.util.Base64.decode(it.data_, android.util.Base64.DEFAULT),
                     mimeType = it.mime_type,
                 )
             }
-            scope.launch {
-                try {
-                    withContext(Dispatchers.IO) { apiFor(sessionId).deleteQueuedPrompt(sessionId, q.id) }
-                } catch (_: Exception) {}
-                startRun(sessionId, q.prompt, attachments, contextFiles = q.context_files, clearComposer = false)
-            }
-            return
-        }
-        val view = sessions.getView(sessionId)
-        val attachments = q.attachments.map {
-            ImageAttachment(
-                id = UUID.randomUUID().toString(),
-                bytes = android.util.Base64.decode(it.data_, android.util.Base64.DEFAULT),
-                mimeType = it.mime_type,
+        val body =
+            RunPromptDto(
+                prompt = q.prompt,
+                modelId = q.model_id ?: view.sessionModelId,
+                provider = q.provider ?: view.sessionProvider,
+                approvalMode = q.approval_mode ?: view.approvalMode.takeIf { it.isNotBlank() },
+                thinkingLevel = q.thinking_level ?: view.thinkingLevel.takeIf { providerRepo == null },
+                attachments = attachments,
+                contextFiles = q.context_files,
             )
-        }
-        val body = RunPromptDto(
-            prompt = q.prompt,
-            modelId = q.model_id ?: view.sessionModelId,
-            provider = q.provider ?: view.sessionProvider,
-            approvalMode = q.approval_mode ?: view.approvalMode.takeIf { it.isNotBlank() },
-            thinkingLevel = q.thinking_level ?: view.thinkingLevel.takeIf { providerRepo == null },
-            attachments = attachments,
-            contextFiles = q.context_files,
-        )
         scope.launch {
             try {
                 // The server still holds this card; take it out first, or it
@@ -913,7 +1028,8 @@ class ChatRepository(
                     chats.update(sessionId) { it.copy(running = true) }
                     sessions.setStatus(sessionId, SessionStatus.Working)
                 }
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -937,11 +1053,19 @@ class ChatRepository(
         }
     }
 
-    fun answerQuestion(sessionId: String, requestId: String, answer: JsonElement) {
+    fun answerQuestion(
+        sessionId: String,
+        requestId: String,
+        answer: JsonElement,
+    ) {
         scope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    apiFor(sessionId).answerQuestion(sessionId, com.console.mobile.data.model.AnswerQuestionDto(requestId, answer))
+                    apiFor(sessionId).answerQuestion(
+                        sessionId,
+                        com.console.mobile.data.model
+                            .AnswerQuestionDto(requestId, answer),
+                    )
                 }
             } catch (e: Exception) {
                 // Keep the card: the agent is still waiting for this answer, and
@@ -968,27 +1092,46 @@ class ChatRepository(
         chats.remove(sessionId)
     }
 
-    private fun getOrCreate(sessionId: String, bodyJson: String): RunStreamController {
+    private fun getOrCreate(
+        sessionId: String,
+        bodyJson: String,
+    ): RunStreamController {
         // A finished or user-cancelled controller stays inert (it drops every
         // event), so it must be replaced rather than reused for a new send.
         controllers[sessionId]?.takeIf { it.isActive }?.let { return it }
-        val controller = RunStreamController(sessionId, object : RunStreamController.Deps {
-            override fun handleEvent(event: AgentSessionEvent) = this@ChatRepository.handleEvent(sessionId, event)
-            override fun markError(message: String) = markError(sessionId, message)
-            override fun markError(message: String, persistent: Boolean) = markError(sessionId, message, persistent)
-            override fun finalize(hadError: Boolean) {
-                this@ChatRepository.finalize(sessionId, hadError)
-                controllers.remove(sessionId)
-            }
-            override fun onRunOpened() = this@ChatRepository.onRunOpened(sessionId)
-            override fun onStreamReset() {
-                refetchOnStreamReset?.invoke(sessionId)
-            }
-            override fun baseUrl(): String = router.baseUrl(sessionId)
-            override fun authToken(): String? = router.authToken(sessionId)
-            override fun runBodyJson(): String = bodyJson
-            override fun scope(): CoroutineScope = this@ChatRepository.scope
-        })
+        val controller =
+            RunStreamController(
+                sessionId,
+                object : RunStreamController.Deps {
+                    override fun handleEvent(event: AgentSessionEvent) = this@ChatRepository.handleEvent(sessionId, event)
+
+                    override fun markError(message: String) = markError(sessionId, message)
+
+                    override fun markError(
+                        message: String,
+                        persistent: Boolean,
+                    ) = markError(sessionId, message, persistent)
+
+                    override fun finalize(hadError: Boolean) {
+                        this@ChatRepository.finalize(sessionId, hadError)
+                        controllers.remove(sessionId)
+                    }
+
+                    override fun onRunOpened() = this@ChatRepository.onRunOpened(sessionId)
+
+                    override fun onStreamReset() {
+                        refetchOnStreamReset?.invoke(sessionId)
+                    }
+
+                    override fun baseUrl(): String = router.baseUrl(sessionId)
+
+                    override fun authToken(): String? = router.authToken(sessionId)
+
+                    override fun runBodyJson(): String = bodyJson
+
+                    override fun scope(): CoroutineScope = this@ChatRepository.scope
+                },
+            )
         controllers[sessionId] = controller
         return controller
     }
@@ -996,23 +1139,33 @@ class ChatRepository(
     private fun onRunOpened(sessionId: String) {
         val pending = pendingRuns.remove(sessionId) ?: return
         val now = pending.message.createdAt ?: System.currentTimeMillis()
-        val turn = TranscriptTurn(
-            id = newMessageId(),
-            createdAt = now,
-            userMessage = pending.message,
-            run = RunActivityState(runId = newMessageId(), startedAt = now, status = RunStatus.Working),
-        )
+        val turn =
+            TranscriptTurn(
+                id = newMessageId(),
+                createdAt = now,
+                userMessage = pending.message,
+                run = RunActivityState(runId = newMessageId(), startedAt = now, status = RunStatus.Working),
+            )
         chats.update(sessionId) { it.copy(turns = it.turns + turn) }
     }
 
-    private fun markError(sessionId: String, msg: String, persistent: Boolean = false) {
+    private fun markError(
+        sessionId: String,
+        msg: String,
+        persistent: Boolean = false,
+    ) {
         chats.update(sessionId) { s ->
-            val errMsg = com.console.mobile.data.model.AssistantMessage(
-                id = newMessageId(),
-                createdAt = System.currentTimeMillis(),
-                content = listOf(com.console.mobile.data.model.TextPart("Error: $msg")),
-                stopReason = "error".takeIf { persistent },
-            )
+            val errMsg =
+                com.console.mobile.data.model.AssistantMessage(
+                    id = newMessageId(),
+                    createdAt = System.currentTimeMillis(),
+                    content =
+                        listOf(
+                            com.console.mobile.data.model
+                                .TextPart("Error: $msg"),
+                        ),
+                    stopReason = "error".takeIf { persistent },
+                )
             val turns = s.turns.toMutableList()
             if (turns.isEmpty()) {
                 turns.add(TranscriptTurn(id = newMessageId(), createdAt = System.currentTimeMillis(), responses = listOf(errMsg)))
@@ -1027,7 +1180,10 @@ class ChatRepository(
         }
     }
 
-    private fun finalize(sessionId: String, hadError: Boolean) {
+    private fun finalize(
+        sessionId: String,
+        hadError: Boolean,
+    ) {
         // A run that never started (retries exhausted) still holds its prompt back.
         restoreFailedSend(sessionId)
         chats.update(sessionId) { finalizeSessionRun(it, hadError) }
@@ -1039,22 +1195,24 @@ class ChatRepository(
     private val wireMoshi: Moshi = Moshi.Builder().add(WireJsonAdapterFactory()).build()
     private val askAdapter = wireMoshi.adapter(console.v1.AskQuestionRequest::class.java)
 
-    private fun console.v1.AskQuestionRequest.toUi(): AskQuestionRequest = AskQuestionRequest(
-        requestId = request_id,
-        question = question,
-        options = options,
-        isMultiSelect = is_multi_select,
-        // The server always sets skippable, but the tool input defaults
-        // it to true, so default to true when the key is missing.
-        skippable = skippable ?: true,
-        batchId = batch_id,
-    )
+    private fun console.v1.AskQuestionRequest.toUi(): AskQuestionRequest =
+        AskQuestionRequest(
+            requestId = request_id,
+            question = question,
+            options = options,
+            isMultiSelect = is_multi_select,
+            // The server always sets skippable, but the tool input defaults
+            // it to true, so default to true when the key is missing.
+            skippable = skippable ?: true,
+            batchId = batch_id,
+        )
 
     private fun parseQuestion(event: AgentSessionEvent): AskQuestionRequest? {
         val raw = event.request?.toString() ?: return null
-        val req = runCatching { askAdapter.fromJson(raw) }
-            .onFailure { android.util.Log.w("ChatRepository", "Failed to parse askQuestion payload", it) }
-            .getOrNull() ?: return null
+        val req =
+            runCatching { askAdapter.fromJson(raw) }
+                .onFailure { android.util.Log.w("ChatRepository", "Failed to parse askQuestion payload", it) }
+                .getOrNull() ?: return null
         if (req.request_id.isBlank() || req.question.isBlank()) return null
         return req.toUi()
     }

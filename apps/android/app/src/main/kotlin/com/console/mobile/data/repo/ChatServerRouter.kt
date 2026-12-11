@@ -1,12 +1,12 @@
 package com.console.mobile.data.repo
 
-import com.console.mobile.data.api.ConsoleApi
+import com.console.mobile.core.chat.isNewChatId
 import com.console.mobile.data.api.ApiException
+import com.console.mobile.data.api.ConsoleApi
 import com.console.mobile.data.api.ServerConnection
 import com.console.mobile.data.api.ServerConnections
 import com.console.mobile.data.store.EnvironmentsStateHolder
 import com.console.mobile.data.store.ProjectStateHolder
-import com.console.mobile.core.chat.isNewChatId
 import console.v1.SessionListItem
 
 /**
@@ -31,16 +31,14 @@ fun owningServerId(
 fun findSessionHeader(
     sessionId: String,
     sessionsByServer: Map<String, List<SessionListItem>>,
-): SessionListItem? =
-    sessionsByServer.values.firstNotNullOfOrNull { list -> list.firstOrNull { it.id == sessionId } }
+): SessionListItem? = sessionsByServer.values.firstNotNullOfOrNull { list -> list.firstOrNull { it.id == sessionId } }
 
 /**
  * Last resort for a chat id nobody lists and no draft names: the first saved
  * server. A new chat never gets here; it carries the server picked in the
  * composer (see [startingServerFor]).
  */
-fun newChatServerId(state: com.console.mobile.data.store.EnvironmentsState): String? =
-    state.environments.firstOrNull()?.id
+fun newChatServerId(state: com.console.mobile.data.store.EnvironmentsState): String? = state.environments.firstOrNull()?.id
 
 /**
  * The server a new chat's dropdown starts on: the server of Home's filter if one
@@ -66,12 +64,16 @@ fun com.console.mobile.data.store.SessionViewState.onServer(
     serverId: String,
     firstProject: console.v1.ProjectInfo?,
 ): com.console.mobile.data.store.SessionViewState =
-    if (serverId == this.serverId) this else copy(
-        serverId = serverId,
-        sessionCwd = firstProject?.path,
-        projectId = firstProject?.id,
-        projectCleared = false,
-    )
+    if (serverId == this.serverId) {
+        this
+    } else {
+        copy(
+            serverId = serverId,
+            sessionCwd = firstProject?.path,
+            projectId = firstProject?.id,
+            projectCleared = false,
+        )
+    }
 
 /** The home list: every server's chats and projects, merged. */
 data class MergedLists(
@@ -164,23 +166,29 @@ class ChatServerRouter(
     private val announcedBy = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     /** A server's own notification named this chat, so the chat lives there. */
-    fun noteOwner(sessionId: String, serverId: String) {
+    fun noteOwner(
+        sessionId: String,
+        serverId: String,
+    ) {
         if (sessionId.isNotBlank()) announcedBy[sessionId] = serverId
     }
 
-    fun serverIdFor(sessionId: String): String? = owningServerId(
-        sessionId,
-        environmentsState.state.value.environments.map { it.id },
-        projectState.state.value.sessionsByServer,
-        hint = announcedBy[sessionId] ?: draftServer(sessionId),
-    )
+    fun serverIdFor(sessionId: String): String? =
+        owningServerId(
+            sessionId,
+            environmentsState.state.value.environments
+                .map { it.id },
+            projectState.state.value.sessionsByServer,
+            hint = announcedBy[sessionId] ?: draftServer(sessionId),
+        )
 
     /** Saved server ids, in saved order; a restored draft's server must be one of them. */
-    fun savedServerIds(): List<String> = environmentsState.state.value.environments.map { it.id }
+    fun savedServerIds(): List<String> =
+        environmentsState.state.value.environments
+            .map { it.id }
 
     /** The chat's server, else the one a new chat falls back to when it has none yet. */
-    fun serverOrDefault(sessionId: String?): String? =
-        sessionId?.let { serverIdFor(it) } ?: serverForNewChat()
+    fun serverOrDefault(sessionId: String?): String? = sessionId?.let { serverIdFor(it) } ?: serverForNewChat()
 
     private fun connectionFor(sessionId: String): ServerConnection? {
         // A draft's own id is the one case that may still be unassigned; every
@@ -188,7 +196,9 @@ class ChatServerRouter(
         // for a real chat sends the request to a server that does not hold it,
         // and the user sees an empty transcript instead of the chat.
         val id = serverIdFor(sessionId) ?: if (isNewChatId(sessionId)) serverForNewChat() else null
-        val env = environmentsState.state.value.environments.firstOrNull { it.id == id } ?: return null
+        val env =
+            environmentsState.state.value.environments
+                .firstOrNull { it.id == id } ?: return null
         return connections.upsert(env)
     }
 
@@ -196,13 +206,16 @@ class ChatServerRouter(
     fun serverForNewChat(): String? = newChatServerId(environmentsState.state.value)
 
     fun apiForServer(serverId: String): ConsoleApi? {
-        val env = environmentsState.state.value.environments.firstOrNull { it.id == serverId } ?: return null
+        val env =
+            environmentsState.state.value.environments
+                .firstOrNull { it.id == serverId } ?: return null
         return connections.upsert(env).api
     }
 
     /** Every saved server's api, for a shared draft that may live on any of them. */
     fun allApis(): List<ConsoleApi> =
-        environmentsState.state.value.environments.mapNotNull { apiForServer(it.id) }
+        environmentsState.state.value.environments
+            .mapNotNull { apiForServer(it.id) }
 
     /**
      * The chat's server, waiting while no server lists it yet. A restored chat
@@ -210,7 +223,10 @@ class ChatServerRouter(
      * would either fail or — worse — go to whichever server happens to be
      * first. Waiting a moment is what makes a reopened chat load on its own.
      */
-    suspend fun awaitServerId(sessionId: String, timeoutMs: Long = 8_000): String? {
+    suspend fun awaitServerId(
+        sessionId: String,
+        timeoutMs: Long = 8_000,
+    ): String? {
         serverIdFor(sessionId)?.let { return it }
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
@@ -221,6 +237,8 @@ class ChatServerRouter(
     }
 
     fun apiFor(sessionId: String): ConsoleApi = (connectionFor(sessionId) ?: throw ApiException("No server is saved.")).api
+
     fun baseUrl(sessionId: String): String = (connectionFor(sessionId) ?: throw ApiException("No server is saved.")).baseUrl()
+
     fun authToken(sessionId: String): String? = connectionFor(sessionId)?.authToken()
 }

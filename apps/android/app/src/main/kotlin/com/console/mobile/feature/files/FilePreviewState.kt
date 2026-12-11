@@ -57,9 +57,10 @@ fun rememberFilePreviewContext(): FilePreviewContext {
     // project tab is opened from a chat, so it goes stale once the chat moves projects.
     val serverId = AppContainer.chatServerRouter.serverOrDefault(sessionId.orEmpty())
     val serverProjects = projectState.projectsForChat(sessionId, serverId)
-    val project = projectForSession(serverProjects, sessionView?.projectId, sessionView?.sessionCwd)
-        ?: serverProjects.firstOrNull { it.id == appState.selectedProjectId }
-        ?: serverProjects.firstOrNull()
+    val project =
+        projectForSession(serverProjects, sessionView?.projectId, sessionView?.sessionCwd)
+            ?: serverProjects.firstOrNull { it.id == appState.selectedProjectId }
+            ?: serverProjects.firstOrNull()
     // A worktree chat runs in its own checkout: resolve from that, not the project folder.
     val cwd = sessionView?.sessionCwd?.takeIf { it.isNotBlank() }
     val api = remember(serverId) { serverId?.let { AppContainer.settingsServers.api(it) } }
@@ -104,7 +105,9 @@ fun rememberFilePreviewState(): FilePreviewStateHolder {
 }
 
 /** One file's preview state and server fetches, independent of how it is displayed. */
-class FilePreviewStateHolder internal constructor(private val scope: CoroutineScope) {
+class FilePreviewStateHolder internal constructor(
+    private val scope: CoroutineScope,
+) {
     private var _selection by mutableStateOf<FilePreviewSelection?>(null)
     val selection: FilePreviewSelection? get() = _selection
 
@@ -131,7 +134,10 @@ class FilePreviewStateHolder internal constructor(private val scope: CoroutineSc
         startLoad(kind, path, context)
     }
 
-    fun loadTextContent(path: String, context: FilePreviewContext) {
+    fun loadTextContent(
+        path: String,
+        context: FilePreviewContext,
+    ) {
         cancelLoad()
         startLoad(FilePreviewKind.TEXT, path, context)
     }
@@ -159,37 +165,45 @@ class FilePreviewStateHolder internal constructor(private val scope: CoroutineSc
         loadJob = null
     }
 
-    private fun startLoad(kind: FilePreviewKind, path: String, context: FilePreviewContext) {
-        loadJob = scope.launch {
-            _state = _state.copy(loading = true, error = null)
-            try {
-                when (kind) {
-                    FilePreviewKind.IMAGE, FilePreviewKind.PDF -> {
-                        val bytes = withContext(Dispatchers.IO) {
-                            AppContainer.fsRepository.readFileRaw(context.serverId ?: error(NO_SERVER), path)
+    private fun startLoad(
+        kind: FilePreviewKind,
+        path: String,
+        context: FilePreviewContext,
+    ) {
+        loadJob =
+            scope.launch {
+                _state = _state.copy(loading = true, error = null)
+                try {
+                    when (kind) {
+                        FilePreviewKind.IMAGE, FilePreviewKind.PDF -> {
+                            val bytes =
+                                withContext(Dispatchers.IO) {
+                                    AppContainer.fsRepository.readFileRaw(context.serverId ?: error(NO_SERVER), path)
+                                }
+                            if (_selection?.path == path) _state = _state.copy(bytes = bytes)
                         }
-                        if (_selection?.path == path) _state = _state.copy(bytes = bytes)
-                    }
-                    FilePreviewKind.VIDEO, FilePreviewKind.AUDIO -> {
-                        val url = withContext(Dispatchers.IO) {
-                            (context.api ?: error(NO_SERVER)).fsMediaUrl(path)
+                        FilePreviewKind.VIDEO, FilePreviewKind.AUDIO -> {
+                            val url =
+                                withContext(Dispatchers.IO) {
+                                    (context.api ?: error(NO_SERVER)).fsMediaUrl(path)
+                                }
+                            if (_selection?.path == path) _state = _state.copy(mediaUrl = url)
                         }
-                        if (_selection?.path == path) _state = _state.copy(mediaUrl = url)
-                    }
-                    else -> {
-                        val file = withContext(Dispatchers.IO) {
-                            AppContainer.fsRepository.readFile(context.serverId ?: error(NO_SERVER), path)
+                        else -> {
+                            val file =
+                                withContext(Dispatchers.IO) {
+                                    AppContainer.fsRepository.readFile(context.serverId ?: error(NO_SERVER), path)
+                                }
+                            if (_selection?.path == path) _state = _state.copy(content = file.content)
                         }
-                        if (_selection?.path == path) _state = _state.copy(content = file.content)
                     }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (_selection?.path == path) _state = _state.copy(error = e.message ?: "Failed to load file.")
+                } finally {
+                    if (isActive && _selection?.path == path) _state = _state.copy(loading = false)
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (_selection?.path == path) _state = _state.copy(error = e.message ?: "Failed to load file.")
-            } finally {
-                if (isActive && _selection?.path == path) _state = _state.copy(loading = false)
             }
-        }
     }
 }

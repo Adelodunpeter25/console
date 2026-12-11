@@ -1,6 +1,7 @@
 package com.console.mobile.ui.components
 
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -9,15 +10,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
-import io.github.lyxnx.compose.ui.tablericons.outline.Globe
 import coil3.svg.SvgDecoder
-import androidx.compose.material3.Icon
 import com.console.mobile.core.icons.getFileIconKey
 import com.console.mobile.core.icons.getLanguageIconKey
 import com.console.mobile.core.icons.getProviderIconKey
 import com.console.mobile.core.util.getToolIcon
 import com.console.mobile.data.model.ToolCall
-
+import io.github.lyxnx.compose.ui.tablericons.outline.Globe
 
 /**
  * Generic skill sparkle icon matching desktop's Sparkle glyph.
@@ -29,16 +28,20 @@ fun SkillIcon(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val request = remember(context) {
-        ImageRequest.Builder(context)
-            .data("file:///android_asset/icons/sparkle.svg")
-            .decoderFactory(SvgDecoder.Factory())
-            .build()
-    }
+    val request =
+        remember(context) {
+            ImageRequest
+                .Builder(context)
+                .data("file:///android_asset/icons/sparkle.svg")
+                .decoderFactory(SvgDecoder.Factory())
+                .build()
+        }
     AsyncImage(
         model = request,
         contentDescription = null,
-        colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(tint),
+        colorFilter =
+            androidx.compose.ui.graphics.ColorFilter
+                .tint(tint),
         contentScale = ContentScale.Fit,
         modifier = modifier.size(sizeDp.dp),
     )
@@ -52,23 +55,29 @@ fun BrainIcon(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val request = remember(context) {
-        ImageRequest.Builder(context)
-            .data("file:///android_asset/icons/brain.svg")
-            .decoderFactory(SvgDecoder.Factory())
-            .build()
-    }
+    val request =
+        remember(context) {
+            ImageRequest
+                .Builder(context)
+                .data("file:///android_asset/icons/brain.svg")
+                .decoderFactory(SvgDecoder.Factory())
+                .build()
+        }
     AsyncImage(
         model = request,
         contentDescription = null,
-        colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(tint),
+        colorFilter =
+            androidx.compose.ui.graphics.ColorFilter
+                .tint(tint),
         contentScale = ContentScale.Fit,
         modifier = modifier.size(sizeDp.dp),
     )
 }
 
-private fun assetUri(kind: String, key: String): String =
-    "file:///android_asset/icons/$kind/$key.svg"
+private fun assetUri(
+    kind: String,
+    key: String,
+): String = "file:///android_asset/icons/$kind/$key.svg"
 
 /**
  * File-type icon from the bundled SVG set (assets/icons/file-types).
@@ -86,12 +95,14 @@ fun FileIcon(
 ) {
     val key = iconKey ?: getFileIconKey(filename)
     val context = LocalContext.current
-    val request = remember(context, key) {
-        ImageRequest.Builder(context)
-            .data(assetUri("file-types", key))
-            .decoderFactory(SvgDecoder.Factory())
-            .build()
-    }
+    val request =
+        remember(context, key) {
+            ImageRequest
+                .Builder(context)
+                .data(assetUri("file-types", key))
+                .decoderFactory(SvgDecoder.Factory())
+                .build()
+        }
     AsyncImage(
         model = request,
         contentDescription = null,
@@ -111,16 +122,20 @@ fun ToolIcon(
         FileIcon(iconKey = "javascript", sizeDp = sizeDp, modifier = modifier)
     } else if (call.icon == "computer") {
         val context = LocalContext.current
-        val request = remember(context) {
-            ImageRequest.Builder(context)
-                .data("file:///android_asset/icons/computer.svg")
-                .decoderFactory(SvgDecoder.Factory())
-                .build()
-        }
+        val request =
+            remember(context) {
+                ImageRequest
+                    .Builder(context)
+                    .data("file:///android_asset/icons/computer.svg")
+                    .decoderFactory(SvgDecoder.Factory())
+                    .build()
+            }
         AsyncImage(
             model = request,
             contentDescription = null,
-            colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(com.console.mobile.ui.theme.NewTheme.TextSecondary),
+            colorFilter =
+                androidx.compose.ui.graphics.ColorFilter
+                    .tint(com.console.mobile.ui.theme.NewTheme.TextSecondary),
             contentScale = ContentScale.Fit,
             modifier = modifier.size(sizeDp.dp),
         )
@@ -156,16 +171,20 @@ fun ProviderIcon(
 ) {
     val key = getProviderIconKey(provider) ?: return
     val context = LocalContext.current
-    val request = remember(context, key) {
-        ImageRequest.Builder(context)
-            .data(assetUri("providers", key))
-            .decoderFactory(SvgDecoder.Factory())
-            .build()
-    }
+    val request =
+        remember(context, key) {
+            ImageRequest
+                .Builder(context)
+                .data(assetUri("providers", key))
+                .decoderFactory(SvgDecoder.Factory())
+                .build()
+        }
     AsyncImage(
         model = request,
         contentDescription = provider,
-        colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(com.console.mobile.ui.theme.NewTheme.TextSecondary),
+        colorFilter =
+            androidx.compose.ui.graphics.ColorFilter
+                .tint(com.console.mobile.ui.theme.NewTheme.TextSecondary),
         contentScale = ContentScale.Fit,
         modifier = modifier.size(sizeDp.dp),
     )
@@ -190,7 +209,9 @@ fun Favicon(
         )
     }
     coil3.compose.SubcomposeAsyncImage(
-        model = com.console.mobile.core.util.faviconUrl(host),
+        model =
+            com.console.mobile.core.util
+                .faviconUrl(host),
         contentDescription = null,
         contentScale = ContentScale.Fit,
         loading = { fallback() },

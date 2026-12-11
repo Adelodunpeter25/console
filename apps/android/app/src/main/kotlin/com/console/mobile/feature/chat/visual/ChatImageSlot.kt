@@ -11,9 +11,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -25,17 +25,21 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.console.mobile.ui.components.ImagePreviewDialog
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.svg.SvgDecoder
 import com.console.mobile.data.repo.ChatImageLoader
+import com.console.mobile.ui.components.ImagePreviewDialog
 import com.console.mobile.ui.theme.NewTheme
 
 internal sealed interface ImageLoad {
     data object Loading : ImageLoad
+
     data object Failed : ImageLoad
-    class Ready(val model: Any) : ImageLoad
+
+    class Ready(
+        val model: Any,
+    ) : ImageLoad
 }
 
 private val MAX_WIDTH_DP = 480f
@@ -45,10 +49,18 @@ private val FAILED_HEIGHT_DP = 72.dp
 
 /** A quiet tile that holds the image's place while it loads, or says it could not. */
 @Composable
-private fun ImageNotice(text: String, height: androidx.compose.ui.unit.Dp) {
+private fun ImageNotice(
+    text: String,
+    height: androidx.compose.ui.unit.Dp,
+) {
     Box(
-        modifier = Modifier.fillMaxWidth().widthIn(max = MAX_WIDTH_DP.dp).height(height)
-            .clip(RoundedCornerShape(8.dp)).background(NewTheme.Raised),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .widthIn(max = MAX_WIDTH_DP.dp)
+                .height(height)
+                .clip(RoundedCornerShape(8.dp))
+                .background(NewTheme.Raised),
         contentAlignment = Alignment.Center,
     ) {
         Text(text, color = NewTheme.TextMuted, fontSize = 12.sp)
@@ -60,7 +72,10 @@ private fun ImageNotice(text: String, height: androidx.compose.ui.unit.Dp) {
  * off the main thread and the tile shows loading and unavailable states.
  */
 @Composable
-fun InlineChatImage(data: String, contentDescription: String? = null) {
+fun InlineChatImage(
+    data: String,
+    contentDescription: String? = null,
+) {
     val key = ChatImageLoader.inlineKey(data)
     val load by produceState<ImageLoad>(ImageLoad.Loading, data) {
         value = ChatImageLoader.loadInline(data)?.let { ImageLoad.Ready(it) } ?: ImageLoad.Failed
@@ -97,11 +112,13 @@ internal fun ChatImageSlot(
                 return
             }
             AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current)
-                    .data(load.model)
-                    .memoryCacheKey(key)
-                    .decoderFactory(SvgDecoder.Factory())
-                    .build(),
+                model =
+                    ImageRequest
+                        .Builder(LocalContext.current)
+                        .data(load.model)
+                        .memoryCacheKey(key)
+                        .decoderFactory(SvgDecoder.Factory())
+                        .build(),
                 contentDescription = contentDescription,
                 contentScale = ContentScale.Fit,
                 onError = { failed = true },
@@ -116,7 +133,10 @@ internal fun ChatImageSlot(
     }
 }
 
-private fun Modifier.tileSize(size: Pair<Int, Int>?, density: Density): Modifier {
+private fun Modifier.tileSize(
+    size: Pair<Int, Int>?,
+    density: Density,
+): Modifier {
     if (size == null) {
         return fillMaxWidth().widthIn(max = MAX_WIDTH_DP.dp).heightIn(min = UNKNOWN_HEIGHT_DP, max = MAX_HEIGHT_DP.dp)
     }

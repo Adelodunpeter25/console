@@ -26,7 +26,10 @@ class NotificationCoordinator(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    internal fun handle(serverId: String, event: console.v1.NotificationEvent) {
+    internal fun handle(
+        serverId: String,
+        event: console.v1.NotificationEvent,
+    ) {
         router.noteOwner(event.session_id, serverId)
         if (event.kind == "suggestions") {
             // Silent: chips for the chat that just finished, no banner.
@@ -70,9 +73,10 @@ class NotificationCoordinator(
         // Notifications post when the app is in the background or when
         // the user is looking at a different session/tab.
         val isForeground = AppForegroundTracker.isForeground.value
-        val viewingSameChat = isForeground &&
-            appStateHolder.state.value.activeTab == MobileTab.Chat &&
-            appStateHolder.state.value.selectedSessionId == event.session_id
+        val viewingSameChat =
+            isForeground &&
+                appStateHolder.state.value.activeTab == MobileTab.Chat &&
+                appStateHolder.state.value.selectedSessionId == event.session_id
 
         if (!viewingSameChat) {
             LocalNotificationPresenter.showNotification(

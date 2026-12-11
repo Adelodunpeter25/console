@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -63,127 +62,130 @@ internal fun ChatTranscript(
     }
     val expandedHtml = remember(sessionId) { mutableStateMapOf<String, Boolean>() }
     val view = LocalView.current
+
     @Suppress("DEPRECATION")
     val clipboardManager = LocalClipboardManager.current
-    val toolbar = remember(view, onReply) {
-        SelectionActionToolbar(view, onReply) { clipboardManager.getText()?.text.orEmpty() }
-    }
+    val toolbar =
+        remember(view, onReply) {
+            SelectionActionToolbar(view, onReply) { clipboardManager.getText()?.text.orEmpty() }
+        }
     DisposableEffect(toolbar) { onDispose { toolbar.hide() } }
     ProvideStillScroll {
-    CompositionLocalProvider(LocalTextToolbar provides toolbar) {
-    // One transcript-wide selection container: text selection crosses message
-    // boundaries instead of stopping at each bubble. Items inside the lazy
-    // list still lose their selection once they leave composition — a Compose
-    // limitation — but everything on screen selects as one document.
-    SelectionContainer {
-    LazyColumn(
-        state = listState,
-        contentPadding = PaddingValues(top = PageHeaderHeight + 8.dp, bottom = bottomClearance),
-        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
-    ) {
-        turns.forEachIndexed { index, turn ->
-            val isLastTurn = index == turns.lastIndex
-            if (turn.userMessage != null) {
-                item(key = "user-${turn.id}-$sessionId") {
-                    MessageBubbleItem(
-                        sessionId = sessionId,
-                        item = turn.userMessage,
-                        fileChanges = emptyList(),
-                        onOpenChange = onOpenChange,
-                        onFork = onFork,
-                        onReply = onReply,
-                    )
-                }
-            } else if (turn.wakeLabel != null) {
-                item(key = "wake-${turn.id}-$sessionId") {
-                    Text(
-                        text = turn.wakeLabel,
-                        color = NewTheme.TextSecondary,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 2.dp),
-                    )
-                }
-            }
+        CompositionLocalProvider(LocalTextToolbar provides toolbar) {
+            // One transcript-wide selection container: text selection crosses message
+            // boundaries instead of stopping at each bubble. Items inside the lazy
+            // list still lose their selection once they leave composition — a Compose
+            // limitation — but everything on screen selects as one document.
+            SelectionContainer {
+                LazyColumn(
+                    state = listState,
+                    contentPadding = PaddingValues(top = PageHeaderHeight + 8.dp, bottom = bottomClearance),
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                ) {
+                    turns.forEachIndexed { index, turn ->
+                        val isLastTurn = index == turns.lastIndex
+                        if (turn.userMessage != null) {
+                            item(key = "user-${turn.id}-$sessionId") {
+                                MessageBubbleItem(
+                                    sessionId = sessionId,
+                                    item = turn.userMessage,
+                                    fileChanges = emptyList(),
+                                    onOpenChange = onOpenChange,
+                                    onFork = onFork,
+                                    onReply = onReply,
+                                )
+                            }
+                        } else if (turn.wakeLabel != null) {
+                            item(key = "wake-${turn.id}-$sessionId") {
+                                Text(
+                                    text = turn.wakeLabel,
+                                    color = NewTheme.TextSecondary,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 2.dp),
+                                )
+                            }
+                        }
 
-            val run = turn.run
-            val hasToolCalls = run?.events?.any { it is ActivityEvent.ToolCallEvent } == true
-            if (run != null && hasToolCalls) {
-                val isWorking = isLastTurn && running && run.status == RunStatus.Working
-                val expanded = if (isWorking) {
-                    expandedRuns[run.runId] ?: true
-                } else {
-                    expandedRuns[run.runId] ?: false
-                }
-                if (!isWorking) {
-                    item(key = "run-header-${run.runId}-$sessionId") {
-                        RunActivityHeader(
-                            activity = run,
-                            expanded = expanded,
-                            onToggle = { expandedRuns[run.runId] = !expanded },
-                        )
+                        val run = turn.run
+                        val hasToolCalls = run?.events?.any { it is ActivityEvent.ToolCallEvent } == true
+                        if (run != null && hasToolCalls) {
+                            val isWorking = isLastTurn && running && run.status == RunStatus.Working
+                            val expanded =
+                                if (isWorking) {
+                                    expandedRuns[run.runId] ?: true
+                                } else {
+                                    expandedRuns[run.runId] ?: false
+                                }
+                            if (!isWorking) {
+                                item(key = "run-header-${run.runId}-$sessionId") {
+                                    RunActivityHeader(
+                                        activity = run,
+                                        expanded = expanded,
+                                        onToggle = { expandedRuns[run.runId] = !expanded },
+                                    )
+                                }
+                            }
+                            if (expanded) {
+                                val groups = groupEvents(run.events)
+                                items(groups, key = { g -> "run-${run.runId}-${g.id}-$sessionId" }) { g ->
+                                    RunActivityGroupItem(
+                                        group = g,
+                                        sessionId = sessionId,
+                                        fileChanges = sessionChanges,
+                                        cwd = cwd,
+                                        onExpandToolCall = onExpandToolCall,
+                                    )
+                                }
+                            }
+                            item(key = "run-visuals-${run.runId}-$sessionId") {
+                                RunVisuals(
+                                    activity = run,
+                                    sessionId = sessionId,
+                                    live = isLastTurn && running,
+                                    expandedHtml = expandedHtml,
+                                    onOpenHtmlPreview = onOpenHtmlPreview,
+                                    onOpenHtmlEditor = onOpenHtmlEditor,
+                                )
+                            }
+                        }
+
+                        val changesForTurn = turnChanges[index].orEmpty()
+                        turn.responses.forEachIndexed { respIdx, resp ->
+                            val isLastResp = respIdx == turn.responses.lastIndex
+                            item(key = "resp-${turn.id}-$respIdx-$sessionId") {
+                                MessageBubbleItem(
+                                    sessionId = sessionId,
+                                    item = resp,
+                                    fileChanges = if (isLastResp) changesForTurn else emptyList(),
+                                    onOpenChange = onOpenChange,
+                                    onFork = onFork,
+                                    onReply = onReply,
+                                )
+                            }
+                        }
+                    }
+                    if (isStreaming && (streamingText.isNotEmpty() || streamingThinking.isNotEmpty())) {
+                        item(key = "streaming") {
+                            AssistantBubble(
+                                textContent = streamingText.ifBlank { null },
+                                thinkingContent = streamingThinking.ifBlank { null },
+                                isStreaming = true,
+                                createdAt = null,
+                                onReply = onReply,
+                            )
+                        }
+                    }
+                    if (running) {
+                        val tailTurn = turns.lastOrNull()
+                        val tailRun = tailTurn?.run
+                        val startedAt = tailRun?.startedAt ?: tailTurn?.createdAt
+                        val toolCount = tailRun?.events?.count { it is ActivityEvent.ToolCallEvent } ?: 0
+                        item(key = "working-footer") {
+                            WorkingFooterRow(startedAt = startedAt, toolCount = toolCount)
+                        }
                     }
                 }
-                if (expanded) {
-                    val groups = groupEvents(run.events)
-                    items(groups, key = { g -> "run-${run.runId}-${g.id}-$sessionId" }) { g ->
-                        RunActivityGroupItem(
-                            group = g,
-                            sessionId = sessionId,
-                            fileChanges = sessionChanges,
-                            cwd = cwd,
-                            onExpandToolCall = onExpandToolCall,
-                        )
-                    }
-                }
-                item(key = "run-visuals-${run.runId}-$sessionId") {
-                    RunVisuals(
-                        activity = run,
-                        sessionId = sessionId,
-                        live = isLastTurn && running,
-                        expandedHtml = expandedHtml,
-                        onOpenHtmlPreview = onOpenHtmlPreview,
-                        onOpenHtmlEditor = onOpenHtmlEditor,
-                    )
-                }
-            }
-
-            val changesForTurn = turnChanges[index].orEmpty()
-            turn.responses.forEachIndexed { respIdx, resp ->
-                val isLastResp = respIdx == turn.responses.lastIndex
-                item(key = "resp-${turn.id}-$respIdx-$sessionId") {
-                    MessageBubbleItem(
-                        sessionId = sessionId,
-                        item = resp,
-                        fileChanges = if (isLastResp) changesForTurn else emptyList(),
-                        onOpenChange = onOpenChange,
-                        onFork = onFork,
-                        onReply = onReply,
-                    )
-                }
             }
         }
-        if (isStreaming && (streamingText.isNotEmpty() || streamingThinking.isNotEmpty())) {
-            item(key = "streaming") {
-                AssistantBubble(
-                    textContent = streamingText.ifBlank { null },
-                    thinkingContent = streamingThinking.ifBlank { null },
-                    isStreaming = true,
-                    createdAt = null,
-                    onReply = onReply,
-                )
-            }
-        }
-        if (running) {
-            val tailTurn = turns.lastOrNull()
-            val tailRun = tailTurn?.run
-            val startedAt = tailRun?.startedAt ?: tailTurn?.createdAt
-            val toolCount = tailRun?.events?.count { it is ActivityEvent.ToolCallEvent } ?: 0
-            item(key = "working-footer") {
-                WorkingFooterRow(startedAt = startedAt, toolCount = toolCount)
-            }
-        }
-    }
-    }
-    }
     }
 }

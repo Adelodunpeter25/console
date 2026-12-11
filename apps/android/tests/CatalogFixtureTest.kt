@@ -19,16 +19,18 @@ import java.io.File
  * envelope stays kotlinx; the entries and models are Wire types.
  */
 class CatalogFixtureTest {
-    private val moshi: Moshi = Moshi.Builder()
-        .add(WireJsonAdapterFactory())
-        .build()
-    private val listAdapter = moshi.adapter<List<ProviderCatalogEntry>>(
-        Types.newParameterizedType(List::class.java, ProviderCatalogEntry::class.java),
-    )
+    private val moshi: Moshi =
+        Moshi
+            .Builder()
+            .add(WireJsonAdapterFactory())
+            .build()
+    private val listAdapter =
+        moshi.adapter<List<ProviderCatalogEntry>>(
+            Types.newParameterizedType(List::class.java, ProviderCatalogEntry::class.java),
+        )
     private val modelsAdapter = moshi.adapter(ProviderModelsResponse::class.java)
 
-    private fun fixture(name: String): String =
-        File("../../../proto/testdata/catalog/$name").readText().trim()
+    private fun fixture(name: String): String = File("../../../proto/testdata/catalog/$name").readText().trim()
 
     @Test
     fun decodesGoldenCatalogFixture() {
@@ -66,18 +68,20 @@ class CatalogFixtureTest {
 
     @Test
     fun ignoresUnknownFields() {
-        val entry = moshi.adapter(ProviderCatalogEntry::class.java).fromJson(
-            "{\"name\":\"p\",\"display_name\":\"P\",\"description\":\"d\",\"auth_method\":\"none\",\"futureField\":1}",
-        )!!
+        val entry =
+            moshi.adapter(ProviderCatalogEntry::class.java).fromJson(
+                "{\"name\":\"p\",\"display_name\":\"P\",\"description\":\"d\",\"auth_method\":\"none\",\"futureField\":1}",
+            )!!
         assertEquals("p", entry.name)
         assertTrue(entry.models.isEmpty())
     }
 
     @Test
     fun modelSerializesCountsAsNumbers() {
-        val encoded = moshi.adapter(Model::class.java).toJson(
-            Model(id = "gpt-5", provider = "codex", context_window = 272000),
-        )
+        val encoded =
+            moshi.adapter(Model::class.java).toJson(
+                Model(id = "gpt-5", provider = "codex", context_window = 272000),
+            )
         // Wire's JSON adapter emits protojson camelCase keys, so the wire
         // name is contextWindow even though the Kotlin property is snake_case.
         assertTrue("unexpected encoding: $encoded", encoded.contains("\"contextWindow\":272000"))

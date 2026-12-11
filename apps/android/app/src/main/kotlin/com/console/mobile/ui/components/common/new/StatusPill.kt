@@ -30,20 +30,22 @@ import com.console.mobile.data.model.SessionStatus
 import com.console.mobile.ui.theme.NewTheme
 
 /** Colour a chat status is shown in. Working takes the brand accent. */
-fun SessionStatus.tint(): Color = when (this) {
-    SessionStatus.Working -> NewTheme.Accent
-    SessionStatus.Done -> NewTheme.Success
-    SessionStatus.NeedsAttention -> NewTheme.Danger
-    SessionStatus.Idle -> NewTheme.TextSecondary
-}
+fun SessionStatus.tint(): Color =
+    when (this) {
+        SessionStatus.Working -> NewTheme.Accent
+        SessionStatus.Done -> NewTheme.Success
+        SessionStatus.NeedsAttention -> NewTheme.Danger
+        SessionStatus.Idle -> NewTheme.TextSecondary
+    }
 
 /** The label shown for a chat status. */
-fun SessionStatus.label(): String = when (this) {
-    SessionStatus.Working -> "Working"
-    SessionStatus.Done -> "Ready"
-    SessionStatus.NeedsAttention -> "Attention"
-    SessionStatus.Idle -> "Idle"
-}
+fun SessionStatus.label(): String =
+    when (this) {
+        SessionStatus.Working -> "Working"
+        SessionStatus.Done -> "Ready"
+        SessionStatus.NeedsAttention -> "Attention"
+        SessionStatus.Idle -> "Idle"
+    }
 
 /** A small pill in [tint] on a faint wash of the same colour. */
 @Composable
@@ -57,11 +59,12 @@ fun TintPill(
 ) {
     val shape = RoundedCornerShape(999.dp)
     Row(
-        modifier = modifier
-            .clip(shape)
-            .background(tint.copy(alpha = 0.14f))
-            .border(1.dp, tint.copy(alpha = 0.25f), shape)
-            .padding(horizontal = horizontalPadding, vertical = verticalPadding),
+        modifier =
+            modifier
+                .clip(shape)
+                .background(tint.copy(alpha = 0.14f))
+                .border(1.dp, tint.copy(alpha = 0.25f), shape)
+                .padding(horizontal = horizontalPadding, vertical = verticalPadding),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -74,11 +77,12 @@ fun TintPill(
                 label = "statusDotAlpha",
             )
             Box(
-                modifier = Modifier
-                    .size(6.dp)
-                    .graphicsLayer { this.alpha = alpha }
-                    .clip(CircleShape)
-                    .background(tint),
+                modifier =
+                    Modifier
+                        .size(6.dp)
+                        .graphicsLayer { this.alpha = alpha }
+                        .clip(CircleShape)
+                        .background(tint),
             )
         }
         Text(text, color = tint, fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)

@@ -23,16 +23,20 @@ import java.io.File
  * proto/testdata/fs and are shared by Go, Rust, and Kotlin.
  */
 class FsFixtureTest {
-    private val moshi: Moshi = Moshi.Builder()
-        .add(WireJsonAdapterFactory())
-        .build()
+    private val moshi: Moshi =
+        Moshi
+            .Builder()
+            .add(WireJsonAdapterFactory())
+            .build()
     private val browseAdapter = moshi.adapter(FsBrowseResult::class.java)
-    private val entryListAdapter = moshi.adapter<List<FsTreeEntry>>(
-        Types.newParameterizedType(List::class.java, FsTreeEntry::class.java),
-    )
-    private val searchListAdapter = moshi.adapter<List<FileSearchResult>>(
-        Types.newParameterizedType(List::class.java, FileSearchResult::class.java),
-    )
+    private val entryListAdapter =
+        moshi.adapter<List<FsTreeEntry>>(
+            Types.newParameterizedType(List::class.java, FsTreeEntry::class.java),
+        )
+    private val searchListAdapter =
+        moshi.adapter<List<FileSearchResult>>(
+            Types.newParameterizedType(List::class.java, FileSearchResult::class.java),
+        )
     private val grepAdapter = moshi.adapter(GrepResult::class.java)
     private val treeAdapter = moshi.adapter(FsDirectoryTree::class.java)
     private val fileContentAdapter = moshi.adapter(FsFileContent::class.java)
@@ -41,8 +45,7 @@ class FsFixtureTest {
     private val dirCreateAdapter = moshi.adapter(DirCreateResponse::class.java)
     private val watchAdapter = moshi.adapter(FsChangeEvent::class.java)
 
-    private fun fixture(name: String): String =
-        File("../../../proto/testdata/fs/$name").readText().trim()
+    private fun fixture(name: String): String = File("../../../proto/testdata/fs/$name").readText().trim()
 
     @Test
     fun decodesGoldenBrowseFixture() {
@@ -107,9 +110,10 @@ class FsFixtureTest {
     @Test
     fun toleratesLegacyNumberSize() {
         // Pre-migration servers sent sizes as numbers.
-        val msg = browseAdapter.fromJson(
-            "{\"currentPath\":\"/p\",\"entries\":[{\"name\":\"a\",\"path\":\"/p/a\",\"size\":42}]}",
-        )!!
+        val msg =
+            browseAdapter.fromJson(
+                "{\"currentPath\":\"/p\",\"entries\":[{\"name\":\"a\",\"path\":\"/p/a\",\"size\":42}]}",
+            )!!
         assertEquals(42L, msg.entries[0].size)
     }
 
@@ -117,22 +121,25 @@ class FsFixtureTest {
     fun ignoresUnknownFields() {
         // Dropped shapes (git status, modified_at, is_binary, metadata, raw)
         // must be ignored, not fatal.
-        val msg = entryListAdapter.fromJson(
-            "[{\"name\":\"a\",\"path\":\"/p/a\",\"gitStatus\":\"M\",\"modifiedAt\":1,\"isBinary\":false}]",
-        )!!
+        val msg =
+            entryListAdapter.fromJson(
+                "[{\"name\":\"a\",\"path\":\"/p/a\",\"gitStatus\":\"M\",\"modifiedAt\":1,\"isBinary\":false}]",
+            )!!
         assertEquals("a", msg[0].name)
     }
 
     @Test
     fun serializesCamelCase() {
-        val encoded = browseAdapter.toJson(
-            FsBrowseResult(
-                current_path = "/p",
-                entries = listOf(
-                    FsTreeEntry(name = "a", path = "/p/a", size = 42L),
+        val encoded =
+            browseAdapter.toJson(
+                FsBrowseResult(
+                    current_path = "/p",
+                    entries =
+                        listOf(
+                            FsTreeEntry(name = "a", path = "/p/a", size = 42L),
+                        ),
                 ),
-            ),
-        )
+            )
         assertTrue("unexpected encoding: $encoded", encoded.contains("currentPath"))
         assertTrue("unexpected encoding: $encoded", encoded.contains("\"size\":\"42\""))
     }

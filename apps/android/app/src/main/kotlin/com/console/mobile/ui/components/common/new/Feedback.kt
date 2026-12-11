@@ -27,7 +27,10 @@ import io.github.lyxnx.compose.ui.tablericons.outline.AlertTriangle
 /** Centered expressive loading indicator with an optional caption, for a screen that is still loading. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun LoadingState(caption: String? = null, modifier: Modifier = Modifier) {
+fun LoadingState(
+    caption: String? = null,
+    modifier: Modifier = Modifier,
+) {
     Box(modifier = modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             LoadingIndicator(color = NewTheme.Accent, modifier = Modifier.size(38.dp))
@@ -45,15 +48,20 @@ fun LoadingState(caption: String? = null, modifier: Modifier = Modifier) {
 
 /** A tinted notice (errors by default) that sits in the page, outside any [Section]. */
 @Composable
-fun Banner(text: String, tint: Color = NewTheme.Danger, modifier: Modifier = Modifier) {
+fun Banner(
+    text: String,
+    tint: Color = NewTheme.Danger,
+    modifier: Modifier = Modifier,
+) {
     val shape = RoundedCornerShape(NewTheme.FieldRadius)
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(tint.copy(alpha = 0.12f))
-            .border(1.dp, tint.copy(alpha = 0.24f), shape)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(tint.copy(alpha = 0.12f))
+                .border(1.dp, tint.copy(alpha = 0.24f), shape)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(TablerIcons.Outline.AlertTriangle, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))

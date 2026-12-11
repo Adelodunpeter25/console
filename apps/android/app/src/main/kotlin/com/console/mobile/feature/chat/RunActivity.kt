@@ -1,12 +1,9 @@
 package com.console.mobile.feature.chat
-import com.console.mobile.feature.chat.markdown.CustomMarkdown
-
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.material3.Icon
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -19,13 +16,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -36,30 +34,42 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.lyxnx.compose.ui.tablericons.TablerIcons
-import io.github.lyxnx.compose.ui.tablericons.outline.AlertTriangle
-import io.github.lyxnx.compose.ui.tablericons.outline.Check
-import io.github.lyxnx.compose.ui.tablericons.outline.ChevronDown
-import io.github.lyxnx.compose.ui.tablericons.outline.ChevronRight
-import io.github.lyxnx.compose.ui.tablericons.outline.ChevronUp
-import io.github.lyxnx.compose.ui.tablericons.outline.Sparkles
 import com.console.mobile.core.chat.ActivityEvent
 import com.console.mobile.core.chat.RunActivityState
 import com.console.mobile.core.chat.RunStatus
 import com.console.mobile.core.util.formatDurationMs
 import com.console.mobile.data.model.ToolCall
 import com.console.mobile.data.model.ToolResult
-import console.v1.SessionFileChange
+import com.console.mobile.feature.chat.markdown.CustomMarkdown
 import com.console.mobile.ui.components.BrainIcon
 import com.console.mobile.ui.components.ToolIcon
 import com.console.mobile.ui.theme.NewTheme
+import console.v1.SessionFileChange
+import io.github.lyxnx.compose.ui.tablericons.TablerIcons
+import io.github.lyxnx.compose.ui.tablericons.outline.AlertTriangle
+import io.github.lyxnx.compose.ui.tablericons.outline.Check
+import io.github.lyxnx.compose.ui.tablericons.outline.ChevronRight
+import io.github.lyxnx.compose.ui.tablericons.outline.ChevronUp
 import kotlinx.coroutines.delay
 
 internal sealed interface RenderGroup {
     val id: String
-    data class Text(override val id: String, val text: String) : RenderGroup
-    data class Thinking(override val id: String, val text: String) : RenderGroup
-    data class Tools(override val id: String, val calls: List<ToolCall>, val results: List<ToolResult>) : RenderGroup
+
+    data class Text(
+        override val id: String,
+        val text: String,
+    ) : RenderGroup
+
+    data class Thinking(
+        override val id: String,
+        val text: String,
+    ) : RenderGroup
+
+    data class Tools(
+        override val id: String,
+        val calls: List<ToolCall>,
+        val results: List<ToolResult>,
+    ) : RenderGroup
 }
 
 internal fun groupEvents(events: List<ActivityEvent>): List<RenderGroup> {
@@ -131,14 +141,16 @@ internal fun RunActivityHeader(
     expanded: Boolean,
     onToggle: () -> Unit,
 ) {
-    val toolCount = remember(activity.events) {
-        activity.events.count { it is ActivityEvent.ToolCallEvent }
-    }
-    val summary = when (activity.status) {
-        RunStatus.Aborted -> "Aborted after ${formatDurationMs(activity.elapsedMs)}"
-        RunStatus.Failed -> "Failed after ${formatDurationMs(activity.elapsedMs)}"
-        else -> "Worked for ${formatDurationMs(activity.elapsedMs)}"
-    }
+    val toolCount =
+        remember(activity.events) {
+            activity.events.count { it is ActivityEvent.ToolCallEvent }
+        }
+    val summary =
+        when (activity.status) {
+            RunStatus.Aborted -> "Aborted after ${formatDurationMs(activity.elapsedMs)}"
+            RunStatus.Failed -> "Failed after ${formatDurationMs(activity.elapsedMs)}"
+            else -> "Worked for ${formatDurationMs(activity.elapsedMs)}"
+        }
     Row(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(vertical = 5.dp, horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -171,13 +183,25 @@ internal fun RunActivityGroupItem(
 ) {
     when (group) {
         is RenderGroup.Thinking -> CollapsibleThinking(text = group.text)
-        is RenderGroup.Text -> CustomMarkdown(content = group.text, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp), selectable = false)
+        is RenderGroup.Text ->
+            CustomMarkdown(
+                content = group.text,
+                modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
+                selectable = false,
+            )
         is RenderGroup.Tools -> {
             val byId = remember(group.results) { group.results.associateBy { it.toolCallId } }
             if (group.calls.size == 1) {
                 val call = group.calls.first()
                 Box(modifier = Modifier.padding(vertical = 2.dp)) {
-                    ToolCallRow(sessionId = sessionId, call = call, result = byId[call.id], cwd = cwd, fileChanges = fileChanges, onExpandToolCall = onExpandToolCall)
+                    ToolCallRow(
+                        sessionId = sessionId,
+                        call = call,
+                        result = byId[call.id],
+                        cwd = cwd,
+                        fileChanges = fileChanges,
+                        onExpandToolCall = onExpandToolCall,
+                    )
                 }
             } else {
                 ToolGroupRow(
@@ -208,23 +232,26 @@ fun WorkingFooterRow(
     }
     val elapsed = if (startedAt != null) (now - startedAt).coerceAtLeast(0L) else 0L
     val transition = rememberInfiniteTransition(label = "workingFooterPulse")
-    val pulseAlpha = transition.animateFloat(
-        initialValue = 1f,
-        targetValue = 0.35f,
-        animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
-        label = "workingFooterPulseAlpha",
-    ).value
+    val pulseAlpha =
+        transition
+            .animateFloat(
+                initialValue = 1f,
+                targetValue = 0.35f,
+                animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
+                label = "workingFooterPulseAlpha",
+            ).value
 
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp, horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            modifier = Modifier
-                .size(8.dp)
-                .alpha(pulseAlpha)
-                .clip(CircleShape)
-                .background(NewTheme.Accent)
+            modifier =
+                Modifier
+                    .size(8.dp)
+                    .alpha(pulseAlpha)
+                    .clip(CircleShape)
+                    .background(NewTheme.Accent),
         )
         Spacer(Modifier.width(8.dp))
         Text(
@@ -258,15 +285,17 @@ fun ToolGroupRow(
     val anyRunning = calls.any { byId[it.id] == null }
     val anyError = calls.any { byId[it.id]?.isError == true }
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 1.dp)
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(vertical = 1.dp),
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { expanded = !expanded }
-                .padding(horizontal = 2.dp, vertical = 6.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded }
+                    .padding(horizontal = 2.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ToolIcon(calls.first(), sizeDp = 16)
@@ -319,13 +348,21 @@ fun ToolGroupRow(
         }
         if (expanded) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 12.dp, bottom = 4.dp)
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, bottom = 4.dp),
             ) {
                 calls.forEach { call ->
                     Box(modifier = Modifier.padding(vertical = 2.dp)) {
-                        ToolCallRow(sessionId = sessionId, call = call, result = byId[call.id], cwd = cwd, fileChanges = fileChanges, onExpandToolCall = onExpandToolCall)
+                        ToolCallRow(
+                            sessionId = sessionId,
+                            call = call,
+                            result = byId[call.id],
+                            cwd = cwd,
+                            fileChanges = fileChanges,
+                            onExpandToolCall = onExpandToolCall,
+                        )
                     }
                 }
             }
@@ -392,7 +429,10 @@ fun RunVisuals(
 ) {
     activity.events.forEach { e ->
         if (e is ActivityEvent.ToolCallEvent) {
-            e.result?.visual?.let { com.console.mobile.feature.chat.visual.VisualResultCard(it) }
+            e.result?.visual?.let {
+                com.console.mobile.feature.chat.visual
+                    .VisualResultCard(it)
+            }
             e.result?.html?.let {
                 com.console.mobile.feature.chat.html.HtmlResultCard(
                     artifact = it,

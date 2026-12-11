@@ -4,20 +4,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import com.console.mobile.SharedNative
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 
 private const val MAX_BODY_BYTES = 96 * 1024
 
 /** Bare http(s) URLs in [text] worth looking up a title for. */
 fun bareWebUrls(text: String): List<String> =
-    Regex("https?://[^\\s<>\"`)\\]]+").findAll(text)
+    Regex("https?://[^\\s<>\"`)\\]]+")
+        .findAll(text)
         .map { it.value.trimEnd('.', ',', ';', ':', '!', '?') }
         .filter { faviconHostOrNull(it) != null }
         .distinct()
@@ -32,7 +33,8 @@ object PageTitles {
     private val requested = ConcurrentHashMap.newKeySet<String>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val client by lazy {
-        OkHttpClient.Builder()
+        OkHttpClient
+            .Builder()
             .callTimeout(5, TimeUnit.SECONDS)
             .build()
     }
@@ -53,9 +55,12 @@ object PageTitles {
     }
 
     private fun fetch(url: String): String? {
-        val request = Request.Builder().url(url)
-            .header("User-Agent", "Mozilla/5.0 (compatible; Console/1.0)")
-            .build()
+        val request =
+            Request
+                .Builder()
+                .url(url)
+                .header("User-Agent", "Mozilla/5.0 (compatible; Console/1.0)")
+                .build()
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) return null
             val type = response.header("Content-Type").orEmpty().lowercase()

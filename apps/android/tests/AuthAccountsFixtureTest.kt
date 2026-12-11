@@ -4,10 +4,8 @@ import com.squareup.moshi.Moshi
 import com.squareup.wire.WireJsonAdapterFactory
 import console.v1.AuthStatusResponse
 import console.v1.OAuthCallbackResponse
-import console.v1.ProviderAccount
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -21,14 +19,15 @@ import java.io.File
  * account is reported active and locked.
  */
 class AuthAccountsFixtureTest {
-    private val moshi: Moshi = Moshi.Builder()
-        .add(WireJsonAdapterFactory())
-        .build()
+    private val moshi: Moshi =
+        Moshi
+            .Builder()
+            .add(WireJsonAdapterFactory())
+            .build()
     private val statusAdapter = moshi.adapter(AuthStatusResponse::class.java)
     private val callbackAdapter = moshi.adapter(OAuthCallbackResponse::class.java)
 
-    private fun fixture(name: String): String =
-        File("../../../proto/testdata/auth/$name").readText().trim()
+    private fun fixture(name: String): String = File("../../../proto/testdata/auth/$name").readText().trim()
 
     @Test
     fun decodesStatusWithAccounts() {

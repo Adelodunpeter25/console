@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -20,12 +19,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.lyxnx.compose.ui.tablericons.TablerIcons
-import io.github.lyxnx.compose.ui.tablericons.outline.GitBranch
-import io.github.lyxnx.compose.ui.tablericons.outline.GitCommit
 import com.console.mobile.feature.chat.DiffSummaryBadge
 import com.console.mobile.ui.theme.NewTheme
 import console.v1.GitCommit
+import io.github.lyxnx.compose.ui.tablericons.TablerIcons
+import io.github.lyxnx.compose.ui.tablericons.outline.GitBranch
+import io.github.lyxnx.compose.ui.tablericons.outline.GitCommit
 
 /**
  * The header control of the Changes screen: one row holding the chip naming
@@ -56,19 +55,20 @@ internal fun SourceBar(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(
-            modifier = Modifier
-                // Takes what is left after the stats and the time, never more:
-                // the chip is what truncates when they compete for a narrow
-                // screen.
-                .weight(1f)
-                .clip(RoundedCornerShape(NewTheme.ChipRadius))
-                // One look either way. Colouring the commit state differently
-                // implied the two selections were different kinds of control;
-                // they are the same picker with a different value.
-                .background(NewTheme.Field)
-                .border(1.dp, NewTheme.CardBorder, RoundedCornerShape(NewTheme.ChipRadius))
-                .clickable(onClick = onOpenPicker)
-                .padding(horizontal = 11.dp, vertical = 8.dp),
+            modifier =
+                Modifier
+                    // Takes what is left after the stats and the time, never more:
+                    // the chip is what truncates when they compete for a narrow
+                    // screen.
+                    .weight(1f)
+                    .clip(RoundedCornerShape(NewTheme.ChipRadius))
+                    // One look either way. Colouring the commit state differently
+                    // implied the two selections were different kinds of control;
+                    // they are the same picker with a different value.
+                    .background(NewTheme.Field)
+                    .border(1.dp, NewTheme.CardBorder, RoundedCornerShape(NewTheme.ChipRadius))
+                    .clickable(onClick = onOpenPicker)
+                    .padding(horizontal = 11.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {

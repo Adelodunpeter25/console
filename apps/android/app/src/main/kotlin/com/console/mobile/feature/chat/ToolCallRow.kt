@@ -1,7 +1,5 @@
 package com.console.mobile.feature.chat
 
-import androidx.compose.material3.Icon
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
@@ -15,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,7 +34,6 @@ import com.console.mobile.core.util.argumentPath
 import com.console.mobile.core.util.resultText
 import com.console.mobile.data.model.ToolCall
 import com.console.mobile.data.model.ToolResult
-import console.v1.SessionFileChange
 import com.console.mobile.feature.chat.markdown.CustomMarkdown
 import com.console.mobile.ui.code.CodeViewer
 import com.console.mobile.ui.code.languageForPath
@@ -44,6 +42,7 @@ import com.console.mobile.ui.components.ToolIcon
 import com.console.mobile.ui.theme.ConsoleDimens
 import com.console.mobile.ui.theme.ConsoleMonoFamily
 import com.console.mobile.ui.theme.NewTheme
+import console.v1.SessionFileChange
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.AlertTriangle
 import io.github.lyxnx.compose.ui.tablericons.outline.Check
@@ -68,36 +67,42 @@ fun ToolCallRow(
 ) {
     var open by remember(call.id) { mutableStateOf(false) }
     val innerCalls = result?.calls.orEmpty()
-    val summary = when (innerCalls.size) {
-        0 -> call.summary?.takeIf { it.isNotEmpty() }
-        1 -> innerCalls[0].summary
-        else -> "${innerCalls[0].summary} +${innerCalls.size - 1} more"
-    }
+    val summary =
+        when (innerCalls.size) {
+            0 -> call.summary?.takeIf { it.isNotEmpty() }
+            1 -> innerCalls[0].summary
+            else -> "${innerCalls[0].summary} +${innerCalls.size - 1} more"
+        }
     // Display text is flattened into content by the server; resultText also
     // reads nested envelopes in rows from older servers.
     val detail = result?.let { resultText(it) }?.take(2000)
     // The server's file-change rows carry the diff and counts for the call, so
     // the UI never re-derives them from tool arguments.
-    val matchedChanges = remember(sessionId, call.id, fileChanges) {
-        if (call.isEdit || call.isWrite) fileChanges.filter { it.tool_call_id == call.id } else emptyList()
-    }
-    val diffs = remember(matchedChanges) {
-        matchedChanges.map { change ->
-            SharedNative.FileDiff(change.path, SharedNative.parseDiff(change.diff_text ?: ""))
+    val matchedChanges =
+        remember(sessionId, call.id, fileChanges) {
+            if (call.isEdit || call.isWrite) fileChanges.filter { it.tool_call_id == call.id } else emptyList()
         }
-    }
+    val diffs =
+        remember(matchedChanges) {
+            matchedChanges.map { change ->
+                SharedNative.FileDiff(change.path, SharedNative.parseDiff(change.diff_text ?: ""))
+            }
+        }
     val added = matchedChanges.sumOf { it.additions }
     val removed = matchedChanges.sumOf { it.deletions }
     val filePath = remember(sessionId, call.id, call.arguments) { argumentPath(call) ?: diffs.firstOrNull()?.path }
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.fillMaxWidth().clickable {
-                val next = !open
-                open = next
-                if (next && result != null && result.omittedSize > 0 && result.resultMessageId != null) {
-                    onExpandToolCall(result.resultMessageId, call.id)
-                }
-            }.padding(horizontal = 2.dp, vertical = 6.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        val next = !open
+                        open = next
+                        if (next && result != null && result.omittedSize > 0 && result.resultMessageId != null) {
+                            onExpandToolCall(result.resultMessageId, call.id)
+                        }
+                    }.padding(horizontal = 2.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (call.isFileTarget && filePath != null) {
@@ -118,7 +123,15 @@ fun ToolCallRow(
                 modifier = if (summary.isNullOrEmpty()) Modifier.weight(1f) else Modifier,
             )
             if (!summary.isNullOrEmpty()) {
-                Text(summary, color = NewTheme.TextMuted, fontSize = 12.sp, fontFamily = ConsoleMonoFamily, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 8.dp))
+                Text(
+                    summary,
+                    color = NewTheme.TextMuted,
+                    fontSize = 12.sp,
+                    fontFamily = ConsoleMonoFamily,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(start = 8.dp),
+                )
             }
             if (diffs.isNotEmpty()) {
                 DiffSummaryBadge(addedCount = added, removedCount = removed)
@@ -132,24 +145,29 @@ fun ToolCallRow(
                 Icon(TablerIcons.Outline.Check, contentDescription = null, tint = NewTheme.Success, modifier = Modifier.size(15.dp))
             }
             Spacer(Modifier.width(4.dp))
-            Icon(if (open) TablerIcons.Outline.ChevronUp else TablerIcons.Outline.ChevronRight, contentDescription = null, tint = NewTheme.TextMuted, modifier = Modifier.size(15.dp))
+            Icon(
+                if (open) TablerIcons.Outline.ChevronUp else TablerIcons.Outline.ChevronRight,
+                contentDescription = null,
+                tint = NewTheme.TextMuted,
+                modifier = Modifier.size(15.dp),
+            )
         }
         if (open) {
             val borderColor = NewTheme.Divider
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 10.dp, top = 2.dp, bottom = 6.dp)
-                    .drawBehind {
-                        val stroke = 2.dp.toPx()
-                        drawLine(
-                            color = borderColor,
-                            start = Offset(stroke / 2f, 0f),
-                            end = Offset(stroke / 2f, size.height),
-                            strokeWidth = stroke,
-                        )
-                    }
-                    .padding(start = 6.dp, top = 2.dp, bottom = 4.dp)
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 10.dp, top = 2.dp, bottom = 6.dp)
+                        .drawBehind {
+                            val stroke = 2.dp.toPx()
+                            drawLine(
+                                color = borderColor,
+                                start = Offset(stroke / 2f, 0f),
+                                end = Offset(stroke / 2f, size.height),
+                                strokeWidth = stroke,
+                            )
+                        }.padding(start = 6.dp, top = 2.dp, bottom = 4.dp),
             ) {
                 // A diff replaces the raw arguments — the diff already shows the
                 // new content, which is what the arguments were for.
@@ -161,11 +179,20 @@ fun ToolCallRow(
                     ToolArguments(call.arguments)
                 }
                 if (innerCalls.isNotEmpty()) {
-                    Text("Calls", color = NewTheme.TextMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                    Text(
+                        "Calls",
+                        color = NewTheme.TextMuted,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
                     Box(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
                         Text(
                             innerCalls.joinToString("\n") { (if (it.isError) "✗ " else "› ") + it.summary },
-                            color = NewTheme.TextSecondary, fontSize = 12.sp, fontFamily = ConsoleMonoFamily, lineHeight = 17.sp,
+                            color = NewTheme.TextSecondary,
+                            fontSize = 12.sp,
+                            fontFamily = ConsoleMonoFamily,
+                            lineHeight = 17.sp,
                         )
                     }
                 }
@@ -173,12 +200,30 @@ fun ToolCallRow(
                     if (call.isRead) {
                         ReadFileResult(detail, filePath)
                     } else if (call.isSubagent) {
-                        Text("Result", color = NewTheme.TextMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                        Text(
+                            "Result",
+                            color = NewTheme.TextMuted,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
                         CustomMarkdown(content = detail, modifier = Modifier.padding(horizontal = 12.dp), selectable = false)
                     } else {
-                        Text("Result", color = NewTheme.TextMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                        Text(
+                            "Result",
+                            color = NewTheme.TextMuted,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
                         Box(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
-                            Text(detail, color = NewTheme.TextSecondary, fontSize = 12.sp, fontFamily = ConsoleMonoFamily, lineHeight = 17.sp)
+                            Text(
+                                detail,
+                                color = NewTheme.TextSecondary,
+                                fontSize = 12.sp,
+                                fontFamily = ConsoleMonoFamily,
+                                lineHeight = 17.sp,
+                            )
                         }
                     }
                 } else if (result == null) {
@@ -193,7 +238,13 @@ fun ToolCallRow(
 private fun ToolArguments(arguments: kotlinx.serialization.json.JsonElement?) {
     if (arguments == null) return
     val pretty = remember(arguments) { prettyJson(arguments) }
-    Text("Arguments", color = NewTheme.TextMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+    Text(
+        "Arguments",
+        color = NewTheme.TextMuted,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+    )
     Box(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
         Text(pretty, color = NewTheme.TextSecondary, fontSize = 12.sp, fontFamily = ConsoleMonoFamily, lineHeight = 17.sp)
     }
@@ -201,9 +252,13 @@ private fun ToolArguments(arguments: kotlinx.serialization.json.JsonElement?) {
 
 /** readFile output as syntax-highlighted code with the tool's line numbers. */
 @Composable
-private fun ReadFileResult(raw: String, filePath: String?) {
-    val parsed = remember(raw) { SharedNative.parseReadFileOutput(raw) }
-        ?: return
+private fun ReadFileResult(
+    raw: String,
+    filePath: String?,
+) {
+    val parsed =
+        remember(raw) { SharedNative.parseReadFileOutput(raw) }
+            ?: return
     val numbers = remember(parsed.first) { parsed.first.split("\n") }
     val body = remember(parsed.second) { parsed.second.split("\n") }
     val language = remember(filePath) { languageForPath(filePath) }
@@ -211,7 +266,13 @@ private fun ReadFileResult(raw: String, filePath: String?) {
     // read carries the tool's own line numbers (which do not start at 1), and
     // the viewer's built-in gutter would renumber them from 1.
     val height = remember(body.size) { ((body.size * ConsoleDimens.CodeLineHeight + 16).coerceIn(80, 400)).dp }
-    Text("Result", color = NewTheme.TextMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+    Text(
+        "Result",
+        color = NewTheme.TextMuted,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+    )
     Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
         // Line height has to equal the viewer's or the two grids drift apart.
         Text(
@@ -234,18 +295,28 @@ private fun ReadFileResult(raw: String, filePath: String?) {
 
 /** Pretty-print a tool call's arguments the way the desktop renders the
  * Arguments block (`serde_json::to_string_pretty`). */
-private fun prettyJson(element: kotlinx.serialization.json.JsonElement): String =
-    buildString { appendPretty(element, 0, this) }
+private fun prettyJson(element: kotlinx.serialization.json.JsonElement): String = buildString { appendPretty(element, 0, this) }
 
-private fun appendPretty(element: kotlinx.serialization.json.JsonElement, indent: Int, out: StringBuilder) {
+private fun appendPretty(
+    element: kotlinx.serialization.json.JsonElement,
+    indent: Int,
+    out: StringBuilder,
+) {
     val pad = "  ".repeat(indent)
     val padInner = "  ".repeat(indent + 1)
     when (element) {
         is kotlinx.serialization.json.JsonObject -> {
-            if (element.isEmpty()) { out.append("{}"); return }
+            if (element.isEmpty()) {
+                out.append("{}")
+                return
+            }
             out.append("{\n")
             element.entries.forEachIndexed { index, (key, value) ->
-                out.append(padInner).append("\"").append(key).append("\": ")
+                out
+                    .append(padInner)
+                    .append("\"")
+                    .append(key)
+                    .append("\": ")
                 appendPretty(value, indent + 1, out)
                 if (index < element.size - 1) out.append(",")
                 out.append("\n")
@@ -253,7 +324,10 @@ private fun appendPretty(element: kotlinx.serialization.json.JsonElement, indent
             out.append(pad).append("}")
         }
         is kotlinx.serialization.json.JsonArray -> {
-            if (element.isEmpty()) { out.append("[]"); return }
+            if (element.isEmpty()) {
+                out.append("[]")
+                return
+            }
             out.append("[\n")
             element.forEachIndexed { index, value ->
                 out.append(padInner)

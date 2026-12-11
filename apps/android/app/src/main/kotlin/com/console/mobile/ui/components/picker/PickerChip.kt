@@ -43,11 +43,13 @@ fun PickerChip(
     onClick: () -> Unit,
 ) {
     Row(
-        modifier = modifier.alpha(if (enabled) 1f else 0.45f)
-            .clip(RoundedCornerShape(NewTheme.ChipRadius))
-            .background(surface)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 11.dp, vertical = 7.dp),
+        modifier =
+            modifier
+                .alpha(if (enabled) 1f else 0.45f)
+                .clip(RoundedCornerShape(NewTheme.ChipRadius))
+                .background(surface)
+                .clickable(enabled = enabled, onClick = onClick)
+                .padding(horizontal = 11.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (provider != null && getProviderIconKey(provider) != null) {
@@ -56,8 +58,12 @@ fun PickerChip(
             Icon(icon, contentDescription = null, tint = NewTheme.TextSecondary, modifier = Modifier.size(14.dp))
         }
         Text(
-            label, color = NewTheme.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            label,
+            color = NewTheme.TextSecondary,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(start = 5.dp),
         )
     }
@@ -65,28 +71,36 @@ fun PickerChip(
 
 /** Tap-to-toggle Plan chip: lit while Plan mode is on. */
 @Composable
-fun PlanChip(on: Boolean, onClick: () -> Unit) {
+fun PlanChip(
+    on: Boolean,
+    onClick: () -> Unit,
+) {
     val tint = if (on) NewTheme.Primary else NewTheme.TextSecondary
     Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(NewTheme.ChipRadius))
-            .background(if (on) NewTheme.Primary.copy(alpha = 0.16f) else NewTheme.Card)
-            .clickable(onClickLabel = if (on) "Turn Plan mode off" else "Turn Plan mode on", onClick = onClick)
-            .padding(horizontal = 11.dp, vertical = 7.dp),
+        modifier =
+            Modifier
+                .clip(RoundedCornerShape(NewTheme.ChipRadius))
+                .background(if (on) NewTheme.Primary.copy(alpha = 0.16f) else NewTheme.Card)
+                .clickable(onClickLabel = if (on) "Turn Plan mode off" else "Turn Plan mode on", onClick = onClick)
+                .padding(horizontal = 11.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            modifier = Modifier
-                .size(15.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(if (on) NewTheme.Primary else Color.Transparent)
-                .border(1.5.dp, tint, RoundedCornerShape(4.dp)),
+            modifier =
+                Modifier
+                    .size(15.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(if (on) NewTheme.Primary else Color.Transparent)
+                    .border(1.5.dp, tint, RoundedCornerShape(4.dp)),
             contentAlignment = Alignment.Center,
         ) {
             if (on) Icon(TablerIcons.Outline.Check, contentDescription = null, tint = NewTheme.OnPrimary, modifier = Modifier.size(11.dp))
         }
         Text(
-            "Plan", color = tint, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+            "Plan",
+            color = tint,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
             modifier = Modifier.padding(start = 5.dp),
         )
     }

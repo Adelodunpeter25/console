@@ -19,18 +19,20 @@ import java.io.File
  * proto/testdata/device and are shared by Go, Rust, and Kotlin.
  */
 class DeviceFixtureTest {
-    private val moshi: Moshi = Moshi.Builder()
-        .add(WireJsonAdapterFactory())
-        .build()
-    private val listAdapter = moshi.adapter<List<DeviceDescriptor>>(
-        Types.newParameterizedType(List::class.java, DeviceDescriptor::class.java),
-    )
+    private val moshi: Moshi =
+        Moshi
+            .Builder()
+            .add(WireJsonAdapterFactory())
+            .build()
+    private val listAdapter =
+        moshi.adapter<List<DeviceDescriptor>>(
+            Types.newParameterizedType(List::class.java, DeviceDescriptor::class.java),
+        )
     private val diagnosticsAdapter = moshi.adapter(DeviceDiagnostics::class.java)
     private val metaAdapter = moshi.adapter(DeviceStreamMeta::class.java)
     private val actionAdapter = moshi.adapter(DeviceActionRequest::class.java)
 
-    private fun fixture(name: String): String =
-        File("../../../proto/testdata/device/$name").readText().trim()
+    private fun fixture(name: String): String = File("../../../proto/testdata/device/$name").readText().trim()
 
     @Test
     fun decodesGoldenListFixture() {
@@ -87,9 +89,10 @@ class DeviceFixtureTest {
 
     @Test
     fun ignoresUnknownFields() {
-        val devs = listAdapter.fromJson(
-            """[{"id":"a","name":"b","platform":"ios","state":"booted","isAvailable":true,"futureField":"x"}]""",
-        )!!
+        val devs =
+            listAdapter.fromJson(
+                """[{"id":"a","name":"b","platform":"ios","state":"booted","isAvailable":true,"futureField":"x"}]""",
+            )!!
         assertEquals("a", devs[0].id)
         assertTrue(devs[0].is_available)
         assertFalse(devs[0].model != null)

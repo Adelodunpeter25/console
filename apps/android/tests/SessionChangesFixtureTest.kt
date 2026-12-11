@@ -15,16 +15,18 @@ import java.io.File
  * proto/testdata/session and are shared by Go, Rust, and Kotlin.
  */
 class SessionChangesFixtureTest {
-    private val moshi: Moshi = Moshi.Builder()
-        .add(WireJsonAdapterFactory())
-        .build()
-    private val listAdapter = moshi.adapter<List<SessionFileChange>>(
-        Types.newParameterizedType(List::class.java, SessionFileChange::class.java),
-    )
+    private val moshi: Moshi =
+        Moshi
+            .Builder()
+            .add(WireJsonAdapterFactory())
+            .build()
+    private val listAdapter =
+        moshi.adapter<List<SessionFileChange>>(
+            Types.newParameterizedType(List::class.java, SessionFileChange::class.java),
+        )
     private val diffAdapter = moshi.adapter(SessionFileChangeDiff::class.java)
 
-    private fun fixture(name: String): String =
-        File("../../../proto/testdata/session/$name").readText().trim()
+    private fun fixture(name: String): String = File("../../../proto/testdata/session/$name").readText().trim()
 
     @Test
     fun decodesGoldenChangesFixture() {
@@ -47,18 +49,20 @@ class SessionChangesFixtureTest {
 
     @Test
     fun ignoresUnknownFields() {
-        val items = listAdapter.fromJson(
-            "[{\"path\":\"a\",\"turnIndex\":1,\"status\":\"modified\",\"additions\":1,\"deletions\":0,\"reviewed\":false,\"updatedAt\":\"2\",\"futureField\":1}]",
-        )!!
+        val items =
+            listAdapter.fromJson(
+                "[{\"path\":\"a\",\"turnIndex\":1,\"status\":\"modified\",\"additions\":1,\"deletions\":0,\"reviewed\":false,\"updatedAt\":\"2\",\"futureField\":1}]",
+            )!!
         assertEquals("a", items[0].path)
     }
 
     @Test
     fun serializesCountsAsNumbers() {
         // uint32 counts stay JSON numbers (unlike int64 timestamps elsewhere).
-        val encoded = moshi.adapter(SessionFileChange::class.java).toJson(
-            SessionFileChange(path = "src/a.ts", turn_index = 3, status = "modified", additions = 10, updated_at = 1700000000000L),
-        )
+        val encoded =
+            moshi.adapter(SessionFileChange::class.java).toJson(
+                SessionFileChange(path = "src/a.ts", turn_index = 3, status = "modified", additions = 10, updated_at = 1700000000000L),
+            )
         assertTrue("unexpected encoding: $encoded", encoded.contains("\"turnIndex\":3"))
         assertTrue("unexpected encoding: $encoded", encoded.contains("\"updatedAt\":\"1700000000000\""))
     }

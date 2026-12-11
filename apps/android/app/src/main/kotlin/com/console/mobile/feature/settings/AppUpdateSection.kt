@@ -24,16 +24,17 @@ fun AppUpdateSection() {
     if (BuildConfig.DEBUG) return
     val current by AppUpdateManager.state.collectAsStateWithLifecycle()
 
-    val summary = when (current) {
-        UpdateState.Idle -> "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
-        UpdateState.Checking -> "Checking for updates…"
-        UpdateState.UpToDate -> "You're on the latest version (${BuildConfig.VERSION_NAME}, build ${BuildConfig.VERSION_CODE})."
-        is UpdateState.Available -> "Update available: ${(current as UpdateState.Available).manifest.versionName} (build ${(current as UpdateState.Available).manifest.versionCode})."
-        is UpdateState.Downloading -> "Downloading update… ${((current as UpdateState.Downloading).progress * 100).toInt()}%"
-        is UpdateState.ReadyToInstall -> "Update downloaded: ${(current as UpdateState.ReadyToInstall).manifest.versionName}. Ready to install."
-        UpdateState.AllowInstalls -> "Allow installs from Console in the settings page that opened, then tap Install again."
-        is UpdateState.Failed -> (current as UpdateState.Failed).message
-    }
+    val summary =
+        when (current) {
+            UpdateState.Idle -> "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
+            UpdateState.Checking -> "Checking for updates…"
+            UpdateState.UpToDate -> "You're on the latest version (${BuildConfig.VERSION_NAME}, build ${BuildConfig.VERSION_CODE})."
+            is UpdateState.Available -> "Update available: ${(current as UpdateState.Available).manifest.versionName} (build ${(current as UpdateState.Available).manifest.versionCode})."
+            is UpdateState.Downloading -> "Downloading update… ${((current as UpdateState.Downloading).progress * 100).toInt()}%"
+            is UpdateState.ReadyToInstall -> "Update downloaded: ${(current as UpdateState.ReadyToInstall).manifest.versionName}. Ready to install."
+            UpdateState.AllowInstalls -> "Allow installs from Console in the settings page that opened, then tap Install again."
+            is UpdateState.Failed -> (current as UpdateState.Failed).message
+        }
     val busy = current is UpdateState.Checking || current is UpdateState.Downloading
     val readyToInstall = current is UpdateState.Available || current is UpdateState.AllowInstalls || current is UpdateState.ReadyToInstall
 
@@ -62,4 +63,3 @@ fun AppUpdateSection() {
         }
     }
 }
-

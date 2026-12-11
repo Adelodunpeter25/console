@@ -7,7 +7,11 @@ import kotlinx.coroutines.flow.update
 
 enum class MobileTab { Home, Chat, Settings, Terminal, Files, Changes, Devices, Computer }
 
-data class SheetFile(val path: String, val line: Int? = null, val forceEditor: Boolean = false)
+data class SheetFile(
+    val path: String,
+    val line: Int? = null,
+    val forceEditor: Boolean = false,
+)
 
 data class AppState(
     val activeTab: MobileTab = MobileTab.Home,
@@ -22,19 +26,27 @@ data class AppState(
     val sheetFile: SheetFile? = null,
 )
 
-class AppStateHolder(initial: AppState = AppState()) {
+class AppStateHolder(
+    initial: AppState = AppState(),
+) {
     private val _state = MutableStateFlow(initial)
     val state: StateFlow<AppState> = _state.asStateFlow()
 
     fun setActiveTab(tab: MobileTab) {
         _state.update { cur ->
-            if (cur.activeTab == tab) cur
-            else cur.copy(previousTab = cur.activeTab, activeTab = tab)
+            if (cur.activeTab == tab) {
+                cur
+            } else {
+                cur.copy(previousTab = cur.activeTab, activeTab = tab)
+            }
         }
     }
 
     /** Jump to the Files tab and open [path] there. */
-    fun openFile(path: String, forceEditor: Boolean = false) {
+    fun openFile(
+        path: String,
+        forceEditor: Boolean = false,
+    ) {
         _state.update { cur ->
             cur.copy(
                 previousTab = if (cur.activeTab != MobileTab.Files) cur.activeTab else cur.previousTab,
@@ -45,17 +57,33 @@ class AppStateHolder(initial: AppState = AppState()) {
         }
     }
 
-    fun consumePendingFile() { _state.update { it.copy(pendingFilePath = null, pendingFileForceEditor = false) } }
+    fun consumePendingFile() {
+        _state.update { it.copy(pendingFilePath = null, pendingFileForceEditor = false) }
+    }
 
-    fun openFileInSheet(path: String, line: Int? = null, forceEditor: Boolean = false) {
+    fun openFileInSheet(
+        path: String,
+        line: Int? = null,
+        forceEditor: Boolean = false,
+    ) {
         _state.update { it.copy(sheetFile = SheetFile(path, line, forceEditor)) }
     }
 
-    fun consumeSheetFile() { _state.update { it.copy(sheetFile = null) } }
+    fun consumeSheetFile() {
+        _state.update { it.copy(sheetFile = null) }
+    }
 
-    fun setSelectedProjectId(id: String?) { _state.update { it.copy(selectedProjectId = id) } }
-    fun setSelectedSessionId(id: String?) { _state.update { it.copy(selectedSessionId = id) } }
-    fun setPendingServersSection(pending: Boolean) { _state.update { it.copy(pendingServersSection = pending) } }
+    fun setSelectedProjectId(id: String?) {
+        _state.update { it.copy(selectedProjectId = id) }
+    }
+
+    fun setSelectedSessionId(id: String?) {
+        _state.update { it.copy(selectedSessionId = id) }
+    }
+
+    fun setPendingServersSection(pending: Boolean) {
+        _state.update { it.copy(pendingServersSection = pending) }
+    }
 
     fun openChatSession(sessionId: String) {
         _state.update { cur ->

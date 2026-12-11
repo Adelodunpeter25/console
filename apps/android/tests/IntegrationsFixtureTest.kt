@@ -15,14 +15,15 @@ import java.io.File
  * proto/testdata/integrations and is shared by Go, Rust, and Kotlin.
  */
 class IntegrationsFixtureTest {
-    private val moshi: Moshi = Moshi.Builder()
-        .add(WireJsonAdapterFactory())
-        .build()
+    private val moshi: Moshi =
+        Moshi
+            .Builder()
+            .add(WireJsonAdapterFactory())
+            .build()
     private val responseAdapter = moshi.adapter(IntegrationsResponse::class.java)
     private val rowAdapter = moshi.adapter(IntegrationStatus::class.java)
 
-    private fun fixture(name: String): String =
-        File("../../../proto/testdata/integrations/$name").readText().trim()
+    private fun fixture(name: String): String = File("../../../proto/testdata/integrations/$name").readText().trim()
 
     @Test
     fun decodesGoldenResponseFixture() {
@@ -42,9 +43,10 @@ class IntegrationsFixtureTest {
 
     @Test
     fun missingBinaryCarriesNoVersionOrPath() {
-        val row = rowAdapter.fromJson(
-            """{"id":"gh","name":"GitHub CLI","description":"d","installed":false,"installUrl":"https://cli.github.com","installHint":"sudo apt install gh"}"""
-        )!!
+        val row =
+            rowAdapter.fromJson(
+                """{"id":"gh","name":"GitHub CLI","description":"d","installed":false,"installUrl":"https://cli.github.com","installHint":"sudo apt install gh"}""",
+            )!!
         assertEquals(false, row.installed)
         assertNull(row.version)
         assertNull(row.binary_path)

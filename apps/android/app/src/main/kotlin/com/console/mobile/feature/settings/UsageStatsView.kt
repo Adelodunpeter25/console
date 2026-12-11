@@ -36,35 +36,56 @@ private val CacheWrite = Color(0xFF5B9BE2)
 private val InputColor = Color(0xFF7BC47F)
 private val OutputColor = Color(0xFFD9B44A)
 
-internal fun formatTokens(v: Long): String = when {
-    v >= 1_000_000_000L -> "%.1fB".format(v / 1e9)
-    v >= 1_000_000L -> "%.1fM".format(v / 1e6)
-    v >= 1_000L -> "%.1fK".format(v / 1e3)
-    else -> v.toString()
-}
+internal fun formatTokens(v: Long): String =
+    when {
+        v >= 1_000_000_000L -> "%.1fB".format(v / 1e9)
+        v >= 1_000_000L -> "%.1fM".format(v / 1e6)
+        v >= 1_000L -> "%.1fK".format(v / 1e3)
+        else -> v.toString()
+    }
 
 /** Segmented pill control shared by the Limits | Usage switch and the day-range picker. */
 @Composable
-internal fun UsageSegmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+internal fun UsageSegmented(
+    options: List<String>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Row(
         modifier = modifier.clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.08f)).padding(3.dp),
     ) {
         options.forEachIndexed { i, label ->
             val active = i == selected
             Box(
-                modifier = Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
-                    .background(if (active) Color.White.copy(alpha = 0.16f) else Color.Transparent)
-                    .clickable { onSelect(i) }.padding(vertical = 7.dp),
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (active) Color.White.copy(alpha = 0.16f) else Color.Transparent)
+                        .clickable { onSelect(i) }
+                        .padding(vertical = 7.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(label, color = if (active) NewTheme.TextPrimary else NewTheme.TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    label,
+                    color = if (active) NewTheme.TextPrimary else NewTheme.TextSecondary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                )
             }
         }
     }
 }
 
 @Composable
-internal fun UsageStatsContent(stats: UsageStats?, loading: Boolean, error: String?, days: Int, onDays: (Int) -> Unit) {
+internal fun UsageStatsContent(
+    stats: UsageStats?,
+    loading: Boolean,
+    error: String?,
+    days: Int,
+    onDays: (Int) -> Unit,
+) {
     val ranges = listOf(7, 30, 90)
     UsageSegmented(
         options = ranges.map { "$it days" },
@@ -109,7 +130,11 @@ internal fun UsageStatsContent(stats: UsageStats?, loading: Boolean, error: Stri
 }
 
 @Composable
-private fun StatRow(label: String, value: String, sub: String) {
+private fun StatRow(
+    label: String,
+    value: String,
+    sub: String,
+) {
     Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(modifier = Modifier.weight(1f)) {
             Text(label, color = NewTheme.TextPrimary, fontSize = 15.sp)
@@ -120,11 +145,22 @@ private fun StatRow(label: String, value: String, sub: String) {
 }
 
 @Composable
-private fun ShareRow(name: String, bucket: UsageBucket, sub: String? = null) {
+private fun ShareRow(
+    name: String,
+    bucket: UsageBucket,
+    sub: String? = null,
+) {
     val t: UsageTotals = bucket.totals ?: UsageTotals()
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(name, color = NewTheme.TextPrimary, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(end = 8.dp))
+            Text(
+                name,
+                color = NewTheme.TextPrimary,
+                fontSize = 15.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
+            )
             Text("${formatTokens(t.processed)} · %.1f%%".format(bucket.share), color = NewTheme.TextSecondary, fontSize = 13.sp)
         }
         if (sub != null) Text(sub, color = NewTheme.TextMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
@@ -136,7 +172,11 @@ private fun ShareRow(name: String, bucket: UsageBucket, sub: String? = null) {
 private fun DailyChart(daily: List<UsageBucket>) {
     val max = daily.maxOfOrNull { (it.totals?.processed ?: 0L) + (it.totals?.output ?: 0L) }?.coerceAtLeast(1L) ?: 1L
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp)) {
-        Row(modifier = Modifier.fillMaxWidth().height(ChartHeight), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.Bottom) {
+        Row(
+            modifier = Modifier.fillMaxWidth().height(ChartHeight),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
             daily.forEach { b ->
                 val t = b.totals ?: UsageTotals()
                 Column(modifier = Modifier.weight(1f).clip(RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp))) {

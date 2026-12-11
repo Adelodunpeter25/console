@@ -10,7 +10,6 @@ import com.console.mobile.MainActivity
 import com.console.mobile.R
 import com.console.mobile.core.notification.AppForegroundTracker
 import com.console.mobile.core.notification.LocalNotificationPresenter
-import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -19,20 +18,40 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 sealed interface UpdateState {
     data object Idle : UpdateState
+
     data object Checking : UpdateState
+
     data object UpToDate : UpdateState
-    data class Available(val manifest: UpdateManifest) : UpdateState
-    data class Downloading(val manifest: UpdateManifest, val progress: Float) : UpdateState
-    data class ReadyToInstall(val manifest: UpdateManifest, val apk: File) : UpdateState
+
+    data class Available(
+        val manifest: UpdateManifest,
+    ) : UpdateState
+
+    data class Downloading(
+        val manifest: UpdateManifest,
+        val progress: Float,
+    ) : UpdateState
+
+    data class ReadyToInstall(
+        val manifest: UpdateManifest,
+        val apk: File,
+    ) : UpdateState
+
     data object AllowInstalls : UpdateState
-    data class Failed(val message: String) : UpdateState
+
+    data class Failed(
+        val message: String,
+    ) : UpdateState
 }
 
 sealed interface UpdatePrompt {
-    data class Available(val manifest: UpdateManifest) : UpdatePrompt
+    data class Available(
+        val manifest: UpdateManifest,
+    ) : UpdatePrompt
 }
 
 object AppUpdateManager {
@@ -81,12 +100,13 @@ object AppUpdateManager {
         if (_state.value is UpdateState.Checking || _state.value is UpdateState.Downloading) return
         _state.value = UpdateState.Checking
         scope.launch {
-            _state.value = try {
-                val manifest = withContext(Dispatchers.IO) { AppUpdater.checkForUpdate() }
-                if (manifest == null) UpdateState.UpToDate else UpdateState.Available(manifest)
-            } catch (e: Exception) {
-                UpdateState.Failed(e.message ?: "Unable to check for updates.")
-            }
+            _state.value =
+                try {
+                    val manifest = withContext(Dispatchers.IO) { AppUpdater.checkForUpdate() }
+                    if (manifest == null) UpdateState.UpToDate else UpdateState.Available(manifest)
+                } catch (e: Exception) {
+                    UpdateState.Failed(e.message ?: "Unable to check for updates.")
+                }
         }
     }
 
@@ -98,16 +118,17 @@ object AppUpdateManager {
             try {
                 var lastNotificationTime = 0L
                 showDownloadProgressNotification(context, manifest, 0f)
-                val apk = withContext(Dispatchers.IO) {
-                    AppUpdater.download { progress ->
-                        _state.value = UpdateState.Downloading(manifest, progress)
-                        val now = System.currentTimeMillis()
-                        if (now - lastNotificationTime >= 500L || progress >= 1f) {
-                            lastNotificationTime = now
-                            showDownloadProgressNotification(context, manifest, progress)
+                val apk =
+                    withContext(Dispatchers.IO) {
+                        AppUpdater.download { progress ->
+                            _state.value = UpdateState.Downloading(manifest, progress)
+                            val now = System.currentTimeMillis()
+                            if (now - lastNotificationTime >= 500L || progress >= 1f) {
+                                lastNotificationTime = now
+                                showDownloadProgressNotification(context, manifest, progress)
+                            }
                         }
                     }
-                }
                 _state.value = UpdateState.ReadyToInstall(manifest, apk)
 
                 if (AppForegroundTracker.isForeground.value) {
@@ -126,10 +147,11 @@ object AppUpdateManager {
 
     fun installPendingUpdate(): Boolean {
         dismissPrompt()
-        val apk = when (val current = _state.value) {
-            is UpdateState.ReadyToInstall -> current.apk
-            else -> pendingInstallApk ?: File(File(AppContainer.appContext.cacheDir, "updates"), "app-release.apk")
-        }
+        val apk =
+            when (val current = _state.value) {
+                is UpdateState.ReadyToInstall -> current.apk
+                else -> pendingInstallApk ?: File(File(AppContainer.appContext.cacheDir, "updates"), "app-release.apk")
+            }
         if (!apk.exists()) return false
 
         cancelUpdateNotification(AppContainer.appContext)
@@ -167,49 +189,62 @@ object AppUpdateManager {
         return installPendingUpdate()
     }
 
-    private fun showDownloadProgressNotification(context: Context, manifest: UpdateManifest, progress: Float) {
+    private fun showDownloadProgressNotification(
+        context: Context,
+        manifest: UpdateManifest,
+        progress: Float,
+    ) {
         LocalNotificationPresenter.ensureChannelCreated(context)
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val percent = (progress * 100).toInt().coerceIn(0, 100)
-        val builder = NotificationCompat.Builder(context, LocalNotificationPresenter.UPDATE_CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("Downloading update…")
-            .setContentText("Console ${manifest.versionName} ($percent%)")
-            .setProgress(100, percent, progress <= 0f)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setSilent(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+        val builder =
+            NotificationCompat
+                .Builder(context, LocalNotificationPresenter.UPDATE_CHANNEL_ID)
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle("Downloading update…")
+                .setContentText("Console ${manifest.versionName} ($percent%)")
+                .setProgress(100, percent, progress <= 0f)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setSilent(true)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
 
         runCatching { nm.notify(UPDATE_NOTIFICATION_ID, builder.build()) }
     }
 
-    private fun showDownloadCompleteNotification(context: Context, manifest: UpdateManifest) {
+    private fun showDownloadCompleteNotification(
+        context: Context,
+        manifest: UpdateManifest,
+    ) {
         LocalNotificationPresenter.ensureChannelCreated(context)
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val intent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra(EXTRA_INSTALL_UPDATE, true)
-        }
-        val pendingIntent = PendingIntent.getActivity(
-            context,
-            UPDATE_NOTIFICATION_ID,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-
-        val builder = NotificationCompat.Builder(context, LocalNotificationPresenter.UPDATE_CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("Update downloaded")
-            .setContentText("Console ${manifest.versionName} is ready to install. Tap to proceed.")
-            .setStyle(
-                NotificationCompat.BigTextStyle()
-                    .bigText("Console ${manifest.versionName} is ready. Tap to install the update."),
+        val intent =
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(EXTRA_INSTALL_UPDATE, true)
+            }
+        val pendingIntent =
+            PendingIntent.getActivity(
+                context,
+                UPDATE_NOTIFICATION_ID,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
-            .setAutoCancel(true)
-            .setOngoing(false)
-            .setContentIntent(pendingIntent)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+
+        val builder =
+            NotificationCompat
+                .Builder(context, LocalNotificationPresenter.UPDATE_CHANNEL_ID)
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle("Update downloaded")
+                .setContentText("Console ${manifest.versionName} is ready to install. Tap to proceed.")
+                .setStyle(
+                    NotificationCompat
+                        .BigTextStyle()
+                        .bigText("Console ${manifest.versionName} is ready. Tap to install the update."),
+                ).setAutoCancel(true)
+                .setOngoing(false)
+                .setContentIntent(pendingIntent)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
 
         runCatching { nm.notify(UPDATE_NOTIFICATION_ID, builder.build()) }
     }

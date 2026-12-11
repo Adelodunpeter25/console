@@ -1,10 +1,7 @@
 package com.console.mobile.ui.components.common.new
 
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 
 /**
  * The server card: where the server is, and the code that lets this device

@@ -28,27 +28,98 @@ class ProviderStateHolder {
     val slices = PerServerState(ProviderState())
 
     fun stateOf(serverId: String?): ProviderState = slices.get(serverId)
-    fun flowFor(serverId: String?): Flow<ProviderState> = slices.flowFor(serverId)
-    fun patch(serverId: String, fn: (ProviderState) -> ProviderState) = slices.patch(serverId, fn)
 
-    fun setProviders(serverId: String, v: List<ProviderCatalogEntry>) = patch(serverId) { it.copy(providers = v, loadingProviders = false, error = null) }
-    fun setLoadingProviders(serverId: String, v: Boolean) = patch(serverId) { it.copy(loadingProviders = v) }
-    fun setModels(serverId: String, providerId: String, models: List<Model>) = patch(serverId) {
+    fun flowFor(serverId: String?): Flow<ProviderState> = slices.flowFor(serverId)
+
+    fun patch(
+        serverId: String,
+        fn: (ProviderState) -> ProviderState,
+    ) = slices.patch(serverId, fn)
+
+    fun setProviders(
+        serverId: String,
+        v: List<ProviderCatalogEntry>,
+    ) = patch(serverId) {
+        it.copy(providers = v, loadingProviders = false, error = null)
+    }
+
+    fun setLoadingProviders(
+        serverId: String,
+        v: Boolean,
+    ) = patch(serverId) { it.copy(loadingProviders = v) }
+
+    fun setModels(
+        serverId: String,
+        providerId: String,
+        models: List<Model>,
+    ) = patch(serverId) {
         it.copy(modelsByProvider = it.modelsByProvider + (providerId to models), loadingModels = it.loadingModels + (providerId to false))
     }
-    fun setLoadingModel(serverId: String, providerId: String, v: Boolean) = patch(serverId) { it.copy(loadingModels = it.loadingModels + (providerId to v)) }
-    fun setApprovalModes(serverId: String, v: List<ApprovalModeOption>) = patch(serverId) { it.copy(approvalModes = v, loadingApprovalModes = false) }
-    fun setError(serverId: String, e: String?) = patch(serverId) { it.copy(error = e) }
-    fun setModelRoles(serverId: String, v: Map<String, String>) = patch(serverId) { it.copy(modelRoles = v, loadingRoles = false, rolesError = null) }
-    fun setLoadingRoles(serverId: String, v: Boolean) = patch(serverId) { it.copy(loadingRoles = v) }
-    fun setSavingRoles(serverId: String, v: Boolean) = patch(serverId) { it.copy(savingRoles = v) }
-    fun setRolesError(serverId: String, e: String?) = patch(serverId) { it.copy(rolesError = e, savingRoles = false) }
-    fun setFavorites(serverId: String, v: Set<String>) = patch(serverId) { it.copy(favorites = v, loadingFavorites = false) }
-    fun setLoadingFavorites(serverId: String, v: Boolean) = patch(serverId) { it.copy(loadingFavorites = v) }
+
+    fun setLoadingModel(
+        serverId: String,
+        providerId: String,
+        v: Boolean,
+    ) = patch(serverId) {
+        it.copy(
+            loadingModels =
+                it.loadingModels + (providerId to v),
+        )
+    }
+
+    fun setApprovalModes(
+        serverId: String,
+        v: List<ApprovalModeOption>,
+    ) = patch(serverId) {
+        it.copy(approvalModes = v, loadingApprovalModes = false)
+    }
+
+    fun setError(
+        serverId: String,
+        e: String?,
+    ) = patch(serverId) { it.copy(error = e) }
+
+    fun setModelRoles(
+        serverId: String,
+        v: Map<String, String>,
+    ) = patch(serverId) {
+        it.copy(modelRoles = v, loadingRoles = false, rolesError = null)
+    }
+
+    fun setLoadingRoles(
+        serverId: String,
+        v: Boolean,
+    ) = patch(serverId) { it.copy(loadingRoles = v) }
+
+    fun setSavingRoles(
+        serverId: String,
+        v: Boolean,
+    ) = patch(serverId) { it.copy(savingRoles = v) }
+
+    fun setRolesError(
+        serverId: String,
+        e: String?,
+    ) = patch(serverId) { it.copy(rolesError = e, savingRoles = false) }
+
+    fun setFavorites(
+        serverId: String,
+        v: Set<String>,
+    ) = patch(serverId) { it.copy(favorites = v, loadingFavorites = false) }
+
+    fun setLoadingFavorites(
+        serverId: String,
+        v: Boolean,
+    ) = patch(serverId) { it.copy(loadingFavorites = v) }
+
     fun remove(serverId: String) = slices.remove(serverId)
+
     fun clear() = slices.clear()
 
-    fun resolveProvider(serverId: String?, modelId: String, fallback: String?): String? {
+    fun resolveProvider(
+        serverId: String?,
+        modelId: String,
+        fallback: String?,
+    ): String? {
         val s = stateOf(serverId)
         for (p in s.providers) {
             if ((s.modelsByProvider[p.name] ?: p.models).any { it.id == modelId }) return p.name

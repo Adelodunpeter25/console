@@ -2,9 +2,9 @@ package com.console.mobile.data.api
 
 import com.console.mobile.core.util.reachableUrl
 import com.console.mobile.data.store.Environment
+import okhttp3.OkHttpClient
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
-import okhttp3.OkHttpClient
 
 /** What the app last learned about a server. */
 enum class ServerStatus { Unknown, Online, Offline, Unauthorized }
@@ -27,9 +27,10 @@ class ServerConnection internal constructor(
     /** This server's own device credential, never another server's. */
     fun authToken(): String? = tokenFor(url)
 
-    val api: ConsoleApi = OkHttpConsoleApi(
-        HttpTransport(callClient = callClient, baseUrl = ::baseUrl, authToken = ::authToken),
-    )
+    val api: ConsoleApi =
+        OkHttpConsoleApi(
+            HttpTransport(callClient = callClient, baseUrl = ::baseUrl, authToken = ::authToken),
+        )
 }
 
 /**
@@ -76,7 +77,10 @@ class ServerConnections(
     fun status(id: String): ServerStatus = statuses[id] ?: ServerStatus.Unknown
 
     /** Record how a request to this server ended: null means it succeeded. */
-    fun report(id: String, failure: Throwable?) {
+    fun report(
+        id: String,
+        failure: Throwable?,
+    ) {
         if (connections.containsKey(id)) statuses[id] = classify(failure)
     }
 
@@ -86,12 +90,13 @@ class ServerConnections(
          * there but this device is not paired, a network error means it could
          * not be reached, and any other answer means it is up.
          */
-        fun classify(failure: Throwable?): ServerStatus = when {
-            failure == null -> ServerStatus.Online
-            failure is ApiException && failure.code == "401" -> ServerStatus.Unauthorized
-            failure is ApiException -> ServerStatus.Online
-            failure is IOException -> ServerStatus.Offline
-            else -> ServerStatus.Offline
-        }
+        fun classify(failure: Throwable?): ServerStatus =
+            when {
+                failure == null -> ServerStatus.Online
+                failure is ApiException && failure.code == "401" -> ServerStatus.Unauthorized
+                failure is ApiException -> ServerStatus.Online
+                failure is IOException -> ServerStatus.Offline
+                else -> ServerStatus.Offline
+            }
     }
 }

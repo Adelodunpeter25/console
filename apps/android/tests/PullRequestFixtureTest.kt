@@ -8,8 +8,8 @@ import console.v1.PullRequestListResponse
 import console.v1.PullRequestSummary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
@@ -19,12 +19,13 @@ import java.io.File
  * proto/testdata/pull_requests and are shared by Go, Rust, and Kotlin.
  */
 class PullRequestFixtureTest {
-    private val moshi: Moshi = Moshi.Builder()
-        .add(WireJsonAdapterFactory())
-        .build()
+    private val moshi: Moshi =
+        Moshi
+            .Builder()
+            .add(WireJsonAdapterFactory())
+            .build()
 
-    private fun fixture(name: String): String =
-        File("../../../proto/testdata/pull_requests/$name").readText().trim()
+    private fun fixture(name: String): String = File("../../../proto/testdata/pull_requests/$name").readText().trim()
 
     @Test
     fun decodesGoldenSummaryFixture() {

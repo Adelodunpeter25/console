@@ -18,17 +18,19 @@ import java.io.File
  * in tolerance for pre-migration servers during the rollout.
  */
 class ProjectFixtureTest {
-    private val moshi: Moshi = Moshi.Builder()
-        .add(WireJsonAdapterFactory())
-        .build()
+    private val moshi: Moshi =
+        Moshi
+            .Builder()
+            .add(WireJsonAdapterFactory())
+            .build()
     private val projectAdapter = moshi.adapter(ProjectInfo::class.java)
-    private val listAdapter = moshi.adapter<List<ProjectInfo>>(
-        Types.newParameterizedType(List::class.java, ProjectInfo::class.java),
-    )
+    private val listAdapter =
+        moshi.adapter<List<ProjectInfo>>(
+            Types.newParameterizedType(List::class.java, ProjectInfo::class.java),
+        )
     private val deleteAdapter = moshi.adapter(DeleteProjectResponse::class.java)
 
-    private fun fixture(name: String): String =
-        File("../../../proto/testdata/projects/$name").readText().trim()
+    private fun fixture(name: String): String = File("../../../proto/testdata/projects/$name").readText().trim()
 
     @Test
     fun decodesGoldenProjectFixture() {
@@ -70,31 +72,34 @@ class ProjectFixtureTest {
 
     @Test
     fun toleratesLegacyNumberTimestamps() {
-        val msg = projectAdapter.fromJson(
-            "{\"id\":\"p1\",\"name\":\"demo\",\"path\":\"/tmp/demo\",\"createdAt\":1700000000000,\"updatedAt\":1700000000001}",
-        )!!
+        val msg =
+            projectAdapter.fromJson(
+                "{\"id\":\"p1\",\"name\":\"demo\",\"path\":\"/tmp/demo\",\"createdAt\":1700000000000,\"updatedAt\":1700000000001}",
+            )!!
         assertEquals(1700000000000L, msg.created_at)
     }
 
     @Test
     fun ignoresUnknownFields() {
-        val msg = projectAdapter.fromJson(
-            "{\"id\":\"a\",\"name\":\"b\",\"path\":\"/c\",\"createdAt\":\"1\",\"updatedAt\":\"2\",\"futureField\":\"x\"}",
-        )!!
+        val msg =
+            projectAdapter.fromJson(
+                "{\"id\":\"a\",\"name\":\"b\",\"path\":\"/c\",\"createdAt\":\"1\",\"updatedAt\":\"2\",\"futureField\":\"x\"}",
+            )!!
         assertEquals("a", msg.id)
     }
 
     @Test
     fun serializesTimestampsAsStrings() {
-        val encoded = projectAdapter.toJson(
-            ProjectInfo(
-                id = "p1",
-                name = "demo",
-                path = "/tmp/demo",
-                created_at = 1700000000000L,
-                updated_at = 1700000000001L,
-            ),
-        )
+        val encoded =
+            projectAdapter.toJson(
+                ProjectInfo(
+                    id = "p1",
+                    name = "demo",
+                    path = "/tmp/demo",
+                    created_at = 1700000000000L,
+                    updated_at = 1700000000001L,
+                ),
+            )
         assertTrue("unexpected encoding: $encoded", encoded.contains("\"createdAt\":\"1700000000000\""))
     }
 }

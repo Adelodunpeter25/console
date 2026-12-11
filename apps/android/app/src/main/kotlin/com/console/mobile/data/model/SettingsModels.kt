@@ -16,7 +16,8 @@ const val ROLE_SMOL = "smol"
 val MODEL_ROLES = listOf(ROLE_VISION, ROLE_SMOL)
 
 /** Non-empty references keyed by role, for display and round-tripping. */
-fun console.v1.ModelRoleMapping.toRefMap(): Map<String, String> = buildMap {
-    vision?.takeIf { it.isNotBlank() }?.let { put(ROLE_VISION, it) }
-    smol?.takeIf { it.isNotBlank() }?.let { put(ROLE_SMOL, it) }
-}
+fun console.v1.ModelRoleMapping.toRefMap(): Map<String, String> =
+    buildMap {
+        vision?.takeIf { it.isNotBlank() }?.let { put(ROLE_VISION, it) }
+        smol?.takeIf { it.isNotBlank() }?.let { put(ROLE_SMOL, it) }
+    }

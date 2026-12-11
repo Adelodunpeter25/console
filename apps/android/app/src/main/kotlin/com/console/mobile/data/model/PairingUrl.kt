@@ -42,8 +42,7 @@ data class PairingUrl(
  * Also the one place iroh pairing URLs (`console-iroh://<node-id>/...`) are
  * understood: the shared parser accepts them, so nothing here changes.
  */
-fun parsePairingUrl(raw: String): Result<PairingUrl> =
-    SharedNative.pairing(raw).map { PairingUrl(baseUrl = it.baseUrl, serverId = it.serverId, code = it.code) }
+fun parsePairingUrl(raw: String): Result<PairingUrl> = SharedNative.pairing(raw).map { PairingUrl(baseUrl = it.baseUrl, serverId = it.serverId, code = it.code) }
 
 /**
  * Split pasted text into an address and a pairing code.
@@ -67,7 +66,6 @@ fun splitHostAndCode(text: String): Pair<String, String> = SharedNative.splitPai
  * The address of a pairing URL, as the host field takes it. Keeps a relay's
  * path prefix ("relay.example/rapid-fox-82"), which the server lives under.
  */
-fun pairingHost(raw: String): String? =
-    parsePairingUrl(raw).getOrNull()?.let { splitHostAndCode(raw).first }
+fun pairingHost(raw: String): String? = parsePairingUrl(raw).getOrNull()?.let { splitHostAndCode(raw).first }
 
 fun pairingCode(raw: String): String? = parsePairingUrl(raw).getOrNull()?.code

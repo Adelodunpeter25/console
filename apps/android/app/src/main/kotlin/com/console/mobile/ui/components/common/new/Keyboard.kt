@@ -23,17 +23,21 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 fun Modifier.hideKeyboardOnScroll(): Modifier {
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
-    val connection = remember(keyboard, focus) {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                // Any vertical drag, including one on a list too short to scroll.
-                if (available.y != 0f) {
-                    keyboard?.hide()
-                    focus.clearFocus()
+    val connection =
+        remember(keyboard, focus) {
+            object : NestedScrollConnection {
+                override fun onPreScroll(
+                    available: Offset,
+                    source: NestedScrollSource,
+                ): Offset {
+                    // Any vertical drag, including one on a list too short to scroll.
+                    if (available.y != 0f) {
+                        keyboard?.hide()
+                        focus.clearFocus()
+                    }
+                    return Offset.Zero
                 }
-                return Offset.Zero
             }
         }
-    }
     return nestedScroll(connection)
 }

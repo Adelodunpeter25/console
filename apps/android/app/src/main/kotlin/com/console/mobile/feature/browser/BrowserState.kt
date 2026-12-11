@@ -24,7 +24,9 @@ data class BrowserPageError(
  * bridge methods are `internal` so only the view wiring drives it.
  */
 @Stable
-class BrowserState(initialUrl: String = "") {
+class BrowserState(
+    initialUrl: String = "",
+) {
     /** The address this surface opens with; loaded when the WebView attaches. */
     private val startUrl: String = normalizeBrowserUrl(initialUrl).orEmpty()
 
@@ -95,7 +97,10 @@ class BrowserState(initialUrl: String = "") {
         view.destroy()
     }
 
-    internal fun onPageStarted(view: WebView, pageUrl: String) {
+    internal fun onPageStarted(
+        view: WebView,
+        pageUrl: String,
+    ) {
         if (pageUrl.isNotBlank()) url = pageUrl
         isLoading = true
         progress = 0
@@ -103,14 +108,22 @@ class BrowserState(initialUrl: String = "") {
         syncNavigation(view)
     }
 
-    internal fun onPageFinished(view: WebView, pageUrl: String) {
+    internal fun onPageFinished(
+        view: WebView,
+        pageUrl: String,
+    ) {
         if (pageUrl.isNotBlank()) url = pageUrl
         isLoading = false
         progress = 100
         syncNavigation(view)
     }
 
-    internal fun onPageError(view: WebView, pageUrl: String, code: Int, description: String) {
+    internal fun onPageError(
+        view: WebView,
+        pageUrl: String,
+        code: Int,
+        description: String,
+    ) {
         isLoading = false
         error = BrowserPageError(pageUrl, code, description)
         syncNavigation(view)
@@ -123,5 +136,4 @@ class BrowserState(initialUrl: String = "") {
 }
 
 @Composable
-fun rememberBrowserState(initialUrl: String = ""): BrowserState =
-    remember(initialUrl) { BrowserState(initialUrl) }
+fun rememberBrowserState(initialUrl: String = ""): BrowserState = remember(initialUrl) { BrowserState(initialUrl) }

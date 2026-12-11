@@ -4,12 +4,12 @@ import com.console.mobile.data.model.PromptUpdate
 import com.console.mobile.data.store.PromptsStateHolder
 import com.squareup.moshi.Moshi
 import com.squareup.wire.WireJsonAdapterFactory
-import console.v1.Prompt as PromptProto
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import console.v1.Prompt as PromptProto
 
 /** Saved prompts: list / create / update / enable / delete on one server. */
 class PromptsRepository(
@@ -18,10 +18,17 @@ class PromptsRepository(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
 ) {
     private val promptAdapter by lazy {
-        Moshi.Builder().add(WireJsonAdapterFactory()).build().adapter(PromptProto::class.java)
+        Moshi
+            .Builder()
+            .add(WireJsonAdapterFactory())
+            .build()
+            .adapter(PromptProto::class.java)
     }
 
-    private fun merge(serverId: String, prompt: PromptProto) {
+    private fun merge(
+        serverId: String,
+        prompt: PromptProto,
+    ) {
         promptsState.patch(serverId) { state ->
             val list = state.prompts.toMutableList()
             val index = list.indexOfFirst { it.id == prompt.id }
@@ -30,14 +37,22 @@ class PromptsRepository(
         }
     }
 
-    private fun remove(serverId: String, id: String) {
+    private fun remove(
+        serverId: String,
+        id: String,
+    ) {
         promptsState.patch(serverId) { state ->
             state.copy(prompts = state.prompts.filterNot { it.id == id })
         }
     }
 
     /** Apply a prompt event from the bus without refetching the list. */
-    fun applyPromptEvent(serverId: String, id: String, op: String, data: String?) {
+    fun applyPromptEvent(
+        serverId: String,
+        id: String,
+        op: String,
+        data: String?,
+    ) {
         if (op == "deleted") {
             remove(serverId, id)
             return
@@ -46,9 +61,15 @@ class PromptsRepository(
         merge(serverId, prompt)
     }
 
-    fun applyLocalPrompt(serverId: String, prompt: PromptProto) = merge(serverId, prompt)
+    fun applyLocalPrompt(
+        serverId: String,
+        prompt: PromptProto,
+    ) = merge(serverId, prompt)
 
-    fun applyLocalDelete(serverId: String, id: String) = remove(serverId, id)
+    fun applyLocalDelete(
+        serverId: String,
+        id: String,
+    ) = remove(serverId, id)
 
     fun loadPrompts(serverId: String) {
         val api = servers.api(serverId) ?: return
@@ -80,19 +101,25 @@ class PromptsRepository(
         if (id != null) busy(serverId, id, true)
         try {
             val scopedId = projectId?.takeIf { it.isNotBlank() }
-            val clear = id != null &&
-                !promptsState.entry(serverId, id)?.project_id.isNullOrBlank() &&
-                scopedId == null
-            val payload = PromptUpdate(
-                name = name.trim(),
-                content = content.trim(),
-                projectId = scopedId,
-                clearProjectId = clear,
-            )
-            val saved = withContext(Dispatchers.IO) {
-                if (id != null) api.updatePrompt(id, payload)
-                else api.createPrompt(payload.name!!, payload.content!!, scopedId)
-            }
+            val clear =
+                id != null &&
+                    !promptsState.entry(serverId, id)?.project_id.isNullOrBlank() &&
+                    scopedId == null
+            val payload =
+                PromptUpdate(
+                    name = name.trim(),
+                    content = content.trim(),
+                    projectId = scopedId,
+                    clearProjectId = clear,
+                )
+            val saved =
+                withContext(Dispatchers.IO) {
+                    if (id != null) {
+                        api.updatePrompt(id, payload)
+                    } else {
+                        api.createPrompt(payload.name!!, payload.content!!, scopedId)
+                    }
+                }
             applyLocalPrompt(serverId, saved)
             return true
         } catch (e: Exception) {
@@ -106,14 +133,19 @@ class PromptsRepository(
         }
     }
 
-    fun setEnabled(serverId: String, id: String, enabled: Boolean) {
+    fun setEnabled(
+        serverId: String,
+        id: String,
+        enabled: Boolean,
+    ) {
         val api = servers.api(serverId) ?: return
         scope.launch {
             busy(serverId, id, true)
             try {
-                val updated = withContext(Dispatchers.IO) {
-                    api.updatePrompt(id, PromptUpdate(enabled = enabled))
-                }
+                val updated =
+                    withContext(Dispatchers.IO) {
+                        api.updatePrompt(id, PromptUpdate(enabled = enabled))
+                    }
                 applyLocalPrompt(serverId, updated)
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
@@ -126,7 +158,10 @@ class PromptsRepository(
         }
     }
 
-    fun deletePrompt(serverId: String, id: String) {
+    fun deletePrompt(
+        serverId: String,
+        id: String,
+    ) {
         val api = servers.api(serverId) ?: return
         scope.launch {
             busy(serverId, id, true)
@@ -144,7 +179,11 @@ class PromptsRepository(
         }
     }
 
-    private fun busy(serverId: String, id: String, active: Boolean) {
+    private fun busy(
+        serverId: String,
+        id: String,
+        active: Boolean,
+    ) {
         promptsState.patch(serverId) { state ->
             val ids = if (active) state.busyPromptIds + id else state.busyPromptIds - id
             state.copy(busyPromptIds = ids)

@@ -126,72 +126,77 @@ fun ScriptsSheet(
         when {
             state.loading && !hasScripts -> LoadingState("Loading run scripts")
 
-            state.error != null && !hasScripts && !state.loading -> EmptyView(
-                title = "Couldn't load run scripts",
-                description = state.error,
-                icon = TablerIcons.Outline.AlertTriangle,
-                iconTint = NewTheme.Danger,
-                action = {
-                    ActionButton(
-                        text = "Retry",
-                        onClick = { scope.launch { repo.refresh(serverId, projectId, cwd) } },
-                    )
-                },
-            )
+            state.error != null && !hasScripts && !state.loading ->
+                EmptyView(
+                    title = "Couldn't load run scripts",
+                    description = state.error,
+                    icon = TablerIcons.Outline.AlertTriangle,
+                    iconTint = NewTheme.Danger,
+                    action = {
+                        ActionButton(
+                            text = "Retry",
+                            onClick = { scope.launch { repo.refresh(serverId, projectId, cwd) } },
+                        )
+                    },
+                )
 
-            !hasScripts -> EmptyView(
-                title = "No run scripts",
-                description = "Add a [scripts] section to console.toml and its commands show up here.",
-                icon = TablerIcons.Outline.Rocket,
-            )
+            !hasScripts ->
+                EmptyView(
+                    title = "No run scripts",
+                    description = "Add a [scripts] section to console.toml and its commands show up here.",
+                    icon = TablerIcons.Outline.Rocket,
+                )
 
-            else -> LazyColumn(
-                modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
-                contentPadding = PaddingValues(top = 4.dp, bottom = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(state.scripts, key = { it.id }) { script ->
-                    val view = runs[ScriptsRepository.runKey(serverId, projectId, cwd, script.id)]
-                        ?: ScriptRunView()
-                    ScriptRowItem(
-                        script = script,
-                        view = view,
-                        expanded = script.id in expanded,
-                        onToggle = {
-                            expanded = if (script.id in expanded) expanded - script.id else expanded + script.id
-                        },
-                        onRun = { repo.run(serverId, projectId, cwd, script.id) },
-                        onStop = { repo.stop(serverId, projectId, cwd, script.id) },
-                        onOpenPort = { port ->
-                            scope.launch {
-                                notice = null
-                                val url = AppContainer.portsRepository.openUrl(serverId, port)
-                                if (url != null) {
-                                    onOpenUrl(url)
-                                } else {
-                                    notice = "Port $port has no reachable URL"
+            else ->
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(state.scripts, key = { it.id }) { script ->
+                        val view =
+                            runs[ScriptsRepository.runKey(serverId, projectId, cwd, script.id)]
+                                ?: ScriptRunView()
+                        ScriptRowItem(
+                            script = script,
+                            view = view,
+                            expanded = script.id in expanded,
+                            onToggle = {
+                                expanded = if (script.id in expanded) expanded - script.id else expanded + script.id
+                            },
+                            onRun = { repo.run(serverId, projectId, cwd, script.id) },
+                            onStop = { repo.stop(serverId, projectId, cwd, script.id) },
+                            onOpenPort = { port ->
+                                scope.launch {
+                                    notice = null
+                                    val url = AppContainer.portsRepository.openUrl(serverId, port)
+                                    if (url != null) {
+                                        onOpenUrl(url)
+                                    } else {
+                                        notice = "Port $port has no reachable URL"
+                                    }
                                 }
-                            }
-                        },
-                    )
+                            },
+                        )
+                    }
                 }
-            }
         }
     }
 }
 
 /** Status label + tint for a run's latest status, or null when never run. */
-internal fun scriptStatus(run: ScriptRun?): Pair<String, Color>? = when (run?.status) {
-    null, "" -> null
-    "running" -> "Running" to NewTheme.Accent
-    "succeeded" -> "Succeeded" to NewTheme.Success
-    "failed" -> {
-        val exit = run.exit_code?.let { " · exit $it" }.orEmpty()
-        "Failed$exit" to NewTheme.Danger
+internal fun scriptStatus(run: ScriptRun?): Pair<String, Color>? =
+    when (run?.status) {
+        null, "" -> null
+        "running" -> "Running" to NewTheme.Accent
+        "succeeded" -> "Succeeded" to NewTheme.Success
+        "failed" -> {
+            val exit = run.exit_code?.let { " · exit $it" }.orEmpty()
+            "Failed$exit" to NewTheme.Danger
+        }
+        "stopped" -> "Stopped" to NewTheme.TextMuted
+        else -> run.status.replaceFirstChar { it.uppercase() } to NewTheme.TextMuted
     }
-    "stopped" -> "Stopped" to NewTheme.TextMuted
-    else -> run.status.replaceFirstChar { it.uppercase() } to NewTheme.TextMuted
-}
 
 /** How much of a run's output the sheet shows: the tail, newest last. */
 private const val OUTPUT_TAIL_LINES = 60
@@ -215,10 +220,12 @@ private fun ScriptRowItem(
     val port = remember(view.output) { ScriptsRepository.portInOutput(view.output) }
 
     Column(
-        modifier = Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(NewTheme.CardRadius))
-            .background(NewTheme.Card)
-            .clickable(enabled = view.output.isNotBlank(), onClick = onToggle),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(NewTheme.CardRadius))
+                .background(NewTheme.Card)
+                .clickable(enabled = view.output.isNotBlank(), onClick = onToggle),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
@@ -249,26 +256,29 @@ private fun ScriptRowItem(
                 )
             }
             when {
-                view.starting -> CircularProgressIndicator(
-                    color = NewTheme.TextSecondary,
-                    strokeWidth = 2.dp,
-                    modifier = Modifier.size(16.dp),
-                )
-                view.isRunning -> ActionButton(
-                    text = "Stop",
-                    onClick = onStop,
-                    kind = ActionButtonKind.Danger,
-                    icon = TablerIcons.Outline.PlayerStop,
-                    compact = true,
-                    surface = NewTheme.Raised,
-                )
-                else -> ActionButton(
-                    text = "Run",
-                    onClick = onRun,
-                    icon = TablerIcons.Outline.PlayerPlay,
-                    compact = true,
-                    surface = NewTheme.Raised,
-                )
+                view.starting ->
+                    CircularProgressIndicator(
+                        color = NewTheme.TextSecondary,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(16.dp),
+                    )
+                view.isRunning ->
+                    ActionButton(
+                        text = "Stop",
+                        onClick = onStop,
+                        kind = ActionButtonKind.Danger,
+                        icon = TablerIcons.Outline.PlayerStop,
+                        compact = true,
+                        surface = NewTheme.Raised,
+                    )
+                else ->
+                    ActionButton(
+                        text = "Run",
+                        onClick = onRun,
+                        icon = TablerIcons.Outline.PlayerPlay,
+                        compact = true,
+                        surface = NewTheme.Raised,
+                    )
             }
         }
 
@@ -284,15 +294,22 @@ private fun ScriptRowItem(
         }
 
         if (expanded && view.output.isNotBlank()) {
-            val tail = remember(view.output) {
-                view.output.trimEnd().lines().takeLast(OUTPUT_TAIL_LINES).joinToString("\n")
-            }
+            val tail =
+                remember(view.output) {
+                    view.output
+                        .trimEnd()
+                        .lines()
+                        .takeLast(OUTPUT_TAIL_LINES)
+                        .joinToString("\n")
+                }
             Box(
-                modifier = Modifier.fillMaxWidth()
-                    .padding(start = 14.dp, end = 14.dp, bottom = 12.dp)
-                    .clip(RoundedCornerShape(NewTheme.FieldRadius))
-                    .background(NewTheme.Field)
-                    .padding(10.dp),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, end = 14.dp, bottom = 12.dp)
+                        .clip(RoundedCornerShape(NewTheme.FieldRadius))
+                        .background(NewTheme.Field)
+                        .padding(10.dp),
             ) {
                 Text(
                     tail,

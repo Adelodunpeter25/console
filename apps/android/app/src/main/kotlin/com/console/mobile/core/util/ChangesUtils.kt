@@ -20,12 +20,19 @@ fun dirOf(path: String): String = SharedNative.parentDir(path)
 
 fun baseOf(path: String): String = SharedNative.baseName(path)
 
-fun stripRepoPrefix(path: String, repoPath: String?): String {
+fun stripRepoPrefix(
+    path: String,
+    repoPath: String?,
+): String {
     if (!repoPath.isNullOrEmpty() && path.startsWith("$repoPath/")) return path.substring(repoPath.length + 1)
     return path
 }
 
-data class ChangeTotals(val files: Int, val additions: Int, val deletions: Int) {
+data class ChangeTotals(
+    val files: Int,
+    val additions: Int,
+    val deletions: Int,
+) {
     /**
      * Nothing to draw in the pill: no files, or files whose churn cannot be
      * counted. A binary file reports neither count, so the ring had no arcs and
@@ -41,11 +48,12 @@ data class ChangeTotals(val files: Int, val additions: Int, val deletions: Int) 
  * several turns is still one file), with the churn summed across every row.
  */
 fun changeSummary(changes: List<SessionFileChange>): ChangeTotals {
-    val totals = SharedNative.changeTotals(
-        changes.map { it.path },
-        changes.map { it.additions },
-        changes.map { it.deletions },
-    )
+    val totals =
+        SharedNative.changeTotals(
+            changes.map { it.path },
+            changes.map { it.additions },
+            changes.map { it.deletions },
+        )
     return ChangeTotals(totals.first, totals.second, totals.third)
 }
 
@@ -57,11 +65,12 @@ fun changeSummary(changes: List<SessionFileChange>): ChangeTotals {
  * this is the only place the numbers are derived.
  */
 fun fileChangeTotals(files: List<GitFileEntry>): ChangeTotals {
-    val totals = SharedNative.changeTotals(
-        files.map { it.path },
-        files.map { it.additions ?: 0 },
-        files.map { it.deletions ?: 0 },
-    )
+    val totals =
+        SharedNative.changeTotals(
+            files.map { it.path },
+            files.map { it.additions ?: 0 },
+            files.map { it.deletions ?: 0 },
+        )
     return ChangeTotals(totals.first, totals.second, totals.third)
 }
 
@@ -69,7 +78,10 @@ fun fileChangeTotals(files: List<GitFileEntry>): ChangeTotals {
 fun formatCompactCount(n: Int): String = SharedNative.compactCount(n)
 
 /** One arc of a ring: start and length as fractions of the circle, 0.0 at 12 o'clock. */
-data class RingSpan(val start: Float, val len: Float)
+data class RingSpan(
+    val start: Float,
+    val len: Float,
+)
 
 /**
  * Splits a circle between parts sized by weights, one span per weight in order.
@@ -77,7 +89,11 @@ data class RingSpan(val start: Float, val len: Float)
  * separates them and each keeps at least [min], so a tiny share stays visible;
  * a single part fills the whole circle.
  */
-fun splitRing(weights: List<Float>, gap: Float, min: Float): List<RingSpan> {
+fun splitRing(
+    weights: List<Float>,
+    gap: Float,
+    min: Float,
+): List<RingSpan> {
     val live = weights.count { it > 0f }
     val spans = MutableList(weights.size) { RingSpan(0f, 0f) }
     if (live == 0) return spans
@@ -107,7 +123,10 @@ fun splitRing(weights: List<Float>, gap: Float, min: Float): List<RingSpan> {
  *
  * A pure rename carries no line counts; both stay 0 and the badge omits itself.
  */
-fun gitChangeRows(files: List<GitFileEntry>, repoPath: String?): List<ChangesRow> =
+fun gitChangeRows(
+    files: List<GitFileEntry>,
+    repoPath: String?,
+): List<ChangesRow> =
     files.map { f ->
         val rel = stripRepoPrefix(f.path, repoPath)
         ChangesRow(

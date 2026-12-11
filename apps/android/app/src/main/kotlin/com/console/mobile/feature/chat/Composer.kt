@@ -1,26 +1,16 @@
 package com.console.mobile.feature.chat
 
-import kotlinx.coroutines.flow.map
-import io.github.lyxnx.compose.ui.tablericons.outline.MessageChatbot
-
-import androidx.compose.foundation.background
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,48 +28,55 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.console.mobile.AppContainer
-import com.console.mobile.data.store.collectFor
 import com.console.mobile.core.util.ComposerTrigger
 import com.console.mobile.core.util.SEARCH_DEBOUNCE_MS
 import com.console.mobile.core.util.detectComposerTrigger
 import com.console.mobile.core.util.filterChatRefs
 import com.console.mobile.core.util.parseFileMentions
 import com.console.mobile.core.util.slugifyChatTitle
-import io.github.lyxnx.compose.ui.tablericons.outline.Folder
-import console.v1.FileSearchResult
-import console.v1.SessionListItem
-import console.v1.SlashCommandInfo
+import com.console.mobile.data.store.collectFor
 import com.console.mobile.ui.components.FileIcon
 import com.console.mobile.ui.components.common.new.BlurredBottomBar
 import com.console.mobile.ui.theme.NewTheme
+import console.v1.FileSearchResult
+import console.v1.SessionListItem
+import console.v1.SlashCommandInfo
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
+import io.github.lyxnx.compose.ui.tablericons.outline.ArrowUp
+import io.github.lyxnx.compose.ui.tablericons.outline.Folder
+import io.github.lyxnx.compose.ui.tablericons.outline.MessageChatbot
 import io.github.lyxnx.compose.ui.tablericons.outline.Microphone
 import io.github.lyxnx.compose.ui.tablericons.outline.PlayerStop
 import io.github.lyxnx.compose.ui.tablericons.outline.Plus
-import io.github.lyxnx.compose.ui.tablericons.outline.ArrowUp
-import io.github.lyxnx.compose.ui.tablericons.outline.Sparkles
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
@@ -106,9 +103,23 @@ fun Composer(
     val canSend = value.trim().isNotEmpty() || attachments.isNotEmpty()
     val sessionViews by AppContainer.sessionStateHolder.views.collectAsStateWithLifecycle()
     val projectState by AppContainer.projectStateHolder.state.collectAsStateWithLifecycle()
-    val providerState by AppContainer.providerStateHolder.flowFor(AppContainer.chatServerRouter.serverOrDefault(sessionId)).collectAsStateWithLifecycle(com.console.mobile.data.store.ProviderState())
+    val providerState by AppContainer.providerStateHolder
+        .flowFor(
+            AppContainer.chatServerRouter.serverOrDefault(sessionId),
+        ).collectAsStateWithLifecycle(
+            com.console.mobile.data.store
+                .ProviderState(),
+        )
     val sessionCwd = sessionViews[sessionId]?.sessionCwd
-    val projectRoot = projectState.projectsForChat(sessionId, AppContainer.chatServerRouter.serverOrDefault(sessionId)).firstOrNull { p -> sessionCwd != null && (p.path == sessionCwd || sessionCwd.startsWith(p.path + "/")) }?.path ?: sessionCwd
+    val projectRoot =
+        projectState
+            .projectsForChat(sessionId, AppContainer.chatServerRouter.serverOrDefault(sessionId))
+            .firstOrNull { p ->
+                sessionCwd !=
+                    null &&
+                    (p.path == sessionCwd || sessionCwd.startsWith(p.path + "/"))
+            }?.path
+            ?: sessionCwd
     // Speech-to-text dictation. Enabled only when the server has a
     // credential; the status loads at app start, never only from Providers.
     // The chat's own server decides: its speech-to-text credential is the one that counts.
@@ -127,10 +138,15 @@ fun Composer(
     var dictationError by remember(sessionId) { mutableStateOf<String?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
-    val recorder = remember(sessionId) { com.console.mobile.core.audio.DictationRecorder(context.applicationContext) }
+    val recorder =
+        remember(sessionId) {
+            com.console.mobile.core.audio
+                .DictationRecorder(context.applicationContext)
+        }
     androidx.compose.runtime.DisposableEffect(sessionId) {
         onDispose { recorder.cancel() }
     }
+
     fun startDictation() {
         dictationError = null
         try {
@@ -141,14 +157,16 @@ fun Composer(
             dictationError = "Couldn't start recording. ${e.message.orEmpty().trim()} In Settings, allow microphone access for Console."
         }
     }
+
     fun finishDictation() {
         dictationRecording = false
-        val bytes = try {
-            recorder.stop()
-        } catch (e: Exception) {
-            dictationError = e.message ?: "Recording failed."
-            return
-        }
+        val bytes =
+            try {
+                recorder.stop()
+            } catch (e: Exception) {
+                dictationError = e.message ?: "Recording failed."
+                return
+            }
         if (bytes.isEmpty()) {
             dictationError = "Nothing was recorded — check the microphone and try again."
             return
@@ -157,7 +175,14 @@ fun Composer(
         val draft = value
         scope.launch {
             try {
-                val text = AppContainer.authRepository.transcribeStt(chatServer ?: error("No server is saved"), bytes, "dictation.m4a", "audio/mp4").trim()
+                val text =
+                    AppContainer.authRepository
+                        .transcribeStt(
+                            chatServer ?: error("No server is saved"),
+                            bytes,
+                            "dictation.m4a",
+                            "audio/mp4",
+                        ).trim()
                 if (text.isEmpty()) {
                     dictationError = "I couldn't hear anything — try again."
                 } else {
@@ -171,12 +196,17 @@ fun Composer(
             }
         }
     }
-    val micPermission = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        if (granted) startDictation()
-        else dictationError = "Microphone access denied. Allow it in Settings → Apps → Console → Permissions."
-    }
+    val micPermission =
+        androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts
+                .RequestPermission(),
+        ) { granted ->
+            if (granted) {
+                startDictation()
+            } else {
+                dictationError = "Microphone access denied. Allow it in Settings → Apps → Console → Permissions."
+            }
+        }
     // The elapsed label ticks while a take runs; at 120s the take ends on its
     // own, since longer audio would exceed the server's 4 MB cap.
     androidx.compose.runtime.LaunchedEffect(dictationRecording) {
@@ -210,43 +240,53 @@ fun Composer(
     // Accent-wash styling for @-mention ranges (desktop file_mention_chip parity).
     // The in-progress autocomplete query keeps its raw `@query` text — only
     // confirmed mentions (picked from the popup) collapse to filename pills.
-    val confirmedMentions = remember(fieldValue.text, trigger) {
-        val all = parseFileMentions(fieldValue.text)
-        val t = trigger
-        if (t is ComposerTrigger.Mention) {
-            val cursor = fieldValue.selection.start
-            all.filterNot { it.range.first < cursor && it.range.last + 1 > t.start }
-        } else {
-            all
+    val confirmedMentions =
+        remember(fieldValue.text, trigger) {
+            val all = parseFileMentions(fieldValue.text)
+            val t = trigger
+            if (t is ComposerTrigger.Mention) {
+                val cursor = fieldValue.selection.start
+                all.filterNot { it.range.first < cursor && it.range.last + 1 > t.start }
+            } else {
+                all
+            }
         }
-    }
-    val confirmedSkillMentions = remember(fieldValue.text, trigger, confirmedSkills) {
-        val all = com.console.mobile.core.util.parseSkillMentions(fieldValue.text)
-            .filter { it.name in confirmedSkills }
-        val t = trigger
-        if (t is ComposerTrigger.Slash) {
-            val cursor = fieldValue.selection.start
-            all.filterNot { it.range.first < cursor && it.range.last + 1 > t.start }
-        } else {
-            all
+    val confirmedSkillMentions =
+        remember(fieldValue.text, trigger, confirmedSkills) {
+            val all =
+                com.console.mobile.core.util
+                    .parseSkillMentions(fieldValue.text)
+                    .filter { it.name in confirmedSkills }
+            val t = trigger
+            if (t is ComposerTrigger.Slash) {
+                val cursor = fieldValue.selection.start
+                all.filterNot { it.range.first < cursor && it.range.last + 1 > t.start }
+            } else {
+                all
+            }
         }
-    }
-    val confirmedChatMentions = remember(fieldValue.text, trigger, confirmedChatRefs) {
-        val all = com.console.mobile.core.util.parseChatMentions(fieldValue.text)
-            .filter { it.slug in confirmedChatRefs }
-        val t = trigger
-        if (t is ComposerTrigger.Chat) {
-            val cursor = fieldValue.selection.start
-            all.filterNot { it.range.first < cursor && it.range.last + 1 > t.start }
-        } else {
-            all
+    val confirmedChatMentions =
+        remember(fieldValue.text, trigger, confirmedChatRefs) {
+            val all =
+                com.console.mobile.core.util
+                    .parseChatMentions(fieldValue.text)
+                    .filter { it.slug in confirmedChatRefs }
+            val t = trigger
+            if (t is ComposerTrigger.Chat) {
+                val cursor = fieldValue.selection.start
+                all.filterNot { it.range.first < cursor && it.range.last + 1 > t.start }
+            } else {
+                all
+            }
         }
-    }
-    val mentionVisual = remember(fieldValue.text, confirmedMentions, confirmedSkillMentions, confirmedChatMentions, confirmedModelProviders) {
-        val modelMentions = com.console.mobile.core.util.parseModelMentions(fieldValue.text)
-            .map { it.copy(provider = confirmedModelProviders[it.modelId]) }
-        buildMentionVisual(fieldValue.text, confirmedMentions, confirmedSkillMentions, confirmedChatMentions, modelMentions)
-    }
+    val mentionVisual =
+        remember(fieldValue.text, confirmedMentions, confirmedSkillMentions, confirmedChatMentions, confirmedModelProviders) {
+            val modelMentions =
+                com.console.mobile.core.util
+                    .parseModelMentions(fieldValue.text)
+                    .map { it.copy(provider = confirmedModelProviders[it.modelId]) }
+            buildMentionVisual(fieldValue.text, confirmedMentions, confirmedSkillMentions, confirmedChatMentions, modelMentions)
+        }
 
     var slashCommands by remember(sessionId) { mutableStateOf<List<SlashCommandInfo>>(emptyList()) }
     LaunchedEffect(sessionId, trigger is ComposerTrigger.Slash) {
@@ -257,12 +297,13 @@ fun Composer(
     var chatRefSessions by remember(sessionId) { mutableStateOf<List<SessionListItem>>(emptyList()) }
     LaunchedEffect(sessionId, trigger is ComposerTrigger.Chat) {
         if (chatRefSessions.isEmpty() || trigger is ComposerTrigger.Chat) {
-            chatRefSessions = AppContainer.assistRepository.listChatRefs(
-                sessionId,
-                projectId = sessionViews[sessionId]?.projectId,
-                cwd = sessionCwd,
-                newChatServerId = chatServer,
-            )
+            chatRefSessions =
+                AppContainer.assistRepository.listChatRefs(
+                    sessionId,
+                    projectId = sessionViews[sessionId]?.projectId,
+                    cwd = sessionCwd,
+                    newChatServerId = chatServer,
+                )
         }
     }
     var mentionResults by remember { mutableStateOf<List<FileSearchResult>>(emptyList()) }
@@ -276,7 +317,10 @@ fun Composer(
         }
     }
 
-    fun applySuggestion(insert: String, replaceFrom: Int) {
+    fun applySuggestion(
+        insert: String,
+        replaceFrom: Int,
+    ) {
         val current = fieldValue.text
         val cursor = fieldValue.selection.start.coerceIn(0, current.length)
         val newText = current.substring(0, replaceFrom) + insert + current.substring(cursor)
@@ -284,25 +328,38 @@ fun Composer(
         onChange(newText)
     }
 
-    fun applyChatSuggestion(session: SessionListItem, replaceFrom: Int) {
+    fun applyChatSuggestion(
+        session: SessionListItem,
+        replaceFrom: Int,
+    ) {
         val slug = slugifyChatTitle(session.title).ifBlank { session.id }
         confirmedChatRefs = confirmedChatRefs + slug
         applySuggestion("\$$slug ", replaceFrom)
     }
 
-    fun applyFileSuggestion(file: console.v1.FileSearchResult, replaceFrom: Int) {
+    fun applyFileSuggestion(
+        file: console.v1.FileSearchResult,
+        replaceFrom: Int,
+    ) {
         val path = if (file.is_dir && !file.relative_path.endsWith('/')) "${file.relative_path}/" else file.relative_path
         confirmedPaths = confirmedPaths + path
         applySuggestion("@$path ", replaceFrom)
     }
 
-    fun applyModelSuggestion(provider: String, modelId: String, replaceFrom: Int) {
+    fun applyModelSuggestion(
+        provider: String,
+        modelId: String,
+        replaceFrom: Int,
+    ) {
         confirmedModelRefs = confirmedModelRefs + modelId
         confirmedModelProviders = confirmedModelProviders + (modelId to provider)
         applySuggestion("#" + modelId + " ", replaceFrom)
     }
 
-    fun applySkillSuggestion(command: SlashCommandInfo, replaceFrom: Int) {
+    fun applySkillSuggestion(
+        command: SlashCommandInfo,
+        replaceFrom: Int,
+    ) {
         confirmedSkills = confirmedSkills + command.name
         applySuggestion("/${command.name} ", replaceFrom)
     }
@@ -326,7 +383,9 @@ fun Composer(
     // two move together instead of one after the other. The reference is the
     // tallest keyboard seen (a plain holder, not state: it is only read here).
     val density = androidx.compose.ui.platform.LocalDensity.current
-    val imeBottomPx = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(density)
+    val imeBottomPx =
+        androidx.compose.foundation.layout.WindowInsets.ime
+            .getBottom(density)
     val imeRef = remember { intArrayOf(with(density) { DEFAULT_IME_HEIGHT_DP.dp.roundToPx() }) }
     if (imeBottomPx > imeRef[0]) imeRef[0] = imeBottomPx
     val imeOpen = imeBottomPx > 0
@@ -416,202 +475,287 @@ fun Composer(
     // ime minus nav bars: Scaffold already pads the nav bar, so only lift
     // by the keyboard itself — otherwise the gap doubles when typing.
     CompositionLocalProvider(LocalComposerHold provides hold) {
-    BlurredBottomBar(
-        modifier = Modifier
-            .windowInsetsPadding(WindowInsets.ime.exclude(WindowInsets.navigationBars)),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp)
-                .padding(top = 8.dp, bottom = 8.dp),
+        BlurredBottomBar(
+            modifier =
+                Modifier
+                    .windowInsetsPadding(WindowInsets.ime.exclude(WindowInsets.navigationBars)),
         ) {
-            if (topBanner != null) topBanner()
-            // Kept in composition while collapsed (just zero-height) so a sheet it owns
-            // and its loaded branch list survive the composer folding up.
-            // Project and branch are only chosen before the first message, so the strip is gone after.
-            if (!projectLocked) Collapsible(progress = expansion, anchorBottom = true, modifier = Modifier.fillMaxWidth()) {
-                ComposerTopStrip(sessionId = sessionId, running = running, projectLocked = projectLocked, onAddProject = onAddProject, onConnectGithub = onConnectGithub)
-            }
-            // Attachments are content, not configuration, so they stay visible collapsed.
-            if (attachments.isNotEmpty()) {
-                AttachmentStrip(sessionId = sessionId, attachments = attachments)
-            }
-            ComposerInput(
-                value = value,
-                fieldValue = fieldValue,
-                mentionVisual = mentionVisual,
-                onFieldValueChange = { new ->
-                // Chip-atomic backspace: a single delete ending inside a
-                // confirmed mention removes the whole `@path` instead of
-                // one character (which would drop back to plain text).
-                // Freshly typed queries are never confirmed, so typing
-                // keeps char-by-char deletion.
-                val old = fieldValue
-                var nextText = new.text
-                var nextSelection: TextRange? = null
-                if (old.selection.collapsed && new.selection.collapsed &&
-                    new.text.length == old.text.length - 1 &&
-                    new.selection.start + 1 == old.selection.start
-                ) {
-                    val deletedAt = new.selection.start
-                    if (deletedAt >= 0 && deletedAt < old.text.length &&
-                        old.text.removeRange(deletedAt, deletedAt + 1) == new.text
-                    ) {
-                        val mentions = parseFileMentions(old.text)
-                        val skills = com.console.mobile.core.util.parseSkillMentions(old.text)
-                        val chats = com.console.mobile.core.util.parseChatMentions(old.text)
-                        val models = com.console.mobile.core.util.parseModelMentions(old.text)
-                        var targetStart: Int? = null
-                        var targetEnd: Int? = null
-                        var targetModel: com.console.mobile.core.util.ModelMention? = null
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp)
+                        .padding(top = 8.dp, bottom = 8.dp),
+            ) {
+                if (topBanner != null) topBanner()
+                // Kept in composition while collapsed (just zero-height) so a sheet it owns
+                // and its loaded branch list survive the composer folding up.
+                // Project and branch are only chosen before the first message, so the strip is gone after.
+                if (!projectLocked) {
+                    Collapsible(progress = expansion, anchorBottom = true, modifier = Modifier.fillMaxWidth()) {
+                        ComposerTopStrip(
+                            sessionId = sessionId,
+                            running = running,
+                            projectLocked = projectLocked,
+                            onAddProject = onAddProject,
+                            onConnectGithub = onConnectGithub,
+                        )
+                    }
+                }
+                // Attachments are content, not configuration, so they stay visible collapsed.
+                if (attachments.isNotEmpty()) {
+                    AttachmentStrip(sessionId = sessionId, attachments = attachments)
+                }
+                ComposerInput(
+                    value = value,
+                    fieldValue = fieldValue,
+                    mentionVisual = mentionVisual,
+                    onFieldValueChange = { new ->
+                        // Chip-atomic backspace: a single delete ending inside a
+                        // confirmed mention removes the whole `@path` instead of
+                        // one character (which would drop back to plain text).
+                        // Freshly typed queries are never confirmed, so typing
+                        // keeps char-by-char deletion.
+                        val old = fieldValue
+                        var nextText = new.text
+                        var nextSelection: TextRange? = null
+                        if (old.selection.collapsed &&
+                            new.selection.collapsed &&
+                            new.text.length == old.text.length - 1 &&
+                            new.selection.start + 1 == old.selection.start
+                        ) {
+                            val deletedAt = new.selection.start
+                            if (deletedAt >= 0 &&
+                                deletedAt < old.text.length &&
+                                old.text.removeRange(deletedAt, deletedAt + 1) == new.text
+                            ) {
+                                val mentions = parseFileMentions(old.text)
+                                val skills =
+                                    com.console.mobile.core.util
+                                        .parseSkillMentions(old.text)
+                                val chats =
+                                    com.console.mobile.core.util
+                                        .parseChatMentions(old.text)
+                                val models =
+                                    com.console.mobile.core.util
+                                        .parseModelMentions(old.text)
+                                var targetStart: Int? = null
+                                var targetEnd: Int? = null
+                                var targetModel: com.console.mobile.core.util.ModelMention? = null
 
-                        val modelTarget = models.firstOrNull { deletedAt in it.range && it.modelId in confirmedModelRefs }
-                            ?: if (old.text[deletedAt].isWhitespace()) models.firstOrNull { it.range.last + 1 == deletedAt && it.modelId in confirmedModelRefs } else null
-                        if (modelTarget != null) {
-                            targetStart = modelTarget.range.first
-                            targetEnd = if (old.text[deletedAt].isWhitespace() && modelTarget.range.last + 1 == deletedAt) deletedAt + 1 else modelTarget.range.last + 1
-                            targetModel = modelTarget
+                                val modelTarget =
+                                    models.firstOrNull { deletedAt in it.range && it.modelId in confirmedModelRefs }
+                                        ?: if (old.text[deletedAt].isWhitespace()) {
+                                            models.firstOrNull {
+                                                it.range.last + 1 == deletedAt &&
+                                                    it.modelId in confirmedModelRefs
+                                            }
+                                        } else {
+                                            null
+                                        }
+                                if (modelTarget != null) {
+                                    targetStart = modelTarget.range.first
+                                    targetEnd =
+                                        if (old.text[deletedAt].isWhitespace() &&
+                                            modelTarget.range.last + 1 == deletedAt
+                                        ) {
+                                            deletedAt + 1
+                                        } else {
+                                            modelTarget.range.last + 1
+                                        }
+                                    targetModel = modelTarget
+                                }
+
+                                val fileTarget =
+                                    mentions.firstOrNull { deletedAt in it.range && it.path in confirmedPaths }
+                                        ?: if (old.text[deletedAt].isWhitespace()) {
+                                            mentions.firstOrNull {
+                                                it.range.last + 1 == deletedAt &&
+                                                    it.path in confirmedPaths
+                                            }
+                                        } else {
+                                            null
+                                        }
+                                if (fileTarget != null) {
+                                    targetStart = fileTarget.range.first
+                                    targetEnd =
+                                        if (old.text[deletedAt].isWhitespace() &&
+                                            fileTarget.range.last + 1 == deletedAt
+                                        ) {
+                                            deletedAt + 1
+                                        } else {
+                                            fileTarget.range.last + 1
+                                        }
+                                } else {
+                                    val skillTarget =
+                                        skills.firstOrNull { deletedAt in it.range && it.name in confirmedSkills }
+                                            ?: if (old.text[deletedAt].isWhitespace()) {
+                                                skills.firstOrNull {
+                                                    it.range.last + 1 == deletedAt &&
+                                                        it.name in confirmedSkills
+                                                }
+                                            } else {
+                                                null
+                                            }
+                                    if (skillTarget != null) {
+                                        targetStart = skillTarget.range.first
+                                        targetEnd =
+                                            if (old.text[deletedAt].isWhitespace() &&
+                                                skillTarget.range.last + 1 == deletedAt
+                                            ) {
+                                                deletedAt + 1
+                                            } else {
+                                                skillTarget.range.last + 1
+                                            }
+                                    } else {
+                                        val chatTarget =
+                                            chats.firstOrNull { deletedAt in it.range && it.slug in confirmedChatRefs }
+                                                ?: if (old.text[deletedAt].isWhitespace()) {
+                                                    chats.firstOrNull {
+                                                        it.range.last + 1 == deletedAt &&
+                                                            it.slug in confirmedChatRefs
+                                                    }
+                                                } else {
+                                                    null
+                                                }
+                                        if (chatTarget != null) {
+                                            targetStart = chatTarget.range.first
+                                            targetEnd =
+                                                if (old.text[deletedAt].isWhitespace() &&
+                                                    chatTarget.range.last + 1 == deletedAt
+                                                ) {
+                                                    deletedAt + 1
+                                                } else {
+                                                    chatTarget.range.last + 1
+                                                }
+                                        }
+                                    }
+                                }
+
+                                if (targetModel != null) confirmedModelRefs = confirmedModelRefs - targetModel.modelId
+                                if (targetModel != null) confirmedModelProviders = confirmedModelProviders - targetModel.modelId
+                                if (targetStart != null && targetEnd != null) {
+                                    nextText = old.text.removeRange(targetStart, targetEnd)
+                                    nextSelection = TextRange(targetStart)
+                                }
+                            }
                         }
-
-                        val fileTarget = mentions.firstOrNull { deletedAt in it.range && it.path in confirmedPaths }
-                            ?: if (old.text[deletedAt].isWhitespace()) mentions.firstOrNull { it.range.last + 1 == deletedAt && it.path in confirmedPaths } else null
-                        if (fileTarget != null) {
-                            targetStart = fileTarget.range.first
-                            targetEnd = if (old.text[deletedAt].isWhitespace() && fileTarget.range.last + 1 == deletedAt) deletedAt + 1 else fileTarget.range.last + 1
-                        } else {
-                            val skillTarget = skills.firstOrNull { deletedAt in it.range && it.name in confirmedSkills }
-                                ?: if (old.text[deletedAt].isWhitespace()) skills.firstOrNull { it.range.last + 1 == deletedAt && it.name in confirmedSkills } else null
-                            if (skillTarget != null) {
-                                targetStart = skillTarget.range.first
-                                targetEnd = if (old.text[deletedAt].isWhitespace() && skillTarget.range.last + 1 == deletedAt) deletedAt + 1 else skillTarget.range.last + 1
+                        // Prune confirmations whose text is gone.
+                        confirmedPaths = confirmedPaths.filter { "@$it" in nextText }.toSet()
+                        confirmedSkills = confirmedSkills.filter { "/$it" in nextText }.toSet()
+                        confirmedChatRefs = confirmedChatRefs.filter { "\$$it" in nextText }.toSet()
+                        confirmedModelRefs = confirmedModelRefs.filter { "#" + it in nextText }.toSet()
+                        confirmedModelProviders = confirmedModelProviders.filterKeys { it in confirmedModelRefs }
+                        fieldValue =
+                            if (nextSelection != null) {
+                                TextFieldValue(text = nextText, selection = nextSelection)
                             } else {
-                                val chatTarget = chats.firstOrNull { deletedAt in it.range && it.slug in confirmedChatRefs }
-                                    ?: if (old.text[deletedAt].isWhitespace()) chats.firstOrNull { it.range.last + 1 == deletedAt && it.slug in confirmedChatRefs } else null
-                                if (chatTarget != null) {
-                                    targetStart = chatTarget.range.first
-                                    targetEnd = if (old.text[deletedAt].isWhitespace() && chatTarget.range.last + 1 == deletedAt) deletedAt + 1 else chatTarget.range.last + 1
+                                new
+                            }
+                        onChange(nextText)
+                    },
+                    onCoordinatesChange = { fieldCoordinates = it },
+                    attach = { pickImages() },
+                    sessionId = sessionId,
+                    running = running,
+                    canSend = canSend,
+                    onSend = sendAndCollapse,
+                    onStop = onStop,
+                    expansion = expansion,
+                    focusRequester = focusRequester,
+                    onFocusChange = onFieldFocusChange,
+                    onTapBubble = ::focusField,
+                    dictationEnabled = dictationEnabled,
+                    dictationRecording = dictationRecording,
+                    dictationTranscribing = dictationTranscribing,
+                    dictationElapsedSecs = dictationElapsedSecs,
+                    onMicClick = {
+                        if (dictationRecording) {
+                            finishDictation()
+                        } else if (!dictationTranscribing) {
+                            micPermission.launch(android.Manifest.permission.RECORD_AUDIO)
+                        }
+                    },
+                )
+                if (dictationError != null) {
+                    Text(
+                        dictationError!!,
+                        color = NewTheme.Danger,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                    )
+                }
+                val anchor = fieldCoordinates
+                if (anchor != null) {
+                    when (val t = trigger) {
+                        is ComposerTrigger.Slash -> {
+                            val items = slashCommands.filter { it.name.contains(t.query, ignoreCase = true) }
+                            if (items.isNotEmpty()) {
+                                ComposerAutocompletePopup(anchor = anchor) {
+                                    items.take(20).forEach { cmd ->
+                                        SlashCommandSuggestionRow(command = cmd) {
+                                            applySkillSuggestion(cmd, t.start)
+                                        }
+                                    }
                                 }
                             }
                         }
-
-                        if (targetModel != null) confirmedModelRefs = confirmedModelRefs - targetModel.modelId
-                        if (targetModel != null) confirmedModelProviders = confirmedModelProviders - targetModel.modelId
-                        if (targetStart != null && targetEnd != null) {
-                            nextText = old.text.removeRange(targetStart, targetEnd)
-                            nextSelection = TextRange(targetStart)
-                        }
-                    }
-                }
-                // Prune confirmations whose text is gone.
-                confirmedPaths = confirmedPaths.filter { "@$it" in nextText }.toSet()
-                confirmedSkills = confirmedSkills.filter { "/$it" in nextText }.toSet()
-                confirmedChatRefs = confirmedChatRefs.filter { "\$$it" in nextText }.toSet()
-                confirmedModelRefs = confirmedModelRefs.filter { "#" + it in nextText }.toSet()
-                confirmedModelProviders = confirmedModelProviders.filterKeys { it in confirmedModelRefs }
-                fieldValue = if (nextSelection != null) {
-                    TextFieldValue(text = nextText, selection = nextSelection)
-                } else {
-                    new
-                }
-                onChange(nextText)
-            },
-            onCoordinatesChange = { fieldCoordinates = it },
-            attach = { pickImages() },
-            sessionId = sessionId,
-            running = running,
-            canSend = canSend,
-            onSend = sendAndCollapse,
-            onStop = onStop,
-            expansion = expansion,
-            focusRequester = focusRequester,
-            onFocusChange = onFieldFocusChange,
-            onTapBubble = ::focusField,
-            dictationEnabled = dictationEnabled,
-            dictationRecording = dictationRecording,
-            dictationTranscribing = dictationTranscribing,
-            dictationElapsedSecs = dictationElapsedSecs,
-            onMicClick = {
-                if (dictationRecording) finishDictation()
-                else if (!dictationTranscribing) micPermission.launch(android.Manifest.permission.RECORD_AUDIO)
-            },
-        )
-        if (dictationError != null) {
-            Text(
-                dictationError!!,
-                color = NewTheme.Danger,
-                fontSize = 12.sp,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-            )
-        }
-        val anchor = fieldCoordinates
-        if (anchor != null) {
-            when (val t = trigger) {
-                is ComposerTrigger.Slash -> {
-                    val items = slashCommands.filter { it.name.contains(t.query, ignoreCase = true) }
-                    if (items.isNotEmpty()) {
-                        ComposerAutocompletePopup(anchor = anchor) {
-                            items.take(20).forEach { cmd ->
-                                SlashCommandSuggestionRow(command = cmd) {
-                                    applySkillSuggestion(cmd, t.start)
+                        is ComposerTrigger.Chat -> {
+                            val items = filterChatRefs(chatRefSessions, sessionId, t.query)
+                            if (items.isNotEmpty()) {
+                                ComposerAutocompletePopup(anchor = anchor) {
+                                    items.take(20).forEach { session ->
+                                        ChatRefSuggestionRow(session = session) {
+                                            applyChatSuggestion(session, t.start)
+                                        }
+                                    }
                                 }
                             }
                         }
-                    }
-                }
-                is ComposerTrigger.Chat -> {
-                    val items = filterChatRefs(chatRefSessions, sessionId, t.query)
-                    if (items.isNotEmpty()) {
-                        ComposerAutocompletePopup(anchor = anchor) {
-                            items.take(20).forEach { session ->
-                                ChatRefSuggestionRow(session = session) {
-                                    applyChatSuggestion(session, t.start)
+                        is ComposerTrigger.Model -> {
+                            // Same catalog the model picker uses: live models per provider
+                            // when loaded, static catalog entries otherwise.
+                            val items = mutableListOf<Pair<String, String>>()
+                            for (prov in providerState.providers) {
+                                val models = providerState.modelsByProvider[prov.name] ?: prov.models
+                                for (m in models) {
+                                    if (t.query.isEmpty() ||
+                                        m.id.contains(t.query, ignoreCase = true) ||
+                                        prov.name.contains(t.query, ignoreCase = true)
+                                    ) {
+                                        items += prov.name to m.id
+                                    }
+                                }
+                            }
+                            if (items.isNotEmpty()) {
+                                ComposerAutocompletePopup(anchor = anchor) {
+                                    items.take(20).forEach { (prov, modelId) ->
+                                        ModelReferenceSuggestionRow(provider = prov, modelId = modelId) {
+                                            applyModelSuggestion(prov, modelId, t.start)
+                                        }
+                                    }
                                 }
                             }
                         }
-                    }
-                }
-                is ComposerTrigger.Model -> {
-                    // Same catalog the model picker uses: live models per provider
-                    // when loaded, static catalog entries otherwise.
-                    val items = mutableListOf<Pair<String, String>>()
-                    for (prov in providerState.providers) {
-                        val models = providerState.modelsByProvider[prov.name] ?: prov.models
-                        for (m in models) {
-                            if (t.query.isEmpty() || m.id.contains(t.query, ignoreCase = true) || prov.name.contains(t.query, ignoreCase = true)) {
-                                items += prov.name to m.id
-                            }
-                        }
-                    }
-                    if (items.isNotEmpty()) {
-                        ComposerAutocompletePopup(anchor = anchor) {
-                            items.take(20).forEach { (prov, modelId) ->
-                                ModelReferenceSuggestionRow(provider = prov, modelId = modelId) {
-                                    applyModelSuggestion(prov, modelId, t.start)
+                        is ComposerTrigger.Mention -> {
+                            if (mentionResults.isNotEmpty()) {
+                                ComposerAutocompletePopup(anchor = anchor) {
+                                    mentionResults.take(20).forEach { file ->
+                                        FileMentionSuggestionRow(file = file) {
+                                            applyFileSuggestion(file, t.start)
+                                        }
+                                    }
                                 }
                             }
                         }
+                        null -> {}
                     }
                 }
-                is ComposerTrigger.Mention -> {
-                    if (mentionResults.isNotEmpty()) {
-                        ComposerAutocompletePopup(anchor = anchor) {
-                            mentionResults.take(20).forEach { file ->
-                                FileMentionSuggestionRow(file = file) {
-                                    applyFileSuggestion(file, t.start)
-                                }
-                            }
-                        }
-                    }
+                Collapsible(progress = expansion, modifier = Modifier.fillMaxWidth()) {
+                    ComposerBottomStrip(sessionId = sessionId)
                 }
-                null -> {}
             }
         }
-        Collapsible(progress = expansion, modifier = Modifier.fillMaxWidth()) {
-            ComposerBottomStrip(sessionId = sessionId)
-        }
-    }
-    }
     }
 }
 
@@ -650,140 +794,164 @@ private fun ComposerInput(
     // sits level with it; the padding that centres the line shrinks to the
     // normal 6dp as it expands.
     val collapsedPad = ((SEND_SIZE - lineDp) / 2).coerceAtLeast(6.dp)
-    val fieldVPad = androidx.compose.ui.unit.lerp(collapsedPad, 6.dp, expansion)
+    val fieldVPad =
+        androidx.compose.ui.unit
+            .lerp(collapsedPad, 6.dp, expansion)
     // One line when collapsed; two lines of text (three with the button row) when
     // expanded, growing to the same maximum as before as you type.
-    val fieldMinHeight = androidx.compose.ui.unit.lerp(lineDp, lineDp * 2, expansion)
-    val fieldMaxHeight = androidx.compose.ui.unit.lerp(lineDp, maxOf(80.dp, lineDp * 2), expansion)
+    val fieldMinHeight =
+        androidx.compose.ui.unit
+            .lerp(lineDp, lineDp * 2, expansion)
+    val fieldMaxHeight =
+        androidx.compose.ui.unit
+            .lerp(lineDp, maxOf(80.dp, lineDp * 2), expansion)
     // Collapsed, the attach (+) button sits at the start and send sits at the end of the same row.
-    val fieldStartPad = androidx.compose.ui.unit.lerp(SEND_SIZE + 4.dp, 8.dp, expansion)
-    val fieldEndPad = androidx.compose.ui.unit.lerp(SEND_SIZE + 4.dp, 8.dp, expansion)
+    val fieldStartPad =
+        androidx.compose.ui.unit
+            .lerp(SEND_SIZE + 4.dp, 8.dp, expansion)
+    val fieldEndPad =
+        androidx.compose.ui.unit
+            .lerp(SEND_SIZE + 4.dp, 8.dp, expansion)
     // Pill when collapsed, the rounded rect when expanded; radii larger than half
     // the height are clamped, so 26dp reads as a full pill at any font scale.
-    val bubbleShape = RoundedCornerShape(androidx.compose.ui.unit.lerp(26.dp, 20.dp, expansion))
+    val bubbleShape =
+        RoundedCornerShape(
+            androidx.compose.ui.unit
+                .lerp(26.dp, 20.dp, expansion),
+        )
     val sessionViews by AppContainer.sessionStateHolder.views.collectAsStateWithLifecycle()
-    val planOn = com.console.mobile.data.model.ApprovalMode.fromValue(sessionViews[sessionId]?.approvalMode) ==
-        com.console.mobile.data.model.ApprovalMode.PlanMode
+    val planOn =
+        com.console.mobile.data.model.ApprovalMode
+            .fromValue(sessionViews[sessionId]?.approvalMode) ==
+            com.console.mobile.data.model.ApprovalMode.PlanMode
     Box(
-        modifier = Modifier.fillMaxWidth().clip(bubbleShape)
-            .background(NewTheme.Card)
-            .then(if (planOn) Modifier.planModeStripes() else Modifier)
-            .onGloballyPositioned(onCoordinatesChange)
-            // The whole pill is the tap target, not just the sliver of text.
-            .pointerInput(Unit) { detectTapGestures { onTapBubble() } }
-            .padding(horizontal = 6.dp, vertical = 6.dp),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(bubbleShape)
+                .background(NewTheme.Card)
+                .then(if (planOn) Modifier.planModeStripes() else Modifier)
+                .onGloballyPositioned(onCoordinatesChange)
+                // The whole pill is the tap target, not just the sliver of text.
+                .pointerInput(Unit) { detectTapGestures { onTapBubble() } }
+                .padding(horizontal = 6.dp, vertical = 6.dp),
     ) {
         Column {
-        var mentionLayout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
-        var fieldHeightPx by remember { mutableStateOf(0) }
-        // The editable field cannot host icon glyphs, so mention icons ride
-        // as an overlay on each collapsed mention's reserved slot. Hidden
-        // while the field scrolls internally (layout taller than the box),
-        // where slot coordinates would no longer line up.
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = fieldStartPad, end = fieldEndPad, top = fieldVPad, bottom = fieldVPad)
-                .heightIn(min = fieldMinHeight, max = fieldMaxHeight)
-                .onGloballyPositioned { fieldHeightPx = it.size.height }
-                .clipToBounds(),
-        ) {
-            BasicTextField(
-                value = fieldValue,
-                onValueChange = onFieldValueChange,
-                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester).onFocusChanged { onFocusChange(it.isFocused) },
-                textStyle = androidx.compose.ui.text.TextStyle(
-                    color = NewTheme.TextPrimary,
-                    fontSize = 14.sp,
-                    lineHeight = INPUT_LINE_HEIGHT,
-                ),
-                cursorBrush = SolidColor(NewTheme.Accent),
-                visualTransformation = mentionVisual.asTransformation(),
-                maxLines = 6,
-                onTextLayout = { mentionLayout = it },
-                decorationBox = { innerTextField ->
-                    Box(contentAlignment = Alignment.TopStart) {
-                        val layout = mentionLayout
-                        val slots = mentionVisual.segments
-                        if (layout != null && slots.isNotEmpty() && layout.size.height <= fieldHeightPx) {
-                            val density = androidx.compose.ui.platform.LocalDensity.current
-                            slots.forEach { seg ->
-                                if (seg.tEnd <= layout.layoutInput.text.length && seg.tSlot < seg.tEnd) {
-                                    val startBox = layout.getBoundingBox(seg.tSlot)
-                                    val endBox = layout.getBoundingBox((seg.tEnd - 1).coerceAtLeast(seg.tSlot))
-                                    val pillHeight = with(density) { 18.dp.toPx() }
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.TopStart)
-                                            .offset {
-                                                androidx.compose.ui.unit.IntOffset(
-                                                    (startBox.left - with(density) { 2.dp.toPx() }).roundToInt(),
-                                                    (startBox.top + (startBox.height - pillHeight) / 2).roundToInt(),
-                                                )
-                                            }
-                                            .width(with(density) { (endBox.right - startBox.left + 5.dp.toPx()).toDp() })
-                                            .height(18.dp)
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .background(MentionAccent.copy(alpha = 0.12f))
-                                            .border(1.dp, MentionAccent.copy(alpha = 0.28f), RoundedCornerShape(4.dp)),
-                                    )
+            var mentionLayout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
+            var fieldHeightPx by remember { mutableStateOf(0) }
+            // The editable field cannot host icon glyphs, so mention icons ride
+            // as an overlay on each collapsed mention's reserved slot. Hidden
+            // while the field scrolls internally (layout taller than the box),
+            // where slot coordinates would no longer line up.
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = fieldStartPad, end = fieldEndPad, top = fieldVPad, bottom = fieldVPad)
+                        .heightIn(min = fieldMinHeight, max = fieldMaxHeight)
+                        .onGloballyPositioned { fieldHeightPx = it.size.height }
+                        .clipToBounds(),
+            ) {
+                BasicTextField(
+                    value = fieldValue,
+                    onValueChange = onFieldValueChange,
+                    modifier = Modifier.fillMaxWidth().focusRequester(focusRequester).onFocusChanged { onFocusChange(it.isFocused) },
+                    textStyle =
+                        androidx.compose.ui.text.TextStyle(
+                            color = NewTheme.TextPrimary,
+                            fontSize = 14.sp,
+                            lineHeight = INPUT_LINE_HEIGHT,
+                        ),
+                    cursorBrush = SolidColor(NewTheme.Accent),
+                    visualTransformation = mentionVisual.asTransformation(),
+                    maxLines = 6,
+                    onTextLayout = { mentionLayout = it },
+                    decorationBox = { innerTextField ->
+                        Box(contentAlignment = Alignment.TopStart) {
+                            val layout = mentionLayout
+                            val slots = mentionVisual.segments
+                            if (layout != null && slots.isNotEmpty() && layout.size.height <= fieldHeightPx) {
+                                val density = androidx.compose.ui.platform.LocalDensity.current
+                                slots.forEach { seg ->
+                                    if (seg.tEnd <= layout.layoutInput.text.length && seg.tSlot < seg.tEnd) {
+                                        val startBox = layout.getBoundingBox(seg.tSlot)
+                                        val endBox = layout.getBoundingBox((seg.tEnd - 1).coerceAtLeast(seg.tSlot))
+                                        val pillHeight = with(density) { 18.dp.toPx() }
+                                        Box(
+                                            modifier =
+                                                Modifier
+                                                    .align(Alignment.TopStart)
+                                                    .offset {
+                                                        androidx.compose.ui.unit.IntOffset(
+                                                            (startBox.left - with(density) { 2.dp.toPx() }).roundToInt(),
+                                                            (startBox.top + (startBox.height - pillHeight) / 2).roundToInt(),
+                                                        )
+                                                    }.width(with(density) { (endBox.right - startBox.left + 5.dp.toPx()).toDp() })
+                                                    .height(18.dp)
+                                                    .clip(RoundedCornerShape(4.dp))
+                                                    .background(MentionAccent.copy(alpha = 0.12f))
+                                                    .border(1.dp, MentionAccent.copy(alpha = 0.28f), RoundedCornerShape(4.dp)),
+                                        )
+                                    }
                                 }
                             }
+                            if (value.isEmpty()) {
+                                Text("Ask anything…", color = NewTheme.TextMuted, fontSize = 14.sp)
+                            }
+                            innerTextField()
                         }
-                        if (value.isEmpty()) {
-                            Text("Ask anything…", color = NewTheme.TextMuted, fontSize = 14.sp)
-                        }
-                        innerTextField()
-                    }
-                },
-            )
-            val layout = mentionLayout
-            val slots = mentionVisual.segments
-            if (layout != null && slots.isNotEmpty() && layout.size.height <= fieldHeightPx) {
-                val density = androidx.compose.ui.platform.LocalDensity.current
-                slots.forEach { seg ->
-                    if (seg.tEnd <= layout.layoutInput.text.length && seg.tSlot < seg.tEnd) {
-                        val box = layout.getBoundingBox(seg.tSlot)
-                        val iconPx = with(density) { 12.dp.roundToPx() }
-                        Box(
-                            modifier = Modifier
-                                .offset {
-                                    androidx.compose.ui.unit.IntOffset(
-                                        (box.left + with(density) { 1.dp.toPx() }).roundToInt(),
-                                        (box.top + (box.height - iconPx) / 2).roundToInt(),
+                    },
+                )
+                val layout = mentionLayout
+                val slots = mentionVisual.segments
+                if (layout != null && slots.isNotEmpty() && layout.size.height <= fieldHeightPx) {
+                    val density = androidx.compose.ui.platform.LocalDensity.current
+                    slots.forEach { seg ->
+                        if (seg.tEnd <= layout.layoutInput.text.length && seg.tSlot < seg.tEnd) {
+                            val box = layout.getBoundingBox(seg.tSlot)
+                            val iconPx = with(density) { 12.dp.roundToPx() }
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .offset {
+                                            androidx.compose.ui.unit.IntOffset(
+                                                (box.left + with(density) { 1.dp.toPx() }).roundToInt(),
+                                                (box.top + (box.height - iconPx) / 2).roundToInt(),
+                                            )
+                                        }.size(12.dp),
+                            ) {
+                                if (seg.kind == MentionKind.Model) {
+                                    if (seg.provider != null) {
+                                        com.console.mobile.ui.components
+                                            .ProviderIcon(provider = seg.provider, sizeDp = 12)
+                                    } else {
+                                        com.console.mobile.ui.components
+                                            .SkillIcon(sizeDp = 12)
+                                    }
+                                } else if (seg.kind == MentionKind.Skill) {
+                                    com.console.mobile.ui.components
+                                        .SkillIcon(sizeDp = 12)
+                                } else if (seg.kind == MentionKind.Chat) {
+                                    androidx.compose.material3.Icon(
+                                        TablerIcons.Outline.MessageChatbot,
+                                        contentDescription = null,
+                                        tint = MentionAccent,
                                     )
-                                }
-                                .size(12.dp),
-                        ) {
-                            if (seg.kind == MentionKind.Model) {
-                                if (seg.provider != null) {
-                                    com.console.mobile.ui.components.ProviderIcon(provider = seg.provider, sizeDp = 12)
+                                } else if (seg.path.endsWith('/')) {
+                                    androidx.compose.material3.Icon(
+                                        TablerIcons.Outline.Folder,
+                                        contentDescription = null,
+                                        tint = MentionAccent,
+                                        modifier = Modifier.size(12.dp),
+                                    )
                                 } else {
-                                    com.console.mobile.ui.components.SkillIcon(sizeDp = 12)
+                                    FileIcon(filename = seg.path.substringAfterLast('/'), sizeDp = 12)
                                 }
-                            } else if (seg.kind == MentionKind.Skill) {
-                                com.console.mobile.ui.components.SkillIcon(sizeDp = 12)
-                            } else if (seg.kind == MentionKind.Chat) {
-                                androidx.compose.material3.Icon(
-                                    TablerIcons.Outline.MessageChatbot,
-                                    contentDescription = null,
-                                    tint = MentionAccent,
-                                )
-                            } else if (seg.path.endsWith('/')) {
-                                androidx.compose.material3.Icon(
-                                    TablerIcons.Outline.Folder,
-                                    contentDescription = null,
-                                    tint = MentionAccent,
-                                    modifier = Modifier.size(12.dp),
-                                )
-                            } else {
-                                FileIcon(filename = seg.path.substringAfterLast('/'), sizeDp = 12)
                             }
                         }
                     }
                 }
             }
-        }
             // Chips only exist once expanded; attach (+) and send/mic are pinned
             // to the bottom corners so they stay visible when collapsed too.
             Collapsible(progress = expansion, modifier = Modifier.fillMaxWidth()) {
@@ -799,7 +967,9 @@ private fun ComposerInput(
                     ThinkingChip(sessionId = sessionId, running = running)
                     Row(
                         modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
-                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp, Alignment.End),
+                        horizontalArrangement =
+                            androidx.compose.foundation.layout.Arrangement
+                                .spacedBy(6.dp, Alignment.End),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         ModelChip(sessionId = sessionId, modifier = Modifier.weight(1f, fill = false))
@@ -821,11 +991,12 @@ private fun ComposerInput(
         // The mic pins just left of send in BOTH states — never floating over
         // the model picker (which is pushed aside by the row's reservations).
         Box(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .size(SEND_SIZE)
-                .clip(CircleShape)
-                .clickable(onClickLabel = "Attach image", onClick = attach),
+            modifier =
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .size(SEND_SIZE)
+                    .clip(CircleShape)
+                    .clickable(onClickLabel = "Attach image", onClick = attach),
             contentAlignment = Alignment.Center,
         ) {
             androidx.compose.material3.Icon(
@@ -836,12 +1007,14 @@ private fun ComposerInput(
             )
         }
         DictationButton(
-                enabled = dictationEnabled,
-                recording = dictationRecording,
-                transcribing = dictationTranscribing,
-                elapsedSecs = dictationElapsedSecs,
-                onMicClick = onMicClick,
-                modifier = Modifier.align(Alignment.BottomEnd)
+            enabled = dictationEnabled,
+            recording = dictationRecording,
+            transcribing = dictationTranscribing,
+            elapsedSecs = dictationElapsedSecs,
+            onMicClick = onMicClick,
+            modifier =
+                Modifier
+                    .align(Alignment.BottomEnd)
                     .offset(x = -(SEND_SIZE + 8.dp)),
         )
         SendStopButton(
@@ -873,7 +1046,9 @@ private fun DictationButton(
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp, Alignment.End),
+        horizontalArrangement =
+            androidx.compose.foundation.layout.Arrangement
+                .spacedBy(6.dp, Alignment.End),
     ) {
         if (recording) {
             Text(
@@ -887,8 +1062,12 @@ private fun DictationButton(
         when {
             recording -> {
                 Box(
-                    modifier = Modifier.size(SEND_SIZE).clip(CircleShape).background(NewTheme.Danger)
-                        .clickable(onClickLabel = "Stop recording", onClick = onMicClick),
+                    modifier =
+                        Modifier
+                            .size(SEND_SIZE)
+                            .clip(CircleShape)
+                            .background(NewTheme.Danger)
+                            .clickable(onClickLabel = "Stop recording", onClick = onMicClick),
                     contentAlignment = Alignment.Center,
                 ) {
                     androidx.compose.material3.Icon(
@@ -915,8 +1094,11 @@ private fun DictationButton(
                 // Dim and inert until the server has a credential: a button
                 // that fails on tap is worse than a visibly disabled one.
                 Box(
-                    modifier = Modifier.size(SEND_SIZE).clip(CircleShape)
-                        .background(NewTheme.Card),
+                    modifier =
+                        Modifier
+                            .size(SEND_SIZE)
+                            .clip(CircleShape)
+                            .background(NewTheme.Card),
                     contentAlignment = Alignment.Center,
                 ) {
                     androidx.compose.material3.Icon(
@@ -929,8 +1111,12 @@ private fun DictationButton(
             }
             else -> {
                 Box(
-                    modifier = Modifier.size(SEND_SIZE).clip(CircleShape).background(NewTheme.Card)
-                        .clickable(onClickLabel = "Record dictation", onClick = onMicClick),
+                    modifier =
+                        Modifier
+                            .size(SEND_SIZE)
+                            .clip(CircleShape)
+                            .background(NewTheme.Card)
+                            .clickable(onClickLabel = "Record dictation", onClick = onMicClick),
                     contentAlignment = Alignment.Center,
                 ) {
                     androidx.compose.material3.Icon(
@@ -960,20 +1146,37 @@ private fun SendStopButton(
         // mid-send, and destructive red so the control's meaning is readable at
         // a glance rather than only from a tiny glyph.
         Box(
-            modifier = modifier.size(SEND_SIZE).clip(CircleShape).background(NewTheme.Danger)
-                .clickable(onClickLabel = "Stop", onClick = onStop),
+            modifier =
+                modifier
+                    .size(SEND_SIZE)
+                    .clip(CircleShape)
+                    .background(NewTheme.Danger)
+                    .clickable(onClickLabel = "Stop", onClick = onStop),
             contentAlignment = Alignment.Center,
         ) {
-            androidx.compose.material3.Icon(TablerIcons.Outline.PlayerStop, contentDescription = "Stop generating", tint = NewTheme.OnPrimary, modifier = Modifier.size(14.dp))
+            androidx.compose.material3.Icon(
+                TablerIcons.Outline.PlayerStop,
+                contentDescription = "Stop generating",
+                tint = NewTheme.OnPrimary,
+                modifier = Modifier.size(14.dp),
+            )
         }
     } else {
         Box(
-            modifier = modifier.size(SEND_SIZE).clip(CircleShape)
-                .background(if (canSend) NewTheme.Primary else NewTheme.PrimaryDisabled)
-                .clickable(enabled = canSend, onClickLabel = "Send", onClick = onSend),
+            modifier =
+                modifier
+                    .size(SEND_SIZE)
+                    .clip(CircleShape)
+                    .background(if (canSend) NewTheme.Primary else NewTheme.PrimaryDisabled)
+                    .clickable(enabled = canSend, onClickLabel = "Send", onClick = onSend),
             contentAlignment = Alignment.Center,
         ) {
-            androidx.compose.material3.Icon(TablerIcons.Outline.ArrowUp, contentDescription = null, tint = if (canSend) NewTheme.OnPrimary else NewTheme.TextMuted, modifier = Modifier.size(15.dp))
+            androidx.compose.material3.Icon(
+                TablerIcons.Outline.ArrowUp,
+                contentDescription = null,
+                tint = if (canSend) NewTheme.OnPrimary else NewTheme.TextMuted,
+                modifier = Modifier.size(15.dp),
+            )
         }
     }
 }

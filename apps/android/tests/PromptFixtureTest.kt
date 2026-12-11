@@ -11,15 +11,17 @@ import org.junit.Test
 import java.io.File
 
 class PromptFixtureTest {
-    private val moshi: Moshi = Moshi.Builder()
-        .add(WireJsonAdapterFactory())
-        .build()
-    private val listAdapter = moshi.adapter<List<Prompt>>(
-        Types.newParameterizedType(List::class.java, Prompt::class.java),
-    )
+    private val moshi: Moshi =
+        Moshi
+            .Builder()
+            .add(WireJsonAdapterFactory())
+            .build()
+    private val listAdapter =
+        moshi.adapter<List<Prompt>>(
+            Types.newParameterizedType(List::class.java, Prompt::class.java),
+        )
 
-    private fun fixture(name: String): String =
-        File("../../../proto/testdata/prompts/$name").readText().trim()
+    private fun fixture(name: String): String = File("../../../proto/testdata/prompts/$name").readText().trim()
 
     @Test
     fun decodesGoldenPromptList() {
@@ -43,9 +45,10 @@ class PromptFixtureTest {
 
     @Test
     fun ignoresUnknownFields() {
-        val prompt = moshi.adapter(Prompt::class.java).fromJson(
-            """{"id":"p","name":"n","content":"c","enabled":true,"futureField":"x"}""",
-        )!!
+        val prompt =
+            moshi.adapter(Prompt::class.java).fromJson(
+                """{"id":"p","name":"n","content":"c","enabled":true,"futureField":"x"}""",
+            )!!
         assertEquals("n", prompt.name)
         assertTrue(prompt.enabled)
     }

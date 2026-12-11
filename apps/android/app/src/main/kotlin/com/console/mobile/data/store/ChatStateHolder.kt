@@ -7,13 +7,18 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-class ChatStateHolder(initial: Map<String, ChatSessionState> = emptyMap()) {
+class ChatStateHolder(
+    initial: Map<String, ChatSessionState> = emptyMap(),
+) {
     private val _sessions = MutableStateFlow(initial)
     val sessions: StateFlow<Map<String, ChatSessionState>> = _sessions.asStateFlow()
 
     fun get(id: String): ChatSessionState = _sessions.value[id] ?: createChatSessionState()
 
-    fun update(id: String, fn: (ChatSessionState) -> ChatSessionState) {
+    fun update(
+        id: String,
+        fn: (ChatSessionState) -> ChatSessionState,
+    ) {
         _sessions.update { map ->
             val cur = map[id] ?: createChatSessionState()
             map + (id to fn(cur))
@@ -24,9 +29,21 @@ class ChatStateHolder(initial: Map<String, ChatSessionState> = emptyMap()) {
         _sessions.value = all
     }
 
-    fun setInput(id: String, value: String) = update(id) { it.copy(input = value) }
-    fun clear(id: String) { _sessions.update { it + (id to createChatSessionState()) } }
+    fun setInput(
+        id: String,
+        value: String,
+    ) = update(id) { it.copy(input = value) }
+
+    fun clear(id: String) {
+        _sessions.update { it + (id to createChatSessionState()) }
+    }
+
     /** Drop a session's local state entirely (not reset to empty), so a draft can't outlive it. */
-    fun remove(id: String) { _sessions.update { it - id } }
-    fun clearAll() { _sessions.update { emptyMap() } }
+    fun remove(id: String) {
+        _sessions.update { it - id }
+    }
+
+    fun clearAll() {
+        _sessions.update { emptyMap() }
+    }
 }

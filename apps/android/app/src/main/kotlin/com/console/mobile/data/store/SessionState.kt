@@ -70,9 +70,25 @@ class SessionStateHolder {
         _statuses.value = _statuses.value + updates
     }
 
-    fun setStatus(id: String, status: SessionStatus) { _statuses.value = _statuses.value + (id to status) }
-    fun clearStatus(id: String) { _statuses.value = _statuses.value - id }
-    fun clearAll() { _statuses.value = emptyMap(); _views.value = emptyMap(); _sessionChanges.value = emptyMap(); _changeSummaries.value = emptyMap(); _changesSelection.value = emptyMap() }
+    fun setStatus(
+        id: String,
+        status: SessionStatus,
+    ) {
+        _statuses.value = _statuses.value + (id to status)
+    }
+
+    fun clearStatus(id: String) {
+        _statuses.value = _statuses.value - id
+    }
+
+    fun clearAll() {
+        _statuses.value = emptyMap()
+        _views.value = emptyMap()
+        _sessionChanges.value = emptyMap()
+        _changeSummaries.value =
+            emptyMap()
+        _changesSelection.value = emptyMap()
+    }
 
     /** Forget everything held for one chat, when its server goes away. */
     fun remove(id: String) {
@@ -84,7 +100,10 @@ class SessionStateHolder {
     }
 
     /** Select a commit for a chat's Changes view, or null for the working tree. */
-    fun setChangesSelection(id: String, sha: String?) {
+    fun setChangesSelection(
+        id: String,
+        sha: String?,
+    ) {
         _changesSelection.value = _changesSelection.value + (id to sha)
     }
 
@@ -93,34 +112,75 @@ class SessionStateHolder {
      * nothing on another server. The composer text is kept elsewhere.
      */
     fun removeNewChatViews() {
-        _views.value = _views.value.filterKeys { !com.console.mobile.core.chat.isNewChatId(it) }
+        _views.value =
+            _views.value.filterKeys {
+                !com.console.mobile.core.chat
+                    .isNewChatId(it)
+            }
     }
 
-    fun setSessionChanges(id: String, changes: List<SessionFileChange>) {
+    fun setSessionChanges(
+        id: String,
+        changes: List<SessionFileChange>,
+    ) {
         _sessionChanges.value = _sessionChanges.value + (id to changes)
     }
 
-    fun setChangeSummary(id: String, summary: FileChangeSummary?) {
-        _changeSummaries.value = if (summary == null) _changeSummaries.value - id
-        else _changeSummaries.value + (id to summary)
+    fun setChangeSummary(
+        id: String,
+        summary: FileChangeSummary?,
+    ) {
+        _changeSummaries.value =
+            if (summary == null) {
+                _changeSummaries.value - id
+            } else {
+                _changeSummaries.value + (id to summary)
+            }
     }
 
-    fun patchReviewed(id: String, path: String, turnIndex: Int, reviewed: Boolean) {
+    fun patchReviewed(
+        id: String,
+        path: String,
+        turnIndex: Int,
+        reviewed: Boolean,
+    ) {
         val cur = _sessionChanges.value.toMutableMap()
-        cur[id] = (cur[id] ?: emptyList()).map { c ->
-            if (c.path == path && c.turn_index == turnIndex) c.copy(reviewed = reviewed) else c
-        }
+        cur[id] =
+            (cur[id] ?: emptyList()).map { c ->
+                if (c.path == path && c.turn_index == turnIndex) c.copy(reviewed = reviewed) else c
+            }
         _sessionChanges.value = cur
     }
 
     fun getView(id: String): SessionViewState = _views.value[id] ?: EMPTY_SESSION_VIEW
-    fun setView(id: String, view: SessionViewState) { _views.value = _views.value + (id to view) }
-    fun updateApprovalMode(id: String, mode: String) {
+
+    fun setView(
+        id: String,
+        view: SessionViewState,
+    ) {
+        _views.value = _views.value + (id to view)
+    }
+
+    fun updateApprovalMode(
+        id: String,
+        mode: String,
+    ) {
         val cur = _views.value[id] ?: EMPTY_SESSION_VIEW
         _views.value = _views.value + (id to cur.copy(approvalMode = mode))
     }
-    fun removeView(id: String) { _views.value = _views.value - id }
-    fun applyHeader(id: String, modelId: String?, provider: String?, cwd: String?, approvalMode: String?, status: SessionStatus?) {
+
+    fun removeView(id: String) {
+        _views.value = _views.value - id
+    }
+
+    fun applyHeader(
+        id: String,
+        modelId: String?,
+        provider: String?,
+        cwd: String?,
+        approvalMode: String?,
+        status: SessionStatus?,
+    ) {
         setView(id, SessionViewState(modelId, provider, cwd, approvalMode ?: "plan-mode"))
         if (status != null) setStatus(id, status)
     }

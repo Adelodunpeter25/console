@@ -6,58 +6,56 @@ import com.console.mobile.core.notification.NotificationCoordinator
 import com.console.mobile.data.api.HttpTransport
 import com.console.mobile.data.api.OkHttpConsoleApi
 import com.console.mobile.data.api.ServerConnections
-import com.console.mobile.data.repo.ChatServerRouter
-import com.console.mobile.data.repo.SettingsServers
 import com.console.mobile.data.local.PreferencesStore
 import com.console.mobile.data.local.TokenStore
+import com.console.mobile.data.repo.AssistRepository
 import com.console.mobile.data.repo.AuthRepository
 import com.console.mobile.data.repo.AutomationsRepository
-import com.console.mobile.data.repo.SetupRepository
 import com.console.mobile.data.repo.ChatRepository
+import com.console.mobile.data.repo.ChatServerRouter
 import com.console.mobile.data.repo.EnvironmentsRepository
-import com.console.mobile.data.repo.AssistRepository
 import com.console.mobile.data.repo.FsRepository
 import com.console.mobile.data.repo.GitRepository
 import com.console.mobile.data.repo.IntegrationsRepository
 import com.console.mobile.data.repo.McpRepository
-import com.console.mobile.data.repo.ProjectRepository
 import com.console.mobile.data.repo.PortsRepository
-import com.console.mobile.data.repo.PullRequestRepository
-import com.console.mobile.data.repo.ProviderRepository
+import com.console.mobile.data.repo.ProjectRepository
 import com.console.mobile.data.repo.PromptsRepository
+import com.console.mobile.data.repo.ProviderRepository
+import com.console.mobile.data.repo.PullRequestRepository
 import com.console.mobile.data.repo.ScriptsRepository
 import com.console.mobile.data.repo.SessionRepository
+import com.console.mobile.data.repo.SettingsServers
+import com.console.mobile.data.repo.SetupRepository
 import com.console.mobile.data.repo.TerminalRepository
 import com.console.mobile.data.repo.UsageRepository
 import com.console.mobile.data.store.AppStateHolder
 import com.console.mobile.data.store.AuthStateHolder
-import com.console.mobile.data.store.SetupStateHolder
 import com.console.mobile.data.store.ChatStateHolder
 import com.console.mobile.data.store.EnvironmentsStateHolder
 import com.console.mobile.data.store.FsStateHolder
 import com.console.mobile.data.store.IntegrationsStateHolder
 import com.console.mobile.data.store.McpStateHolder
-import com.console.mobile.data.store.PromptsStateHolder
 import com.console.mobile.data.store.ProjectStateHolder
+import com.console.mobile.data.store.PromptsStateHolder
 import com.console.mobile.data.store.ProviderStateHolder
 import com.console.mobile.data.store.SessionStateHolder
+import com.console.mobile.data.store.SetupStateHolder
 import com.console.mobile.data.store.TerminalStateHolder
 import com.console.mobile.data.store.UsageStateHolder
 import com.console.mobile.data.stream.ChatStreamClient
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
 
 object AppContainer {
     // Session a tapped notification wants opened. Observable (not a one-shot
@@ -71,8 +69,7 @@ object AppContainer {
         _pendingOpenFromNotification.value = v
     }
 
-    fun consumePendingOpenFromNotification(): String? =
-        _pendingOpenFromNotification.getAndUpdate { null }
+    fun consumePendingOpenFromNotification(): String? = _pendingOpenFromNotification.getAndUpdate { null }
 
     lateinit var appContext: Context
         private set
@@ -100,29 +97,42 @@ object AppContainer {
     @Volatile private var lastChatServerId: String? = null
 
     fun noteChatOpened(sessionId: String) {
-        if (com.console.mobile.core.chat.isNewChatId(sessionId)) return
+        if (com.console.mobile.core.chat
+                .isNewChatId(sessionId)
+        ) {
+            return
+        }
         chatServerRouter.serverIdFor(sessionId)?.let { lastChatServerId = it }
     }
 
     /** Where a new chat's dropdown starts: Home's filter, else the last chat's server, else the first. */
-    fun startingServerId(): String? = com.console.mobile.data.repo.startingServerFor(
-        filterServer = projectStateHolder.state.value.envFilter,
-        lastChatServer = lastChatServerId,
-        saved = environmentsStateHolder.state.value.environments.map { it.id },
-    )
+    fun startingServerId(): String? =
+        com.console.mobile.data.repo.startingServerFor(
+            filterServer = projectStateHolder.state.value.envFilter,
+            lastChatServer = lastChatServerId,
+            saved =
+                environmentsStateHolder.state.value.environments
+                    .map { it.id },
+        )
 
     /**
      * The server the pull requests list starts on: the one picked there last time, else the server
      * of the chat opened last, else the first saved. A choice that is no longer saved is skipped.
      */
-    fun pullRequestsServerId(): String? = com.console.mobile.data.repo.startingServerFor(
-        filterServer = preferencesStore.pullRequestsServerId,
-        lastChatServer = lastChatServerId,
-        saved = environmentsStateHolder.state.value.environments.map { it.id },
-    )
+    fun pullRequestsServerId(): String? =
+        com.console.mobile.data.repo.startingServerFor(
+            filterServer = preferencesStore.pullRequestsServerId,
+            lastChatServer = lastChatServerId,
+            saved =
+                environmentsStateHolder.state.value.environments
+                    .map { it.id },
+        )
 
     /** Open a new chat on [serverId] (the starting server when null), in that server's first project. */
-    fun startNewChat(serverId: String? = null, projectId: String? = null): String {
+    fun startNewChat(
+        serverId: String? = null,
+        projectId: String? = null,
+    ): String {
         val server = serverId ?: startingServerId()
         val projects = projectStateHolder.state.value.projectsOf(server)
         val proj = projectId?.let { id -> projects.firstOrNull { it.id == id } } ?: projects.firstOrNull()
@@ -146,8 +156,6 @@ object AppContainer {
     /** Resolves a server id to its api for the settings-like repositories. */
     lateinit var settingsServers: SettingsServers
         private set
-
-
 
     lateinit var appStateHolder: AppStateHolder
         private set
@@ -235,8 +243,7 @@ object AppContainer {
         private set
 
     /** The coordinator once initialization has reached it. */
-    fun eventBus(): com.console.mobile.core.realtime.EventBusCoordinator? =
-        if (::eventBusCoordinator.isInitialized) eventBusCoordinator else null
+    fun eventBus(): com.console.mobile.core.realtime.EventBusCoordinator? = if (::eventBusCoordinator.isInitialized) eventBusCoordinator else null
 
     lateinit var setupRepository: SetupRepository
         private set
@@ -249,7 +256,6 @@ object AppContainer {
 
     lateinit var deviceRepository: com.console.mobile.data.repo.DeviceRepository
         private set
-
 
     lateinit var portsRepository: PortsRepository
     lateinit var pullRequestRepository: PullRequestRepository
@@ -283,46 +289,53 @@ object AppContainer {
         // maxRequestsPerHost is 5 and counts by hostname only, so iroh tunnels
         // (all 127.0.0.1) and same-host servers share one bucket; past it an
         // async call queues forever with no timeout and sends hang silently.
-        val httpDispatcher = Dispatcher().apply {
-            maxRequests = 128
-            maxRequestsPerHost = 64
-        }
+        val httpDispatcher =
+            Dispatcher().apply {
+                maxRequests = 128
+                maxRequestsPerHost = 64
+            }
 
-        httpCallClient = OkHttpClient.Builder()
-            // REST, SSE, terminal WS and port tunnels share this pool; the
-            // default 5 idle connections churn when a run fans out requests.
-            .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
-            .dispatcher(httpDispatcher)
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
-            .writeTimeout(20, TimeUnit.SECONDS)
-            .callTimeout(30, TimeUnit.SECONDS)
-            .retryOnConnectionFailure(false)
-            .build()
+        httpCallClient =
+            OkHttpClient
+                .Builder()
+                // REST, SSE, terminal WS and port tunnels share this pool; the
+                // default 5 idle connections churn when a run fans out requests.
+                .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
+                .dispatcher(httpDispatcher)
+                .connectTimeout(10, TimeUnit.SECONDS)
+                .readTimeout(20, TimeUnit.SECONDS)
+                .writeTimeout(20, TimeUnit.SECONDS)
+                .callTimeout(30, TimeUnit.SECONDS)
+                .retryOnConnectionFailure(false)
+                .build()
 
-        httpClient = httpCallClient.newBuilder()
-            .pingInterval(30, TimeUnit.SECONDS)
-            .readTimeout(0, TimeUnit.SECONDS)
-            .callTimeout(0, TimeUnit.SECONDS)
-            .retryOnConnectionFailure(true)
-            .build()
+        httpClient =
+            httpCallClient
+                .newBuilder()
+                .pingInterval(30, TimeUnit.SECONDS)
+                .readTimeout(0, TimeUnit.SECONDS)
+                .callTimeout(0, TimeUnit.SECONDS)
+                .retryOnConnectionFailure(true)
+                .build()
 
         preferencesStore = PreferencesStore(app)
         tokenStore = TokenStore(app)
-        settingsSelection = com.console.mobile.data.store.SettingsSelectionHolder(
-            initial = preferencesStore.settingsServerId,
-            persist = { preferencesStore.settingsServerId = it },
-        )
+        settingsSelection =
+            com.console.mobile.data.store.SettingsSelectionHolder(
+                initial = preferencesStore.settingsServerId,
+                persist = { preferencesStore.settingsServerId = it },
+            )
 
         // Pairing posts to the address it is given, so it needs no saved server and
         // no credential. Every other call goes through a saved server's own connection.
-        val pairingApi = OkHttpConsoleApi(
-            HttpTransport(
-                callClient = httpCallClient,
-                baseUrl = { error("Pairing names its own address") },
-                authToken = { null },
-            ),
-        )
+        val pairingApi =
+            OkHttpConsoleApi(
+                HttpTransport(
+                    callClient = httpCallClient,
+                    baseUrl = { error("Pairing names its own address") },
+                    authToken = { null },
+                ),
+            )
 
         appStateHolder = AppStateHolder()
         chatStateHolder = ChatStateHolder()
@@ -343,107 +356,128 @@ object AppContainer {
         // shared client reads forever, so a silently dead socket would park
         // the run's reader with no error and no reconnect. The server pings
         // every 15s, so the bus idle timeout safely spans quiet stretches.
-        val streamClient = ChatStreamClient(
-            httpClient.newBuilder()
-                .readTimeout(SharedNative.busIdleTimeoutSeconds(), TimeUnit.SECONDS)
-                .build(),
-        )
+        val streamClient =
+            ChatStreamClient(
+                httpClient
+                    .newBuilder()
+                    .readTimeout(SharedNative.busIdleTimeoutSeconds(), TimeUnit.SECONDS)
+                    .build(),
+            )
 
-        serverConnections = ServerConnections(
-            callClient = httpCallClient,
-            tokenFor = { url -> tokenStore.tokenFor(url) },
-        )
-        chatServerRouter = ChatServerRouter(
-            connections = serverConnections,
-            environmentsState = environmentsStateHolder,
-            projectState = projectStateHolder,
-            draftServer = { id -> sessionStateHolder.getView(id).serverId },
-        )
-        projectRepository = ProjectRepository(
-            router = chatServerRouter,
-            connections = serverConnections,
-            environmentsState = environmentsStateHolder,
-            projectState = projectStateHolder,
-            appState = appStateHolder,
-        )
+        serverConnections =
+            ServerConnections(
+                callClient = httpCallClient,
+                tokenFor = { url -> tokenStore.tokenFor(url) },
+            )
+        chatServerRouter =
+            ChatServerRouter(
+                connections = serverConnections,
+                environmentsState = environmentsStateHolder,
+                projectState = projectStateHolder,
+                draftServer = { id -> sessionStateHolder.getView(id).serverId },
+            )
+        projectRepository =
+            ProjectRepository(
+                router = chatServerRouter,
+                connections = serverConnections,
+                environmentsState = environmentsStateHolder,
+                projectState = projectStateHolder,
+                appState = appStateHolder,
+            )
         settingsServers = SettingsServers(serverConnections, environmentsStateHolder)
-        providerRepository = ProviderRepository(
-            servers = settingsServers,
-            providerState = providerStateHolder,
-        )
-        fsRepository = FsRepository(
-            servers = settingsServers,
-            router = chatServerRouter,
-            fsState = fsStateHolder,
-        )
+        providerRepository =
+            ProviderRepository(
+                servers = settingsServers,
+                providerState = providerStateHolder,
+            )
+        fsRepository =
+            FsRepository(
+                servers = settingsServers,
+                router = chatServerRouter,
+                fsState = fsStateHolder,
+            )
         assistRepository = AssistRepository(servers = settingsServers, router = chatServerRouter)
-        usageRepository = UsageRepository(
-            servers = settingsServers,
-            usageState = usageStateHolder,
-        )
-        mcpRepository = McpRepository(
-            servers = settingsServers,
-            mcpState = mcpStateHolder,
-        )
-        promptsRepository = PromptsRepository(
-            servers = settingsServers,
-            promptsState = promptsStateHolder,
-        )
-        integrationsRepository = IntegrationsRepository(
-            servers = settingsServers,
-            integrationsState = integrationsStateHolder,
-        )
-        gitRepository = GitRepository(
-            servers = settingsServers,
-            router = chatServerRouter,
-            httpClient = httpClient,
-        )
-        terminalRepository = TerminalRepository(
-            servers = settingsServers,
-            httpClient = httpClient,
-            terminalState = terminalStateHolder,
-        )
+        usageRepository =
+            UsageRepository(
+                servers = settingsServers,
+                usageState = usageStateHolder,
+            )
+        mcpRepository =
+            McpRepository(
+                servers = settingsServers,
+                mcpState = mcpStateHolder,
+            )
+        promptsRepository =
+            PromptsRepository(
+                servers = settingsServers,
+                promptsState = promptsStateHolder,
+            )
+        integrationsRepository =
+            IntegrationsRepository(
+                servers = settingsServers,
+                integrationsState = integrationsStateHolder,
+            )
+        gitRepository =
+            GitRepository(
+                servers = settingsServers,
+                router = chatServerRouter,
+                httpClient = httpClient,
+            )
+        terminalRepository =
+            TerminalRepository(
+                servers = settingsServers,
+                httpClient = httpClient,
+                terminalState = terminalStateHolder,
+            )
 
-        eventBusCursors = com.console.mobile.core.realtime.EventBusCursors()
-        chatRepository = ChatRepository(
-            router = chatServerRouter,
-            streamClient = streamClient,
-            chats = chatStateHolder,
-            sessions = sessionStateHolder,
-            projectState = projectStateHolder,
-            providerRepo = providerRepository,
-            preferencesStore = preferencesStore,
-        )
-        sessionRepository = SessionRepository(
-            router = chatServerRouter,
-            projectState = projectStateHolder,
-            sessions = sessionStateHolder,
-            appState = appStateHolder,
-            chats = chatStateHolder,
-            chatRepo = chatRepository,
-            settingsServers = settingsServers,
-            environmentsState = environmentsStateHolder,
-            connections = serverConnections,
-            eventBusCursors = eventBusCursors,
-            onSessionGone = { chatRepository.discard(it) },
-        )
-        authRepository = AuthRepository(
-            pairingApi = pairingApi,
-            servers = settingsServers,
-            authState = authStateHolder,
-            tokenStore = tokenStore,
-        )
-        setupRepository = SetupRepository(
-            servers = settingsServers,
-            preferencesStore = preferencesStore,
-            environmentsState = environmentsStateHolder,
-            setupState = setupStateHolder,
-        )
+        eventBusCursors =
+            com.console.mobile.core.realtime
+                .EventBusCursors()
+        chatRepository =
+            ChatRepository(
+                router = chatServerRouter,
+                streamClient = streamClient,
+                chats = chatStateHolder,
+                sessions = sessionStateHolder,
+                projectState = projectStateHolder,
+                providerRepo = providerRepository,
+                preferencesStore = preferencesStore,
+            )
+        sessionRepository =
+            SessionRepository(
+                router = chatServerRouter,
+                projectState = projectStateHolder,
+                sessions = sessionStateHolder,
+                appState = appStateHolder,
+                chats = chatStateHolder,
+                chatRepo = chatRepository,
+                settingsServers = settingsServers,
+                environmentsState = environmentsStateHolder,
+                connections = serverConnections,
+                eventBusCursors = eventBusCursors,
+                onSessionGone = { chatRepository.discard(it) },
+            )
+        authRepository =
+            AuthRepository(
+                pairingApi = pairingApi,
+                servers = settingsServers,
+                authState = authStateHolder,
+                tokenStore = tokenStore,
+            )
+        setupRepository =
+            SetupRepository(
+                servers = settingsServers,
+                preferencesStore = preferencesStore,
+                environmentsState = environmentsStateHolder,
+                setupState = setupStateHolder,
+            )
         // Seed now rather than waiting for NavGraph's LaunchedEffect: the nav
         // graph picks its start destination from this, so an unseeded holder
         // would compose Home first and flash before switching to setup.
         setupRepository.maybeShow(settingsServers.defaultId())
-        deviceRepository = com.console.mobile.data.repo.DeviceRepository(servers = settingsServers)
+        deviceRepository =
+            com.console.mobile.data.repo
+                .DeviceRepository(servers = settingsServers)
         // Ports: the server's forwarded dev ports plus this device's loopback
         // tunnels into them, so the built-in browser can open a dev server that
         // only exists on the backend's own localhost.
@@ -453,37 +487,38 @@ object AppContainer {
         // run output over the run's SSE stream.
         scriptsRepository = ScriptsRepository(servers = settingsServers, httpClient = httpClient)
         automationsRepository = AutomationsRepository(servers = settingsServers)
-        environmentsRepository = EnvironmentsRepository(
-            preferencesStore = preferencesStore,
-            environmentsState = environmentsStateHolder,
-            appState = appStateHolder,
-            chatState = chatStateHolder,
-            sessionState = sessionStateHolder,
-            projectState = projectStateHolder,
-            providerState = providerStateHolder,
-            authState = authStateHolder,
-            fsState = fsStateHolder,
-            usageState = usageStateHolder,
-            mcpState = mcpStateHolder,
-            integrationsState = integrationsStateHolder,
-            terminalState = terminalStateHolder,
-            onChatsGone = { ids -> ids.forEach { chatRepository.discard(it) } },
-            onServerGone = { id ->
-                // Tunnels, terminals and script runs are bound to the server they
-                // were opened against, so they go with it. Other servers' stay.
-                backgroundScope.launch { portsRepository.stop(id) }
-                terminalRepository.closeServer(id)
-                scriptsRepository.clear(id)
-                promptsStateHolder.remove(id)
-            },
-            onServersChanged = {
-                sessionRepository.loadAllServers()
-                // Each saved server's catalog, usage, auth and speech-to-text
-                // status load under its own id, so a chat or page on any of
-                // them has its own server's data ready.
-                for (id in settingsServers.ids()) loadServerSettings(id)
-            },
-        )
+        environmentsRepository =
+            EnvironmentsRepository(
+                preferencesStore = preferencesStore,
+                environmentsState = environmentsStateHolder,
+                appState = appStateHolder,
+                chatState = chatStateHolder,
+                sessionState = sessionStateHolder,
+                projectState = projectStateHolder,
+                providerState = providerStateHolder,
+                authState = authStateHolder,
+                fsState = fsStateHolder,
+                usageState = usageStateHolder,
+                mcpState = mcpStateHolder,
+                integrationsState = integrationsStateHolder,
+                terminalState = terminalStateHolder,
+                onChatsGone = { ids -> ids.forEach { chatRepository.discard(it) } },
+                onServerGone = { id ->
+                    // Tunnels, terminals and script runs are bound to the server they
+                    // were opened against, so they go with it. Other servers' stay.
+                    backgroundScope.launch { portsRepository.stop(id) }
+                    terminalRepository.closeServer(id)
+                    scriptsRepository.clear(id)
+                    promptsStateHolder.remove(id)
+                },
+                onServersChanged = {
+                    sessionRepository.loadAllServers()
+                    // Each saved server's catalog, usage, auth and speech-to-text
+                    // status load under its own id, so a chat or page on any of
+                    // them has its own server's data ready.
+                    for (id in settingsServers.ids()) loadServerSettings(id)
+                },
+            )
 
         LocalNotificationPresenter.ensureChannelCreated(app)
 
@@ -500,27 +535,30 @@ object AppContainer {
 
         for (id in settingsServers.ids()) loadServerSettings(id)
 
-        notificationCoordinator = NotificationCoordinator(
-            context = app,
-            chatRepository = chatRepository,
-            sessionRepository = sessionRepository,
-            appStateHolder = appStateHolder,
-            router = chatServerRouter,
-        )
+        notificationCoordinator =
+            NotificationCoordinator(
+                context = app,
+                chatRepository = chatRepository,
+                sessionRepository = sessionRepository,
+                appStateHolder = appStateHolder,
+                router = chatServerRouter,
+            )
 
-        eventBusCoordinator = com.console.mobile.core.realtime.EventBusCoordinator(
-            connections = serverConnections,
-            environmentsState = environmentsStateHolder,
-            cursors = eventBusCursors,
-            sessionRepository = sessionRepository,
-            chatRepository = chatRepository,
-            automationsRepository = automationsRepository,
-            promptsRepository = promptsRepository,
-            notificationCoordinator = notificationCoordinator,
-            appStateHolder = appStateHolder,
-            router = chatServerRouter,
-            deviceIdFor = { url -> tokenStore.authFor(url)?.deviceId },
-            httpClient = httpClient,
-        ).apply { start() }
+        eventBusCoordinator =
+            com.console.mobile.core.realtime
+                .EventBusCoordinator(
+                    connections = serverConnections,
+                    environmentsState = environmentsStateHolder,
+                    cursors = eventBusCursors,
+                    sessionRepository = sessionRepository,
+                    chatRepository = chatRepository,
+                    automationsRepository = automationsRepository,
+                    promptsRepository = promptsRepository,
+                    notificationCoordinator = notificationCoordinator,
+                    appStateHolder = appStateHolder,
+                    router = chatServerRouter,
+                    deviceIdFor = { url -> tokenStore.authFor(url)?.deviceId },
+                    httpClient = httpClient,
+                ).apply { start() }
     }
 }

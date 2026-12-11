@@ -17,15 +17,16 @@ import java.io.File
  * proto/testdata/git and are shared by Go, Rust, and Kotlin.
  */
 class GitCommitsFixtureTest {
-    private val moshi: Moshi = Moshi.Builder()
-        .add(WireJsonAdapterFactory())
-        .build()
+    private val moshi: Moshi =
+        Moshi
+            .Builder()
+            .add(WireJsonAdapterFactory())
+            .build()
     private val commitsAdapter = moshi.adapter(GitCommitsResponse::class.java)
     private val filesAdapter = moshi.adapter(GitCommitFilesResponse::class.java)
     private val diffAdapter = moshi.adapter(GitDiffResponse::class.java)
 
-    private fun fixture(name: String): String =
-        File("../../../proto/testdata/git/$name").readText().trim()
+    private fun fixture(name: String): String = File("../../../proto/testdata/git/$name").readText().trim()
 
     @Test
     fun decodesCommitLog() {

@@ -73,7 +73,9 @@ fun PortsScreen(
 ) {
     val repo = AppContainer.portsRepository
     // Ports belong to one server: the chat they were opened from.
-    val chatServer = com.console.mobile.ui.components.common.new.rememberChatServer()
+    val chatServer =
+        com.console.mobile.ui.components.common.new
+            .rememberChatServer()
     val serverId = chatServer.serverId
     val ports by remember(serverId) { repo.portsOf(serverId.orEmpty()) }.collectAsStateWithLifecycle(emptyList())
     val locals by remember(serverId) { repo.localsOf(serverId.orEmpty()) }.collectAsStateWithLifecycle(emptyList())
@@ -90,32 +92,35 @@ fun PortsScreen(
     LaunchedEffect(serverId) { serverId?.let { repo.refresh(it) } }
 
     val rows = remember(ports, locals) { portRows(ports, locals) }
-    val projectNames = remember(projectState.projectsByServer) {
-        projectState.allProjects.associate { it.id to it.name }
-    }
+    val projectNames =
+        remember(projectState.projectsByServer) {
+            projectState.allProjects.associate { it.id to it.name }
+        }
 
     val forward: () -> Unit = {
         val port = draft.trim().toIntOrNull()
         when {
             port == null -> draftError = "Enter a port number"
             port !in FORWARDABLE_PORTS -> draftError = "Ports below 1024 can't be forwarded"
-            else -> scope.launch {
-                draftError = null
-                notice = null
-                val result = repo.forward(serverId ?: return@launch, port)
-                if (result.isSuccess) {
-                    draft = ""
-                } else {
-                    draftError = result.exceptionOrNull()?.message ?: "Could not forward $port"
+            else ->
+                scope.launch {
+                    draftError = null
+                    notice = null
+                    val result = repo.forward(serverId ?: return@launch, port)
+                    if (result.isSuccess) {
+                        draft = ""
+                    } else {
+                        draftError = result.exceptionOrNull()?.message ?: "Could not forward $port"
+                    }
                 }
-            }
         }
     }
 
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(NewTheme.Background),
+        modifier =
+            modifier
+                .fillMaxSize()
+                .background(NewTheme.Background),
     ) {
         PageHeader(
             title = "Ports",
@@ -129,7 +134,12 @@ fun PortsScreen(
                     if (isLoading) {
                         CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = NewTheme.TextPrimary)
                     } else {
-                        Icon(TablerIcons.Outline.Refresh, contentDescription = "Refresh ports", tint = NewTheme.TextSecondary, modifier = Modifier.size(18.dp))
+                        Icon(
+                            TablerIcons.Outline.Refresh,
+                            contentDescription = "Refresh ports",
+                            tint = NewTheme.TextSecondary,
+                            modifier = Modifier.size(18.dp),
+                        )
                     }
                 }
             },
@@ -137,7 +147,10 @@ fun PortsScreen(
 
         ForwardRow(
             value = draft,
-            onValueChange = { draft = it.filter(Char::isDigit).take(5); draftError = null },
+            onValueChange = {
+                draft = it.filter(Char::isDigit).take(5)
+                draftError = null
+            },
             error = draftError,
             onForward = forward,
         )
@@ -150,48 +163,58 @@ fun PortsScreen(
         when {
             isLoading && rows.isEmpty() -> LoadingState("Loading ports")
 
-            rows.isEmpty() -> EmptyView(
-                title = if (error != null) "Could not load ports" else "No forwarded ports",
-                description = error
-                    ?: "Ports the backend forwards show up here and open in the app's browser.",
-                icon = TablerIcons.Outline.PlugConnected,
-                iconTint = if (error != null) NewTheme.Danger else NewTheme.TextMuted,
-                action = if (error != null) ({
-                    ActionButton(text = "Retry", onClick = { scope.launch { serverId?.let { repo.refresh(it) } } })
-                }) else null,
-            )
-
-            else -> LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(rows, key = { it.port }) { row ->
-                    PortRowItem(
-                        row = row,
-                        projectName = row.projectId?.let { projectNames[it] },
-                        busy = openingPort == row.port,
-                        onOpen = {
-                            scope.launch {
-                                openingPort = row.port
-                                notice = null
-                                val url = repo.openUrl(serverId ?: return@launch, row.port)
-                                openingPort = null
-                                if (url != null) onOpenPort(url) else notice = "Port ${row.port} has no reachable URL"
-                            }
-                        },
-                        onUnforward = {
-                            scope.launch {
-                                notice = null
-                                val result = repo.unforward(serverId ?: return@launch, row.port)
-                                if (result.isFailure) {
-                                    notice = result.exceptionOrNull()?.message ?: "Could not stop forwarding ${row.port}"
+            rows.isEmpty() ->
+                EmptyView(
+                    title = if (error != null) "Could not load ports" else "No forwarded ports",
+                    description =
+                        error
+                            ?: "Ports the backend forwards show up here and open in the app's browser.",
+                    icon = TablerIcons.Outline.PlugConnected,
+                    iconTint = if (error != null) NewTheme.Danger else NewTheme.TextMuted,
+                    action =
+                        if (error != null) {
+                            (
+                                {
+                                    ActionButton(text = "Retry", onClick = { scope.launch { serverId?.let { repo.refresh(it) } } })
                                 }
-                            }
+                            )
+                        } else {
+                            null
                         },
-                    )
+                )
+
+            else ->
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(rows, key = { it.port }) { row ->
+                        PortRowItem(
+                            row = row,
+                            projectName = row.projectId?.let { projectNames[it] },
+                            busy = openingPort == row.port,
+                            onOpen = {
+                                scope.launch {
+                                    openingPort = row.port
+                                    notice = null
+                                    val url = repo.openUrl(serverId ?: return@launch, row.port)
+                                    openingPort = null
+                                    if (url != null) onOpenPort(url) else notice = "Port ${row.port} has no reachable URL"
+                                }
+                            },
+                            onUnforward = {
+                                scope.launch {
+                                    notice = null
+                                    val result = repo.unforward(serverId ?: return@launch, row.port)
+                                    if (result.isFailure) {
+                                        notice = result.exceptionOrNull()?.message ?: "Could not stop forwarding ${row.port}"
+                                    }
+                                }
+                            },
+                        )
+                    }
                 }
-            }
         }
     }
 }
@@ -248,13 +271,14 @@ private fun PortRowItem(
     var menuOpen by remember { mutableStateOf(false) }
 
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .clip(RoundedCornerShape(NewTheme.FieldRadius))
-            .background(NewTheme.Card)
-            .clickable(enabled = !busy, onClick = onOpen)
-            .padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .clip(RoundedCornerShape(NewTheme.FieldRadius))
+                .background(NewTheme.Card)
+                .clickable(enabled = !busy, onClick = onOpen)
+                .padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(

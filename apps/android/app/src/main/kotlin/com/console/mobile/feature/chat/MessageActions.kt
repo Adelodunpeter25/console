@@ -22,7 +22,10 @@ import kotlinx.coroutines.delay
 
 /** Clipboard action shared by the user and assistant footers. */
 @Composable
-fun CopyButton(text: String, context: Context) {
+fun CopyButton(
+    text: String,
+    context: Context,
+) {
     var copied by remember(text) { mutableStateOf(false) }
     LaunchedEffect(copied) {
         if (copied) {
@@ -35,9 +38,13 @@ fun CopyButton(text: String, context: Context) {
             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("console", text))
             copied = true
-        } catch (_: Exception) {}
+        } catch (_: Exception) {
+        }
     }, modifier = Modifier.size(24.dp)) {
-        if (copied) Icon(TablerIcons.Outline.Check, contentDescription = "Copied", tint = NewTheme.Success, modifier = Modifier.size(13.dp))
-        else Icon(TablerIcons.Outline.Copy, contentDescription = "Copy", tint = NewTheme.TextMuted, modifier = Modifier.size(13.dp))
+        if (copied) {
+            Icon(TablerIcons.Outline.Check, contentDescription = "Copied", tint = NewTheme.Success, modifier = Modifier.size(13.dp))
+        } else {
+            Icon(TablerIcons.Outline.Copy, contentDescription = "Copy", tint = NewTheme.TextMuted, modifier = Modifier.size(13.dp))
+        }
     }
 }

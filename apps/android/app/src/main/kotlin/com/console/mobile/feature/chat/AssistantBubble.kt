@@ -23,10 +23,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.console.mobile.core.util.formatMessageTime
@@ -110,17 +106,26 @@ fun AssistantBubble(
                 }
             }
         }
-        if (!isStreaming && (createdAt != null || !textContent.isNullOrEmpty() || !thinkingContent.isNullOrEmpty() || images.isNotEmpty() || fileChanges.isNotEmpty())) {
+        if (!isStreaming &&
+            (
+                createdAt != null ||
+                    !textContent.isNullOrEmpty() ||
+                    !thinkingContent.isNullOrEmpty() ||
+                    images.isNotEmpty() ||
+                    fileChanges.isNotEmpty()
+            )
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp, start = 2.dp)) {
                 Text(formatMessageTime(createdAt ?: System.currentTimeMillis()), color = NewTheme.TextMuted, fontSize = 12.sp)
                 formatTokensPerSecond(tokPerSec)?.let { rate ->
                     Text(rate, color = NewTheme.TextMuted, fontSize = 12.sp, modifier = Modifier.padding(start = 8.dp))
                 }
                 if (onFork != null && messageId != null) ForkButton(onClick = { onFork.invoke(messageId) })
-                val copyable = buildList {
-                    if (!thinkingContent.isNullOrEmpty()) add("Thought:\n$thinkingContent")
-                    if (!textContent.isNullOrEmpty()) add(textContent)
-                }.joinToString("\n\n")
+                val copyable =
+                    buildList {
+                        if (!thinkingContent.isNullOrEmpty()) add("Thought:\n$thinkingContent")
+                        if (!textContent.isNullOrEmpty()) add(textContent)
+                    }.joinToString("\n\n")
                 if (copyable.isNotEmpty()) CopyButton(text = copyable, context = context)
             }
         }
@@ -130,7 +135,12 @@ fun AssistantBubble(
 @Composable
 private fun ForkButton(onClick: () -> Unit) {
     IconButton(onClick = onClick, modifier = Modifier.size(24.dp)) {
-        Icon(TablerIcons.Outline.ArrowBearRight2, contentDescription = "Fork chat from here", tint = NewTheme.TextMuted, modifier = Modifier.size(13.dp))
+        Icon(
+            TablerIcons.Outline.ArrowBearRight2,
+            contentDescription = "Fork chat from here",
+            tint = NewTheme.TextMuted,
+            modifier = Modifier.size(13.dp),
+        )
     }
 }
 
@@ -138,7 +148,14 @@ private fun ForkButton(onClick: () -> Unit) {
 private fun TypingDots() {
     Row(modifier = Modifier.padding(vertical = 4.dp)) {
         repeat(3) {
-            Box(modifier = Modifier.padding(end = 4.dp).size(6.dp).clip(CircleShape).background(NewTheme.TextSecondary))
+            Box(
+                modifier =
+                    Modifier
+                        .padding(end = 4.dp)
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(NewTheme.TextSecondary),
+            )
         }
     }
 }

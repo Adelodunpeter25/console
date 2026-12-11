@@ -10,13 +10,14 @@ import java.io.File
 
 /** Golden fixture for the synced chat draft (proto/testdata/drafts). */
 class DraftFixtureTest {
-    private val adapter = Moshi.Builder()
-        .add(WireJsonAdapterFactory())
-        .build()
-        .adapter(PutDraftResponse::class.java)
+    private val adapter =
+        Moshi
+            .Builder()
+            .add(WireJsonAdapterFactory())
+            .build()
+            .adapter(PutDraftResponse::class.java)
 
-    private fun fixture(name: String): String =
-        File("../../../proto/testdata/drafts/$name").readText().trim()
+    private fun fixture(name: String): String = File("../../../proto/testdata/drafts/$name").readText().trim()
 
     @Test
     fun decodesGoldenPutResponse() {

@@ -12,7 +12,9 @@ data class PersistedEnvironments(
     val environments: List<Environment> = emptyList(),
 )
 
-class PreferencesStore(context: Context) {
+class PreferencesStore(
+    context: Context,
+) {
     private val prefs: SharedPreferences =
         context.getSharedPreferences("console_prefs", Context.MODE_PRIVATE)
     private val scrollPrefs: SharedPreferences =
@@ -56,8 +58,7 @@ class PreferencesStore(context: Context) {
      * provider key is read live; storing it here would let the two disagree the
      * moment a user deleted their last project.
      */
-    fun loadOnboardingDismissed(): Set<String> =
-        prefs.getStringSet(KEY_ONBOARDING_DISMISSED, emptySet())?.toSet() ?: emptySet()
+    fun loadOnboardingDismissed(): Set<String> = prefs.getStringSet(KEY_ONBOARDING_DISMISSED, emptySet())?.toSet() ?: emptySet()
 
     /**
      * Whether the setup panel has been dismissed, for good.
@@ -68,8 +69,7 @@ class PreferencesStore(context: Context) {
      * back anyway — pairing a server creates a *new* environment with a new
      * id, and the bit recorded for the old one did not apply to it.
      */
-    fun isOnboardingDismissed(): Boolean =
-        prefs.getBoolean(KEY_ONBOARDING_SEEN, false) || loadOnboardingDismissed().isNotEmpty()
+    fun isOnboardingDismissed(): Boolean = prefs.getBoolean(KEY_ONBOARDING_SEEN, false) || loadOnboardingDismissed().isNotEmpty()
 
     /** Dismiss the setup panel for good. */
     fun dismissOnboardingForever() {
@@ -84,22 +84,27 @@ class PreferencesStore(context: Context) {
     var settingsServerId: String?
         get() = prefs.getString(KEY_SETTINGS_SERVER, null)
         set(value) {
-            if (value != null) prefs.edit().putString(KEY_SETTINGS_SERVER, value).apply()
-            else prefs.edit().remove(KEY_SETTINGS_SERVER).apply()
+            if (value != null) {
+                prefs.edit().putString(KEY_SETTINGS_SERVER, value).apply()
+            } else {
+                prefs.edit().remove(KEY_SETTINGS_SERVER).apply()
+            }
         }
 
     /** The server the pull requests list was last shown for. Validated against the saved servers on read. */
     var pullRequestsServerId: String?
         get() = prefs.getString(KEY_PULL_REQUESTS_SERVER, null)
         set(value) {
-            if (value != null) prefs.edit().putString(KEY_PULL_REQUESTS_SERVER, value).apply()
-            else prefs.edit().remove(KEY_PULL_REQUESTS_SERVER).apply()
+            if (value != null) {
+                prefs.edit().putString(KEY_PULL_REQUESTS_SERVER, value).apply()
+            } else {
+                prefs.edit().remove(KEY_PULL_REQUESTS_SERVER).apply()
+            }
         }
 
     /** Home section keys the user collapsed. Settled is collapsed until the
      * user first toggles something. */
-    fun loadCollapsedSections(): Set<String> =
-        prefs.getStringSet(KEY_COLLAPSED_SECTIONS, null)?.toSet() ?: setOf("settled")
+    fun loadCollapsedSections(): Set<String> = prefs.getStringSet(KEY_COLLAPSED_SECTIONS, null)?.toSet() ?: setOf("settled")
 
     fun saveCollapsedSections(sections: Set<String>) {
         prefs.edit().putStringSet(KEY_COLLAPSED_SECTIONS, sections).apply()
@@ -115,8 +120,12 @@ class PreferencesStore(context: Context) {
         return ScrollMemory.Position(index = index, offset = offset, atEnd = atEnd)
     }
 
-    internal fun saveTranscriptScroll(sessionId: String, position: ScrollMemory.Position) {
-        scrollPrefs.edit()
+    internal fun saveTranscriptScroll(
+        sessionId: String,
+        position: ScrollMemory.Position,
+    ) {
+        scrollPrefs
+            .edit()
             .putString(sessionId, "${position.index}:${position.offset}:${position.atEnd}")
             .apply()
     }

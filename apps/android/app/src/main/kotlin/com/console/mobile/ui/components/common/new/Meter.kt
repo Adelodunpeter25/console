@@ -17,11 +17,30 @@ import androidx.compose.ui.unit.dp
  * sliver, so "1%" isn't invisible.
  */
 @Composable
-fun MeterBar(percent: Double, fill: Color, modifier: Modifier = Modifier, height: Dp = 4.dp) {
+fun MeterBar(
+    percent: Double,
+    fill: Color,
+    modifier: Modifier = Modifier,
+    height: Dp = 4.dp,
+) {
     val fraction = (percent / 100.0).coerceIn(0.0, 1.0).toFloat().let { if (it > 0f) it.coerceAtLeast(0.015f) else 0f }
-    Box(modifier = modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(999.dp)).background(Color.White.copy(alpha = 0.1f))) {
+    Box(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .height(height)
+                .clip(RoundedCornerShape(999.dp))
+                .background(Color.White.copy(alpha = 0.1f)),
+    ) {
         if (fraction > 0f) {
-            Box(modifier = Modifier.fillMaxWidth(fraction).height(height).clip(RoundedCornerShape(999.dp)).background(fill))
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth(fraction)
+                        .height(height)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(fill),
+            )
         }
     }
 }

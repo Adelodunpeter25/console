@@ -29,7 +29,10 @@ import io.github.lyxnx.compose.ui.tablericons.outline.ChevronUp
 
 /** Collapsible thinking block shown above an assistant reply. */
 @Composable
-fun ThinkingBlock(text: String, isStreaming: Boolean) {
+fun ThinkingBlock(
+    text: String,
+    isStreaming: Boolean,
+) {
     var expanded by remember { mutableStateOf(false) }
     val preview = remember(text) { text.trimStart().take(160).replace('\n', ' ') }
     Column(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {

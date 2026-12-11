@@ -17,15 +17,16 @@ import java.io.File
  * proto/testdata/stt and are shared by Go, Rust, and Kotlin.
  */
 class SttFixtureTest {
-    private val moshi: Moshi = Moshi.Builder()
-        .add(WireJsonAdapterFactory())
-        .build()
+    private val moshi: Moshi =
+        Moshi
+            .Builder()
+            .add(WireJsonAdapterFactory())
+            .build()
     private val statusAdapter = moshi.adapter(SttStatus::class.java)
     private val setConfigAdapter = moshi.adapter(SetSttConfigResponse::class.java)
     private val transcriptAdapter = moshi.adapter(SttTranscript::class.java)
 
-    private fun fixture(name: String): String =
-        File("../../../proto/testdata/stt/$name").readText().trim()
+    private fun fixture(name: String): String = File("../../../proto/testdata/stt/$name").readText().trim()
 
     @Test
     fun decodesGoldenConfiguredFixture() {
@@ -73,9 +74,10 @@ class SttFixtureTest {
     fun absentConfiguredReadsAsNotConfigured() {
         // A response missing `configured` entirely must not be treated as
         // configured.
-        val msg = statusAdapter.fromJson(
-            "{\"model\":\"@cf/openai/whisper-large-v3-turbo\",\"maxAudioBytes\":4194304}",
-        )!!
+        val msg =
+            statusAdapter.fromJson(
+                "{\"model\":\"@cf/openai/whisper-large-v3-turbo\",\"maxAudioBytes\":4194304}",
+            )!!
         assertNull(msg.configured)
     }
 
@@ -90,34 +92,37 @@ class SttFixtureTest {
 
     @Test
     fun decodesTranscript() {
-        val msg = transcriptAdapter.fromJson(
-            "{\"text\":\"hello from audio\",\"model\":\"@cf/openai/whisper-large-v3-turbo\"}",
-        )!!
+        val msg =
+            transcriptAdapter.fromJson(
+                "{\"text\":\"hello from audio\",\"model\":\"@cf/openai/whisper-large-v3-turbo\"}",
+            )!!
         assertEquals("hello from audio", msg.text)
         assertEquals("@cf/openai/whisper-large-v3-turbo", msg.model)
     }
 
     @Test
     fun serializesCamelCase() {
-        val encoded = statusAdapter.toJson(
-            SttStatus(
-                configured = true,
-                source = "stored",
-                account_id = "acct",
-                model = "@cf/openai/whisper-large-v3-turbo",
-                updated_at = "2026-11-09T10:30:00Z",
-                max_audio_bytes = 4194304,
-                accounts = listOf(
-                    SttAccountStatus(
-                        provider = "groq",
-                        account_id = null,
-                        source = "stored",
-                        updated_at = null,
-                        active = true,
-                    ),
+        val encoded =
+            statusAdapter.toJson(
+                SttStatus(
+                    configured = true,
+                    source = "stored",
+                    account_id = "acct",
+                    model = "@cf/openai/whisper-large-v3-turbo",
+                    updated_at = "2026-11-09T10:30:00Z",
+                    max_audio_bytes = 4194304,
+                    accounts =
+                        listOf(
+                            SttAccountStatus(
+                                provider = "groq",
+                                account_id = null,
+                                source = "stored",
+                                updated_at = null,
+                                active = true,
+                            ),
+                        ),
                 ),
-            ),
-        )
+            )
         assertTrue("unexpected encoding: $encoded", encoded.contains("configured"))
         assertTrue("unexpected encoding: $encoded", encoded.contains("accountId"))
         assertTrue("unexpected encoding: $encoded", encoded.contains("maxAudioBytes"))

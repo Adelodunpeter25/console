@@ -5,9 +5,6 @@ import com.squareup.wire.WireJsonAdapterFactory
 import console.v1.ProjectScript
 import console.v1.ScriptRun
 import console.v1.ScriptRunEvent
-import java.io.BufferedReader
-import java.io.IOException
-import java.io.InputStreamReader
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -25,6 +22,9 @@ import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import java.io.BufferedReader
+import java.io.IOException
+import java.io.InputStreamReader
 
 /** Everything the scripts sheet needs for one checkout. */
 data class ProjectScriptsState(
@@ -80,8 +80,12 @@ class ScriptsRepository(
 
     // ScriptRunEvent is a shared-schema type (console.v1); the stream has no
     // envelope, so the frame decodes straight off the SSE line.
-    private val eventAdapter = Moshi.Builder().add(WireJsonAdapterFactory()).build()
-        .adapter(ScriptRunEvent::class.java)
+    private val eventAdapter =
+        Moshi
+            .Builder()
+            .add(WireJsonAdapterFactory())
+            .build()
+            .adapter(ScriptRunEvent::class.java)
 
     companion object {
         /** Separator for composite keys; never appears in ids or paths. */
@@ -90,32 +94,60 @@ class ScriptsRepository(
         /** Cap on kept output per run, so a chatty dev server cannot grow unbounded. */
         private const val MAX_OUTPUT = 200_000
 
-        fun projectKey(serverId: String, projectId: String, cwd: String?): String = serverId + SEP + projectId + SEP + cwd.orEmpty()
+        fun projectKey(
+            serverId: String,
+            projectId: String,
+            cwd: String?,
+        ): String = serverId + SEP + projectId + SEP + cwd.orEmpty()
 
         /** Every run key of one checkout starts with this prefix. */
-        fun projectPrefix(serverId: String, projectId: String, cwd: String?): String = projectKey(serverId, projectId, cwd) + SEP
+        fun projectPrefix(
+            serverId: String,
+            projectId: String,
+            cwd: String?,
+        ): String = projectKey(serverId, projectId, cwd) + SEP
 
-        fun runKey(serverId: String, projectId: String, cwd: String?, scriptId: String): String =
-            projectKey(serverId, projectId, cwd) + SEP + scriptId
+        fun runKey(
+            serverId: String,
+            projectId: String,
+            cwd: String?,
+            scriptId: String,
+        ): String = projectKey(serverId, projectId, cwd) + SEP + scriptId
 
         /**
          * A port announced in [output], when the run looks like a dev server.
          * Localhost first, then any of the usual bind addresses.
          */
         fun portInOutput(output: String): Int? =
-            PORT_PATTERN.find(output)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in 1..65535 }
+            PORT_PATTERN
+                .find(output)
+                ?.groupValues
+                ?.get(1)
+                ?.toIntOrNull()
+                ?.takeIf { it in 1..65535 }
     }
 
     /** The script list state for one checkout, defaulted when unseen. */
-    fun stateFor(serverId: String, projectId: String, cwd: String?): ProjectScriptsState =
-        _states.value[projectKey(serverId, projectId, cwd)] ?: ProjectScriptsState()
+    fun stateFor(
+        serverId: String,
+        projectId: String,
+        cwd: String?,
+    ): ProjectScriptsState = _states.value[projectKey(serverId, projectId, cwd)] ?: ProjectScriptsState()
 
     /** The run view for one script, defaulted when never run. */
-    fun runViewFor(serverId: String, projectId: String, cwd: String?, scriptId: String): ScriptRunView =
-        _runs.value[runKey(serverId, projectId, cwd, scriptId)] ?: ScriptRunView()
+    fun runViewFor(
+        serverId: String,
+        projectId: String,
+        cwd: String?,
+        scriptId: String,
+    ): ScriptRunView = _runs.value[runKey(serverId, projectId, cwd, scriptId)] ?: ScriptRunView()
 
     /** Live run count for a checkout, for the chat header's indicator. */
-    fun runningCount(serverId: String, projectId: String, cwd: String?): Int {
+    fun runningCount(
+        serverId: String,
+        projectId: String,
+        cwd: String?,
+    ): Int {
         val prefix = projectKey(serverId, projectId, cwd) + SEP
         return _runs.value.count { (key, view) -> key.startsWith(prefix) && view.isRunning }
     }
@@ -124,31 +156,38 @@ class ScriptsRepository(
      * Re-read the script list and latest runs for a checkout. Follows any run
      * already live (a dev server started before this screen opened).
      */
-    suspend fun refresh(serverId: String, projectId: String, cwd: String?) {
+    suspend fun refresh(
+        serverId: String,
+        projectId: String,
+        cwd: String?,
+    ) {
         val key = projectKey(serverId, projectId, cwd)
         _states.value = _states.value + (key to stateFor(serverId, projectId, cwd).copy(loading = true, error = null))
         try {
-            val (result, runs) = withContext(Dispatchers.IO) {
-                api(serverId).getProjectScripts(projectId, cwd) to api(serverId).listScriptRuns(projectId, cwd)
-            }
+            val (result, runs) =
+                withContext(Dispatchers.IO) {
+                    api(serverId).getProjectScripts(projectId, cwd) to api(serverId).listScriptRuns(projectId, cwd)
+                }
             _states.value = _states.value + (
-                key to ProjectScriptsState(
-                    scripts = result.scripts,
-                    source = result.source,
-                    loading = false,
-                    loaded = true,
-                    error = null,
-                )
-                )
+                key to
+                    ProjectScriptsState(
+                        scripts = result.scripts,
+                        source = result.source,
+                        loading = false,
+                        loaded = true,
+                        error = null,
+                    )
+            )
             applyRuns(serverId, projectId, cwd, runs)
         } catch (e: Exception) {
             _states.value = _states.value + (
-                key to stateFor(serverId, projectId, cwd).copy(
-                    loading = false,
-                    loaded = true,
-                    error = e.message ?: "Couldn't load run scripts",
-                )
-                )
+                key to
+                    stateFor(serverId, projectId, cwd).copy(
+                        loading = false,
+                        loaded = true,
+                        error = e.message ?: "Couldn't load run scripts",
+                    )
+            )
         }
     }
 
@@ -157,7 +196,11 @@ class ScriptsRepository(
      * entry so the header can say whether this checkout has a script running
      * without loading the whole panel.
      */
-    suspend fun refreshRuns(serverId: String, projectId: String, cwd: String?) {
+    suspend fun refreshRuns(
+        serverId: String,
+        projectId: String,
+        cwd: String?,
+    ) {
         try {
             val runs = withContext(Dispatchers.IO) { api(serverId).listScriptRuns(projectId, cwd) }
             applyRuns(serverId, projectId, cwd, runs)
@@ -167,7 +210,12 @@ class ScriptsRepository(
     }
 
     /** Start [scriptId] and follow its run. The command stays server-side. */
-    fun run(serverId: String, projectId: String, cwd: String?, scriptId: String) {
+    fun run(
+        serverId: String,
+        projectId: String,
+        cwd: String?,
+        scriptId: String,
+    ) {
         val key = runKey(serverId, projectId, cwd, scriptId)
         val existing = _runs.value[key]
         if (existing?.isRunning == true) return
@@ -187,7 +235,12 @@ class ScriptsRepository(
     }
 
     /** Stop the script's latest run; the stream delivers the final status. */
-    fun stop(serverId: String, projectId: String, cwd: String?, scriptId: String) {
+    fun stop(
+        serverId: String,
+        projectId: String,
+        cwd: String?,
+        scriptId: String,
+    ) {
         val runId = _runs.value[runKey(serverId, projectId, cwd, scriptId)]?.run?.run_id ?: return
         scope.launch {
             try {
@@ -209,19 +262,30 @@ class ScriptsRepository(
         _runs.value = _runs.value.filterKeys { !it.startsWith(prefix) }
     }
 
-
-    private fun setError(serverId: String, projectId: String, cwd: String?, message: String) {
+    private fun setError(
+        serverId: String,
+        projectId: String,
+        cwd: String?,
+        message: String,
+    ) {
         val key = projectKey(serverId, projectId, cwd)
         _states.value = _states.value + (key to stateFor(serverId, projectId, cwd).copy(error = message))
     }
 
     /** Merge latest-run snapshots, letting a live stream own its own run. */
-    private fun applyRuns(serverId: String, projectId: String, cwd: String?, runs: List<ScriptRun>) {
+    private fun applyRuns(
+        serverId: String,
+        projectId: String,
+        cwd: String?,
+        runs: List<ScriptRun>,
+    ) {
         for (run in runs) {
             val key = runKey(serverId, projectId, cwd, run.script_id)
             val live = watches[key]?.isActive == true
-            val owned = live && run.status == "running" &&
-                _runs.value[key]?.run?.run_id == run.run_id
+            val owned =
+                live &&
+                    run.status == "running" &&
+                    _runs.value[key]?.run?.run_id == run.run_id
             if (owned) continue
             _runs.value = _runs.value + (key to ScriptRunView(run = run, output = snapshotOutput(run), starting = false))
             if (run.status == "running") watch(serverId, projectId, cwd, run.script_id, run.run_id)
@@ -235,27 +299,40 @@ class ScriptsRepository(
      * retained record, so output between frames and a missed final status
      * cannot leave the row stuck.
      */
-    private fun watch(serverId: String, projectId: String, cwd: String?, scriptId: String, runId: String) {
+    private fun watch(
+        serverId: String,
+        projectId: String,
+        cwd: String?,
+        scriptId: String,
+        runId: String,
+    ) {
         val key = runKey(serverId, projectId, cwd, scriptId)
         if (watches[key]?.isActive == true) return
-        watches[key] = scope.launch {
-            try {
-                events(serverId, projectId, runId).collect { event ->
-                    when (val payload = event.event) {
-                        is ScriptRunEvent.Event.Output -> appendOutput(key, payload.value.text)
-                        is ScriptRunEvent.Event.Status -> applyStatus(key, payload.value.status)
-                        is ScriptRunEvent.Event.Exit -> applyStatus(key, payload.value.status, payload.value.exit_code)
-                        null -> {}
+        watches[key] =
+            scope.launch {
+                try {
+                    events(serverId, projectId, runId).collect { event ->
+                        when (val payload = event.event) {
+                            is ScriptRunEvent.Event.Output -> appendOutput(key, payload.value.text)
+                            is ScriptRunEvent.Event.Status -> applyStatus(key, payload.value.status)
+                            is ScriptRunEvent.Event.Exit -> applyStatus(key, payload.value.status, payload.value.exit_code)
+                            null -> {}
+                        }
                     }
+                } catch (_: Exception) {
+                    // A dropped stream still reconciles below.
                 }
-            } catch (_: Exception) {
-                // A dropped stream still reconciles below.
+                reconcile(serverId, projectId, cwd, scriptId, runId)
             }
-            reconcile(serverId, projectId, cwd, scriptId, runId)
-        }
     }
 
-    private suspend fun reconcile(serverId: String, projectId: String, cwd: String?, scriptId: String, runId: String) {
+    private suspend fun reconcile(
+        serverId: String,
+        projectId: String,
+        cwd: String?,
+        scriptId: String,
+        runId: String,
+    ) {
         val key = runKey(serverId, projectId, cwd, scriptId)
         try {
             val run = withContext(Dispatchers.IO) { api(serverId).getScriptRun(projectId, runId, cwd) }
@@ -272,7 +349,10 @@ class ScriptsRepository(
         }
     }
 
-    private fun appendOutput(key: String, text: String) {
+    private fun appendOutput(
+        key: String,
+        text: String,
+    ) {
         if (text.isEmpty()) return
         val view = _runs.value[key] ?: ScriptRunView()
         val combined = view.output + text
@@ -280,12 +360,17 @@ class ScriptsRepository(
         _runs.value = _runs.value + (key to view.copy(output = output))
     }
 
-    private fun applyStatus(key: String, status: String, exitCode: Int? = null) {
+    private fun applyStatus(
+        key: String,
+        status: String,
+        exitCode: Int? = null,
+    ) {
         val view = _runs.value[key] ?: ScriptRunView()
-        val run = (view.run ?: ScriptRun()).copy(
-            status = status,
-            exit_code = exitCode ?: view.run?.exit_code,
-        )
+        val run =
+            (view.run ?: ScriptRun()).copy(
+                status = status,
+                exit_code = exitCode ?: view.run?.exit_code,
+            )
         _runs.value = _runs.value + (key to view.copy(run = run))
     }
 
@@ -294,64 +379,81 @@ class ScriptsRepository(
         return if (combined.length > MAX_OUTPUT) combined.takeLast(MAX_OUTPUT) else combined
     }
 
-    /** GET /api/projects/:id/scripts/runs/:runId/stream, as an SSE flow. */    private fun events(serverId: String, projectId: String, runId: String): Flow<ScriptRunEvent> = callbackFlow {
-        val connection = servers.requireConnection(serverId)
-        val baseUrl = connection.baseUrl().trimEnd('/')
-        val url = "$baseUrl/api/projects/$projectId/scripts/runs/$runId/stream"
+    /** GET /api/projects/:id/scripts/runs/:runId/stream, as an SSE flow. */
+    private fun events(
+        serverId: String,
+        projectId: String,
+        runId: String,
+    ): Flow<ScriptRunEvent> =
+        callbackFlow {
+            val connection = servers.requireConnection(serverId)
+            val baseUrl = connection.baseUrl().trimEnd('/')
+            val url = "$baseUrl/api/projects/$projectId/scripts/runs/$runId/stream"
 
-        val reqBuilder = Request.Builder()
-            .url(url)
-            .addHeader("Accept", "text/event-stream")
-            .addHeader("Cache-Control", "no-cache")
-        connection.authToken()?.let { reqBuilder.addHeader("Authorization", "Bearer $it") }
+            val reqBuilder =
+                Request
+                    .Builder()
+                    .url(url)
+                    .addHeader("Accept", "text/event-stream")
+                    .addHeader("Cache-Control", "no-cache")
+            connection.authToken()?.let { reqBuilder.addHeader("Authorization", "Bearer $it") }
 
-        val call = httpClient.newCall(reqBuilder.build())
-        val job = launch(Dispatchers.IO) {
-            call.enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) {
-                    close()
-                }
+            val call = httpClient.newCall(reqBuilder.build())
+            val job =
+                launch(Dispatchers.IO) {
+                    call.enqueue(
+                        object : Callback {
+                            override fun onFailure(
+                                call: Call,
+                                e: IOException,
+                            ) {
+                                close()
+                            }
 
-                override fun onResponse(call: Call, response: Response) {
-                    if (!response.isSuccessful) {
-                        response.close()
-                        close()
-                        return
-                    }
-                    val body = response.body
-                    if (body == null) {
-                        response.close()
-                        close()
-                        return
-                    }
-                    try {
-                        val reader = BufferedReader(InputStreamReader(body.byteStream(), Charsets.UTF_8))
-                        var line: String?
-                        while (reader.readLine().also { line = it } != null) {
-                            if (call.isCanceled()) break
-                            val l = line?.trim() ?: continue
-                            if (l.isEmpty() || l.startsWith(":") || l.startsWith("event:")) continue
-                            if (l.startsWith("data:")) {
-                                val raw = l.substring(5).trim()
-                                if (raw.isNotEmpty()) {
-                                    try {
-                                        eventAdapter.fromJson(raw)?.let { trySend(it) }
-                                    } catch (_: Exception) {
+                            override fun onResponse(
+                                call: Call,
+                                response: Response,
+                            ) {
+                                if (!response.isSuccessful) {
+                                    response.close()
+                                    close()
+                                    return
+                                }
+                                val body = response.body
+                                if (body == null) {
+                                    response.close()
+                                    close()
+                                    return
+                                }
+                                try {
+                                    val reader = BufferedReader(InputStreamReader(body.byteStream(), Charsets.UTF_8))
+                                    var line: String?
+                                    while (reader.readLine().also { line = it } != null) {
+                                        if (call.isCanceled()) break
+                                        val l = line?.trim() ?: continue
+                                        if (l.isEmpty() || l.startsWith(":") || l.startsWith("event:")) continue
+                                        if (l.startsWith("data:")) {
+                                            val raw = l.substring(5).trim()
+                                            if (raw.isNotEmpty()) {
+                                                try {
+                                                    eventAdapter.fromJson(raw)?.let { trySend(it) }
+                                                } catch (_: Exception) {
+                                                }
+                                            }
+                                        }
                                     }
+                                } catch (_: Exception) {
+                                } finally {
+                                    response.close()
+                                    close()
                                 }
                             }
-                        }
-                    } catch (_: Exception) {
-                    } finally {
-                        response.close()
-                        close()
-                    }
+                        },
+                    )
                 }
-            })
+            awaitClose {
+                job.cancel()
+                call.cancel()
+            }
         }
-        awaitClose {
-            job.cancel()
-            call.cancel()
-        }
-    }
 }

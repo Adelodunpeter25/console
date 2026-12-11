@@ -40,13 +40,14 @@ fun QueuedPromptCard(
     onDelete: () -> Unit,
 ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 10.dp)
-            .padding(bottom = 8.dp)
-            .clip(RoundedCornerShape(NewTheme.CardRadius))
-            .background(NewTheme.Card)
-            .padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp)
+                .padding(bottom = 8.dp)
+                .clip(RoundedCornerShape(NewTheme.CardRadius))
+                .background(NewTheme.Card)
+                .padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -74,7 +75,11 @@ fun QueuedPromptCard(
 }
 
 @Composable
-private fun QueueAction(icon: ImageVector, description: String, onClick: () -> Unit) {
+private fun QueueAction(
+    icon: ImageVector,
+    description: String,
+    onClick: () -> Unit,
+) {
     Box(
         modifier = Modifier.size(36.dp).clip(RoundedCornerShape(999.dp)).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,

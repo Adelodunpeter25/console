@@ -44,7 +44,12 @@ fun EmptyView(
     ) {
         if (icon != null) {
             Box(
-                modifier = Modifier.padding(bottom = 16.dp).size(72.dp).clip(CircleShape).background(NewTheme.Card),
+                modifier =
+                    Modifier
+                        .padding(bottom = 16.dp)
+                        .size(72.dp)
+                        .clip(CircleShape)
+                        .background(NewTheme.Card),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(32.dp))
@@ -52,7 +57,13 @@ fun EmptyView(
         }
         Text(title, color = NewTheme.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
         if (description != null) {
-            Text(description, color = NewTheme.TextSecondary, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
+            Text(
+                description,
+                color = NewTheme.TextSecondary,
+                fontSize = 14.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 6.dp),
+            )
         }
         if (action != null) {
             Column(modifier = Modifier.padding(top = 20.dp)) { action() }
@@ -84,7 +95,13 @@ fun InlineEmptyState(
         }
         Text(title, color = NewTheme.TextSecondary, fontSize = 13.sp, textAlign = TextAlign.Center)
         if (description != null) {
-            Text(description, color = NewTheme.TextMuted, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 3.dp))
+            Text(
+                description,
+                color = NewTheme.TextMuted,
+                fontSize = 12.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 3.dp),
+            )
         }
     }
 }

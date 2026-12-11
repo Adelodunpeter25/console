@@ -15,14 +15,19 @@ private val PATH_CHARS = Regex("^[A-Za-z0-9._\\-/@+~\\\\]+$")
  * `../` or `.dir/` prefixed, or at least one directory, ending in a file
  * extension, with an optional `:line:col`.
  */
-val BARE_FILE_PATH_REGEX = Regex(
-    "(?:(?:~/|/|\\.\\./|\\./|\\.[\\w\\-.]+/)(?:[\\w\\-.]+/)*[\\w\\-.]*[\\w]\\.[A-Za-z0-9]{1,10}(?::\\d+(?::\\d+)?)?" +
-        "|\\b(?:[\\w\\-.]+/)+[\\w\\-.]*[\\w]\\.[A-Za-z0-9]{1,10}(?::\\d+(?::\\d+)?)?)",
-)
+val BARE_FILE_PATH_REGEX =
+    Regex(
+        "(?:(?:~/|/|\\.\\./|\\./|\\.[\\w\\-.]+/)(?:[\\w\\-.]+/)*[\\w\\-.]*[\\w]\\.[A-Za-z0-9]{1,10}(?::\\d+(?::\\d+)?)?" +
+            "|\\b(?:[\\w\\-.]+/)+[\\w\\-.]*[\\w]\\.[A-Za-z0-9]{1,10}(?::\\d+(?::\\d+)?)?)",
+    )
 val BARE_FILE_URL_REGEX = Regex("""\bfile://[^\s<>"`\\]+""", RegexOption.IGNORE_CASE)
 
 /** `/`, `~/` and `.` paths must start a token, so `$0.0005/audio-minute` and `env/x.y` stay prose. */
-fun isBareFilePathMatch(text: String, start: Int, matched: String): Boolean {
+fun isBareFilePathMatch(
+    text: String,
+    start: Int,
+    matched: String,
+): Boolean {
     if ((matched.startsWith("/") || matched.startsWith("~/") || matched.startsWith(".")) && start > 0) {
         val prev = text[start - 1]
         if (!prev.isWhitespace() && prev !in "([{<\"'`") return false
@@ -37,14 +42,19 @@ fun isFileLink(link: String): Boolean = SharedNative.isFileLink(link)
 fun isBareFileName(link: String): Boolean = SharedNative.isBareFileName(link)
 
 /** Of several same-named files, the one sharing the longest leading path with [cwd]; ties go shallower, then alphabetical. */
-fun closestMatch(cwd: String?, candidates: List<String>): String? = SharedNative.closestMatch(cwd, candidates)
+fun closestMatch(
+    cwd: String?,
+    candidates: List<String>,
+): String? = SharedNative.closestMatch(cwd, candidates)
 
 /** `foo.kt:12:3` -> 12; null without a suffix. */
 fun parseLineSuffix(path: String): Int? = SharedNative.lineSuffix(path)
 
 /** [target] with the `:line:col` suffix [source] carried, so a link keeps where it pointed. */
-fun withLineSuffix(target: String, source: String): String =
-    target + (LINE_SUFFIX.find(source.trim().substringBefore('#'))?.value ?: "")
+fun withLineSuffix(
+    target: String,
+    source: String,
+): String = target + (LINE_SUFFIX.find(source.trim().substringBefore('#'))?.value ?: "")
 
 /** Only `withLineSuffix` needs the raw suffix text, so the regex stays local. */
 private val LINE_SUFFIX = Regex("(:\\d+){1,2}$")
@@ -79,8 +89,7 @@ fun filePathOrNull(text: String): String? {
 fun faviconHostOrNull(url: String): String? = SharedNative.faviconHost(url)
 
 /** Google's favicon service, sized for high-density screens. */
-fun faviconUrl(host: String): String =
-    "https://www.google.com/s2/favicons?domain=$host&sz=64"
+fun faviconUrl(host: String): String = "https://www.google.com/s2/favicons?domain=$host&sz=64"
 
 /** Scheme that marks a markdown link as "open this workspace file". */
 const val FILE_LINK_PREFIX = "console-file:"
@@ -96,14 +105,16 @@ fun fileLinkTarget(url: String): String? {
 }
 
 /** Inverse of the [FILE_LINK_PREFIX] encoding: the path inside a file link, else null. */
-fun filePathFromLink(uri: String): String? =
-    if (uri.startsWith(FILE_LINK_PREFIX)) uri.removePrefix(FILE_LINK_PREFIX).ifBlank { null } else null
+fun filePathFromLink(uri: String): String? = if (uri.startsWith(FILE_LINK_PREFIX)) uri.removePrefix(FILE_LINK_PREFIX).ifBlank { null } else null
 
 /**
  * Absolute path for [path] as written by the agent: absolute stays, `~` is
  * left to the server, and anything relative joins [root] (the project folder).
  */
-fun resolveFilePath(path: String, root: String?): String {
+fun resolveFilePath(
+    path: String,
+    root: String?,
+): String {
     val clean = if (path.trim().startsWith("file://", true)) cleanFileUrlPath(path.trim()).orEmpty() else stripLineSuffix(path.trim())
     if (clean.startsWith("/") || clean.startsWith("~") || root.isNullOrBlank()) return clean
     return root.trimEnd('/') + "/" + clean.removePrefix("./")
@@ -124,11 +135,16 @@ fun cleanFileUrlPath(url: String): String? {
  */
 fun chatWorkspaceCwd(): String? {
     val sessionId = com.console.mobile.AppContainer.appStateHolder.state.value.selectedSessionId ?: return null
-    return com.console.mobile.AppContainer.sessionStateHolder.views.value[sessionId]?.sessionCwd?.takeIf { it.isNotBlank() }
+    return com.console.mobile.AppContainer.sessionStateHolder.views.value[sessionId]
+        ?.sessionCwd
+        ?.takeIf { it.isNotBlank() }
 }
 
 /** Absolute path for a chat image target, or null for remote/data URLs. */
-fun chatImagePath(url: String, cwd: String? = null): String? {
+fun chatImagePath(
+    url: String,
+    cwd: String? = null,
+): String? {
     val trimmed = url.trim()
     if (trimmed.isEmpty() || trimmed.startsWith("data:", ignoreCase = true)) return null
     if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) return null

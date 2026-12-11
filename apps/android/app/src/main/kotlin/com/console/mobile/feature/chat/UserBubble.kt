@@ -15,10 +15,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import io.github.lyxnx.compose.ui.tablericons.TablerIcons
-import io.github.lyxnx.compose.ui.tablericons.outline.Bell
-import io.github.lyxnx.compose.ui.tablericons.outline.Bolt
-import io.github.lyxnx.compose.ui.tablericons.outline.Calendar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,13 +34,16 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import com.console.mobile.core.util.formatMessageTime
-import com.console.mobile.core.util.parseFileMentions
 import com.console.mobile.core.util.formatSelectorLabel
 import com.console.mobile.data.model.BrowserAnnotation
 import com.console.mobile.data.model.ImagePart
 import com.console.mobile.data.repo.ChatImageLoader
 import com.console.mobile.ui.components.ImagePreviewDialog
 import com.console.mobile.ui.theme.NewTheme
+import io.github.lyxnx.compose.ui.tablericons.TablerIcons
+import io.github.lyxnx.compose.ui.tablericons.outline.Bell
+import io.github.lyxnx.compose.ui.tablericons.outline.Bolt
+import io.github.lyxnx.compose.ui.tablericons.outline.Calendar
 
 private const val SEND_ANIMATION_MS = 180
 private val SendRise = 10.dp
@@ -71,19 +70,21 @@ fun UserBubble(
     var hasOverflow by remember(content) { mutableStateOf(false) }
     // Starts settled unless the message was sent a moment ago; remembered, so
     // scrolling a row back into view never replays it.
-    val settle = remember {
-        val age = createdAt?.let { System.currentTimeMillis() - it }
-        Animatable(if (age != null && age in 0..JUST_SENT_WINDOW_MS) 0f else 1f)
-    }
+    val settle =
+        remember {
+            val age = createdAt?.let { System.currentTimeMillis() - it }
+            Animatable(if (age != null && age in 0..JUST_SENT_WINDOW_MS) 0f else 1f)
+        }
     LaunchedEffect(Unit) {
         if (settle.value < 1f) settle.animateTo(1f, tween(SEND_ANIMATION_MS, easing = LinearOutSlowInEasing))
     }
     val messageFromTitle = source?.removePrefix("Message from ")?.takeIf { it.isNotEmpty() && source != it }
     Column(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp).graphicsLayer {
-            alpha = settle.value
-            translationY = (1f - settle.value) * SendRise.toPx()
-        },
+        modifier =
+            Modifier.fillMaxWidth().padding(bottom = 10.dp).graphicsLayer {
+                alpha = settle.value
+                translationY = (1f - settle.value) * SendRise.toPx()
+            },
         horizontalAlignment = Alignment.End,
     ) {
         if (messageFromTitle != null) {
@@ -115,17 +116,21 @@ fun UserBubble(
         }
         BoxWithConstraints(modifier = Modifier.align(Alignment.End)) {
             Column(
-                modifier = Modifier.widthIn(min = 64.dp, max = maxWidth * 0.85f).clip(RoundedCornerShape(20.dp))
-                    .background(NewTheme.UserBubble)
-                    .then(if (planMode) Modifier.planModeStripes() else Modifier)
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                modifier =
+                    Modifier
+                        .widthIn(min = 64.dp, max = maxWidth * 0.85f)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(NewTheme.UserBubble)
+                        .then(if (planMode) Modifier.planModeStripes() else Modifier)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
-                val sourceBadge = when {
-                    source == "automation" -> TablerIcons.Outline.Calendar to "Scheduled run"
-                    source == "webhook" -> TablerIcons.Outline.Bolt to "Webhook event"
-                    source.isNullOrEmpty() || source.startsWith("Message from ") -> null
-                    else -> TablerIcons.Outline.Bell to source
-                }
+                val sourceBadge =
+                    when {
+                        source == "automation" -> TablerIcons.Outline.Calendar to "Scheduled run"
+                        source == "webhook" -> TablerIcons.Outline.Bolt to "Webhook event"
+                        source.isNullOrEmpty() || source.startsWith("Message from ") -> null
+                        else -> TablerIcons.Outline.Bell to source
+                    }
                 if (sourceBadge != null) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -149,7 +154,9 @@ fun UserBubble(
                 if (attachments.isNotEmpty() || annotations.isNotEmpty()) {
                     Row(
                         modifier = Modifier.padding(bottom = 6.dp),
-                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+                        horizontalArrangement =
+                            androidx.compose.foundation.layout.Arrangement
+                                .spacedBy(8.dp),
                     ) {
                         attachments.forEach { att ->
                             LazyImageThumbnail(
@@ -160,43 +167,55 @@ fun UserBubble(
                             )
                         }
                         annotations.forEach { ann ->
-                            val label = remember(ann) {
-                                when {
-                                    ann.componentName != null && ann.sourceLocation != null -> "<${ann.componentName} />  •  ${ann.sourceLocation}"
-                                    ann.componentName != null -> "<${ann.componentName} />"
-                                    ann.sourceLocation != null -> ann.sourceLocation
-                                    else -> formatSelectorLabel(ann.selector)
+                            val label =
+                                remember(ann) {
+                                    when {
+                                        ann.componentName != null && ann.sourceLocation != null -> "<${ann.componentName} />  •  ${ann.sourceLocation}"
+                                        ann.componentName != null -> "<${ann.componentName} />"
+                                        ann.sourceLocation != null -> ann.sourceLocation
+                                        else -> formatSelectorLabel(ann.selector)
+                                    }
                                 }
-                            }
                             val shot = ann.screenshotBase64
                             when {
                                 shot == null -> ThumbnailPlaceholder(label)
-                                ChatImageLoader.refOf(shot) != null -> LazyImageThumbnail(
-                                    sessionId = sessionId,
-                                    data = shot,
-                                    contentDescription = label,
-                                    onLoaded = { preview = it },
-                                )
-                                else -> LazyInlineThumbnail(
-                                    data = shot,
-                                    contentDescription = label,
-                                    onLoaded = { preview = it },
-                                )
+                                ChatImageLoader.refOf(shot) != null ->
+                                    LazyImageThumbnail(
+                                        sessionId = sessionId,
+                                        data = shot,
+                                        contentDescription = label,
+                                        onLoaded = { preview = it },
+                                    )
+                                else ->
+                                    LazyInlineThumbnail(
+                                        data = shot,
+                                        contentDescription = label,
+                                        onLoaded = { preview = it },
+                                    )
                             }
                         }
                     }
                 }
                 if (content.isNotEmpty()) {
-                    val bubble = remember(content, contextFiles) {
-                        com.console.mobile.core.util.resolveBubbleMentions(content, contextFiles)
-                    }
+                    val bubble =
+                        remember(content, contextFiles) {
+                            com.console.mobile.core.util
+                                .resolveBubbleMentions(content, contextFiles)
+                        }
                     val displayContent = bubble.text
                     val fileMentions = bubble.fileMentions
-                    val skillMentions = remember(displayContent, contextFiles) {
-                        val parsed = com.console.mobile.core.util.parseSkillMentions(displayContent)
-                        if (contextFiles.isEmpty()) parsed else parsed.filter { "skill:${it.name}" in contextFiles }
-                    }
-                    val chatMentions = remember(displayContent) { com.console.mobile.core.util.parseChatMentions(displayContent) }
+                    val skillMentions =
+                        remember(displayContent, contextFiles) {
+                            val parsed =
+                                com.console.mobile.core.util
+                                    .parseSkillMentions(displayContent)
+                            if (contextFiles.isEmpty()) parsed else parsed.filter { "skill:${it.name}" in contextFiles }
+                        }
+                    val chatMentions =
+                        remember(displayContent) {
+                            com.console.mobile.core.util
+                                .parseChatMentions(displayContent)
+                        }
                     val maxLines = if (expanded) Int.MAX_VALUE else 4
                     val modelMentions = bubble.modelMentions
                     if (fileMentions.isEmpty() && skillMentions.isEmpty() && chatMentions.isEmpty() && modelMentions.isEmpty()) {
@@ -214,7 +233,14 @@ fun UserBubble(
                             },
                         )
                     } else {
-                        val (annotated, inlineContent) = mentionAnnotatedString(displayContent, fileMentions, skillMentions, chatMentions, modelMentions)
+                        val (annotated, inlineContent) =
+                            mentionAnnotatedString(
+                                displayContent,
+                                fileMentions,
+                                skillMentions,
+                                chatMentions,
+                                modelMentions,
+                            )
                         Text(
                             annotated,
                             inlineContent = inlineContent,
@@ -236,9 +262,10 @@ fun UserBubble(
                             color = NewTheme.Accent,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier
-                                .padding(top = 6.dp)
-                                .clickable { expanded = !expanded },
+                            modifier =
+                                Modifier
+                                    .padding(top = 6.dp)
+                                    .clickable { expanded = !expanded },
                         )
                     }
                 }
@@ -316,15 +343,18 @@ private fun Thumbnail(
     if (loaded != null) {
         val context = LocalContext.current
         AsyncImage(
-            model = ImageRequest.Builder(context)
-                .data(loaded)
-                .memoryCacheKey(cacheKey)
-                .build(),
+            model =
+                ImageRequest
+                    .Builder(context)
+                    .data(loaded)
+                    .memoryCacheKey(cacheKey)
+                    .build(),
             contentDescription = contentDescription,
-            modifier = Modifier
-                .size(80.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .clickable { onLoaded(loaded) },
+            modifier =
+                Modifier
+                    .size(80.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { onLoaded(loaded) },
             contentScale = ContentScale.Crop,
         )
     } else {
@@ -335,11 +365,12 @@ private fun Thumbnail(
 @Composable
 private fun ThumbnailPlaceholder(label: String) {
     androidx.compose.foundation.layout.Box(
-        modifier = Modifier
-            .size(80.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(NewTheme.Raised)
-            .padding(6.dp),
+        modifier =
+            Modifier
+                .size(80.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(NewTheme.Raised)
+                .padding(6.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(

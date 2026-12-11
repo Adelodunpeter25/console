@@ -1,17 +1,15 @@
 package com.console.mobile.data.repo
 
+import com.console.mobile.data.api.ServerConnection
+import com.squareup.moshi.Moshi
+import com.squareup.wire.WireJsonAdapterFactory
 import console.v1.GitBranchesResponse
 import console.v1.GitCommitFilesResponse
 import console.v1.GitCommitsResponse
 import console.v1.GitStatusSummary
 import console.v1.ProjectInfo
-import com.squareup.moshi.Moshi
-import com.console.mobile.data.api.ServerConnection
-import com.squareup.wire.WireJsonAdapterFactory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -44,14 +42,25 @@ class GitRepository(
     private val httpClient: OkHttpClient,
 ) {
     /** The chat's server when a chat is named, else the given server. */
-    private fun connectionFor(sessionId: String?, serverId: String?) =
-        (sessionId?.let { router.serverIdFor(it) } ?: serverId)?.let { servers.connection(it) }
-            ?: throw com.console.mobile.data.api.ApiException("No server is saved.")
+    private fun connectionFor(
+        sessionId: String?,
+        serverId: String?,
+    ) = (sessionId?.let { router.serverIdFor(it) } ?: serverId)?.let { servers.connection(it) }
+        ?: throw com.console.mobile.data.api
+            .ApiException("No server is saved.")
 
-    private val statusAdapter = Moshi.Builder().add(WireJsonAdapterFactory()).build()
-        .adapter(GitStatusSummary::class.java)
-    private val commitsAdapter = Moshi.Builder().add(WireJsonAdapterFactory()).build()
-        .adapter(GitCommitsResponse::class.java)
+    private val statusAdapter =
+        Moshi
+            .Builder()
+            .add(WireJsonAdapterFactory())
+            .build()
+            .adapter(GitStatusSummary::class.java)
+    private val commitsAdapter =
+        Moshi
+            .Builder()
+            .add(WireJsonAdapterFactory())
+            .build()
+            .adapter(GitCommitsResponse::class.java)
 
     // Lives with the repository so the home screen keeps showing the last known
     // branches when re-entered instead of refetching from scratch.
@@ -59,42 +68,67 @@ class GitRepository(
     val projectBranches: StateFlow<Map<String, String>> = _projectBranches
 
     /** Live git status via GET /api/git/status/watch; reconnects when the stream drops. */
-    fun watchStatus(path: String, sessionId: String? = null, serverId: String? = null): Flow<GitStatusSummary> {
+    fun watchStatus(
+        path: String,
+        sessionId: String? = null,
+        serverId: String? = null,
+    ): Flow<GitStatusSummary> {
         val connection = connectionFor(sessionId, serverId)
-        val url = connection.baseUrl().trimEnd('/').toHttpUrl().newBuilder()
-            .addEncodedPathSegments("api/git/status/watch")
-            .addQueryParameter("path", path)
-            .build()
+        val url =
+            connection
+                .baseUrl()
+                .trimEnd('/')
+                .toHttpUrl()
+                .newBuilder()
+                .addEncodedPathSegments("api/git/status/watch")
+                .addQueryParameter("path", path)
+                .build()
         return reconnectSse(connection, url) { raw ->
             runCatching { statusAdapter.fromJson(raw) }.getOrNull()
         }
     }
 
     /** Servers can share a project id, so the live branch is tracked per server. */
-    fun projectBranchKey(serverId: String, projectId: String) = "$serverId/$projectId"
+    fun projectBranchKey(
+        serverId: String,
+        projectId: String,
+    ) = "$serverId/$projectId"
 
     /** Keeps [projectBranches] current for these projects until cancelled, reconnecting if a stream drops. */
-    suspend fun watchProjectBranches(projectsByServer: Map<String, List<ProjectInfo>>) = coroutineScope {
-        projectsByServer.forEach { (serverId, projects) -> projects.forEach { project ->
-            launch {
-                while (isActive) {
-                    watchStatus(project.path, serverId = serverId).collect { status ->
-                        if (status.branch.isNotBlank()) {
-                            _projectBranches.update { it + (projectBranchKey(serverId, project.id) to status.branch) }
+    suspend fun watchProjectBranches(projectsByServer: Map<String, List<ProjectInfo>>) =
+        coroutineScope {
+            projectsByServer.forEach { (serverId, projects) ->
+                projects.forEach { project ->
+                    launch {
+                        while (isActive) {
+                            watchStatus(project.path, serverId = serverId).collect { status ->
+                                if (status.branch.isNotBlank()) {
+                                    _projectBranches.update { it + (projectBranchKey(serverId, project.id) to status.branch) }
+                                }
+                            }
+                            delay(3_000)
                         }
                     }
-                    delay(3_000)
                 }
             }
-        } }
-    }
+        }
 
     /** [sessionId] names the chat the folder belongs to, so a chat on another server asks its own server. */
-    suspend fun listBranches(repoPath: String, sessionId: String? = null, serverId: String? = null): GitBranchesResponse? = withContext(Dispatchers.IO) {
-        connectionFor(sessionId, serverId).api.listBranches(repoPath)
-    }
+    suspend fun listBranches(
+        repoPath: String,
+        sessionId: String? = null,
+        serverId: String? = null,
+    ): GitBranchesResponse? =
+        withContext(Dispatchers.IO) {
+            connectionFor(sessionId, serverId).api.listBranches(repoPath)
+        }
 
-    suspend fun checkoutBranch(repoPath: String, branch: String, sessionId: String? = null, serverId: String? = null) = withContext(Dispatchers.IO) {
+    suspend fun checkoutBranch(
+        repoPath: String,
+        branch: String,
+        sessionId: String? = null,
+        serverId: String? = null,
+    ) = withContext(Dispatchers.IO) {
         connectionFor(sessionId, serverId).api.checkoutBranch(repoPath, branch)
     }
 
@@ -113,11 +147,16 @@ class GitRepository(
         limit: Int = COMMIT_PAGE_SIZE,
     ): Flow<GitCommitsResponse> {
         val connection = connectionFor(sessionId, serverId)
-        val url = connection.baseUrl().trimEnd('/').toHttpUrl().newBuilder()
-            .addEncodedPathSegments("api/git/log/watch")
-            .addQueryParameter("path", path)
-            .addQueryParameter("limit", limit.toString())
-            .build()
+        val url =
+            connection
+                .baseUrl()
+                .trimEnd('/')
+                .toHttpUrl()
+                .newBuilder()
+                .addEncodedPathSegments("api/git/log/watch")
+                .addQueryParameter("path", path)
+                .addQueryParameter("limit", limit.toString())
+                .build()
         return reconnectSse(connection, url) { raw ->
             runCatching { commitsAdapter.fromJson(raw) }.getOrNull()
         }
@@ -133,50 +172,56 @@ class GitRepository(
         connection: ServerConnection,
         url: HttpUrl,
         decode: (String) -> T?,
-    ): Flow<T> = callbackFlow {
-        val active = AtomicReference<Call?>(null)
-        val job = launch(Dispatchers.IO) {
-            var backoff = 1_000L
-            while (isActive) {
-                val request = Request.Builder().url(url)
-                    .addHeader("Accept", "text/event-stream")
-                    .addHeader("Cache-Control", "no-cache")
-                connection.authToken()?.let { request.addHeader("Authorization", "Bearer $it") }
-                val call = httpClient.newCall(request.build())
-                active.set(call)
-                try {
-                    call.execute().use { response ->
-                        if (!response.isSuccessful) return@use
-                        backoff = 1_000L
-                        val reader = BufferedReader(
-                            InputStreamReader(response.body?.byteStream() ?: return@use, Charsets.UTF_8),
-                        )
-                        var line: String?
-                        while (reader.readLine().also { line = it } != null) {
-                            val l = line?.trim() ?: continue
-                            if (!l.startsWith("data:")) continue
-                            val raw = l.substring(5).trim()
-                            if (raw.isEmpty()) continue
-                            decode(raw)?.let { trySend(it) }
+    ): Flow<T> =
+        callbackFlow {
+            val active = AtomicReference<Call?>(null)
+            val job =
+                launch(Dispatchers.IO) {
+                    var backoff = 1_000L
+                    while (isActive) {
+                        val request =
+                            Request
+                                .Builder()
+                                .url(url)
+                                .addHeader("Accept", "text/event-stream")
+                                .addHeader("Cache-Control", "no-cache")
+                        connection.authToken()?.let { request.addHeader("Authorization", "Bearer $it") }
+                        val call = httpClient.newCall(request.build())
+                        active.set(call)
+                        try {
+                            call.execute().use { response ->
+                                if (!response.isSuccessful) return@use
+                                backoff = 1_000L
+                                val reader =
+                                    BufferedReader(
+                                        InputStreamReader(response.body?.byteStream() ?: return@use, Charsets.UTF_8),
+                                    )
+                                var line: String?
+                                while (reader.readLine().also { line = it } != null) {
+                                    val l = line?.trim() ?: continue
+                                    if (!l.startsWith("data:")) continue
+                                    val raw = l.substring(5).trim()
+                                    if (raw.isEmpty()) continue
+                                    decode(raw)?.let { trySend(it) }
+                                }
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                        } finally {
+                            active.compareAndSet(call, null)
+                            call.cancel()
                         }
+                        if (!isActive) return@launch
+                        delay(backoff)
+                        backoff = (backoff * 2).coerceAtMost(15_000L)
                     }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                } finally {
-                    active.compareAndSet(call, null)
-                    call.cancel()
                 }
-                if (!isActive) return@launch
-                delay(backoff)
-                backoff = (backoff * 2).coerceAtMost(15_000L)
+            awaitClose {
+                job.cancel()
+                active.getAndSet(null)?.cancel()
             }
         }
-        awaitClose {
-            job.cancel()
-            active.getAndSet(null)?.cancel()
-        }
-    }
 
     /** One page of history, at the tip or resumed from [before], optionally filtered. */
     suspend fun getCommits(
@@ -186,21 +231,26 @@ class GitRepository(
         before: String? = null,
         query: String? = null,
         limit: Int = COMMIT_PAGE_SIZE,
-    ): GitCommitsResponse? = withContext(Dispatchers.IO) {
-        connectionFor(sessionId, serverId).api.getGitCommits(path, limit, before, query)
-    }
+    ): GitCommitsResponse? =
+        withContext(Dispatchers.IO) {
+            connectionFor(sessionId, serverId).api.getGitCommits(path, limit, before, query)
+        }
 
-    suspend fun getStatus(path: String, sessionId: String? = null, serverId: String? = null): GitStatusSummary? =
-        withContext(Dispatchers.IO) { connectionFor(sessionId, serverId).api.getGitStatus(path) }
+    suspend fun getStatus(
+        path: String,
+        sessionId: String? = null,
+        serverId: String? = null,
+    ): GitStatusSummary? = withContext(Dispatchers.IO) { connectionFor(sessionId, serverId).api.getGitStatus(path) }
 
     suspend fun getCommitFiles(
         repoPath: String,
         commit: String,
         sessionId: String? = null,
         serverId: String? = null,
-    ): GitCommitFilesResponse? = withContext(Dispatchers.IO) {
-        connectionFor(sessionId, serverId).api.getGitCommitFiles(repoPath, commit)
-    }
+    ): GitCommitFilesResponse? =
+        withContext(Dispatchers.IO) {
+            connectionFor(sessionId, serverId).api.getGitCommitFiles(repoPath, commit)
+        }
 
     /** The working-tree diff, or one commit's patch when [commit] is set. */
     suspend fun getDiff(
@@ -209,11 +259,12 @@ class GitRepository(
         commit: String?,
         sessionId: String? = null,
         serverId: String? = null,
-    ): String? = withContext(Dispatchers.IO) {
-        try {
-            connectionFor(sessionId, serverId).api.getGitDiff(repoPath, path, commit)?.diff
-        } catch (_: Exception) {
-            null
+    ): String? =
+        withContext(Dispatchers.IO) {
+            try {
+                connectionFor(sessionId, serverId).api.getGitDiff(repoPath, path, commit)?.diff
+            } catch (_: Exception) {
+                null
+            }
         }
-    }
 }

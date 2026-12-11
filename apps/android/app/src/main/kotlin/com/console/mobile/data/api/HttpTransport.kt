@@ -23,10 +23,14 @@ class HttpTransport(
 ) {
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
 
-    fun url(path: String, params: Map<String, String?> = emptyMap()): String {
+    fun url(
+        path: String,
+        params: Map<String, String?> = emptyMap(),
+    ): String {
         val root = baseUrl().trim().trimEnd('/')
-        val base = "$root$path".toHttpUrlOrNull()
-            ?: throw ApiException("Invalid backend URL: $root$path")
+        val base =
+            "$root$path".toHttpUrlOrNull()
+                ?: throw ApiException("Invalid backend URL: $root$path")
         val builder = base.newBuilder()
         for ((k, v) in params) {
             if (v != null) builder.addQueryParameter(k, v)
@@ -49,13 +53,18 @@ class HttpTransport(
      * Absolute URL for `GET /api/fs/file/html` with the session token in the
      * query string so sandboxed WebViews can load it without custom headers.
      */
-    fun htmlUrl(path: String, theme: String = "dark"): String {
+    fun htmlUrl(
+        path: String,
+        theme: String = "dark",
+    ): String {
         val token = authToken()?.takeIf { it.isNotBlank() }
         return url("/api/fs/file/html", mapOf("path" to path, "theme" to theme, "token" to token))
     }
 
-    fun <T> encodeBody(serializer: KSerializer<T>, value: T): String =
-        json.encodeToString(serializer, value)
+    fun <T> encodeBody(
+        serializer: KSerializer<T>,
+        value: T,
+    ): String = json.encodeToString(serializer, value)
 
     private fun requestBuilder(url: String): Request.Builder {
         val b = Request.Builder().url(url).addHeader("Accept", "application/json")
@@ -64,26 +73,44 @@ class HttpTransport(
         return b
     }
 
-    private suspend fun execute(request: Request, client: OkHttpClient = callClient): String = withContext(Dispatchers.IO) {
-        client.newCall(request).execute().use { res ->
-            val raw = try { res.body?.string().orEmpty() } catch (_: Exception) { "" }
-            if (!res.isSuccessful) {
-                throw ApiException(extractError(raw) ?: "Request failed with status ${res.code}", code = res.code.toString())
+    private suspend fun execute(
+        request: Request,
+        client: OkHttpClient = callClient,
+    ): String =
+        withContext(Dispatchers.IO) {
+            client.newCall(request).execute().use { res ->
+                val raw =
+                    try {
+                        res.body?.string().orEmpty()
+                    } catch (_: Exception) {
+                        ""
+                    }
+                if (!res.isSuccessful) {
+                    throw ApiException(extractError(raw) ?: "Request failed with status ${res.code}", code = res.code.toString())
+                }
+                raw
             }
-            raw
         }
-    }
 
     /** GET that returns the response body as raw bytes (image/SVG preview). */
-    suspend fun getBytes(path: String, params: Map<String, String?> = emptyMap()): ByteArray = withContext(Dispatchers.IO) {
-        callClient.newCall(requestBuilder(url(path, params)).get().build()).execute().use { res ->
-            if (!res.isSuccessful) {
-                val raw = try { res.body?.string().orEmpty() } catch (_: Exception) { "" }
-                throw ApiException(extractError(raw) ?: "Request failed with status ${res.code}", code = res.code.toString())
+    suspend fun getBytes(
+        path: String,
+        params: Map<String, String?> = emptyMap(),
+    ): ByteArray =
+        withContext(Dispatchers.IO) {
+            callClient.newCall(requestBuilder(url(path, params)).get().build()).execute().use { res ->
+                if (!res.isSuccessful) {
+                    val raw =
+                        try {
+                            res.body?.string().orEmpty()
+                        } catch (_: Exception) {
+                            ""
+                        }
+                    throw ApiException(extractError(raw) ?: "Request failed with status ${res.code}", code = res.code.toString())
+                }
+                res.body?.bytes() ?: ByteArray(0)
             }
-            res.body?.bytes() ?: ByteArray(0)
         }
-    }
 
     private fun extractError(raw: String): String? {
         if (raw.isBlank()) return null
@@ -96,32 +123,45 @@ class HttpTransport(
         }
     }
 
-    suspend fun get(path: String, params: Map<String, String?> = emptyMap()): String =
-        execute(requestBuilder(url(path, params)).get().build())
+    suspend fun get(
+        path: String,
+        params: Map<String, String?> = emptyMap(),
+    ): String = execute(requestBuilder(url(path, params)).get().build())
 
     /** GET with an explicit Accept header, returning (content type, raw body). */
     suspend fun getRaw(
         path: String,
         accept: String,
         params: Map<String, String?> = emptyMap(),
-    ): Pair<String, ByteArray> = withContext(Dispatchers.IO) {
-        val request = requestBuilder(url(path, params)).get().header("Accept", accept).build()
-        callClient.newCall(request).execute().use { res ->
-            val bytes = res.body?.bytes() ?: ByteArray(0)
-            if (!res.isSuccessful) {
-                val raw = bytes.toString(Charsets.UTF_8)
-                throw ApiException(extractError(raw) ?: "Request failed with status ${res.code}", code = res.code.toString())
+    ): Pair<String, ByteArray> =
+        withContext(Dispatchers.IO) {
+            val request = requestBuilder(url(path, params)).get().header("Accept", accept).build()
+            callClient.newCall(request).execute().use { res ->
+                val bytes = res.body?.bytes() ?: ByteArray(0)
+                if (!res.isSuccessful) {
+                    val raw = bytes.toString(Charsets.UTF_8)
+                    throw ApiException(extractError(raw) ?: "Request failed with status ${res.code}", code = res.code.toString())
+                }
+                (res.header("Content-Type") ?: "") to bytes
             }
-            (res.header("Content-Type") ?: "") to bytes
         }
-    }
 
-    suspend fun post(path: String, bodyJson: String? = null, timeoutSeconds: Long? = null): String {
+    suspend fun post(
+        path: String,
+        bodyJson: String? = null,
+        timeoutSeconds: Long? = null,
+    ): String {
         val body = (bodyJson ?: "").toRequestBody(jsonMedia)
-        val client = if (timeoutSeconds == null) callClient else callClient.newBuilder()
-            .readTimeout(timeoutSeconds, java.util.concurrent.TimeUnit.SECONDS)
-            .callTimeout(timeoutSeconds, java.util.concurrent.TimeUnit.SECONDS)
-            .build()
+        val client =
+            if (timeoutSeconds == null) {
+                callClient
+            } else {
+                callClient
+                    .newBuilder()
+                    .readTimeout(timeoutSeconds, java.util.concurrent.TimeUnit.SECONDS)
+                    .callTimeout(timeoutSeconds, java.util.concurrent.TimeUnit.SECONDS)
+                    .build()
+            }
         return execute(requestBuilder(url(path)).post(body).build(), client)
     }
 
@@ -131,24 +171,39 @@ class HttpTransport(
      * Used by pairing: the pasted URL names the server to pair with, which
      * may not be the one the app is currently pointed at.
      */
-    suspend fun postAbsolute(absoluteUrl: String, path: String, bodyJson: String? = null): String {
-        val base = "$absoluteUrl${path}".toHttpUrlOrNull()
-            ?: throw ApiException("Invalid backend URL: $absoluteUrl$path")
+    suspend fun postAbsolute(
+        absoluteUrl: String,
+        path: String,
+        bodyJson: String? = null,
+    ): String {
+        val base =
+            "$absoluteUrl$path".toHttpUrlOrNull()
+                ?: throw ApiException("Invalid backend URL: $absoluteUrl$path")
         val body = (bodyJson ?: "").toRequestBody(jsonMedia)
         return execute(requestBuilder(base.toString()).post(body).build())
     }
 
-    suspend fun patch(path: String, bodyJson: String? = null): String {
+    suspend fun patch(
+        path: String,
+        bodyJson: String? = null,
+    ): String {
         val body = (bodyJson ?: "").toRequestBody(jsonMedia)
         return execute(requestBuilder(url(path)).patch(body).build())
     }
 
-    suspend fun put(path: String, bodyJson: String? = null): String {
+    suspend fun put(
+        path: String,
+        bodyJson: String? = null,
+    ): String {
         val body = (bodyJson ?: "").toRequestBody(jsonMedia)
         return execute(requestBuilder(url(path)).put(body).build())
     }
 
-    suspend fun delete(path: String, params: Map<String, String?> = emptyMap(), bodyJson: String? = null): String {
+    suspend fun delete(
+        path: String,
+        params: Map<String, String?> = emptyMap(),
+        bodyJson: String? = null,
+    ): String {
         val b = requestBuilder(url(path, params))
         if (bodyJson != null) b.delete(bodyJson.toRequestBody(jsonMedia)) else b.delete()
         return execute(b.build())
@@ -159,26 +214,40 @@ class HttpTransport(
      * sends binary (dictation audio). The file lives only for this request;
      * nothing here retains it.
      */
-    suspend fun postMultipart(path: String, fieldName: String, fileName: String, bytes: ByteArray, contentType: String): String {
-        val part = okhttp3.MultipartBody.Part.createFormData(
-            fieldName,
-            fileName,
-            bytes.toRequestBody(contentType.toMediaType()),
-        )
-        val body = okhttp3.MultipartBody.Builder()
-            .setType(okhttp3.MultipartBody.FORM)
-            .addPart(part)
-            .build()
+    suspend fun postMultipart(
+        path: String,
+        fieldName: String,
+        fileName: String,
+        bytes: ByteArray,
+        contentType: String,
+    ): String {
+        val part =
+            okhttp3.MultipartBody.Part.createFormData(
+                fieldName,
+                fileName,
+                bytes.toRequestBody(contentType.toMediaType()),
+            )
+        val body =
+            okhttp3.MultipartBody
+                .Builder()
+                .setType(okhttp3.MultipartBody.FORM)
+                .addPart(part)
+                .build()
         return execute(requestBuilder(url(path)).post(body).build())
     }
 
     /** Decode `{ success, data }` — throws ApiException on failure envelope. */
-    fun <T> unwrap(raw: String, dataSerializer: KSerializer<T>, action: String): T {
-        val root = try {
-            json.parseToJsonElement(raw) as? JsonObject
-        } catch (_: Exception) {
-            null
-        } ?: throw ApiException("Failed to $action")
+    fun <T> unwrap(
+        raw: String,
+        dataSerializer: KSerializer<T>,
+        action: String,
+    ): T {
+        val root =
+            try {
+                json.parseToJsonElement(raw) as? JsonObject
+            } catch (_: Exception) {
+                null
+            } ?: throw ApiException("Failed to $action")
         val success = (root["success"] as? JsonPrimitive)?.booleanOrNull ?: true
         if (!success) {
             throw ApiException((root["error"] as? JsonPrimitive)?.contentOrNull ?: "Failed to $action")
@@ -193,21 +262,27 @@ class HttpTransport(
 
     /** Like [unwrapOrRaw], but decodes `data` with a Wire JsonAdapter — for
      *  shared-protobuf payloads that kotlinx cannot serialize. */
-    fun <T> unwrapOrRawAdapter(raw: String, adapter: JsonAdapter<T>, action: String): T {
-        val root = try {
-            json.parseToJsonElement(raw)
-        } catch (_: Exception) {
-            throw ApiException("Failed to $action")
-        }
-        val data = if (root is JsonObject && root.containsKey("success") && root.containsKey("data")) {
-            val success = (root["success"] as? JsonPrimitive)?.booleanOrNull ?: true
-            if (!success) {
-                throw ApiException((root["error"] as? JsonPrimitive)?.contentOrNull ?: "Failed to $action")
+    fun <T> unwrapOrRawAdapter(
+        raw: String,
+        adapter: JsonAdapter<T>,
+        action: String,
+    ): T {
+        val root =
+            try {
+                json.parseToJsonElement(raw)
+            } catch (_: Exception) {
+                throw ApiException("Failed to $action")
             }
-            root["data"]!!
-        } else {
-            root
-        }
+        val data =
+            if (root is JsonObject && root.containsKey("success") && root.containsKey("data")) {
+                val success = (root["success"] as? JsonPrimitive)?.booleanOrNull ?: true
+                if (!success) {
+                    throw ApiException((root["error"] as? JsonPrimitive)?.contentOrNull ?: "Failed to $action")
+                }
+                root["data"]!!
+            } else {
+                root
+            }
         if (data is JsonPrimitive && data.contentOrNull == null) {
             @Suppress("UNCHECKED_CAST")
             return null as T
@@ -217,12 +292,17 @@ class HttpTransport(
     }
 
     /** Decode envelope-or-raw payloads (fs/assist return `data ?? body`). */
-    fun <T> unwrapOrRaw(raw: String, dataSerializer: KSerializer<T>, action: String): T {
-        val root = try {
-            json.parseToJsonElement(raw)
-        } catch (_: Exception) {
-            throw ApiException("Failed to $action")
-        }
+    fun <T> unwrapOrRaw(
+        raw: String,
+        dataSerializer: KSerializer<T>,
+        action: String,
+    ): T {
+        val root =
+            try {
+                json.parseToJsonElement(raw)
+            } catch (_: Exception) {
+                throw ApiException("Failed to $action")
+            }
         if (root is JsonObject && root.containsKey("success") && root.containsKey("data")) {
             val success = (root["success"] as? JsonPrimitive)?.booleanOrNull ?: true
             if (!success) {

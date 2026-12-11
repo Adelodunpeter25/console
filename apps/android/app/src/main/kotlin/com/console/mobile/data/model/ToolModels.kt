@@ -4,9 +4,15 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 
 @Serializable
-enum class ApprovalMode(val value: String) {
-    @kotlinx.serialization.SerialName("plan-mode") PlanMode("plan-mode"),
-    @kotlinx.serialization.SerialName("full-access") FullAccess("full-access");
+enum class ApprovalMode(
+    val value: String,
+) {
+    @kotlinx.serialization.SerialName("plan-mode")
+    PlanMode("plan-mode"),
+
+    @kotlinx.serialization.SerialName("full-access")
+    FullAccess("full-access"),
+    ;
 
     companion object {
         /** Unknown or legacy wire values (always-ask, accept-edits) fall back to Plan, as the server does. */
@@ -52,7 +58,6 @@ data class ToolCall(
 // (console.v1.ToolCallPreview): the stream preview carries id+name only;
 // args arrive with the toolExecutionStart frame.
 
-
 @Serializable
 data class ToolResult(
     val toolCallId: String,
@@ -72,7 +77,11 @@ data class ToolResult(
 )
 
 @Serializable
-data class InnerCall(val tool: String, val summary: String, val isError: Boolean = false)
+data class InnerCall(
+    val tool: String,
+    val summary: String,
+    val isError: Boolean = false,
+)
 
 /** A versioned visual spec, parsed once at the wire boundary and reused while rendering. */
 @Serializable
@@ -83,7 +92,9 @@ data class VisualArtifact(
     @Transient val parsed: VisualParse? = null,
 )
 
-private val visualSeq = java.util.concurrent.atomic.AtomicLong()
+private val visualSeq =
+    java.util.concurrent.atomic
+        .AtomicLong()
 
 internal fun newVisualId(): String = "vis-${visualSeq.incrementAndGet()}"
 
@@ -96,4 +107,6 @@ data class HtmlArtifact(
     val snapshotBase64: String? = null,
 )
 
-class ToolError(message: String) : Exception(message)
+class ToolError(
+    message: String,
+) : Exception(message)

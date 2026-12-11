@@ -39,12 +39,13 @@ fun TurnChangeChip(
     val name = remember(change.path) { getFileName(change.path) }
     val isDeleted = change.status == "deleted"
     Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(NewTheme.Card)
-            .border(1.dp, NewTheme.Divider, RoundedCornerShape(6.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 5.dp),
+        modifier =
+            modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(NewTheme.Card)
+                .border(1.dp, NewTheme.Divider, RoundedCornerShape(6.dp))
+                .clickable(onClick = onClick)
+                .padding(horizontal = 8.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         FileIcon(filename = name, sizeDp = 13, modifier = Modifier.padding(end = 6.dp))
@@ -73,12 +74,13 @@ fun MoreChangesChip(
     modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(NewTheme.Card)
-            .border(1.dp, NewTheme.Divider, RoundedCornerShape(6.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 5.dp),
+        modifier =
+            modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(NewTheme.Card)
+                .border(1.dp, NewTheme.Divider, RoundedCornerShape(6.dp))
+                .clickable(onClick = onClick)
+                .padding(horizontal = 8.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(

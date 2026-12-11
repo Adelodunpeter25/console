@@ -36,15 +36,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.lyxnx.compose.ui.tablericons.TablerIcons
-import io.github.lyxnx.compose.ui.tablericons.outline.Photo
-import io.github.lyxnx.compose.ui.tablericons.outline.X
 import coil3.request.ImageRequest
 import com.console.mobile.AppContainer
 import com.console.mobile.data.model.ImageAttachment
 import com.console.mobile.data.model.newAttachmentId
 import com.console.mobile.ui.components.ImagePreviewDialog
 import com.console.mobile.ui.theme.NewTheme
+import io.github.lyxnx.compose.ui.tablericons.TablerIcons
+import io.github.lyxnx.compose.ui.tablericons.outline.Photo
+import io.github.lyxnx.compose.ui.tablericons.outline.X
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -63,19 +63,23 @@ private const val VISIBLE_ATTACHMENTS = 4
  * is dropped rather than failing the whole pick; everything else is kept.
  */
 @Composable
-fun rememberAttachmentPicker(sessionId: String, hold: ComposerHold? = null): () -> Unit {
+fun rememberAttachmentPicker(
+    sessionId: String,
+    hold: ComposerHold? = null,
+): () -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris: List<Uri> ->
-        // The result callback fires for a cancelled pick too (empty list), so this
-        // always pairs with the acquire below.
-        hold?.release()
-        if (uris.isEmpty()) return@rememberLauncherForActivityResult
-        scope.launch {
-            val list = withContext(Dispatchers.IO) { uris.mapNotNull { readAttachment(context, it) } }
-            if (list.isNotEmpty()) AppContainer.chatRepository.addAttachments(sessionId, list)
+    val launcher =
+        rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris: List<Uri> ->
+            // The result callback fires for a cancelled pick too (empty list), so this
+            // always pairs with the acquire below.
+            hold?.release()
+            if (uris.isEmpty()) return@rememberLauncherForActivityResult
+            scope.launch {
+                val list = withContext(Dispatchers.IO) { uris.mapNotNull { readAttachment(context, it) } }
+                if (list.isNotEmpty()) AppContainer.chatRepository.addAttachments(sessionId, list)
+            }
         }
-    }
     return {
         // The picker is a separate screen: keep the composer open behind it.
         hold?.acquire()
@@ -85,31 +89,43 @@ fun rememberAttachmentPicker(sessionId: String, hold: ComposerHold? = null): () 
 
 private val supportedImageMimes = setOf("image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp")
 
-private fun readAttachment(context: Context, uri: Uri): ImageAttachment? = try {
-    val rawMime = context.contentResolver.getType(uri)?.lowercase() ?: "image/jpeg"
-    val mime = when (rawMime) {
-        "image/jpg" -> "image/jpeg"
-        in supportedImageMimes -> rawMime
-        else -> return null
+private fun readAttachment(
+    context: Context,
+    uri: Uri,
+): ImageAttachment? =
+    try {
+        val rawMime = context.contentResolver.getType(uri)?.lowercase() ?: "image/jpeg"
+        val mime =
+            when (rawMime) {
+                "image/jpg" -> "image/jpeg"
+                in supportedImageMimes -> rawMime
+                else -> return null
+            }
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            val bytes = stream.readBytes()
+            // A memory guard, not a product limit: one oversized photo should not
+            // take the app down, and the user can still attach everything else.
+            if (bytes.size > MAX_ATTACHMENT_BYTES) {
+                null
+            } else {
+                ImageAttachment(
+                    id = newAttachmentId(),
+                    bytes = bytes,
+                    mimeType = mime,
+                    thumbnailBytes = thumbnailBytes(context, uri, bytes),
+                )
+            }
+        }
+    } catch (_: Exception) {
+        null
     }
-    context.contentResolver.openInputStream(uri)?.use { stream ->
-        val bytes = stream.readBytes()
-        // A memory guard, not a product limit: one oversized photo should not
-        // take the app down, and the user can still attach everything else.
-        if (bytes.size > MAX_ATTACHMENT_BYTES) null
-        else ImageAttachment(
-            id = newAttachmentId(),
-            bytes = bytes,
-            mimeType = mime,
-            thumbnailBytes = thumbnailBytes(context, uri, bytes),
-        )
-    }
-} catch (_: Exception) {
-    null
-}
 
 /** Decode one small, correctly oriented bitmap for the picker strip. */
-private fun thumbnailBytes(context: Context, uri: Uri, bytes: ByteArray): ByteArray? {
+private fun thumbnailBytes(
+    context: Context,
+    uri: Uri,
+    bytes: ByteArray,
+): ByteArray? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     val longest = maxOf(bounds.outWidth, bounds.outHeight)
@@ -117,22 +133,28 @@ private fun thumbnailBytes(context: Context, uri: Uri, bytes: ByteArray): ByteAr
 
     var sample = 1
     while (sample * 2 * THUMBNAIL_MAX_PX <= longest) sample *= 2
-    val decoded = BitmapFactory.decodeByteArray(
-        bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample },
-    ) ?: return null
-    val orientation = try {
-        context.contentResolver.openInputStream(uri)?.use { stream ->
-            ExifInterface(stream).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
-        } ?: ExifInterface.ORIENTATION_NORMAL
-    } catch (_: Exception) {
-        ExifInterface.ORIENTATION_NORMAL
-    }
-    val bitmap = when (orientation) {
-        ExifInterface.ORIENTATION_ROTATE_90 -> decoded.rotated(90f)
-        ExifInterface.ORIENTATION_ROTATE_180 -> decoded.rotated(180f)
-        ExifInterface.ORIENTATION_ROTATE_270 -> decoded.rotated(270f)
-        else -> decoded
-    }
+    val decoded =
+        BitmapFactory.decodeByteArray(
+            bytes,
+            0,
+            bytes.size,
+            BitmapFactory.Options().apply { inSampleSize = sample },
+        ) ?: return null
+    val orientation =
+        try {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                ExifInterface(stream).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+            } ?: ExifInterface.ORIENTATION_NORMAL
+        } catch (_: Exception) {
+            ExifInterface.ORIENTATION_NORMAL
+        }
+    val bitmap =
+        when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> decoded.rotated(90f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> decoded.rotated(180f)
+            ExifInterface.ORIENTATION_ROTATE_270 -> decoded.rotated(270f)
+            else -> decoded
+        }
     val output = ByteArrayOutputStream()
     try {
         if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 82, output)) return null
@@ -156,7 +178,10 @@ private fun Bitmap.rotated(degrees: Float): Bitmap {
  * its ✕ removes just that image.
  */
 @Composable
-fun AttachmentStrip(sessionId: String, attachments: List<ImageAttachment>) {
+fun AttachmentStrip(
+    sessionId: String,
+    attachments: List<ImageAttachment>,
+) {
     var preview by remember { mutableStateOf<ImageAttachment?>(null) }
     // Two levels only: the collapsed strip, and everything expanded. Collapsing
     // again happens by removing images, not by a third level.
@@ -184,20 +209,30 @@ fun AttachmentStrip(sessionId: String, attachments: List<ImageAttachment>) {
 }
 
 @Composable
-private fun AttachmentCard(attachment: ImageAttachment, onClick: () -> Unit, onRemove: () -> Unit) {
+private fun AttachmentCard(
+    attachment: ImageAttachment,
+    onClick: () -> Unit,
+    onRemove: () -> Unit,
+) {
     val shape = RoundedCornerShape(12.dp)
     Box(
-        modifier = Modifier.padding(end = 8.dp).size(56.dp).clip(shape)
-            .background(NewTheme.Card)
-            .clickable(onClick = onClick),
+        modifier =
+            Modifier
+                .padding(end = 8.dp)
+                .size(56.dp)
+                .clip(shape)
+                .background(NewTheme.Card)
+                .clickable(onClick = onClick),
     ) {
         val thumbnail = attachment.thumbnailBytes ?: attachment.bytes
         if (thumbnail.isNotEmpty()) {
             coil3.compose.AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current)
-                    .data(thumbnail)
-                    .memoryCacheKey(attachment.id)
-                    .build(),
+                model =
+                    ImageRequest
+                        .Builder(LocalContext.current)
+                        .data(thumbnail)
+                        .memoryCacheKey(attachment.id)
+                        .build(),
                 contentDescription = "Attachment",
                 modifier = Modifier.size(56.dp).clip(shape),
                 contentScale = ContentScale.Crop,
@@ -208,9 +243,14 @@ private fun AttachmentCard(attachment: ImageAttachment, onClick: () -> Unit, onR
             }
         }
         Box(
-            modifier = Modifier.align(Alignment.TopEnd).padding(2.dp).size(18.dp).clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.6f))
-                .clickable(onClick = onRemove),
+            modifier =
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(2.dp)
+                    .size(18.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.6f))
+                    .clickable(onClick = onRemove),
             contentAlignment = Alignment.Center,
         ) {
             Icon(TablerIcons.Outline.X, contentDescription = "Remove", tint = Color.White, modifier = Modifier.size(12.dp))
@@ -220,11 +260,17 @@ private fun AttachmentCard(attachment: ImageAttachment, onClick: () -> Unit, onR
 
 /** Trailing "+N" card that reveals the rest of the attachments. */
 @Composable
-private fun OverflowCard(count: Int, onClick: () -> Unit) {
+private fun OverflowCard(
+    count: Int,
+    onClick: () -> Unit,
+) {
     Box(
-        modifier = Modifier.size(56.dp).clip(RoundedCornerShape(12.dp))
-            .background(NewTheme.Card)
-            .clickable(onClickLabel = "Show $count more", onClick = onClick),
+        modifier =
+            Modifier
+                .size(56.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(NewTheme.Card)
+                .clickable(onClickLabel = "Show $count more", onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Text("+$count", color = NewTheme.TextSecondary, fontSize = 14.sp, fontWeight = FontWeight.Medium)

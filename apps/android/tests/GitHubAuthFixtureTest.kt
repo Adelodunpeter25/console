@@ -15,14 +15,15 @@ import java.io.File
  * in proto/testdata/auth and is shared by Go, Rust, and Kotlin.
  */
 class GitHubAuthFixtureTest {
-    private val moshi: Moshi = Moshi.Builder()
-        .add(WireJsonAdapterFactory())
-        .build()
+    private val moshi: Moshi =
+        Moshi
+            .Builder()
+            .add(WireJsonAdapterFactory())
+            .build()
     private val statusAdapter = moshi.adapter(GitHubAuthStatus::class.java)
     private val authStatusAdapter = moshi.adapter(AuthStatusResponse::class.java)
 
-    private fun fixture(name: String): String =
-        File("../../../proto/testdata/auth/$name").readText().trim()
+    private fun fixture(name: String): String = File("../../../proto/testdata/auth/$name").readText().trim()
 
     @Test
     fun decodesGoldenGitHubStatusFixture() {

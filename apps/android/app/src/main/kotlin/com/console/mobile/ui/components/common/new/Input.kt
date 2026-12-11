@@ -14,9 +14,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -30,6 +27,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.console.mobile.ui.theme.ConsoleMonoFamily
@@ -60,35 +60,42 @@ fun TextInput(
             placeholder = { Text(placeholder, color = NewTheme.TextGhost, fontSize = 15.sp) },
             singleLine = singleLine,
             visualTransformation = if (secret && !revealed) PasswordVisualTransformation() else VisualTransformation.None,
-            trailingIcon = if (secret) {
-                {
-                    IconButton(onClick = { revealed = !revealed }) {
-                        Icon(
-                            imageVector = if (revealed) TablerIcons.Outline.EyeOff else TablerIcons.Outline.Eye,
-                            contentDescription = if (revealed) "Hide" else "Show",
-                            tint = NewTheme.TextMuted,
-                            modifier = Modifier.size(20.dp),
-                        )
+            trailingIcon =
+                if (secret) {
+                    {
+                        IconButton(onClick = { revealed = !revealed }) {
+                            Icon(
+                                imageVector = if (revealed) TablerIcons.Outline.EyeOff else TablerIcons.Outline.Eye,
+                                contentDescription = if (revealed) "Hide" else "Show",
+                                tint = NewTheme.TextMuted,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
                     }
-                }
-            } else null,
-            keyboardOptions = KeyboardOptions(
-                keyboardType = if (secret) KeyboardType.Password else keyboardType,
-                autoCorrectEnabled = if (secret) false else null,
-            ),
-            textStyle = TextStyle(
-                color = NewTheme.TextPrimary, fontSize = 16.sp,
-                fontFamily = if (monospace) ConsoleMonoFamily else null,
-            ),
-            colors = TextFieldDefaults.colors(
-                focusedContainerColor = Color.Transparent,
-                unfocusedContainerColor = Color.Transparent,
-                disabledContainerColor = Color.Transparent,
-                focusedIndicatorColor = Color.Transparent,
-                unfocusedIndicatorColor = Color.Transparent,
-                disabledIndicatorColor = Color.Transparent,
-                cursorColor = NewTheme.Accent,
-            ),
+                } else {
+                    null
+                },
+            keyboardOptions =
+                KeyboardOptions(
+                    keyboardType = if (secret) KeyboardType.Password else keyboardType,
+                    autoCorrectEnabled = if (secret) false else null,
+                ),
+            textStyle =
+                TextStyle(
+                    color = NewTheme.TextPrimary,
+                    fontSize = 16.sp,
+                    fontFamily = if (monospace) ConsoleMonoFamily else null,
+                ),
+            colors =
+                TextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    disabledContainerColor = Color.Transparent,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                    disabledIndicatorColor = Color.Transparent,
+                    cursorColor = NewTheme.Accent,
+                ),
             modifier = Modifier.fillMaxWidth(),
         )
     }
@@ -124,13 +131,14 @@ fun TextFieldRow(
     // The field is its own rounded box inside the card, so the label above
     // it reads as a caption rather than as a heading for the whole card.
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp)
-            .padding(bottom = if (last) 14.dp else 0.dp)
-            .clip(RoundedCornerShape(NewTheme.FieldRadius))
-            .border(1.dp, NewTheme.Divider, RoundedCornerShape(NewTheme.FieldRadius))
-            .background(NewTheme.Field),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp)
+                .padding(bottom = if (last) 14.dp else 0.dp)
+                .clip(RoundedCornerShape(NewTheme.FieldRadius))
+                .border(1.dp, NewTheme.Divider, RoundedCornerShape(NewTheme.FieldRadius))
+                .background(NewTheme.Field),
     ) {
         TextField(
             value = value,
@@ -138,20 +146,22 @@ fun TextFieldRow(
             placeholder = { Text(placeholder, color = NewTheme.TextGhost, fontSize = 15.sp) },
             singleLine = singleLine,
             keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-            textStyle = TextStyle(
-                color = NewTheme.TextPrimary,
-                fontSize = 16.sp,
-                fontFamily = if (monospace) ConsoleMonoFamily else null,
-            ),
-            colors = TextFieldDefaults.colors(
-                focusedContainerColor = Color.Transparent,
-                unfocusedContainerColor = Color.Transparent,
-                disabledContainerColor = Color.Transparent,
-                focusedIndicatorColor = Color.Transparent,
-                unfocusedIndicatorColor = Color.Transparent,
-                disabledIndicatorColor = Color.Transparent,
-                cursorColor = NewTheme.Accent,
-            ),
+            textStyle =
+                TextStyle(
+                    color = NewTheme.TextPrimary,
+                    fontSize = 16.sp,
+                    fontFamily = if (monospace) ConsoleMonoFamily else null,
+                ),
+            colors =
+                TextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    disabledContainerColor = Color.Transparent,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                    disabledIndicatorColor = Color.Transparent,
+                    cursorColor = NewTheme.Accent,
+                ),
             modifier = Modifier.fillMaxWidth(),
         )
     }
@@ -173,12 +183,22 @@ fun <T> ChoiceGroup(
             options.forEach { (value, text) ->
                 val on = value == selected
                 Box(
-                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(NewTheme.ChipRadius))
-                        .background(if (on) NewTheme.Accent.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.05f))
-                        .clickable { onSelect(value) }.padding(vertical = 12.dp),
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(NewTheme.ChipRadius))
+                            .background(if (on) NewTheme.Accent.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.05f))
+                            .clickable { onSelect(value) }
+                            .padding(vertical = 12.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(text, color = if (on) NewTheme.Accent else NewTheme.TextSecondary, fontSize = 14.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
+                    Text(
+                        text,
+                        color = if (on) NewTheme.Accent else NewTheme.TextSecondary,
+                        fontSize = 14.sp,
+                        fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 1,
+                    )
                 }
             }
         }
@@ -207,15 +227,16 @@ fun InlineTextInput(
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
         textStyle = TextStyle(color = NewTheme.TextPrimary, fontSize = 16.sp),
         shape = RoundedCornerShape(NewTheme.InputRadius),
-        colors = TextFieldDefaults.colors(
-            focusedContainerColor = NewTheme.Raised,
-            unfocusedContainerColor = NewTheme.Raised,
-            disabledContainerColor = NewTheme.Raised,
-            focusedIndicatorColor = Color.Transparent,
-            unfocusedIndicatorColor = Color.Transparent,
-            disabledIndicatorColor = Color.Transparent,
-            cursorColor = NewTheme.Accent,
-        ),
+        colors =
+            TextFieldDefaults.colors(
+                focusedContainerColor = NewTheme.Raised,
+                unfocusedContainerColor = NewTheme.Raised,
+                disabledContainerColor = NewTheme.Raised,
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+                disabledIndicatorColor = Color.Transparent,
+                cursorColor = NewTheme.Accent,
+            ),
         modifier = modifier.fillMaxWidth(),
     )
 }

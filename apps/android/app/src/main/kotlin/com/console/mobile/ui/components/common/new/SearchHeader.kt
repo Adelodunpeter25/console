@@ -78,7 +78,10 @@ private fun SearchHeader(
 ) {
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) {
-        try { focusRequester.requestFocus() } catch (_: Exception) {}
+        try {
+            focusRequester.requestFocus()
+        } catch (_: Exception) {
+        }
     }
     Box(modifier = Modifier.fillMaxWidth().height(PageHeaderHeight)) {
         if (blurred) {
@@ -87,11 +90,12 @@ private fun SearchHeader(
             Box(modifier = Modifier.matchParentSize().background(backgroundColor))
         }
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = PageHeaderHeight - PageHeaderRowHeight)
-                .height(PageHeaderRowHeight)
-                .padding(horizontal = 16.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = PageHeaderHeight - PageHeaderRowHeight)
+                    .height(PageHeaderRowHeight)
+                    .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             HeaderIconButton(
@@ -121,7 +125,12 @@ private fun SearchHeader(
                     modifier = Modifier.size(28.dp).clip(CircleShape).clickable(onClickLabel = "Clear") { onQueryChange("") },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(TablerIcons.Outline.X, contentDescription = "Clear", tint = NewTheme.TextSecondary, modifier = Modifier.size(16.dp))
+                    Icon(
+                        TablerIcons.Outline.X,
+                        contentDescription = "Clear",
+                        tint = NewTheme.TextSecondary,
+                        modifier = Modifier.size(16.dp),
+                    )
                 }
             }
         }

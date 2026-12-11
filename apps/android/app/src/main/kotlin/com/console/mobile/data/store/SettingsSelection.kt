@@ -29,7 +29,10 @@ class SettingsSelectionHolder(
 
 /** The server the Settings pages show right now, or null when no server is saved. */
 @Composable
-fun settingsServerId(selection: SettingsSelectionHolder, environments: EnvironmentsState): String? {
+fun settingsServerId(
+    selection: SettingsSelectionHolder,
+    environments: EnvironmentsState,
+): String? {
     val selected by selection.selected.collectAsStateWithLifecycle()
     return pickSettingsServer(selected, environments.environments.map { it.id })
 }

@@ -39,7 +39,12 @@ private fun SkeletonSessionRow() {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            modifier = Modifier.padding(end = 14.dp).size(20.dp).clip(CircleShape).background(NewTheme.Skeleton),
+            modifier =
+                Modifier
+                    .padding(end = 14.dp)
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .background(NewTheme.Skeleton),
         )
         Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
             SkeletonBlock(modifier = Modifier.fillMaxWidth(0.62f), height = 15.dp, radius = 5.dp)

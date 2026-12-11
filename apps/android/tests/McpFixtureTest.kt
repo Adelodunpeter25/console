@@ -4,7 +4,6 @@ import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
 import com.squareup.wire.WireJsonAdapterFactory
 import console.v1.McpServerConfig
-import console.v1.McpServerDetail
 import console.v1.McpServerStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -18,15 +17,17 @@ import java.io.File
  * are flat (config keys plus live status); the detail nests the config.
  */
 class McpFixtureTest {
-    private val moshi: Moshi = Moshi.Builder()
-        .add(WireJsonAdapterFactory())
-        .build()
-    private val listAdapter = moshi.adapter<List<McpServerStatus>>(
-        Types.newParameterizedType(List::class.java, McpServerStatus::class.java),
-    )
+    private val moshi: Moshi =
+        Moshi
+            .Builder()
+            .add(WireJsonAdapterFactory())
+            .build()
+    private val listAdapter =
+        moshi.adapter<List<McpServerStatus>>(
+            Types.newParameterizedType(List::class.java, McpServerStatus::class.java),
+        )
 
-    private fun fixture(name: String): String =
-        File("../../../proto/testdata/mcp/$name").readText().trim()
+    private fun fixture(name: String): String = File("../../../proto/testdata/mcp/$name").readText().trim()
 
     @Test
     fun decodesGoldenServersFixture() {
@@ -66,10 +67,14 @@ class McpFixtureTest {
 
     @Test
     fun decodesGoldenDetailFixture() {
-        val raw = kotlinx.serialization.json.Json.parseToJsonElement(fixture("server_detail.json"))
-            .let { it as kotlinx.serialization.json.JsonObject }
-        val config = moshi.adapter(McpServerConfig::class.java)
-            .fromJson(raw.getValue("config").toString())!!
+        val raw =
+            kotlinx.serialization.json.Json
+                .parseToJsonElement(fixture("server_detail.json"))
+                .let { it as kotlinx.serialization.json.JsonObject }
+        val config =
+            moshi
+                .adapter(McpServerConfig::class.java)
+                .fromJson(raw.getValue("config").toString())!!
         assertEquals("atlassian", config.id)
         assertEquals(true, config.enabled)
         assertEquals("https://mcp.example", config.url)
@@ -77,9 +82,10 @@ class McpFixtureTest {
 
     @Test
     fun ignoresUnknownFields() {
-        val row = moshi.adapter(McpServerStatus::class.java).fromJson(
-            "{\"id\":\"s\",\"label\":\"S\",\"transport\":\"stdio\",\"enabled\":true,\"status\":\"disconnected\",\"futureField\":1}",
-        )!!
+        val row =
+            moshi.adapter(McpServerStatus::class.java).fromJson(
+                "{\"id\":\"s\",\"label\":\"S\",\"transport\":\"stdio\",\"enabled\":true,\"status\":\"disconnected\",\"futureField\":1}",
+            )!!
         assertEquals("s", row.id)
         assertTrue(row.enabled!!)
     }
@@ -87,10 +93,17 @@ class McpFixtureTest {
     @Test
     fun rowSerializesTimestampsAsStrings() {
         // int64 fields encode as protojson strings; counts stay numbers.
-        val encoded = moshi.adapter(McpServerStatus::class.java).toJson(
-            McpServerStatus(id = "s", transport = "stdio", enabled = true,
-                created_at = 1700000000000L, status = "disconnected", tool_count = 2),
-        )
+        val encoded =
+            moshi.adapter(McpServerStatus::class.java).toJson(
+                McpServerStatus(
+                    id = "s",
+                    transport = "stdio",
+                    enabled = true,
+                    created_at = 1700000000000L,
+                    status = "disconnected",
+                    tool_count = 2,
+                ),
+            )
         assertTrue("unexpected encoding: $encoded", encoded.contains("\"createdAt\":\"1700000000000\""))
         assertTrue("unexpected encoding: $encoded", encoded.contains("\"toolCount\":2"))
     }

@@ -3,15 +3,17 @@ package com.console.mobile.feature.terminal
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -32,48 +34,49 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.console.mobile.AppContainer
+import com.console.mobile.data.store.TerminalStatus
+import com.console.mobile.feature.terminal.native.NativeTerminalView
+import com.console.mobile.ui.components.common.new.EmptyView
+import com.console.mobile.ui.components.common.new.HeaderIconButton
+import com.console.mobile.ui.components.common.new.LoadingState
+import com.console.mobile.ui.components.common.new.PageHeader
+import com.console.mobile.ui.components.common.new.Section
+import com.console.mobile.ui.components.common.new.SectionDivider
+import com.console.mobile.ui.theme.ConsoleMonoFamily
+import com.console.mobile.ui.theme.NewTheme
+import console.v1.ProjectInfo
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
+import io.github.lyxnx.compose.ui.tablericons.outline.ChevronRight
+import io.github.lyxnx.compose.ui.tablericons.outline.Folder
 import io.github.lyxnx.compose.ui.tablericons.outline.FolderOpen
 import io.github.lyxnx.compose.ui.tablericons.outline.Keyboard
 import io.github.lyxnx.compose.ui.tablericons.outline.KeyboardOff
 import io.github.lyxnx.compose.ui.tablericons.outline.Trash
-import com.console.mobile.AppContainer
-import console.v1.ProjectInfo
-import com.console.mobile.data.store.TerminalStatus
-import com.console.mobile.feature.terminal.native.NativeTerminalView
-import com.console.mobile.ui.components.common.new.PageHeader
-import com.console.mobile.ui.theme.ConsoleMonoFamily
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import com.console.mobile.ui.components.common.new.HeaderIconButton
-import com.console.mobile.ui.components.common.new.EmptyView
-import com.console.mobile.ui.components.common.new.LoadingState
-import com.console.mobile.ui.components.common.new.Section
-import com.console.mobile.ui.components.common.new.SectionDivider
-import com.console.mobile.ui.theme.NewTheme
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.height
-import io.github.lyxnx.compose.ui.tablericons.outline.Folder
-import io.github.lyxnx.compose.ui.tablericons.outline.ChevronRight
 
-private data class ExtraKey(val label: String, val bytes: String)
-
-private val EXTRA_KEYS = listOf(
-    ExtraKey("Esc", "\u001B"),
-    ExtraKey("Tab", "\t"),
-    ExtraKey("↑", "\u001B[A"),
-    ExtraKey("↓", "\u001B[B"),
-    ExtraKey("←", "\u001B[D"),
-    ExtraKey("→", "\u001B[C"),
-    ExtraKey("Ctrl-C", "\u0003"),
+private data class ExtraKey(
+    val label: String,
+    val bytes: String,
 )
+
+private val EXTRA_KEYS =
+    listOf(
+        ExtraKey("Esc", "\u001B"),
+        ExtraKey("Tab", "\t"),
+        ExtraKey("↑", "\u001B[A"),
+        ExtraKey("↓", "\u001B[B"),
+        ExtraKey("←", "\u001B[D"),
+        ExtraKey("→", "\u001B[C"),
+        ExtraKey("Ctrl-C", "\u0003"),
+    )
 
 /**
  * Port of screens/terminal/terminal-screen.tsx + useTerminalScreen + extra-keys-bar.
@@ -92,7 +95,12 @@ fun TerminalScreen(onBack: () -> Unit) {
     val allProjects = projectState.allProjects
     val project = appState.selectedProjectId?.let { id -> allProjects.firstOrNull { it.id == id } }
     // A terminal runs on the server its project lives on.
-    val serverId = project?.let { p -> projectState.projectsByServer.entries.firstOrNull { (_, l) -> l.any { it.id == p.id } }?.key }
+    val serverId =
+        project?.let { p ->
+            projectState.projectsByServer.entries
+                .firstOrNull { (_, l) -> l.any { it.id == p.id } }
+                ?.key
+        }
     val needsProjectPick = project == null && allProjects.isNotEmpty()
     var terminalId by remember(project?.id, project?.path) { mutableStateOf<String?>(null) }
     var spawnError by remember(project?.id, project?.path) { mutableStateOf<String?>(null) }
@@ -105,16 +113,24 @@ fun TerminalScreen(onBack: () -> Unit) {
         terminalId = null
         spawnError = null
         try {
-            val live = withContext(Dispatchers.IO) {
-                AppContainer.terminalStateHolder.findLive(serverId ?: error("No server"), p.id, p.path)
-            }
+            val live =
+                withContext(Dispatchers.IO) {
+                    AppContainer.terminalStateHolder.findLive(serverId ?: error("No server"), p.id, p.path)
+                }
             if (live != null) {
                 terminalId = live
                 return@LaunchedEffect
             }
-            val spawned = withContext(Dispatchers.IO) {
-                AppContainer.terminalRepository.openTerminal(serverId = serverId ?: error("No server"), projectId = p.id, cwd = p.path, cols = 80, rows = 24)
-            }
+            val spawned =
+                withContext(Dispatchers.IO) {
+                    AppContainer.terminalRepository.openTerminal(
+                        serverId = serverId ?: error("No server"),
+                        projectId = p.id,
+                        cwd = p.path,
+                        cols = 80,
+                        rows = 24,
+                    )
+                }
             terminalId = spawned.id
         } catch (e: Exception) {
             spawnError = e.message ?: e.toString()
@@ -132,12 +148,22 @@ fun TerminalScreen(onBack: () -> Unit) {
         spawnError = null
         scope.launch {
             withContext(Dispatchers.IO) {
-                try { AppContainer.terminalRepository.kill(id) } catch (_: Exception) {}
+                try {
+                    AppContainer.terminalRepository.kill(id)
+                } catch (_: Exception) {
+                }
             }
             try {
-                val spawned = withContext(Dispatchers.IO) {
-                    AppContainer.terminalRepository.openTerminal(serverId = serverId ?: error("No server"), projectId = p.id, cwd = p.path, cols = 80, rows = 24)
-                }
+                val spawned =
+                    withContext(Dispatchers.IO) {
+                        AppContainer.terminalRepository.openTerminal(
+                            serverId = serverId ?: error("No server"),
+                            projectId = p.id,
+                            cwd = p.path,
+                            cols = 80,
+                            rows = 24,
+                        )
+                    }
                 terminalId = spawned.id
             } catch (e: Exception) {
                 spawnError = e.message ?: e.toString()
@@ -145,33 +171,49 @@ fun TerminalScreen(onBack: () -> Unit) {
         }
     }
 
-    val statusBanner = when {
-        spawnError != null -> "Failed to start terminal: $spawnError"
-        project == null -> if (allProjects.isEmpty()) "No projects yet — add a project first." else null
-        term?.status == TerminalStatus.Exited -> "Session ended."
-        term?.status == TerminalStatus.Error -> "Session error: ${term.error ?: "unknown"}"
-        else -> null
-    }
+    val statusBanner =
+        when {
+            spawnError != null -> "Failed to start terminal: $spawnError"
+            project == null -> if (allProjects.isEmpty()) "No projects yet — add a project first." else null
+            term?.status == TerminalStatus.Exited -> "Session ended."
+            term?.status == TerminalStatus.Error -> "Session error: ${term.error ?: "unknown"}"
+            else -> null
+        }
 
     Column(modifier = Modifier.fillMaxSize().background(NewTheme.Background).imePadding()) {
         PageHeader(
             title = "Terminal",
             onBack = onBack,
-            actions = if (term != null) {
-                {
-                    HeaderIconButton(TablerIcons.Outline.Trash, "Restart shell", onClick = ::killAndRespawn)
-                }
-            } else null,
+            actions =
+                if (term != null) {
+                    {
+                        HeaderIconButton(TablerIcons.Outline.Trash, "Restart shell", onClick = ::killAndRespawn)
+                    }
+                } else {
+                    null
+                },
         )
         if (statusBanner != null) {
-            Text(statusBanner, color = NewTheme.TextMuted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp))
+            Text(
+                statusBanner,
+                color = NewTheme.TextMuted,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
+            )
         }
         when {
-            needsProjectPick -> ProjectPicker(
-                projects = allProjects,
-                onSelect = { AppContainer.appStateHolder.setSelectedProjectId(it) },
-            )
-            project == null -> EmptyView(title = "No projects yet", description = "Add a project folder in Settings → Projects to open a shell.", icon = TablerIcons.Outline.FolderOpen, modifier = Modifier.fillMaxSize())
+            needsProjectPick ->
+                ProjectPicker(
+                    projects = allProjects,
+                    onSelect = { AppContainer.appStateHolder.setSelectedProjectId(it) },
+                )
+            project == null ->
+                EmptyView(
+                    title = "No projects yet",
+                    description = "Add a project folder in Settings → Projects to open a shell.",
+                    icon = TablerIcons.Outline.FolderOpen,
+                    modifier = Modifier.fillMaxSize(),
+                )
             else -> {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)) {
                     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
@@ -206,7 +248,12 @@ fun TerminalScreen(onBack: () -> Unit) {
 
 /** Hosts NativeTerminalView (Ghostty JNI renderer) inside Compose. */
 @Composable
-private fun GhosttyTerminalSurface(terminalId: String?, buffer: String, isRunning: Boolean, onViewChanged: (NativeTerminalView?) -> Unit) {
+private fun GhosttyTerminalSurface(
+    terminalId: String?,
+    buffer: String,
+    isRunning: Boolean,
+    onViewChanged: (NativeTerminalView?) -> Unit,
+) {
     val scope = rememberCoroutineScope()
     val terminalIdState = rememberUpdatedState(terminalId)
     AndroidView(
@@ -238,20 +285,48 @@ private fun GhosttyTerminalSurface(terminalId: String?, buffer: String, isRunnin
 }
 
 @Composable
-private fun ProjectPicker(projects: List<ProjectInfo>, onSelect: (String) -> Unit) {
-    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
+private fun ProjectPicker(
+    projects: List<ProjectInfo>,
+    onSelect: (String) -> Unit,
+) {
+    Column(
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 32.dp),
+    ) {
         Section("Select a project") {
             projects.forEachIndexed { index, p ->
                 Row(
                     modifier = Modifier.fillMaxWidth().clickable { onSelect(p.id) }.padding(horizontal = 18.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(TablerIcons.Outline.Folder, contentDescription = null, tint = NewTheme.TextPrimary, modifier = Modifier.size(24.dp))
+                    Icon(
+                        TablerIcons.Outline.Folder,
+                        contentDescription = null,
+                        tint = NewTheme.TextPrimary,
+                        modifier = Modifier.size(24.dp),
+                    )
                     Column(modifier = Modifier.weight(1f).padding(start = 16.dp)) {
                         Text(p.name, color = NewTheme.TextPrimary, fontSize = 17.sp)
-                        Text(p.path, color = NewTheme.TextMuted, fontSize = 12.sp, fontFamily = ConsoleMonoFamily, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 1.dp))
+                        Text(
+                            p.path,
+                            color = NewTheme.TextMuted,
+                            fontSize = 12.sp,
+                            fontFamily = ConsoleMonoFamily,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 1.dp),
+                        )
                     }
-                    Icon(TablerIcons.Outline.ChevronRight, contentDescription = null, tint = NewTheme.TextMuted, modifier = Modifier.size(20.dp))
+                    Icon(
+                        TablerIcons.Outline.ChevronRight,
+                        contentDescription = null,
+                        tint = NewTheme.TextMuted,
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
                 if (index < projects.lastIndex) SectionDivider(startInset = 58.dp)
             }
@@ -262,29 +337,57 @@ private fun ProjectPicker(projects: List<ProjectInfo>, onSelect: (String) -> Uni
 /** PTY control strip: extra keys the soft keyboard cannot produce. */
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
-private fun ExtraKeysBar(onToggleKeyboard: (keyboardVisible: Boolean) -> Unit, onExtraKey: (String) -> Unit) {
+private fun ExtraKeysBar(
+    onToggleKeyboard: (keyboardVisible: Boolean) -> Unit,
+    onExtraKey: (String) -> Unit,
+) {
     // Ask the system instead of tracking a flag: Back or a swipe can dismiss the IME behind our back.
     val kbVisible = WindowInsets.isImeVisible
     Row(
-        modifier = Modifier.fillMaxWidth().background(NewTheme.Background).horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 8.dp),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .background(
+                    NewTheme.Background,
+                ).horizontalScroll(rememberScrollState())
+                .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(
-            modifier = Modifier.size(38.dp).clip(RoundedCornerShape(NewTheme.ChipRadius)).background(NewTheme.Card)
-                .clickable(onClickLabel = "Toggle keyboard") { onToggleKeyboard(kbVisible) },
+            modifier =
+                Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(NewTheme.ChipRadius))
+                    .background(NewTheme.Card)
+                    .clickable(onClickLabel = "Toggle keyboard") { onToggleKeyboard(kbVisible) },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(if (kbVisible) TablerIcons.Outline.KeyboardOff else TablerIcons.Outline.Keyboard, contentDescription = "Toggle keyboard", tint = NewTheme.TextSecondary, modifier = Modifier.size(18.dp))
+            Icon(
+                if (kbVisible) TablerIcons.Outline.KeyboardOff else TablerIcons.Outline.Keyboard,
+                contentDescription = "Toggle keyboard",
+                tint = NewTheme.TextSecondary,
+                modifier = Modifier.size(18.dp),
+            )
         }
         EXTRA_KEYS.forEach { k -> KeyButton(label = k.label, onClick = { onExtraKey(k.bytes) }) }
     }
 }
 
 @Composable
-private fun KeyButton(label: String, onClick: () -> Unit) {
+private fun KeyButton(
+    label: String,
+    onClick: () -> Unit,
+) {
     Box(
-        modifier = Modifier.height(38.dp).clip(RoundedCornerShape(NewTheme.ChipRadius)).background(NewTheme.Card).clickable(onClick = onClick).padding(horizontal = 14.dp),
+        modifier =
+            Modifier
+                .height(
+                    38.dp,
+                ).clip(RoundedCornerShape(NewTheme.ChipRadius))
+                .background(NewTheme.Card)
+                .clickable(onClick = onClick)
+                .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(label, color = NewTheme.TextSecondary, fontSize = 13.sp, fontFamily = ConsoleMonoFamily)

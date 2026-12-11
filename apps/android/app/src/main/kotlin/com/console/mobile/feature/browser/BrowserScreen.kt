@@ -6,8 +6,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,7 +71,10 @@ private fun BrowserStartPage() {
 }
 
 @Composable
-private fun BrowserErrorPage(error: BrowserPageError, onRetry: () -> Unit) {
+private fun BrowserErrorPage(
+    error: BrowserPageError,
+    onRetry: () -> Unit,
+) {
     Box(
         modifier = Modifier.fillMaxSize().background(NewTheme.Background),
         contentAlignment = Alignment.Center,

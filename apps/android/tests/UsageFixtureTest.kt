@@ -16,20 +16,22 @@ import java.io.File
  * proto/testdata/usage and are shared by Go, Rust, and Kotlin.
  */
 class UsageFixtureTest {
-    private val moshi: Moshi = Moshi.Builder()
-        .add(WireJsonAdapterFactory())
-        .build()
+    private val moshi: Moshi =
+        Moshi
+            .Builder()
+            .add(WireJsonAdapterFactory())
+            .build()
     private val reportAdapter = moshi.adapter(UsageReport::class.java)
-    private val mapAdapter = moshi.adapter<Map<String, UsageReport?>>(
-        Types.newParameterizedType(
-            Map::class.java,
-            String::class.java,
-            UsageReport::class.java,
-        ),
-    )
+    private val mapAdapter =
+        moshi.adapter<Map<String, UsageReport?>>(
+            Types.newParameterizedType(
+                Map::class.java,
+                String::class.java,
+                UsageReport::class.java,
+            ),
+        )
 
-    private fun fixture(name: String): String =
-        File("../../../proto/testdata/usage/$name").readText().trim()
+    private fun fixture(name: String): String = File("../../../proto/testdata/usage/$name").readText().trim()
 
     @Test
     fun decodesGoldenReportFixture() {
@@ -59,17 +61,19 @@ class UsageFixtureTest {
 
     @Test
     fun ignoresUnknownFields() {
-        val msg = reportAdapter.fromJson(
-            "{\"provider\":\"c\",\"fetchedAt\":\"1\",\"limits\":[],\"metadata\":{\"x\":1},\"raw\":{},\"resetCredits\":{\"availableCount\":2}}",
-        )!!
+        val msg =
+            reportAdapter.fromJson(
+                "{\"provider\":\"c\",\"fetchedAt\":\"1\",\"limits\":[],\"metadata\":{\"x\":1},\"raw\":{},\"resetCredits\":{\"availableCount\":2}}",
+            )!!
         assertEquals("c", msg.provider)
     }
 
     @Test
     fun serializesCamelCaseStrings() {
-        val encoded = reportAdapter.toJson(
-            UsageReport(provider = "c", fetched_at = 1L),
-        )
+        val encoded =
+            reportAdapter.toJson(
+                UsageReport(provider = "c", fetched_at = 1L),
+            )
         assertTrue("unexpected encoding: $encoded", encoded.contains("fetchedAt"))
         assertTrue("unexpected encoding: $encoded", !encoded.contains("limits"))
     }

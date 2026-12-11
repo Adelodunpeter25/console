@@ -14,13 +14,14 @@ import java.io.File
  * proto/testdata/session and are shared by Go, Rust, and Kotlin.
  */
 class SessionQueueFixtureTest {
-    private val moshi: Moshi = Moshi.Builder()
-        .add(WireJsonAdapterFactory())
-        .build()
+    private val moshi: Moshi =
+        Moshi
+            .Builder()
+            .add(WireJsonAdapterFactory())
+            .build()
     private val adapter = moshi.adapter(QueuedPrompt::class.java)
 
-    private fun fixture(name: String): String =
-        File("../../../proto/testdata/session/$name").readText().trim()
+    private fun fixture(name: String): String = File("../../../proto/testdata/session/$name").readText().trim()
 
     @Test
     fun decodesGoldenQueueFixture() {
@@ -46,18 +47,20 @@ class SessionQueueFixtureTest {
 
     @Test
     fun ignoresUnknownFields() {
-        val msg = adapter.fromJson(
-            "{\"id\":\"q\",\"sessionId\":\"s\",\"prompt\":\"hi\",\"createdAt\":\"2024-05-01T12:00:00Z\",\"futureField\":1}",
-        )!!
+        val msg =
+            adapter.fromJson(
+                "{\"id\":\"q\",\"sessionId\":\"s\",\"prompt\":\"hi\",\"createdAt\":\"2024-05-01T12:00:00Z\",\"futureField\":1}",
+            )!!
         assertEquals("q", msg.id)
     }
 
     @Test
     fun omitsAbsentOptionals() {
         // Optional model/provider/approval stay absent (never empty strings).
-        val encoded = adapter.toJson(
-            QueuedPrompt(id = "q", session_id = "s", prompt = "hi", created_at = "2024-05-01T12:00:00Z"),
-        )
+        val encoded =
+            adapter.toJson(
+                QueuedPrompt(id = "q", session_id = "s", prompt = "hi", created_at = "2024-05-01T12:00:00Z"),
+            )
         assertTrue("unexpected encoding: $encoded", !encoded.contains("modelId"))
         assertTrue("unexpected encoding: $encoded", !encoded.contains("thinkingLevel"))
         assertTrue("unexpected encoding: $encoded", encoded.contains("\"createdAt\":\"2024-05-01T12:00:00Z\""))

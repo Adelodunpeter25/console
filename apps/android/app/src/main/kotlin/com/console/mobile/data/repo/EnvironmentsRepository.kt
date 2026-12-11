@@ -42,13 +42,17 @@ class EnvironmentsRepository(
         environmentsState.set(EnvironmentsState(environments = preferencesStore.loadEnvironments()))
     }
 
-    fun addEnvironment(name: String, rawUrl: String): Environment {
+    fun addEnvironment(
+        name: String,
+        rawUrl: String,
+    ): Environment {
         val url = rawUrl.trim().trimEnd('/')
-        val env = Environment(
-            id = "env_" + UUID.randomUUID().toString().take(6),
-            name = name.trim(),
-            url = url,
-        )
+        val env =
+            Environment(
+                id = "env_" + UUID.randomUUID().toString().take(6),
+                name = name.trim(),
+                url = url,
+            )
         val next = environmentsState.state.value.environments + env
         environmentsState.set(environmentsState.state.value.copy(environments = next))
         preferencesStore.saveEnvironments(next)
@@ -61,9 +65,14 @@ class EnvironmentsRepository(
      * Used after pairing: the pairing URL named the server, and an existing
      * environment for the same address is reused rather than duplicated.
      */
-    fun connectUrl(name: String, rawUrl: String): Environment {
+    fun connectUrl(
+        name: String,
+        rawUrl: String,
+    ): Environment {
         val url = rawUrl.trim().trimEnd('/')
-        val existing = environmentsState.state.value.environments.firstOrNull { it.url.trimEnd('/') == url }
+        val existing =
+            environmentsState.state.value.environments
+                .firstOrNull { it.url.trimEnd('/') == url }
         if (existing != null) {
             onServersChanged()
             return existing
@@ -76,15 +85,19 @@ class EnvironmentsRepository(
      * not lose the entry the user typed. An existing environment for the same
      * address is reused rather than duplicated. Nothing is loaded yet.
      */
-    fun saveEnvironment(name: String, rawUrl: String): Environment {
+    fun saveEnvironment(
+        name: String,
+        rawUrl: String,
+    ): Environment {
         val url = rawUrl.trim().trimEnd('/')
         val current = environmentsState.state.value
         current.environments.firstOrNull { it.url.trimEnd('/') == url }?.let { return it }
-        val env = Environment(
-            id = "env_" + UUID.randomUUID().toString().take(6),
-            name = name.trim(),
-            url = url,
-        )
+        val env =
+            Environment(
+                id = "env_" + UUID.randomUUID().toString().take(6),
+                name = name.trim(),
+                url = url,
+            )
         val next = current.environments + env
         environmentsState.set(current.copy(environments = next))
         preferencesStore.saveEnvironments(next)
@@ -107,7 +120,11 @@ class EnvironmentsRepository(
         onServersChanged()
     }
 
-    fun updateEnvironment(id: String, name: String? = null, url: String? = null) {
+    fun updateEnvironment(
+        id: String,
+        name: String? = null,
+        url: String? = null,
+    ) {
         val current = environmentsState.state.value
         val old = current.environments.firstOrNull { it.id == id } ?: return
         val newUrl = url?.trim()?.trimEnd('/') ?: old.url
@@ -122,16 +139,20 @@ class EnvironmentsRepository(
             onServerGone(id)
         }
 
-        val updated = current.environments.map {
-            if (it.id == id) it.copy(name = newName, url = newUrl) else it
-        }
+        val updated =
+            current.environments.map {
+                if (it.id == id) it.copy(name = newName, url = newUrl) else it
+            }
         environmentsState.set(current.copy(environments = updated))
         preferencesStore.saveEnvironments(updated)
         if (urlChanged) onServersChanged()
     }
 
     fun deactivate() {
-        onChatsGone(chatState.sessions.value.keys.toList())
+        onChatsGone(
+            chatState.sessions.value.keys
+                .toList(),
+        )
         chatState.clearAll()
         sessionState.clearAll()
         appState.clearSelections()
@@ -165,7 +186,10 @@ class EnvironmentsRepository(
     }
 
     private fun goneChatIds(envId: String): Set<String> =
-        projectState.state.value.sessionsOf(envId).map { it.id }.toSet()
+        projectState.state.value
+            .sessionsOf(envId)
+            .map { it.id }
+            .toSet()
 
     /** Forget the chats a server owns: stop their runs and drop their local state. */
     private fun forgetChatsOf(envId: String) {
@@ -174,5 +198,4 @@ class EnvironmentsRepository(
         onChatsGone(ids)
         ids.forEach { sessionState.remove(it) }
     }
-
 }

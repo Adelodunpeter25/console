@@ -99,15 +99,20 @@ class ImageAttachment(
 
 /** The on-the-wire / on-disk shape of an [ImageAttachment]. */
 @Serializable
-private data class ImageAttachmentWire(val data: String, val mimeType: String)
+private data class ImageAttachmentWire(
+    val data: String,
+    val mimeType: String,
+)
 
 object ImageAttachmentSerializer : kotlinx.serialization.KSerializer<ImageAttachment> {
     private val wire = ImageAttachmentWire.serializer()
 
     override val descriptor: kotlinx.serialization.descriptors.SerialDescriptor get() = wire.descriptor
 
-    override fun serialize(encoder: kotlinx.serialization.encoding.Encoder, value: ImageAttachment) =
-        wire.serialize(encoder, ImageAttachmentWire(encodeBase64(value.bytes), value.mimeType))
+    override fun serialize(
+        encoder: kotlinx.serialization.encoding.Encoder,
+        value: ImageAttachment,
+    ) = wire.serialize(encoder, ImageAttachmentWire(encodeBase64(value.bytes), value.mimeType))
 
     override fun deserialize(decoder: kotlinx.serialization.encoding.Decoder): ImageAttachment {
         val w = wire.deserialize(decoder)
@@ -119,27 +124,31 @@ private var attachmentSeq = 0L
 
 internal fun newAttachmentId(): String = "att-${++attachmentSeq}"
 
-internal fun encodeBase64(bytes: ByteArray): String =
-    android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+internal fun encodeBase64(bytes: ByteArray): String = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
 
 /** Returns an empty array for undecodable input rather than throwing, so one
  * corrupt cached attachment cannot drop the whole draft. */
-internal fun decodeBase64(data: String): ByteArray = try {
-    if (data.isBlank()) ByteArray(0) else android.util.Base64.decode(data, android.util.Base64.DEFAULT)
-} catch (_: Exception) {
-    ByteArray(0)
-}
+internal fun decodeBase64(data: String): ByteArray =
+    try {
+        if (data.isBlank()) ByteArray(0) else android.util.Base64.decode(data, android.util.Base64.DEFAULT)
+    } catch (_: Exception) {
+        ByteArray(0)
+    }
 
 // QueuedPrompt moved to the shared protobuf schema (console.v1.QueuedPrompt
 // from proto/console/v1): attachments/annotations reuse the message schema,
 // created_at stays the server's RFC3339 string, optionals stay absent.
 
 @Serializable
-data class OAuthLoginUrlDto(val provider: String)
+data class OAuthLoginUrlDto(
+    val provider: String,
+)
 
 /** Body of POST /api/auth/github/pat. The token is sent once and never kept. */
 @Serializable
-data class GitHubTokenDto(val token: String)
+data class GitHubTokenDto(
+    val token: String,
+)
 
 /**
  * One repository from GET /api/github/repos — the connected account's repos,
@@ -165,13 +174,22 @@ data class GithubRepo(
  * explicitly rather than relying on a naming strategy.
  */
 @Serializable
-data class ProviderCredentialRequest(val apiKey: String)
+data class ProviderCredentialRequest(
+    val apiKey: String,
+)
 
 @Serializable
-data class OAuthCallbackDto(val provider: String, val code: String, val state: String? = null)
+data class OAuthCallbackDto(
+    val provider: String,
+    val code: String,
+    val state: String? = null,
+)
 
 @Serializable
-data class AnswerQuestionDto(val requestId: String, val answer: JsonElement)
+data class AnswerQuestionDto(
+    val requestId: String,
+    val answer: JsonElement,
+)
 
 // SlashCommandInfo and FileSearchResponse moved to the shared protobuf schema
 // (console.v1 from proto/console/v1/assist.proto): SlashCommandInfo is now
@@ -224,6 +242,9 @@ data class SessionBootstrapResponse(
 // from proto/console/v1): status codes stay plain strings, numstat counts
 // narrow to uint32 so they stay JSON numbers.
 
-
 @Serializable
-data class FsChangeEvent(val type: String = "fsChange", val projectPath: String, val eventPath: String? = null)
+data class FsChangeEvent(
+    val type: String = "fsChange",
+    val projectPath: String,
+    val eventPath: String? = null,
+)

@@ -24,11 +24,22 @@ data class ConfirmOptions(
 object ConfirmDialogBus {
     private val _state = MutableStateFlow<ConfirmOptions?>(null)
     val state: StateFlow<ConfirmOptions?> = _state.asStateFlow()
-    fun show(title: String, message: String? = null, buttons: List<ConfirmButton> = listOf(ConfirmButton("OK"))) {
+
+    fun show(
+        title: String,
+        message: String? = null,
+        buttons: List<ConfirmButton> = listOf(ConfirmButton("OK")),
+    ) {
         _state.value = ConfirmOptions(title, message, buttons)
     }
-    fun hide() { _state.value = null }
+
+    fun hide() {
+        _state.value = null
+    }
 }
 
-fun confirmAlert(title: String, message: String? = null, buttons: List<ConfirmButton> = listOf(ConfirmButton("OK"))) =
-    ConfirmDialogBus.show(title, message, buttons)
+fun confirmAlert(
+    title: String,
+    message: String? = null,
+    buttons: List<ConfirmButton> = listOf(ConfirmButton("OK")),
+) = ConfirmDialogBus.show(title, message, buttons)

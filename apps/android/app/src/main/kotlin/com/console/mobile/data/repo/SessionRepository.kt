@@ -3,35 +3,34 @@ package com.console.mobile.data.repo
 import com.console.mobile.AppContainer
 import com.console.mobile.core.notification.LocalNotificationPresenter
 import com.console.mobile.core.util.changeSummary
-import com.console.mobile.data.api.ConsoleApi
 import com.console.mobile.data.api.ServerConnections
-import com.console.mobile.data.store.EnvironmentsStateHolder
 import com.console.mobile.data.model.ApprovalMode
-import com.console.mobile.data.store.ProjectStateHolder
-import com.console.mobile.data.store.ServerHealth
-import com.console.mobile.data.store.AppStateHolder
-import com.console.mobile.data.model.SessionStatus
-import com.console.mobile.data.model.UpdateSessionDto
 import com.console.mobile.data.model.CreateSessionDto
 import com.console.mobile.data.model.SessionDetailResponse
 import com.console.mobile.data.model.SessionPrompt
+import com.console.mobile.data.model.SessionStatus
+import com.console.mobile.data.model.UpdateSessionDto
+import com.console.mobile.data.model.toList
+import com.console.mobile.data.store.AppStateHolder
+import com.console.mobile.data.store.ChatStateHolder
+import com.console.mobile.data.store.EnvironmentsStateHolder
+import com.console.mobile.data.store.ProjectStateHolder
+import com.console.mobile.data.store.ServerHealth
+import com.console.mobile.data.store.SessionStateHolder
+import com.console.mobile.data.store.SessionViewState
 import console.v1.FileChangeSummary
 import console.v1.SessionFileChange
 import console.v1.SessionHeader
 import console.v1.SessionListItem
-import com.console.mobile.data.model.toList
-import com.console.mobile.data.store.ChatStateHolder
-import com.console.mobile.data.store.SessionStateHolder
-import com.console.mobile.data.store.SessionViewState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -62,6 +61,7 @@ class SessionRepository(
         // live stream (loadTurns dedupes by turn id and keeps the local tail).
         chatRepo.refetchOnStreamReset = { sessionId -> scope.launch { loadDetail(sessionId) } }
     }
+
     companion object {
         /**
          * Newest-page size when a bootstrap fetch fails and the chat is loaded
@@ -69,13 +69,19 @@ class SessionRepository(
          * [OLDER_PAGE]; bootstrap itself carries a smaller opening page.
          */
         const val FIRST_PAGE = 40
+
         /** Older-page size once the user scrolls to the top. */
         const val OLDER_PAGE = 40
     }
 
     /** Refresh every saved server's chats and projects; the jobs can be awaited. */
     fun loadAllServers(): List<Job> {
-        val envs = environmentsState?.state?.value?.environments.orEmpty()
+        val envs =
+            environmentsState
+                ?.state
+                ?.value
+                ?.environments
+                .orEmpty()
         connections?.sync(envs)
         return envs.mapNotNull { loadServer(it.id) }
     }
@@ -83,16 +89,22 @@ class SessionRepository(
     /** Refresh one server's chats and projects. */
     fun loadServer(serverId: String): Job? {
         val registry = connections ?: return null
-        val env = environmentsState?.state?.value?.environments?.firstOrNull { it.id == serverId } ?: return null
+        val env =
+            environmentsState
+                ?.state
+                ?.value
+                ?.environments
+                ?.firstOrNull { it.id == serverId } ?: return null
         val connection = registry.upsert(env)
         return scope.launch {
             projectState.setServerLoading(serverId, true)
             try {
-                val (serverSessions, serverProjects) = withContext(Dispatchers.IO) {
-                    val withCursor = connection.api.getSessionsWithCursor()
-                    eventBusCursors?.note(serverId, withCursor.seq)
-                    withCursor.sessions to connection.api.getProjects()
-                }
+                val (serverSessions, serverProjects) =
+                    withContext(Dispatchers.IO) {
+                        val withCursor = connection.api.getSessionsWithCursor()
+                        eventBusCursors?.note(serverId, withCursor.seq)
+                        withCursor.sessions to connection.api.getProjects()
+                    }
                 registry.report(serverId, null)
                 projectState.setServerSessions(serverId, serverSessions)
                 projectState.setServerProjects(serverId, serverProjects)
@@ -100,7 +112,9 @@ class SessionRepository(
                 projectState.setServerHealth(serverId, ServerHealth.Online)
                 sessions.setStatuses(
                     serverSessions.associate { h ->
-                        h.id to com.console.mobile.data.model.SessionStatus.fromValue(h.status)
+                        h.id to
+                            com.console.mobile.data.model.SessionStatus
+                                .fromValue(h.status)
                     },
                 )
             } catch (e: Exception) {
@@ -124,7 +138,11 @@ class SessionRepository(
      * saved server lists this chat, and the caller must not fetch it at all.
      */
     private suspend fun awaitOwner(sessionId: String): Boolean {
-        if (com.console.mobile.core.chat.isNewChatId(sessionId)) return true
+        if (com.console.mobile.core.chat
+                .isNewChatId(sessionId)
+        ) {
+            return true
+        }
         if (router.serverIdFor(sessionId) != null) return true
         return router.awaitServerId(sessionId) != null
     }
@@ -149,21 +167,28 @@ class SessionRepository(
     }
 
     /** A chat's header from whichever server's list has it. */
-    private fun headerOf(id: String): SessionListItem? =
-        findSessionHeader(id, projectState.state.value.sessionsByServer)
+    private fun headerOf(id: String): SessionListItem? = findSessionHeader(id, projectState.state.value.sessionsByServer)
 
     suspend fun searchSessions(query: String) {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return
         val registry = connections ?: return
-        for (env in environmentsState?.state?.value?.environments.orEmpty()) {
+        for (env in environmentsState
+            ?.state
+            ?.value
+            ?.environments
+            .orEmpty()) {
             val connection = registry.upsert(env)
             try {
                 val list = withContext(Dispatchers.IO) { connection.api.getSessions(query = trimmed) }
                 withContext(Dispatchers.Main.immediate) {
                     projectState.mergeSessions(env.id, list)
                     list.forEach { h ->
-                        sessions.setStatus(h.id, com.console.mobile.data.model.SessionStatus.fromValue(h.status))
+                        sessions.setStatus(
+                            h.id,
+                            com.console.mobile.data.model.SessionStatus
+                                .fromValue(h.status),
+                        )
                     }
                 }
             } catch (_: Exception) {
@@ -194,8 +219,14 @@ class SessionRepository(
     }
 
     /** Open a new chat locally; nothing reaches the server until [commitNewChat]. */
-    fun startNewChat(serverId: String?, projectId: String?, cwd: String?): String {
-        val id = com.console.mobile.core.chat.newChatId()
+    fun startNewChat(
+        serverId: String?,
+        projectId: String?,
+        cwd: String?,
+    ): String {
+        val id =
+            com.console.mobile.core.chat
+                .newChatId()
         sessions.setView(
             id,
             SessionViewState(
@@ -216,21 +247,38 @@ class SessionRepository(
      * commit time and against the provider catalog respectively). A draft push
      * is scheduled so the synced floating draft follows the new server.
      */
-    fun setNewChatServer(id: String, serverId: String) {
-        if (!com.console.mobile.core.chat.isNewChatId(id)) return
-        val first = projectState.state.value.projectsOf(serverId).firstOrNull()
+    fun setNewChatServer(
+        id: String,
+        serverId: String,
+    ) {
+        if (!com.console.mobile.core.chat
+                .isNewChatId(id)
+        ) {
+            return
+        }
+        val first =
+            projectState.state.value
+                .projectsOf(serverId)
+                .firstOrNull()
         sessions.setView(id, sessions.getView(id).onServer(serverId, first))
         chatRepo.scheduleDraftPush(id)
     }
 
     fun discardNewChat(id: String) {
-        if (!com.console.mobile.core.chat.isNewChatId(id)) return
+        if (!com.console.mobile.core.chat
+                .isNewChatId(id)
+        ) {
+            return
+        }
         // The composer text stays in chats so it persists and returns on the next new chat.
         sessions.removeView(id)
     }
 
     /** The result of committing a new chat to the server. */
-    data class CommitResult(val sessionId: String, val worktreeLaunched: Boolean)
+    data class CommitResult(
+        val sessionId: String,
+        val worktreeLaunched: Boolean,
+    )
 
     /**
      * Create the real session from a new chat's picks, move its composer over,
@@ -253,11 +301,12 @@ class SessionRepository(
         if (view.worktreePending && view.worktreeBase != null && view.sessionCwd != null) {
             val base = view.worktreeBase
             val cwd = view.sessionCwd
-            val branches = try {
-                withContext(Dispatchers.IO) { api.listBranches(cwd) }
-            } catch (_: Exception) {
-                null
-            }
+            val branches =
+                try {
+                    withContext(Dispatchers.IO) { api.listBranches(cwd) }
+                } catch (_: Exception) {
+                    null
+                }
             val names = branches?.branches?.map { it.name }.orEmpty()
             if (names.isNotEmpty() && base !in names) {
                 view = view.copy(worktreeBase = null)
@@ -267,31 +316,37 @@ class SessionRepository(
         val draft = chats.get(draftId)
         val prompt = draft.input.trim()
         if (view.worktreePending && prompt.isNotEmpty()) {
-            val created = withContext(Dispatchers.IO) {
-                api.launchWorktreeSession(
-                    com.console.mobile.data.model.LaunchWorktreeDto(
-                        cwd = view.sessionCwd,
-                        projectId = view.projectId,
-                        title = null,
-                        modelId = view.sessionModelId,
-                        provider = view.sessionProvider,
-                        approvalMode = view.approvalMode,
-                        thinkingLevel = view.thinkingLevel,
-                        worktree = com.console.mobile.data.model.CreateWorktreeDto(baseBranch = view.worktreeBase),
-                        prompt = com.console.mobile.data.model.RunPromptDto(
-                            prompt = prompt,
+            val created =
+                withContext(Dispatchers.IO) {
+                    api.launchWorktreeSession(
+                        com.console.mobile.data.model.LaunchWorktreeDto(
+                            cwd = view.sessionCwd,
+                            projectId = view.projectId,
+                            title = null,
                             modelId = view.sessionModelId,
                             provider = view.sessionProvider,
                             approvalMode = view.approvalMode,
                             thinkingLevel = view.thinkingLevel,
-                            // The serializer base64-encodes raw bytes at the
-                            // request boundary.
-                            attachments = draft.attachments,
-                            contextFiles = com.console.mobile.core.util.mentionPaths(prompt),
+                            worktree =
+                                com.console.mobile.data.model
+                                    .CreateWorktreeDto(baseBranch = view.worktreeBase),
+                            prompt =
+                                com.console.mobile.data.model.RunPromptDto(
+                                    prompt = prompt,
+                                    modelId = view.sessionModelId,
+                                    provider = view.sessionProvider,
+                                    approvalMode = view.approvalMode,
+                                    thinkingLevel = view.thinkingLevel,
+                                    // The serializer base64-encodes raw bytes at the
+                                    // request boundary.
+                                    attachments = draft.attachments,
+                                    contextFiles =
+                                        com.console.mobile.core.util
+                                            .mentionPaths(prompt),
+                                ),
                         ),
-                    ),
-                )
-            }
+                    )
+                }
             withContext(Dispatchers.Main.immediate) {
                 projectState.prependSession(serverId, created.toList().copy(title_pending = true))
                 applyHeader(created.id, created)
@@ -301,27 +356,39 @@ class SessionRepository(
                 // The prompt lives on the server now; show it optimistically
                 // above the "Creating worktree…" banner while the worktree
                 // provisions, and start the new chat's composer clean.
-                val contextFiles = com.console.mobile.core.util.mentionPaths(prompt)
-                val optimisticUserMessage = com.console.mobile.data.model.UserMessage(
-                    id = com.console.mobile.core.chat.newMessageId(),
-                    createdAt = System.currentTimeMillis(),
-                    content = prompt,
-                    attachments = draft.attachments.map {
-                        com.console.mobile.data.model.ImagePart(
-                            data = com.console.mobile.data.model.encodeBase64(it.bytes),
-                            mimeType = it.mimeType,
-                        )
-                    },
-                    contextFiles = contextFiles,
-                    approvalMode = view.approvalMode.takeIf { it.isNotBlank() },
-                )
+                val contextFiles =
+                    com.console.mobile.core.util
+                        .mentionPaths(prompt)
+                val optimisticUserMessage =
+                    com.console.mobile.data.model.UserMessage(
+                        id =
+                            com.console.mobile.core.chat
+                                .newMessageId(),
+                        createdAt = System.currentTimeMillis(),
+                        content = prompt,
+                        attachments =
+                            draft.attachments.map {
+                                com.console.mobile.data.model.ImagePart(
+                                    data =
+                                        com.console.mobile.data.model
+                                            .encodeBase64(it.bytes),
+                                    mimeType = it.mimeType,
+                                )
+                            },
+                        contextFiles = contextFiles,
+                        approvalMode = view.approvalMode.takeIf { it.isNotBlank() },
+                    )
                 chats.update(created.id) { state ->
                     state.copy(
-                        turns = state.turns + com.console.mobile.core.chat.TranscriptTurn(
-                            id = com.console.mobile.core.chat.newMessageId(),
-                            createdAt = optimisticUserMessage.createdAt,
-                            userMessage = optimisticUserMessage,
-                        ),
+                        turns =
+                            state.turns +
+                                com.console.mobile.core.chat.TranscriptTurn(
+                                    id =
+                                        com.console.mobile.core.chat
+                                            .newMessageId(),
+                                    createdAt = optimisticUserMessage.createdAt,
+                                    userMessage = optimisticUserMessage,
+                                ),
                         input = "",
                         attachments = emptyList(),
                         draftUpdatedAt = null,
@@ -337,20 +404,28 @@ class SessionRepository(
             watchWorktreeLaunch(created.id)
             return CommitResult(created.id, worktreeLaunched = true)
         }
-        val created = withContext(Dispatchers.IO) {
-            api.createSession(
-                CreateSessionDto(
-                    cwd = view.sessionCwd,
-                    projectId = view.projectId,
-                    modelId = view.sessionModelId,
-                    provider = view.sessionProvider,
-                    title = null,
-                    approvalMode = view.approvalMode,
-                    thinkingLevel = view.thinkingLevel,
-                    worktree = if (view.worktreePending) com.console.mobile.data.model.CreateWorktreeDto(baseBranch = view.worktreeBase) else null,
-                ),
-            )
-        }
+        val created =
+            withContext(Dispatchers.IO) {
+                api.createSession(
+                    CreateSessionDto(
+                        cwd = view.sessionCwd,
+                        projectId = view.projectId,
+                        modelId = view.sessionModelId,
+                        provider = view.sessionProvider,
+                        title = null,
+                        approvalMode = view.approvalMode,
+                        thinkingLevel = view.thinkingLevel,
+                        worktree =
+                            if (view.worktreePending) {
+                                com.console.mobile.data.model.CreateWorktreeDto(
+                                    baseBranch = view.worktreeBase,
+                                )
+                            } else {
+                                null
+                            },
+                    ),
+                )
+            }
         withContext(Dispatchers.Main.immediate) {
             // The prompt is about to be sent, so the row reads "Generating title…" like desktop.
             projectState.prependSession(serverId, created.toList().copy(title_pending = true))
@@ -382,11 +457,12 @@ class SessionRepository(
             // One `git worktree add` is seconds; five minutes is a generous ceiling.
             repeat(300) {
                 delay(1000)
-                val detail = try {
-                    withContext(Dispatchers.IO) { router.apiFor(sessionId).getSession(sessionId, 1, null) }
-                } catch (_: Exception) {
-                    return@repeat
-                }
+                val detail =
+                    try {
+                        withContext(Dispatchers.IO) { router.apiFor(sessionId).getSession(sessionId, 1, null) }
+                    } catch (_: Exception) {
+                        return@repeat
+                    }
                 // A worktree on the header means provisioning is done even if
                 // the server's in-memory launch flag was never cleared (crash
                 // between attach and clear, or a restart).
@@ -421,24 +497,32 @@ class SessionRepository(
         }
     }
 
-    private fun updateNewChat(id: String, dto: UpdateSessionDto): SessionListItem {
+    private fun updateNewChat(
+        id: String,
+        dto: UpdateSessionDto,
+    ): SessionListItem {
         val view = sessions.getView(id)
-        val next = when {
-            dto.clearProject -> view.copy(sessionCwd = null, projectId = null, projectCleared = true)
-            dto.cwd != null -> view.copy(sessionCwd = dto.cwd, projectId = null, projectCleared = false)
-            else -> view
-        }.let {
-            it.copy(
-                sessionModelId = dto.modelId ?: it.sessionModelId,
-                sessionProvider = dto.provider ?: it.sessionProvider,
-                approvalMode = dto.approvalMode ?: it.approvalMode,
-                thinkingLevel = dto.thinkingLevel ?: it.thinkingLevel,
-            )
-        }
+        val next =
+            when {
+                dto.clearProject -> view.copy(sessionCwd = null, projectId = null, projectCleared = true)
+                dto.cwd != null -> view.copy(sessionCwd = dto.cwd, projectId = null, projectCleared = false)
+                else -> view
+            }.let {
+                it.copy(
+                    sessionModelId = dto.modelId ?: it.sessionModelId,
+                    sessionProvider = dto.provider ?: it.sessionProvider,
+                    approvalMode = dto.approvalMode ?: it.approvalMode,
+                    thinkingLevel = dto.thinkingLevel ?: it.thinkingLevel,
+                )
+            }
         sessions.setView(id, next)
         chatRepo.scheduleDraftPush(id)
         return com.console.mobile.core.chat.createEphemeralDraftHeader(
-            id, com.console.mobile.core.chat.createChatSessionState(), next.projectId, next.sessionCwd,
+            id,
+            com.console.mobile.core.chat
+                .createChatSessionState(),
+            next.projectId,
+            next.sessionCwd,
         )
     }
 
@@ -448,7 +532,10 @@ class SessionRepository(
         chatRepo.scheduleDraftPush(id)
     }
 
-    fun setNewChatWorktreeBase(id: String, base: String?) {
+    fun setNewChatWorktreeBase(
+        id: String,
+        base: String?,
+    ) {
         val next = sessions.getView(id).copy(worktreeBase = base)
         sessions.setView(id, next)
         chatRepo.scheduleDraftPush(id)
@@ -461,36 +548,49 @@ class SessionRepository(
         chatRepo.scheduleDraftPush(id)
     }
 
-    fun updateLocalApprovalMode(sessionId: String, mode: String) {
+    fun updateLocalApprovalMode(
+        sessionId: String,
+        mode: String,
+    ) {
         sessions.updateApprovalMode(sessionId, mode)
     }
 
-
-
-    suspend fun updateSession(id: String, dto: UpdateSessionDto): SessionListItem = withContext(Dispatchers.IO) {
-        if (com.console.mobile.core.chat.isNewChatId(id)) return@withContext updateNewChat(id, dto)
-        val updated = router.apiFor(id).updateSession(id, dto)
-        withContext(Dispatchers.Main.immediate) {
-            projectState.patchSession(id, updated.toList())
+    suspend fun updateSession(
+        id: String,
+        dto: UpdateSessionDto,
+    ): SessionListItem =
+        withContext(Dispatchers.IO) {
+            if (com.console.mobile.core.chat
+                    .isNewChatId(id)
+            ) {
+                return@withContext updateNewChat(id, dto)
+            }
+            val updated = router.apiFor(id).updateSession(id, dto)
+            withContext(Dispatchers.Main.immediate) {
+                projectState.patchSession(id, updated.toList())
+            }
+            updated.toList()
         }
-        updated.toList()
-    }
 
     /**
      * Settle (or un-settle) a chat. The server refuses settling while a run is
      * active or a prompt is queued; the exception carries its message and the
      * local mark is only applied after the call succeeds.
      */
-    suspend fun settleSession(id: String, settled: Boolean) = withContext(Dispatchers.IO) {
+    suspend fun settleSession(
+        id: String,
+        settled: Boolean,
+    ) = withContext(Dispatchers.IO) {
         if (settled) router.apiFor(id).settleSession(id) else router.apiFor(id).unsettleSession(id)
         withContext(Dispatchers.Main.immediate) {
             headerOf(id)?.let { header ->
-                val patch = if (settled) {
-                    // Pinned and settled are mutually exclusive: settling unpins.
-                    header.copy(settled_at = System.currentTimeMillis(), pinned_at = null)
-                } else {
-                    header.copy(settled_at = null)
-                }
+                val patch =
+                    if (settled) {
+                        // Pinned and settled are mutually exclusive: settling unpins.
+                        header.copy(settled_at = System.currentTimeMillis(), pinned_at = null)
+                    } else {
+                        header.copy(settled_at = null)
+                    }
                 projectState.patchSession(id, patch)
             }
         }
@@ -503,7 +603,10 @@ class SessionRepository(
      * skipped for a chat already read. Best-effort: a failure only means the
      * dot clears on the next refresh.
      */
-    suspend fun markSessionRead(id: String, force: Boolean = false) {
+    suspend fun markSessionRead(
+        id: String,
+        force: Boolean = false,
+    ) {
         val header = headerOf(id) ?: return
         // `force` is for a run that just finished on screen: the local header is
         // stale (it has not been refreshed since the run ended), so it still
@@ -542,16 +645,17 @@ class SessionRepository(
         }
     }
 
-    suspend fun deleteSession(id: String) = withContext(Dispatchers.IO) {
-        try {
-            router.apiFor(id).deleteSession(id)
-        } catch (e: com.console.mobile.data.api.ApiException) {
-            // Already gone server-side (deleted from the desktop): the local row
-            // and its draft are all that's left, and those still need clearing.
-            if (e.code != "404") throw e
+    suspend fun deleteSession(id: String) =
+        withContext(Dispatchers.IO) {
+            try {
+                router.apiFor(id).deleteSession(id)
+            } catch (e: com.console.mobile.data.api.ApiException) {
+                // Already gone server-side (deleted from the desktop): the local row
+                // and its draft are all that's left, and those still need clearing.
+                if (e.code != "404") throw e
+            }
+            withContext(Dispatchers.Main.immediate) { forgetSession(id) }
         }
-        withContext(Dispatchers.Main.immediate) { forgetSession(id) }
-    }
 
     /** The server deleted a chat (another device, or the settled-chat sweep). Main thread only. */
     fun onSessionDeletedRemotely(id: String) {
@@ -570,16 +674,24 @@ class SessionRepository(
         }
     }
 
-    suspend fun restoreSession(id: String, serverId: String) = withContext(Dispatchers.IO) {
+    suspend fun restoreSession(
+        id: String,
+        serverId: String,
+    ) = withContext(Dispatchers.IO) {
         settingsServers.requireApi(serverId).restoreSession(id)
         withContext(Dispatchers.Main.immediate) {
-            val restored = projectState.state.value.deletedSessions.firstOrNull { it.id == id }
+            val restored =
+                projectState.state.value.deletedSessions
+                    .firstOrNull { it.id == id }
             projectState.removeDeleted(id)
             if (restored != null) projectState.prependSession(serverId, restored)
         }
     }
 
-    suspend fun permanentlyDeleteSession(id: String, serverId: String) = withContext(Dispatchers.IO) {
+    suspend fun permanentlyDeleteSession(
+        id: String,
+        serverId: String,
+    ) = withContext(Dispatchers.IO) {
         settingsServers.requireApi(serverId).permanentlyDeleteSession(id)
         withContext(Dispatchers.Main.immediate) {
             projectState.removeDeleted(id)
@@ -588,15 +700,22 @@ class SessionRepository(
     }
 
     /** Fork a session through messageId; the new idle session is prepended like a fresh chat. */
-    suspend fun forkSession(id: String, messageId: String): SessionHeader = withContext(Dispatchers.IO) {
-        val forked = router.apiFor(id).forkSession(id, messageId)
-        withContext(Dispatchers.Main.immediate) {
-            router.serverIdFor(id)?.let { projectState.prependSession(it, forked.toList()) }
-            sessions.setStatus(forked.id, com.console.mobile.data.model.SessionStatus.fromValue(forked.status))
+    suspend fun forkSession(
+        id: String,
+        messageId: String,
+    ): SessionHeader =
+        withContext(Dispatchers.IO) {
+            val forked = router.apiFor(id).forkSession(id, messageId)
+            withContext(Dispatchers.Main.immediate) {
+                router.serverIdFor(id)?.let { projectState.prependSession(it, forked.toList()) }
+                sessions.setStatus(
+                    forked.id,
+                    com.console.mobile.data.model.SessionStatus
+                        .fromValue(forked.status),
+                )
+            }
+            forked
         }
-        forked
-    }
-
 
     /**
      * Sessions whose older-page fetch is in flight. Held in memory rather than
@@ -616,7 +735,10 @@ class SessionRepository(
      * value this call produced instead of a stale one from the session list.
      * Fails soft: a failed fetch returns null and leaves existing state alone.
      */
-    suspend fun loadDetail(sessionId: String, limit: Int = FIRST_PAGE): SessionHeader? {
+    suspend fun loadDetail(
+        sessionId: String,
+        limit: Int = FIRST_PAGE,
+    ): SessionHeader? {
         if (!awaitOwner(sessionId)) return null
         return try {
             val detail: SessionDetailResponse = withContext(Dispatchers.IO) { router.apiFor(sessionId).getSession(sessionId, limit, null) }
@@ -651,7 +773,10 @@ class SessionRepository(
         }
     }
 
-    private fun applyDetail(sessionId: String, detail: SessionDetailResponse) {
+    private fun applyDetail(
+        sessionId: String,
+        detail: SessionDetailResponse,
+    ) {
         applyHeader(sessionId, detail.header)
         chatRepo.loadTurns(sessionId, detail.turns)
         chatRepo.setPagination(sessionId, detail.hasMore, detail.nextCursor)
@@ -666,7 +791,10 @@ class SessionRepository(
      * Returns whether the request was actually dispatched, so an auto-trigger
      * caller can hold off instead of spinning on a failing backend.
      */
-    fun loadOlder(sessionId: String, limit: Int = OLDER_PAGE): Boolean {
+    fun loadOlder(
+        sessionId: String,
+        limit: Int = OLDER_PAGE,
+    ): Boolean {
         val before = chats.get(sessionId).nextCursor ?: return false
         if (!chats.get(sessionId).hasMoreMessages) return false
         if (!olderInFlight.add(sessionId)) return false
@@ -691,13 +819,19 @@ class SessionRepository(
      * message it was fetched for. The list is refetched only when that message
      * changes (a new prompt), never just because the popup was reopened.
      */
-    data class PromptList(val prompts: List<SessionPrompt>, val forLatestUserId: String?)
+    data class PromptList(
+        val prompts: List<SessionPrompt>,
+        val forLatestUserId: String?,
+    )
 
     private val _promptLists = MutableStateFlow<Map<String, PromptList>>(emptyMap())
     val promptLists: StateFlow<Map<String, PromptList>> = _promptLists.asStateFlow()
 
     /** Fetch the prompt list unless the cached one already covers [latestUserId]. Fails soft. */
-    suspend fun ensurePrompts(sessionId: String, latestUserId: String?) {
+    suspend fun ensurePrompts(
+        sessionId: String,
+        latestUserId: String?,
+    ) {
         if (_promptLists.value[sessionId]?.forLatestUserId == latestUserId) return
         try {
             val prompts = withContext(Dispatchers.IO) { router.apiFor(sessionId).getSessionPrompts(sessionId) }
@@ -713,7 +847,10 @@ class SessionRepository(
      * is Nth from the newest is loaded exactly when N+1 user messages are.
      * Returns false when the start of history is reached or a fetch fails first.
      */
-    suspend fun loadUntilUserMessages(sessionId: String, count: Int): Boolean {
+    suspend fun loadUntilUserMessages(
+        sessionId: String,
+        count: Int,
+    ): Boolean {
         while (true) {
             val state = chats.get(sessionId)
             if (state.turns.count { it.userMessage != null } >= count) return true
@@ -764,7 +901,12 @@ class SessionRepository(
     }
 
     /** Toggle a change's reviewed flag with an optimistic update + revert. */
-    fun toggleChangeReviewed(sessionId: String, path: String, turnIndex: Int, reviewed: Boolean) {
+    fun toggleChangeReviewed(
+        sessionId: String,
+        path: String,
+        turnIndex: Int,
+        reviewed: Boolean,
+    ) {
         scope.launch {
             sessions.patchReviewed(sessionId, path, turnIndex, reviewed)
             try {
@@ -775,7 +917,11 @@ class SessionRepository(
         }
     }
 
-    suspend fun loadChangeDiff(sessionId: String, path: String, turnIndex: Int): String? =
+    suspend fun loadChangeDiff(
+        sessionId: String,
+        path: String,
+        turnIndex: Int,
+    ): String? =
         withContext(Dispatchers.IO) {
             try {
                 router.apiFor(sessionId).getChangeDiff(sessionId, path, turnIndex)
@@ -829,7 +975,11 @@ class SessionRepository(
 
     /** Re-read one chat's header into the list and the chat's view state. */
     fun refreshHeader(sessionId: String) {
-        if (com.console.mobile.core.chat.isNewChatId(sessionId)) return
+        if (com.console.mobile.core.chat
+                .isNewChatId(sessionId)
+        ) {
+            return
+        }
         scope.launch {
             try {
                 val detail = withContext(Dispatchers.IO) { router.apiFor(sessionId).getSession(sessionId, 1, null) }
@@ -839,7 +989,10 @@ class SessionRepository(
         }
     }
 
-    private fun applyHeader(sessionId: String, header: SessionHeader) {
+    private fun applyHeader(
+        sessionId: String,
+        header: SessionHeader,
+    ) {
         sessions.setView(
             sessionId,
             SessionViewState(
@@ -853,7 +1006,11 @@ class SessionRepository(
                 launchError = header.launch_error?.takeIf { it.isNotBlank() },
             ),
         )
-        sessions.setStatus(sessionId, com.console.mobile.data.model.SessionStatus.fromValue(header.status))
+        sessions.setStatus(
+            sessionId,
+            com.console.mobile.data.model.SessionStatus
+                .fromValue(header.status),
+        )
         projectState.patchSession(sessionId, header.toList())
     }
 }

@@ -6,10 +6,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,14 +40,19 @@ import com.console.mobile.ui.theme.NewTheme
  * the dismissal is remembered.
  */
 @Composable
-fun SetupScreen(state: SetupState, onStep: (SetupStep) -> Unit, onSkip: () -> Unit) {
+fun SetupScreen(
+    state: SetupState,
+    onStep: (SetupStep) -> Unit,
+    onSkip: () -> Unit,
+) {
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(NewTheme.Background)
-            .statusBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 40.dp),
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .background(NewTheme.Background)
+                .statusBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 40.dp),
         verticalArrangement = Arrangement.Center,
     ) {
         Text(
@@ -120,23 +125,26 @@ private fun SetupRow(
     onClick: () -> Unit,
 ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 6.dp)
-            .background(NewTheme.Card, RoundedCornerShape(12.dp))
-            .padding(14.dp),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(vertical = 6.dp)
+                .background(NewTheme.Card, RoundedCornerShape(12.dp))
+                .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            modifier = Modifier
-                .size(8.dp)
-                .clip(CircleShape)
-                .background(if (done) NewTheme.Success else NewTheme.TextMuted),
+            modifier =
+                Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(if (done) NewTheme.Success else NewTheme.TextMuted),
         )
         Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(start = 12.dp, end = 10.dp),
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .padding(start = 12.dp, end = 10.dp),
         ) {
             Text(title, color = NewTheme.TextPrimary, fontSize = 15.sp)
             Text(
@@ -152,13 +160,14 @@ private fun SetupRow(
             // server that may already be fully set up.
             done -> Text("Done", color = NewTheme.Success, fontSize = 12.sp)
             loading -> Text("Checking…", color = NewTheme.TextMuted, fontSize = 12.sp)
-            else -> ActionButton(
-                text = action,
-                onClick = onClick,
-                kind = ActionButtonKind.Primary,
-                surface = NewTheme.Raised,
-                compact = true,
-            )
+            else ->
+                ActionButton(
+                    text = action,
+                    onClick = onClick,
+                    kind = ActionButtonKind.Primary,
+                    surface = NewTheme.Raised,
+                    compact = true,
+                )
         }
     }
 }

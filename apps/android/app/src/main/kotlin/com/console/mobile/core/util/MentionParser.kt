@@ -8,7 +8,10 @@ import com.console.mobile.SharedNative
  * text-start) boundary and runs to the next whitespace, so emails like
  * `a@b.com` never match.
  */
-data class FileMention(val range: IntRange, val path: String) {
+data class FileMention(
+    val range: IntRange,
+    val path: String,
+) {
     val label: String get() = path.substringAfterLast('/')
 }
 
@@ -32,7 +35,6 @@ fun parseFileMentions(text: String): List<FileMention> {
     return out
 }
 
-
 /**
  * `$` chat-ref ranges in composer text, matching the server's
  * `ParseDollarRefs` (shared cases: proto/testdata/session/chat_refs.json):
@@ -41,11 +43,16 @@ fun parseFileMentions(text: String): List<FileMention> {
  * slug, and a digit-led token only counts when it looks like an id (contains
  * `-`, at least 8 long), so prices stay plain text.
  */
+
 /**
  * `#model-id` references in composer text. Mirrors the server parseModelRef:
  * a # at a word boundary followed by id characters (letters, digits, -, _, .).
  */
-data class ModelMention(val range: IntRange, val provider: String?, val modelId: String)
+data class ModelMention(
+    val range: IntRange,
+    val provider: String?,
+    val modelId: String,
+)
 
 fun parseModelMentions(text: String): List<ModelMention> {
     val out = mutableListOf<ModelMention>()
@@ -56,21 +63,28 @@ fun parseModelMentions(text: String): List<ModelMention> {
             while (j < text.length && (text[j].isLetterOrDigit() || text[j] in "-_.")) j++
             if (j > i + 1) out += ModelMention(i until j, null, text.substring(i + 1, j))
             i = j
-        } else i++
+        } else {
+            i++
+        }
     }
     return out
 }
-data class ChatMention(val range: IntRange, val slug: String)
 
-fun parseChatMentions(text: String): List<ChatMention> =
-    SharedNative.chatRefs(text).map { (range, slug) -> ChatMention(range, slug) }
+data class ChatMention(
+    val range: IntRange,
+    val slug: String,
+)
 
+fun parseChatMentions(text: String): List<ChatMention> = SharedNative.chatRefs(text).map { (range, slug) -> ChatMention(range, slug) }
 
 /**
  * Slash skill mentions `/skill-name` in composer text. Starts with `/` at
  * start of text or after whitespace, and extends across valid command chars.
  */
-data class SkillMention(val range: IntRange, val name: String)
+data class SkillMention(
+    val range: IntRange,
+    val name: String,
+)
 
 fun parseSkillMentions(text: String): List<SkillMention> {
     val out = mutableListOf<SkillMention>()
@@ -129,14 +143,18 @@ fun sentPromptText(text: String): String {
     return out.toString()
 }
 
-fun resolveBubbleMentions(content: String, contextFiles: List<String>): BubbleMentions {
+fun resolveBubbleMentions(
+    content: String,
+    contextFiles: List<String>,
+): BubbleMentions {
     val (text, found) = SharedNative.bubbleMentions(content, contextFiles, streaming = true)
     val nonFile = listOf("skill:", "chat:", "image:", "model:")
-    val models = found.mapNotNull { (range, path, _) ->
-        val ref = path.removePrefix("model:").takeIf { it != path } ?: return@mapNotNull null
-        val provider = ref.substringBefore(':', "").ifEmpty { null }
-        ModelMention(range, provider, ref.substringAfter(':'))
-    }
+    val models =
+        found.mapNotNull { (range, path, _) ->
+            val ref = path.removePrefix("model:").takeIf { it != path } ?: return@mapNotNull null
+            val provider = ref.substringBefore(':', "").ifEmpty { null }
+            ModelMention(range, provider, ref.substringAfter(':'))
+        }
     return BubbleMentions(
         text,
         found.filter { (_, path, _) -> nonFile.none { path.startsWith(it) } }.map { (range, path, _) -> FileMention(range, path) },
@@ -151,7 +169,9 @@ fun resolveBubbleMentions(content: String, contextFiles: List<String>): BubbleMe
  * agent text. Slash words containing `/` are paths, not skills.
  */
 fun mentionPaths(text: String): List<String> =
-    (parseFileMentions(text).map { it.path } +
-        parseSkillMentions(text).filter { '/' !in it.name }.map { "skill:${it.name}" } +
-        parseChatMentions(text).map { "chat:${it.slug}" } +
-        parseModelMentions(text).map { "model:" + (it.provider?.let { p -> p + ":" } ?: "") + it.modelId }).distinct()
+    (
+        parseFileMentions(text).map { it.path } +
+            parseSkillMentions(text).filter { '/' !in it.name }.map { "skill:${it.name}" } +
+            parseChatMentions(text).map { "chat:${it.slug}" } +
+            parseModelMentions(text).map { "model:" + (it.provider?.let { p -> p + ":" } ?: "") + it.modelId }
+    ).distinct()

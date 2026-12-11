@@ -1,11 +1,12 @@
 package com.console.mobile.feature.onboarding
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -26,15 +27,14 @@ import com.console.mobile.core.util.normalizeBackendUrl
 import com.console.mobile.core.util.urlHostPort
 import com.console.mobile.data.model.deviceName
 import com.console.mobile.data.model.splitHostAndCode
-import com.console.mobile.ui.components.confirmAlert
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.ActionButtonKind
 import com.console.mobile.ui.components.common.new.ServerCard
+import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.theme.NewTheme
-import androidx.compose.foundation.background
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Port of OnboardingScreen in apps/mobile/index.tsx.
@@ -57,7 +57,14 @@ fun OnboardingScreen(onConnected: () -> Unit) {
     var testState by remember { mutableStateOf("idle") } // idle|testing|success|error
 
     Column(
-        modifier = Modifier.fillMaxSize().background(NewTheme.Background).statusBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 48.dp),
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .background(
+                    NewTheme.Background,
+                ).statusBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 48.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -80,7 +87,10 @@ fun OnboardingScreen(onConnected: () -> Unit) {
                 if (pasted.isNotBlank()) code = pasted
                 if (testState == "success" || testState == "error") testState = "idle"
             },
-            onCodeChange = { code = it; if (testState == "success" || testState == "error") testState = "idle" },
+            onCodeChange = {
+                code = it
+                if (testState == "success" || testState == "error") testState = "idle"
+            },
         )
         ActionButton(
             text = if (saving) "Connecting…" else "Connect",
@@ -99,7 +109,11 @@ fun OnboardingScreen(onConnected: () -> Unit) {
                         var serverName = ""
                         if (code.isNotBlank()) {
                             val paired = AppContainer.authRepository.pairWithCode(normalized, code, deviceName())
-                            serverName = paired.server?.name?.takeIf { it.isNotBlank() }.orEmpty()
+                            serverName =
+                                paired.server
+                                    ?.name
+                                    ?.takeIf { it.isNotBlank() }
+                                    .orEmpty()
                         }
                         val label = serverName.ifBlank { urlHostPort(normalized) }
                         withContext(Dispatchers.IO) {
@@ -119,12 +133,13 @@ fun OnboardingScreen(onConnected: () -> Unit) {
             modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
         )
         ActionButton(
-            text = when (testState) {
-                "success" -> "✓ Connection successful"
-                "error" -> "✕ Connection failed — try again"
-                "testing" -> "Testing…"
-                else -> "Test connection"
-            },
+            text =
+                when (testState) {
+                    "success" -> "✓ Connection successful"
+                    "error" -> "✕ Connection failed — try again"
+                    "testing" -> "Testing…"
+                    else -> "Test connection"
+                },
             onClick = {
                 if (host.isBlank()) return@ActionButton
                 testState = "testing"
@@ -140,7 +155,13 @@ fun OnboardingScreen(onConnected: () -> Unit) {
         // The result is also coloured, so a quick glance tells success from failure.
         when (testState) {
             "success" -> Text("Reachable", color = NewTheme.Success, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
-            "error" -> Text("Could not reach the server", color = NewTheme.Danger, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
+            "error" ->
+                Text(
+                    "Could not reach the server",
+                    color = NewTheme.Danger,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(top = 10.dp),
+                )
         }
     }
 }

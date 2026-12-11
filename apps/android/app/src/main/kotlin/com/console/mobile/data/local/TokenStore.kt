@@ -34,12 +34,16 @@ private data class ServerAuthDocument(
  * and sign everyone out.
  */
 @Suppress("DEPRECATION")
-class TokenStore(context: Context) {
+class TokenStore(
+    context: Context,
+) {
     private val prefs: SharedPreferences by lazy {
         try {
-            val masterKey = MasterKey.Builder(context)
-                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                .build()
+            val masterKey =
+                MasterKey
+                    .Builder(context)
+                    .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                    .build()
             EncryptedSharedPreferences.create(
                 context,
                 "console_tokens",
@@ -69,10 +73,14 @@ class TokenStore(context: Context) {
 
     fun authFor(baseUrl: String): StoredServerAuth? = read().servers[key(baseUrl)]
 
-    fun save(baseUrl: String, auth: StoredServerAuth) {
+    fun save(
+        baseUrl: String,
+        auth: StoredServerAuth,
+    ) {
         val next = read().servers.toMutableMap()
         next[key(baseUrl)] = auth
-        prefs.edit()
+        prefs
+            .edit()
             .putString(KEY_SERVERS, ConsoleJson.encodeToString(ServerAuthDocument.serializer(), ServerAuthDocument(next)))
             .apply()
     }
@@ -80,7 +88,8 @@ class TokenStore(context: Context) {
     fun clear(baseUrl: String) {
         val next = read().servers.toMutableMap()
         next.remove(key(baseUrl))
-        prefs.edit()
+        prefs
+            .edit()
             .putString(KEY_SERVERS, ConsoleJson.encodeToString(ServerAuthDocument.serializer(), ServerAuthDocument(next)))
             .apply()
     }

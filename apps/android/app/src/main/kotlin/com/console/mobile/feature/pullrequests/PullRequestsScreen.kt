@@ -12,23 +12,22 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,45 +40,61 @@ import com.console.mobile.AppContainer
 import com.console.mobile.data.repo.PullRequestRepository
 import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.EmptyView
-import com.console.mobile.ui.components.common.new.HeaderIconButton
-import com.console.mobile.ui.components.common.new.SkeletonBlock
-import com.console.mobile.ui.components.common.new.PageBottomPadding
-import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.components.common.new.ExpandingSearchHeader
 import com.console.mobile.ui.components.common.new.FilterDropdown
+import com.console.mobile.ui.components.common.new.HeaderIconButton
+import com.console.mobile.ui.components.common.new.PageBottomPadding
+import com.console.mobile.ui.components.common.new.PageHeader
+import com.console.mobile.ui.components.common.new.SkeletonBlock
 import com.console.mobile.ui.components.common.new.TintPill
 import com.console.mobile.ui.theme.NewTheme
 import console.v1.PullRequestSummary
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.GitPullRequest
 import io.github.lyxnx.compose.ui.tablericons.outline.Search
+import kotlinx.coroutines.launch
 
-private enum class Scope(val wire: String, val label: String) {
+private enum class Scope(
+    val wire: String,
+    val label: String,
+) {
     Mine("mine", "Mine"),
     Review("review", "Review requested"),
     Repo("repo", "Project"),
 }
 
-private enum class StateFilter(val wire: String, val label: String) {
+private enum class StateFilter(
+    val wire: String,
+    val label: String,
+) {
     Open("open", "Open"),
     Closed("closed", "Closed"),
     Merged("merged", "Merged"),
 }
 
-private enum class DraftFilter(val wire: Boolean?, val label: String) {
+private enum class DraftFilter(
+    val wire: Boolean?,
+    val label: String,
+) {
     All(null, "All PRs"),
     Drafts(true, "Drafts"),
     Ready(false, "Ready"),
 }
 
-private enum class ChecksFilter(val wire: String?, val label: String) {
+private enum class ChecksFilter(
+    val wire: String?,
+    val label: String,
+) {
     Any(null, "Any checks"),
     Passing("passing", "Checks passing"),
     Failing("failing", "Checks failing"),
     Pending("pending", "Checks running"),
 }
 
-private enum class ReviewFilter(val wire: String?, val label: String) {
+private enum class ReviewFilter(
+    val wire: String?,
+    val label: String,
+) {
     Any(null, "Any review"),
     Approved("APPROVED", "Approved"),
     Changes("CHANGES_REQUESTED", "Changes requested"),
@@ -110,7 +125,17 @@ fun PullRequestsScreen(
     var projectId by remember { mutableStateOf<String?>(null) }
 
     // The last list for these filters paints at once; the fetch below refreshes it.
-    val listKey = PullRequestRepository.ListKey(serverId.orEmpty(), scopeFilter.wire, stateFilter.wire, projectId.takeIf { scopeFilter == Scope.Repo }, draftFilter.wire)
+    val listKey =
+        PullRequestRepository.ListKey(
+            serverId.orEmpty(),
+            scopeFilter.wire,
+            stateFilter.wire,
+            projectId.takeIf {
+                scopeFilter ==
+                    Scope.Repo
+            },
+            draftFilter.wire,
+        )
     var rows by remember { mutableStateOf<List<PullRequestSummary>?>(repo.cachedList(listKey)?.rows) }
     // Where the next page starts; null when the list has no more.
     var nextCursor by remember { mutableStateOf(repo.cachedList(listKey)?.cursor) }
@@ -149,12 +174,12 @@ fun PullRequestsScreen(
         error = null
         val replace = hardRefresh
         hardRefresh = false
-        repo.list(listKey.copy(serverId = id), replace = replace)
+        repo
+            .list(listKey.copy(serverId = id), replace = replace)
             .onSuccess {
                 rows = it.rows
                 nextCursor = it.cursor
-            }
-            .onFailure { error = it.message ?: "Could not load pull requests" }
+            }.onFailure { error = it.message ?: "Could not load pull requests" }
         loading = false
     }
 
@@ -165,28 +190,34 @@ fun PullRequestsScreen(
         if (loadingMore || rows == null) return
         loadingMore = true
         moreError = null
-        repo.list(listKey.copy(serverId = id), cursor)
+        repo
+            .list(listKey.copy(serverId = id), cursor)
             .onSuccess {
                 rows = it.rows
                 nextCursor = it.cursor
-            }
-            .onFailure { moreError = it.message ?: "Could not load more pull requests" }
+            }.onFailure { moreError = it.message ?: "Could not load more pull requests" }
         loadingMore = false
     }
     val scope = rememberCoroutineScope()
 
     // Lower-cased once per fetched list, not once per row per keystroke.
-    val searchable = remember(rows) { rows.orEmpty().map { pr -> pr to "${pr.title}\n${pr.author}\n${pr.head_ref_name}\n${pr.repo_name}".lowercase() } }
+    val searchable =
+        remember(rows) {
+            rows.orEmpty().map { pr ->
+                pr to
+                    "${pr.title}\n${pr.author}\n${pr.head_ref_name}\n${pr.repo_name}".lowercase()
+            }
+        }
     val visible by remember(searchable, checksFilter, reviewFilter) {
         derivedStateOf {
             val q = query.trim().lowercase()
-            searchable.asSequence()
+            searchable
+                .asSequence()
                 .filter { (pr, haystack) ->
                     (checksFilter.wire == null || pr.checks_state == checksFilter.wire) &&
                         (reviewFilter.wire == null || pr.review_decision == reviewFilter.wire) &&
                         (q.isEmpty() || haystack.contains(q))
-                }
-                .map { it.first }
+                }.map { it.first }
                 .toList()
         }
     }
@@ -195,7 +226,10 @@ fun PullRequestsScreen(
     // Ask for the next page while the reader is still a few rows from the end, so it is there when they arrive.
     val nearEnd by remember(listState) {
         derivedStateOf {
-            val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+            val last =
+                listState.layoutInfo.visibleItemsInfo
+                    .lastOrNull()
+                    ?.index ?: -1
             val total = listState.layoutInfo.totalItemsCount
             total > 0 && last >= total - PREFETCH_ROWS
         }
@@ -261,65 +295,115 @@ fun PullRequestsScreen(
                 }
                 FilterDropdown(stateFilter.label, "Filter by state", StateFilter.entries, stateFilter, { it.label }) { stateFilter = it }
                 FilterDropdown(draftFilter.label, "Filter by draft", DraftFilter.entries, draftFilter, { it.label }) { draftFilter = it }
-                FilterDropdown(checksFilter.label, "Filter by checks", ChecksFilter.entries, checksFilter, { it.label }) { checksFilter = it }
-                FilterDropdown(reviewFilter.label, "Filter by review", ReviewFilter.entries, reviewFilter, { it.label }) { reviewFilter = it }
+                FilterDropdown(
+                    checksFilter.label,
+                    "Filter by checks",
+                    ChecksFilter.entries,
+                    checksFilter,
+                    { it.label },
+                ) { checksFilter = it }
+                FilterDropdown(
+                    reviewFilter.label,
+                    "Filter by review",
+                    ReviewFilter.entries,
+                    reviewFilter,
+                    { it.label },
+                ) { reviewFilter = it }
             }
         }
-        Box(Modifier.padding(top = 10.dp).fillMaxWidth().height(1.dp).background(NewTheme.Divider))
+        Box(
+            Modifier
+                .padding(top = 10.dp)
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(NewTheme.Divider),
+        )
 
         PullToRefreshBox(
             isRefreshing = loading && rows != null,
-            onRefresh = { hardRefresh = true; reload++ },
+            onRefresh = {
+                hardRefresh = true
+                reload++
+            },
             modifier = Modifier.fillMaxSize(),
         ) {
             when {
-                serverId == null -> Scrollable { EmptyView("No server", description = "Add a server to see its pull requests.", icon = TablerIcons.Outline.GitPullRequest) }
+                serverId == null ->
+                    Scrollable {
+                        EmptyView(
+                            "No server",
+                            description = "Add a server to see its pull requests.",
+                            icon = TablerIcons.Outline.GitPullRequest,
+                        )
+                    }
                 loading && rows == null -> PullRequestsSkeleton()
-                error != null -> Scrollable {
-                    val notConnected = error.orEmpty().contains("not connected", ignoreCase = true)
-                    EmptyView(
-                        title = if (notConnected) "GitHub isn't connected on this server" else "Could not load pull requests",
-                        description = if (notConnected) "Add a personal access token in Settings, then pull to refresh." else error,
-                        icon = TablerIcons.Outline.GitPullRequest,
-                        iconTint = NewTheme.Danger,
-                        action = { ActionButton("Retry", { hardRefresh = true; reload++ }) },
-                    )
-                }
-                visible.isEmpty() -> Scrollable {
-                    EmptyView(
-                        title = "No pull requests",
-                        description = "Nothing matches these filters.",
-                        icon = TablerIcons.Outline.GitPullRequest,
-                    )
-                }
-                else -> LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = PageBottomPadding),
-                ) {
-                    itemsIndexed(visible, key = { _, it -> "${it.repo_owner}/${it.repo_name}#${it.number}" }, contentType = { _, _ -> "pull-request-row" }) { index, pr ->
-                        if (index > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(NewTheme.Divider))
-                        PullRequestRow(pr, showRepo = scopeFilter != Scope.Repo, onClick = { onOpen(serverId, pr) })
+                error != null ->
+                    Scrollable {
+                        val notConnected = error.orEmpty().contains("not connected", ignoreCase = true)
+                        EmptyView(
+                            title = if (notConnected) "GitHub isn't connected on this server" else "Could not load pull requests",
+                            description = if (notConnected) "Add a personal access token in Settings, then pull to refresh." else error,
+                            icon = TablerIcons.Outline.GitPullRequest,
+                            iconTint = NewTheme.Danger,
+                            action = {
+                                ActionButton("Retry", {
+                                    hardRefresh = true
+                                    reload++
+                                })
+                            },
+                        )
                     }
-                    if (moreError != null) {
-                        item(key = "more-error") {
-                            Row(
-                                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(moreError.orEmpty(), color = NewTheme.Danger, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                                ActionButton("Retry", { scope.launch { moreError = null; loadMore() } }, compact = true)
-                            }
+                visible.isEmpty() ->
+                    Scrollable {
+                        EmptyView(
+                            title = "No pull requests",
+                            description = "Nothing matches these filters.",
+                            icon = TablerIcons.Outline.GitPullRequest,
+                        )
+                    }
+                else ->
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = PageBottomPadding),
+                    ) {
+                        itemsIndexed(visible, key = {
+                            _,
+                            it,
+                            ->
+                            "${it.repo_owner}/${it.repo_name}#${it.number}"
+                        }, contentType = {
+                            _,
+                            _,
+                            ->
+                            "pull-request-row"
+                        }) { index, pr ->
+                            if (index > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(NewTheme.Divider))
+                            PullRequestRow(pr, showRepo = scopeFilter != Scope.Repo, onClick = { onOpen(serverId, pr) })
                         }
-                    } else if (loadingMore || nextCursor != null) {
-                        item(key = "more-loading", contentType = "pull-request-skeleton") { PullRequestRowSkeleton() }
+                        if (moreError != null) {
+                            item(key = "more-error") {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(moreError.orEmpty(), color = NewTheme.Danger, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                                    ActionButton("Retry", {
+                                        scope.launch {
+                                            moreError = null
+                                            loadMore()
+                                        }
+                                    }, compact = true)
+                                }
+                            }
+                        } else if (loadingMore || nextCursor != null) {
+                            item(key = "more-loading", contentType = "pull-request-skeleton") { PullRequestRowSkeleton() }
+                        }
                     }
-                }
             }
         }
     }
-
 }
 
 /** How many rows from the end of the list the next page is requested. */
@@ -357,19 +441,30 @@ private fun Scrollable(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun PullRequestRow(pr: PullRequestSummary, showRepo: Boolean, onClick: () -> Unit) {
+private fun PullRequestRow(
+    pr: PullRequestSummary,
+    showRepo: Boolean,
+    onClick: () -> Unit,
+) {
     Column(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Icon(
-                TablerIcons.Outline.GitPullRequest, contentDescription = pr.state,
-                tint = prStateTint(pr), modifier = Modifier.padding(top = 2.dp).size(18.dp),
+                TablerIcons.Outline.GitPullRequest,
+                contentDescription = pr.state,
+                tint = prStateTint(pr),
+                modifier = Modifier.padding(top = 2.dp).size(18.dp),
             )
             Text(
-                pr.title, color = NewTheme.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
-                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                pr.title,
+                color = NewTheme.TextPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
         }
         Text(
@@ -377,7 +472,10 @@ private fun PullRequestRow(pr: PullRequestSummary, showRepo: Boolean, onClick: (
                 if (showRepo) append(prRepoName(pr)).append(" · ")
                 append("#${pr.number} · ${pr.author} · ${prTimeAgo(pr.updated_at)}")
             },
-            color = NewTheme.TextMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            color = NewTheme.TextMuted,
+            fontSize = 12.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(start = 28.dp),
         )
         Row(
@@ -386,7 +484,9 @@ private fun PullRequestRow(pr: PullRequestSummary, showRepo: Boolean, onClick: (
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (pr.status_label.isNotBlank()) TintPill(pr.status_label, statusTint(pr), verticalPadding = 2.dp)
-            checksLabel(pr.checks_state)?.takeIf { it != pr.status_label }?.let { TintPill(it, checksTint(pr.checks_state), verticalPadding = 2.dp) }
+            checksLabel(
+                pr.checks_state,
+            )?.takeIf { it != pr.status_label }?.let { TintPill(it, checksTint(pr.checks_state), verticalPadding = 2.dp) }
             Box(Modifier.weight(1f))
             pr.additions?.let { Text("+$it", color = NewTheme.Success, fontSize = 12.sp) }
             pr.deletions?.let { Text("-$it", color = NewTheme.Danger, fontSize = 12.sp) }
@@ -394,8 +494,9 @@ private fun PullRequestRow(pr: PullRequestSummary, showRepo: Boolean, onClick: (
     }
 }
 
-private fun statusTint(pr: PullRequestSummary) = when {
-    pr.review_decision == "CHANGES_REQUESTED" -> NewTheme.Danger
-    pr.review_decision == "APPROVED" -> NewTheme.Success
-    else -> prStateTint(pr)
-}
+private fun statusTint(pr: PullRequestSummary) =
+    when {
+        pr.review_decision == "CHANGES_REQUESTED" -> NewTheme.Danger
+        pr.review_decision == "APPROVED" -> NewTheme.Success
+        else -> prStateTint(pr)
+    }

@@ -14,7 +14,9 @@ import java.io.File
 /** A longer take would exceed the server's 4 MB audio cap, so stop here. */
 const val MAX_RECORD_SECONDS = 120
 
-class DictationRecorder(private val context: Context) {
+class DictationRecorder(
+    private val context: Context,
+) {
     private var recorder: MediaRecorder? = null
     private var outputFile: File? = null
 
@@ -22,20 +24,21 @@ class DictationRecorder(private val context: Context) {
         val file = File(context.cacheDir, "dictation-${System.currentTimeMillis()}.m4a")
         // The no-arg constructor is deprecated on API 31+, but minSdk is 26,
         // where the Context constructor doesn't exist — gate on the version.
-        val next = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-            MediaRecorder(context)
-        } else {
-            @Suppress("DEPRECATION")
-            MediaRecorder()
-        }.apply {
-            setAudioSource(MediaRecorder.AudioSource.MIC)
-            setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            setAudioSamplingRate(16_000)
-            setAudioChannels(1)
-            setAudioEncodingBitRate(32_000)
-            setOutputFile(file)
-        }
+        val next =
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                MediaRecorder(context)
+            } else {
+                @Suppress("DEPRECATION")
+                MediaRecorder()
+            }.apply {
+                setAudioSource(MediaRecorder.AudioSource.MIC)
+                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                setAudioSamplingRate(16_000)
+                setAudioChannels(1)
+                setAudioEncodingBitRate(32_000)
+                setOutputFile(file)
+            }
         next.prepare()
         next.start()
         outputFile?.delete()

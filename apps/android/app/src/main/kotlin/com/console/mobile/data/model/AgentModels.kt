@@ -17,11 +17,15 @@ data class TextPart(
 
 @Serializable
 @SerialName("thinking")
-data class ThinkingPart(val text: String) : MessageContent
+data class ThinkingPart(
+    val text: String,
+) : MessageContent
 
 @Serializable
 @SerialName("toolCall")
-data class ToolCallPart(val call: ToolCall) : MessageContent
+data class ToolCallPart(
+    val call: ToolCall,
+) : MessageContent
 
 @Serializable
 @SerialName("image")

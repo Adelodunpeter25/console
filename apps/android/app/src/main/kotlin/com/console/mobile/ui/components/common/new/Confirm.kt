@@ -35,7 +35,10 @@ fun ConfirmPromptHost() {
         buttons = opts.buttons,
         onDismiss = { ConfirmDialogBus.hide() },
         // A tap hides the dialog first, then runs the button's action.
-        onPress = { btn -> ConfirmDialogBus.hide(); btn.onPress?.invoke() },
+        onPress = { btn ->
+            ConfirmDialogBus.hide()
+            btn.onPress?.invoke()
+        },
     )
 }
 
@@ -46,18 +49,39 @@ fun ConfirmPrompt(
     message: String?,
     buttons: List<ConfirmButton>,
     onDismiss: () -> Unit,
-    onPress: (ConfirmButton) -> Unit = { btn -> onDismiss(); btn.onPress?.invoke() },
+    onPress: (ConfirmButton) -> Unit = { btn ->
+        onDismiss()
+        btn.onPress?.invoke()
+    },
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = NewTheme.Card,
         shape = RoundedCornerShape(NewTheme.CardRadius),
         title = {
-            Text(title, color = NewTheme.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            Text(
+                title,
+                color = NewTheme.TextPrimary,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
         },
-        text = if (message != null) {
-            { Text(message, color = NewTheme.TextSecondary, fontSize = 15.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) }
-        } else null,
+        text =
+            if (message != null) {
+                {
+                    Text(
+                        message,
+                        color = NewTheme.TextSecondary,
+                        fontSize = 15.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            } else {
+                null
+            },
         confirmButton = {},
         dismissButton = {
             Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -75,16 +99,21 @@ fun ConfirmPrompt(
 }
 
 @Composable
-private fun PromptButton(btn: ConfirmButton, onPress: (ConfirmButton) -> Unit, modifier: Modifier) {
+private fun PromptButton(
+    btn: ConfirmButton,
+    onPress: (ConfirmButton) -> Unit,
+    modifier: Modifier,
+) {
     ActionButton(
         text = btn.text,
         onClick = { onPress(btn) },
         modifier = modifier,
-        kind = when {
-            btn.destructive -> ActionButtonKind.Danger
-            btn.cancel -> ActionButtonKind.Secondary
-            else -> ActionButtonKind.Primary
-        },
+        kind =
+            when {
+                btn.destructive -> ActionButtonKind.Danger
+                btn.cancel -> ActionButtonKind.Secondary
+                else -> ActionButtonKind.Primary
+            },
         // The dialog is Card-coloured, so a Card-coloured button would disappear into it.
         surface = NewTheme.Raised,
     )

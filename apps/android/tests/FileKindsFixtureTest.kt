@@ -11,14 +11,17 @@ import java.io.File
 
 /** Checks the Kotlin file-kind lists against proto/testdata/fs/file_kinds.json (shared with Go and Rust). */
 class FileKindsFixtureTest {
-    private val kinds: Map<String, List<String>> = Moshi.Builder().build()
-        .adapter<Map<String, List<String>>>(
-            Types.newParameterizedType(
-                Map::class.java, String::class.java,
-                Types.newParameterizedType(List::class.java, String::class.java)
-            )
-        )
-        .fromJson(File("../../../proto/testdata/fs/file_kinds.json").readText())!!
+    private val kinds: Map<String, List<String>> =
+        Moshi
+            .Builder()
+            .build()
+            .adapter<Map<String, List<String>>>(
+                Types.newParameterizedType(
+                    Map::class.java,
+                    String::class.java,
+                    Types.newParameterizedType(List::class.java, String::class.java),
+                ),
+            ).fromJson(File("../../../proto/testdata/fs/file_kinds.json").readText())!!
 
     @Test
     fun lockFilesMatchFixture() {
