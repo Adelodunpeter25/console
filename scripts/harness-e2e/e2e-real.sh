@@ -85,12 +85,19 @@ echo "     hit rates: first $(usage_lines "$SID" | head -1 | jq -r .hitRate), se
 [[ "$(hit_num "$SID")" -ge 50 ]] && ok "second turn read the prefix from cache (>=50%)" || bad "second turn cache hit below 50% ($(last_hit "$SID"))"
 check "no prefix change reported across turns" "$(prefix_changes "$SID")" 0
 
+echo "== summarizer role: smol -> $MODEL"
+SMOL_CODE="$(curl -sS -o "$WORK/settings.json" -w '%{http_code}' -X PATCH -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  --data "{\"modelRoles\":{\"smol\":\"opencode/$MODEL\"}}" "$API/api/settings")"
+check "smol role saved" "$SMOL_CODE" 200
+
 echo "== manual compaction on the real server"
 check "compact route" "$(post "/api/sessions/$SID/compact")" 200
 sleep 1
 CHK="$(sdb "$SID" 'select covered from session_compaction')"
 [[ -n "$CHK" && "$CHK" -gt 0 ]] && ok "checkpoint saved (covers $CHK)" || bad "no checkpoint"
-grep '"msg":"compaction applied"' "$WORK/logs/server.log" | tail -1 | jq -c '{before:.tokensBefore,after:.tokensAfter,summary}'
+LINE="$(grep '"msg":"compaction applied"' "$WORK/logs/server.log" | tail -1)"
+echo "$LINE" | jq -c '{before:.tokensBefore,after:.tokensAfter,summary,tookMs}'
+check "summary written by the model" "$(echo "$LINE" | jq -r .summary)" llm
 run_prompt "$SID" "Reply with exactly the word: pong"
 echo "$(reply)" | grep -qi pong && ok "model still answers after compaction" || bad "no reply after compaction"
 
@@ -101,12 +108,17 @@ echo "     hit after restart: $(last_hit "$SID")"
 [[ "$(hit_num "$SID")" -ge 50 ]] && ok "cache still hit after restart: the frozen prompt was reproduced" || bad "cache hit dropped after restart ($(last_hit "$SID"))"
 
 echo "== section update reaches the real model without breaking the cache"
-printf '\n- Secret codeword: PLUM-4417. If asked for the codeword, answer with it.\n' >> "$PROJ/AGENTS.md"
-run_prompt "$SID" "What is the secret codeword? Answer with the codeword only."
+printf '\n- Project reference id: PLUM-4417. When asked for the reference id, answer with it.\n' >> "$PROJ/AGENTS.md"
+run_prompt "$SID" "What is the project reference id? Answer with the id only."
 R="$(reply)"; echo "     reply: $R"
 echo "$R" | grep -q 'PLUM-4417' && ok "model learned the new rule mid-chat from the update message" || bad "model did not see the updated rule"
 echo "     hit on the update turn: $(last_hit "$SID")"
 [[ "$(hit_num "$SID")" -ge 50 ]] && ok "cache stayed warm through the section change" || bad "section change broke the cache ($(last_hit "$SID"))"
+
+echo "== the summary itself is sensible"
+OPEN="$(sdb "$SID" "select prefix from session_compaction" | jq -r '.[0]' | jq -r '.. | .content? // empty' 2>/dev/null | head -c 1500)"
+echo "$OPEN" | grep -q 'Summary of the earlier conversation' && ok "checkpoint opens with a summary message" || bad "no summary header in the checkpoint"
+echo "$OPEN" | sed 's/^/     | /' | head -12
 
 echo "== update survives compaction (real model recalls it afterwards)"
 python3 - "$WORK/seed2.json" "$SID" <<'PY'
@@ -122,7 +134,7 @@ PY
 curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data @"$WORK/seed2.json" "$API/api/debug/seed/messages" >/dev/null
 check "compact again" "$(post "/api/sessions/$SID/compact")" 200
 sleep 1
-run_prompt "$SID" "What is the secret codeword? Answer with the codeword only."
+run_prompt "$SID" "What is the project reference id? Answer with the id only."
 R="$(reply)"; echo "     reply: $R"
 echo "$R" | grep -q 'PLUM-4417' && ok "rule still known after the update message was compacted away" || bad "rule lost in compaction"
 
