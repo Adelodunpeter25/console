@@ -179,7 +179,8 @@ internal fun FilePreviewBody(
                     }
                 }
             }
-            state.loading && state.content == null -> LoadingState("Loading file…", Modifier.fillMaxSize())
+            // loading is still false before the fetch starts (e.g. while the project root resolves).
+            state.error == null && state.content == null -> LoadingState("Loading file…", Modifier.fillMaxSize())
             state.error != null && state.content == null -> EmptyView(title = "Failed to load file", description = state.error, icon = TablerIcons.Outline.AlertTriangle, iconTint = NewTheme.Danger, modifier = Modifier.fillMaxSize())
             else -> {
                 val content = state.content ?: ""
