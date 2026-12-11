@@ -47,14 +47,14 @@ pub(super) enum DetailTab {
     Code,
 }
 
+/// A changed file's patch, as the server answered. The shared review row builds
+/// the editor from the text itself, so nothing is cut here: a long diff is
+/// scrolled like any other.
 pub(super) enum FileDiff {
     Loading,
-    /// The built diff, the true line count when it was cut short, and whether
-    /// the editor view is still settling. It measures its viewport on its first
-    /// frame, so it paints blank until then; a placeholder covers that.
-    Ready(crate::viewer::diff_viewer::EditorDiff, Option<usize>, bool),
+    Ready(String),
     TooLarge,
-    Failed(String),
+    Failed,
 }
 
 /// One timeline row. Its markdown is parsed once, when the detail arrives.
@@ -118,7 +118,8 @@ pub(super) struct DetailState {
     pub detail: Load<PullRequestDetail>,
     pub files: FilesState,
     pub tab: DetailTab,
-    pub open_file: Option<String>,
+    /// Files expanded in the Code tab; any number can be open at once.
+    pub open_files: std::collections::HashSet<String>,
     pub diffs: HashMap<String, FileDiff>,
     pub merging: bool,
     pub merge_error: Option<String>,
