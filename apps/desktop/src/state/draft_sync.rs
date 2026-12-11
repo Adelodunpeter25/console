@@ -279,7 +279,10 @@ impl ConsoleDesktopApp {
                     floating: remote.floating.clone(),
                 },
             );
-            if session_id != FLOATING_KEY && !remote.text.trim().is_empty() {
+            if session_id != FLOATING_KEY
+                && !remote.text.trim().is_empty()
+                && self.pane_showing_session(&session_id).is_none()
+            {
                 self.sidebar_draft_ids.insert(session_id.clone());
             }
         }
@@ -358,7 +361,11 @@ impl ConsoleDesktopApp {
             cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
-                        all.retain(|id| this.find_session(id).is_some());
+                        all.retain(|id| {
+                            this.find_session(id).is_some()
+                                && this.pane_showing_session(id).is_none()
+                                && !this.drafts_push_pending.contains(id)
+                        });
                         if this.sidebar_draft_ids != all {
                             this.sidebar_draft_ids = all;
                             cx.notify();

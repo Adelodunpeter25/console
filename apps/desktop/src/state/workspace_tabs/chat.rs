@@ -185,7 +185,7 @@ impl ConsoleDesktopApp {
                     );
                 }
                 ComposerEvent::Edited => {
-                    // Save raw text for crash safety; does NOT update sidebar_draft_ids.
+                    // Save raw text for crash safety; only clears an emptied draft from sidebar_draft_ids.
                     let input = input.read(cx);
                     let text = input.content().to_string();
                     let mentions = input.mentions().to_vec();
@@ -202,6 +202,12 @@ impl ConsoleDesktopApp {
                         cx,
                     );
                     if let Some(session_id) = session_id {
+                        if text.trim().is_empty()
+                            && attachments.is_empty()
+                            && annotations.is_empty()
+                        {
+                            this.sidebar_draft_ids.remove(&session_id);
+                        }
                         this.schedule_draft_push(session_id, cx);
                     }
                 }
