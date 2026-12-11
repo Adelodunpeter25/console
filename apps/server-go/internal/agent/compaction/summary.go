@@ -28,12 +28,20 @@ func isSummaryMessage(content string) bool {
 	return strings.HasPrefix(content, SummaryHeader) || strings.HasPrefix(content, structuralSummaryPrefix)
 }
 
-const structuralSummaryPrefix = "Prior model work/tool state available."
+// CarryMarker opens the block that restates changed prompt sections inside a
+// compacted prefix. It is regenerated on every compaction, so a summary must
+// not copy the old one.
+var CarryMarker = "Prompt sections that changed since this session began (current versions):"
+
+var structuralSummaryPrefix = "Prior model work/tool state available."
 
 // carryForward returns an earlier summary trimmed to maxCarryChars, keeping
 // the end (the most recent work).
 func carryForward(content string) string {
 	content = strings.TrimPrefix(content, SummaryHeader)
+	if i := strings.Index(content, "<context>\n"+CarryMarker); i >= 0 {
+		content = strings.TrimRight(content[:i], "\n")
+	}
 	if len(content) <= maxCarryChars {
 		return content
 	}

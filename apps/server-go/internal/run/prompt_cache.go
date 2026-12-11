@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/compaction"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/systemprompt"
 )
 
@@ -36,6 +38,7 @@ type cachedPrompt struct {
 	// sent is each setup section as the model last saw it: the frozen setup
 	// plus any update messages since.
 	sent  map[string]string
+	base  map[string]string
 	saved string
 }
 
@@ -48,6 +51,7 @@ type promptState struct {
 	Setup  string            `json:"setup"`
 	Caps   []string          `json:"caps"`
 	Sent   map[string]string `json:"sent"`
+	Base   map[string]string `json:"base"`
 }
 
 type promptCache struct {
@@ -68,7 +72,7 @@ func (c *promptCache) get(sessionID string, opts systemprompt.BuildOptions) syst
 	if c.entries == nil {
 		c.entries = map[string]cachedPrompt{}
 	}
-	c.entries[sessionID] = cachedPrompt{key: key, result: result, sent: setupSections(result)}
+	c.entries[sessionID] = cachedPrompt{key: key, result: result, sent: setupSections(result), base: setupSections(result)}
 	return result
 }
 
@@ -166,7 +170,7 @@ func (c *promptCache) restore(sessionID string, opts systemprompt.BuildOptions, 
 	}
 	c.entries[sessionID] = cachedPrompt{
 		key: promptKey{cwd: opts.Cwd}, result: result,
-		setup: st.Setup, setupCaps: st.Caps, setupSet: true, sent: st.Sent,
+		setup: st.Setup, setupCaps: st.Caps, setupSet: true, sent: st.Sent, base: st.Base,
 	}
 }
 
@@ -181,7 +185,7 @@ func (c *promptCache) snapshot(sessionID string) (string, bool) {
 	}
 	raw, err := json.Marshal(promptState{
 		Cwd: entry.key.cwd, Stable: entry.result.StableSystem, Setup: entry.setup,
-		Caps: entry.setupCaps, Sent: entry.sent,
+		Caps: entry.setupCaps, Sent: entry.sent, Base: entry.base,
 	})
 	if err != nil || string(raw) == entry.saved {
 		return "", false
@@ -224,6 +228,75 @@ func describeChange(name, prev, cur string) string {
 func firstLine(s string) string {
 	line, _, _ := strings.Cut(strings.TrimSpace(s), "\n")
 	return line
+}
+
+// carryForward restates every section that differs from the frozen setup, in
+// full. Compaction folds the update messages that announced those changes into
+// a summary, so without this the model would lose them. Empty when nothing
+// changed.
+func (c *promptCache) carryForward(sessionID string) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	entry, ok := c.entries[sessionID]
+	if !ok {
+		return ""
+	}
+	names := make([]string, 0, len(entry.sent)+len(entry.base))
+	for n := range entry.sent {
+		names = append(names, n)
+	}
+	for n := range entry.base {
+		if _, ok := entry.sent[n]; !ok {
+			names = append(names, n)
+		}
+	}
+	slices.Sort(names)
+	var parts []string
+	for _, n := range names {
+		cur, now := entry.sent[n]
+		base := entry.base[n]
+		switch {
+		case now && cur != base:
+			parts = append(parts, fmt.Sprintf("Section %q:\n\n%s", n, cur))
+		case !now && base != "":
+			parts = append(parts, fmt.Sprintf("Section %q was removed; disregard what the original setup said in it.", n))
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return compaction.CarryMarker + "\n\n" + strings.Join(parts, "\n\n")
+}
+
+// withCarry adds the carried-forward sections after the opening message's text.
+// It sits after the summary header, so the message is still recognised as a
+// summary, and replaces any carry block from an earlier compaction.
+func withCarry(messages []any, carry string) []any {
+	if carry == "" || len(messages) == 0 {
+		return messages
+	}
+	block := loop.TailText(carry)
+	open := "<context>\n" + compaction.CarryMarker
+	attach := func(u loop.UserMessage) loop.UserMessage {
+		if i := strings.Index(u.Content, "\n\n"+open); i >= 0 {
+			u.Content = u.Content[:i]
+		}
+		u.Content += "\n\n" + block
+		return u
+	}
+	out := append([]any(nil), messages...)
+	switch u := out[0].(type) {
+	case loop.UserMessage:
+		out[0] = attach(u)
+	case *loop.UserMessage:
+		if u == nil {
+			return messages
+		}
+		out[0] = attach(*u)
+	default:
+		return append([]any{loop.UserMessage{Role: loop.RoleUser, Content: block}}, out...)
+	}
+	return out
 }
 
 // forget drops the session's prompt so the next run rebuilds it.

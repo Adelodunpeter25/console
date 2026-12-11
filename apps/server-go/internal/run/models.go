@@ -232,13 +232,12 @@ func (s *Service) compactHistory(ctx context.Context, sessionID string, model ty
 	if result.TokensAfter >= result.TokensBefore {
 		return nil, false
 	}
-	// Compaction rewrites the prefix once; rebuild setup next run and
-	// keep this result so later turns append to it instead of
-	// recompacting from scratch (which would move the cut every turn).
-	s.prompts.forget(sessionID)
-	if s.sessions != nil {
-		_ = s.sessions.ClearPrompt(sessionID)
-	}
+	// The frozen setup stays as it is, so only the conversation prefix is
+	// rewritten. Prompt updates that the dropped messages announced are
+	// restated in the opening message. The result is kept so later turns
+	// append to it instead of recompacting from scratch (which would move the
+	// cut every turn).
+	result.CompactedMessages = withCarry(result.CompactedMessages, s.prompts.carryForward(sessionID))
 	checkpoint.Set(history, result.CompactedMessages)
 	s.persistCheckpoint(sessionID, checkpoint)
 	s.invalidateContextCache(sessionID)
