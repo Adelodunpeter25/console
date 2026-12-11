@@ -113,6 +113,22 @@ func InitGlobalDB(db *sql.DB, path string) error {
 		CREATE INDEX IF NOT EXISTS idx_webhook_subs_topic ON webhook_subscriptions(topic, status);
 		CREATE INDEX IF NOT EXISTS idx_webhook_subs_session ON webhook_subscriptions(session_id);
 
+		CREATE TABLE IF NOT EXISTS usage_runs (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			created_at INTEGER NOT NULL,
+			session_id TEXT NOT NULL,
+			provider TEXT NOT NULL,
+			model TEXT NOT NULL,
+			turns INTEGER NOT NULL,
+			input INTEGER NOT NULL,
+			cache_read INTEGER NOT NULL,
+			cache_write INTEGER NOT NULL,
+			output INTEGER NOT NULL,
+			cold_misses INTEGER NOT NULL,
+			miss_turns INTEGER NOT NULL
+		);
+		CREATE INDEX IF NOT EXISTS idx_usage_runs_created ON usage_runs(created_at);
+
 		CREATE TABLE IF NOT EXISTS model_favorites (
 			provider TEXT NOT NULL,
 			model_id TEXT NOT NULL,
