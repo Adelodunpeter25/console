@@ -26,7 +26,7 @@ func (s *Service) Compact(ctx context.Context, sessionID string) error {
 		return ErrNoSession
 	}
 	model := s.resolveModel(ctx, header.Provider, header.ModelID)
-	prompt := s.prompts.get(sessionID, systemprompt.BuildOptions{Cwd: header.Cwd, Model: header.ModelID})
+	prompt := s.sessionPrompt(sessionID, systemprompt.BuildOptions{Cwd: header.Cwd, Model: header.ModelID})
 	history, err := s.LoadHistory(sessionID)
 	if err != nil {
 		return err

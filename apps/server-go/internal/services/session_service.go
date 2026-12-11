@@ -246,6 +246,18 @@ func (s *SessionService) LoadCompaction(sessionID string) (*session.StoredCompac
 	return s.inner.LoadCompaction(sessionID)
 }
 
+func (s *SessionService) SavePrompt(sessionID, state string) error {
+	return s.inner.SavePrompt(sessionID, state)
+}
+
+func (s *SessionService) LoadPrompt(sessionID string) (string, error) {
+	return s.inner.LoadPrompt(sessionID)
+}
+
+func (s *SessionService) ClearPrompt(sessionID string) error {
+	return s.inner.ClearPrompt(sessionID)
+}
+
 func (s *SessionService) ClearCompaction(sessionID string) error {
 	return s.inner.ClearCompaction(sessionID)
 }

@@ -174,7 +174,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	// captures its "before" side, so repeated edits record the net change.
 	s.snapshots.drop(sessionID)
 	promptOpts := systemprompt.BuildOptions{Cwd: header.Cwd, Model: modelID}
-	prompt := s.prompts.get(sessionID, promptOpts)
+	prompt := s.sessionPrompt(sessionID, promptOpts)
 	user.PromptUpdate = s.prompts.diffSetup(sessionID, promptOpts)
 
 	// The session cwd is the only root a run may write to. NewGuard returns
@@ -259,6 +259,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		}
 		return text
 	})
+	s.savePrompt(sessionID)
 	// $referenced chats resolve to a named target for this run only, never
 	// transcript content, and never for synthetic wake turns whose text the
 	// user did not write.

@@ -236,6 +236,9 @@ func (s *Service) compactHistory(ctx context.Context, sessionID string, model ty
 	// keep this result so later turns append to it instead of
 	// recompacting from scratch (which would move the cut every turn).
 	s.prompts.forget(sessionID)
+	if s.sessions != nil {
+		_ = s.sessions.ClearPrompt(sessionID)
+	}
 	checkpoint.Set(history, result.CompactedMessages)
 	s.persistCheckpoint(sessionID, checkpoint)
 	s.invalidateContextCache(sessionID)

@@ -45,7 +45,7 @@ func (s *Service) ContextUsage(ctx context.Context, sessionID string) (loop.Cont
 	s.ctxCache.mu.Unlock()
 
 	model := s.resolveModel(ctx, header.Provider, header.ModelID)
-	prompt := s.prompts.get(sessionID, systemprompt.BuildOptions{
+	prompt := s.sessionPrompt(sessionID, systemprompt.BuildOptions{
 		Cwd:   header.Cwd,
 		Model: header.ModelID,
 	})

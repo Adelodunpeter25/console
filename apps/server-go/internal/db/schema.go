@@ -348,6 +348,12 @@ func InitSessionDB(db *sql.DB, path string) error {
 			created_at INTEGER NOT NULL
 		);
 
+		CREATE TABLE IF NOT EXISTS session_prompt (
+			id INTEGER PRIMARY KEY CHECK (id = 1),
+			state TEXT NOT NULL,
+			updated_at INTEGER NOT NULL
+		);
+
 		CREATE TABLE IF NOT EXISTS session_subagents (
 			id TEXT PRIMARY KEY,
 			parent_tool_call_id TEXT NOT NULL,

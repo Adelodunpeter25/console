@@ -11,6 +11,7 @@ package run
 
 import (
 	"fmt"
+	"github.com/MoeForge/moego/json"
 	"slices"
 	"strings"
 	"sync"
@@ -34,7 +35,19 @@ type cachedPrompt struct {
 	setupSet  bool
 	// sent is each setup section as the model last saw it: the frozen setup
 	// plus any update messages since.
-	sent map[string]string
+	sent  map[string]string
+	saved string
+}
+
+// promptState is the part of a session's prompt that must survive a restart:
+// rebuilding it from disk would pick up edits made meanwhile and rewrite the
+// cached prefix.
+type promptState struct {
+	Cwd    string            `json:"cwd"`
+	Stable string            `json:"stable"`
+	Setup  string            `json:"setup"`
+	Caps   []string          `json:"caps"`
+	Sent   map[string]string `json:"sent"`
 }
 
 type promptCache struct {
@@ -97,10 +110,12 @@ func (c *promptCache) diffSetup(sessionID string, opts systemprompt.BuildOptions
 		cur, now := fresh[n]
 		prev, had := entry.sent[n]
 		switch {
-		case now && (!had || prev != cur):
-			parts = append(parts, fmt.Sprintf("Updated system prompt section %q:\n\n%s", n, cur))
+		case now && !had:
+			parts = append(parts, fmt.Sprintf("Added system prompt section %q:\n\n%s", n, cur))
+		case now && prev != cur:
+			parts = append(parts, describeChange(n, prev, cur))
 		case !now && had:
-			parts = append(parts, fmt.Sprintf("Removed system prompt section %q.", n))
+			parts = append(parts, fmt.Sprintf("Removed system prompt section %q (it began: %q). Disregard everything it said.", n, firstLine(prev)))
 		}
 	}
 	entry.sent = fresh
@@ -126,9 +141,117 @@ func (c *promptCache) frozenSetup(sessionID string, caps []string, build func() 
 	return entry.setup, entry.setupCaps
 }
 
+func (c *promptCache) has(sessionID string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	_, ok := c.entries[sessionID]
+	return ok
+}
+
+// restore re-creates a session's prompt from saved state. The prompt is built
+// from disk, then the frozen parts are replaced by what the provider has cached.
+func (c *promptCache) restore(sessionID string, opts systemprompt.BuildOptions, st promptState) {
+	if st.Cwd != opts.Cwd || st.Setup == "" {
+		return
+	}
+	result := systemprompt.BuildSystemPrompt(opts)
+	result.StableSystem = st.Stable
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, ok := c.entries[sessionID]; ok {
+		return
+	}
+	if c.entries == nil {
+		c.entries = map[string]cachedPrompt{}
+	}
+	c.entries[sessionID] = cachedPrompt{
+		key: promptKey{cwd: opts.Cwd}, result: result,
+		setup: st.Setup, setupCaps: st.Caps, setupSet: true, sent: st.Sent,
+	}
+}
+
+// snapshot returns the state to save, or false when it is unchanged since the
+// last save.
+func (c *promptCache) snapshot(sessionID string) (string, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	entry, ok := c.entries[sessionID]
+	if !ok || !entry.setupSet {
+		return "", false
+	}
+	raw, err := json.Marshal(promptState{
+		Cwd: entry.key.cwd, Stable: entry.result.StableSystem, Setup: entry.setup,
+		Caps: entry.setupCaps, Sent: entry.sent,
+	})
+	if err != nil || string(raw) == entry.saved {
+		return "", false
+	}
+	entry.saved = string(raw)
+	c.entries[sessionID] = entry
+	return entry.saved, true
+}
+
+// listSections are one entry per line, so a change can be reported as the
+// lines added and removed rather than the whole list again.
+var listSections = map[string]bool{"skills": true, "domain-rules": true}
+
+func describeChange(name, prev, cur string) string {
+	if !listSections[name] {
+		return fmt.Sprintf("Updated system prompt section %q. This replaces the earlier version:\n\n%s", name, cur)
+	}
+	before, after := strings.Split(prev, "\n"), strings.Split(cur, "\n")
+	var added, removed []string
+	for _, l := range after {
+		if !slices.Contains(before, l) {
+			added = append(added, l)
+		}
+	}
+	for _, l := range before {
+		if !slices.Contains(after, l) {
+			removed = append(removed, l)
+		}
+	}
+	out := fmt.Sprintf("Updated system prompt section %q.", name)
+	if len(removed) > 0 {
+		out += "\nNo longer present:\n" + strings.Join(removed, "\n")
+	}
+	if len(added) > 0 {
+		out += "\nNow present:\n" + strings.Join(added, "\n")
+	}
+	return out
+}
+
+func firstLine(s string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(s), "\n")
+	return line
+}
+
 // forget drops the session's prompt so the next run rebuilds it.
 func (c *promptCache) forget(sessionID string) {
 	c.mu.Lock()
 	delete(c.entries, sessionID)
 	c.mu.Unlock()
+}
+
+// sessionPrompt returns the session's prompt, restoring the saved one first
+// after a restart so the cached prefix is reproduced byte for byte.
+func (s *Service) sessionPrompt(sessionID string, opts systemprompt.BuildOptions) systemprompt.Result {
+	if s.sessions != nil && !s.prompts.has(sessionID) {
+		if raw, err := s.sessions.LoadPrompt(sessionID); err == nil && raw != "" {
+			var st promptState
+			if json.Unmarshal([]byte(raw), &st) == nil {
+				s.prompts.restore(sessionID, opts, st)
+			}
+		}
+	}
+	return s.prompts.get(sessionID, opts)
+}
+
+func (s *Service) savePrompt(sessionID string) {
+	if s.sessions == nil {
+		return
+	}
+	if state, changed := s.prompts.snapshot(sessionID); changed {
+		_ = s.sessions.SavePrompt(sessionID, state)
+	}
 }
