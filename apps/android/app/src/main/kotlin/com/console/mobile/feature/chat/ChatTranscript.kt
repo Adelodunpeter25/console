@@ -61,6 +61,7 @@ internal fun ChatTranscript(
     LaunchedEffect(running) {
         if (running) expandedRuns.clear()
     }
+    val expandedHtml = remember(sessionId) { mutableStateMapOf<String, Boolean>() }
     val view = LocalView.current
     @Suppress("DEPRECATION")
     val clipboardManager = LocalClipboardManager.current
@@ -138,6 +139,8 @@ internal fun ChatTranscript(
                     RunVisuals(
                         activity = run,
                         sessionId = sessionId,
+                        live = isLastTurn && running,
+                        expandedHtml = expandedHtml,
                         onOpenHtmlPreview = onOpenHtmlPreview,
                         onOpenHtmlEditor = onOpenHtmlEditor,
                     )

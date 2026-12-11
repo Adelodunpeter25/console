@@ -25,6 +25,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -384,6 +385,8 @@ private fun CollapsibleThinking(text: String) {
 fun RunVisuals(
     activity: RunActivityState,
     sessionId: String = "",
+    live: Boolean = false,
+    expandedHtml: MutableMap<String, Boolean> = remember { mutableStateMapOf() },
     onOpenHtmlPreview: (com.console.mobile.data.model.HtmlArtifact) -> Unit = {},
     onOpenHtmlEditor: (String) -> Unit = {},
 ) {
@@ -394,6 +397,8 @@ fun RunVisuals(
                 com.console.mobile.feature.chat.html.HtmlResultCard(
                     artifact = it,
                     sessionId = sessionId,
+                    live = live,
+                    expandedHtml = expandedHtml,
                     onOpenPreview = onOpenHtmlPreview,
                     onOpenEditor = onOpenHtmlEditor,
                 )
