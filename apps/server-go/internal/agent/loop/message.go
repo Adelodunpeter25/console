@@ -96,6 +96,9 @@ type UserMessage struct {
 	ApprovalMode string `json:"approvalMode,omitempty"`
 	// WakeLabel is the human label for a synthetic wake turn.
 	WakeLabel string `json:"wakeLabel,omitempty"`
+	// PromptUpdate is what changed in the system prompt sections since the
+	// previous turn. It is shown to the model only (see materializeUserMessage).
+	PromptUpdate string `json:"promptUpdate,omitempty"`
 }
 
 // RenderedAnnotations returns the <browser_annotation> markup for a set of
@@ -113,6 +116,10 @@ func RenderedAnnotations(annotations []types.BrowserAnnotation) string {
 // <browser_annotation> blocks the same way, so the stored message keeps the
 // structured fields and only the agent-facing copy grows the markup.
 func materializeUserMessage(user UserMessage) UserMessage {
+	if user.PromptUpdate != "" {
+		user.Content = TailText(user.PromptUpdate) + "\n\n" + user.Content
+		user.PromptUpdate = ""
+	}
 	if len(user.ContextFiles) == 0 && len(user.Annotations) == 0 {
 		return user
 	}

@@ -10,7 +10,9 @@
 package run
 
 import (
+	"fmt"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/systemprompt"
@@ -30,6 +32,9 @@ type cachedPrompt struct {
 	setup     string
 	setupCaps []string
 	setupSet  bool
+	// sent is each setup section as the model last saw it: the frozen setup
+	// plus any update messages since.
+	sent map[string]string
 }
 
 type promptCache struct {
@@ -50,8 +55,57 @@ func (c *promptCache) get(sessionID string, opts systemprompt.BuildOptions) syst
 	if c.entries == nil {
 		c.entries = map[string]cachedPrompt{}
 	}
-	c.entries[sessionID] = cachedPrompt{key: key, result: result}
+	c.entries[sessionID] = cachedPrompt{key: key, result: result, sent: setupSections(result)}
 	return result
+}
+
+func setupSections(r systemprompt.Result) map[string]string {
+	out := map[string]string{}
+	for _, s := range r.Sections {
+		if s.Setup {
+			out[s.Name] = s.Content
+		}
+	}
+	return out
+}
+
+// diffSetup rebuilds the prompt sections from disk and returns what changed
+// since the model last saw them, as update text for the next user message. The
+// frozen setup is left alone, so the cached prefix is never rewritten: a
+// changed rule, skill or AGENTS.md reaches the model as an addition at the end
+// of the conversation instead.
+func (c *promptCache) diffSetup(sessionID string, opts systemprompt.BuildOptions) string {
+	fresh := setupSections(systemprompt.BuildSystemPrompt(opts))
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	entry, ok := c.entries[sessionID]
+	if !ok {
+		return ""
+	}
+	names := make([]string, 0, len(fresh)+len(entry.sent))
+	for n := range fresh {
+		names = append(names, n)
+	}
+	for n := range entry.sent {
+		if _, ok := fresh[n]; !ok {
+			names = append(names, n)
+		}
+	}
+	slices.Sort(names)
+	var parts []string
+	for _, n := range names {
+		cur, now := fresh[n]
+		prev, had := entry.sent[n]
+		switch {
+		case now && (!had || prev != cur):
+			parts = append(parts, fmt.Sprintf("Updated system prompt section %q:\n\n%s", n, cur))
+		case !now && had:
+			parts = append(parts, fmt.Sprintf("Removed system prompt section %q.", n))
+		}
+	}
+	entry.sent = fresh
+	c.entries[sessionID] = entry
+	return strings.Join(parts, "\n\n")
 }
 
 // frozenSetup returns the session's setup text and the capabilities it

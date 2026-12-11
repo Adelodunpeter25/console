@@ -373,7 +373,11 @@ type AgentUserMessage struct {
 	// Server-initiated turn source ("automation", "webhook"); absent for user-typed prompts.
 	Source *string `protobuf:"bytes,7,opt,name=source,proto3,oneof" json:"source,omitempty"`
 	// Human label for a synthetic wake turn (e.g. "Bash tool completed, continuing agent").
-	WakeLabel     *string `protobuf:"bytes,8,opt,name=wake_label,json=wakeLabel,proto3,oneof" json:"wake_label,omitempty"`
+	WakeLabel *string `protobuf:"bytes,8,opt,name=wake_label,json=wakeLabel,proto3,oneof" json:"wake_label,omitempty"`
+	// Changes to the system prompt's sections since the previous turn (rules,
+	// skills, model...). The model sees it ahead of the message text; clients
+	// never render it. Sent as an addition so the cached prefix is untouched.
+	PromptUpdate  *string `protobuf:"bytes,9,opt,name=prompt_update,json=promptUpdate,proto3,oneof" json:"prompt_update,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -460,6 +464,13 @@ func (x *AgentUserMessage) GetSource() string {
 func (x *AgentUserMessage) GetWakeLabel() string {
 	if x != nil && x.WakeLabel != nil {
 		return *x.WakeLabel
+	}
+	return ""
+}
+
+func (x *AgentUserMessage) GetPromptUpdate() string {
+	if x != nil && x.PromptUpdate != nil {
+		return *x.PromptUpdate
 	}
 	return ""
 }
@@ -1845,7 +1856,7 @@ const file_console_v1_message_proto_rawDesc = "" +
 	"\x10_source_locationB\a\n" +
 	"\x05_roleB\x12\n" +
 	"\x10_accessible_nameB\x14\n" +
-	"\x12_screenshot_base64\"\x86\x03\n" +
+	"\x12_screenshot_base64\"\xc2\x03\n" +
 	"\x10AgentUserMessage\x12\x18\n" +
 	"\acontent\x18\x01 \x01(\tR\acontent\x12#\n" +
 	"\rcontext_files\x18\x02 \x03(\tR\fcontextFiles\x12=\n" +
@@ -1855,10 +1866,12 @@ const file_console_v1_message_proto_rawDesc = "" +
 	"\rapproval_mode\x18\x06 \x01(\tH\x00R\fapprovalMode\x88\x01\x01\x12\x1b\n" +
 	"\x06source\x18\a \x01(\tH\x01R\x06source\x88\x01\x01\x12\"\n" +
 	"\n" +
-	"wake_label\x18\b \x01(\tH\x02R\twakeLabel\x88\x01\x01B\x10\n" +
+	"wake_label\x18\b \x01(\tH\x02R\twakeLabel\x88\x01\x01\x12(\n" +
+	"\rprompt_update\x18\t \x01(\tH\x03R\fpromptUpdate\x88\x01\x01B\x10\n" +
 	"\x0e_approval_modeB\t\n" +
 	"\a_sourceB\r\n" +
-	"\v_wake_label\"f\n" +
+	"\v_wake_labelB\x10\n" +
+	"\x0e_prompt_update\"f\n" +
 	"\bTextPart\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x120\n" +
 	"\x11thought_signature\x18\x02 \x01(\tH\x00R\x10thoughtSignature\x88\x01\x01B\x14\n" +

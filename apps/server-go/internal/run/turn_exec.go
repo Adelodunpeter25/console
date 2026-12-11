@@ -173,10 +173,9 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	// File baselines are per turn: the first touch of a path in this turn
 	// captures its "before" side, so repeated edits record the net change.
 	s.snapshots.drop(sessionID)
-	prompt := s.prompts.get(sessionID, systemprompt.BuildOptions{
-		Cwd:   header.Cwd,
-		Model: modelID,
-	})
+	promptOpts := systemprompt.BuildOptions{Cwd: header.Cwd, Model: modelID}
+	prompt := s.prompts.get(sessionID, promptOpts)
+	user.PromptUpdate = s.prompts.diffSetup(sessionID, promptOpts)
 
 	// The session cwd is the only root a run may write to. NewGuard returns
 	// nil when the header carries no cwd, which leaves the turn unguarded

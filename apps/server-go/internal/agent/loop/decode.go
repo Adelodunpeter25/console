@@ -39,6 +39,7 @@ type rawUserMessage struct {
 	Source       string               `json:"source"`
 	ApprovalMode string               `json:"approvalMode"`
 	WakeLabel    string               `json:"wakeLabel"`
+	PromptUpdate string               `json:"promptUpdate"`
 	ContextFiles []string             `json:"contextFiles"`
 	Attachments  []rawImageAttachment `json:"attachments"`
 	Annotations  []json.RawMessage    `json:"annotations"`
@@ -273,6 +274,7 @@ func MessageFromSplit(skeleton []byte, parts []msgparts.Part) (any, error) {
 			Source:       root.User.Source,
 			ApprovalMode: root.User.ApprovalMode,
 			WakeLabel:    root.User.WakeLabel,
+			PromptUpdate: root.User.PromptUpdate,
 			ContextFiles: append([]string(nil), root.User.ContextFiles...),
 		}
 		for _, att := range root.User.Attachments {
