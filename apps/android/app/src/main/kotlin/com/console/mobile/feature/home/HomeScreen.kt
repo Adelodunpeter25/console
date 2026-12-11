@@ -297,7 +297,7 @@ fun HomeScreen(
                             }
                         }
                     } else {
-                        val restored = remember { ScrollMemory.get(HomeSessionsScrollKey) }
+                        val restored = remember { ScrollMemory.get(HOME_SESSIONS_SCROLL_KEY) }
                         val listState =
                             rememberLazyListState(
                                 initialFirstVisibleItemIndex = restored?.index ?: 0,
@@ -309,7 +309,7 @@ fun HomeScreen(
                             snapshotFlow {
                                 listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
                             }.collect { (index, offset) ->
-                                ScrollMemory.save(HomeSessionsScrollKey, index, offset)
+                                ScrollMemory.save(HOME_SESSIONS_SCROLL_KEY, index, offset)
                             }
                         }
                         // A new query is a different list of rows, so the old offset
@@ -622,7 +622,7 @@ private fun FilterPickerRow(
 }
 
 /** One scroll position for the session list; it is the only scrolling list on Home. */
-private const val HomeSessionsScrollKey = "home:sessions"
+private const val HOME_SESSIONS_SCROLL_KEY = "home:sessions"
 
 private enum class HomeFilter(
     val label: String,

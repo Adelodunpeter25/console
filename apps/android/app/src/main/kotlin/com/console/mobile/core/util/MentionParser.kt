@@ -35,7 +35,7 @@ fun parseFileMentions(text: String): List<FileMention> {
     return out
 }
 
-/**
+/*
  * `$` chat-ref ranges in composer text, matching the server's
  * `ParseDollarRefs` (shared cases: proto/testdata/session/chat_refs.json):
  * `$` at start of text or after whitespace/opening punctuation, then ASCII

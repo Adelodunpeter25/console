@@ -2,7 +2,7 @@ package com.console.mobile.core.icons
 
 import com.console.mobile.SharedNative
 
-/**
+/*
  * Which file-type icon a path or code-fence language gets.
  *
  * The tables live in Rust (`console-shared::icons`) and are the same ones the

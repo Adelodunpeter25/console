@@ -5,7 +5,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import com.console.mobile.ui.theme.ConsoleColors
 
-/**
+/*
  * The token vocabulary and per-language rules the code viewer highlights with.
  * This is the only highlighter in the app — it runs inside Sora's
  * `AnalyzeManager` (see CodeViewer.kt), which runs the analysis on a background

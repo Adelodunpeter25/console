@@ -212,7 +212,7 @@ fun CodeViewer(
     language: String = "",
     modifier: Modifier = Modifier,
     showLineNumbers: Boolean = true,
-    fontSizeSp: Float = ConsoleDimens.CodeFontSizeSp,
+    fontSizeSp: Float = ConsoleDimens.CODE_FONT_SIZE_SP,
     addLines: Set<Int> = emptySet(),
     removeLines: Set<Int> = emptySet(),
     /** What the viewer sits on, so the pinned line-number gutter blends in. */

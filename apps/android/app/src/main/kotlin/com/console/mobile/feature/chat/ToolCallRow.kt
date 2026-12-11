@@ -278,7 +278,7 @@ private fun ReadFileResult(
         Text(
             numbers.joinToString("\n"),
             color = NewTheme.TextMuted,
-            fontSize = ConsoleDimens.CodeGutterFontSizeSp.sp,
+            fontSize = ConsoleDimens.CODE_GUTTER_FONT_SIZE_SP.sp,
             fontFamily = ConsoleMonoFamily,
             lineHeight = ConsoleDimens.CodeLineHeight.sp,
             textAlign = TextAlign.End,

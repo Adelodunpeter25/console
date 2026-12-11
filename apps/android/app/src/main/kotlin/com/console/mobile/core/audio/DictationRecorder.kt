@@ -4,7 +4,7 @@ import android.content.Context
 import android.media.MediaRecorder
 import java.io.File
 
-/**
+/*
  * Microphone capture for speech-to-text dictation. Records to a cache file
  * in memory-safe AAC/M4A (16 kHz mono — the rate Whisper likes), reads the
  * bytes out on stop, and deletes the file. Nothing touches persistent

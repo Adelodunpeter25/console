@@ -62,15 +62,15 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
+// Seeds the first frame of the next chat opened: starting from zero lays the list out with
+// almost no bottom padding, then shifts it once the composer has been measured.
+private var lastBottomChromeHeight = 0.dp
+
 /**
  * Port of screens/chat/chat-screen.tsx.
  * Header (title + files/changes/terminal shortcuts) → message list with run
  * activity + streaming footer → interaction panel or composer.
  */
-// Seeds the first frame of the next chat opened: starting from zero lays the list out with
-// almost no bottom padding, then shifts it once the composer has been measured.
-private var lastBottomChromeHeight = 0.dp
-
 @Composable
 fun ChatScreen(
     onBackToHome: () -> Unit,

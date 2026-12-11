@@ -19,7 +19,7 @@ import com.console.mobile.ui.code.JetBrainsMono
 val ConsoleMonoFamily: FontFamily = JetBrainsMono
 
 /** Inter at 400 reads thinner than Roboto on dark; body text sits a touch heavier. */
-private const val NormalAxisWeight = 450
+private const val NORMAL_AXIS_WEIGHT = 450
 
 /** Inter, one variable file so every weight the UI asks for renders as designed. */
 @OptIn(ExperimentalTextApi::class)
@@ -41,7 +41,7 @@ val ConsoleSansFamily: FontFamily =
                             if (w ==
                                 FontWeight.Normal
                             ) {
-                                NormalAxisWeight
+                                NORMAL_AXIS_WEIGHT
                             } else {
                                 w.weight
                             },
@@ -163,6 +163,6 @@ object ConsoleDimens {
     // containers and gutters from it, and Sora derives its line height from the
     // text size, so these two move together.
     val CodeLineHeight = 24
-    const val CodeFontSizeSp = 13f
-    const val CodeGutterFontSizeSp = 12f
+    const val CODE_FONT_SIZE_SP = 13f
+    const val CODE_GUTTER_FONT_SIZE_SP = 12f
 }

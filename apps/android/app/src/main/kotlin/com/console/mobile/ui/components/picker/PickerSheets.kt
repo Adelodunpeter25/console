@@ -71,7 +71,7 @@ import io.github.lyxnx.compose.ui.tablericons.outline.Star
 import io.github.lyxnx.compose.ui.tablericons.outline.X
 import kotlinx.coroutines.launch
 
-/**
+/*
  * Selection sheets shared by the composer strip and settings. These are
  * generic "pick one of N" surfaces — no chat state, no session mutation — so
  * they live with the other shared UI rather than inside a feature.

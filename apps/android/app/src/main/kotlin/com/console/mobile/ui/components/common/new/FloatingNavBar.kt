@@ -43,12 +43,12 @@ import io.github.lyxnx.compose.ui.tablericons.outline.TrendingUp
 
 enum class FloatingNavTab { Chats, PullRequests, Usage, Settings }
 
-/**
+/*
  * Floating pill navigation bar paired with a New Chat FAB (option #3).
  * Shown on top-level destinations (Home, Usage, Settings) and hidden inside
  * active workspaces (Chat, Files, Terminal) so they keep full vertical space.
+ * The bar, its selected tab and the new-chat button are all full pills/circles.
  */
-/** The bar, its selected tab and the new-chat button are all full pills/circles. */
 
 /** The bar's height; [FloatingBarClearance] in Header.kt is derived from it. */
 internal val NavBarHeight = 62.dp

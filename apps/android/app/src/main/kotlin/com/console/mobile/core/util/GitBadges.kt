@@ -6,7 +6,7 @@ import com.console.mobile.SharedNative.GitBadgeInfo
 import com.console.mobile.SharedNative.GitRole
 import com.console.mobile.ui.theme.NewTheme
 
-/**
+/*
  * Git badges, as the shared rules describe them.
  *
  * The rules — which code means what, which letter is drawn, how loudly a

@@ -46,7 +46,7 @@ import io.github.lyxnx.compose.ui.tablericons.outline.ChevronDown
 import io.github.lyxnx.compose.ui.tablericons.outline.ChevronRight
 import io.github.lyxnx.compose.ui.tablericons.outline.FileDiff
 
-/**
+/*
  * The rows of the Changes list and the diff each expands into.
  *
  * Source-agnostic on purpose: a git commit, the git working tree, and the

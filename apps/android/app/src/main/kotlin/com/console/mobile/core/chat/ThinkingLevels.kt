@@ -1,6 +1,6 @@
 package com.console.mobile.core.chat
 
-/**
+/*
  * Thinking-level helpers. Nothing here knows which levels exist: the backend
  * sends each model's `supported_thinking_levels` and `default_thinking_level`,
  * and these functions only work out where the user is within that list.

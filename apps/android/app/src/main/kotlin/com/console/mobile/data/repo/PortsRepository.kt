@@ -39,10 +39,10 @@ class PortsRepository(
             )
         }
 
-    private val _ports = MutableStateFlow<Map<String, List<ForwardedPort>>>(emptyMap())
+    private val portsByServer = MutableStateFlow<Map<String, List<ForwardedPort>>>(emptyMap())
 
     /** The forwarded ports of one server. */
-    fun portsOf(serverId: String): Flow<List<ForwardedPort>> = _ports.map { it[serverId].orEmpty() }.distinctUntilChanged()
+    fun portsOf(serverId: String): Flow<List<ForwardedPort>> = portsByServer.map { it[serverId].orEmpty() }.distinctUntilChanged()
 
     /** Loopback URLs for one server's ports, once their listeners are up. */
     fun localsOf(serverId: String): Flow<List<LocalForward>> = managerFor(serverId).forwards
@@ -57,7 +57,7 @@ class PortsRepository(
         serverId: String,
         list: List<ForwardedPort>,
     ) {
-        _ports.update { it + (serverId to list) }
+        portsByServer.update { it + (serverId to list) }
     }
 
     /** Refresh the list and reconcile loopback listeners with it. */
@@ -92,7 +92,7 @@ class PortsRepository(
                 val forwarded = servers.requireConnection(serverId).api.forwardPort(port, projectId)
                 setPorts(
                     serverId,
-                    (_ports.value[serverId].orEmpty().filterNot { it.port == forwarded.port } + forwarded).sortedBy { it.port },
+                    (portsByServer.value[serverId].orEmpty().filterNot { it.port == forwarded.port } + forwarded).sortedBy { it.port },
                 )
                 managerFor(serverId).ensure(forwarded.port)
                 Result.success(forwarded)
@@ -112,7 +112,7 @@ class PortsRepository(
             try {
                 servers.requireConnection(serverId).api.unforwardPort(port, projectId)
                 managerFor(serverId).remove(port)
-                setPorts(serverId, _ports.value[serverId].orEmpty().filterNot { it.port == port })
+                setPorts(serverId, portsByServer.value[serverId].orEmpty().filterNot { it.port == port })
                 Result.success(Unit)
             } catch (e: Exception) {
                 _error.value = e.message ?: "Failed to unforward port"
@@ -130,7 +130,7 @@ class PortsRepository(
     ): String? =
         withContext(Dispatchers.IO) {
             managerFor(serverId).ensure(port)?.localUrl
-                ?: _ports.value[serverId]
+                ?: portsByServer.value[serverId]
                     .orEmpty()
                     .firstOrNull { it.port == port }
                     ?.url
@@ -140,6 +140,6 @@ class PortsRepository(
     /** Drop one server's loopback listeners (the server was removed or re-addressed). */
     suspend fun stop(serverId: String) {
         managers.remove(serverId)?.clear()
-        _ports.update { it - serverId }
+        portsByServer.update { it - serverId }
     }
 }

@@ -26,7 +26,7 @@ import io.ratex.RaTeXEngine
 import io.ratex.RaTeXFontLoader
 import io.ratex.RaTeXRenderer
 
-/**
+/*
  * LaTeX through RaTeX (https://github.com/erweixin/RaTeX), the same
  * KaTeX-compatible Rust engine the desktop client uses, so a formula typesets
  * identically on both. The AAR carries the native library and KaTeX fonts.
