@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.console.mobile.AppContainer
+import com.console.mobile.feature.chat.markdown.CustomMarkdown
 import com.console.mobile.SharedNative
 import com.console.mobile.feature.chat.DiffView
 import com.console.mobile.ui.components.common.new.ActionButton
@@ -335,7 +336,7 @@ private fun SummaryTab(
             if (d.body.isBlank()) {
                 Text("No description provided.", color = NewTheme.TextMuted, fontSize = 14.sp)
             } else {
-                Text(d.body, color = NewTheme.TextPrimary, fontSize = 14.sp, lineHeight = 21.sp)
+                CustomMarkdown(content = d.body)
             }
         }
     }
@@ -412,7 +413,7 @@ private fun TimelineTab(d: PullRequestDetail) {
                     Text(author, color = NewTheme.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     Text("$verb · ${prTimeAgo(rest.second)}", color = NewTheme.TextMuted, fontSize = 12.sp)
                 }
-                if (rest.first.isNotBlank()) Text(rest.first, color = NewTheme.TextPrimary, fontSize = 14.sp, lineHeight = 20.sp)
+                if (rest.first.isNotBlank()) CustomMarkdown(content = rest.first)
             }
         }
     }
