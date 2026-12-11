@@ -49,8 +49,10 @@ pub(super) enum DetailTab {
 
 pub(super) enum FileDiff {
     Loading,
-    /// The built diff, and the true line count when it was cut short.
-    Ready(crate::viewer::diff_viewer::EditorDiff, Option<usize>),
+    /// The built diff, the true line count when it was cut short, and whether
+    /// the editor view is still settling. It measures its viewport on its first
+    /// frame, so it paints blank until then; a placeholder covers that.
+    Ready(crate::viewer::diff_viewer::EditorDiff, Option<usize>, bool),
     TooLarge,
     Failed(String),
 }

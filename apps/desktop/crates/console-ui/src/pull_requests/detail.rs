@@ -20,6 +20,8 @@ use crate::viewer::diff_viewer::{build_editor_diff_capped, file_diff_block};
 /// How many rows from the end of the files list the next page is requested.
 const FILES_PREFETCH_ROWS: usize = 12;
 const DIFF_MAX_HEIGHT: f32 = 460.0;
+/// Height of the placeholder shown while a diff is still being fetched.
+const DIFF_PLACEHOLDER_HEIGHT: f32 = 220.0;
 /// A diff longer than this is cut: building the editor view is linear in lines,
 /// and nobody reviews a 40,000-line diff inline.
 const DIFF_MAX_LINES: usize = 1500;
@@ -182,7 +184,7 @@ impl PullRequestsView {
                                 DIFF_MAX_LINES,
                                 cx,
                             );
-                            FileDiff::Ready(diff, (total > DIFF_MAX_LINES).then_some(total))
+                            FileDiff::Ready(diff, (total > DIFF_MAX_LINES).then_some(total), true)
                         }
                         Err(e) => FileDiff::Failed(e.to_string()),
                     };
@@ -191,8 +193,29 @@ impl PullRequestsView {
                         {
                             state.files_list.splice(ix..ix + 1, 1);
                         }
-                        state.diffs.insert(path, diff);
+                        let settled = matches!(diff, FileDiff::Ready(..));
+                        state.diffs.insert(path.clone(), diff);
                         cx.notify();
+                        if settled {
+                            // Uncover the editor once it has had a few frames to measure
+                            // and lay itself out.
+                            let key = key.clone();
+                            cx.spawn(async move |this, cx| {
+                                cx.background_executor()
+                                    .timer(std::time::Duration::from_millis(250))
+                                    .await;
+                                let _ = this.update(cx, |this, cx| {
+                                    if let Some(state) = this.detail.as_mut().filter(|s| s.key == key)
+                                        && let Some(FileDiff::Ready(_, _, settling)) =
+                                            state.diffs.get_mut(&path)
+                                    {
+                                        *settling = false;
+                                        cx.notify();
+                                    }
+                                });
+                            })
+                            .detach();
+                        }
                     }
                 });
             })
@@ -572,7 +595,7 @@ impl FileDiff {
     fn snapshot(&self) -> FileDiff {
         match self {
             FileDiff::Loading => FileDiff::Loading,
-            FileDiff::Ready(diff, cut) => FileDiff::Ready(diff.clone(), *cut),
+            FileDiff::Ready(diff, cut, settling) => FileDiff::Ready(diff.clone(), *cut, *settling),
             FileDiff::TooLarge => FileDiff::TooLarge,
             FileDiff::Failed(message) => FileDiff::Failed(message.clone()),
         }
@@ -589,20 +612,34 @@ fn file_card(
     let open = row.open;
     let path = file.filename.clone();
     let body = open.then(|| match &row.diff {
-        Some(FileDiff::Ready(diff, cut)) => div()
+        Some(FileDiff::Ready(diff, cut, settling)) => div()
             .px(px(10.0))
             .pb(px(10.0))
             .flex()
             .flex_col()
             .gap(px(6.0))
-            .child(file_diff_block(
-                "",
-                file.additions.unwrap_or(0) as usize,
-                file.deletions.unwrap_or(0) as usize,
-                diff.clone(),
-                DIFF_MAX_HEIGHT,
-                theme,
-            ))
+            .child(
+                div()
+                    .relative()
+                    .child(file_diff_block(
+                        "",
+                        file.additions.unwrap_or(0) as usize,
+                        file.deletions.unwrap_or(0) as usize,
+                        diff.clone(),
+                        DIFF_MAX_HEIGHT,
+                        theme,
+                    ))
+                    .when(*settling, |el| {
+                        el.child(
+                            div()
+                                .absolute()
+                                .inset_0()
+                                .rounded(px(5.0))
+                                .overflow_hidden()
+                                .child(skeleton_diff(*theme, None)),
+                        )
+                    }),
+            )
             .children(cut.map(|total| {
                 div()
                     .text_size(px(12.0))
@@ -614,7 +651,11 @@ fn file_card(
             .into_any_element(),
         Some(FileDiff::TooLarge) => note(theme, "This diff is too large to show here.", false),
         Some(FileDiff::Failed(message)) => note(theme, message, true),
-        _ => note(theme, "Loading…", false),
+        _ => div()
+            .px(px(10.0))
+            .pb(px(10.0))
+            .child(skeleton_diff(*theme, Some(DIFF_PLACEHOLDER_HEIGHT)))
+            .into_any_element(),
     });
     div()
         .flex_none()
@@ -728,6 +769,30 @@ fn pulsing(
         body(&bar)
     })
     .into_any_element()
+}
+
+/// A pulsing stand-in for a diff, on the same black as the diff itself. With no
+/// `height` it fills whatever it is laid over.
+fn skeleton_diff(theme: Theme, height: Option<f32>) -> AnyElement {
+    pulsing(theme, move |bar| {
+        let widths = [
+            340.0, 520.0, 260.0, 610.0, 430.0, 180.0, 560.0, 300.0, 470.0, 240.0, 590.0, 350.0,
+        ];
+        div()
+            .w_full()
+            .when_some(height, |el, h| el.h(px(h)))
+            .when(height.is_none(), |el| el.size_full())
+            .overflow_hidden()
+            .rounded(px(5.0))
+            .bg(theme.chat_canvas)
+            .px(px(14.0))
+            .py(px(12.0))
+            .flex()
+            .flex_col()
+            .gap(px(9.0))
+            .children(widths.iter().map(|w| bar(*w, 11.0, 4.0)))
+            .into_any_element()
+    })
 }
 
 fn skeleton_file_row(theme: Theme) -> AnyElement {
