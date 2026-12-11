@@ -285,8 +285,8 @@ func (s *Service) SetConsoleServices(projects *projectssvc.ProjectService) {
 	}
 }
 
-func (s *Service) startConsoleSession(sessionID, text, modelID, provider, approval, thinking string) error {
-	_, err := s.StartRun(sessionID, Prompt{Text: text, ModelID: modelID, Provider: provider, ApprovalMode: approval, Thinking: thinking})
+func (s *Service) startConsoleSession(sessionID, text, source, modelID, provider, approval, thinking string) error {
+	_, err := s.StartRun(sessionID, Prompt{Text: text, Source: source, ModelID: modelID, Provider: provider, ApprovalMode: approval, Thinking: thinking})
 	return err
 }
 

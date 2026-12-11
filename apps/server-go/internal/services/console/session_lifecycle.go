@@ -152,7 +152,7 @@ func (r *Runtime) sessionsCreate(ctx context.Context, args map[string]any) (*jsk
 		return nil, err
 	}
 	if prompt != "" && r.start != nil {
-		if err := r.start(header.ID, prompt, model, provider, approval, thinking); err != nil {
+		if err := r.start(header.ID, prompt, r.callerSource(), model, provider, approval, thinking); err != nil {
 			return nil, err
 		}
 	}
