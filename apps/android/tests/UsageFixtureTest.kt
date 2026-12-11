@@ -4,6 +4,7 @@ import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
 import com.squareup.wire.WireJsonAdapterFactory
 import console.v1.UsageReport
+import console.v1.UsageStats
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -71,5 +72,17 @@ class UsageFixtureTest {
         )
         assertTrue("unexpected encoding: $encoded", encoded.contains("fetchedAt"))
         assertTrue("unexpected encoding: $encoded", !encoded.contains("limits"))
+    }
+
+    @Test
+    fun decodesGoldenStatsFixture() {
+        val msg = moshi.adapter(UsageStats::class.java).fromJson(fixture("stats.json"))!!
+        assertEquals(30, msg.days)
+        assertEquals(1700000000000L, msg.from)
+        assertEquals(1050L, msg.totals?.processed)
+        assertEquals(900L, msg.totals?.cache_read)
+        assertEquals(85.71428571428571, msg.totals?.hit_rate ?: 0.0, 1e-9)
+        assertEquals("claude/claude-sonnet-5-5", msg.models[0].key)
+        assertEquals(100.0, msg.sessions[0].share, 1e-9)
     }
 }

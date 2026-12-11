@@ -88,6 +88,37 @@ func TestUsageProtoMatchesFixture(t *testing.T) {
 	}
 }
 
+func TestUsageStatsProtoMatchesFixture(t *testing.T) {
+	totals := &consolev1.UsageTotals{
+		Runs: 2, Turns: 10, Input: 100, CacheRead: 900, CacheWrite: 50, Output: 40,
+		Processed: 1050, HitRate: 85.71428571428571, ColdMisses: 1, MissTurns: 2,
+	}
+	bucket := func(key string) []*consolev1.UsageBucket {
+		return []*consolev1.UsageBucket{{Key: key, Totals: totals, Share: 100}}
+	}
+	msg := &consolev1.UsageStats{
+		Days: 30, From: 1700000000000, To: 1702592000000, Totals: totals,
+		Daily:     bucket("2023-11-14"),
+		Models:    bucket("claude/claude-sonnet-5-5"),
+		Providers: bucket("claude"),
+		Sessions:  bucket("2279918a-ce1c-da2c-6da1-57e48a684fa1"),
+	}
+	raw, err := protojson.Marshal(msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if compactJSON(t, raw) != usageFixture(t, "stats.json") {
+		t.Fatalf("stats bytes drifted:\n got %s\nwant %s", compactJSON(t, raw), usageFixture(t, "stats.json"))
+	}
+	var decoded consolev1.UsageStats
+	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal([]byte(usageFixture(t, "stats.json")), &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded.GetTotals().GetProcessed() != 1050 || len(decoded.GetModels()) != 1 {
+		t.Fatalf("decoded: %+v", &decoded)
+	}
+}
+
 func mustMarshal(t *testing.T, msg *consolev1.UsageReport) json.RawMessage {
 	t.Helper()
 	raw, err := protojson.Marshal(msg)
