@@ -583,7 +583,7 @@ impl Render for PullRequestsView {
         div()
             .id("pull-requests-page")
             .size_full()
-            .bg(theme.canvas)
+            .bg(theme.chat_canvas)
             .flex()
             .justify_center()
             .child(
