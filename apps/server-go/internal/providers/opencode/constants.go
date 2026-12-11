@@ -2,6 +2,8 @@
 package opencode
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"net/http"
 	"os"
@@ -152,6 +154,25 @@ func APIKey() (string, error) {
 // unconfigured server fails at the call site with an actionable message instead
 // of producing an opaque 401 from upstream.
 func SetCommonHeaders(req *http.Request, accept string) error {
+	return SetConversationHeaders(req, accept, "")
+}
+
+// ConversationSessionID derives the x-opencode-session value from a
+// conversation id. OpenCode keys its prompt cache on that header, so it must be
+// the same for a conversation across server restarts; a per-process id made the
+// first turn after every restart a full cache miss. An explicit
+// OPENCODE_SESSION_ID still wins, and an empty id falls back to the process id.
+func ConversationSessionID(conversationID string) string {
+	if value := os.Getenv("OPENCODE_SESSION_ID"); value != "" || conversationID == "" {
+		return SessionID()
+	}
+	sum := sha256.Sum256([]byte(conversationID))
+	return "ses_" + hex.EncodeToString(sum[:16])
+}
+
+// SetConversationHeaders is SetCommonHeaders with the session header derived
+// from a conversation.
+func SetConversationHeaders(req *http.Request, accept, conversationID string) error {
 	key, err := APIKey()
 	if err != nil {
 		return err
@@ -159,7 +180,7 @@ func SetCommonHeaders(req *http.Request, accept string) error {
 	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("User-Agent", UserAgent())
 	req.Header.Set("x-opencode-client", "cli")
-	req.Header.Set("x-opencode-session", SessionID())
+	req.Header.Set("x-opencode-session", ConversationSessionID(conversationID))
 	if accept != "" {
 		req.Header.Set("Accept", accept)
 	}

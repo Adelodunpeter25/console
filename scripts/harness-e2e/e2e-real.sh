@@ -27,11 +27,8 @@ trap cleanup EXIT
 rm -rf "$WORK"; mkdir -p "$WORK"
 echo "== build"; go -C apps/server-go build -o "$BIN" ./cmd/console || exit 1
 
-# OpenCode keys its cache on the x-opencode-session header, which the server
-# otherwise regenerates per process. Pinning it isolates what is under test (the
-# restored prompt) from that header change across a restart.
 start_server() {
-  env -u OPENCODE_BASE_URL OPENCODE_API_KEY="$KEY" OPENCODE_SESSION_ID=ses_pinned_for_test CONSOLE_SERVER_BIN="$BIN" \
+  env -u OPENCODE_BASE_URL OPENCODE_API_KEY="$KEY" CONSOLE_SERVER_BIN="$BIN" \
     "${H[@]}" start --port "$PORT" --dir "$WORK" --no-desktop >"$WORK/start.json" 2>"$WORK/start.err" \
     || { echo "server failed to start"; cat "$WORK/start.err"; exit 1; }
   TOKEN="$(jq -r '.data.token' "$WORK/run/device.json")"; API="http://127.0.0.1:$PORT"

@@ -76,7 +76,7 @@ It starts the harness with `--no-desktop` against `scripts/harness-e2e/fake_upst
 
 ### Against the real API (free model)
 
-`scripts/harness-e2e/e2e-real.sh` runs the same flows against the real OpenCode API with `muse-ember-1.1-free` (a Responses-API model, so it uses the real `prompt_cache_key` path). It needs an OpenCode key in `~/.console/provider-keys.json` or `OPENCODE_API_KEY`, passed to the isolated server by env only. Override the model with `E2E_MODEL`. It checks real cache hit rates, usage persistence, manual compaction, prompt state across a restart, and that a mid-chat `AGENTS.md` change reaches the model (it must answer with a codeword that only exists in the update) and is still known after compaction. It pins `OPENCODE_SESSION_ID` because OpenCode keys its cache on that header, which the server otherwise regenerates on every start.
+`scripts/harness-e2e/e2e-real.sh` runs the same flows against the real OpenCode API with `muse-ember-1.1-free` (a Responses-API model, so it uses the real `prompt_cache_key` path). It needs an OpenCode key in `~/.console/provider-keys.json` or `OPENCODE_API_KEY`, passed to the isolated server by env only. Override the model with `E2E_MODEL`. It checks real cache hit rates, usage persistence, manual compaction, prompt state across a restart, and that a mid-chat `AGENTS.md` change reaches the model (it must answer with a codeword that only exists in the update) and is still known after compaction. OpenCode keys its cache on `x-opencode-session`; the server derives it from the conversation id, so the post-restart hit check also verifies that.
 
 ## Cleanup
 
