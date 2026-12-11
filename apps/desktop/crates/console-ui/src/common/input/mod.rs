@@ -1995,8 +1995,8 @@ impl ComposerInput {
         let layout = self.last_layout.as_ref()?;
         let mentions = &self.mentions;
         let state = self.text_hover.clone();
-        let card = state.read(cx).card(
-            state.clone(),
+        let card = crate::common::text_hover::open_card(
+            &state,
             |path| {
                 let mention = mentions.iter().find(|m| m.path == path)?;
                 crate::markdown::render::range_rects(layout, &mention.range, 3.0, 1.0)
@@ -2004,6 +2004,7 @@ impl ComposerInput {
                     .copied()
             },
             theme,
+            cx,
         )?;
         Some(gpui::deferred(card).with_priority(100).into_any_element())
     }

@@ -40,12 +40,43 @@ pub(crate) fn previewable(path: &str) -> bool {
     {
         return false;
     }
-    path.starts_with("pending-paste:")
+    is_image(path)
+        || path.starts_with("pending-paste:")
         || path.contains("/pastes/")
         || matches!(
             FilePreviewKind::from_path(path),
             FilePreviewKind::Text | FilePreviewKind::Markdown
         )
+}
+
+fn is_image(path: &str) -> bool {
+    FilePreviewKind::from_path(path) == FilePreviewKind::RasterImage
+}
+
+/// The open card for whichever chip is shown: a thumbnail for an image file,
+/// the scrollable text for anything else.
+pub(crate) fn open_card(
+    state: &Entity<TextChipHover>,
+    rect_for: impl FnOnce(&str) -> Option<gpui::Bounds<gpui::Pixels>>,
+    theme: Theme,
+    cx: &mut gpui::App,
+) -> Option<AnyElement> {
+    let path = state.read(cx).shown.clone()?;
+    if !is_image(&path) {
+        return state.read(cx).card(state.clone(), rect_for, theme);
+    }
+    let rect = rect_for(&path)?;
+    match crate::image::workspace_image_state(&path, cx)? {
+        crate::image::WorkspaceImageState::Ready { image, dims, .. } => Some(
+            super::image_hover::image_hover_card(image, dims, rect, theme),
+        ),
+        crate::image::WorkspaceImageState::Loading => {
+            Some(state.read(cx).note_card("Loading…", rect, theme))
+        }
+        crate::image::WorkspaceImageState::Failed => {
+            Some(state.read(cx).note_card("Preview unavailable", rect, theme))
+        }
+    }
 }
 
 #[derive(Default)]
@@ -143,6 +174,27 @@ impl TextChipHover {
             });
         })
         .detach();
+    }
+
+    fn note_card(&self, note: &str, chip: gpui::Bounds<gpui::Pixels>, theme: Theme) -> AnyElement {
+        let card = div()
+            .px(px(8.0))
+            .py(px(6.0))
+            .rounded(px(10.0))
+            .bg(theme.raised)
+            .border_1()
+            .border_color(theme.border_strong)
+            .text_size(px(12.0))
+            .text_color(theme.text_tertiary)
+            .child(note.to_string());
+        FloatingSurface::new(
+            card.into_any_element(),
+            chip,
+            MenuAlign::AboveLeft,
+            px(6.0),
+            px(8.0),
+        )
+        .into_any_element()
     }
 
     /// The open card over the chip rect `rect_for` finds for the shown path.

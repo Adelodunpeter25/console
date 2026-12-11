@@ -420,9 +420,8 @@ impl Element for InlineFileMentionText {
         if let Some(state) = &self.text_hover {
             let theme = Theme::current(cx);
             let icons = &layout_state.mention_icons;
-            let this = state.clone();
-            let card = state.read(cx).card(
-                this,
+            let card = crate::common::text_hover::open_card(
+                state,
                 |path| {
                     let chip = icons.iter().find(|m| m.path == path)?;
                     range_rects(&layout, &chip.chip_range, 0.0, 2.0)
@@ -430,6 +429,7 @@ impl Element for InlineFileMentionText {
                         .copied()
                 },
                 theme,
+                cx,
             );
             if let Some(mut card) = card {
                 card.layout_as_root(
