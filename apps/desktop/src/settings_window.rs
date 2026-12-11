@@ -1,4 +1,5 @@
 use crate::state::ConsoleDesktopApp;
+use console_core::Prompt;
 use console_ui::input::ComposerInput;
 use console_ui::settings::{
     BrowserPage, BrowserProfileRow, DeletedChatsPage, IntegrationsPage, KeybindingsPage,
@@ -585,6 +586,23 @@ impl SettingsWindow {
             (app.settings_server_id(), app.client_for_selected_server())
         };
         self.prompts.fetch_for(server, client, cx);
+    }
+
+    /// Apply a prompt event from the bus to the open Prompts tab without
+    /// refetching the list or showing the loading state.
+    pub fn apply_prompt_event(
+        &mut self,
+        id: &str,
+        op: &str,
+        prompt: Option<Prompt>,
+        cx: &mut Context<Self>,
+    ) {
+        if op == "deleted" {
+            self.prompts.remove_prompt(id);
+        } else if let Some(prompt) = prompt {
+            self.prompts.apply_prompt(prompt);
+        }
+        cx.notify();
     }
 
     /// The settings server changed: drop the previous server's MCP list and

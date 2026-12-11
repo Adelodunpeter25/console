@@ -13,6 +13,7 @@ import com.console.mobile.data.model.WebhookEvent
 import com.console.mobile.data.repo.AutomationsRepository
 import com.console.mobile.data.repo.ChatRepository
 import com.console.mobile.data.repo.ChatServerRouter
+import com.console.mobile.data.repo.PromptsRepository
 import com.console.mobile.data.repo.SessionRepository
 import com.console.mobile.data.store.AppStateHolder
 import com.console.mobile.data.store.EnvironmentsStateHolder
@@ -63,6 +64,7 @@ class EventBusCoordinator(
     private val sessionRepository: SessionRepository,
     private val chatRepository: ChatRepository,
     private val automationsRepository: AutomationsRepository,
+    private val promptsRepository: PromptsRepository,
     private val notificationCoordinator: NotificationCoordinator,
     private val appStateHolder: AppStateHolder,
     private val router: ChatServerRouter,
@@ -320,6 +322,10 @@ class EventBusCoordinator(
                     runCatching { ConsoleJson.decodeFromString(WebhookEvent.serializer(), data) }
                         .onSuccess { automationsRepository.applyWebhookEvent(serverId, it.copy(op = event.op)) }
                 }
+            }
+            "prompt" -> {
+                if (!acceptVersion(serverId, "prompt", id, event.version)) return
+                promptsRepository.applyPromptEvent(serverId, id, event.op, event.data_)
             }
             // "port": Android reads ports when the screen opens, so the signal
             // needs no cached state refreshed here.

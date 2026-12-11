@@ -515,6 +515,7 @@ object AppContainer {
             sessionRepository = sessionRepository,
             chatRepository = chatRepository,
             automationsRepository = automationsRepository,
+            promptsRepository = promptsRepository,
             notificationCoordinator = notificationCoordinator,
             appStateHolder = appStateHolder,
             router = chatServerRouter,

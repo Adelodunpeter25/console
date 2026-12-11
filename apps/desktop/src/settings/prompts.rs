@@ -111,7 +111,7 @@ impl PromptTabState {
         .detach();
     }
 
-    fn apply_prompt(&mut self, prompt: Prompt) {
+    pub(crate) fn apply_prompt(&mut self, prompt: Prompt) {
         if let Some(existing) = self.prompts.iter_mut().find(|p| p.id == prompt.id) {
             *existing = prompt;
         } else {
@@ -119,7 +119,7 @@ impl PromptTabState {
         }
     }
 
-    fn remove_prompt(&mut self, id: &str) {
+    pub(crate) fn remove_prompt(&mut self, id: &str) {
         self.prompts.retain(|prompt| prompt.id != id);
     }
 

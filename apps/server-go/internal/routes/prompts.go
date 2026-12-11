@@ -9,6 +9,7 @@ import (
 	"github.com/MoeForge/moego/json"
 	"github.com/gofiber/fiber/v2"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/events"
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 	promptsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/prompt"
 )
@@ -40,6 +41,16 @@ func sendPrompt(c *fiber.Ctx, p *promptsvc.Prompt) error {
 	return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw)})
 }
 
+// publishPrompt sends the canonically encoded prompt in the event payload.
+// Clients apply that payload locally instead of refetching the whole list.
+func publishPrompt(origin, op string, p promptsvc.Prompt) {
+	raw, err := protoMarshal.Marshal(promptToProto(p))
+	if err != nil {
+		return
+	}
+	events.PublishFrom(origin, events.EntityPrompt, p.ID, op, string(raw))
+}
+
 func promptError(c *fiber.Ctx, err error) error {
 	if errors.Is(err, promptsvc.ErrNotFound) || errors.Is(err, promptsvc.ErrProjectMissing) {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": err.Error()})
@@ -69,6 +80,7 @@ func RegisterPromptRoutes(app *fiber.App, prompts *promptsvc.Service) {
 		if err != nil {
 			return promptError(c, err)
 		}
+		publishPrompt(deviceOrigin(c), events.OpCreated, *created)
 		return sendPrompt(c, created)
 	})
 
@@ -84,6 +96,7 @@ func RegisterPromptRoutes(app *fiber.App, prompts *promptsvc.Service) {
 		if err != nil {
 			return promptError(c, err)
 		}
+		publishPrompt(deviceOrigin(c), events.OpUpdated, *updated)
 		return sendPrompt(c, updated)
 	})
 
@@ -99,6 +112,7 @@ func RegisterPromptRoutes(app *fiber.App, prompts *promptsvc.Service) {
 		if err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": "encode failed"})
 		}
+		events.PublishFrom(deviceOrigin(c), events.EntityPrompt, c.Params("id"), events.OpDeleted, "")
 		return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw)})
 	})
 }
