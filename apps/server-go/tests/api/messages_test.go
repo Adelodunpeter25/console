@@ -32,8 +32,13 @@ func TestMessageProtoMatchesFixtures(t *testing.T) {
 		ContextFiles: []string{"/a.ts"},
 		Attachments:  []loop.ImageAttachment{{Data: "QUJD", MimeType: "image/png"}},
 	}
+	rs := 3
 	assistant := loop.AssistantMessage{
 		Role: loop.RoleAssistant, ID: "m1", StopReason: loop.StopStop,
+		Usage: &loop.TurnUsage{
+			Input: 10, CacheRead: 200, CacheWrite: 5, Output: 7, ReasoningTokens: &rs,
+			TotalTokens: 222, CacheStatus: loop.CacheHit,
+		},
 		Content: []any{
 			loop.TextPart{Type: "text", Text: "Hi", ThoughtSignature: "sig"},
 			loop.ThinkingPart{Type: "thinking", Text: "hmm"},

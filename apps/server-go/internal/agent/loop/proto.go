@@ -166,9 +166,40 @@ func AnnotationToProto(a types.BrowserAnnotation) *consolev1.BrowserAnnotation {
 	return out
 }
 
+func usageToProto(u *TurnUsage) *consolev1.TurnUsage {
+	if u == nil {
+		return nil
+	}
+	out := &consolev1.TurnUsage{
+		Input: int32(u.Input), CacheRead: int32(u.CacheRead), CacheWrite: int32(u.CacheWrite),
+		Output: int32(u.Output), TotalTokens: int32(u.TotalTokens), CacheStatus: string(u.CacheStatus),
+	}
+	if u.ReasoningTokens != nil {
+		r := int32(*u.ReasoningTokens)
+		out.ReasoningTokens = &r
+	}
+	return out
+}
+
+func usageFromProto(u *consolev1.TurnUsage) *TurnUsage {
+	if u == nil {
+		return nil
+	}
+	out := &TurnUsage{
+		Input: int(u.GetInput()), CacheRead: int(u.GetCacheRead()), CacheWrite: int(u.GetCacheWrite()),
+		Output: int(u.GetOutput()), TotalTokens: int(u.GetTotalTokens()), CacheStatus: CacheStatus(u.GetCacheStatus()),
+	}
+	if u.ReasoningTokens != nil {
+		r := int(u.GetReasoningTokens())
+		out.ReasoningTokens = &r
+	}
+	return out
+}
+
 func AssistantToProto(m AssistantMessage) *consolev1.AgentAssistantMessage {
 	out := &consolev1.AgentAssistantMessage{
 		Id: m.ID, StopReason: string(m.StopReason), TokPerSec: m.TokPerSec,
+		Usage: usageToProto(m.Usage),
 	}
 	for _, part := range m.Content {
 		switch p := part.(type) {
@@ -358,6 +389,7 @@ func protoToAssistant(m *consolev1.AgentAssistantMessage) (AssistantMessage, err
 		}
 	}
 	out.TokPerSec = m.TokPerSec
+	out.Usage = usageFromProto(m.Usage)
 	return out, nil
 }
 

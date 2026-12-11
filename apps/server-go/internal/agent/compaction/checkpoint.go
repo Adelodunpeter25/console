@@ -36,6 +36,14 @@ func (c *Checkpoint) Apply(history []any) ([]any, bool) {
 	return out, ok
 }
 
+// PrefixLen is the number of checkpointed messages at the head of a resolved
+// history. Usage recorded on them predates the compaction, so it is stale.
+func (c *Checkpoint) PrefixLen() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.prefix)
+}
+
 // Resolve is Apply without the destructive reset: it returns the checkpointed
 // prefix on a match, or false otherwise, leaving the checkpoint intact. Read-only
 // callers (the context meter) use it so they can never disable compaction.

@@ -16,8 +16,10 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/systemprompt"
 )
 
+// The model is not part of the key: it rides in the request tail, so a model
+// switch does not rebuild the prompt and rewrite the cached prefix.
 type promptKey struct {
-	cwd, model string
+	cwd string
 }
 
 type cachedPrompt struct {
@@ -38,7 +40,7 @@ type promptCache struct {
 // get returns the session's cached prompt, building it when missing or
 // when cwd/model/mode differ from the cached build.
 func (c *promptCache) get(sessionID string, opts systemprompt.BuildOptions) systemprompt.Result {
-	key := promptKey{cwd: opts.Cwd, model: opts.Model}
+	key := promptKey{cwd: opts.Cwd}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if entry, ok := c.entries[sessionID]; ok && entry.key == key {
@@ -52,21 +54,22 @@ func (c *promptCache) get(sessionID string, opts systemprompt.BuildOptions) syst
 	return result
 }
 
-// frozenSetup returns the session's setup text. It is built once and reused
-// byte-for-byte; the only rebuild trigger is a change in the set of enabled
-// capabilities (one planned miss), never per-turn content.
-func (c *promptCache) frozenSetup(sessionID string, caps []string, build func() string) string {
+// frozenSetup returns the session's setup text and the capabilities it
+// contains. It is built once and reused byte-for-byte until the prompt is
+// forgotten (cwd change, compaction). Capabilities enabled later are not added
+// here; they ride in the request tail.
+func (c *promptCache) frozenSetup(sessionID string, caps []string, build func() string) (string, []string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	entry, ok := c.entries[sessionID]
 	if !ok {
-		return build()
+		return build(), caps
 	}
-	if !entry.setupSet || !slices.Equal(entry.setupCaps, caps) {
-		entry.setup, entry.setupCaps, entry.setupSet = build(), caps, true
+	if !entry.setupSet {
+		entry.setup, entry.setupCaps, entry.setupSet = build(), slices.Clone(caps), true
 		c.entries[sessionID] = entry
 	}
-	return entry.setup
+	return entry.setup, entry.setupCaps
 }
 
 // forget drops the session's prompt so the next run rebuilds it.

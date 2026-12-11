@@ -209,6 +209,23 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 		return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw)})
 	})
 
+	// POST /api/sessions/:id/compact — compact the history now. 409 while a
+	// run is active, 422 when there is nothing to shrink.
+	app.Post("/api/sessions/:id/compact", func(c *fiber.Ctx) error {
+		err := runs.Compact(c.Context(), c.Params("id"))
+		switch {
+		case err == nil:
+			return c.JSON(fiber.Map{"success": true})
+		case errors.Is(err, run.ErrNoSession):
+			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": "Session not found."})
+		case errors.Is(err, run.ErrActive):
+			return c.Status(fiber.StatusConflict).JSON(fiber.Map{"success": false, "error": "A run is active."})
+		case errors.Is(err, run.ErrNothingToCompact):
+			return c.Status(fiber.StatusUnprocessableEntity).JSON(fiber.Map{"success": false, "error": "Nothing to compact."})
+		}
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": err.Error()})
+	})
+
 	// POST /api/sessions/:id/abort — cancel the active run. Queued prompts
 	// survive: each starts as its own run once this one settles.
 	app.Post("/api/sessions/:id/abort", func(c *fiber.Ctx) error {

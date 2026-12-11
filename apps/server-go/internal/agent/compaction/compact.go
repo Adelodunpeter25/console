@@ -102,14 +102,13 @@ func ThresholdRatioFor(contextWindow int) float64 {
 	return float64(Options{}.ThresholdTokens(contextWindow)) / float64(contextWindow)
 }
 
-// ShouldCompact reports whether history exceeds the context threshold
-// (payload-aware: system prompt + tools + history).
-func ShouldCompact(history []any, contextWindow int, options Options, systemPrompt string, defs []tools.Definition) bool {
+// ShouldCompact reports whether the context exceeds the threshold, measured by
+// ContextTokens.
+func ShouldCompact(history []any, trustUsageFrom, contextWindow int, options Options, systemPrompt string, defs []tools.Definition) bool {
 	if !options.enabled() || contextWindow <= 0 {
 		return false
 	}
-	tokens := EstimatePayloadTokens(history, systemPrompt, defs).Tokens
-	return tokens >= options.ThresholdTokens(contextWindow)
+	return ContextTokens(history, trustUsageFrom, systemPrompt, defs).Tokens >= options.ThresholdTokens(contextWindow)
 }
 
 // partition shakes bloated tool output and finds where the kept tail starts.

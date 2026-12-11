@@ -468,20 +468,20 @@ func (a *Agent) turnOnce(ctx context.Context, sessionID string, history []any, t
 	streamStarted := time.Now()
 	turnStream := stream.New[Event]()
 	done := make(chan error, 1)
-	go func() {
-		done <- a.provider.RunTurn(ctx, TurnRequest{
-			Model:          a.Model,
-			SystemPrompt:   a.SystemPrompt,
-			Setup:          setup,
-			Tail:           tail,
-			Messages:       WithSetup(setup, history),
-			Tools:          toolsList,
-			CacheRetention: a.CacheRetention,
-			ConversationID: a.ConversationID,
-			ThinkingLevel:  a.ThinkingLevel,
-			AccountID:      a.AccountID,
-		}, turnStream)
-	}()
+	cancelCacheWarm(a.ConversationID)
+	turnReq := TurnRequest{
+		Model:          a.Model,
+		SystemPrompt:   a.SystemPrompt,
+		Setup:          setup,
+		Tail:           tail,
+		Messages:       WithSetup(setup, history),
+		Tools:          toolsList,
+		CacheRetention: a.CacheRetention,
+		ConversationID: a.ConversationID,
+		ThinkingLevel:  a.ThinkingLevel,
+		AccountID:      a.AccountID,
+	}
+	go func() { done <- a.provider.RunTurn(ctx, turnReq, turnStream) }()
 
 	var textBuilder strings.Builder
 	var thinkingBuilder strings.Builder
@@ -560,6 +560,9 @@ func (a *Agent) turnOnce(ctx context.Context, sessionID string, history []any, t
 		a.Usage.AddTurn(assistant.Usage)
 	}
 	a.logTurnCache(sessionID, assistant.Usage)
+	if assistant.StopReason != StopError {
+		scheduleCacheWarm(a.provider, turnReq, assistant.Usage)
+	}
 	if assistant.StopReason == "" {
 		assistant.StopReason = StopStop
 	}

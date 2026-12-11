@@ -250,7 +250,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	// mid-run, finished background work) rides in the request tail.
 	enabled := s.enabledCapabilities(sessionID)
 	frozenCaps := capabilityNames(enabled)
-	setup := s.prompts.frozenSetup(sessionID, frozenCaps, func() string {
+	setup, frozenCaps := s.prompts.frozenSetup(sessionID, frozenCaps, func() string {
 		text := strings.TrimSpace(prompt.Setup + "\n\n" + codemode.SetupHint)
 		if list := BuiltinSkillsSetup(string(permissions.FullAccess)); list != "" {
 			text = strings.TrimSpace(text + "\n\n" + list)
@@ -387,7 +387,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		return systemprompt.ModeNotice(systemprompt.ApprovalMode(m))
 	}
 	agent.TurnContext = func() string {
-		var parts []string
+		parts := []string{"Model: " + modelID}
 		for _, c := range s.enabledCapabilities(sessionID) {
 			if !slices.Contains(frozenCaps, c.Name) {
 				parts = append(parts, c.Text())
