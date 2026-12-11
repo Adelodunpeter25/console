@@ -9,11 +9,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -21,6 +22,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,7 +60,7 @@ import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.Adjustments
 import io.github.lyxnx.compose.ui.tablericons.outline.AlertTriangle
 import io.github.lyxnx.compose.ui.tablericons.outline.ChartBar
-import io.github.lyxnx.compose.ui.tablericons.outline.Refresh
+import kotlinx.coroutines.launch
 
 /**
  * Port of screens/settings/usage-settings.tsx + usage-provider-card + usage-limit-row.
@@ -73,7 +75,9 @@ fun UsageSettings(onBack: (() -> Unit)? = null) {
     val usageState by AppContainer.usageStateHolder.slices.collectFor(serverId)
     val authState by AppContainer.authStateHolder.slices.collectFor(serverId)
     var serverPickerOpen by remember { mutableStateOf(false) }
-    var showStats by remember { mutableStateOf(false) }
+    val pagerState = rememberPagerState(pageCount = { 2 })
+    val pagerScope = rememberCoroutineScope()
+    val showStats = pagerState.currentPage == 1
     val shownEnv = envState.environments.firstOrNull { it.id == serverId }
 
     LaunchedEffect(serverId) {
@@ -147,45 +151,48 @@ fun UsageSettings(onBack: (() -> Unit)? = null) {
                     },
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    Column(
-                        modifier =
-                            Modifier
-                                .fillMaxSize()
-                                .verticalScroll(
-                                    rememberScrollState(),
-                                ).padding(horizontal = 16.dp)
-                                .padding(top = PageHeaderHeight, bottom = PageBottomPadding),
-                    ) {
+                    Column(modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight)) {
                         UsageSegmented(
                             options = listOf("Limits", "Usage"),
-                            selected = if (showStats) 1 else 0,
-                            onSelect = { showStats = it == 1 },
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = 8.dp),
+                            selected = pagerState.currentPage,
+                            onSelect = { pagerScope.launch { pagerState.animateScrollToPage(it) } },
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp).padding(top = 8.dp),
                         )
-                        if (showStats) {
-                            UsageStatsContent(
-                                stats = usageState.stats,
-                                loading = usageState.statsLoading,
-                                error = usageState.statsError,
-                                days = usageState.statsDays,
-                                onDays = { d -> serverId?.let { AppContainer.usageRepository.loadStats(it, d) } },
-                            )
-                        } else {
-                            Text(
-                                "Remaining quota for your signed-in providers. Pull to refresh.",
-                                color = NewTheme.TextSecondary,
-                                fontSize = 14.sp,
-                                modifier = Modifier.padding(horizontal = 12.dp).padding(top = 8.dp),
-                            )
-                            cards.forEach { card ->
-                                UsageProviderCard(
-                                    provider = card.providerId,
-                                    displayName = card.displayName,
-                                    report = usageState.reports[card.providerId],
-                                    connected = card.connected,
-                                    email = card.email,
-                                    usesApiKey = card.usesApiKey,
-                                )
+                        HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
+                            Column(
+                                modifier =
+                                    Modifier
+                                        .fillMaxSize()
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(horizontal = 16.dp)
+                                        .padding(bottom = PageBottomPadding),
+                            ) {
+                                if (page == 1) {
+                                    UsageStatsContent(
+                                        stats = usageState.stats,
+                                        loading = usageState.statsLoading,
+                                        error = usageState.statsError,
+                                        days = usageState.statsDays,
+                                        onDays = { d -> serverId?.let { AppContainer.usageRepository.loadStats(it, d) } },
+                                    )
+                                } else {
+                                    Text(
+                                        "Remaining quota for your signed-in providers. Pull to refresh.",
+                                        color = NewTheme.TextSecondary,
+                                        fontSize = 14.sp,
+                                        modifier = Modifier.padding(horizontal = 12.dp).padding(top = 8.dp),
+                                    )
+                                    cards.forEach { card ->
+                                        UsageProviderCard(
+                                            provider = card.providerId,
+                                            displayName = card.displayName,
+                                            report = usageState.reports[card.providerId],
+                                            connected = card.connected,
+                                            email = card.email,
+                                            usesApiKey = card.usesApiKey,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -203,22 +210,6 @@ fun UsageSettings(onBack: (() -> Unit)? = null) {
                             contentDescription = "Switch server",
                             onClick = { serverPickerOpen = true },
                             tint = NewTheme.Accent,
-                        )
-                    }
-                    IconButton(onClick = {
-                        serverId?.let {
-                            if (showStats) {
-                                AppContainer.usageRepository.loadStats(it, usageState.statsDays)
-                            } else {
-                                AppContainer.usageRepository.loadAllUsage(it, force = true)
-                            }
-                        }
-                    }, modifier = Modifier.size(36.dp)) {
-                        Icon(
-                            TablerIcons.Outline.Refresh,
-                            contentDescription = "Refresh",
-                            tint = NewTheme.TextPrimary,
-                            modifier = Modifier.size(16.dp),
                         )
                     }
                 },
