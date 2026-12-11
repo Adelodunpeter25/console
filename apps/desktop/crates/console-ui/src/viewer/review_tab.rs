@@ -29,9 +29,6 @@ use crate::viewer::diff_viewer::{DiffViewer, EditorDiff, build_editor_diff_sized
 /// Code size and row height of a file diff in this view.
 const REVIEW_FONT_SIZE: f32 = 11.0;
 const REVIEW_LINE_HEIGHT: f32 = 18.0;
-/// Rendered frames a freshly built diff view needs before it has measured its
-/// viewport and painted its rows.
-const DIFF_SETTLE_FRAMES: u8 = 8;
 /// Height of a collapsed file row.
 const REVIEW_ROW_HEIGHT: f32 = 34.0;
 /// Width reserved for a row's `+N -N`. Untracked rows leave it empty so the
@@ -996,51 +993,15 @@ pub fn render_review_entry(
             };
             let height =
                 (diff.line_count + overlay_rows as usize) as f32 * REVIEW_LINE_HEIGHT + 8.0;
-            // The diff view measures its viewport on its first frames and paints
-            // nothing until it has, so a freshly mounted one is a black box. Keep
-            // the skeleton over it for a few rendered frames (not a wall-clock
-            // guess: a slow frame stretches the wait with it).
-            let settle = window.use_keyed_state(
-                gpui::ElementId::Name(
-                    format!(
-                        "review-settle-{}-{}-{}-{}",
-                        entry.path, entry.status, entry.additions, entry.deletions
-                    )
-                    .into(),
-                ),
-                cx,
-                |_, _| 0u8,
-            );
-            let frames = *settle.read(cx);
-            let settling = frames < DIFF_SETTLE_FRAMES;
-            if settling {
-                window.on_next_frame(move |window, cx| {
-                    settle.update(cx, |n, cx| {
-                        *n += 1;
-                        cx.notify();
-                    });
-                    window.refresh();
-                });
-            }
             el.child(
                 div()
                     .id(gpui::ElementId::Name(
                         format!("review-diff-box-{}", entry.path).into(),
                     ))
-                    .relative()
                     .w_full()
                     .h(px(height))
                     .overflow_hidden()
-                    .child(DiffViewer::new(diff.view))
-                    .when(settling, |el| {
-                        el.child(
-                            div()
-                                .absolute()
-                                .inset_0()
-                                .overflow_hidden()
-                                .child(patch_skeleton(theme)),
-                        )
-                    }),
+                    .child(DiffViewer::new(diff.view)),
             )
         })
         .into_any_element()

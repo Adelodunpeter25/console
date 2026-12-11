@@ -2023,7 +2023,7 @@ checksum = "ab03c107fafeb3ee9f5925686dbb7a73bc76e3932abb0d2b365cb64b169cf04c"
 [[package]]
 name = "diff"
 version = "0.1.0"
-source = "git+https://github.com/Adelodunpeter25/gpui-editor.git?rev=c008af3ca90f665c14f9f4d9a76a0aa0ba177aa0#c008af3ca90f665c14f9f4d9a76a0aa0ba177aa0"
+source = "git+https://github.com/Adelodunpeter25/gpui-editor.git?rev=fa493132feeea46d4c2b511ab82f7e558a949c93#fa493132feeea46d4c2b511ab82f7e558a949c93"
 dependencies = [
  "similar 2.7.0",
 ]
@@ -2225,7 +2225,7 @@ dependencies = [
 [[package]]
 name = "edit-buffer"
 version = "0.1.0"
-source = "git+https://github.com/Adelodunpeter25/gpui-editor.git?rev=c008af3ca90f665c14f9f4d9a76a0aa0ba177aa0#c008af3ca90f665c14f9f4d9a76a0aa0ba177aa0"
+source = "git+https://github.com/Adelodunpeter25/gpui-editor.git?rev=fa493132feeea46d4c2b511ab82f7e558a949c93#fa493132feeea46d4c2b511ab82f7e558a949c93"
 dependencies = [
  "memchr",
  "ropey",
@@ -2234,7 +2234,7 @@ dependencies = [
 [[package]]
 name = "editor-ui"
 version = "0.1.0"
-source = "git+https://github.com/Adelodunpeter25/gpui-editor.git?rev=c008af3ca90f665c14f9f4d9a76a0aa0ba177aa0#c008af3ca90f665c14f9f4d9a76a0aa0ba177aa0"
+source = "git+https://github.com/Adelodunpeter25/gpui-editor.git?rev=fa493132feeea46d4c2b511ab82f7e558a949c93#fa493132feeea46d4c2b511ab82f7e558a949c93"
 dependencies = [
  "diff",
  "edit-buffer",
@@ -8777,7 +8777,7 @@ dependencies = [
 [[package]]
 name = "syntax"
 version = "0.1.0"
-source = "git+https://github.com/Adelodunpeter25/gpui-editor.git?rev=c008af3ca90f665c14f9f4d9a76a0aa0ba177aa0#c008af3ca90f665c14f9f4d9a76a0aa0ba177aa0"
+source = "git+https://github.com/Adelodunpeter25/gpui-editor.git?rev=fa493132feeea46d4c2b511ab82f7e558a949c93#fa493132feeea46d4c2b511ab82f7e558a949c93"
 dependencies = [
  "lumis",
 ]
