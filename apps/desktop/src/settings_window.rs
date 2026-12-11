@@ -1285,7 +1285,11 @@ impl Render for SettingsWindow {
                     Rc::new(move |_w: &mut Window, cx: &mut App| {
                         if let Some(app) = app_handle.upgrade() {
                             app.update(cx, |app_state, cx| {
-                                app_state.fetch_usage(cx);
+                                if app_state.usage_show_stats {
+                                    app_state.fetch_usage_stats(cx);
+                                } else {
+                                    app_state.fetch_usage(cx);
+                                }
                             });
                         }
                     })
@@ -1310,6 +1314,28 @@ impl Render for SettingsWindow {
                         app.provider_credentials.read(cx).statuses.clone(),
                     ),
                     loading: app.usage_loading,
+                    show_stats: app.usage_show_stats,
+                    stats: app.usage_stats.clone(),
+                    stats_days: app.usage_stats_days,
+                    stats_loading: app.usage_stats_loading,
+                    on_view: {
+                        let app_handle = self.app.clone();
+                        Rc::new(move |show: bool, _w: &mut Window, cx: &mut App| {
+                            if let Some(app) = app_handle.upgrade() {
+                                app.update(cx, |app_state, cx| app_state.set_usage_view(show, cx));
+                            }
+                        })
+                    },
+                    on_days: {
+                        let app_handle = self.app.clone();
+                        Rc::new(move |days: i32, _w: &mut Window, cx: &mut App| {
+                            if let Some(app) = app_handle.upgrade() {
+                                app.update(cx, |app_state, cx| {
+                                    app_state.set_usage_stats_days(days, cx)
+                                });
+                            }
+                        })
+                    },
                     on_refresh,
                     on_login,
                 }

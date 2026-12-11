@@ -638,6 +638,11 @@ pub struct ConsoleDesktopApp {
     pub usage_reports:
         Option<Rc<std::collections::HashMap<String, Option<console_core::types::UsageReport>>>>,
     pub usage_loading: bool,
+    /// Usage tab sub-view: false = provider limits, true = token stats.
+    pub usage_show_stats: bool,
+    pub usage_stats: Option<Rc<console_core::types::UsageStats>>,
+    pub usage_stats_days: i32,
+    pub usage_stats_loading: bool,
     pub usage_last_fetched: Option<std::time::SystemTime>,
     /// Estimated context-window occupancy per session id, fed by the
     /// `contextUpdate` stream frames and the on-demand context endpoint.

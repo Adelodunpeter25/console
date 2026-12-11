@@ -4,6 +4,55 @@ use std::rc::Rc;
 use std::time::SystemTime;
 
 impl ConsoleDesktopApp {
+    pub fn fetch_usage_stats(&mut self, cx: &mut Context<Self>) {
+        if self.usage_stats_loading {
+            return;
+        }
+        self.usage_stats_loading = true;
+        cx.notify();
+
+        let client = self.client_for_selected_server();
+        let server = self.settings_server_id();
+        let days = self.usage_stats_days;
+
+        cx.spawn(async move |entity, cx| {
+            let res = client.usage.get_stats(days).await;
+            let _ = cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        if !this.settings_still_shows(&server) {
+                            return;
+                        }
+                        this.usage_stats_loading = false;
+                        match res {
+                            Ok(stats) => this.usage_stats = Some(Rc::new(stats)),
+                            Err(err) => log::error!("Failed to fetch usage stats: {err}"),
+                        }
+                        cx.notify();
+                    });
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub fn set_usage_view(&mut self, show_stats: bool, cx: &mut Context<Self>) {
+        self.usage_show_stats = show_stats;
+        if show_stats {
+            self.fetch_usage_stats(cx);
+        }
+        cx.notify();
+    }
+
+    pub fn set_usage_stats_days(&mut self, days: i32, cx: &mut Context<Self>) {
+        if self.usage_stats_days == days {
+            return;
+        }
+        self.usage_stats_days = days;
+        self.usage_stats_loading = false;
+        self.fetch_usage_stats(cx);
+    }
+
     pub fn fetch_usage(&mut self, cx: &mut Context<Self>) {
         if self.usage_loading {
             return;
