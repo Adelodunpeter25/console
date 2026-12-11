@@ -67,6 +67,7 @@ PLAN MODE: if the user asks for changes, call await requestFullAccess("short rea
 ` + builtinGroupLines() + `
 - Discovery: call help({query}) for docs, describe({name}) for one, and tools.<name>() for harness tools.
 - Harness tools are not builtin globals. Calling a tool by its bare name (computer(...), browser(...)) throws; the call that works is tools.computer(...). listTools() shows every one this run has.
+- Images from tools (computer screenshots, read_file) reach you only when the image part is in the script's final expression; reading fields, print() or log() of a result drops the picture and keeps the metadata. End the script with the result object.
 - MCP: use the mcp group above for configured services; do not use fetch/webSearch for them.
 
 Pattern example:

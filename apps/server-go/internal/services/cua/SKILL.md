@@ -23,7 +23,11 @@ Every method waits for its result. Arguments are one object; methods without arg
 confirmation when the driver can identify the target. If `isError` is true, read the
 structured refusal or message before deciding what to do next. Keep native
 window IDs intact. Images are returned as `{type: "image"}` content parts; keep
-the image in the final expression so it is shown.
+the image in the final expression so it is shown. An image you only read,
+`print`, or `log` is never seen: you get its size and capture ID but not the
+picture. End the script with the result (or its image part), for example
+`var s = cua.get_window_state({...}); s`. A note reports any captured image
+that was not returned.
 
 ## Safe observe → act → verify loop
 
