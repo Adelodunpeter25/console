@@ -49,6 +49,7 @@ import console.v1.QueuedPrompt
 import console.v1.ScriptRun
 import console.v1.SetFavoriteRequest
 import console.v1.UsageReport
+import console.v1.UsageStats
 import com.console.mobile.data.model.OAuthCallbackDto
 import com.console.mobile.data.model.PromptUpdate
 import com.console.mobile.data.model.GitHubTokenDto
@@ -103,6 +104,7 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
     private val settingsAdapter by lazy { wireMoshi.adapter(ConsoleSettings::class.java) }
     private val projectAdapter by lazy { wireMoshi.adapter(ProjectInfo::class.java) }
     private val usageReportAdapter by lazy { wireMoshi.adapter(UsageReport::class.java) }
+    private val usageStatsAdapter by lazy { wireMoshi.adapter(UsageStats::class.java) }
     private val sessionAdapter by lazy { wireMoshi.adapter(SessionHeader::class.java) }
     private val sessionListItemAdapter by lazy { wireMoshi.adapter(console.v1.SessionListItem::class.java) }
     private val settleResponseAdapter by lazy { wireMoshi.adapter(SessionSettleResponse::class.java) }
@@ -939,6 +941,13 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
             if (value is JsonNull) null
             else usageReportAdapter.fromJson(value.toString())
         }
+    }
+
+    override suspend fun getUsageStats(days: Int): UsageStats {
+        val raw = http.get("/api/usage/stats?days=$days")
+        val element = http.unwrap(raw, JsonElement.serializer(), "get usage stats")
+        return usageStatsAdapter.fromJson(element.toString())
+            ?: throw ApiException("Failed to get usage stats")
     }
 
     override suspend fun getDraft(sessionId: String): ChatDraft? {

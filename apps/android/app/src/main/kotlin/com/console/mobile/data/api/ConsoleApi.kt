@@ -41,6 +41,7 @@ import console.v1.SessionHeader
 import console.v1.SessionSettleResponse
 import console.v1.SubagentInfo
 import console.v1.UsageReport
+import console.v1.UsageStats
 
 fun getRunStreamPath(sessionId: String, since: Long? = null): String {
     val base = "/api/sessions/$sessionId/run/stream"
@@ -183,6 +184,7 @@ interface ConsoleApi {
     suspend fun assistSearchFiles(sessionId: String?, query: String, root: String?): console.v1.AssistFileSearchResponse
     suspend fun getProviderUsage(providerId: String): UsageReport?
     suspend fun getAllUsage(): Map<String, UsageReport?>
+    suspend fun getUsageStats(days: Int): UsageStats
     suspend fun listMcpServers(): List<McpServerStatus>
     suspend fun saveMcpServer(payload: McpSavePayload): McpServerStatus
     suspend fun updateMcpServer(id: String, payload: McpSavePayload): McpServerStatus

@@ -78,6 +78,7 @@ fun UsageSettings(onBack: (() -> Unit)? = null) {
     val usageState by AppContainer.usageStateHolder.slices.collectFor(serverId)
     val authState by AppContainer.authStateHolder.slices.collectFor(serverId)
     var serverPickerOpen by remember { mutableStateOf(false) }
+    var showStats by remember { mutableStateOf(false) }
     val shownEnv = envState.environments.firstOrNull { it.id == serverId }
 
     LaunchedEffect(serverId) {
@@ -87,6 +88,10 @@ fun UsageSettings(onBack: (() -> Unit)? = null) {
         // stored, so the credential status has to be loaded too.
         AppContainer.authRepository.loadProviderCredentials(id)
         AppContainer.usageRepository.loadAllUsage(id)
+    }
+    LaunchedEffect(serverId, showStats) {
+        val id = serverId ?: return@LaunchedEffect
+        if (showStats) AppContainer.usageRepository.loadStats(id, usageState.statsDays)
     }
 
     val cards = listOf(
@@ -115,11 +120,29 @@ fun UsageSettings(onBack: (() -> Unit)? = null) {
             PullToRefreshBox(
                 isRefreshing = usageState.loading && usageState.reports.isNotEmpty(),
                 onRefresh = {
-                    serverId?.let { AppContainer.usageRepository.loadAllUsage(it, force = true) }
+                    serverId?.let {
+                        if (showStats) AppContainer.usageRepository.loadStats(it, usageState.statsDays)
+                        else AppContainer.usageRepository.loadAllUsage(it, force = true)
+                    }
                 },
                 modifier = Modifier.fillMaxSize(),
             ) {
                 Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = PageHeaderHeight, bottom = PageBottomPadding)) {
+                    UsageSegmented(
+                        options = listOf("Limits", "Usage"),
+                        selected = if (showStats) 1 else 0,
+                        onSelect = { showStats = it == 1 },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = 8.dp),
+                    )
+                    if (showStats) {
+                        UsageStatsContent(
+                            stats = usageState.stats,
+                            loading = usageState.statsLoading,
+                            error = usageState.statsError,
+                            days = usageState.statsDays,
+                            onDays = { d -> serverId?.let { AppContainer.usageRepository.loadStats(it, d) } },
+                        )
+                    } else {
                     Text("Remaining quota for your signed-in providers. Pull to refresh.", color = NewTheme.TextSecondary, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 12.dp).padding(top = 8.dp))
                     cards.forEach { card ->
                         UsageProviderCard(
@@ -130,6 +153,7 @@ fun UsageSettings(onBack: (() -> Unit)? = null) {
                             email = card.email,
                             usesApiKey = card.usesApiKey,
                         )
+                    }
                     }
                 }
             }
@@ -148,7 +172,12 @@ fun UsageSettings(onBack: (() -> Unit)? = null) {
                         tint = NewTheme.Accent,
                     )
                 }
-                IconButton(onClick = { serverId?.let { AppContainer.usageRepository.loadAllUsage(it, force = true) } }, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = {
+                    serverId?.let {
+                        if (showStats) AppContainer.usageRepository.loadStats(it, usageState.statsDays)
+                        else AppContainer.usageRepository.loadAllUsage(it, force = true)
+                    }
+                }, modifier = Modifier.size(36.dp)) {
                     Icon(TablerIcons.Outline.Refresh, contentDescription = "Refresh", tint = NewTheme.TextPrimary, modifier = Modifier.size(16.dp))
                 }
             },

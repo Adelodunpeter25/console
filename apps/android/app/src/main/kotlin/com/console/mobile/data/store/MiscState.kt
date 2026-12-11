@@ -7,6 +7,7 @@ import console.v1.ProviderAuthStatus
 import console.v1.ProviderCredentialStatus
 import console.v1.SttStatus
 import console.v1.UsageReport
+import console.v1.UsageStats
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -86,6 +87,10 @@ data class UsageState(
     val loadingByProvider: Map<String, Boolean> = emptyMap(),
     val error: String? = null,
     val lastFetchedAt: Long? = null,
+    val stats: UsageStats? = null,
+    val statsDays: Int = 30,
+    val statsLoading: Boolean = false,
+    val statsError: String? = null,
 )
 
 /** Every server's provider usage, side by side. */
