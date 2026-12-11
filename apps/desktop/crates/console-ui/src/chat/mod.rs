@@ -23,7 +23,7 @@ pub use html::{
 };
 pub use image::{
     ChatImage, ImagePreviewHandler, clear_session_image_client, set_session_image_client,
-    set_workspace_image_client, set_workspace_image_preview, workspace_chat_image,
+    set_workspace_image_client, set_workspace_image_preview, workspace_chat_image, workspace_fs,
 };
 pub use interaction_card::QuestionInteractionCard;
 pub use message_bubble::{AssistantMessageBubble, UserMessageBubble};

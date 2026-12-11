@@ -127,6 +127,11 @@ pub fn set_workspace_image_client(client: &ConsoleClient) {
     }
 }
 
+/// The fs client chip previews read files through.
+pub fn workspace_fs() -> Option<FsService> {
+    REGISTRY.lock().ok()?.fs.clone()
+}
+
 /// Point one chat's image fetches at the server it lives on.
 pub fn set_session_image_client(session_id: &str, client: &ConsoleClient) {
     if let Ok(mut reg) = REGISTRY.lock() {

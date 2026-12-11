@@ -351,6 +351,8 @@ impl FloatingComposerState {
         self.input.update(cx, |input, cx| {
             input.insert_paste_mention(0..0, &path, label.clone(), cx);
         });
+        let hover = self.input.read(cx).text_hover.clone();
+        hover.update(cx, |hover, _| hover.preload(&path, &text));
         self.pending_pastes.push(PendingPaste { path, label, text });
     }
 

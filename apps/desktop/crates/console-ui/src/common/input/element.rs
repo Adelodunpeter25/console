@@ -578,11 +578,19 @@ impl Element for InputElement {
                         input
                             .image_hover
                             .update(cx, |hover, cx| hover.hover(image, cx));
+                        let path = hovered
+                            .and_then(|index| input.mentions.get(index))
+                            .map(|m| m.path.clone())
+                            .filter(|p| crate::common::text_hover::previewable(p));
+                        input
+                            .text_hover
+                            .update(cx, |hover, cx| hover.hover_chip(path, cx));
                     });
                 }
             }
         });
         crate::common::image_hover::dismiss_on_scroll(window, input.image_hover.clone());
+        crate::common::text_hover::dismiss_on_scroll(window, input.text_hover.clone());
         let theme = Theme::current(cx);
         // The cursor style may only be set while painting, not from the move handler.
         if let Some((_, true)) = input.mention_chip_at(window.mouse_position()) {

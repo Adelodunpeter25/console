@@ -24,6 +24,7 @@ pub mod queued_prompt_card;
 pub mod quick_open_palette;
 pub mod server_selector;
 pub mod stripe;
+pub(crate) mod text_hover;
 pub mod usage_meter;
 pub mod usage_panel;
 pub mod workspace_footer;

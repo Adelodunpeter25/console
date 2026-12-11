@@ -261,6 +261,11 @@ impl RenderOnce for UserMessageBubble {
             Some(handler) => message_text_element.on_image_click(handler),
             None => message_text_element,
         };
+        let message_text_element = message_text_element.text_hover(_window.use_keyed_state(
+            ElementId::Name(format!("user-text-hover-{}", self.selection_row).into()),
+            cx,
+            |_, _| crate::common::text_hover::TextChipHover::default(),
+        ));
         let message_text_element = if self.attachments.is_empty() {
             message_text_element
         } else {
