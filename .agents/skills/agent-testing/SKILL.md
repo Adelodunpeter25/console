@@ -63,6 +63,17 @@ The harness pairs a private `harness-seed` device so seeding uses the real API. 
 scripts/harness set-provider opencode '<api-key>'
 ```
 
+## Server-only end-to-end suite
+
+For server behaviour (compaction, prompt persistence, cache stability, warming) with no desktop and no real provider, run:
+
+```sh
+scripts/harness-e2e/e2e.sh          # builds, runs, cleans up; exit code 0 = all passed
+KEEP=1 scripts/harness-e2e/e2e.sh   # keep .console-harness-e2e/ to inspect logs, DBs and fake.jsonl
+```
+
+It starts the harness with `--no-desktop` against `scripts/harness-e2e/fake_upstream.py`, a fake OpenCode upstream (`OPENCODE_BASE_URL`) that costs nothing, reports deterministic token usage, and logs every request body to `fake.jsonl`. Sessions are seeded through `/api/debug/seed/messages` (1,200 messages, plus sessions with fabricated provider usage) in a throwaway project dir, never the repo. It covers manual compaction (200/404/409), usage-driven compaction vs the estimate fallback, the model line living in the request tail, byte-identical prefixes across turns, prompt state surviving a server restart, section changes arriving as updates, those updates surviving compaction, and cache warming (`CACHE_WARMING=on`, `CACHE_WARMING_TTL=<s>`). To add a case, append a `== section` to `e2e.sh` using `run_prompt`, `last_req`, `sdb` and `check`/`ok`/`bad`.
+
 ## Cleanup
 
 Always stop the harness when done:

@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"os"
+	"strconv"
 	"sync"
 	"time"
 
@@ -24,7 +25,8 @@ type CacheTTLProvider interface {
 // Warming stops after warmMaxIdle without a real request.
 //
 // Off by default because it sends requests while you are away; set
-// CACHE_WARMING=on to enable it.
+// CACHE_WARMING=on to enable it. CACHE_WARMING_TTL=<seconds> overrides the
+// provider's cache lifetime (used by the harness to test warming quickly).
 var (
 	warmMinPromptTokens = 20_000
 	warmMaxTracked      = 32
@@ -71,6 +73,9 @@ func scheduleCacheWarm(provider Provider, req TurnRequest, usage *TurnUsage) {
 		return
 	}
 	ttl := tp.CacheTTL(req)
+	if secs, err := strconv.Atoi(os.Getenv("CACHE_WARMING_TTL")); err == nil && secs > 0 {
+		ttl = time.Duration(secs) * time.Second
+	}
 	if ttl <= 10*time.Second {
 		return
 	}
