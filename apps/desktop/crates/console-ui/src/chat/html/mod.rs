@@ -85,17 +85,22 @@ struct CardState {
 static CARDS: LazyLock<Mutex<HashMap<String, CardState>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-/// Called when a transcript is (re)loaded. Every card returns to collapsed and
-/// its native surface is released, so old renders cannot repaint over a new chat.
-pub fn reset_cards() {
+/// Called when a chat tab is closed. Its cards return to collapsed and their
+/// native surfaces are released, so reopening the chat starts collapsed.
+pub fn reset_session_cards(session_id: &str) {
+    let prefix = format!("{session_id}:");
     #[cfg(target_os = "macos")]
     HOSTS.with(|h| {
-        for (_, host) in h.borrow_mut().drain() {
-            host.set_visible(false);
-        }
+        h.borrow_mut().retain(|key, host| {
+            let stale = key.starts_with(&prefix);
+            if stale {
+                host.set_visible(false);
+            }
+            !stale
+        });
     });
     if let Ok(mut map) = CARDS.lock() {
-        map.clear();
+        map.retain(|key, _| !key.starts_with(&prefix));
     }
 }
 

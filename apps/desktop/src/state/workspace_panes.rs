@@ -57,7 +57,8 @@ impl ConsoleDesktopApp {
             }
         }
         self.clear_project_if_workspace_empty();
-        if tab_id.starts_with("chat:") {
+        if let Some(closed) = tab_id.strip_prefix("chat:") {
+            console_ui::chat::reset_session_cards(closed);
             self.park_workspace_if_chatless(cx);
         }
         self.save_current_session_layout(cx);
