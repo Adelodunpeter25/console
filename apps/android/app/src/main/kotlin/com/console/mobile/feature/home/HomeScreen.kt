@@ -209,10 +209,12 @@ fun HomeScreen(
         return proj?.name ?: folderName(s.cwd).ifBlank { "General" }.let { formatProjectTitle(it) }
     }
     fun branchFor(s: SessionListItem): String? {
-        val proj = mergedProjects.firstOrNull { p ->
+        val serverId = sessionEnvMap[s.id]?.id ?: return s.worktree?.branch?.takeIf { it.isNotBlank() }
+        val own = projectState.projectsOf(serverId).firstOrNull { p ->
             (p.path.isNotEmpty() && s.cwd.isNotEmpty() && (p.path == s.cwd || s.cwd.startsWith(p.path + "/"))) || p.id == s.project_id
         }
-        return sessionBranch(s.worktree?.branch, proj?.id ?: s.project_id, branches)
+        val key = own?.let { AppContainer.gitRepository.projectBranchKey(serverId, it.id) }
+        return sessionBranch(s.worktree?.branch, key, branches)
     }
 
     fun onRefresh() {

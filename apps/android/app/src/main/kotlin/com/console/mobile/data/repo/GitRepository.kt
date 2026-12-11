@@ -70,6 +70,9 @@ class GitRepository(
         }
     }
 
+    /** Servers can share a project id, so the live branch is tracked per server. */
+    fun projectBranchKey(serverId: String, projectId: String) = "$serverId/$projectId"
+
     /** Keeps [projectBranches] current for these projects until cancelled, reconnecting if a stream drops. */
     suspend fun watchProjectBranches(projectsByServer: Map<String, List<ProjectInfo>>) = coroutineScope {
         projectsByServer.forEach { (serverId, projects) -> projects.forEach { project ->
@@ -77,7 +80,7 @@ class GitRepository(
                 while (isActive) {
                     watchStatus(project.path, serverId = serverId).collect { status ->
                         if (status.branch.isNotBlank()) {
-                            _projectBranches.update { it + (project.id to status.branch) }
+                            _projectBranches.update { it + (projectBranchKey(serverId, project.id) to status.branch) }
                         }
                     }
                     delay(3_000)
