@@ -1,5 +1,6 @@
 use console_proto::{
-    PullRequestDetail, PullRequestFilesResponse, PullRequestListResponse, PullRequestSummary,
+    LinkedPullRequest, LinkedSession, PullRequestDetail, PullRequestFilesResponse,
+    PullRequestListResponse, PullRequestSummary,
 };
 use std::path::PathBuf;
 
@@ -47,4 +48,17 @@ fn decodes_golden_list_fixture() {
     assert_eq!(msg.pull_requests[0].number, 12);
     assert!(msg.has_more);
     assert_eq!(msg.cursor, "cur-2");
+}
+
+#[test]
+fn decodes_golden_link_fixture() {
+    let raw = fixture("linked_pull_request.json");
+    let pr: LinkedPullRequest = serde_json::from_str(raw.trim()).expect("decode linked PR fixture");
+    assert_eq!(pr.repo_owner, "octo");
+    assert_eq!(pr.number, 12);
+    assert_eq!(pr.source, "branch");
+    assert_eq!(pr.summary.unwrap().title, "Add retry");
+    let session: LinkedSession = serde_json::from_str(fixture("linked_session.json").trim()).expect("decode linked session fixture");
+    assert_eq!(session.id, "s-1");
+    assert_eq!(session.settled_at, Some(1780000000000));
 }

@@ -140,6 +140,7 @@ func (s *Service) PermanentDelete(sessionID string) (bool, error) {
 		_, _ = s.manager.Global().Exec(`DELETE FROM automations WHERE session_id = ?`, sessionID)
 		_, _ = s.manager.Global().Exec(`DELETE FROM webhook_subscriptions WHERE session_id = ?`, sessionID)
 		_, _ = s.manager.Global().Exec(`DELETE FROM session_layouts WHERE session_id = ?`, sessionID)
+		_, _ = s.manager.Global().Exec(`DELETE FROM session_pull_requests WHERE session_id = ?`, sessionID)
 		s.publishDeleted(sessionID)
 	}
 	return n > 0, nil

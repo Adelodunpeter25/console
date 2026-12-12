@@ -142,6 +142,8 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
     private val prFilesAdapter by lazy { wireMoshi.adapter(console.v1.PullRequestFilesResponse::class.java) }
     private val prFileDiffAdapter by lazy { wireMoshi.adapter(console.v1.PullRequestFileDiffResponse::class.java) }
     private val prMergeAdapter by lazy { wireMoshi.adapter(console.v1.MergePullRequestResponse::class.java) }
+    private val sessionPrsAdapter by lazy { wireMoshi.adapter(console.v1.SessionPullRequestsResponse::class.java) }
+    private val prUnlinkAdapter by lazy { wireMoshi.adapter(console.v1.UnlinkPullRequestResponse::class.java) }
     private val forwardedPortAdapter by lazy { wireMoshi.adapter(ForwardedPort::class.java) }
     private val projectScriptsResultAdapter by lazy { wireMoshi.adapter(ProjectScriptsResult::class.java) }
     private val scriptRunAdapter by lazy { wireMoshi.adapter(ScriptRun::class.java) }
@@ -1109,6 +1111,16 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         }.toString()
         val raw = http.post("/api/pull-requests/${enc(owner)}/${enc(repo)}/$number/merge", body)
         return http.unwrapOrRawAdapter(raw, prMergeAdapter, "merge the pull request")
+    }
+
+    override suspend fun getSessionPullRequests(sessionId: String): console.v1.SessionPullRequestsResponse {
+        val raw = http.get("/api/sessions/${enc(sessionId)}/pull-requests")
+        return http.unwrapOrRawAdapter(raw, sessionPrsAdapter, "load session pull requests")
+    }
+
+    override suspend fun unlinkPullRequest(sessionId: String, owner: String, repo: String, number: Int): console.v1.UnlinkPullRequestResponse {
+        val raw = http.delete("/api/sessions/${enc(sessionId)}/pull-requests/${enc(owner)}/${enc(repo)}/$number")
+        return http.unwrapOrRawAdapter(raw, prUnlinkAdapter, "unlink the pull request")
     }
 
     override suspend fun getPorts(projectId: String?): List<ForwardedPort> {

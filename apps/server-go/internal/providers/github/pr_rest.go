@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"time"
 )
 
 // FetchAllowedMergeMethods reads which merge methods the repository allows
@@ -49,4 +50,41 @@ func FetchPRFilesPage(ctx context.Context, token, owner, repo string, number uin
 		return nil, false, err
 	}
 	return files, len(files) == FilesPageSize && page < FilesMaxPages, nil
+}
+
+// PRByHead is the branch-discovery result: one PR key and when GitHub says it
+// was opened (used to skip PRs older than the session).
+type PRByHead struct {
+	Number    uint32
+	URL       string
+	CreatedAt time.Time
+}
+
+// FindPRsByHead lists open pull requests whose head is the given branch. The
+// REST list is filtered server-side by GitHub, so one page answers the lookup.
+func FindPRsByHead(ctx context.Context, token, owner, repo, head string) ([]PRByHead, error) {
+	var rows []struct {
+		Number    uint32 `json:"number"`
+		HTMLURL   string `json:"html_url"`
+		CreatedAt string `json:"created_at"`
+		Head      struct {
+			Ref string `json:"ref"`
+		} `json:"head"`
+	}
+	q := url.Values{"state": {"open"}, "head": {owner + ":" + head}, "per_page": {"100"}}
+	if err := restGet(ctx, token, fmt.Sprintf("/repos/%s/%s/pulls", owner, repo), q, &rows); err != nil {
+		return nil, err
+	}
+	out := make([]PRByHead, 0, len(rows))
+	for _, row := range rows {
+		if row.Head.Ref != head {
+			continue
+		}
+		created, err := time.Parse(time.RFC3339, row.CreatedAt)
+		if err != nil {
+			created = time.Time{}
+		}
+		out = append(out, PRByHead{Number: row.Number, URL: row.HTMLURL, CreatedAt: created})
+	}
+	return out, nil
 }

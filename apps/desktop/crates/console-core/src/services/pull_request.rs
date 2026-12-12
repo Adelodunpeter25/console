@@ -1,8 +1,9 @@
 //! Pull request reads and merge: `/api/pull-requests/*`.
 
 use crate::types::{
-    ApiResponse, MergePullRequestResponse, PullRequestDetail, PullRequestFileDiffResponse,
-    PullRequestFilesResponse, PullRequestListResponse,
+    ApiResponse, LinkedPullRequest, MergePullRequestResponse, PullRequestDetail,
+    PullRequestFileDiffResponse, PullRequestFilesResponse, PullRequestListResponse,
+    SessionPullRequestsResponse,
 };
 use crate::utils::HttpTransport;
 use anyhow::{Context, Result, anyhow};
@@ -84,6 +85,74 @@ impl PullRequestService {
             "diff",
         )
         .await
+    }
+
+    /// Live pull requests linked to a session.
+    pub async fn session_pull_requests(&self, session_id: &str) -> Result<SessionPullRequestsResponse> {
+        self.get(
+            &format!("/api/sessions/{}/pull-requests", urlencoding::encode(session_id)),
+            "session pull requests",
+        )
+        .await
+    }
+
+    /// Manually link an existing PR to a session.
+    pub async fn link_pull_request(
+        &self,
+        session_id: &str,
+        owner: &str,
+        repo: &str,
+        number: u32,
+    ) -> Result<LinkedPullRequest> {
+        let url = self
+            .transport
+            .url(&format!("/api/sessions/{}/pull-requests", urlencoding::encode(session_id)))
+            .await;
+        let response = self
+            .transport
+            .client()
+            .post(url)
+            .headers(self.transport.build_headers().await)
+            .json(&serde_json::json!({"owner": owner, "repo": repo, "number": number}))
+            .send()
+            .await
+            .context("Failed to link the pull request")?;
+        Self::unwrap(
+            self.transport.decode_json(response).await?,
+            "link the pull request",
+        )
+    }
+
+    /// Unlink a PR from a session. The server keeps a tombstone so branch
+    /// discovery cannot silently add it back.
+    pub async fn unlink_pull_request(
+        &self,
+        session_id: &str,
+        owner: &str,
+        repo: &str,
+        number: u32,
+    ) -> Result<()> {
+        let url = self.transport.url(&format!(
+            "/api/sessions/{}/pull-requests/{}/{}/{}",
+            urlencoding::encode(session_id),
+            urlencoding::encode(owner),
+            urlencoding::encode(repo),
+            number
+        )).await;
+        let response = self
+            .transport
+            .client()
+            .delete(url)
+            .headers(self.transport.build_headers().await)
+            .send()
+            .await
+            .context("Failed to unlink the pull request")?;
+        let body: ApiResponse<serde_json::Value> = self
+            .transport
+            .decode_json(response)
+            .await
+            .context("Failed to unlink the pull request")?;
+        Self::unwrap(body, "unlink the pull request").map(|_| ())
     }
 
     /// `expected_head` is the head SHA from the last read; GitHub refuses the

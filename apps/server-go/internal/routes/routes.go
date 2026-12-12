@@ -140,7 +140,7 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	// the same cache the usage routes read from.
 	usageSvc := usage.NewService()
 	RegisterUsageRoutes(app, usageSvc)
-	prSvc := pullrequest.NewService(projects)
+	prSvc := pullrequest.NewService(projects, cfg.DB)
 	RegisterPullRequestRoutes(app, prSvc)
 	authSvc := auth.NewAuthService()
 	authSvc.Usage = usageSvc

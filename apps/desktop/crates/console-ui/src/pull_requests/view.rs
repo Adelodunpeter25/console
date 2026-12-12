@@ -152,6 +152,7 @@ pub struct PullRequestsView {
     generation: u64,
     pub(super) menus: Menus,
     pub(super) detail: Option<DetailState>,
+    pub(super) on_open_session: Option<std::rc::Rc<dyn Fn(String, &mut Window, &mut gpui::App) + 'static>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -197,6 +198,7 @@ impl PullRequestsView {
             generation: 0,
             menus,
             detail: None,
+            on_open_session: None,
             _subscriptions: subscriptions,
         };
         view.watch_scroll(cx);
@@ -206,6 +208,14 @@ impl PullRequestsView {
 
     pub fn set_client(&mut self, client: ConsoleClient) {
         self.client = client;
+    }
+
+    /// Opens one of the sessions linked to the PR being shown.
+    pub fn set_on_open_session(
+        &mut self,
+        handler: std::rc::Rc<dyn Fn(String, &mut Window, &mut gpui::App) + 'static>,
+    ) {
+        self.on_open_session = Some(handler);
     }
 
     pub fn set_projects(&mut self, projects: Vec<ProjectInfo>) {

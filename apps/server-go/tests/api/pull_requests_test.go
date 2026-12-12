@@ -118,7 +118,7 @@ func newPullRequestEnv(t *testing.T, graphql func(query string) graphqlReply, re
 		t.Fatal(err)
 	}
 
-	svc := pullrequest.NewService(projects)
+	svc := pullrequest.NewService(projects, manager)
 	svc.RetryDelay = time.Millisecond
 	app := fiber.New()
 	routes.RegisterPullRequestRoutes(app, svc)
@@ -409,4 +409,32 @@ func newPullRequestWriteEnv(t *testing.T, rec *prWriteRecorder) *fiber.App {
 			return graphqlReply{code: http.StatusNotFound, body: `{"message":"Not Found"}`}
 		})
 	return app
+}
+
+// Fixture coverage for the session <-> PR link wire types. The fixture is
+// shared with Rust and Kotlin so all three decode the same link shape.
+func TestPullRequestLinksFixture(t *testing.T) {
+	raw := pullRequestsFixture(t, "linked_pull_request.json")
+
+	var linkedPR consolev1.LinkedPullRequest
+	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal([]byte(raw), &linkedPR); err != nil {
+		t.Fatal(err)
+	}
+	if linkedPR.GetRepoOwner() != "octo" || linkedPR.GetRepoName() != "hello" ||
+		linkedPR.GetNumber() != 12 || linkedPR.GetSource() != "branch" {
+		t.Fatalf("linked PR mapping: %+v", &linkedPR)
+	}
+	if linkedPR.GetSummary() == nil || linkedPR.GetSummary().GetTitle() != "Add retry" {
+		t.Fatalf("linked PR summary: %+v", linkedPR.GetSummary())
+	}
+
+	linkedRaw := pullRequestsFixture(t, "linked_session.json")
+	var linkedSession consolev1.LinkedSession
+	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal([]byte(linkedRaw), &linkedSession); err != nil {
+		t.Fatal(err)
+	}
+	if linkedSession.GetId() != "s-1" || linkedSession.GetTitle() != "Add retry logic" ||
+		linkedSession.GetSettledAt() != 1780000000000 {
+		t.Fatalf("linked session mapping: %+v", &linkedSession)
+	}
 }

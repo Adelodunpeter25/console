@@ -170,6 +170,10 @@ func (r *Runtime) PrCreate(ctx context.Context, args map[string]any) (*jskernel.
 		return nil, err
 	}
 	req := &consolev1.CreatePullRequestRequest{}
+	if r.sessionID != "" {
+		sessionID := r.sessionID
+		req.SessionId = &sessionID
+	}
 	req.Owner, req.Repo, err = r.prRepo(args)
 	if err != nil {
 		return nil, err

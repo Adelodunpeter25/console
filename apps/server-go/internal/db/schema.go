@@ -70,6 +70,19 @@ func InitGlobalDB(db *sql.DB, path string) error {
 			ON sessions(settled_at, updated_at)
 			WHERE deleted_at IS NULL AND pinned_at IS NULL;
 
+		CREATE TABLE IF NOT EXISTS session_pull_requests (
+			session_id TEXT NOT NULL,
+			repo_owner TEXT NOT NULL,
+			repo_name  TEXT NOT NULL,
+			number     INTEGER NOT NULL,
+			url        TEXT NOT NULL,
+			source     TEXT NOT NULL,
+			created_at INTEGER NOT NULL,
+			PRIMARY KEY (session_id, repo_owner, repo_name, number)
+		);
+		CREATE INDEX IF NOT EXISTS idx_session_prs_pr
+			ON session_pull_requests(repo_owner, repo_name, number);
+
 		-- Automations: server-side schedules an agent created for its own
 		-- session (console.automation.* tools). Global, not per-session: the
 		-- scanner sweeps due rows across all sessions in one query, and

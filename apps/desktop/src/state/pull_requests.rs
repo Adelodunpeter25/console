@@ -19,9 +19,20 @@ impl ConsoleDesktopApp {
                 view
             }
         };
+        let entity = cx.entity().downgrade();
         view.update(cx, |view, cx| {
             view.set_client(client);
             view.set_projects(projects);
+            view.set_on_open_session(std::rc::Rc::new(move |session_id, _window, cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        this.pull_requests_open = false;
+                        this.select_and_open_session(session_id, cx);
+                        this.sync_workspace_webviews(cx);
+                        cx.notify();
+                    });
+                }
+            }));
             view.reload(cx);
         });
         self.pull_requests_open = true;

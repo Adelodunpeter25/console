@@ -73,6 +73,7 @@ import io.github.lyxnx.compose.ui.tablericons.outline.ArrowLeft
 import io.github.lyxnx.compose.ui.tablericons.outline.ArrowUp
 import io.github.lyxnx.compose.ui.tablericons.outline.Bolt
 import io.github.lyxnx.compose.ui.tablericons.outline.Calendar
+import io.github.lyxnx.compose.ui.tablericons.outline.GitPullRequest
 import io.github.lyxnx.compose.ui.tablericons.outline.Edit
 import io.github.lyxnx.compose.ui.tablericons.outline.PlayerPause
 import io.github.lyxnx.compose.ui.tablericons.outline.PlayerPlay
@@ -173,6 +174,8 @@ fun ComposerPills(
     webhookCount: Int = 0,
     hasActiveAutomationOrWebhook: Boolean = false,
     changes: ChangeTotals,
+    pullRequests: Int = 0,
+    onPullRequests: () -> Unit = {},
     onSubagents: () -> Unit,
     onShells: () -> Unit,
     onAutomations: () -> Unit = {},
@@ -182,7 +185,7 @@ fun ComposerPills(
     onEditSuggestion: (String) -> Unit = {},
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    if (subagents.isEmpty() && shellCount == 0 && automationCount == 0 && webhookCount == 0 && !changes.isDrawable && suggestions.isEmpty() && trailing == null) return
+    if (subagents.isEmpty() && shellCount == 0 && automationCount == 0 && webhookCount == 0 && !changes.isDrawable && pullRequests == 0 && suggestions.isEmpty() && trailing == null) return
     val scroll = rememberScrollState()
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp).padding(bottom = 8.dp),
@@ -196,6 +199,14 @@ fun ComposerPills(
         ) {
             if (changes.isDrawable) {
                 ChangesPill(changes = changes, onClick = onChanges)
+            }
+            if (pullRequests > 0) {
+                ContextPill(
+                    icon = TablerIcons.Outline.GitPullRequest,
+                    text = "$pullRequests ${if (pullRequests == 1) "pull request" else "pull requests"}",
+                    running = false,
+                    onClick = onPullRequests,
+                )
             }
             if (subagents.isNotEmpty()) {
                 ContextPill(

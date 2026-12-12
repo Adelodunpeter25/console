@@ -151,6 +151,38 @@ message PullRequestFileDiffResponse {
   string url = 4;
 }
 
+// One PR linked to a session. Live presentation fields ride on summary;
+// source is created | agent | branch | manual.
+message LinkedPullRequest {
+  string repo_owner = 1;
+  string repo_name = 2;
+  uint32 number = 3;
+  string url = 4;
+  string source = 5;
+  PullRequestSummary summary = 6;
+}
+
+message SessionPullRequestsResponse {
+  repeated LinkedPullRequest pull_requests = 1;
+}
+
+message LinkPullRequestRequest {
+  string owner = 1;
+  string repo = 2;
+  uint32 number = 3;
+}
+
+message UnlinkPullRequestResponse {
+  bool unlinked = 1;
+}
+
+// A session that produced this PR. Deleted sessions are excluded by the server.
+message LinkedSession {
+  string id = 1;
+  string title = 2;
+  optional int64 settled_at = 3;
+}
+
 message PullRequestDetail {
 	PullRequestSummary summary = 1;
 	string body = 2;
@@ -177,6 +209,7 @@ message PullRequestDetail {
 	string comments_cursor = 10;
 	// True when older comments exist before comments_cursor.
 	bool comments_has_more = 11;
+	repeated LinkedSession linked_sessions = 12;
 }
 
 // --- Writes (docs decisions: created PRs default to draft; a merge always
@@ -196,6 +229,8 @@ message CreatePullRequestRequest {
 	string base = 7;
 	// Unset means true: pull requests are drafts until marked ready.
 	optional bool draft = 8;
+	// Session that created this PR, when the request came from a session.
+	optional string session_id = 9;
 }
 
 message CreatePullRequestResponse {

@@ -5,6 +5,8 @@ import console.v1.PullRequestDetail
 import console.v1.PullRequestFileDiffResponse
 import console.v1.PullRequestFilesResponse
 import console.v1.PullRequestSummary
+import console.v1.SessionPullRequestsResponse
+import console.v1.UnlinkPullRequestResponse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -95,6 +97,14 @@ class PullRequestRepository(private val servers: SettingsServers) {
                     lists.clear()
                 }
             }
+
+    /** Pull requests linked to a session, with live summaries from the server. */
+    suspend fun sessionPullRequests(serverId: String, sessionId: String): Result<SessionPullRequestsResponse> =
+        call { servers.requireApi(serverId).getSessionPullRequests(sessionId) }
+
+    /** Unlink a session's PR; the server leaves a tombstone so branch discovery cannot re-add it. */
+    suspend fun unlinkPullRequest(serverId: String, sessionId: String, owner: String, repo: String, number: Int): Result<UnlinkPullRequestResponse> =
+        call { servers.requireApi(serverId).unlinkPullRequest(sessionId, owner, repo, number) }
 
     private suspend fun <T> call(block: suspend () -> T): Result<T> = withContext(Dispatchers.IO) {
         try {

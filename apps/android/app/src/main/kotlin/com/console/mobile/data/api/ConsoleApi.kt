@@ -230,5 +230,7 @@ interface ConsoleApi {
     suspend fun getPullRequestFiles(owner: String, repo: String, number: Int, cursor: String? = null): console.v1.PullRequestFilesResponse
     suspend fun getPullRequestFileDiff(owner: String, repo: String, number: Int, path: String): console.v1.PullRequestFileDiffResponse
     suspend fun mergePullRequest(owner: String, repo: String, number: Int, method: String, expectedHead: String): console.v1.MergePullRequestResponse
+    suspend fun getSessionPullRequests(sessionId: String): console.v1.SessionPullRequestsResponse
+    suspend fun unlinkPullRequest(sessionId: String, owner: String, repo: String, number: Int): console.v1.UnlinkPullRequestResponse
 }
 

@@ -14,11 +14,12 @@ type Runtime struct {
 	kernel    *jskernel.Runtime
 	pulls     *pullrequest.Service
 	projectID string
+	sessionID string
 	ceiling   string
 }
 
-func NewRuntime(pulls *pullrequest.Service, projectID string) (*Runtime, error) {
-	r := &Runtime{pulls: pulls, projectID: projectID}
+func NewRuntime(pulls *pullrequest.Service, projectID, sessionID string) (*Runtime, error) {
+	r := &Runtime{pulls: pulls, projectID: projectID, sessionID: sessionID}
 	kernel, err := jskernel.New(jskernel.Options{
 		Root:             "github",
 		PlainResults:     true,

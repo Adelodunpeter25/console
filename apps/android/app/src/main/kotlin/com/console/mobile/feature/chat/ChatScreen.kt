@@ -82,6 +82,7 @@ fun ChatScreen(
     onOpenPorts: () -> Unit,
     onOpenUrl: (String) -> Unit,
     onOpenHtmlPreview: (com.console.mobile.data.model.HtmlArtifact) -> Unit = {},
+    onOpenPullRequest: (String, String, String, Int) -> Unit = { _, _, _, _ -> },
 ) {
     val scope = rememberCoroutineScope()
     val appState by AppContainer.appStateHolder.state.collectAsStateWithLifecycle()
@@ -143,6 +144,15 @@ fun ChatScreen(
     val allWebhooks by AppContainer.automationsRepository.webhooks.collectAsStateWithLifecycle()
     val sessionAutomations = remember(allAutomations, sessionId) {
         allAutomations.filter { it.sessionId == sessionId && it.status != "done" }
+    }
+    // PRs linked to this session. Loaded when the chat opens so the pill
+    // reflects links created by the agent during earlier turns.
+    var linkedPullRequests by remember(sessionId) { mutableStateOf<List<console.v1.LinkedPullRequest>>(emptyList()) }
+    LaunchedEffect(sessionId) {
+        if (sessionId == null || com.console.mobile.core.chat.isNewChatId(sessionId)) return@LaunchedEffect
+        val serverId = AppContainer.chatServerRouter.serverOrDefault(sessionId) ?: return@LaunchedEffect
+        AppContainer.pullRequestRepository.sessionPullRequests(serverId, sessionId)
+            .onSuccess { linkedPullRequests = it.pull_requests }
     }
     val sessionWebhooks = remember(allWebhooks, sessionId) {
         allWebhooks.filter { it.sessionId == sessionId && it.status != "done" && it.status != "expired" }
@@ -506,6 +516,12 @@ fun ChatScreen(
                     webhookCount = sessionWebhooks.size,
                     hasActiveAutomationOrWebhook = sessionAutomations.any { it.status == "active" } || sessionWebhooks.any { it.status == "active" },
                     changes = changeTotals,
+                    pullRequests = linkedPullRequests.size,
+                    onPullRequests = {
+                        linkedPullRequests.firstOrNull()?.let {
+                            onOpenPullRequest(AppContainer.chatServerRouter.serverOrDefault(sessionId).orEmpty(), it.repo_owner, it.repo_name, it.number)
+                        }
+                    },
                     onSubagents = { subagentPanelOpen = !subagentPanelOpen },
                     onShells = { shellSheet = true },
                     onAutomations = { automationsSheet = true },

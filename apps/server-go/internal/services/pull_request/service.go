@@ -17,6 +17,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/db"
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/github"
 	projectssvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/projects"
@@ -51,6 +52,7 @@ type prCall struct {
 // github.pr.* agent methods, which call the same service.
 type Service struct {
 	projects *projectssvc.ProjectService
+	database *db.DB
 
 	mu        sync.Mutex
 	cache     map[string]prCacheEntry
@@ -63,9 +65,10 @@ type Service struct {
 	RetryDelay time.Duration
 }
 
-func NewService(projects *projectssvc.ProjectService) *Service {
+func NewService(projects *projectssvc.ProjectService, database *db.DB) *Service {
 	return &Service{
 		projects:   projects,
+		database:   database,
 		cache:      map[string]prCacheEntry{},
 		inflight:   map[string]*prCall{},
 		fileIndex:  map[string]*fileIndexEntry{},

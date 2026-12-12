@@ -52,7 +52,13 @@ func RegisterPullRequestRoutes(app *fiber.App, svc *pullrequest.Service) {
 		if err != nil {
 			return fail(c, err)
 		}
-		return ok(c, detail)
+		linked, err := svc.LinkedSessions(c.Params("owner"), c.Params("repo"), number)
+		if err != nil {
+			return fail(c, err)
+		}
+		copyDetail := proto.Clone(detail).(*consolev1.PullRequestDetail)
+		copyDetail.LinkedSessions = linked
+		return ok(c, copyDetail)
 	})
 
 	// GET /api/pull-requests/:owner/:repo/:number/comments?before=<cursor> —
@@ -178,6 +184,41 @@ func RegisterPullRequestRoutes(app *fiber.App, svc *pullrequest.Service) {
 			return fail(c, err)
 		}
 		return ok(c, resp)
+	})
+
+	// Session ↔ PR links. Reads are live summaries; unlinks leave a tombstone.
+	h := app.Group("/api/sessions/:id/pull-requests")
+
+	h.Get("/", func(c *fiber.Ctx) error {
+		links, err := svc.SessionPullRequests(c.Context(), c.Params("id"))
+		if err != nil {
+			return fail(c, err)
+		}
+		return ok(c, links)
+	})
+
+	h.Post("/", func(c *fiber.Ctx) error {
+		var req consolev1.LinkPullRequestRequest
+		if err := protoUnmarshal.Unmarshal(c.Body(), &req); err != nil {
+			return fail(c, errors.New("Could not read the request body."))
+		}
+		link, err := svc.LinkPR(c.Context(), c.Params("id"), req.GetOwner(), req.GetRepo(), req.GetNumber())
+		if err != nil {
+			return fail(c, err)
+		}
+		return ok(c, link)
+	})
+
+	h.Delete("/:owner/:repo/:number", func(c *fiber.Ctx) error {
+		number, err := prNumber(c)
+		if err != nil {
+			return fail(c, err)
+		}
+		removed, err := svc.UnlinkPR(c.Params("id"), c.Params("owner"), c.Params("repo"), number)
+		if err != nil {
+			return fail(c, err)
+		}
+		return ok(c, &consolev1.UnlinkPullRequestResponse{Unlinked: removed})
 	})
 }
 

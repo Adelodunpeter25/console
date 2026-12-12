@@ -2,6 +2,8 @@ package com.console.mobile
 
 import com.squareup.moshi.Moshi
 import com.squareup.wire.WireJsonAdapterFactory
+import console.v1.LinkedPullRequest
+import console.v1.LinkedSession
 import console.v1.PullRequestDetail
 import console.v1.PullRequestFilesResponse
 import console.v1.PullRequestListResponse
@@ -57,5 +59,17 @@ class PullRequestFixtureTest {
         assertEquals(12, list.pull_requests[0].number)
         assertTrue(list.has_more)
         assertEquals("cur-2", list.cursor)
+    }
+    @Test
+    fun decodesGoldenLinkFixture() {
+        val raw = fixture("linked_pull_request.json")
+        val pr = moshi.adapter(LinkedPullRequest::class.java).fromJson(raw)!!
+        assertEquals("octo", pr.repo_owner)
+        assertEquals(12, pr.number)
+        assertEquals("branch", pr.source)
+        assertEquals("Add retry", pr.summary!!.title)
+        val session = moshi.adapter(LinkedSession::class.java).fromJson(fixture("linked_session.json"))!!
+        assertEquals("s-1", session.id)
+        assertEquals(1780000000000L, session.settled_at)
     }
 }

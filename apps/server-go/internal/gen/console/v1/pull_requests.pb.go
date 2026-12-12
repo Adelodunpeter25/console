@@ -953,6 +953,301 @@ func (x *PullRequestFileDiffResponse) GetUrl() string {
 	return ""
 }
 
+// One PR linked to a session. Live presentation fields ride on summary;
+// source is created | agent | branch | manual.
+type LinkedPullRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RepoOwner     string                 `protobuf:"bytes,1,opt,name=repo_owner,json=repoOwner,proto3" json:"repo_owner,omitempty"`
+	RepoName      string                 `protobuf:"bytes,2,opt,name=repo_name,json=repoName,proto3" json:"repo_name,omitempty"`
+	Number        uint32                 `protobuf:"varint,3,opt,name=number,proto3" json:"number,omitempty"`
+	Url           string                 `protobuf:"bytes,4,opt,name=url,proto3" json:"url,omitempty"`
+	Source        string                 `protobuf:"bytes,5,opt,name=source,proto3" json:"source,omitempty"`
+	Summary       *PullRequestSummary    `protobuf:"bytes,6,opt,name=summary,proto3" json:"summary,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LinkedPullRequest) Reset() {
+	*x = LinkedPullRequest{}
+	mi := &file_console_v1_pull_requests_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LinkedPullRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LinkedPullRequest) ProtoMessage() {}
+
+func (x *LinkedPullRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_console_v1_pull_requests_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LinkedPullRequest.ProtoReflect.Descriptor instead.
+func (*LinkedPullRequest) Descriptor() ([]byte, []int) {
+	return file_console_v1_pull_requests_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *LinkedPullRequest) GetRepoOwner() string {
+	if x != nil {
+		return x.RepoOwner
+	}
+	return ""
+}
+
+func (x *LinkedPullRequest) GetRepoName() string {
+	if x != nil {
+		return x.RepoName
+	}
+	return ""
+}
+
+func (x *LinkedPullRequest) GetNumber() uint32 {
+	if x != nil {
+		return x.Number
+	}
+	return 0
+}
+
+func (x *LinkedPullRequest) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+func (x *LinkedPullRequest) GetSource() string {
+	if x != nil {
+		return x.Source
+	}
+	return ""
+}
+
+func (x *LinkedPullRequest) GetSummary() *PullRequestSummary {
+	if x != nil {
+		return x.Summary
+	}
+	return nil
+}
+
+type SessionPullRequestsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	PullRequests  []*LinkedPullRequest   `protobuf:"bytes,1,rep,name=pull_requests,json=pullRequests,proto3" json:"pull_requests,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SessionPullRequestsResponse) Reset() {
+	*x = SessionPullRequestsResponse{}
+	mi := &file_console_v1_pull_requests_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SessionPullRequestsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SessionPullRequestsResponse) ProtoMessage() {}
+
+func (x *SessionPullRequestsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_console_v1_pull_requests_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SessionPullRequestsResponse.ProtoReflect.Descriptor instead.
+func (*SessionPullRequestsResponse) Descriptor() ([]byte, []int) {
+	return file_console_v1_pull_requests_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *SessionPullRequestsResponse) GetPullRequests() []*LinkedPullRequest {
+	if x != nil {
+		return x.PullRequests
+	}
+	return nil
+}
+
+type LinkPullRequestRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Owner         string                 `protobuf:"bytes,1,opt,name=owner,proto3" json:"owner,omitempty"`
+	Repo          string                 `protobuf:"bytes,2,opt,name=repo,proto3" json:"repo,omitempty"`
+	Number        uint32                 `protobuf:"varint,3,opt,name=number,proto3" json:"number,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LinkPullRequestRequest) Reset() {
+	*x = LinkPullRequestRequest{}
+	mi := &file_console_v1_pull_requests_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LinkPullRequestRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LinkPullRequestRequest) ProtoMessage() {}
+
+func (x *LinkPullRequestRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_console_v1_pull_requests_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LinkPullRequestRequest.ProtoReflect.Descriptor instead.
+func (*LinkPullRequestRequest) Descriptor() ([]byte, []int) {
+	return file_console_v1_pull_requests_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *LinkPullRequestRequest) GetOwner() string {
+	if x != nil {
+		return x.Owner
+	}
+	return ""
+}
+
+func (x *LinkPullRequestRequest) GetRepo() string {
+	if x != nil {
+		return x.Repo
+	}
+	return ""
+}
+
+func (x *LinkPullRequestRequest) GetNumber() uint32 {
+	if x != nil {
+		return x.Number
+	}
+	return 0
+}
+
+type UnlinkPullRequestResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Unlinked      bool                   `protobuf:"varint,1,opt,name=unlinked,proto3" json:"unlinked,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UnlinkPullRequestResponse) Reset() {
+	*x = UnlinkPullRequestResponse{}
+	mi := &file_console_v1_pull_requests_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UnlinkPullRequestResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UnlinkPullRequestResponse) ProtoMessage() {}
+
+func (x *UnlinkPullRequestResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_console_v1_pull_requests_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UnlinkPullRequestResponse.ProtoReflect.Descriptor instead.
+func (*UnlinkPullRequestResponse) Descriptor() ([]byte, []int) {
+	return file_console_v1_pull_requests_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *UnlinkPullRequestResponse) GetUnlinked() bool {
+	if x != nil {
+		return x.Unlinked
+	}
+	return false
+}
+
+// A session that produced this PR. Deleted sessions are excluded by the server.
+type LinkedSession struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Title         string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	SettledAt     *int64                 `protobuf:"varint,3,opt,name=settled_at,json=settledAt,proto3,oneof" json:"settled_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LinkedSession) Reset() {
+	*x = LinkedSession{}
+	mi := &file_console_v1_pull_requests_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LinkedSession) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LinkedSession) ProtoMessage() {}
+
+func (x *LinkedSession) ProtoReflect() protoreflect.Message {
+	mi := &file_console_v1_pull_requests_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LinkedSession.ProtoReflect.Descriptor instead.
+func (*LinkedSession) Descriptor() ([]byte, []int) {
+	return file_console_v1_pull_requests_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *LinkedSession) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *LinkedSession) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *LinkedSession) GetSettledAt() int64 {
+	if x != nil && x.SettledAt != nil {
+		return *x.SettledAt
+	}
+	return 0
+}
+
 type PullRequestDetail struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Summary *PullRequestSummary    `protobuf:"bytes,1,opt,name=summary,proto3" json:"summary,omitempty"`
@@ -979,14 +1274,15 @@ type PullRequestDetail struct {
 	// Pass as `before` to load the comments older than this page.
 	CommentsCursor string `protobuf:"bytes,10,opt,name=comments_cursor,json=commentsCursor,proto3" json:"comments_cursor,omitempty"`
 	// True when older comments exist before comments_cursor.
-	CommentsHasMore bool `protobuf:"varint,11,opt,name=comments_has_more,json=commentsHasMore,proto3" json:"comments_has_more,omitempty"`
+	CommentsHasMore bool             `protobuf:"varint,11,opt,name=comments_has_more,json=commentsHasMore,proto3" json:"comments_has_more,omitempty"`
+	LinkedSessions  []*LinkedSession `protobuf:"bytes,12,rep,name=linked_sessions,json=linkedSessions,proto3" json:"linked_sessions,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
 
 func (x *PullRequestDetail) Reset() {
 	*x = PullRequestDetail{}
-	mi := &file_console_v1_pull_requests_proto_msgTypes[12]
+	mi := &file_console_v1_pull_requests_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -998,7 +1294,7 @@ func (x *PullRequestDetail) String() string {
 func (*PullRequestDetail) ProtoMessage() {}
 
 func (x *PullRequestDetail) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_pull_requests_proto_msgTypes[12]
+	mi := &file_console_v1_pull_requests_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1011,7 +1307,7 @@ func (x *PullRequestDetail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PullRequestDetail.ProtoReflect.Descriptor instead.
 func (*PullRequestDetail) Descriptor() ([]byte, []int) {
-	return file_console_v1_pull_requests_proto_rawDescGZIP(), []int{12}
+	return file_console_v1_pull_requests_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *PullRequestDetail) GetSummary() *PullRequestSummary {
@@ -1091,6 +1387,13 @@ func (x *PullRequestDetail) GetCommentsHasMore() bool {
 	return false
 }
 
+func (x *PullRequestDetail) GetLinkedSessions() []*LinkedSession {
+	if x != nil {
+		return x.LinkedSessions
+	}
+	return nil
+}
+
 type CreatePullRequestRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Owner/repo of the target repository. Empty when project_id is given:
@@ -1105,14 +1408,16 @@ type CreatePullRequestRequest struct {
 	// Branch to merge into.
 	Base string `protobuf:"bytes,7,opt,name=base,proto3" json:"base,omitempty"`
 	// Unset means true: pull requests are drafts until marked ready.
-	Draft         *bool `protobuf:"varint,8,opt,name=draft,proto3,oneof" json:"draft,omitempty"`
+	Draft *bool `protobuf:"varint,8,opt,name=draft,proto3,oneof" json:"draft,omitempty"`
+	// Session that created this PR, when the request came from a session.
+	SessionId     *string `protobuf:"bytes,9,opt,name=session_id,json=sessionId,proto3,oneof" json:"session_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CreatePullRequestRequest) Reset() {
 	*x = CreatePullRequestRequest{}
-	mi := &file_console_v1_pull_requests_proto_msgTypes[13]
+	mi := &file_console_v1_pull_requests_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1124,7 +1429,7 @@ func (x *CreatePullRequestRequest) String() string {
 func (*CreatePullRequestRequest) ProtoMessage() {}
 
 func (x *CreatePullRequestRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_pull_requests_proto_msgTypes[13]
+	mi := &file_console_v1_pull_requests_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1137,7 +1442,7 @@ func (x *CreatePullRequestRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreatePullRequestRequest.ProtoReflect.Descriptor instead.
 func (*CreatePullRequestRequest) Descriptor() ([]byte, []int) {
-	return file_console_v1_pull_requests_proto_rawDescGZIP(), []int{13}
+	return file_console_v1_pull_requests_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *CreatePullRequestRequest) GetOwner() string {
@@ -1196,6 +1501,13 @@ func (x *CreatePullRequestRequest) GetDraft() bool {
 	return false
 }
 
+func (x *CreatePullRequestRequest) GetSessionId() string {
+	if x != nil && x.SessionId != nil {
+		return *x.SessionId
+	}
+	return ""
+}
+
 type CreatePullRequestResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Number        uint32                 `protobuf:"varint,1,opt,name=number,proto3" json:"number,omitempty"`
@@ -1206,7 +1518,7 @@ type CreatePullRequestResponse struct {
 
 func (x *CreatePullRequestResponse) Reset() {
 	*x = CreatePullRequestResponse{}
-	mi := &file_console_v1_pull_requests_proto_msgTypes[14]
+	mi := &file_console_v1_pull_requests_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1218,7 +1530,7 @@ func (x *CreatePullRequestResponse) String() string {
 func (*CreatePullRequestResponse) ProtoMessage() {}
 
 func (x *CreatePullRequestResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_pull_requests_proto_msgTypes[14]
+	mi := &file_console_v1_pull_requests_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1231,7 +1543,7 @@ func (x *CreatePullRequestResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreatePullRequestResponse.ProtoReflect.Descriptor instead.
 func (*CreatePullRequestResponse) Descriptor() ([]byte, []int) {
-	return file_console_v1_pull_requests_proto_rawDescGZIP(), []int{14}
+	return file_console_v1_pull_requests_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *CreatePullRequestResponse) GetNumber() uint32 {
@@ -1267,7 +1579,7 @@ type UpdatePullRequestRequest struct {
 
 func (x *UpdatePullRequestRequest) Reset() {
 	*x = UpdatePullRequestRequest{}
-	mi := &file_console_v1_pull_requests_proto_msgTypes[15]
+	mi := &file_console_v1_pull_requests_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1279,7 +1591,7 @@ func (x *UpdatePullRequestRequest) String() string {
 func (*UpdatePullRequestRequest) ProtoMessage() {}
 
 func (x *UpdatePullRequestRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_pull_requests_proto_msgTypes[15]
+	mi := &file_console_v1_pull_requests_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1292,7 +1604,7 @@ func (x *UpdatePullRequestRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdatePullRequestRequest.ProtoReflect.Descriptor instead.
 func (*UpdatePullRequestRequest) Descriptor() ([]byte, []int) {
-	return file_console_v1_pull_requests_proto_rawDescGZIP(), []int{15}
+	return file_console_v1_pull_requests_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *UpdatePullRequestRequest) GetOwner() string {
@@ -1361,7 +1673,7 @@ type UpdatePullRequestResponse struct {
 
 func (x *UpdatePullRequestResponse) Reset() {
 	*x = UpdatePullRequestResponse{}
-	mi := &file_console_v1_pull_requests_proto_msgTypes[16]
+	mi := &file_console_v1_pull_requests_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1373,7 +1685,7 @@ func (x *UpdatePullRequestResponse) String() string {
 func (*UpdatePullRequestResponse) ProtoMessage() {}
 
 func (x *UpdatePullRequestResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_pull_requests_proto_msgTypes[16]
+	mi := &file_console_v1_pull_requests_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1386,7 +1698,7 @@ func (x *UpdatePullRequestResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdatePullRequestResponse.ProtoReflect.Descriptor instead.
 func (*UpdatePullRequestResponse) Descriptor() ([]byte, []int) {
-	return file_console_v1_pull_requests_proto_rawDescGZIP(), []int{16}
+	return file_console_v1_pull_requests_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *UpdatePullRequestResponse) GetDetail() *PullRequestDetail {
@@ -1412,7 +1724,7 @@ type MergePullRequestRequest struct {
 
 func (x *MergePullRequestRequest) Reset() {
 	*x = MergePullRequestRequest{}
-	mi := &file_console_v1_pull_requests_proto_msgTypes[17]
+	mi := &file_console_v1_pull_requests_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1424,7 +1736,7 @@ func (x *MergePullRequestRequest) String() string {
 func (*MergePullRequestRequest) ProtoMessage() {}
 
 func (x *MergePullRequestRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_pull_requests_proto_msgTypes[17]
+	mi := &file_console_v1_pull_requests_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1437,7 +1749,7 @@ func (x *MergePullRequestRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MergePullRequestRequest.ProtoReflect.Descriptor instead.
 func (*MergePullRequestRequest) Descriptor() ([]byte, []int) {
-	return file_console_v1_pull_requests_proto_rawDescGZIP(), []int{17}
+	return file_console_v1_pull_requests_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *MergePullRequestRequest) GetOwner() string {
@@ -1486,7 +1798,7 @@ type MergePullRequestResponse struct {
 
 func (x *MergePullRequestResponse) Reset() {
 	*x = MergePullRequestResponse{}
-	mi := &file_console_v1_pull_requests_proto_msgTypes[18]
+	mi := &file_console_v1_pull_requests_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1498,7 +1810,7 @@ func (x *MergePullRequestResponse) String() string {
 func (*MergePullRequestResponse) ProtoMessage() {}
 
 func (x *MergePullRequestResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_pull_requests_proto_msgTypes[18]
+	mi := &file_console_v1_pull_requests_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1511,7 +1823,7 @@ func (x *MergePullRequestResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MergePullRequestResponse.ProtoReflect.Descriptor instead.
 func (*MergePullRequestResponse) Descriptor() ([]byte, []int) {
-	return file_console_v1_pull_requests_proto_rawDescGZIP(), []int{18}
+	return file_console_v1_pull_requests_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *MergePullRequestResponse) GetMergedSha() string {
@@ -1541,7 +1853,7 @@ type CreateCommentRequest struct {
 
 func (x *CreateCommentRequest) Reset() {
 	*x = CreateCommentRequest{}
-	mi := &file_console_v1_pull_requests_proto_msgTypes[19]
+	mi := &file_console_v1_pull_requests_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1553,7 +1865,7 @@ func (x *CreateCommentRequest) String() string {
 func (*CreateCommentRequest) ProtoMessage() {}
 
 func (x *CreateCommentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_pull_requests_proto_msgTypes[19]
+	mi := &file_console_v1_pull_requests_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1566,7 +1878,7 @@ func (x *CreateCommentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateCommentRequest.ProtoReflect.Descriptor instead.
 func (*CreateCommentRequest) Descriptor() ([]byte, []int) {
-	return file_console_v1_pull_requests_proto_rawDescGZIP(), []int{19}
+	return file_console_v1_pull_requests_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *CreateCommentRequest) GetOwner() string {
@@ -1606,7 +1918,7 @@ type CreateCommentResponse struct {
 
 func (x *CreateCommentResponse) Reset() {
 	*x = CreateCommentResponse{}
-	mi := &file_console_v1_pull_requests_proto_msgTypes[20]
+	mi := &file_console_v1_pull_requests_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1618,7 +1930,7 @@ func (x *CreateCommentResponse) String() string {
 func (*CreateCommentResponse) ProtoMessage() {}
 
 func (x *CreateCommentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_pull_requests_proto_msgTypes[20]
+	mi := &file_console_v1_pull_requests_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1631,7 +1943,7 @@ func (x *CreateCommentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateCommentResponse.ProtoReflect.Descriptor instead.
 func (*CreateCommentResponse) Descriptor() ([]byte, []int) {
-	return file_console_v1_pull_requests_proto_rawDescGZIP(), []int{20}
+	return file_console_v1_pull_requests_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *CreateCommentResponse) GetComment() *PullRequestComment {
@@ -1735,7 +2047,29 @@ const file_console_v1_pull_requests_proto_rawDesc = "" +
 	"\bfilename\x18\x01 \x01(\tR\bfilename\x12\x12\n" +
 	"\x04diff\x18\x02 \x01(\tR\x04diff\x12\x1b\n" +
 	"\ttoo_large\x18\x03 \x01(\bR\btooLarge\x12\x10\n" +
-	"\x03url\x18\x04 \x01(\tR\x03url\"\xfd\x03\n" +
+	"\x03url\x18\x04 \x01(\tR\x03url\"\xcb\x01\n" +
+	"\x11LinkedPullRequest\x12\x1d\n" +
+	"\n" +
+	"repo_owner\x18\x01 \x01(\tR\trepoOwner\x12\x1b\n" +
+	"\trepo_name\x18\x02 \x01(\tR\brepoName\x12\x16\n" +
+	"\x06number\x18\x03 \x01(\rR\x06number\x12\x10\n" +
+	"\x03url\x18\x04 \x01(\tR\x03url\x12\x16\n" +
+	"\x06source\x18\x05 \x01(\tR\x06source\x128\n" +
+	"\asummary\x18\x06 \x01(\v2\x1e.console.v1.PullRequestSummaryR\asummary\"a\n" +
+	"\x1bSessionPullRequestsResponse\x12B\n" +
+	"\rpull_requests\x18\x01 \x03(\v2\x1d.console.v1.LinkedPullRequestR\fpullRequests\"Z\n" +
+	"\x16LinkPullRequestRequest\x12\x14\n" +
+	"\x05owner\x18\x01 \x01(\tR\x05owner\x12\x12\n" +
+	"\x04repo\x18\x02 \x01(\tR\x04repo\x12\x16\n" +
+	"\x06number\x18\x03 \x01(\rR\x06number\"7\n" +
+	"\x19UnlinkPullRequestResponse\x12\x1a\n" +
+	"\bunlinked\x18\x01 \x01(\bR\bunlinked\"h\n" +
+	"\rLinkedSession\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12\"\n" +
+	"\n" +
+	"settled_at\x18\x03 \x01(\x03H\x00R\tsettledAt\x88\x01\x01B\r\n" +
+	"\v_settled_at\"\xc1\x04\n" +
 	"\x11PullRequestDetail\x128\n" +
 	"\asummary\x18\x01 \x01(\v2\x1e.console.v1.PullRequestSummaryR\asummary\x12\x12\n" +
 	"\x04body\x18\x02 \x01(\tR\x04body\x12 \n" +
@@ -1750,7 +2084,8 @@ const file_console_v1_pull_requests_proto_rawDesc = "" +
 	"\bcomments\x18\t \x03(\v2\x1e.console.v1.PullRequestCommentR\bcomments\x12'\n" +
 	"\x0fcomments_cursor\x18\n" +
 	" \x01(\tR\x0ecommentsCursor\x12*\n" +
-	"\x11comments_has_more\x18\v \x01(\bR\x0fcommentsHasMore\"\xda\x01\n" +
+	"\x11comments_has_more\x18\v \x01(\bR\x0fcommentsHasMore\x12B\n" +
+	"\x0flinked_sessions\x18\f \x03(\v2\x19.console.v1.LinkedSessionR\x0elinkedSessions\"\x8d\x02\n" +
 	"\x18CreatePullRequestRequest\x12\x14\n" +
 	"\x05owner\x18\x01 \x01(\tR\x05owner\x12\x12\n" +
 	"\x04repo\x18\x02 \x01(\tR\x04repo\x12\x1d\n" +
@@ -1760,8 +2095,11 @@ const file_console_v1_pull_requests_proto_rawDesc = "" +
 	"\x04body\x18\x05 \x01(\tR\x04body\x12\x12\n" +
 	"\x04head\x18\x06 \x01(\tR\x04head\x12\x12\n" +
 	"\x04base\x18\a \x01(\tR\x04base\x12\x19\n" +
-	"\x05draft\x18\b \x01(\bH\x00R\x05draft\x88\x01\x01B\b\n" +
-	"\x06_draft\"E\n" +
+	"\x05draft\x18\b \x01(\bH\x00R\x05draft\x88\x01\x01\x12\"\n" +
+	"\n" +
+	"session_id\x18\t \x01(\tH\x01R\tsessionId\x88\x01\x01B\b\n" +
+	"\x06_draftB\r\n" +
+	"\v_session_id\"E\n" +
 	"\x19CreatePullRequestResponse\x12\x16\n" +
 	"\x06number\x18\x01 \x01(\rR\x06number\x12\x10\n" +
 	"\x03url\x18\x02 \x01(\tR\x03url\"\x80\x02\n" +
@@ -1810,7 +2148,7 @@ func file_console_v1_pull_requests_proto_rawDescGZIP() []byte {
 	return file_console_v1_pull_requests_proto_rawDescData
 }
 
-var file_console_v1_pull_requests_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
+var file_console_v1_pull_requests_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
 var file_console_v1_pull_requests_proto_goTypes = []any{
 	(*PullRequestSummary)(nil),          // 0: console.v1.PullRequestSummary
 	(*PullRequestListResponse)(nil),     // 1: console.v1.PullRequestListResponse
@@ -1824,15 +2162,20 @@ var file_console_v1_pull_requests_proto_goTypes = []any{
 	(*PullRequestFile)(nil),             // 9: console.v1.PullRequestFile
 	(*PullRequestFilesResponse)(nil),    // 10: console.v1.PullRequestFilesResponse
 	(*PullRequestFileDiffResponse)(nil), // 11: console.v1.PullRequestFileDiffResponse
-	(*PullRequestDetail)(nil),           // 12: console.v1.PullRequestDetail
-	(*CreatePullRequestRequest)(nil),    // 13: console.v1.CreatePullRequestRequest
-	(*CreatePullRequestResponse)(nil),   // 14: console.v1.CreatePullRequestResponse
-	(*UpdatePullRequestRequest)(nil),    // 15: console.v1.UpdatePullRequestRequest
-	(*UpdatePullRequestResponse)(nil),   // 16: console.v1.UpdatePullRequestResponse
-	(*MergePullRequestRequest)(nil),     // 17: console.v1.MergePullRequestRequest
-	(*MergePullRequestResponse)(nil),    // 18: console.v1.MergePullRequestResponse
-	(*CreateCommentRequest)(nil),        // 19: console.v1.CreateCommentRequest
-	(*CreateCommentResponse)(nil),       // 20: console.v1.CreateCommentResponse
+	(*LinkedPullRequest)(nil),           // 12: console.v1.LinkedPullRequest
+	(*SessionPullRequestsResponse)(nil), // 13: console.v1.SessionPullRequestsResponse
+	(*LinkPullRequestRequest)(nil),      // 14: console.v1.LinkPullRequestRequest
+	(*UnlinkPullRequestResponse)(nil),   // 15: console.v1.UnlinkPullRequestResponse
+	(*LinkedSession)(nil),               // 16: console.v1.LinkedSession
+	(*PullRequestDetail)(nil),           // 17: console.v1.PullRequestDetail
+	(*CreatePullRequestRequest)(nil),    // 18: console.v1.CreatePullRequestRequest
+	(*CreatePullRequestResponse)(nil),   // 19: console.v1.CreatePullRequestResponse
+	(*UpdatePullRequestRequest)(nil),    // 20: console.v1.UpdatePullRequestRequest
+	(*UpdatePullRequestResponse)(nil),   // 21: console.v1.UpdatePullRequestResponse
+	(*MergePullRequestRequest)(nil),     // 22: console.v1.MergePullRequestRequest
+	(*MergePullRequestResponse)(nil),    // 23: console.v1.MergePullRequestResponse
+	(*CreateCommentRequest)(nil),        // 24: console.v1.CreateCommentRequest
+	(*CreateCommentResponse)(nil),       // 25: console.v1.CreateCommentResponse
 }
 var file_console_v1_pull_requests_proto_depIdxs = []int32{
 	0,  // 0: console.v1.PullRequestListResponse.pull_requests:type_name -> console.v1.PullRequestSummary
@@ -1840,17 +2183,20 @@ var file_console_v1_pull_requests_proto_depIdxs = []int32{
 	6,  // 2: console.v1.PullRequestThread.comments:type_name -> console.v1.PullRequestThreadComment
 	7,  // 3: console.v1.PullRequestThreadsResponse.threads:type_name -> console.v1.PullRequestThread
 	9,  // 4: console.v1.PullRequestFilesResponse.files:type_name -> console.v1.PullRequestFile
-	0,  // 5: console.v1.PullRequestDetail.summary:type_name -> console.v1.PullRequestSummary
-	2,  // 6: console.v1.PullRequestDetail.checks:type_name -> console.v1.PullRequestCheck
-	3,  // 7: console.v1.PullRequestDetail.reviews:type_name -> console.v1.PullRequestReview
-	4,  // 8: console.v1.PullRequestDetail.comments:type_name -> console.v1.PullRequestComment
-	12, // 9: console.v1.UpdatePullRequestResponse.detail:type_name -> console.v1.PullRequestDetail
-	4,  // 10: console.v1.CreateCommentResponse.comment:type_name -> console.v1.PullRequestComment
-	11, // [11:11] is the sub-list for method output_type
-	11, // [11:11] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	0,  // 5: console.v1.LinkedPullRequest.summary:type_name -> console.v1.PullRequestSummary
+	12, // 6: console.v1.SessionPullRequestsResponse.pull_requests:type_name -> console.v1.LinkedPullRequest
+	0,  // 7: console.v1.PullRequestDetail.summary:type_name -> console.v1.PullRequestSummary
+	2,  // 8: console.v1.PullRequestDetail.checks:type_name -> console.v1.PullRequestCheck
+	3,  // 9: console.v1.PullRequestDetail.reviews:type_name -> console.v1.PullRequestReview
+	4,  // 10: console.v1.PullRequestDetail.comments:type_name -> console.v1.PullRequestComment
+	16, // 11: console.v1.PullRequestDetail.linked_sessions:type_name -> console.v1.LinkedSession
+	17, // 12: console.v1.UpdatePullRequestResponse.detail:type_name -> console.v1.PullRequestDetail
+	4,  // 13: console.v1.CreateCommentResponse.comment:type_name -> console.v1.PullRequestComment
+	14, // [14:14] is the sub-list for method output_type
+	14, // [14:14] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_console_v1_pull_requests_proto_init() }
@@ -1861,15 +2207,16 @@ func file_console_v1_pull_requests_proto_init() {
 	file_console_v1_pull_requests_proto_msgTypes[0].OneofWrappers = []any{}
 	file_console_v1_pull_requests_proto_msgTypes[7].OneofWrappers = []any{}
 	file_console_v1_pull_requests_proto_msgTypes[9].OneofWrappers = []any{}
-	file_console_v1_pull_requests_proto_msgTypes[13].OneofWrappers = []any{}
-	file_console_v1_pull_requests_proto_msgTypes[15].OneofWrappers = []any{}
+	file_console_v1_pull_requests_proto_msgTypes[16].OneofWrappers = []any{}
+	file_console_v1_pull_requests_proto_msgTypes[18].OneofWrappers = []any{}
+	file_console_v1_pull_requests_proto_msgTypes[20].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_console_v1_pull_requests_proto_rawDesc), len(file_console_v1_pull_requests_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   21,
+			NumMessages:   26,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

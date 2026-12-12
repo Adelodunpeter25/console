@@ -346,7 +346,9 @@ impl PullRequestsView {
                 .child(message.clone())
                 .into_any_element(),
             Load::Ready(detail) => match tab {
-                DetailTab::Summary => summary_tab(&theme, detail, state),
+                DetailTab::Summary => {
+                    summary_tab(&theme, detail, state, self.on_open_session.clone())
+                }
                 DetailTab::Timeline => timeline_tab(&theme, state),
                 DetailTab::Code => self.code_tab(&theme, state, cx),
             },
@@ -852,7 +854,12 @@ fn centered(theme: Theme, text: &str, error: bool) -> AnyElement {
         .into_any_element()
 }
 
-fn summary_tab(theme: &Theme, detail: &PullRequestDetail, state: &DetailState) -> AnyElement {
+fn summary_tab(
+    theme: &Theme,
+    detail: &PullRequestDetail,
+    state: &DetailState,
+    on_open_session: Option<std::rc::Rc<dyn Fn(String, &mut Window, &mut gpui::App) + 'static>>,
+) -> AnyElement {
     let theme = *theme;
     let Some(summary) = &detail.summary else {
         return centered(theme, "No summary", true);
@@ -1005,6 +1012,56 @@ fn summary_tab(theme: &Theme, detail: &PullRequestDetail, state: &DetailState) -
                     ),
                 )),
         )
+        .when(!detail.linked_sessions.is_empty(), |el| {
+            el.child(
+                div()
+                    .rounded(px(10.0))
+                    .bg(theme.surface)
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .p(px(10.0))
+                    .child(
+                        div()
+                            .px(px(6.0))
+                            .pb(px(4.0))
+                            .text_size(px(12.0))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(theme.text_tertiary)
+                            .child("Sessions"),
+                    )
+                    .children(detail.linked_sessions.iter().map(|session| {
+                        let id = session.id.clone();
+                        let handler = on_open_session.clone();
+                        div()
+                            .id(format!("linked-session-{}", session.id))
+                            .px(px(6.0))
+                            .py(px(5.0))
+                            .rounded(px(6.0))
+                            .flex()
+                            .items_center()
+                            .gap(px(8.0))
+                            .when(handler.is_some(), |el| el.cursor_pointer().hover(|s| s.bg(theme.overlay)))
+                            .on_click(move |_, _window, cx| {
+                                if let Some(handler) = &handler {
+                                    handler(id.clone(), _window, cx);
+                                }
+                            })
+                            .child(app_icon(IconName::ChatRoundLine, 13.0, theme.text_secondary))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_size(px(13.0))
+                                    .text_color(theme.text)
+                                    .child(session.title.clone()),
+                            )
+                            .when(session.settled_at.is_some(), |el| {
+                                el.child(pill("Settled", theme.text_tertiary))
+                            })
+                    })),
+            )
+        })
         .when(!detail.checks.is_empty(), |el| {
             el.child(
                 div()

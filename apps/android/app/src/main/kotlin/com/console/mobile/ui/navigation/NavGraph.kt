@@ -249,6 +249,9 @@ fun AppNavGraph() {
                         onOpenHtmlPreview = { artifact ->
                             navController.navigate(RouteHtmlPreview(artifact.path, artifact.title)) { launchSingleTop = true }
                         },
+                        onOpenPullRequest = { serverId, owner, repo, number ->
+                            navController.navigate(RoutePullRequest(serverId, owner, repo, number)) { launchSingleTop = true }
+                        },
                     )
                 }
             }
@@ -370,6 +373,10 @@ fun AppNavGraph() {
                     repo = route.repo,
                     number = route.number,
                     onBack = { navController.popBackStack() },
+                    onOpenSession = { sessionId ->
+                        AppContainer.appStateHolder.openChatSession(sessionId)
+                        navController.navigate(RouteChat) { launchSingleTop = true }
+                    },
                 )
             }
             composable<RouteUsage> {

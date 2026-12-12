@@ -67,6 +67,7 @@ fun PullRequestDetailScreen(
     repo: String,
     number: Int,
     onBack: () -> Unit,
+    onOpenSession: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val repository = AppContainer.pullRequestRepository
@@ -109,7 +110,7 @@ fun PullRequestDetailScreen(
                 ) { DetailTab.entries.forEach { t -> TabPill(t.label, tab == t) { tab = t } } }
                 Box(Modifier.weight(1f)) {
                     when (tab) {
-                        DetailTab.Summary -> SummaryTab(d, merged)
+                        DetailTab.Summary -> SummaryTab(d, merged, onOpenSession)
                         DetailTab.Timeline -> TimelineTab(d)
                         DetailTab.Code -> CodeTab(serverId, owner, repo, number)
                     }
@@ -192,7 +193,11 @@ private fun MergeBar(d: PullRequestDetail, onMerge: () -> Unit) {
 }
 
 @Composable
-private fun SummaryTab(d: PullRequestDetail, merged: String?) {
+private fun SummaryTab(
+    d: PullRequestDetail,
+    merged: String?,
+    onOpenSession: (String) -> Unit = {},
+) {
     val s = d.summary ?: return
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -231,6 +236,17 @@ private fun SummaryTab(d: PullRequestDetail, merged: String?) {
                     }
                 }
                 PropRow("Comments") { Text("${d.comments.size}${if (d.comments_has_more) "+" else ""}", color = NewTheme.TextPrimary, fontSize = 13.sp) }
+            }
+        }
+        if (d.linked_sessions.isNotEmpty()) item {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(NewTheme.FieldRadius)).background(NewTheme.Card).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Sessions", color = NewTheme.TextMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                d.linked_sessions.forEach { session ->
+                    Row(Modifier.fillMaxWidth().clickable { onOpenSession(session.id) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(session.title, color = NewTheme.TextPrimary, fontSize = 13.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (session.settled_at != null) TintPill("Settled", NewTheme.TextMuted)
+                    }
+                }
             }
         }
         if (d.checks.isNotEmpty()) item {

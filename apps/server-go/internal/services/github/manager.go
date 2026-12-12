@@ -34,7 +34,7 @@ func (m *Manager) pullRequestService() *pullrequest.Service {
 func (m *Manager) sessionRuntime(sessionID, projectID string) (*Runtime, error) {
 	return m.js.Get(sessionID, func() (*Runtime, error) {
 		pulls := m.pullRequestService()
-		runtime, err := NewRuntime(pulls, projectID)
+		runtime, err := NewRuntime(pulls, projectID, sessionID)
 		if err != nil {
 			return nil, err
 		}

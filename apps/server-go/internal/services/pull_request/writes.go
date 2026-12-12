@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
@@ -48,6 +49,14 @@ func (s *Service) Create(ctx context.Context, req *consolev1.CreatePullRequestRe
 		return nil, err
 	}
 	s.invalidate(owner, repo)
+	if req.GetSessionId() != "" {
+		if err := s.linkPR(req.GetSessionId(), prLink{
+			Owner: owner, Repo: repo, Number: created.Number, URL: created.URL, Source: "created",
+		}, false); err != nil {
+			// The PR already exists; a failed link must not fail the create.
+			slog.Warn("link created pull request to session", "error", err)
+		}
+	}
 	return &consolev1.CreatePullRequestResponse{Number: created.Number, Url: created.URL}, nil
 }
 
