@@ -31,9 +31,7 @@ Write methods (full-access only): `pr.create`, `pr.update`, `pr.comment`,
 ## Rules
 
 - For pull-request work, prefer this tool over shelling out to `gh` or
-  calling the GitHub API: the PR methods are the only GitHub support here,
-  and checks and merge readiness come from the same server code the apps
-  render.
+  calling the GitHub API.
 - `owner` and `repo` resolve from the current project's origin when omitted.
 - `pr.list` takes `scope` (mine, review, repo), `state` (open, closed, all),
   a boolean `draft`, `project_id`, `head`/`base`/`author` filters, and
