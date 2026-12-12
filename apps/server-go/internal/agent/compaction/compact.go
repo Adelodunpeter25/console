@@ -167,10 +167,17 @@ func CompactHistory(history []any, options Options) Result {
 	summary := BuildStructuralSummary(older)
 	summaryUser := loop.UserMessage{Role: loop.RoleUser, Content: summary}
 	var compacted []any
-	if cut.IsUserBoundary {
-		compacted = append([]any{summaryUser, assistantAck()}, recent...)
+	if cut.IsUserBoundary && len(recent) > 0 {
+		if first, ok := withSummaryPrefix(recent[0], summary); ok {
+			compacted = append(compacted, first)
+			compacted = append(compacted, recent[1:]...)
+		} else {
+			compacted = append(compacted, summaryUser)
+			compacted = append(compacted, recent...)
+		}
 	} else {
-		compacted = append([]any{summaryUser}, recent...)
+		compacted = append(compacted, summaryUser)
+		compacted = append(compacted, recent...)
 	}
 	tokensAfter := EstimateMessageTokens(compacted)
 	if tokensAfter >= tokensBefore {
@@ -201,15 +208,21 @@ func CompactHistory(history []any, options Options) Result {
 	}
 }
 
-func assistantAck() loop.AssistantMessage {
-	return loop.AssistantMessage{
-		Role: loop.RoleAssistant,
-		Content: []any{loop.TextPart{
-			Type: "text",
-			Text: "Understood. I have the context of prior work and files touched. Ready to proceed.",
-		}},
-		StopReason: loop.StopStop,
+// withSummaryPrefix prepends the checkpoint to the first kept user turn so no
+// synthetic assistant reply is needed to separate two user messages.
+func withSummaryPrefix(m any, summary string) (any, bool) {
+	switch user := m.(type) {
+	case loop.UserMessage:
+		user.Content = summary + "\n\n" + user.Content
+		return user, true
+	case *loop.UserMessage:
+		if user != nil {
+			copy := *user
+			copy.Content = summary + "\n\n" + copy.Content
+			return &copy, true
+		}
 	}
+	return nil, false
 }
 
 // CompactHistoryWithSummary rewrites history around an externally produced

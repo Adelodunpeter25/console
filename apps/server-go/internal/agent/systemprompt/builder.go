@@ -241,6 +241,7 @@ func BuildSystemPrompt(opts BuildOptions) Result {
 	add(&stable, section("identity", identity))
 	add(&stable, section("skills-guide", renderSkillsGuide(context.Skills)))
 	add(&stable, section("tool-use", "Use tools or the repo to answer questions instead of asking the user."))
+	add(&stable, section("progress", "Each response must advance the task with concrete work or a specific answer. Do not narrate resuming, inspecting, or continuing, and do not repeat a status preamble between tool calls."))
 	add(&stable, section("append", opts.AppendPrompt))
 
 	add(&setup, section("skills", renderSkills(context.Skills)))
