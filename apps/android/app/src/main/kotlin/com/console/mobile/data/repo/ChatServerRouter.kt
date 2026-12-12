@@ -24,7 +24,9 @@ fun owningServerId(
     // been removed is not an owner, and map order is not an answer two devices
     // must agree on.
     val ordered = serverOrder.firstOrNull { id -> sessionsByServer[id]?.any { it.id == sessionId } == true }
-    return ordered ?: hint
+    // A hint naming a server that is no longer saved is no answer at all: handing
+    // it back sends the caller to a connection that cannot exist.
+    return ordered ?: hint?.takeIf { it in serverOrder }
 }
 
 /** A chat's header from whichever server's list has it. */

@@ -12,6 +12,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
@@ -25,7 +26,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.console.mobile.AppContainer
+import com.console.mobile.ui.components.common.new.InlineEmptyState
 import com.console.mobile.ui.theme.NewTheme
+import io.github.lyxnx.compose.ui.tablericons.TablerIcons
+import io.github.lyxnx.compose.ui.tablericons.outline.AlertTriangle
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
 
@@ -61,34 +65,56 @@ internal object InlineWebViewCache {
 fun HtmlPreviewWebView(
     path: String,
     modifier: Modifier = Modifier,
+    sessionId: String? = null,
     onExternalUrl: ((String) -> Unit)? = null,
     nestedInList: Boolean = false,
     onContentHeight: ((Int) -> Unit)? = null,
 ) {
-    // The page is served by the server the chat lives on. Inside a chat that is the
-    // chat the card is drawn in; from the Files tab or the preview route it is the
-    // chat currently selected.
+    // The page is served by the server the chat lives on. Callers in a chat pass
+    // their own session explicitly; the Files tab and the preview route have no
+    // chat of their own, so they fall back to the chat currently selected.
+    val localChatId = com.console.mobile.feature.chat.visual.LocalChatSessionId.current
     val chatId =
-        com.console.mobile.feature.chat.visual.LocalChatSessionId.current
+        sessionId?.takeIf { it.isNotBlank() }
+            ?: localChatId
             ?: AppContainer.appStateHolder.state.value.selectedSessionId
+    // Null when no saved server can serve this chat, or its address cannot be
+    // turned into a URL (an iroh server whose tunnel is not up yet). Composing
+    // with no URL shows a placeholder below instead of throwing: this composable
+    // first runs when a collapsed card is expanded, so a throw here is a crash
+    // on tap, with the card itself looking perfectly fine until then.
     val pageUrl =
         remember(path, chatId) {
-            val serverId = AppContainer.chatServerRouter.serverOrDefault(chatId)
-            val api =
-                serverId?.let { AppContainer.settingsServers.api(it) }
-                    ?: error("No server is saved")
-            api.fsHtmlUrl(path, theme = "dark")
+            runCatching {
+                val serverId = AppContainer.chatServerRouter.serverOrDefault(chatId)
+                val api = serverId?.let { AppContainer.settingsServers.api(it) } ?: return@runCatching null
+                api.fsHtmlUrl(path, theme = "dark")
+            }.getOrNull()
         }
-    val basePage = remember(pageUrl) { pageUrl.substringBefore('#') }
+    val basePage = remember(pageUrl) { pageUrl?.substringBefore('#') }
     var loading by remember(path, chatId) { mutableStateOf(true) }
+    var loadFailed by remember(path, chatId) { mutableStateOf(pageUrl == null) }
 
     val heightCallback = remember { AtomicReference(onContentHeight) }
     val externalCallback = remember { AtomicReference(onExternalUrl) }
     Box(modifier = modifier) {
+        if (pageUrl == null) {
+            InlineEmptyState(
+                title = "Page unavailable",
+                description = "No saved server can serve this page right now.",
+                icon = TablerIcons.Outline.AlertTriangle,
+                iconTint = NewTheme.Danger,
+                modifier = Modifier.fillMaxSize(),
+            )
+            return@Box
+        }
         AndroidView(
             modifier = Modifier.matchParentSize(),
             factory = { context ->
-                WebView(context.applicationContext).apply {
+                // The Activity context, like every other WebView in the app: an
+                // application-context WebView cannot show popups or dialogs the
+                // page asks for and is the wrong owner for a view this screen creates.
+                WebView(context).apply {
                     layoutParams =
                         ViewGroup.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -129,6 +155,7 @@ fun HtmlPreviewWebView(
                                 favicon: android.graphics.Bitmap?,
                             ) {
                                 loading = true
+                                loadFailed = false
                             }
 
                             override fun onPageFinished(
@@ -143,7 +170,21 @@ fun HtmlPreviewWebView(
                                 request: WebResourceRequest,
                                 error: WebResourceError,
                             ) {
-                                if (request.isForMainFrame) loading = false
+                                if (request.isForMainFrame) {
+                                    loading = false
+                                    loadFailed = true
+                                }
+                            }
+
+                            override fun onReceivedHttpError(
+                                view: WebView,
+                                request: WebResourceRequest,
+                                errorResponse: android.webkit.WebResourceResponse,
+                            ) {
+                                if (request.isForMainFrame) {
+                                    loading = false
+                                    loadFailed = true
+                                }
                             }
 
                             override fun shouldOverrideUrlLoading(
@@ -166,15 +207,33 @@ fun HtmlPreviewWebView(
                 if (view.tag != pageUrl) {
                     view.tag = pageUrl
                     loading = true
+                    loadFailed = false
                     view.loadUrl(pageUrl)
                 }
             },
             onRelease = { view ->
-                (view.parent as? ViewGroup)?.removeView(view)
-                view.destroy()
+                // Detach callbacks and stop any in-flight load before destroy:
+                // a page still loading when its card collapses or scrolls away
+                // must not keep posting height/link events into a dead owner.
+                runCatching {
+                    view.webViewClient = WebViewClient()
+                    view.stopLoading()
+                    view.loadUrl("about:blank")
+                    view.clearHistory()
+                    (view.parent as? ViewGroup)?.removeView(view)
+                    view.destroy()
+                }
             },
         )
-        if (loading) {
+        if (loadFailed) {
+            InlineEmptyState(
+                title = "Page failed to load",
+                description = "Check the connection and try again.",
+                icon = TablerIcons.Outline.AlertTriangle,
+                iconTint = NewTheme.Danger,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else if (loading) {
             Box(modifier = Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
                 LoadingIndicator(color = NewTheme.TextMuted, modifier = Modifier.size(24.dp))
             }
