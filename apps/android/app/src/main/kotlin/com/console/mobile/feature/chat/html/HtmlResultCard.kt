@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,6 +41,10 @@ import io.github.lyxnx.compose.ui.tablericons.outline.DotsVertical
 import io.github.lyxnx.compose.ui.tablericons.outline.Globe
 import io.github.lyxnx.compose.ui.tablericons.outline.Maximize
 
+/** Tallest inline frame: pages measured taller than this are capped here and
+ *  opened full screen from the card menu instead of building one huge layer. */
+private const val INLINE_MAX_HEIGHT_DP = 1600
+
 /**
  * Transcript card for a `render` tool result. Renders the page live in a
  * sandboxed WebView; the menu opens it full screen or in the code editor.
@@ -68,7 +73,7 @@ fun HtmlResultCard(
         val cached = InlineWebViewCache.cachedHeight(artifact.path)
         val initial =
             when {
-                cached != null -> cached.coerceIn(80, 6000)
+                cached != null -> cached.coerceIn(80, INLINE_MAX_HEIGHT_DP)
                 artifact.height > 0 -> artifact.height.coerceIn(120, 4000)
                 else -> 320
             }
@@ -144,13 +149,15 @@ fun HtmlResultCard(
                         modifier =
                             Modifier
                                 .fillMaxWidth()
-                                .height(frameHeight.dp)
+                                .heightIn(max = INLINE_MAX_HEIGHT_DP.dp)
+                                .height(frameHeight.dp.coerceAtMost(INLINE_MAX_HEIGHT_DP.dp))
                                 .background(NewTheme.Card),
                     ) {
                         HtmlPreviewWebView(
                             path = artifact.path,
+                            sessionId = sessionId.takeIf { it.isNotBlank() },
                             nestedInList = true,
-                            onContentHeight = { frameHeight = it.coerceIn(80, 6000) },
+                            onContentHeight = { frameHeight = it.coerceIn(80, INLINE_MAX_HEIGHT_DP) },
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
