@@ -37,20 +37,20 @@ type ListPage struct {
 }
 
 // ListMine returns PRs the token's account authored, across every repo.
-func ListMine(ctx context.Context, token, state, draft, after string) (ListPage, error) {
-	return searchList(ctx, token, "author:@me "+stateQualifier(state)+draftQualifier(draft), after)
+func ListMine(ctx context.Context, token, state, draft, head, base, author, after string) (ListPage, error) {
+	return searchList(ctx, token, "author:@me "+stateQualifier(state)+draftQualifier(draft)+filterQualifiers(head, base, author), after)
 }
 
 // ListReviewRequested returns PRs where the account's review is requested.
-func ListReviewRequested(ctx context.Context, token, state, draft, after string) (ListPage, error) {
-	return searchList(ctx, token, "review-requested:@me "+stateQualifier(state)+draftQualifier(draft), after)
+func ListReviewRequested(ctx context.Context, token, state, draft, head, base, author, after string) (ListPage, error) {
+	return searchList(ctx, token, "review-requested:@me "+stateQualifier(state)+draftQualifier(draft)+filterQualifiers(head, base, author), after)
 }
 
 // ListRepo returns one repository's PRs. It goes through search like the other
 // scopes, which is what lets GitHub apply the draft filter itself: filtering a
 // page afterwards left pages short and the cursor counting rows that were hidden.
-func ListRepo(ctx context.Context, token, owner, repo, state, draft, after string) (ListPage, error) {
-	return searchList(ctx, token, "repo:"+owner+"/"+repo+" "+stateQualifier(state)+draftQualifier(draft), after)
+func ListRepo(ctx context.Context, token, owner, repo, state, draft, head, base, author, after string) (ListPage, error) {
+	return searchList(ctx, token, "repo:"+owner+"/"+repo+" "+stateQualifier(state)+draftQualifier(draft)+filterQualifiers(head, base, author), after)
 }
 
 // searchList fetches one page of a PR search. GitHub's search API is the only
@@ -309,9 +309,27 @@ func stateQualifier(state string) string {
 		return "is:closed"
 	case "merged":
 		return "is:merged"
+	case "all":
+		return ""
 	default:
 		return "is:open"
 	}
+}
+
+// filterQualifiers turns the agent's branch and author filters into GitHub
+// search qualifiers. head takes a bare branch name, as search expects.
+func filterQualifiers(head, base, author string) string {
+	var b strings.Builder
+	if head != "" {
+		b.WriteString(" head:" + head)
+	}
+	if base != "" {
+		b.WriteString(" base:" + base)
+	}
+	if author != "" {
+		b.WriteString(" author:" + author)
+	}
+	return b.String()
 }
 
 func draftQualifier(draft string) string {

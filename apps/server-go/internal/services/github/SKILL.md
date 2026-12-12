@@ -30,12 +30,22 @@ Write methods (full-access only): `pr.create`, `pr.update`, `pr.comment`,
 
 ## Rules
 
+- Prefer this tool over shelling out to `gh` or calling the GitHub API
+  directly: checks and merge readiness come from the same server code the
+  apps render.
 - `owner` and `repo` resolve from the current project's origin when omitted.
-- `pr.create` makes a draft by default. Never merge immediately after creating;
-  get review first and mark it ready with `pr.ready`.
+- `pr.list` takes `scope` (mine, review, repo), `state` (open, closed, all),
+  a boolean `draft`, `project_id`, `head`/`base`/`author` filters, and
+  `cursor` for paging. Filter here rather than paging every PR to find a
+  branch.
+- `pr.create` makes a draft by default and returns the same detail as
+  `pr.read`, so draft state is visible immediately. Never merge immediately
+  after creating; get review first and mark it ready with `pr.ready`.
 - `pr.read` shows only the newest discussion comments. Page older ones with
   `pr.comments`, passing its cursor as `before`. `pr.threads` lists inline
-  review comments on changed files, which `pr.read` does not include.
+  review comments on changed files, which `pr.read` does not include. Its
+  `checks` array carries each check's name, status, conclusion and URL — use
+  that to find which check failed, not the summary's `checks_state` rollup.
 - `pr.read` reports `merge_state`, `merge_blocker`, `allowed_merge_methods` and
   the head SHA. `pr.merge` is refused for a draft, a moved head, or a merge
   method the repository disallows. Re-read instead of retrying blindly; an

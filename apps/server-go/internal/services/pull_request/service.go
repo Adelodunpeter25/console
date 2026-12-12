@@ -79,7 +79,7 @@ func NewService(projects *projectssvc.ProjectService, database *db.DB) *Service 
 // List returns trimmed PR rows. scope is mine | review | repo; repo requires
 // project_id and resolves it to the project's origin remote.
 // cursor is empty for the first page, else the previous page's cursor.
-func (s *Service) List(ctx context.Context, scope, state, projectID, draft, cursor string) (*consolev1.PullRequestListResponse, error) {
+func (s *Service) List(ctx context.Context, scope, state, projectID, draft, head, base, author, cursor string) (*consolev1.PullRequestListResponse, error) {
 	var owner, repo string
 	switch scope {
 	case "mine", "review":
@@ -92,8 +92,8 @@ func (s *Service) List(ctx context.Context, scope, state, projectID, draft, curs
 		return nil, errors.New("scope must be one of mine, review, repo.")
 	}
 
-	value, err := s.cachedAny(prListKey(scope, state, draft, projectID, owner+"/"+repo, cursor), func() (any, error) {
-		return s.listUncached(ctx, scope, state, draft, owner, repo, cursor)
+	value, err := s.cachedAny(prListKey(scope, state, draft, head, base, author, projectID, owner+"/"+repo, cursor), func() (any, error) {
+		return s.listUncached(ctx, scope, state, draft, head, base, author, owner, repo, cursor)
 	})
 	if err != nil {
 		return nil, err
@@ -101,7 +101,7 @@ func (s *Service) List(ctx context.Context, scope, state, projectID, draft, curs
 	return value.(*consolev1.PullRequestListResponse), nil
 }
 
-func (s *Service) listUncached(ctx context.Context, scope, state, draft, owner, repo, cursor string) (*consolev1.PullRequestListResponse, error) {
+func (s *Service) listUncached(ctx context.Context, scope, state, draft, head, base, author, owner, repo, cursor string) (*consolev1.PullRequestListResponse, error) {
 	token, err := prToken()
 	if err != nil {
 		return nil, err
@@ -109,11 +109,11 @@ func (s *Service) listUncached(ctx context.Context, scope, state, draft, owner, 
 	var page github.ListPage
 	switch scope {
 	case "mine":
-		page, err = github.ListMine(ctx, token, state, draft, cursor)
+		page, err = github.ListMine(ctx, token, state, draft, head, base, author, cursor)
 	case "review":
-		page, err = github.ListReviewRequested(ctx, token, state, draft, cursor)
+		page, err = github.ListReviewRequested(ctx, token, state, draft, head, base, author, cursor)
 	case "repo":
-		page, err = github.ListRepo(ctx, token, owner, repo, state, draft, cursor)
+		page, err = github.ListRepo(ctx, token, owner, repo, state, draft, head, base, author, cursor)
 	}
 	if err != nil {
 		return nil, err
@@ -424,8 +424,8 @@ func prToken() (string, error) {
 
 // prListKey builds the cache key for a list read; repo is empty outside the
 // repo scope.
-func prListKey(scope, state, draft, projectID, repo, cursor string) string {
-	return fmt.Sprintf("list|%s|%s|%s|%s|%s|%s", scope, state, draft, projectID, repo, cursor)
+func prListKey(scope, state, draft, head, base, author, projectID, repo, cursor string) string {
+	return fmt.Sprintf("list|%s|%s|%s|%s|%s|%s|%s|%s|%s", scope, state, draft, head, base, author, projectID, repo, cursor)
 }
 
 // prListToProto maps rows to the trimmed wire type. Kept next to the list

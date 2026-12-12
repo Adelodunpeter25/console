@@ -3,6 +3,7 @@ package github
 import (
 	"context"
 	"fmt"
+	"strconv"
 
 	"github.com/MoeForge/moego/json"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -89,13 +90,19 @@ func (r *Runtime) PrList(ctx context.Context, args map[string]any) (*jskernel.Re
 	if state == "" {
 		state = "open"
 	}
-	draft, _ := args["draft"].(string)
+	draft := ""
+	if value, ok := args["draft"].(bool); ok {
+		draft = strconv.FormatBool(value)
+	}
 	projectID, _ := args["project_id"].(string)
 	if scope == "repo" && projectID == "" {
 		projectID = r.projectID
 	}
+	head, _ := args["head"].(string)
+	base, _ := args["base"].(string)
+	author, _ := args["author"].(string)
 	cursor, _ := args["cursor"].(string)
-	list, err := pulls.List(ctx, scope, state, projectID, draft, cursor)
+	list, err := pulls.List(ctx, scope, state, projectID, draft, head, base, author, cursor)
 	if err != nil {
 		return nil, err
 	}
@@ -194,7 +201,13 @@ func (r *Runtime) PrCreate(ctx context.Context, args map[string]any) (*jskernel.
 	if err != nil {
 		return nil, err
 	}
-	return marshalProtoResult(resp)
+	// Return the fresh detail so the agent can confirm head, base, state and
+	// draft status in the same call instead of following up with pr.read.
+	detail, err := pulls.Detail(ctx, req.Owner, req.Repo, resp.Number)
+	if err != nil {
+		return nil, err
+	}
+	return marshalProtoResult(detail)
 }
 
 func (r *Runtime) PrUpdate(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
