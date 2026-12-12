@@ -22,11 +22,11 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,7 +39,6 @@ import com.console.mobile.AppContainer
 import com.console.mobile.SharedNative.GitBadgeInfo
 import com.console.mobile.core.util.SEARCH_DEBOUNCE_MS
 import com.console.mobile.core.util.closestMatch
-import com.console.mobile.core.util.gitBadges as computeGitBadges
 import com.console.mobile.core.util.isBareFileName
 import com.console.mobile.core.util.parseLineSuffix
 import com.console.mobile.core.util.stripLineSuffix
@@ -64,6 +63,8 @@ import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.AlertTriangle
 import io.github.lyxnx.compose.ui.tablericons.outline.Code
 import io.github.lyxnx.compose.ui.tablericons.outline.DotsVertical
+import io.github.lyxnx.compose.ui.tablericons.outline.Eye
+import io.github.lyxnx.compose.ui.tablericons.outline.EyeOff
 import io.github.lyxnx.compose.ui.tablericons.outline.FolderOpen
 import io.github.lyxnx.compose.ui.tablericons.outline.Globe
 import io.github.lyxnx.compose.ui.tablericons.outline.Search
@@ -72,6 +73,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.console.mobile.core.util.gitBadges as computeGitBadges
 
 /**
  * Port of screens/files/files-screen.tsx + FileTreeBrowser + FileTreeRows.
@@ -93,6 +95,7 @@ fun FilesScreen(onBack: () -> Unit) {
     val resultsListState = rememberLazyListState()
     var searching by remember { mutableStateOf(false) }
     var entries by remember { mutableStateOf<List<FsTreeEntry>>(emptyList()) }
+    var showHidden by remember { mutableStateOf(false) }
     var entriesLoading by remember { mutableStateOf(false) }
     var entriesError by remember { mutableStateOf<String?>(null) }
     var expanded by remember { mutableStateOf(setOf<String>()) }
@@ -112,12 +115,12 @@ fun FilesScreen(onBack: () -> Unit) {
         }
     }
 
-    LaunchedEffect(projectRoot, serverId) {
+    LaunchedEffect(projectRoot, serverId, showHidden) {
         if (projectRoot == null || serverId == null) return@LaunchedEffect
         entriesLoading = true
         entriesError = null
         try {
-            val res = withContext(Dispatchers.IO) { AppContainer.fsRepository.browseDirectory(serverId, projectRoot) }
+            val res = withContext(Dispatchers.IO) { AppContainer.fsRepository.browseDirectory(serverId, projectRoot, showHidden) }
             entries = res.entries
         } catch (e: Exception) {
             entriesError = e.message ?: "Failed to load directory."
@@ -135,7 +138,7 @@ fun FilesScreen(onBack: () -> Unit) {
         }
     }
 
-    LaunchedEffect(searchQuery, projectRoot, serverId) {
+    LaunchedEffect(searchQuery, projectRoot, serverId, showHidden) {
         searchJob?.cancel()
         val q = searchQuery.trim()
         if (projectRoot == null || serverId == null || q.isEmpty()) {
@@ -144,17 +147,27 @@ fun FilesScreen(onBack: () -> Unit) {
             return@LaunchedEffect
         }
         searching = true
-        val job = scope.launch {
-            delay(SEARCH_DEBOUNCE_MS)
-            try {
-                val res = withContext(Dispatchers.IO) { AppContainer.fsRepository.searchFiles(serverId, projectRoot, q, 20, false) }
-                searchResults = res.map { FsTreeEntry(name = it.absolute_path.split("/").lastOrNull() ?: it.relative_path, path = it.absolute_path, is_dir = it.is_dir) }
-            } catch (_: Exception) {
-                searchResults = emptyList()
-            } finally {
-                searching = false
+        val job =
+            scope.launch {
+                delay(SEARCH_DEBOUNCE_MS)
+                try {
+                    val res = withContext(Dispatchers.IO) { AppContainer.fsRepository.searchFiles(serverId, projectRoot, q, 20, false) }
+                    searchResults =
+                        res
+                            .filter { showHidden || !it.absolute_path.split("/").any { part -> part.startsWith(".") } }
+                            .map {
+                                FsTreeEntry(
+                                    name = it.absolute_path.split("/").lastOrNull() ?: it.relative_path,
+                                    path = it.absolute_path,
+                                    is_dir = it.is_dir,
+                                )
+                            }
+                } catch (_: Exception) {
+                    searchResults = emptyList()
+                } finally {
+                    searching = false
+                }
             }
-        }
         searchJob = job
     }
     @Suppress("UNUSED_EXPRESSION")
@@ -170,7 +183,7 @@ fun FilesScreen(onBack: () -> Unit) {
         loadingDirs = loadingDirs + path
         scope.launch {
             try {
-                val kids = withContext(Dispatchers.IO) { (context.api ?: error("No server is saved")).getFsEntries(path, 1) }
+                val kids = withContext(Dispatchers.IO) { (context.api ?: error("No server is saved")).getFsEntries(path, 1, showHidden) }
                 childrenByPath = childrenByPath + (path to kids)
             } catch (_: Exception) {
             } finally {
@@ -179,7 +192,14 @@ fun FilesScreen(onBack: () -> Unit) {
         }
     }
 
-    fun selectFile(path: String, size: Long?, fromLink: Boolean = false, line: Int? = null, forceEditor: Boolean = false, previewKind: String? = null) {
+    fun selectFile(
+        path: String,
+        size: Long?,
+        fromLink: Boolean = false,
+        line: Int? = null,
+        forceEditor: Boolean = false,
+        previewKind: String? = null,
+    ) {
         preview.select(
             path = path,
             context = context,
@@ -195,7 +215,10 @@ fun FilesScreen(onBack: () -> Unit) {
         scope.launch {
             entriesLoading = true
             try {
-                val res = withContext(Dispatchers.IO) { AppContainer.fsRepository.browseDirectory(serverId ?: error("No server is saved"), projectRoot) }
+                val res =
+                    withContext(
+                        Dispatchers.IO,
+                    ) { AppContainer.fsRepository.browseDirectory(serverId ?: error("No server is saved"), projectRoot, showHidden) }
                 entries = res.entries
                 entriesError = null
             } catch (e: Exception) {
@@ -221,9 +244,12 @@ fun FilesScreen(onBack: () -> Unit) {
         // A bare name only resolves when the file sits in the project root, so look it up.
         if (isBareFileName(pendingFile) && !pendingFile.startsWith("~")) {
             val name = stripLineSuffix(pendingFile.trim())
-            val found = runCatching { AppContainer.fsRepository.searchFiles(serverId ?: error("No server is saved"), projectRoot, name, 20, false) }.getOrDefault(emptyList())
-                .filter { !it.is_dir && it.absolute_path.substringAfterLast('/').equals(name, ignoreCase = true) }
-                .map { it.absolute_path }
+            val found =
+                runCatching {
+                    AppContainer.fsRepository.searchFiles(serverId ?: error("No server is saved"), projectRoot, name, 20, false)
+                }.getOrDefault(emptyList())
+                    .filter { !it.is_dir && it.absolute_path.substringAfterLast('/').equals(name, ignoreCase = true) }
+                    .map { it.absolute_path }
             if (target !in found) closestMatch(cwd ?: projectRoot, found)?.let { target = it }
         }
         if (filePreviewKind(target.substringAfterLast('/')) == FilePreviewKind.HTML && !forceEditor) {
@@ -241,11 +267,12 @@ fun FilesScreen(onBack: () -> Unit) {
         ProvideHazeState { hazeState ->
             Box(modifier = Modifier.fillMaxSize().background(NewTheme.Black)) {
                 Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .hazeSource(state = hazeState)
-                        .padding(horizontal = 16.dp)
-                        .padding(bottom = 16.dp),
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .hazeSource(state = hazeState)
+                            .padding(horizontal = 16.dp)
+                            .padding(bottom = 16.dp),
                 ) {
                     if (kind == FilePreviewKind.HTML && !preview.state.htmlAsEditor) {
                         val uriHandler = LocalUriHandler.current
@@ -278,42 +305,45 @@ fun FilesScreen(onBack: () -> Unit) {
                     backgroundColor = NewTheme.Black,
                     onBack = { preview.clearSelection() },
                     modifier = Modifier.align(Alignment.TopCenter),
-                    actions = if (kind == FilePreviewKind.HTML) {
-                        {
-                            Box {
-                                IconButton(onClick = { htmlMenuOpen = true }) {
-                                    Icon(
-                                        TablerIcons.Outline.DotsVertical,
-                                        contentDescription = "HTML options",
-                                        tint = NewTheme.TextPrimary,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                }
-                                OverflowMenu(expanded = htmlMenuOpen, onDismissRequest = { htmlMenuOpen = false }) {
-                                    if (preview.state.htmlAsEditor) {
-                                        OverflowMenuItem(
-                                            label = "Open in browser",
-                                            icon = TablerIcons.Outline.Globe,
-                                            onClick = {
-                                                htmlMenuOpen = false
-                                                preview.setHtmlAsEditor(false)
-                                            },
+                    actions =
+                        if (kind == FilePreviewKind.HTML) {
+                            {
+                                Box {
+                                    IconButton(onClick = { htmlMenuOpen = true }) {
+                                        Icon(
+                                            TablerIcons.Outline.DotsVertical,
+                                            contentDescription = "HTML options",
+                                            tint = NewTheme.TextPrimary,
+                                            modifier = Modifier.size(20.dp),
                                         )
-                                    } else {
-                                        OverflowMenuItem(
-                                            label = "Open in editor",
-                                            icon = TablerIcons.Outline.Code,
-                                            onClick = {
-                                                htmlMenuOpen = false
-                                                preview.setHtmlAsEditor(true)
-                                                if (preview.state.content == null) preview.loadTextContent(sel, context)
-                                            },
-                                        )
+                                    }
+                                    OverflowMenu(expanded = htmlMenuOpen, onDismissRequest = { htmlMenuOpen = false }) {
+                                        if (preview.state.htmlAsEditor) {
+                                            OverflowMenuItem(
+                                                label = "Open in browser",
+                                                icon = TablerIcons.Outline.Globe,
+                                                onClick = {
+                                                    htmlMenuOpen = false
+                                                    preview.setHtmlAsEditor(false)
+                                                },
+                                            )
+                                        } else {
+                                            OverflowMenuItem(
+                                                label = "Open in editor",
+                                                icon = TablerIcons.Outline.Code,
+                                                onClick = {
+                                                    htmlMenuOpen = false
+                                                    preview.setHtmlAsEditor(true)
+                                                    if (preview.state.content == null) preview.loadTextContent(sel, context)
+                                                },
+                                            )
+                                        }
                                     }
                                 }
                             }
-                        }
-                    } else null,
+                        } else {
+                            null
+                        },
                 )
             }
         }
@@ -343,95 +373,135 @@ fun FilesScreen(onBack: () -> Unit) {
     }
 
     ProvideHazeState { hazeState ->
-    val pullState = rememberPullToRefreshState()
-    Box(modifier = Modifier.fillMaxSize().background(NewTheme.Black)) {
-        PullToRefreshBox(
-            isRefreshing = entriesLoading && entries.isNotEmpty(),
-            onRefresh = { refreshTree() },
-            state = pullState,
-            indicator = {
-                PullToRefreshDefaults.Indicator(
-                    state = pullState,
-                    isRefreshing = entriesLoading && entries.isNotEmpty(),
-                    modifier = Modifier.align(Alignment.TopCenter).padding(top = PageHeaderHeight),
-                )
-            },
-            modifier = Modifier.fillMaxSize().hazeSource(state = hazeState),
-        ) {
-            // Scrolling the results means the user has seen enough to act on
-            // one of them, so get the keyboard out of the way.
-            val keyboard = LocalSoftwareKeyboardController.current
-            LaunchedEffect(resultsListState) {
-                snapshotFlow { resultsListState.isScrollInProgress }
-                    .collect { scrolling -> if (scrolling) keyboard?.hide() }
-            }
-            when {
-                projectRoot == null -> EmptyView(title = "No project selected", description = "Add a project folder in Settings → Projects.", icon = TablerIcons.Outline.FolderOpen, modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight))
-                entriesLoading && entries.isEmpty() -> LoadingState(modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight))
-                entriesError != null && entries.isEmpty() -> EmptyView(title = "Couldn't load directory", description = entriesError, icon = TablerIcons.Outline.AlertTriangle, iconTint = NewTheme.Danger, modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight))
-                searchResults != null -> {
-                    val results = searchResults ?: emptyList()
-                    if (searching && results.isEmpty()) {
-                        LoadingState(modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight))
-                    } else if (results.isEmpty()) {
-                        EmptyView(title = "No results", description = "No files match \"$searchQuery\".", icon = TablerIcons.Outline.Search, modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight))
-                    } else {
-                        LazyColumn(state = resultsListState, contentPadding = PaddingValues(top = PageHeaderHeight, bottom = PageBottomPadding), modifier = Modifier.fillMaxSize()) {
-                            items(results, key = { it.path }) { r ->
-                                TreeRowEntry(
-                                    entry = r,
-                                    depth = 0,
-                                    selected = false,
-                                    expanded = false,
-                                    badge = gitBadges[r.path],
-                                    onPressDir = { toggleDir(r.path) },
-                                    onPressFile = { selectFile(r.path, null) },
-                                    onOpenHtmlEditor = { selectFile(r.path, null, forceEditor = true) },
-                                )
+        val pullState = rememberPullToRefreshState()
+        Box(modifier = Modifier.fillMaxSize().background(NewTheme.Black)) {
+            PullToRefreshBox(
+                isRefreshing = entriesLoading && entries.isNotEmpty(),
+                onRefresh = { refreshTree() },
+                state = pullState,
+                indicator = {
+                    PullToRefreshDefaults.Indicator(
+                        state = pullState,
+                        isRefreshing = entriesLoading && entries.isNotEmpty(),
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = PageHeaderHeight),
+                    )
+                },
+                modifier = Modifier.fillMaxSize().hazeSource(state = hazeState),
+            ) {
+                // Scrolling the results means the user has seen enough to act on
+                // one of them, so get the keyboard out of the way.
+                val keyboard = LocalSoftwareKeyboardController.current
+                LaunchedEffect(resultsListState) {
+                    snapshotFlow { resultsListState.isScrollInProgress }
+                        .collect { scrolling -> if (scrolling) keyboard?.hide() }
+                }
+                when {
+                    projectRoot == null ->
+                        EmptyView(
+                            title = "No project selected",
+                            description = "Add a project folder in Settings → Projects.",
+                            icon = TablerIcons.Outline.FolderOpen,
+                            modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight),
+                        )
+                    entriesLoading && entries.isEmpty() -> LoadingState(modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight))
+                    entriesError != null && entries.isEmpty() ->
+                        EmptyView(
+                            title = "Couldn't load directory",
+                            description = entriesError,
+                            icon = TablerIcons.Outline.AlertTriangle,
+                            iconTint = NewTheme.Danger,
+                            modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight),
+                        )
+                    searchResults != null -> {
+                        val results = searchResults ?: emptyList()
+                        if (searching && results.isEmpty()) {
+                            LoadingState(modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight))
+                        } else if (results.isEmpty()) {
+                            EmptyView(
+                                title = "No results",
+                                description = "No files match \"$searchQuery\".",
+                                icon = TablerIcons.Outline.Search,
+                                modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight),
+                            )
+                        } else {
+                            LazyColumn(
+                                state = resultsListState,
+                                contentPadding = PaddingValues(top = PageHeaderHeight, bottom = PageBottomPadding),
+                                modifier = Modifier.fillMaxSize(),
+                            ) {
+                                items(results, key = { it.path }) { r ->
+                                    TreeRowEntry(
+                                        entry = r,
+                                        depth = 0,
+                                        selected = false,
+                                        expanded = false,
+                                        badge = gitBadges[r.path],
+                                        onPressDir = { toggleDir(r.path) },
+                                        onPressFile = { selectFile(r.path, null) },
+                                        onOpenHtmlEditor = { selectFile(r.path, null, forceEditor = true) },
+                                    )
+                                }
                             }
                         }
                     }
-                }
-                else -> LazyColumn(contentPadding = PaddingValues(top = PageHeaderHeight, bottom = PageBottomPadding), modifier = Modifier.fillMaxSize()) {
-                    items(flattenTree(entries, expanded, childrenByPath, loadingDirs), key = { it.key }) { row ->
-                        val e = row.entry
-                        FlatTreeRow(
-                            row = row,
-                            selected = e?.let { selectedPath == it.path } ?: false,
-                            expanded = e?.let { expanded.contains(it.path) } ?: false,
-                            badge = e?.let { gitBadges[it.path] },
-                            onPressDir = { e?.let { toggleDir(it.path) } },
-                            onPressFile = { e?.let { selectFile(it.path, it.size, previewKind = it.preview_kind) } },
-                            onOpenHtmlEditor = { e?.let { selectFile(it.path, it.size, forceEditor = true, previewKind = it.preview_kind) } },
-                        )
-                    }
+                    else ->
+                        LazyColumn(
+                            contentPadding = PaddingValues(top = PageHeaderHeight, bottom = PageBottomPadding),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            items(flattenTree(entries, expanded, childrenByPath, loadingDirs, showHidden), key = { it.key }) { row ->
+                                val e = row.entry
+                                FlatTreeRow(
+                                    row = row,
+                                    selected = e?.let { selectedPath == it.path } ?: false,
+                                    expanded = e?.let { expanded.contains(it.path) } ?: false,
+                                    badge = e?.let { gitBadges[it.path] },
+                                    onPressDir = { e?.let { toggleDir(it.path) } },
+                                    onPressFile = { e?.let { selectFile(it.path, it.size, previewKind = it.preview_kind) } },
+                                    onOpenHtmlEditor = {
+                                        e?.let {
+                                            selectFile(
+                                                it.path,
+                                                it.size,
+                                                forceEditor = true,
+                                                previewKind = it.preview_kind,
+                                            )
+                                        }
+                                    },
+                                )
+                            }
+                        }
                 }
             }
-        }
-        ExpandingSearchHeader(
-            open = searchOpen,
-            query = searchQuery,
-            onQueryChange = { searchQuery = it },
-            onClose = {
-                searchOpen = false
-                searchQuery = ""
-            },
-            placeholder = "Search files",
-            backgroundColor = NewTheme.Black,
-            modifier = Modifier.align(Alignment.TopCenter),
-        ) {
-            PageHeader(
-                title = "Files",
-                subtitle = context.project?.name,
-                blurred = true,
-                backgroundColor = NewTheme.Black,
-                onBack = onBack,
-                actions = {
-                    HeaderIconButton(TablerIcons.Outline.Search, "Search files", onClick = { searchOpen = true })
+            ExpandingSearchHeader(
+                open = searchOpen,
+                query = searchQuery,
+                onQueryChange = { searchQuery = it },
+                onClose = {
+                    searchOpen = false
+                    searchQuery = ""
                 },
-            )
+                placeholder = "Search files",
+                backgroundColor = NewTheme.Black,
+                modifier = Modifier.align(Alignment.TopCenter),
+            ) {
+                PageHeader(
+                    title = "Files",
+                    subtitle = context.project?.name,
+                    blurred = true,
+                    backgroundColor = NewTheme.Black,
+                    onBack = onBack,
+                    actions = {
+                        HeaderIconButton(
+                            if (showHidden) TablerIcons.Outline.EyeOff else TablerIcons.Outline.Eye,
+                            if (showHidden) "Hide hidden files" else "Show hidden files",
+                            onClick = { showHidden = !showHidden },
+                        )
+                        HeaderIconButton(TablerIcons.Outline.Search, "Search files", onClick = { searchOpen = true })
+                    },
+                )
+            }
         }
-    }
     }
 }
 
@@ -464,5 +534,4 @@ private fun HtmlOpenChoiceDialog(
 enum class PreviewBack { ToPreviousScreen, ToFileTree }
 
 /** A file opened from a chat link returns to that chat; one opened from the tree returns to the tree. */
-fun previewBackAction(openedFromLink: Boolean): PreviewBack =
-    if (openedFromLink) PreviewBack.ToPreviousScreen else PreviewBack.ToFileTree
+fun previewBackAction(openedFromLink: Boolean): PreviewBack = if (openedFromLink) PreviewBack.ToPreviousScreen else PreviewBack.ToFileTree

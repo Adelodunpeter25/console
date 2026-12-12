@@ -122,7 +122,10 @@ fun BrowserToolbar(
 }
 
 @Composable
-private fun LoadBar(progress: Int, visible: Boolean) {
+private fun LoadBar(
+    progress: Int,
+    visible: Boolean,
+) {
     Box(Modifier.fillMaxWidth().height(2.dp)) {
         if (visible) {
             Box(
@@ -145,11 +148,12 @@ private fun AddressField(
     modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = modifier
-            .height(40.dp)
-            .clip(RoundedCornerShape(NewTheme.InputRadius))
-            .background(NewTheme.Field)
-            .padding(horizontal = 12.dp),
+        modifier =
+            modifier
+                .height(40.dp)
+                .clip(RoundedCornerShape(NewTheme.InputRadius))
+                .background(NewTheme.Field)
+                .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -161,10 +165,11 @@ private fun AddressField(
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
-            modifier = Modifier
-                .weight(1f)
-                .padding(start = 8.dp)
-                .onFocusChanged { if (!it.isFocused) onBlur() },
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .padding(start = 8.dp)
+                    .onFocusChanged { if (!it.isFocused) onBlur() },
             singleLine = true,
             textStyle = TextStyle(color = NewTheme.TextPrimary, fontSize = 14.sp),
             cursorBrush = SolidColor(NewTheme.Accent),

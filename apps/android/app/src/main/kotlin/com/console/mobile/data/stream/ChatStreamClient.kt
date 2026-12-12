@@ -4,9 +4,7 @@ import com.console.mobile.data.api.ConsoleJson
 import com.console.mobile.data.api.getRunStreamPath
 import com.console.mobile.data.model.AgentSessionEvent
 import com.console.mobile.data.model.BackgroundWorkOutputFrame
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -30,13 +28,21 @@ import java.io.InputStreamReader
  * for `?since=`) and `data:` lines carry AgentSessionEvent JSON. Heartbeat
  * comments (`:`) and blank lines are skipped.
  */
-data class SseStreamFrame(val seq: Long?, val event: AgentSessionEvent)
+data class SseStreamFrame(
+    val seq: Long?,
+    val event: AgentSessionEvent,
+)
 
 /** Terminal state for a stream. */
 sealed interface StreamEnd {
     data object Completed : StreamEnd
+
     data object Aborted : StreamEnd
-    data class Failed(val message: String, val statusCode: Int? = null) : StreamEnd
+
+    data class Failed(
+        val message: String,
+        val statusCode: Int? = null,
+    ) : StreamEnd
 }
 
 class ChatStreamClient(
@@ -51,13 +57,12 @@ class ChatStreamClient(
         sessionId: String,
         bodyJson: String,
         authToken: String? = null,
-    ): Flow<StreamOutcome> {
-        return stream(
+    ): Flow<StreamOutcome> =
+        stream(
             url = "${baseUrl.trimEnd('/')}/api/sessions/$sessionId/run",
             method = Method.Post(bodyJson),
             authToken = authToken,
         )
-    }
 
     fun attach(
         baseUrl: String,
@@ -79,181 +84,228 @@ class ChatStreamClient(
         sessionId: String,
         workId: String,
         authToken: String? = null,
-    ): Flow<BackgroundWorkOutputFrame> = callbackFlow {
-        val url = "${baseUrl.trimEnd('/')}/api/sessions/$sessionId/background-work/$workId/output/stream"
-        val builder = Request.Builder()
-            .url(url)
-            .addHeader("Accept", "text/event-stream")
-            .addHeader("Cache-Control", "no-cache")
-            .get()
-        if (authToken != null) builder.addHeader("Authorization", "Bearer $authToken")
-        val call = httpClient.newCall(builder.build())
+    ): Flow<BackgroundWorkOutputFrame> =
+        callbackFlow {
+            val url = "${baseUrl.trimEnd('/')}/api/sessions/$sessionId/background-work/$workId/output/stream"
+            val builder =
+                Request
+                    .Builder()
+                    .url(url)
+                    .addHeader("Accept", "text/event-stream")
+                    .addHeader("Cache-Control", "no-cache")
+                    .get()
+            if (authToken != null) builder.addHeader("Authorization", "Bearer $authToken")
+            val call = httpClient.newCall(builder.build())
 
-        val job = launch(Dispatchers.IO) {
-            call.enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) {
-                    close(if (call.isCanceled()) null else e)
-                }
+            val job =
+                launch(Dispatchers.IO) {
+                    call.enqueue(
+                        object : Callback {
+                            override fun onFailure(
+                                call: Call,
+                                e: IOException,
+                            ) {
+                                close(if (call.isCanceled()) null else e)
+                            }
 
-                override fun onResponse(call: Call, response: Response) {
-                    try {
-                        if (!response.isSuccessful) {
-                            close(IOException("Server returned HTTP ${response.code}"))
-                            return
-                        }
-                        val body = response.body
-                        if (body == null) {
-                            close(IOException("Empty response body"))
-                            return
-                        }
-                        val reader = BufferedReader(InputStreamReader(body.byteStream(), Charsets.UTF_8))
-                        var line: String?
-                        var data = StringBuilder()
-                        while (reader.readLine().also { line = it } != null) {
-                            if (call.isCanceled()) break
-                            when (val current = line?.trim() ?: continue) {
-                                // A blank line terminates one SSE frame; join its
-                                // data lines so a wrapped payload still decodes.
-                                "" -> {
-                                    val payload = data.toString()
-                                    data = StringBuilder()
-                                    if (payload.isNotEmpty()) {
-                                        try {
-                                            trySend(json.decodeFromString<BackgroundWorkOutputFrame>(payload))
-                                        } catch (_: Exception) {
-                                            // a malformed frame is skipped, like the run stream
+                            override fun onResponse(
+                                call: Call,
+                                response: Response,
+                            ) {
+                                try {
+                                    if (!response.isSuccessful) {
+                                        close(IOException("Server returned HTTP ${response.code}"))
+                                        return
+                                    }
+                                    val body = response.body
+                                    if (body == null) {
+                                        close(IOException("Empty response body"))
+                                        return
+                                    }
+                                    val reader = BufferedReader(InputStreamReader(body.byteStream(), Charsets.UTF_8))
+                                    var line: String?
+                                    var data = StringBuilder()
+                                    while (reader.readLine().also { line = it } != null) {
+                                        if (call.isCanceled()) break
+                                        when (val current = line?.trim() ?: continue) {
+                                            // A blank line terminates one SSE frame; join its
+                                            // data lines so a wrapped payload still decodes.
+                                            "" -> {
+                                                val payload = data.toString()
+                                                data = StringBuilder()
+                                                if (payload.isNotEmpty()) {
+                                                    try {
+                                                        trySend(json.decodeFromString<BackgroundWorkOutputFrame>(payload))
+                                                    } catch (_: Exception) {
+                                                        // a malformed frame is skipped, like the run stream
+                                                    }
+                                                }
+                                            }
+                                            else ->
+                                                if (current.startsWith("data:")) {
+                                                    if (data.isNotEmpty()) data.append('\n')
+                                                    data.append(current.substring(5).trim())
+                                                } // other lines: heartbeats, event names
                                         }
                                     }
+                                    close()
+                                } catch (e: Exception) {
+                                    close(if (call.isCanceled()) null else e)
+                                } finally {
+                                    response.close()
                                 }
-                                else -> if (current.startsWith("data:")) {
-                                    if (data.isNotEmpty()) data.append('\n')
-                                    data.append(current.substring(5).trim())
-                                } // other lines: heartbeats, event names
                             }
-                        }
-                        close()
-                    } catch (e: Exception) {
-                        close(if (call.isCanceled()) null else e)
-                    } finally {
-                        response.close()
-                    }
+                        },
+                    )
                 }
-            })
-        }
 
-        awaitClose {
-            job.cancel()
-            call.cancel()
-        }
-    }.buffer(Channel.UNLIMITED)
+            awaitClose {
+                job.cancel()
+                call.cancel()
+            }
+        }.buffer(Channel.UNLIMITED)
 
     private sealed interface Method {
-        data class Post(val bodyJson: String) : Method
+        data class Post(
+            val bodyJson: String,
+        ) : Method
+
         data object Get : Method
     }
 
-    private fun stream(url: String, method: Method, authToken: String?): Flow<StreamOutcome> = callbackFlow {
-        val builder = Request.Builder()
-            .url(url)
-            .addHeader("Accept", "text/event-stream")
-            .addHeader("Cache-Control", "no-cache")
-        if (authToken != null) builder.addHeader("Authorization", "Bearer $authToken")
-        when (method) {
-            is Method.Post -> builder.post(method.bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType()))
-            is Method.Get -> builder.get()
-        }
-        val call = httpClient.newCall(builder.build())
+    private fun stream(
+        url: String,
+        method: Method,
+        authToken: String?,
+    ): Flow<StreamOutcome> =
+        callbackFlow {
+            val builder =
+                Request
+                    .Builder()
+                    .url(url)
+                    .addHeader("Accept", "text/event-stream")
+                    .addHeader("Cache-Control", "no-cache")
+            if (authToken != null) builder.addHeader("Authorization", "Bearer $authToken")
+            when (method) {
+                is Method.Post -> builder.post(method.bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                is Method.Get -> builder.get()
+            }
+            val call = httpClient.newCall(builder.build())
 
-        val job = launch(Dispatchers.IO) {
-            call.enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) {
-                    if (call.isCanceled()) {
-                        trySend(StreamOutcome.End(StreamEnd.Aborted))
-                    } else {
-                        trySend(StreamOutcome.End(StreamEnd.Failed(e.message ?: "Network error")))
-                    }
-                    close()
-                }
-
-                override fun onResponse(call: Call, response: Response) {
-                    if (!response.isSuccessful) {
-                        val body = try { response.body?.string().orEmpty() } catch (_: Exception) { "" }
-                        response.close()
-                        val msg = if (body.isNotBlank()) "Server returned HTTP ${response.code}: $body"
-                        else "Server returned HTTP ${response.code}"
-                        trySend(StreamOutcome.End(StreamEnd.Failed(msg, response.code)))
-                        close()
-                        return
-                    }
-                    trySend(StreamOutcome.Opened)
-                    val responseBody = response.body
-                    if (responseBody == null) {
-                        response.close()
-                        trySend(StreamOutcome.End(StreamEnd.Failed("Empty response body")))
-                        close()
-                        return
-                    }
-                    try {
-                        val reader = BufferedReader(InputStreamReader(responseBody.byteStream(), Charsets.UTF_8))
-                        var line: String?
-                        var aborted = false
-                        var lastId: Long? = null
-                        var data = StringBuilder()
-                        while (reader.readLine().also { line = it } != null) {
-                            if (call.isCanceled()) {
-                                aborted = true
-                                break
+            val job =
+                launch(Dispatchers.IO) {
+                    call.enqueue(
+                        object : Callback {
+                            override fun onFailure(
+                                call: Call,
+                                e: IOException,
+                            ) {
+                                if (call.isCanceled()) {
+                                    trySend(StreamOutcome.End(StreamEnd.Aborted))
+                                } else {
+                                    trySend(StreamOutcome.End(StreamEnd.Failed(e.message ?: "Network error")))
+                                }
+                                close()
                             }
-                            val current = line?.trim() ?: continue
-                            when {
-                                // A blank line terminates one SSE frame; join its
-                                // data lines so a wrapped payload still decodes.
-                                current.isEmpty() -> {
-                                    val raw = data.toString()
-                                    data = StringBuilder()
-                                    if (raw.isEmpty()) continue
-                                    try {
-                                        val event = json.decodeFromString<AgentSessionEvent>(raw)
-                                        // Fall back to seq from inline id when the event has none.
-                                        trySend(StreamOutcome.Frame(SseStreamFrame(lastId, event)))
-                                    } catch (_: Exception) {
-                                        // ignore malformed frame (parity with TS/bridge behavior)
+
+                            override fun onResponse(
+                                call: Call,
+                                response: Response,
+                            ) {
+                                if (!response.isSuccessful) {
+                                    val body =
+                                        try {
+                                            response.body?.string().orEmpty()
+                                        } catch (_: Exception) {
+                                            ""
+                                        }
+                                    response.close()
+                                    val msg =
+                                        if (body.isNotBlank()) {
+                                            "Server returned HTTP ${response.code}: $body"
+                                        } else {
+                                            "Server returned HTTP ${response.code}"
+                                        }
+                                    trySend(StreamOutcome.End(StreamEnd.Failed(msg, response.code)))
+                                    close()
+                                    return
+                                }
+                                trySend(StreamOutcome.Opened)
+                                val responseBody = response.body
+                                if (responseBody == null) {
+                                    response.close()
+                                    trySend(StreamOutcome.End(StreamEnd.Failed("Empty response body")))
+                                    close()
+                                    return
+                                }
+                                try {
+                                    val reader = BufferedReader(InputStreamReader(responseBody.byteStream(), Charsets.UTF_8))
+                                    var line: String?
+                                    var aborted = false
+                                    var lastId: Long? = null
+                                    var data = StringBuilder()
+                                    while (reader.readLine().also { line = it } != null) {
+                                        if (call.isCanceled()) {
+                                            aborted = true
+                                            break
+                                        }
+                                        val current = line?.trim() ?: continue
+                                        when {
+                                            // A blank line terminates one SSE frame; join its
+                                            // data lines so a wrapped payload still decodes.
+                                            current.isEmpty() -> {
+                                                val raw = data.toString()
+                                                data = StringBuilder()
+                                                if (raw.isEmpty()) continue
+                                                try {
+                                                    val event = json.decodeFromString<AgentSessionEvent>(raw)
+                                                    // Fall back to seq from inline id when the event has none.
+                                                    trySend(StreamOutcome.Frame(SseStreamFrame(lastId, event)))
+                                                } catch (_: Exception) {
+                                                    // ignore malformed frame (parity with TS/bridge behavior)
+                                                }
+                                            }
+                                            current.startsWith(":") -> {} // heartbeat comment
+                                            current.startsWith("event:") -> {} // type is inside data JSON
+                                            current.startsWith("id:") -> lastId = current.substring(3).trim().toLongOrNull()
+                                            current.startsWith("data:") -> {
+                                                if (data.isNotEmpty()) data.append('\n')
+                                                data.append(current.substring(5).trim())
+                                            }
+                                        }
                                     }
-                                }
-                                current.startsWith(":") -> {} // heartbeat comment
-                                current.startsWith("event:") -> {} // type is inside data JSON
-                                current.startsWith("id:") -> lastId = current.substring(3).trim().toLongOrNull()
-                                current.startsWith("data:") -> {
-                                    if (data.isNotEmpty()) data.append('\n')
-                                    data.append(current.substring(5).trim())
+                                    trySend(StreamOutcome.End(if (aborted) StreamEnd.Aborted else StreamEnd.Completed))
+                                } catch (e: Exception) {
+                                    if (!call.isCanceled()) {
+                                        trySend(StreamOutcome.End(StreamEnd.Failed(e.message ?: "Stream reading error")))
+                                    } else {
+                                        trySend(StreamOutcome.End(StreamEnd.Aborted))
+                                    }
+                                } finally {
+                                    response.close()
+                                    close()
                                 }
                             }
-                        }
-                        trySend(StreamOutcome.End(if (aborted) StreamEnd.Aborted else StreamEnd.Completed))
-                    } catch (e: Exception) {
-                        if (!call.isCanceled()) {
-                            trySend(StreamOutcome.End(StreamEnd.Failed(e.message ?: "Stream reading error")))
-                        } else {
-                            trySend(StreamOutcome.End(StreamEnd.Aborted))
-                        }
-                    } finally {
-                        response.close()
-                        close()
-                    }
+                        },
+                    )
                 }
-            })
-        }
 
-        awaitClose {
-            job.cancel()
-            call.cancel()
-        }
-    }.buffer(Channel.UNLIMITED)
+            awaitClose {
+                job.cancel()
+                call.cancel()
+            }
+        }.buffer(Channel.UNLIMITED)
 }
 
 sealed interface StreamOutcome {
     /** The server accepted the run request — safe to render the user bubble. */
     data object Opened : StreamOutcome
-    data class Frame(val frame: SseStreamFrame) : StreamOutcome
-    data class End(val end: StreamEnd) : StreamOutcome
+
+    data class Frame(
+        val frame: SseStreamFrame,
+    ) : StreamOutcome
+
+    data class End(
+        val end: StreamEnd,
+    ) : StreamOutcome
 }

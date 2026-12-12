@@ -6,9 +6,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -18,8 +18,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
@@ -28,18 +28,15 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.console.mobile.AppContainer
-import com.console.mobile.data.store.collectFor
 import com.console.mobile.core.chat.ChatSessionState
 import com.console.mobile.core.chat.PromptChip
-import console.v1.GitFileEntry
 import com.console.mobile.core.chat.createChatSessionState
 import com.console.mobile.core.chat.projectForSession
 import com.console.mobile.core.chat.runningBackgroundShells
-import com.console.mobile.core.util.ChangeTotals
 import com.console.mobile.core.util.fileChangeTotals
 import com.console.mobile.data.model.SessionStatus
-import com.console.mobile.data.repo.ScriptsRepository
 import com.console.mobile.data.store.MobileTab
+import com.console.mobile.data.store.collectFor
 import com.console.mobile.feature.files.FilePreviewSheet
 import com.console.mobile.feature.scripts.ScriptsSheet
 import com.console.mobile.feature.subagents.SubagentDetailsSheet
@@ -49,10 +46,11 @@ import com.console.mobile.ui.components.common.new.EmptyView
 import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.components.common.new.PageHeaderHeight
 import com.console.mobile.ui.components.common.new.ProvideHazeState
-import dev.chrisbanes.haze.hazeSource
 import com.console.mobile.ui.components.common.new.ScrollThumb
 import com.console.mobile.ui.theme.NewTheme
+import console.v1.GitFileEntry
 import console.v1.SessionFileChange
+import dev.chrisbanes.haze.hazeSource
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.AlertTriangle
 import io.github.lyxnx.compose.ui.tablericons.outline.Message
@@ -64,15 +62,15 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
+// Seeds the first frame of the next chat opened: starting from zero lays the list out with
+// almost no bottom padding, then shifts it once the composer has been measured.
+private var lastBottomChromeHeight = 0.dp
+
 /**
  * Port of screens/chat/chat-screen.tsx.
  * Header (title + files/changes/terminal shortcuts) → message list with run
  * activity + streaming footer → interaction panel or composer.
  */
-// Seeds the first frame of the next chat opened: starting from zero lays the list out with
-// almost no bottom padding, then shifts it once the composer has been measured.
-private var lastBottomChromeHeight = 0.dp
-
 @Composable
 fun ChatScreen(
     onBackToHome: () -> Unit,
@@ -101,8 +99,11 @@ fun ChatScreen(
     // opened and the bubble grew.
     var bottomChromeHeight by remember { mutableStateOf(lastBottomChromeHeight) }
 
-    val isNewChat = com.console.mobile.core.chat.isNewChatId(sessionId)
+    val isNewChat =
+        com.console.mobile.core.chat
+            .isNewChatId(sessionId)
     var sending by remember { mutableStateOf(false) }
+
     fun leave() {
         if (sessionId != null) AppContainer.sessionRepository.discardNewChat(sessionId)
         AppContainer.appStateHolder.setActiveTab(MobileTab.Home)
@@ -117,14 +118,21 @@ fun ChatScreen(
     if (sessionId == null) {
         Column(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
             PageHeader(title = "Chat", onBack = { onBackToHome() })
-            EmptyView(title = "No session selected", description = "Pick a chat from Home to get started.", icon = TablerIcons.Outline.Message, modifier = Modifier.fillMaxSize())
+            EmptyView(
+                title = "No session selected",
+                description = "Pick a chat from Home to get started.",
+                icon = TablerIcons.Outline.Message,
+                modifier = Modifier.fillMaxSize(),
+            )
         }
         return
     }
 
     val chat: ChatSessionState = chatSessions[sessionId] ?: createChatSessionState()
     // The instant worktree launch's live state rides on the header.
-    val launchHeader = com.console.mobile.data.repo.findSessionHeader(sessionId, projectState.sessionsByServer)
+    val launchHeader =
+        com.console.mobile.data.repo
+            .findSessionHeader(sessionId, projectState.sessionsByServer)
     val worktreeLaunchState = launchHeader?.launch_state
     // The chat's launch error only lives on the full detail header; the list
     // row carries launch_state alone.
@@ -142,9 +150,15 @@ fun ChatScreen(
     var automationsSheet by remember { mutableStateOf(false) }
     val allAutomations by AppContainer.automationsRepository.automations.collectAsStateWithLifecycle()
     val allWebhooks by AppContainer.automationsRepository.webhooks.collectAsStateWithLifecycle()
-    val sessionAutomations = remember(allAutomations, sessionId) {
-        allAutomations.filter { it.sessionId == sessionId && it.status != "done" }
-    }
+    val sessionAutomations =
+        remember(allAutomations, sessionId) {
+            allAutomations.filter { it.sessionId == sessionId && it.status != "done" }
+        }
+    val sessionWebhooks =
+        remember(allWebhooks, sessionId) {
+            allWebhooks.filter { it.sessionId == sessionId && it.status != "done" && it.status != "expired" }
+        }
+
     // PRs linked to this session. Loaded when the chat opens so the pill
     // reflects links created by the agent during earlier turns.
     var linkedPullRequests by remember(sessionId) { mutableStateOf<List<console.v1.LinkedPullRequest>>(emptyList()) }
@@ -154,10 +168,6 @@ fun ChatScreen(
         AppContainer.pullRequestRepository.sessionPullRequests(serverId, sessionId)
             .onSuccess { linkedPullRequests = it.pull_requests }
     }
-    val sessionWebhooks = remember(allWebhooks, sessionId) {
-        allWebhooks.filter { it.sessionId == sessionId && it.status != "done" && it.status != "expired" }
-    }
-
     // Leaving the chat pushes the draft right away instead of waiting out the debounce.
     DisposableEffect(sessionId) {
         onDispose { AppContainer.chatRepository.flushDraft(sessionId) }
@@ -199,19 +209,20 @@ fun ChatScreen(
             loadingMessages = false
             return@LaunchedEffect
         }
-        val header = coroutineScope {
-            // Subagents are not in the bootstrap response, so they stay a separate call.
-            launch { AppContainer.chatRepository.loadSubagents(sessionId) }
-            AppContainer.sessionRepository.loadBootstrap(sessionId) ?: run {
-                // Older server without the endpoint, or a failed fetch: the per-panel calls.
-                val detail = async { AppContainer.sessionRepository.loadDetail(sessionId) }
-                launch { AppContainer.chatRepository.loadDraft(sessionId) }
-                launch { AppContainer.chatRepository.loadSuggestions(sessionId) }
-                launch { AppContainer.chatRepository.loadBackgroundWork(sessionId) }
-                launch { AppContainer.sessionRepository.loadSessionChanges(sessionId) }
-                detail.await()
+        val header =
+            coroutineScope {
+                // Subagents are not in the bootstrap response, so they stay a separate call.
+                launch { AppContainer.chatRepository.loadSubagents(sessionId) }
+                AppContainer.sessionRepository.loadBootstrap(sessionId) ?: run {
+                    // Older server without the endpoint, or a failed fetch: the per-panel calls.
+                    val detail = async { AppContainer.sessionRepository.loadDetail(sessionId) }
+                    launch { AppContainer.chatRepository.loadDraft(sessionId) }
+                    launch { AppContainer.chatRepository.loadSuggestions(sessionId) }
+                    launch { AppContainer.chatRepository.loadBackgroundWork(sessionId) }
+                    launch { AppContainer.sessionRepository.loadSessionChanges(sessionId) }
+                    detail.await()
+                }
             }
-        }
         // Do not infer completion from the shared chat state: loadDetail owns
         // applying the initial page, while the other requests can update it in
         // any order.
@@ -246,13 +257,16 @@ fun ChatScreen(
     }
 
     val turns = chat.turns
-    val onReply = remember(sessionId) {
-        { quote: String -> AppContainer.chatRepository.appendQuote(sessionId, quote) }
-    }
-    val turnChanges = remember(turns, sessionChanges) {
-        buildTurnChangesMap(turns, sessionChanges)
-    }
-    val isStreaming = chat.running && (chat.streamingText.isNotEmpty() || chat.streamingThinking.isNotEmpty() || chat.activeToolCalls.isNotEmpty())
+    val onReply =
+        remember(sessionId) {
+            { quote: String -> AppContainer.chatRepository.appendQuote(sessionId, quote) }
+        }
+    val turnChanges =
+        remember(turns, sessionChanges) {
+            buildTurnChangesMap(turns, sessionChanges)
+        }
+    val isStreaming =
+        chat.running && (chat.streamingText.isNotEmpty() || chat.streamingThinking.isNotEmpty() || chat.activeToolCalls.isNotEmpty())
     val hasPending = chat.pendingQuestions.isNotEmpty()
     val hasMessages = turns.isNotEmpty()
 
@@ -270,19 +284,23 @@ fun ChatScreen(
         }
     }
 
-    val chatTitle = remember(sessionId, turns, projectState.sessionsByServer) {
-        val header = com.console.mobile.data.repo.findSessionHeader(sessionId, projectState.sessionsByServer)
-        when {
-            isNewChat -> "New chat"
-            header != null && header.title_pending -> titleFallback
-            else -> header?.title?.ifBlank { "Chat" } ?: "Chat"
+    val chatTitle =
+        remember(sessionId, turns, projectState.sessionsByServer) {
+            val header =
+                com.console.mobile.data.repo
+                    .findSessionHeader(sessionId, projectState.sessionsByServer)
+            when {
+                isNewChat -> "New chat"
+                header != null && header.title_pending -> titleFallback
+                else -> header?.title?.ifBlank { "Chat" } ?: "Chat"
+            }
         }
-    }
     val keyboardController = LocalSoftwareKeyboardController.current
     val density = LocalDensity.current
-    val imeInset = with(density) {
-        WindowInsets.ime.getBottom(this).toDp()
-    }
+    val imeInset =
+        with(density) {
+            WindowInsets.ime.getBottom(this).toDp()
+        }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val view = sessionViews[sessionId]
     val cwd = view?.sessionCwd
@@ -318,10 +336,11 @@ fun ChatScreen(
                 selectedFiles = status.files
             }
         } else {
-            selectedFiles = AppContainer.gitRepository
-                .getCommitFiles(repo, selectedCommit, sessionId, serverId)
-                ?.files
-                .orEmpty()
+            selectedFiles =
+                AppContainer.gitRepository
+                    .getCommitFiles(repo, selectedCommit, sessionId, serverId)
+                    ?.files
+                    .orEmpty()
         }
     }
 
@@ -330,13 +349,18 @@ fun ChatScreen(
     var scriptsSheet by remember { mutableStateOf(false) }
     val chatProjects = projectState.projectsForChat(sessionId, AppContainer.chatServerRouter.serverOrDefault(sessionId))
     val scriptProject = projectForSession(chatProjects, view?.projectId, cwd)
-    val chatServer = com.console.mobile.ui.components.common.new.rememberChatServer()
+    val chatServer =
+        com.console.mobile.ui.components.common.new
+            .rememberChatServer()
     val headerSubtitle = listOfNotNull(scriptProject?.name, chatServer.name).filter { it.isNotBlank() }.joinToString(" · ").ifEmpty { null }
 
     // Prompt list for the pill's sheet: the server's full list, cached per chat
     // and refetched only when a new prompt changes the newest user message.
     var promptsSheet by remember { mutableStateOf(false) }
-    val promptList = AppContainer.sessionRepository.promptLists.collectAsStateWithLifecycle().value[sessionId]
+    val promptList =
+        AppContainer.sessionRepository.promptLists
+            .collectAsStateWithLifecycle()
+            .value[sessionId]
     val latestUserId = turns.lastOrNull { it.userMessage != null }?.userMessage?.id
     LaunchedEffect(promptsSheet, sessionId, latestUserId) {
         if (promptsSheet) AppContainer.sessionRepository.ensurePrompts(sessionId, latestUserId)
@@ -345,8 +369,9 @@ fun ChatScreen(
 
     fun jumpToProjectTab(tab: MobileTab) {
         if (cwd != null) {
-            val match = projectForSession(chatProjects, view.projectId, cwd)
-                ?: chatProjects.firstOrNull { p -> p.path.endsWith(cwd) }
+            val match =
+                projectForSession(chatProjects, view.projectId, cwd)
+                    ?: chatProjects.firstOrNull { p -> p.path.endsWith(cwd) }
             if (match != null) AppContainer.appStateHolder.setSelectedProjectId(match.id)
         }
         AppContainer.appStateHolder.setActiveTab(tab)
@@ -354,26 +379,30 @@ fun ChatScreen(
     }
 
     val displaySize = turns.size
-    val transcriptScroll = rememberChatTranscriptScroll(
-        sessionId = sessionId,
-        sessionReady = sessionDetailLoaded,
-        messagesLoaded = sessionDetailLoaded && chat.turns.isNotEmpty(),
-        displaySize = displaySize,
-        hasMoreMessages = chat.hasMoreMessages,
-        loadingOlder = chat.loadingOlder,
-        loadOlder = { AppContainer.sessionRepository.loadOlder(sessionId) },
-        running = chat.running,
-        isStreaming = isStreaming,
-        onDragStarted = {
-            keyboardController?.hide()
-            focusManager.clearFocus()
-        },
-    )
+    val transcriptScroll =
+        rememberChatTranscriptScroll(
+            sessionId = sessionId,
+            sessionReady = sessionDetailLoaded,
+            messagesLoaded = sessionDetailLoaded && chat.turns.isNotEmpty(),
+            displaySize = displaySize,
+            hasMoreMessages = chat.hasMoreMessages,
+            loadingOlder = chat.loadingOlder,
+            loadOlder = { AppContainer.sessionRepository.loadOlder(sessionId) },
+            running = chat.running,
+            isStreaming = isStreaming,
+            onDragStarted = {
+                keyboardController?.hide()
+                focusManager.clearFocus()
+            },
+        )
 
     // The composer is measured after the list's first layout; keep the newest row clear of it.
     LaunchedEffect(bottomChromeHeight, transcriptScroll) {
         if (transcriptScroll.following && !transcriptScroll.listState.isScrollInProgress) {
-            try { transcriptScroll.listState.scrollToBottom() } catch (_: Exception) {}
+            try {
+                transcriptScroll.listState.scrollToBottom()
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -388,12 +417,16 @@ fun ChatScreen(
             if (!AppContainer.sessionRepository.loadUntilUserMessages(sessionId, fromEnd + 1)) return@launch
             // The loaded messages reach the list a frame or two later.
             repeat(10) { _ ->
-                val userIndexes = latestTurns.indices.filter {
-                    latestTurns[it].userMessage != null
-                }
+                val userIndexes =
+                    latestTurns.indices.filter {
+                        latestTurns[it].userMessage != null
+                    }
                 val index = userIndexes.getOrNull(userIndexes.size - 1 - fromEnd) ?: -1
                 if (index >= 0 && userIndexes.size > fromEnd) {
-                    try { transcriptScroll.listState.scrollToItem(index) } catch (_: Exception) {}
+                    try {
+                        transcriptScroll.listState.scrollToItem(index)
+                    } catch (_: Exception) {
+                    }
                     return@launch
                 }
                 withFrameNanos { }
@@ -404,286 +437,304 @@ fun ChatScreen(
     androidx.compose.runtime.CompositionLocalProvider(
         com.console.mobile.feature.chat.visual.LocalChatSessionId provides sessionId,
     ) {
-    ProvideHazeState { hazeState ->
-    Box(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
-        // The transcript shrinks with the keyboard instead of hiding behind the
-        // composer, so the newest message stays visible while typing.
-        Box(modifier = Modifier.fillMaxSize().imePadding().hazeSource(state = hazeState)) {
-        when {
-            loadingMessages && !hasMessages -> ChatLoadingSkeleton(modifier = Modifier.padding(top = PageHeaderHeight))
-            loadFailed && !hasMessages -> EmptyView(
-                title = "Couldn't load this chat",
-                description = "Check the connection and try again.",
-                icon = TablerIcons.Outline.AlertTriangle,
-                iconTint = NewTheme.Danger,
-                modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight, bottom = 80.dp),
-                action = {
-                    ActionButton(text = "Retry", onClick = { loadAttempt++ })
-                },
-            )
-            !hasMessages && !isStreaming -> EmptyView(title = "Start the conversation", description = "Ask anything about your project.", icon = TablerIcons.Outline.Message, modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight, bottom = 80.dp))
-            else -> {
-                ChatTranscript(
-                    sessionId = sessionId,
-                    turns = turns,
-                    listState = transcriptScroll.listState,
-                    turnChanges = turnChanges,
-                    sessionChanges = sessionChanges,
-                    running = chat.running,
-                    isStreaming = isStreaming,
-                    streamingText = chat.streamingText,
-                    streamingThinking = chat.streamingThinking,
-                    cwd = cwd,
-                    onOpenChange = { inspectingChange = it },
-                    onFork = { messageId ->
-                        scope.launch {
-                            try {
-                                val forked = AppContainer.sessionRepository.forkSession(sessionId, messageId)
-                                AppContainer.appStateHolder.setSelectedSessionId(forked.id)
-                            } catch (_: Exception) {
-                            }
-                        }
-                    },
-                    onReply = onReply,
-                    onOpenHtmlPreview = onOpenHtmlPreview,
-                    onOpenHtmlEditor = { path ->
-                        AppContainer.appStateHolder.openFile(path, forceEditor = true)
-                        onOpenTab(MobileTab.Files)
-                    },
-                    // The measured chrome already includes the keyboard inset it
-                    // lifts itself by, and the transcript is padded by that same
-                    // inset, so only the chrome's own height is added back.
-                    bottomClearance = (bottomChromeHeight - imeInset).coerceAtLeast(1.dp) + 16.dp,
-                    onExpandToolCall = { messageId, callId ->
-                        AppContainer.chatRepository.fetchToolResult(sessionId, messageId, callId)
-                    },
-                )
-                ScrollThumb(
-                    state = transcriptScroll.listState,
-                    modifier = Modifier.align(Alignment.CenterEnd).padding(end = 2.dp, top = PageHeaderHeight, bottom = 80.dp),
-                )
-            }
-        }
-
-        }
-
-        ChatHeader(
-            sessionId = sessionId,
-            title = chatTitle,
-            subtitle = headerSubtitle,
-            onBack = { leave() },
-            onOpenFiles = { jumpToProjectTab(MobileTab.Files) },
-            onOpenChanges = { jumpToProjectTab(MobileTab.Changes) },
-            onOpenPorts = onOpenPorts,
-            onOpenScripts = { scriptsSheet = true },
-            scriptsAvailable = scriptProject != null,
-            onOpenDevices = { jumpToProjectTab(MobileTab.Devices) },
-            onOpenComputer = { jumpToProjectTab(MobileTab.Computer) },
-            onOpenTerminal = { jumpToProjectTab(MobileTab.Terminal) },
-            modifier = Modifier.align(Alignment.TopCenter),
-        )
-
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .onSizeChanged {
-                    bottomChromeHeight = with(density) { it.height.toDp() }
-                    lastBottomChromeHeight = bottomChromeHeight
-                },
-        ) {
-            Column {
-                if (subagentPanelOpen && subagents.isNotEmpty()) {
-                    SubagentFloatingPanel(subagents = subagents, onOpenDetails = { id ->
-                        subagentPanelOpen = false
-                        selectedSubagentId = id
-                    })
-                }
-                val savedChips = remember(savedPromptState.prompts, view?.projectId) {
-                    savedPromptState.prompts
-                        .filter { it.enabled && (it.project_id.isBlank() || it.project_id == view?.projectId) }
-                        .map { PromptChip(it.name, it.content) }
-                }
-                val promptChips = if (chat.running || chat.queuedPrompt != null) {
-                    emptyList()
-                } else {
-                    (savedChips + chat.suggestions.map { PromptChip(it, it) }).distinctBy { it.prompt }
-                }
-                ComposerPills(
-                    subagents = subagents,
-                    shellCount = liveShells.size,
-                    automationCount = sessionAutomations.size,
-                    webhookCount = sessionWebhooks.size,
-                    hasActiveAutomationOrWebhook = sessionAutomations.any { it.status == "active" } || sessionWebhooks.any { it.status == "active" },
-                    changes = changeTotals,
-                    pullRequests = linkedPullRequests.size,
-                    onPullRequests = {
-                        linkedPullRequests.firstOrNull()?.let {
-                            onOpenPullRequest(AppContainer.chatServerRouter.serverOrDefault(sessionId).orEmpty(), it.repo_owner, it.repo_name, it.number)
-                        }
-                    },
-                    onSubagents = { subagentPanelOpen = !subagentPanelOpen },
-                    onShells = { shellSheet = true },
-                    onAutomations = { automationsSheet = true },
-                    onChanges = { jumpToProjectTab(MobileTab.Changes) },
-                    // Saved prompts and generated follow-ups share the row.
-                    suggestions = promptChips,
-                    onSuggestion = { AppContainer.chatRepository.sendSuggestion(sessionId, it) },
-                    onEditSuggestion = { AppContainer.chatRepository.editSuggestion(sessionId, it) },
-                    // The arrow half only shows while the reader is scrolled away
-                    // from the latest message.
-                    trailing = if (hasMessages) {
-                        {
-                            ChatScrollPill(
-                                showScrollToBottom = transcriptScroll.showScrollToBottom,
-                                onOpenPrompts = { promptsSheet = true },
-                                onScrollToBottom = { transcriptScroll.scrollToBottom(scope) },
-                            )
-                        }
-                    } else null,
-                )
-                chat.queuedPrompt?.let { queued ->
-                    QueuedPromptCard(
-                        queued = queued,
-                        onSendNow = { AppContainer.chatRepository.steerQueuedPrompt(sessionId) },
-                        onEdit = { AppContainer.chatRepository.editQueuedPrompt(sessionId) },
-                        onDelete = { AppContainer.chatRepository.deleteQueuedPrompt(sessionId) },
-                    )
-                }
-                if (hasPending) {
-                    InteractionPanel(sessionId = sessionId, questions = chat.pendingQuestions)
-                } else {
-                    Composer(
-                        sessionId = sessionId,
-                        value = chat.input,
-                        onChange = { AppContainer.chatRepository.setInput(sessionId, it) },
-                        running = chat.running,
-                        projectLocked = hasMessages,
-                        onAddProject = onAddProject,
-                        onConnectGithub = onConnectGithub,
-                        topBanner = worktreeLaunchState?.let { state -> {
-                            WorktreeLaunchBanner(
-                                state = state,
-                                error = worktreeLaunchError,
-                                onRetry = { AppContainer.sessionRepository.retryWorktreeLaunch(sessionId) },
-                                onDiscard = {
-                                    scope.launch {
-                                        AppContainer.sessionRepository.deleteSession(sessionId)
-                                        leave()
-                                    }
+        ProvideHazeState { hazeState ->
+            Box(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
+                // The transcript shrinks with the keyboard instead of hiding behind the
+                // composer, so the newest message stays visible while typing.
+                Box(modifier = Modifier.fillMaxSize().imePadding().hazeSource(state = hazeState)) {
+                    when {
+                        loadingMessages && !hasMessages -> ChatLoadingSkeleton(modifier = Modifier.padding(top = PageHeaderHeight))
+                        loadFailed && !hasMessages ->
+                            EmptyView(
+                                title = "Couldn't load this chat",
+                                description = "Check the connection and try again.",
+                                icon = TablerIcons.Outline.AlertTriangle,
+                                iconTint = NewTheme.Danger,
+                                modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight, bottom = 80.dp),
+                                action = {
+                                    ActionButton(text = "Retry", onClick = { loadAttempt++ })
                                 },
                             )
-                        } },
-                        onSend = {
-                            subagentPanelOpen = false
-                            keyboardController?.hide()
-                            if (isNewChat) {
-                                if (!sending) {
-                                    sending = true
+                        !hasMessages && !isStreaming ->
+                            EmptyView(
+                                title = "Start the conversation",
+                                description = "Ask anything about your project.",
+                                icon = TablerIcons.Outline.Message,
+                                modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight, bottom = 80.dp),
+                            )
+                        else -> {
+                            ChatTranscript(
+                                sessionId = sessionId,
+                                turns = turns,
+                                listState = transcriptScroll.listState,
+                                turnChanges = turnChanges,
+                                sessionChanges = sessionChanges,
+                                running = chat.running,
+                                isStreaming = isStreaming,
+                                streamingText = chat.streamingText,
+                                streamingThinking = chat.streamingThinking,
+                                cwd = cwd,
+                                onOpenChange = { inspectingChange = it },
+                                onFork = { messageId ->
                                     scope.launch {
                                         try {
-                                            val result = AppContainer.sessionRepository.commitNewChat(sessionId)
-                                            AppContainer.appStateHolder.setSelectedSessionId(result.sessionId)
-                                            // A worktree launch runs the prompt server-side
-                                            // once the worktree exists; only a plain chat
-                                            // sends its message from here.
-                                            if (!result.worktreeLaunched) {
-                                                AppContainer.chatRepository.sendMessage(result.sessionId)
-                                            }
+                                            val forked = AppContainer.sessionRepository.forkSession(sessionId, messageId)
+                                            AppContainer.appStateHolder.setSelectedSessionId(forked.id)
                                         } catch (_: Exception) {
-                                            com.console.mobile.ui.components.confirmAlert("Unable to start chat", "Check the backend connection and try again.")
-                                        } finally {
-                                            sending = false
                                         }
                                     }
-                                }
-                            } else {
-                                AppContainer.chatRepository.sendMessage(sessionId)
-                                transcriptScroll.scrollToBottom(scope)
+                                },
+                                onReply = onReply,
+                                onOpenHtmlPreview = onOpenHtmlPreview,
+                                onOpenHtmlEditor = { path ->
+                                    AppContainer.appStateHolder.openFile(path, forceEditor = true)
+                                    onOpenTab(MobileTab.Files)
+                                },
+                                // The measured chrome already includes the keyboard inset it
+                                // lifts itself by, and the transcript is padded by that same
+                                // inset, so only the chrome's own height is added back.
+                                bottomClearance = (bottomChromeHeight - imeInset).coerceAtLeast(1.dp) + 16.dp,
+                                onExpandToolCall = { messageId, callId ->
+                                    AppContainer.chatRepository.fetchToolResult(sessionId, messageId, callId)
+                                },
+                            )
+                            ScrollThumb(
+                                state = transcriptScroll.listState,
+                                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 2.dp, top = PageHeaderHeight, bottom = 80.dp),
+                            )
+                        }
+                    }
+                }
+
+                ChatHeader(
+                    sessionId = sessionId,
+                    title = chatTitle,
+                    subtitle = headerSubtitle,
+                    onBack = { leave() },
+                    onOpenFiles = { jumpToProjectTab(MobileTab.Files) },
+                    onOpenChanges = { jumpToProjectTab(MobileTab.Changes) },
+                    onOpenPorts = onOpenPorts,
+                    onOpenScripts = { scriptsSheet = true },
+                    scriptsAvailable = scriptProject != null,
+                    onOpenDevices = { jumpToProjectTab(MobileTab.Devices) },
+                    onOpenComputer = { jumpToProjectTab(MobileTab.Computer) },
+                    onOpenTerminal = { jumpToProjectTab(MobileTab.Terminal) },
+                    modifier = Modifier.align(Alignment.TopCenter),
+                )
+
+                Box(
+                    modifier =
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .onSizeChanged {
+                                bottomChromeHeight = with(density) { it.height.toDp() }
+                                lastBottomChromeHeight = bottomChromeHeight
+                            },
+                ) {
+                    Column {
+                        if (subagentPanelOpen && subagents.isNotEmpty()) {
+                            SubagentFloatingPanel(subagents = subagents, onOpenDetails = { id ->
+                                subagentPanelOpen = false
+                                selectedSubagentId = id
+                            })
+                        }
+                        val savedChips =
+                            remember(savedPromptState.prompts, view?.projectId) {
+                                savedPromptState.prompts
+                                    .filter { it.enabled && (it.project_id.isBlank() || it.project_id == view?.projectId) }
+                                    .map { PromptChip(it.name, it.content) }
                             }
-                        },
-                        onStop = { AppContainer.chatRepository.abort(sessionId) },
-                    )
+                        val promptChips =
+                            if (isNewChat || chat.running || chat.queuedPrompt != null) {
+                                emptyList()
+                            } else {
+                                (savedChips + chat.suggestions.map { PromptChip(it, it) }).distinctBy { it.prompt }
+                            }
+                        ComposerPills(
+                            subagents = subagents,
+                            shellCount = liveShells.size,
+                            automationCount = sessionAutomations.size,
+                            webhookCount = sessionWebhooks.size,
+                            hasActiveAutomationOrWebhook =
+                                sessionAutomations.any { it.status == "active" } || sessionWebhooks.any { it.status == "active" },
+                            changes = changeTotals,
+                            pullRequests = linkedPullRequests.size,
+                            onPullRequests = {
+                                linkedPullRequests.firstOrNull()?.let {
+                                    onOpenPullRequest(AppContainer.chatServerRouter.serverOrDefault(sessionId).orEmpty(), it.repo_owner, it.repo_name, it.number)
+                                }
+                            },
+                            onSubagents = { subagentPanelOpen = !subagentPanelOpen },
+                            onShells = { shellSheet = true },
+                            onAutomations = { automationsSheet = true },
+                            onChanges = { jumpToProjectTab(MobileTab.Changes) },
+                            // Saved prompts and generated follow-ups share the row.
+                            suggestions = promptChips,
+                            onSuggestion = { AppContainer.chatRepository.sendSuggestion(sessionId, it) },
+                            onEditSuggestion = { AppContainer.chatRepository.editSuggestion(sessionId, it) },
+                            // The arrow half only shows while the reader is scrolled away
+                            // from the latest message.
+                            trailing =
+                                if (hasMessages) {
+                                    {
+                                        ChatScrollPill(
+                                            showScrollToBottom = transcriptScroll.showScrollToBottom,
+                                            onOpenPrompts = { promptsSheet = true },
+                                            onScrollToBottom = { transcriptScroll.scrollToBottom(scope) },
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
+                        )
+                        chat.queuedPrompt?.let { queued ->
+                            QueuedPromptCard(
+                                queued = queued,
+                                onSendNow = { AppContainer.chatRepository.steerQueuedPrompt(sessionId) },
+                                onEdit = { AppContainer.chatRepository.editQueuedPrompt(sessionId) },
+                                onDelete = { AppContainer.chatRepository.deleteQueuedPrompt(sessionId) },
+                            )
+                        }
+                        if (hasPending) {
+                            InteractionPanel(sessionId = sessionId, questions = chat.pendingQuestions)
+                        } else {
+                            Composer(
+                                sessionId = sessionId,
+                                value = chat.input,
+                                onChange = { AppContainer.chatRepository.setInput(sessionId, it) },
+                                running = chat.running,
+                                projectLocked = hasMessages,
+                                onAddProject = onAddProject,
+                                onConnectGithub = onConnectGithub,
+                                topBanner =
+                                    worktreeLaunchState?.let { state ->
+                                        {
+                                            WorktreeLaunchBanner(
+                                                state = state,
+                                                error = worktreeLaunchError,
+                                                onRetry = { AppContainer.sessionRepository.retryWorktreeLaunch(sessionId) },
+                                                onDiscard = {
+                                                    scope.launch {
+                                                        AppContainer.sessionRepository.deleteSession(sessionId)
+                                                        leave()
+                                                    }
+                                                },
+                                            )
+                                        }
+                                    },
+                                onSend = {
+                                    subagentPanelOpen = false
+                                    keyboardController?.hide()
+                                    if (isNewChat) {
+                                        if (!sending) {
+                                            sending = true
+                                            scope.launch {
+                                                try {
+                                                    val result = AppContainer.sessionRepository.commitNewChat(sessionId)
+                                                    AppContainer.appStateHolder.setSelectedSessionId(result.sessionId)
+                                                    // A worktree launch runs the prompt server-side
+                                                    // once the worktree exists; only a plain chat
+                                                    // sends its message from here.
+                                                    if (!result.worktreeLaunched) {
+                                                        AppContainer.chatRepository.sendMessage(result.sessionId)
+                                                    }
+                                                } catch (_: Exception) {
+                                                    com.console.mobile.ui.components.confirmAlert(
+                                                        "Unable to start chat",
+                                                        "Check the backend connection and try again.",
+                                                    )
+                                                } finally {
+                                                    sending = false
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        AppContainer.chatRepository.sendMessage(sessionId)
+                                        transcriptScroll.scrollToBottom(scope)
+                                    }
+                                },
+                                onStop = { AppContainer.chatRepository.abort(sessionId) },
+                            )
+                        }
+                    }
                 }
             }
-        }
-    }
 
-    if (promptsSheet) {
-        PromptsSheet(
-            prompts = promptList?.prompts,
-            onSelect = { fromEnd ->
-                promptsSheet = false
-                jumpToPrompt(fromEnd)
-            },
-            onDismiss = { promptsSheet = false },
-        )
-    }
-    val sheetSubagent = subagents.firstOrNull { it.subagent_id == selectedSubagentId }
-    if (sheetSubagent != null) {
-        SubagentDetailsSheet(subagent = sheetSubagent, onDismiss = { selectedSubagentId = null })
-    }
-    if (shellSheet) {
-        BackgroundShellSheet(
-            sessionId = sessionId,
-            works = liveShells,
-            onCancel = { workId -> AppContainer.chatRepository.cancelBackgroundWork(sessionId, workId) },
-            onDismiss = { shellSheet = false },
-        )
-    }
-    if (automationsSheet) {
-        AutomationsBottomSheet(
-            automations = sessionAutomations,
-            webhooks = sessionWebhooks,
-            onPauseAutomation = { id -> AppContainer.automationsRepository.pauseAutomation(id) },
-            onResumeAutomation = { id -> AppContainer.automationsRepository.resumeAutomation(id) },
-            onDeleteAutomation = { id -> AppContainer.automationsRepository.deleteAutomation(id) },
-            onDeleteWebhook = { id -> AppContainer.automationsRepository.deleteWebhook(id) },
-            onDismiss = { automationsSheet = false },
-        )
-    }
-
-    ChatDiffSheet(
-        change = inspectingChange,
-        sessionId = sessionId,
-        cwd = cwd,
-        onDismiss = { inspectingChange = null },
-    )
-
-    val scriptServerId = AppContainer.chatServerRouter.serverOrDefault(sessionId)
-    if (scriptsSheet && scriptProject != null && scriptServerId != null) {
-        ScriptsSheet(
-            serverId = scriptServerId,
-            projectId = scriptProject.id,
-            cwd = cwd,
-            onOpenUrl = onOpenUrl,
-            onDismiss = { scriptsSheet = false },
-        )
-    }
-
-    val file = appState.sheetFile
-    if (file != null) {
-        FilePreviewSheet(
-            file = file,
-            onDismiss = { AppContainer.appStateHolder.consumeSheetFile() },
-            onOpenFiles = { path, forceEditor ->
-                AppContainer.appStateHolder.consumeSheetFile()
-                AppContainer.appStateHolder.openFile(path, forceEditor = forceEditor)
-                jumpToProjectTab(MobileTab.Files)
-            },
-            onOpenHtmlPreview = { path ->
-                AppContainer.appStateHolder.consumeSheetFile()
-                onOpenHtmlPreview(
-                    com.console.mobile.data.model.HtmlArtifact(
-                        path = path,
-                        title = path.substringAfterLast('/'),
-                    ),
+            if (promptsSheet) {
+                PromptsSheet(
+                    prompts = promptList?.prompts,
+                    onSelect = { fromEnd ->
+                        promptsSheet = false
+                        jumpToPrompt(fromEnd)
+                    },
+                    onDismiss = { promptsSheet = false },
                 )
-            },
-        )
-    }
+            }
+            val sheetSubagent = subagents.firstOrNull { it.subagent_id == selectedSubagentId }
+            if (sheetSubagent != null) {
+                SubagentDetailsSheet(subagent = sheetSubagent, onDismiss = { selectedSubagentId = null })
+            }
+            if (shellSheet) {
+                BackgroundShellSheet(
+                    sessionId = sessionId,
+                    works = liveShells,
+                    onCancel = { workId -> AppContainer.chatRepository.cancelBackgroundWork(sessionId, workId) },
+                    onDismiss = { shellSheet = false },
+                )
+            }
+            if (automationsSheet) {
+                AutomationsBottomSheet(
+                    automations = sessionAutomations,
+                    webhooks = sessionWebhooks,
+                    onPauseAutomation = { id -> AppContainer.automationsRepository.pauseAutomation(id) },
+                    onResumeAutomation = { id -> AppContainer.automationsRepository.resumeAutomation(id) },
+                    onDeleteAutomation = { id -> AppContainer.automationsRepository.deleteAutomation(id) },
+                    onDeleteWebhook = { id -> AppContainer.automationsRepository.deleteWebhook(id) },
+                    onDismiss = { automationsSheet = false },
+                )
+            }
 
-    }
+            ChatDiffSheet(
+                change = inspectingChange,
+                sessionId = sessionId,
+                cwd = cwd,
+                onDismiss = { inspectingChange = null },
+            )
+
+            val scriptServerId = AppContainer.chatServerRouter.serverOrDefault(sessionId)
+            if (scriptsSheet && scriptProject != null && scriptServerId != null) {
+                ScriptsSheet(
+                    serverId = scriptServerId,
+                    projectId = scriptProject.id,
+                    cwd = cwd,
+                    onOpenUrl = onOpenUrl,
+                    onDismiss = { scriptsSheet = false },
+                )
+            }
+
+            val file = appState.sheetFile
+            if (file != null) {
+                FilePreviewSheet(
+                    file = file,
+                    onDismiss = { AppContainer.appStateHolder.consumeSheetFile() },
+                    onOpenFiles = { path, forceEditor ->
+                        AppContainer.appStateHolder.consumeSheetFile()
+                        AppContainer.appStateHolder.openFile(path, forceEditor = forceEditor)
+                        jumpToProjectTab(MobileTab.Files)
+                    },
+                    onOpenHtmlPreview = { path ->
+                        AppContainer.appStateHolder.consumeSheetFile()
+                        onOpenHtmlPreview(
+                            com.console.mobile.data.model.HtmlArtifact(
+                                path = path,
+                                title = path.substringAfterLast('/'),
+                            ),
+                        )
+                    },
+                )
+            }
+        }
     }
 
     @Suppress("UNUSED_EXPRESSION")

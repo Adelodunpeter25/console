@@ -19,13 +19,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.console.mobile.core.util.FileMention
-import io.github.lyxnx.compose.ui.tablericons.TablerIcons
-import io.github.lyxnx.compose.ui.tablericons.outline.MessageChatbot
-import io.github.lyxnx.compose.ui.tablericons.outline.Folder
-import io.github.lyxnx.compose.ui.tablericons.outline.Sparkles
 import com.console.mobile.ui.components.FileIcon
 import com.console.mobile.ui.theme.ConsoleMonoFamily
 import com.console.mobile.ui.theme.NewTheme
+import io.github.lyxnx.compose.ui.tablericons.TablerIcons
+import io.github.lyxnx.compose.ui.tablericons.outline.Folder
+import io.github.lyxnx.compose.ui.tablericons.outline.MessageChatbot
 
 /** Accent for file-mention pills, matching the desktop theme accent. */
 internal val MentionAccent = NewTheme.Accent
@@ -50,60 +49,67 @@ fun mentionAnnotatedString(
     for (m in modelMentions) items += MentionItem(m.range, "#${m.modelId}", m.modelId, MentionKind.Model, m.provider)
     items.sortBy { it.range.first }
 
-    val inlineContent = items.mapIndexed { index, item ->
-        val key = "mention-icon-$index"
-        key to InlineTextContent(
-            Placeholder(width = 0.85.em, height = 0.85.em, placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter),
-        ) {
-            if (item.kind == MentionKind.Model) {
-                if (item.provider != null) {
-                    com.console.mobile.ui.components.ProviderIcon(provider = item.provider, sizeDp = 12)
-                } else {
-                    com.console.mobile.ui.components.SkillIcon(sizeDp = 12, modifier = Modifier.size(12.dp))
+    val inlineContent =
+        items
+            .mapIndexed { index, item ->
+                val key = "mention-icon-$index"
+                key to
+                    InlineTextContent(
+                        Placeholder(width = 0.85.em, height = 0.85.em, placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter),
+                    ) {
+                        if (item.kind == MentionKind.Model) {
+                            if (item.provider != null) {
+                                com.console.mobile.ui.components
+                                    .ProviderIcon(provider = item.provider, sizeDp = 12)
+                            } else {
+                                com.console.mobile.ui.components
+                                    .SkillIcon(sizeDp = 12, modifier = Modifier.size(12.dp))
+                            }
+                        } else if (item.kind == MentionKind.Skill) {
+                            com.console.mobile.ui.components
+                                .SkillIcon(sizeDp = 12, modifier = Modifier.size(12.dp))
+                        } else if (item.kind == MentionKind.Chat) {
+                            androidx.compose.material3.Icon(
+                                TablerIcons.Outline.MessageChatbot,
+                                contentDescription = null,
+                                tint = MentionAccent,
+                                modifier = Modifier.size(12.dp),
+                            )
+                        } else if (item.text.endsWith('/')) {
+                            androidx.compose.material3.Icon(
+                                TablerIcons.Outline.Folder,
+                                contentDescription = null,
+                                tint = MentionAccent,
+                                modifier = Modifier.size(12.dp),
+                            )
+                        } else {
+                            FileIcon(filename = item.displayText, sizeDp = 12, modifier = Modifier.size(12.dp))
+                        }
+                    }
+            }.toMap()
+    val annotated =
+        buildAnnotatedString {
+            var cursor = 0
+            items.forEachIndexed { index, item ->
+                val at = item.range.first.coerceIn(0, content.length)
+                val end = (item.range.last + 1).coerceIn(at, content.length)
+                if (at >= cursor) {
+                    append(content.substring(cursor, at))
+                    appendInlineContent("mention-icon-$index", "[icon]")
+                    withStyle(
+                        SpanStyle(
+                            color = MentionAccent,
+                            background = MentionAccent.copy(alpha = 0.10f),
+                            fontSize = 14.sp,
+                        ),
+                    ) {
+                        append(item.displayText)
+                    }
+                    cursor = end
                 }
-            } else if (item.kind == MentionKind.Skill) {
-                com.console.mobile.ui.components.SkillIcon(sizeDp = 12, modifier = Modifier.size(12.dp))
-            } else if (item.kind == MentionKind.Chat) {
-                androidx.compose.material3.Icon(
-                    TablerIcons.Outline.MessageChatbot,
-                    contentDescription = null,
-                    tint = MentionAccent,
-                    modifier = Modifier.size(12.dp),
-                )
-            } else if (item.text.endsWith('/')) {
-                androidx.compose.material3.Icon(
-                    TablerIcons.Outline.Folder,
-                    contentDescription = null,
-                    tint = MentionAccent,
-                    modifier = Modifier.size(12.dp),
-                )
-            } else {
-                FileIcon(filename = item.displayText, sizeDp = 12, modifier = Modifier.size(12.dp))
             }
+            append(content.substring(cursor))
         }
-    }.toMap()
-    val annotated = buildAnnotatedString {
-        var cursor = 0
-        items.forEachIndexed { index, item ->
-            val at = item.range.first.coerceIn(0, content.length)
-            val end = (item.range.last + 1).coerceIn(at, content.length)
-            if (at >= cursor) {
-                append(content.substring(cursor, at))
-                appendInlineContent("mention-icon-$index", "[icon]")
-                withStyle(
-                    SpanStyle(
-                        color = MentionAccent,
-                        background = MentionAccent.copy(alpha = 0.10f),
-                        fontSize = 14.sp,
-                    )
-                ) {
-                    append(item.displayText)
-                }
-                cursor = end
-            }
-        }
-        append(content.substring(cursor))
-    }
     return annotated to inlineContent
 }
 
@@ -196,48 +202,50 @@ internal fun buildMentionVisual(
         cursor = e
     }
     out.append(original, cursor, original.length)
-    val styled = buildAnnotatedString {
-        append(out.toString())
-        for (seg in segs) {
-            addStyle(
-                SpanStyle(
-                    color = MentionAccent,
-                    fontFamily = ConsoleMonoFamily,
-                ),
-                seg.tStart,
-                seg.tEnd,
-            )
-        }
-    }
-    val mapping = object : OffsetMapping {
-        // The pill is atomic: taps inside it land on an edge, typing never
-        // lands mid-path.
-        override fun originalToTransformed(offset: Int): Int {
+    val styled =
+        buildAnnotatedString {
+            append(out.toString())
             for (seg in segs) {
-                when {
-                    offset < seg.oStart -> return offset + (seg.tSlot - seg.oStart)
-                    offset == seg.oStart -> return seg.tSlot
-                    offset < seg.oEnd -> return seg.tSlot
-                    offset == seg.oEnd -> return seg.tEnd
-                }
+                addStyle(
+                    SpanStyle(
+                        color = MentionAccent,
+                        fontFamily = ConsoleMonoFamily,
+                    ),
+                    seg.tStart,
+                    seg.tEnd,
+                )
             }
-            val last = segs.lastOrNull() ?: return offset
-            return offset + (last.tEnd - last.oEnd)
         }
+    val mapping =
+        object : OffsetMapping {
+            // The pill is atomic: taps inside it land on an edge, typing never
+            // lands mid-path.
+            override fun originalToTransformed(offset: Int): Int {
+                for (seg in segs) {
+                    when {
+                        offset < seg.oStart -> return offset + (seg.tSlot - seg.oStart)
+                        offset == seg.oStart -> return seg.tSlot
+                        offset < seg.oEnd -> return seg.tSlot
+                        offset == seg.oEnd -> return seg.tEnd
+                    }
+                }
+                val last = segs.lastOrNull() ?: return offset
+                return offset + (last.tEnd - last.oEnd)
+            }
 
-        override fun transformedToOriginal(offset: Int): Int {
-            for (seg in segs) {
-                when {
-                    offset < seg.tSlot -> return offset - (seg.tSlot - seg.oStart)
-                    offset <= seg.tStart -> return seg.oStart
-                    offset < seg.tEnd -> return seg.oStart
-                    offset == seg.tEnd -> return seg.oEnd
+            override fun transformedToOriginal(offset: Int): Int {
+                for (seg in segs) {
+                    when {
+                        offset < seg.tSlot -> return offset - (seg.tSlot - seg.oStart)
+                        offset <= seg.tStart -> return seg.oStart
+                        offset < seg.tEnd -> return seg.oStart
+                        offset == seg.tEnd -> return seg.oEnd
+                    }
                 }
+                val last = segs.lastOrNull() ?: return offset
+                return offset - (last.tEnd - last.oEnd)
             }
-            val last = segs.lastOrNull() ?: return offset
-            return offset - (last.tEnd - last.oEnd)
         }
-    }
     return MentionVisual(styled, mapping, segs)
 }
 

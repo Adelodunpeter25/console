@@ -135,6 +135,9 @@ pub struct ComposerView {
     pub mic_recording: bool,
     pub mic_transcribing: bool,
     pub mic_elapsed_secs: u32,
+    /// Rolling mic levels (0..1, newest last) for the live waveform shown
+    /// while recording / transcribing; empty at idle.
+    pub mic_levels: Rc<[f32]>,
     /// Failure text for the dictation flow (mic denied, transcribe failed),
     /// shown next to the button.
     pub mic_error: Option<String>,
@@ -181,6 +184,7 @@ impl ComposerView {
             mic_recording: false,
             mic_transcribing: false,
             mic_elapsed_secs: 0,
+            mic_levels: Rc::from([]),
             mic_error: None,
             model_menu: None,
             thinking_menu: None,
@@ -276,6 +280,11 @@ impl ComposerView {
 
     pub fn mic_elapsed_secs(mut self, secs: u32) -> Self {
         self.mic_elapsed_secs = secs;
+        self
+    }
+
+    pub fn mic_levels(mut self, levels: Rc<[f32]>) -> Self {
+        self.mic_levels = levels;
         self
     }
 
@@ -831,6 +840,7 @@ impl RenderOnce for ComposerView {
                                                 recording: self.mic_recording,
                                                 elapsed_secs: self.mic_elapsed_secs,
                                                 transcribing: self.mic_transcribing,
+                                                levels: self.mic_levels.clone(),
                                             },
                                             self.on_mic_click.clone(),
                                             &theme,

@@ -229,17 +229,7 @@ func (r *Runtime) sessionsPrompt(ctx context.Context, args map[string]any) (*jsk
 	provider, _ := args["provider"].(string)
 	thinking, _ := args["thinking_level"].(string)
 	requested, _ := args["approval_mode"].(string)
-	// Tag the prompt with the calling session's title so the receiving chat
-	// shows who sent it. The model never supplies this — it is a fact about
-	// the caller, not a claim the caller makes.
-	source := ""
-	if caller, cerr := r.sessions.Header(r.sessionID); cerr == nil && caller != nil {
-		title := caller.Title
-		if title == "" {
-			title = "Untitled session"
-		}
-		source = "Message from " + title
-	}
+	source := r.callerSource()
 
 	if thinking != "" {
 		checkModel, checkProvider := model, provider
@@ -325,4 +315,22 @@ func (r *Runtime) sessionsClearQueue(_ context.Context, args map[string]any) (*j
 		return nil, err
 	}
 	return marshalResult(map[string]any{"session_id": id, "cleared": cleared})
+}
+
+// callerSource tags a prompt with the calling session's title so the receiving
+// chat shows who sent it. The model never supplies this — it is a fact about
+// the caller, not a claim the caller makes.
+func (r *Runtime) callerSource() string {
+	if r.sessionID == "" {
+		return ""
+	}
+	caller, err := r.sessions.Header(r.sessionID)
+	if err != nil || caller == nil {
+		return ""
+	}
+	title := caller.Title
+	if title == "" {
+		title = "Untitled session"
+	}
+	return "Message from " + title
 }

@@ -17,16 +17,17 @@ import java.io.File
  * proto/testdata/git and are shared by Go, Rust, and Kotlin.
  */
 class GitFixtureTest {
-    private val moshi: Moshi = Moshi.Builder()
-        .add(WireJsonAdapterFactory())
-        .build()
+    private val moshi: Moshi =
+        Moshi
+            .Builder()
+            .add(WireJsonAdapterFactory())
+            .build()
     private val statusAdapter = moshi.adapter(GitStatusSummary::class.java)
     private val branchesAdapter = moshi.adapter(GitBranchesResponse::class.java)
     private val diffAdapter = moshi.adapter(GitDiffResponse::class.java)
     private val checkoutAdapter = moshi.adapter(GitCheckoutResponse::class.java)
 
-    private fun fixture(name: String): String =
-        File("../../../proto/testdata/git/$name").readText().trim()
+    private fun fixture(name: String): String = File("../../../proto/testdata/git/$name").readText().trim()
 
     @Test
     fun decodesGoldenStatusFixture() {
@@ -60,23 +61,26 @@ class GitFixtureTest {
 
     @Test
     fun ignoresUnknownFields() {
-        val msg = statusAdapter.fromJson(
-            "{\"branch\":\"b\",\"clean\":true,\"files\":[],\"futureField\":1}",
-        )!!
+        val msg =
+            statusAdapter.fromJson(
+                "{\"branch\":\"b\",\"clean\":true,\"files\":[],\"futureField\":1}",
+            )!!
         assertEquals("b", msg.branch)
     }
 
     @Test
     fun serializesCountsAsNumbers() {
         // uint32 counts stay JSON numbers (unlike int64 timestamps elsewhere).
-        val encoded = statusAdapter.toJson(
-            GitStatusSummary(
-                branch = "main",
-                files = listOf(
-                    console.v1.GitFileEntry(path = "/r/a.go", status = "M", additions = 12),
+        val encoded =
+            statusAdapter.toJson(
+                GitStatusSummary(
+                    branch = "main",
+                    files =
+                        listOf(
+                            console.v1.GitFileEntry(path = "/r/a.go", status = "M", additions = 12),
+                        ),
                 ),
-            ),
-        )
+            )
         assertTrue("unexpected encoding: $encoded", encoded.contains("\"additions\":12"))
         assertTrue("unexpected encoding: $encoded", !encoded.contains("clean"))
     }

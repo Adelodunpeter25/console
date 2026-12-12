@@ -14,13 +14,14 @@ import java.io.File
  * proto/testdata/settings and are shared by Go, Rust, and Kotlin.
  */
 class SettingsFixtureTest {
-    private val moshi: Moshi = Moshi.Builder()
-        .add(WireJsonAdapterFactory())
-        .build()
+    private val moshi: Moshi =
+        Moshi
+            .Builder()
+            .add(WireJsonAdapterFactory())
+            .build()
     private val settingsAdapter = moshi.adapter(ConsoleSettings::class.java)
 
-    private fun fixture(name: String): String =
-        File("../../../proto/testdata/settings/$name").readText().trim()
+    private fun fixture(name: String): String = File("../../../proto/testdata/settings/$name").readText().trim()
 
     @Test
     fun decodesGoldenFullFixture() {
@@ -38,19 +39,21 @@ class SettingsFixtureTest {
 
     @Test
     fun ignoresUnknownFields() {
-        val msg = settingsAdapter.fromJson(
-            "{\"modelRoles\":{\"vision\":\"x\",\"futureRole\":\"y\"},\"futureField\":1}",
-        )!!
+        val msg =
+            settingsAdapter.fromJson(
+                "{\"modelRoles\":{\"vision\":\"x\",\"futureRole\":\"y\"},\"futureField\":1}",
+            )!!
         assertEquals("x", msg.model_roles?.vision)
     }
 
     @Test
     fun serializesCamelCase() {
-        val encoded = settingsAdapter.toJson(
-            ConsoleSettings(
-                model_roles = console.v1.ModelRoleMapping(vision = "openai/gpt-5"),
-            ),
-        )
+        val encoded =
+            settingsAdapter.toJson(
+                ConsoleSettings(
+                    model_roles = console.v1.ModelRoleMapping(vision = "openai/gpt-5"),
+                ),
+            )
         assertTrue("unexpected encoding: $encoded", encoded.contains("modelRoles"))
         assertTrue("unexpected encoding: $encoded", encoded.contains("vision"))
     }

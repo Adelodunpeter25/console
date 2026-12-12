@@ -321,8 +321,7 @@ impl ConsoleDesktopApp {
     }
 
     pub fn resize_split_drag(&mut self, current_pos: gpui::Point<gpui::Pixels>) -> bool {
-        let Some((split_id, direction, start_pos, start_sizes, extent)) =
-            self.split_resize.clone()
+        let Some((split_id, direction, start_pos, start_sizes, extent)) = self.split_resize.clone()
         else {
             return false;
         };

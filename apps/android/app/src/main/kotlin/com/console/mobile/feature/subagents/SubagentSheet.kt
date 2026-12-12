@@ -56,7 +56,10 @@ import kotlinx.serialization.json.JsonPrimitive
  * chat composer. Uses the shared [BaseSheet] so it matches every other sheet.
  */
 @Composable
-fun SubagentDetailsSheet(subagent: SubagentInfo, onDismiss: () -> Unit) {
+fun SubagentDetailsSheet(
+    subagent: SubagentInfo,
+    onDismiss: () -> Unit,
+) {
     BaseSheet(
         onDismiss = onDismiss,
         title = subagent.name.ifBlank { subagent.role.ifBlank { "Subagent" } },
@@ -66,28 +69,53 @@ fun SubagentDetailsSheet(subagent: SubagentInfo, onDismiss: () -> Unit) {
 }
 
 /** Colour a subagent's status is shown in: running = the accent, done = green, otherwise red. */
-private fun subagentTint(status: String): Color = when (status) {
-    "running" -> NewTheme.Accent
-    "completed" -> NewTheme.Success
-    else -> NewTheme.Danger
-}
+private fun subagentTint(status: String): Color =
+    when (status) {
+        "running" -> NewTheme.Accent
+        "completed" -> NewTheme.Success
+        else -> NewTheme.Danger
+    }
 
 /** The scrollable detail content: status, prompt, summary, errors and tool activity. */
 @Composable
-private fun SubagentDetailsBody(subagent: SubagentInfo, modifier: Modifier = Modifier) {
+private fun SubagentDetailsBody(
+    subagent: SubagentInfo,
+    modifier: Modifier = Modifier,
+) {
     val context = LocalContext.current
     var copied by remember(subagent.subagent_id) { mutableStateOf(false) }
     val tint = subagentTint(subagent.status)
     Column(modifier = modifier) {
         SectionCard(modifier = Modifier.padding(top = 8.dp)) {
-            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(tint))
-                Text(subagent.status.replaceFirstChar { it.uppercaseChar() }, color = NewTheme.TextPrimary, fontSize = 17.sp, modifier = Modifier.weight(1f).padding(start = 14.dp))
-                Text("Turn ${maxOf(1, subagent.current_turn)}", color = NewTheme.TextSecondary, fontSize = 13.sp, fontFamily = ConsoleMonoFamily)
+                Text(
+                    subagent.status.replaceFirstChar {
+                        it.uppercaseChar()
+                    },
+                    color = NewTheme.TextPrimary,
+                    fontSize = 17.sp,
+                    modifier = Modifier.weight(1f).padding(start = 14.dp),
+                )
+                Text(
+                    "Turn ${maxOf(1, subagent.current_turn)}",
+                    color = NewTheme.TextSecondary,
+                    fontSize = 13.sp,
+                    fontFamily = ConsoleMonoFamily,
+                )
             }
         }
         Section("Prompt") {
-            Text(subagent.prompt, color = NewTheme.TextPrimary, fontSize = 15.sp, lineHeight = 22.sp, modifier = Modifier.fillMaxWidth().padding(18.dp))
+            Text(
+                subagent.prompt,
+                color = NewTheme.TextPrimary,
+                fontSize = 15.sp,
+                lineHeight = 22.sp,
+                modifier = Modifier.fillMaxWidth().padding(18.dp),
+            )
         }
         if (!subagent.summary.isNullOrBlank()) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 12.dp, top = 22.dp, bottom = 4.dp)) {
@@ -97,10 +125,24 @@ private fun SubagentDetailsBody(subagent: SubagentInfo, modifier: Modifier = Mod
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         cm.setPrimaryClip(ClipData.newPlainText("console", subagent.summary))
                         copied = true
-                    } catch (_: Exception) {}
+                    } catch (_: Exception) {
+                    }
                 }, modifier = Modifier.size(36.dp)) {
-                    if (copied) Icon(TablerIcons.Outline.Check, contentDescription = "Copied", tint = NewTheme.Success, modifier = Modifier.size(18.dp))
-                    else Icon(TablerIcons.Outline.Copy, contentDescription = "Copy", tint = NewTheme.TextSecondary, modifier = Modifier.size(18.dp))
+                    if (copied) {
+                        Icon(
+                            TablerIcons.Outline.Check,
+                            contentDescription = "Copied",
+                            tint = NewTheme.Success,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    } else {
+                        Icon(
+                            TablerIcons.Outline.Copy,
+                            contentDescription = "Copy",
+                            tint = NewTheme.TextSecondary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
             }
             SectionCard { Box(modifier = Modifier.fillMaxWidth().padding(18.dp)) { CustomMarkdown(content = subagent.summary) } }
@@ -120,7 +162,10 @@ private fun SubagentDetailsBody(subagent: SubagentInfo, modifier: Modifier = Mod
     }
 }
 
-private data class ActivityGroup(val toolName: String, val activities: List<SubagentActivityItem>)
+private data class ActivityGroup(
+    val toolName: String,
+    val activities: List<SubagentActivityItem>,
+)
 
 private fun groupActivities(activities: List<SubagentActivityItem>): List<ActivityGroup> {
     val out = mutableListOf<ActivityGroup>()
@@ -142,14 +187,36 @@ private fun ActivityGroupRow(group: ActivityGroup) {
     val isRunning = group.activities.any { it.status == "running" }
     val done = group.activities.count { it.status == "completed" }
     Column(modifier = Modifier.fillMaxWidth()) {
-        Row(modifier = Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (isRunning) Icon(TablerIcons.Outline.Robot, contentDescription = null, tint = NewTheme.Accent, modifier = Modifier.size(18.dp))
-            else if (hasError) Icon(TablerIcons.Outline.AlertTriangle, contentDescription = null, tint = NewTheme.Danger, modifier = Modifier.size(18.dp))
-            else Icon(TablerIcons.Outline.Check, contentDescription = null, tint = NewTheme.Success, modifier = Modifier.size(18.dp))
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        open = !open
+                    }.padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (isRunning) {
+                Icon(TablerIcons.Outline.Robot, contentDescription = null, tint = NewTheme.Accent, modifier = Modifier.size(18.dp))
+            } else if (hasError) {
+                Icon(TablerIcons.Outline.AlertTriangle, contentDescription = null, tint = NewTheme.Danger, modifier = Modifier.size(18.dp))
+            } else {
+                Icon(TablerIcons.Outline.Check, contentDescription = null, tint = NewTheme.Success, modifier = Modifier.size(18.dp))
+            }
             ToolNameChip(group.toolName, Modifier.padding(start = 12.dp))
-            Text("${group.activities.size} ${if (group.activities.size == 1) "call" else "calls"}", color = NewTheme.TextSecondary, fontSize = 14.sp, modifier = Modifier.weight(1f).padding(start = 10.dp))
+            Text(
+                "${group.activities.size} ${if (group.activities.size == 1) "call" else "calls"}",
+                color = NewTheme.TextSecondary,
+                fontSize = 14.sp,
+                modifier = Modifier.weight(1f).padding(start = 10.dp),
+            )
             Text(if (isRunning) "Running" else "$done/${group.activities.size}", color = NewTheme.TextMuted, fontSize = 12.sp)
-            Icon(if (open) TablerIcons.Outline.ChevronUp else TablerIcons.Outline.ChevronDown, contentDescription = null, tint = NewTheme.TextMuted, modifier = Modifier.size(18.dp).padding(start = 4.dp))
+            Icon(
+                if (open) TablerIcons.Outline.ChevronUp else TablerIcons.Outline.ChevronDown,
+                contentDescription = null,
+                tint = NewTheme.TextMuted,
+                modifier = Modifier.size(18.dp).padding(start = 4.dp),
+            )
         }
         if (open) {
             Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 10.dp)) {
@@ -161,10 +228,22 @@ private fun ActivityGroupRow(group: ActivityGroup) {
 
 /** The tool's name in a small mono chip. */
 @Composable
-private fun ToolNameChip(name: String, modifier: Modifier = Modifier) {
+private fun ToolNameChip(
+    name: String,
+    modifier: Modifier = Modifier,
+) {
     Text(
-        name, color = NewTheme.TextPrimary, fontSize = 12.sp, fontFamily = ConsoleMonoFamily, fontWeight = FontWeight.Medium,
-        modifier = modifier.clip(RoundedCornerShape(6.dp)).background(Color.White.copy(alpha = 0.08f)).padding(horizontal = 8.dp, vertical = 3.dp),
+        name,
+        color = NewTheme.TextPrimary,
+        fontSize = 12.sp,
+        fontFamily = ConsoleMonoFamily,
+        fontWeight = FontWeight.Medium,
+        modifier =
+            modifier
+                .clip(
+                    RoundedCornerShape(6.dp),
+                ).background(Color.White.copy(alpha = 0.08f))
+                .padding(horizontal = 8.dp, vertical = 3.dp),
     )
 }
 
@@ -174,14 +253,27 @@ private fun ActivityRowItem(activity: SubagentActivityItem) {
     val running = activity.status == "running"
     val done = activity.status == "completed"
     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (running) Icon(TablerIcons.Outline.Robot, contentDescription = null, tint = NewTheme.Accent, modifier = Modifier.size(16.dp))
-        else if (done) Icon(TablerIcons.Outline.Check, contentDescription = null, tint = NewTheme.Success, modifier = Modifier.size(16.dp))
-        else Icon(TablerIcons.Outline.AlertTriangle, contentDescription = null, tint = NewTheme.Danger, modifier = Modifier.size(16.dp))
+        if (running) {
+            Icon(TablerIcons.Outline.Robot, contentDescription = null, tint = NewTheme.Accent, modifier = Modifier.size(16.dp))
+        } else if (done) {
+            Icon(TablerIcons.Outline.Check, contentDescription = null, tint = NewTheme.Success, modifier = Modifier.size(16.dp))
+        } else {
+            Icon(TablerIcons.Outline.AlertTriangle, contentDescription = null, tint = NewTheme.Danger, modifier = Modifier.size(16.dp))
+        }
         ToolNameChip(activity.tool_name, Modifier.padding(start = 10.dp))
         if (summary != null) {
-            Text(summary, color = NewTheme.TextSecondary, fontSize = 12.sp, fontFamily = ConsoleMonoFamily, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 10.dp))
+            Text(
+                summary,
+                color = NewTheme.TextSecondary,
+                fontSize = 12.sp,
+                fontFamily = ConsoleMonoFamily,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(start = 10.dp),
+            )
         } else {
-            androidx.compose.foundation.layout.Spacer(modifier = Modifier.weight(1f))
+            androidx.compose.foundation.layout
+                .Spacer(modifier = Modifier.weight(1f))
         }
         if (activity.error != null) {
             Text("Error", color = NewTheme.Danger, fontSize = 12.sp, modifier = Modifier.padding(start = 6.dp))
@@ -191,16 +283,19 @@ private fun ActivityRowItem(activity: SubagentActivityItem) {
 
 private fun argSummaryOf(args: ByteArray): String? {
     if (args.isEmpty()) return null
-    val o = try {
-        ConsoleJson.parseToJsonElement(String(args, Charsets.UTF_8))
-    } catch (_: Exception) {
-        return null
-    } as? JsonObject ?: return null
+    val o =
+        try {
+            ConsoleJson.parseToJsonElement(String(args, Charsets.UTF_8))
+        } catch (_: Exception) {
+            return null
+        } as? JsonObject ?: return null
+
     fun s(key: String): String? = (o[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
-    val direct = s("command") ?: s("CommandLine") ?: s("path") ?: s("AbsolutePath") ?: s("SearchDirectory")
-        ?: s("TargetFile") ?: s("pattern") ?: s("Pattern") ?: s("Query") ?: s("query") ?: s("url") ?: s("Url")
-        ?: s("question") ?: s("directory") ?: s("SearchPath") ?: s("Prompt") ?: s("prompt") ?: s("filePath")
-        ?: s("targetFile") ?: s("absolutePath")
+    val direct =
+        s("command") ?: s("CommandLine") ?: s("path") ?: s("AbsolutePath") ?: s("SearchDirectory")
+            ?: s("TargetFile") ?: s("pattern") ?: s("Pattern") ?: s("Query") ?: s("query") ?: s("url") ?: s("Url")
+            ?: s("question") ?: s("directory") ?: s("SearchPath") ?: s("Prompt") ?: s("prompt") ?: s("filePath")
+            ?: s("targetFile") ?: s("absolutePath")
     if (direct != null) return if (direct.length > 60) direct.take(57) + "…" else direct
     val firstKey = o.keys.firstOrNull() ?: return null
     val v = o[firstKey].toString()

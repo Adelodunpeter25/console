@@ -24,8 +24,11 @@ import kotlinx.coroutines.launch
  * scroll plumbing so the rule itself is testable.
  */
 internal object TranscriptFollow {
-    fun shouldScroll(hasNewItems: Boolean, viewportShrank: Boolean, activeRun: Boolean): Boolean =
-        hasNewItems || viewportShrank || activeRun
+    fun shouldScroll(
+        hasNewItems: Boolean,
+        viewportShrank: Boolean,
+        activeRun: Boolean,
+    ): Boolean = hasNewItems || viewportShrank || activeRun
 }
 
 /**
@@ -54,7 +57,12 @@ internal class ChatTranscriptScroll(
     /** Jump to the newest message and resume following the run. */
     fun scrollToBottom(scope: CoroutineScope) {
         following = true
-        scope.launch { try { listState.scrollToBottom() } catch (_: Exception) {} }
+        scope.launch {
+            try {
+                listState.scrollToBottom()
+            } catch (_: Exception) {
+            }
+        }
     }
 
     internal fun stopFollowing() {
@@ -75,15 +83,17 @@ internal class ChatTranscriptScroll(
         following = false
         try {
             listState.scrollToItem(position.index, position.offset)
-        } catch (_: Exception) {}
+        } catch (_: Exception) {
+        }
     }
 
     internal fun captureAnchor(sizeBefore: Int) {
-        anchor = ListAnchor(
-            index = listState.firstVisibleItemIndex,
-            offset = listState.firstVisibleItemScrollOffset,
-            sizeBefore = sizeBefore,
-        )
+        anchor =
+            ListAnchor(
+                index = listState.firstVisibleItemIndex,
+                offset = listState.firstVisibleItemScrollOffset,
+                sizeBefore = sizeBefore,
+            )
     }
 
     internal fun clearAnchor() {
@@ -117,31 +127,35 @@ internal fun rememberChatTranscriptScroll(
     isStreaming: Boolean,
     onDragStarted: () -> Unit,
 ): ChatTranscriptScroll {
-    val restored = remember(sessionId) {
-        ScrollMemory.get(sessionId)
-            ?: AppContainer.preferencesStore.loadTranscriptScroll(sessionId)?.also {
-                ScrollMemory.save(sessionId, it.index, it.offset, it.atEnd)
-            }
-    }
-    val listState = key(sessionId) {
-        val initialIndex = when {
-            restored != null && !restored.atEnd -> restored.index
-            displaySize > 0 -> (displaySize - 1).coerceAtLeast(0)
-            else -> 0
+    val restored =
+        remember(sessionId) {
+            ScrollMemory.get(sessionId)
+                ?: AppContainer.preferencesStore.loadTranscriptScroll(sessionId)?.also {
+                    ScrollMemory.save(sessionId, it.index, it.offset, it.atEnd)
+                }
         }
-        val initialOffset = if (restored != null && !restored.atEnd) restored.offset else 0
-        rememberLazyListState(
-            initialFirstVisibleItemIndex = initialIndex,
-            initialFirstVisibleItemScrollOffset = initialOffset,
-        )
-    }
-    val scroll = remember(sessionId, listState) {
-        ChatTranscriptScroll(
-            listState = listState,
-            following = restored?.atEnd ?: true,
-            settled = false,
-        )
-    }
+    val listState =
+        key(sessionId) {
+            val initialIndex =
+                when {
+                    restored != null && !restored.atEnd -> restored.index
+                    displaySize > 0 -> (displaySize - 1).coerceAtLeast(0)
+                    else -> 0
+                }
+            val initialOffset = if (restored != null && !restored.atEnd) restored.offset else 0
+            rememberLazyListState(
+                initialFirstVisibleItemIndex = initialIndex,
+                initialFirstVisibleItemScrollOffset = initialOffset,
+            )
+        }
+    val scroll =
+        remember(sessionId, listState) {
+            ChatTranscriptScroll(
+                listState = listState,
+                following = restored?.atEnd ?: true,
+                settled = false,
+            )
+        }
 
     // Record the position as it moves, but only after the initial position has
     // settled so an unmeasured (0, 0) frame never clobbers the saved position.
@@ -205,7 +219,10 @@ internal fun rememberChatTranscriptScroll(
             previousViewportHeight = viewportHeight
             val shouldFollow = TranscriptFollow.shouldScroll(hasNewItems, viewportShrank, isActiveRun)
             if (scroll.following && !scroll.listState.isScrollInProgress && shouldFollow) {
-                try { scroll.listState.scrollToBottom() } catch (_: Exception) {}
+                try {
+                    scroll.listState.scrollToBottom()
+                } catch (_: Exception) {
+                }
             }
         }
     }
@@ -216,7 +233,10 @@ internal fun rememberChatTranscriptScroll(
             scroll.restoreRememberedPosition(remembered)
         } else {
             scroll.settleAtBottom()
-            try { scroll.listState.scrollToBottom() } catch (_: Exception) {}
+            try {
+                scroll.listState.scrollToBottom()
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -240,7 +260,10 @@ internal fun rememberChatTranscriptScroll(
         val anchor = scroll.anchor ?: return@LaunchedEffect
         val delta = displaySize - anchor.sizeBefore
         if (delta > 0) {
-            try { scroll.listState.scrollToItem(anchor.index + delta, anchor.offset) } catch (_: Exception) {}
+            try {
+                scroll.listState.scrollToItem(anchor.index + delta, anchor.offset)
+            } catch (_: Exception) {
+            }
         }
         scroll.clearAnchor()
     }

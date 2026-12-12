@@ -43,20 +43,21 @@ data class BackgroundWork(
 )
 
 /** Binary bootstrap rows are protobuf now; the JSON path decodes the same shape. */
-fun console.v1.BackgroundWork.toUi(): BackgroundWork = BackgroundWork(
-    id = id,
-    sessionId = session_id,
-    parentRunId = parent_run_id,
-    parentCallId = parent_call_id,
-    kind = kind,
-    status = status,
-    createdAt = created_at,
-    startedAt = started_at,
-    finishedAt = finished_at,
-    summary = summary,
-    error = error,
-    metadata = metadata,
-)
+fun console.v1.BackgroundWork.toUi(): BackgroundWork =
+    BackgroundWork(
+        id = id,
+        sessionId = session_id,
+        parentRunId = parent_run_id,
+        parentCallId = parent_call_id,
+        kind = kind,
+        status = status,
+        createdAt = created_at,
+        startedAt = started_at,
+        finishedAt = finished_at,
+        summary = summary,
+        error = error,
+        metadata = metadata,
+    )
 
 /** One read of a detached shell's buffered output (see the background-work output route). */
 @Serializable
@@ -167,29 +168,36 @@ data class AgentSessionEvent(
     val totalTurns: Int? = null,
 ) {
     val work: BackgroundWork?
-        get() = when (val el = workElement) {
-            is JsonObject -> try {
-                ConsoleJson.decodeFromJsonElement(BackgroundWork.serializer(), el)
-            } catch (_: Exception) {
-                null
+        get() =
+            when (val el = workElement) {
+                is JsonObject ->
+                    try {
+                        ConsoleJson.decodeFromJsonElement(BackgroundWork.serializer(), el)
+                    } catch (_: Exception) {
+                        null
+                    }
+                else -> null
             }
-            else -> null
-        }
 
     val works: List<BackgroundWork>
-        get() = when (val el = workElement) {
-            is JsonArray -> try {
-                ConsoleJson.decodeFromJsonElement(
-                    ListSerializer(BackgroundWork.serializer()),
-                    el,
-                )
-            } catch (_: Exception) {
-                emptyList()
+        get() =
+            when (val el = workElement) {
+                is JsonArray ->
+                    try {
+                        ConsoleJson.decodeFromJsonElement(
+                            ListSerializer(BackgroundWork.serializer()),
+                            el,
+                        )
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                is JsonObject -> listOfNotNull(work)
+                else -> emptyList()
             }
-            is JsonObject -> listOfNotNull(work)
-            else -> emptyList()
-        }
 }
 
 @Serializable
-data class EventError(val message: String, val data: JsonElement? = null)
+data class EventError(
+    val message: String,
+    val data: JsonElement? = null,
+)

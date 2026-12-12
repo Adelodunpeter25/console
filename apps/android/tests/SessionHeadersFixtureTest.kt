@@ -16,17 +16,19 @@ import java.io.File
  * proto/testdata/session and are shared by Go, Rust, and Kotlin.
  */
 class SessionHeadersFixtureTest {
-    private val moshi: Moshi = Moshi.Builder()
-        .add(WireJsonAdapterFactory())
-        .build()
+    private val moshi: Moshi =
+        Moshi
+            .Builder()
+            .add(WireJsonAdapterFactory())
+            .build()
     private val headerAdapter = moshi.adapter(SessionHeader::class.java)
-    private val listAdapter = moshi.adapter<List<SessionHeader>>(
-        Types.newParameterizedType(List::class.java, SessionHeader::class.java),
-    )
+    private val listAdapter =
+        moshi.adapter<List<SessionHeader>>(
+            Types.newParameterizedType(List::class.java, SessionHeader::class.java),
+        )
     private val deleteAdapter = moshi.adapter(SessionDeleteResponse::class.java)
 
-    private fun fixture(name: String): String =
-        File("../../../proto/testdata/session/$name").readText().trim()
+    private fun fixture(name: String): String = File("../../../proto/testdata/session/$name").readText().trim()
 
     @Test
     fun decodesGoldenHeaderFixture() {
@@ -59,18 +61,30 @@ class SessionHeadersFixtureTest {
 
     @Test
     fun ignoresUnknownFields() {
-        val msg = headerAdapter.fromJson(
-            "{\"id\":\"s\",\"title\":\"t\",\"cwd\":\"/\",\"modelId\":\"m\",\"provider\":\"p\",\"approvalMode\":\"a\",\"createdAt\":\"1\",\"updatedAt\":\"2\",\"status\":\"done\",\"futureField\":1}",
-        )!!
+        val msg =
+            headerAdapter.fromJson(
+                "{\"id\":\"s\",\"title\":\"t\",\"cwd\":\"/\",\"modelId\":\"m\",\"provider\":\"p\",\"approvalMode\":\"a\",\"createdAt\":\"1\",\"updatedAt\":\"2\",\"status\":\"done\",\"futureField\":1}",
+            )!!
         assertEquals("s", msg.id)
         assertNull(msg.project_id)
     }
 
     @Test
     fun serializesCamelCaseStrings() {
-        val encoded = headerAdapter.toJson(
-            SessionHeader(id = "s1", title = "t", cwd = "/", model_id = "m", provider = "p", approval_mode = "a", created_at = 1L, updated_at = 2L, status = "working"),
-        )
+        val encoded =
+            headerAdapter.toJson(
+                SessionHeader(
+                    id = "s1",
+                    title = "t",
+                    cwd = "/",
+                    model_id = "m",
+                    provider = "p",
+                    approval_mode = "a",
+                    created_at = 1L,
+                    updated_at = 2L,
+                    status = "working",
+                ),
+            )
         assertTrue("unexpected encoding: $encoded", encoded.contains("createdAt"))
         assertTrue("unexpected encoding: $encoded", !encoded.contains("messageCount"))
     }

@@ -50,8 +50,12 @@ internal fun ChatScrollPill(
 ) {
     val shape = RoundedCornerShape(18.dp)
     Row(
-        modifier = modifier.height(36.dp).clip(shape).background(NewTheme.Raised)
-            .border(1.dp, Color.White.copy(alpha = 0.1f), shape),
+        modifier =
+            modifier
+                .height(36.dp)
+                .clip(shape)
+                .background(NewTheme.Raised)
+                .border(1.dp, Color.White.copy(alpha = 0.1f), shape),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PillSection(TablerIcons.Outline.ListIcon, "Jump to prompt", onOpenPrompts)
@@ -63,7 +67,11 @@ internal fun ChatScrollPill(
 }
 
 @Composable
-private fun PillSection(icon: ImageVector, description: String, onClick: () -> Unit) {
+private fun PillSection(
+    icon: ImageVector,
+    description: String,
+    onClick: () -> Unit,
+) {
     Box(
         modifier = Modifier.width(38.dp).height(36.dp).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -90,7 +98,13 @@ internal fun PromptsSheet(
             modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Prompts", color = NewTheme.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Text(
+                "Prompts",
+                color = NewTheme.TextPrimary,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+            )
             if (!prompts.isNullOrEmpty()) {
                 Text("${prompts.size} ${if (prompts.size == 1) "prompt" else "prompts"}", color = NewTheme.TextMuted, fontSize = 14.sp)
             }
@@ -107,8 +121,12 @@ internal fun PromptsSheet(
         LazyColumn(state = listState, modifier = Modifier.weight(1f, fill = false)) {
             itemsIndexed(prompts, key = { _, prompt -> prompt.id }) { index, prompt ->
                 Row(
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                        .clickable { onSelect(prompts.size - 1 - index) }.padding(horizontal = 4.dp, vertical = 12.dp),
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onSelect(prompts.size - 1 - index) }
+                            .padding(horizontal = 4.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.Top,
                 ) {
                     Text(

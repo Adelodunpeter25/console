@@ -336,6 +336,7 @@ pub struct ComposerInput {
     pub(crate) hovered_mention: Option<usize>,
     /// Hover state of the `[Image N]` chips: delay, card and picture cache.
     pub(crate) image_hover: Entity<crate::common::image_hover::ImageChipHover>,
+    pub(crate) text_hover: Entity<crate::common::text_hover::TextChipHover>,
     pub(crate) selected_word_range: Option<Range<usize>>,
     pub(crate) history: EditHistory,
     pub(crate) prompt_history: PromptHistory,
@@ -410,6 +411,7 @@ impl ComposerInput {
             is_selecting: false,
             hovered_mention: None,
             image_hover: cx.new(|_| crate::common::image_hover::ImageChipHover::default()),
+            text_hover: cx.new(|_| crate::common::text_hover::TextChipHover::default()),
             selected_word_range: None,
             history: EditHistory::default(),
             prompt_history: PromptHistory::default(),
@@ -1981,6 +1983,32 @@ impl ComposerInput {
         Some(gpui::deferred(card).with_priority(100).into_any_element())
     }
 
+    /// The text card shown above a hovered pasted-text or file chip.
+    fn text_hover_card(
+        &mut self,
+        cx: &mut Context<Self>,
+        theme: Theme,
+    ) -> Option<gpui::AnyElement> {
+        if self.mode != FieldMode::Composer {
+            return None;
+        }
+        let layout = self.last_layout.as_ref()?;
+        let mentions = &self.mentions;
+        let state = self.text_hover.clone();
+        let card = crate::common::text_hover::open_card(
+            &state,
+            |path| {
+                let mention = mentions.iter().find(|m| m.path == path)?;
+                crate::markdown::render::range_rects(layout, &mention.range, 3.0, 1.0)
+                    .first()
+                    .copied()
+            },
+            theme,
+            cx,
+        )?;
+        Some(gpui::deferred(card).with_priority(100).into_any_element())
+    }
+
     /// The mention chip under `position`, and whether the point is on its
     /// leading icon cell (the close button shown on hover).
     pub(crate) fn mention_chip_at(
@@ -2199,6 +2227,7 @@ impl Render for ComposerInput {
         let theme = Theme::current(cx);
         self.rendered_focused = self.focus_handle.is_focused(window);
         let image_hover_card = self.image_hover_card(cx, theme);
+        let text_hover_card = self.text_hover_card(cx, theme);
         let input = cx.entity();
         let context_menu_input = input.clone();
         let scroll_handle = self.scroll_handle.clone();
@@ -2281,7 +2310,8 @@ impl Render for ComposerInput {
                 .w_full()
                 .child(field)
                 .children(scrollbar)
-                .children(image_hover_card),
+                .children(image_hover_card)
+                .children(text_hover_card),
             "composer-context-menu",
             &self.context_menu,
             move |cx| {

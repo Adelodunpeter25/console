@@ -452,6 +452,14 @@ impl Render for ConsoleDesktopApp {
                 move |event: &MouseMoveEvent, _, cx| {
                     if let Some(app) = entity.upgrade() {
                         app.update(cx, |this, cx| {
+                            // A release outside the window never reaches on_mouse_up.
+                            if event.pressed_button != Some(MouseButton::Left) {
+                                let released =
+                                    this.finish_sidebar_resize() | this.finish_split_resize();
+                                if released {
+                                    cx.notify();
+                                }
+                            }
                             let sidebar_changed = this.resize_sidebar(f32::from(event.position.x));
                             let split_changed = this.resize_split_drag(event.position);
                             if sidebar_changed || split_changed {
@@ -875,6 +883,7 @@ impl Render for ConsoleDesktopApp {
                                     .with_tab_menu(on_tab_menu)
                                     .with_zoomed_pane(zoomed_pane)
                                     .with_new_pane(new_split_pane)
+                                    .with_resizing(self.split_resize.is_some())
                                     .with_new_tab_menu({
                                         let entity = entity.clone();
                                         let menus = new_tab_menus;
@@ -890,7 +899,12 @@ impl Render for ConsoleDesktopApp {
                                         }
                                     })
                                     .with_resize_split(
-                                        move |split_id, direction, start_pos, extent, _window, cx| {
+                                        move |split_id,
+                                              direction,
+                                              start_pos,
+                                              extent,
+                                              _window,
+                                              cx| {
                                             if let Some(app) = entity_for_split.upgrade() {
                                                 app.update(cx, |this, cx| {
                                                     this.begin_split_resize(

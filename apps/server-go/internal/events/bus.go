@@ -34,6 +34,7 @@ const (
 	EntityPort         = "port"
 	EntityAutomation   = "automation"
 	EntityWebhook      = "webhook"
+	EntityPrompt       = "prompt"
 )
 
 const (

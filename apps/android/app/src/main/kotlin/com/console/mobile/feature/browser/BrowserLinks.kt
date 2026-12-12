@@ -16,8 +16,7 @@ private val BROWSER_SCHEMES = setOf("http", "https", "ws", "wss")
  * Everything else — `mailto:`, `tel:`, `intent:` — is a job for a system app,
  * which is where every link went before there was a browser.
  */
-fun opensInBrowser(url: String): Boolean =
-    url.substringBefore(':', "").lowercase() in BROWSER_SCHEMES
+fun opensInBrowser(url: String): Boolean = url.substringBefore(':', "").lowercase() in BROWSER_SCHEMES
 
 /**
  * The `LocalUriHandler` for a subtree: web and socket links open in the
@@ -50,7 +49,10 @@ class BrowserUriHandler(
  * about as often as it writes a real URL — and a bare
  * `ActivityNotFoundException` from inside a bubble would take the app down.
  */
-fun handOffToSystem(handler: UriHandler, url: String) {
+fun handOffToSystem(
+    handler: UriHandler,
+    url: String,
+) {
     runCatching { handler.openUri(url) }
         .onFailure { Log.w(LOG_TAG, "no app handles $url") }
 }

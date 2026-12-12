@@ -412,6 +412,289 @@ func (x *UsageReport) GetLimits() []*UsageLimit {
 	return nil
 }
 
+// Token usage stats (/api/usage/stats): tokens and cache only, no pricing.
+// Aggregated server-side from per-run records; clients render verbatim.
+type UsageTotals struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Runs       int32                  `protobuf:"varint,1,opt,name=runs,proto3" json:"runs,omitempty"`
+	Turns      int32                  `protobuf:"varint,2,opt,name=turns,proto3" json:"turns,omitempty"`
+	Input      int64                  `protobuf:"varint,3,opt,name=input,proto3" json:"input,omitempty"`
+	CacheRead  int64                  `protobuf:"varint,4,opt,name=cache_read,json=cacheRead,proto3" json:"cache_read,omitempty"`
+	CacheWrite int64                  `protobuf:"varint,5,opt,name=cache_write,json=cacheWrite,proto3" json:"cache_write,omitempty"`
+	Output     int64                  `protobuf:"varint,6,opt,name=output,proto3" json:"output,omitempty"`
+	// input + cache_read + cache_write.
+	Processed int64 `protobuf:"varint,7,opt,name=processed,proto3" json:"processed,omitempty"`
+	// cache_read / processed as 0..100; 0 when nothing was processed.
+	HitRate       float64 `protobuf:"fixed64,8,opt,name=hit_rate,json=hitRate,proto3" json:"hit_rate,omitempty"`
+	ColdMisses    int32   `protobuf:"varint,9,opt,name=cold_misses,json=coldMisses,proto3" json:"cold_misses,omitempty"`
+	MissTurns     int32   `protobuf:"varint,10,opt,name=miss_turns,json=missTurns,proto3" json:"miss_turns,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UsageTotals) Reset() {
+	*x = UsageTotals{}
+	mi := &file_console_v1_usage_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UsageTotals) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UsageTotals) ProtoMessage() {}
+
+func (x *UsageTotals) ProtoReflect() protoreflect.Message {
+	mi := &file_console_v1_usage_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UsageTotals.ProtoReflect.Descriptor instead.
+func (*UsageTotals) Descriptor() ([]byte, []int) {
+	return file_console_v1_usage_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *UsageTotals) GetRuns() int32 {
+	if x != nil {
+		return x.Runs
+	}
+	return 0
+}
+
+func (x *UsageTotals) GetTurns() int32 {
+	if x != nil {
+		return x.Turns
+	}
+	return 0
+}
+
+func (x *UsageTotals) GetInput() int64 {
+	if x != nil {
+		return x.Input
+	}
+	return 0
+}
+
+func (x *UsageTotals) GetCacheRead() int64 {
+	if x != nil {
+		return x.CacheRead
+	}
+	return 0
+}
+
+func (x *UsageTotals) GetCacheWrite() int64 {
+	if x != nil {
+		return x.CacheWrite
+	}
+	return 0
+}
+
+func (x *UsageTotals) GetOutput() int64 {
+	if x != nil {
+		return x.Output
+	}
+	return 0
+}
+
+func (x *UsageTotals) GetProcessed() int64 {
+	if x != nil {
+		return x.Processed
+	}
+	return 0
+}
+
+func (x *UsageTotals) GetHitRate() float64 {
+	if x != nil {
+		return x.HitRate
+	}
+	return 0
+}
+
+func (x *UsageTotals) GetColdMisses() int32 {
+	if x != nil {
+		return x.ColdMisses
+	}
+	return 0
+}
+
+func (x *UsageTotals) GetMissTurns() int32 {
+	if x != nil {
+		return x.MissTurns
+	}
+	return 0
+}
+
+// One row of a breakdown. key is a day (YYYY-MM-DD, UTC), "provider/model",
+// a provider id or a session id depending on the list it sits in.
+type UsageBucket struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Key    string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	Totals *UsageTotals           `protobuf:"bytes,2,opt,name=totals,proto3" json:"totals,omitempty"`
+	// Share of the window's processed tokens, 0..100.
+	Share         float64 `protobuf:"fixed64,3,opt,name=share,proto3" json:"share,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UsageBucket) Reset() {
+	*x = UsageBucket{}
+	mi := &file_console_v1_usage_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UsageBucket) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UsageBucket) ProtoMessage() {}
+
+func (x *UsageBucket) ProtoReflect() protoreflect.Message {
+	mi := &file_console_v1_usage_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UsageBucket.ProtoReflect.Descriptor instead.
+func (*UsageBucket) Descriptor() ([]byte, []int) {
+	return file_console_v1_usage_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *UsageBucket) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *UsageBucket) GetTotals() *UsageTotals {
+	if x != nil {
+		return x.Totals
+	}
+	return nil
+}
+
+func (x *UsageBucket) GetShare() float64 {
+	if x != nil {
+		return x.Share
+	}
+	return 0
+}
+
+type UsageStats struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Days          int32                  `protobuf:"varint,1,opt,name=days,proto3" json:"days,omitempty"`
+	From          int64                  `protobuf:"varint,2,opt,name=from,proto3" json:"from,omitempty"`
+	To            int64                  `protobuf:"varint,3,opt,name=to,proto3" json:"to,omitempty"`
+	Totals        *UsageTotals           `protobuf:"bytes,4,opt,name=totals,proto3" json:"totals,omitempty"`
+	Daily         []*UsageBucket         `protobuf:"bytes,5,rep,name=daily,proto3" json:"daily,omitempty"`
+	Models        []*UsageBucket         `protobuf:"bytes,6,rep,name=models,proto3" json:"models,omitempty"`
+	Providers     []*UsageBucket         `protobuf:"bytes,7,rep,name=providers,proto3" json:"providers,omitempty"`
+	Sessions      []*UsageBucket         `protobuf:"bytes,8,rep,name=sessions,proto3" json:"sessions,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UsageStats) Reset() {
+	*x = UsageStats{}
+	mi := &file_console_v1_usage_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UsageStats) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UsageStats) ProtoMessage() {}
+
+func (x *UsageStats) ProtoReflect() protoreflect.Message {
+	mi := &file_console_v1_usage_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UsageStats.ProtoReflect.Descriptor instead.
+func (*UsageStats) Descriptor() ([]byte, []int) {
+	return file_console_v1_usage_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *UsageStats) GetDays() int32 {
+	if x != nil {
+		return x.Days
+	}
+	return 0
+}
+
+func (x *UsageStats) GetFrom() int64 {
+	if x != nil {
+		return x.From
+	}
+	return 0
+}
+
+func (x *UsageStats) GetTo() int64 {
+	if x != nil {
+		return x.To
+	}
+	return 0
+}
+
+func (x *UsageStats) GetTotals() *UsageTotals {
+	if x != nil {
+		return x.Totals
+	}
+	return nil
+}
+
+func (x *UsageStats) GetDaily() []*UsageBucket {
+	if x != nil {
+		return x.Daily
+	}
+	return nil
+}
+
+func (x *UsageStats) GetModels() []*UsageBucket {
+	if x != nil {
+		return x.Models
+	}
+	return nil
+}
+
+func (x *UsageStats) GetProviders() []*UsageBucket {
+	if x != nil {
+		return x.Providers
+	}
+	return nil
+}
+
+func (x *UsageStats) GetSessions() []*UsageBucket {
+	if x != nil {
+		return x.Sessions
+	}
+	return nil
+}
+
 var File_console_v1_usage_proto protoreflect.FileDescriptor
 
 const file_console_v1_usage_proto_rawDesc = "" +
@@ -462,7 +745,37 @@ const file_console_v1_usage_proto_rawDesc = "" +
 	"\bprovider\x18\x01 \x01(\tR\bprovider\x12\x1d\n" +
 	"\n" +
 	"fetched_at\x18\x02 \x01(\x03R\tfetchedAt\x12.\n" +
-	"\x06limits\x18\x03 \x03(\v2\x16.console.v1.UsageLimitR\x06limitsBUZSgithub.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1;consolev1b\x06proto3"
+	"\x06limits\x18\x03 \x03(\v2\x16.console.v1.UsageLimitR\x06limits\"\x9e\x02\n" +
+	"\vUsageTotals\x12\x12\n" +
+	"\x04runs\x18\x01 \x01(\x05R\x04runs\x12\x14\n" +
+	"\x05turns\x18\x02 \x01(\x05R\x05turns\x12\x14\n" +
+	"\x05input\x18\x03 \x01(\x03R\x05input\x12\x1d\n" +
+	"\n" +
+	"cache_read\x18\x04 \x01(\x03R\tcacheRead\x12\x1f\n" +
+	"\vcache_write\x18\x05 \x01(\x03R\n" +
+	"cacheWrite\x12\x16\n" +
+	"\x06output\x18\x06 \x01(\x03R\x06output\x12\x1c\n" +
+	"\tprocessed\x18\a \x01(\x03R\tprocessed\x12\x19\n" +
+	"\bhit_rate\x18\b \x01(\x01R\ahitRate\x12\x1f\n" +
+	"\vcold_misses\x18\t \x01(\x05R\n" +
+	"coldMisses\x12\x1d\n" +
+	"\n" +
+	"miss_turns\x18\n" +
+	" \x01(\x05R\tmissTurns\"f\n" +
+	"\vUsageBucket\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12/\n" +
+	"\x06totals\x18\x02 \x01(\v2\x17.console.v1.UsageTotalsR\x06totals\x12\x14\n" +
+	"\x05share\x18\x03 \x01(\x01R\x05share\"\xc1\x02\n" +
+	"\n" +
+	"UsageStats\x12\x12\n" +
+	"\x04days\x18\x01 \x01(\x05R\x04days\x12\x12\n" +
+	"\x04from\x18\x02 \x01(\x03R\x04from\x12\x0e\n" +
+	"\x02to\x18\x03 \x01(\x03R\x02to\x12/\n" +
+	"\x06totals\x18\x04 \x01(\v2\x17.console.v1.UsageTotalsR\x06totals\x12-\n" +
+	"\x05daily\x18\x05 \x03(\v2\x17.console.v1.UsageBucketR\x05daily\x12/\n" +
+	"\x06models\x18\x06 \x03(\v2\x17.console.v1.UsageBucketR\x06models\x125\n" +
+	"\tproviders\x18\a \x03(\v2\x17.console.v1.UsageBucketR\tproviders\x123\n" +
+	"\bsessions\x18\b \x03(\v2\x17.console.v1.UsageBucketR\bsessionsBUZSgithub.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1;consolev1b\x06proto3"
 
 var (
 	file_console_v1_usage_proto_rawDescOnce sync.Once
@@ -476,24 +789,33 @@ func file_console_v1_usage_proto_rawDescGZIP() []byte {
 	return file_console_v1_usage_proto_rawDescData
 }
 
-var file_console_v1_usage_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
+var file_console_v1_usage_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_console_v1_usage_proto_goTypes = []any{
 	(*UsageWindow)(nil), // 0: console.v1.UsageWindow
 	(*UsageAmount)(nil), // 1: console.v1.UsageAmount
 	(*UsageScope)(nil),  // 2: console.v1.UsageScope
 	(*UsageLimit)(nil),  // 3: console.v1.UsageLimit
 	(*UsageReport)(nil), // 4: console.v1.UsageReport
+	(*UsageTotals)(nil), // 5: console.v1.UsageTotals
+	(*UsageBucket)(nil), // 6: console.v1.UsageBucket
+	(*UsageStats)(nil),  // 7: console.v1.UsageStats
 }
 var file_console_v1_usage_proto_depIdxs = []int32{
-	2, // 0: console.v1.UsageLimit.scope:type_name -> console.v1.UsageScope
-	0, // 1: console.v1.UsageLimit.window:type_name -> console.v1.UsageWindow
-	1, // 2: console.v1.UsageLimit.amount:type_name -> console.v1.UsageAmount
-	3, // 3: console.v1.UsageReport.limits:type_name -> console.v1.UsageLimit
-	4, // [4:4] is the sub-list for method output_type
-	4, // [4:4] is the sub-list for method input_type
-	4, // [4:4] is the sub-list for extension type_name
-	4, // [4:4] is the sub-list for extension extendee
-	0, // [0:4] is the sub-list for field type_name
+	2,  // 0: console.v1.UsageLimit.scope:type_name -> console.v1.UsageScope
+	0,  // 1: console.v1.UsageLimit.window:type_name -> console.v1.UsageWindow
+	1,  // 2: console.v1.UsageLimit.amount:type_name -> console.v1.UsageAmount
+	3,  // 3: console.v1.UsageReport.limits:type_name -> console.v1.UsageLimit
+	5,  // 4: console.v1.UsageBucket.totals:type_name -> console.v1.UsageTotals
+	5,  // 5: console.v1.UsageStats.totals:type_name -> console.v1.UsageTotals
+	6,  // 6: console.v1.UsageStats.daily:type_name -> console.v1.UsageBucket
+	6,  // 7: console.v1.UsageStats.models:type_name -> console.v1.UsageBucket
+	6,  // 8: console.v1.UsageStats.providers:type_name -> console.v1.UsageBucket
+	6,  // 9: console.v1.UsageStats.sessions:type_name -> console.v1.UsageBucket
+	10, // [10:10] is the sub-list for method output_type
+	10, // [10:10] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_console_v1_usage_proto_init() }
@@ -511,7 +833,7 @@ func file_console_v1_usage_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_console_v1_usage_proto_rawDesc), len(file_console_v1_usage_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   5,
+			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

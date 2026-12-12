@@ -39,23 +39,33 @@ data class SetupState(
     val isComplete: Boolean get() = hasProject && hasProvider && hasGithub
 }
 
-class SetupStateHolder(initial: SetupState = SetupState()) {
+class SetupStateHolder(
+    initial: SetupState = SetupState(),
+) {
     private val _state = MutableStateFlow(initial)
     val state: StateFlow<SetupState> = _state.asStateFlow()
 
-    fun open(envId: String, serverName: String?) {
-        _state.value = SetupState(
-            activeEnvId = envId,
-            serverName = serverName,
-            loading = true,
-        )
+    fun open(
+        envId: String,
+        serverName: String?,
+    ) {
+        _state.value =
+            SetupState(
+                activeEnvId = envId,
+                serverName = serverName,
+                loading = true,
+            )
     }
 
     fun patch(update: (SetupState) -> SetupState) {
         _state.update(update)
     }
 
-    fun resolve(hasProject: Boolean, hasProvider: Boolean, hasGithub: Boolean) {
+    fun resolve(
+        hasProject: Boolean,
+        hasProvider: Boolean,
+        hasGithub: Boolean,
+    ) {
         _state.update { it.copy(hasProject = hasProject, hasProvider = hasProvider, hasGithub = hasGithub, loading = false) }
     }
 

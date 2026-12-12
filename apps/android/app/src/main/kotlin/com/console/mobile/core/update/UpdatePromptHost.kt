@@ -16,16 +16,16 @@ fun UpdatePromptHost() {
             ConfirmPrompt(
                 title = "Update Available",
                 message = "Console ${item.manifest.versionName} is available. Would you like to download it now?",
-                buttons = listOf(
-                    ConfirmButton(text = "Later", cancel = true, onPress = { AppUpdateManager.dismissPrompt() }),
-                    ConfirmButton(text = "Download", onPress = {
-                        AppUpdateManager.dismissPrompt()
-                        AppUpdateManager.downloadAndInstall(item.manifest)
-                    }),
-                ),
+                buttons =
+                    listOf(
+                        ConfirmButton(text = "Later", cancel = true, onPress = { AppUpdateManager.dismissPrompt() }),
+                        ConfirmButton(text = "Download", onPress = {
+                            AppUpdateManager.dismissPrompt()
+                            AppUpdateManager.downloadAndInstall(item.manifest)
+                        }),
+                    ),
                 onDismiss = { AppUpdateManager.dismissPrompt() },
             )
         }
-
     }
 }

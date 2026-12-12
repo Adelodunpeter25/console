@@ -28,7 +28,7 @@ import (
 )
 
 func fsTreeEntryToProto(e types.FsTreeEntry) *consolev1.FsTreeEntry {
-	out := &consolev1.FsTreeEntry{Name: e.Name, Path: e.Path, IsDir: e.IsDir}
+	out := &consolev1.FsTreeEntry{Name: e.Name, Path: e.Path, IsDir: e.IsDir, IsHidden: e.Hidden}
 	if !e.IsDir {
 		kind := string(fssvc.PreviewKindForPath(e.Path))
 		out.PreviewKind = &kind
@@ -233,8 +233,8 @@ func RegisterFsRoutes(app *fiber.App, fs *fssvc.FsService, watch *fssvc.FsWatchS
 
 		// Re-listing and re-encoding a deep tree is expensive and clients refetch
 		// it on every fs event, so serve the encoded body until the watcher sees
-		// a change. Hidden listings include ignored dirs the watcher skips, so
-		// they are never cached.
+		// a change. Hidden listings include dotfiles the watcher skips, so they
+		// are never cached.
 		cacheable := !hidden
 		key := fmt.Sprintf("%s|%d|%d|%t", dirPath, maxDepth, maxEntries, withSizes)
 		var version uint64

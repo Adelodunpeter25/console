@@ -2,10 +2,7 @@ package com.console.mobile
 
 import com.console.mobile.data.model.toUi
 import com.squareup.moshi.Moshi
-import com.squareup.moshi.Types
 import com.squareup.wire.WireJsonAdapterFactory
-import console.v1.AgentMessage as WireMessage
-import console.v1.ToolCall as WireToolCall
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -13,19 +10,22 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import console.v1.AgentMessage as WireMessage
+import console.v1.ToolCall as WireToolCall
 
 /**
  * Golden-fixture tests for the messages migration. Fixtures live in
  * proto/testdata/message and are shared by Go, Rust, and Kotlin.
  */
 class MessagesFixtureTest {
-    private val moshi: Moshi = Moshi.Builder()
-        .add(WireJsonAdapterFactory())
-        .build()
+    private val moshi: Moshi =
+        Moshi
+            .Builder()
+            .add(WireJsonAdapterFactory())
+            .build()
     private val messageAdapter = moshi.adapter(WireMessage::class.java)
 
-    private fun fixture(name: String): String =
-        File("../../../proto/testdata/message/$name").readText().trim()
+    private fun fixture(name: String): String = File("../../../proto/testdata/message/$name").readText().trim()
 
     @Test
     fun decodesGoldenUserFixture() {
@@ -38,9 +38,12 @@ class MessagesFixtureTest {
 
     @Test
     fun userMessageCarriesItsApprovalMode() {
-        val ui = messageAdapter.fromJson(
-            "{\"user\":{\"content\":\"plan it\",\"approvalMode\":\"plan-mode\"}}",
-        )!!.toUi()!!
+        val ui =
+            messageAdapter
+                .fromJson(
+                    "{\"user\":{\"content\":\"plan it\",\"approvalMode\":\"plan-mode\"}}",
+                )!!
+                .toUi()!!
         check(ui is com.console.mobile.data.model.UserMessage)
         assertEquals("plan-mode", ui.approvalMode)
         // Stored before the server recorded the mode: unknown, not plan.
@@ -56,7 +59,14 @@ class MessagesFixtureTest {
         assertEquals(3, ui.content.size)
         val call = (ui.content[2] as com.console.mobile.data.model.ToolCallPart).call
         assertEquals("c1", call.id)
-        assertEquals("/a", call.arguments?.jsonObject?.get("path")?.jsonPrimitive?.content)
+        assertEquals(
+            "/a",
+            call.arguments
+                ?.jsonObject
+                ?.get("path")
+                ?.jsonPrimitive
+                ?.content,
+        )
     }
 
     @Test
@@ -64,14 +74,25 @@ class MessagesFixtureTest {
         val ui = messageAdapter.fromJson(fixture("toolresult.json"))!!.toUi()!!
         check(ui is com.console.mobile.data.model.ToolResultMessage)
         assertEquals("c1", ui.results[0].toolCallId)
-        assertEquals(true, ui.results[0].content?.jsonObject?.get("ok")?.jsonPrimitive?.boolean)
+        assertEquals(
+            true,
+            ui.results[0]
+                .content
+                ?.jsonObject
+                ?.get("ok")
+                ?.jsonPrimitive
+                ?.boolean,
+        )
     }
 
     @Test
     fun decodesAnnotationsAndIgnoresUnknownFields() {
-        val ui = messageAdapter.fromJson(
-            "{\"user\":{\"content\":\"x\",\"annotations\":[{\"id\":\"a\",\"selector\":\"div.button\"}]},\"futureField\":1}",
-        )!!.toUi()!!
+        val ui =
+            messageAdapter
+                .fromJson(
+                    "{\"user\":{\"content\":\"x\",\"annotations\":[{\"id\":\"a\",\"selector\":\"div.button\"}]},\"futureField\":1}",
+                )!!
+                .toUi()!!
         check(ui is com.console.mobile.data.model.UserMessage)
         assertEquals("x", ui.content)
         assertEquals(1, ui.annotations.size)
@@ -82,23 +103,31 @@ class MessagesFixtureTest {
     @Test
     fun serializesBytesAsBase64() {
         // Tool arguments cross as raw JSON bytes (base64 on the wire).
-        val encoded = messageAdapter.toJson(
-            WireMessage(
-                message = WireMessage.Message.Assistant(
-                    console.v1.AgentAssistantMessage(
-                        id = "m1",
-                        content = listOf(
-                            console.v1.AssistantContentPart(
-                                part = console.v1.AssistantContentPart.Part.ToolCall(
-                                    WireToolCall(id = "c1", name = "read_file", arguments = okio.Buffer().writeUtf8("{\"path\":\"/a\"}").readByteString()),
-                                ),
+        val encoded =
+            messageAdapter.toJson(
+                WireMessage(
+                    message =
+                        WireMessage.Message.Assistant(
+                            console.v1.AgentAssistantMessage(
+                                id = "m1",
+                                content =
+                                    listOf(
+                                        console.v1.AssistantContentPart(
+                                            part =
+                                                console.v1.AssistantContentPart.Part.ToolCall(
+                                                    WireToolCall(
+                                                        id = "c1",
+                                                        name = "read_file",
+                                                        arguments = okio.Buffer().writeUtf8("{\"path\":\"/a\"}").readByteString(),
+                                                    ),
+                                                ),
+                                        ),
+                                    ),
+                                stop_reason = "stop",
                             ),
                         ),
-                        stop_reason = "stop",
-                    ),
                 ),
-            ),
-        )
+            )
         assertTrue("unexpected encoding: $encoded", encoded.contains("eyJwYXRoIjoiL2EifQ=="))
     }
 }

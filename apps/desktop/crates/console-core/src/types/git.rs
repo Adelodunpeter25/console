@@ -47,6 +47,9 @@ pub struct ChangesRow {
     /// The patch was asked for and did not arrive. Distinguishes a failed
     /// fetch from one still in flight, which an empty patch cannot.
     pub diff_failed: bool,
+    /// Why there is no patch to draw when it is not a failure, e.g. too large
+    /// for the source to send. Shown in place of the patch.
+    pub diff_note: Option<String>,
 }
 
 impl ChangesRow {
@@ -82,6 +85,7 @@ pub fn git_change_rows(files: &[GitFileEntry], repo_path: Option<&str>) -> Vec<C
                 deletions: f.deletions.unwrap_or(0),
                 diff_text: None,
                 diff_failed: false,
+                diff_note: None,
             }
         })
         .collect()

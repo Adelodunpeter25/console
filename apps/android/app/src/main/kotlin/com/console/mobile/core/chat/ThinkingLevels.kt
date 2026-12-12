@@ -1,6 +1,6 @@
 package com.console.mobile.core.chat
 
-/**
+/*
  * Thinking-level helpers. Nothing here knows which levels exist: the backend
  * sends each model's `supported_thinking_levels` and `default_thinking_level`,
  * and these functions only work out where the user is within that list.
@@ -8,7 +8,11 @@ package com.console.mobile.core.chat
  */
 
 /** The level in force: the saved one if the model still offers it, else the model's default, else the first. */
-fun effectiveThinkingLevel(supported: List<String>, saved: String?, default: String?): String? {
+fun effectiveThinkingLevel(
+    supported: List<String>,
+    saved: String?,
+    default: String?,
+): String? {
     if (supported.isEmpty()) return null
     return saved?.takeIf { it in supported }
         ?: default?.takeIf { it in supported }
@@ -25,22 +29,28 @@ fun effectiveThinkingLevel(supported: List<String>, saved: String?, default: Str
  * constructor — NOT a ULong, which `Color(ULong)` would misread as an
  * already-packed color and crash in `toArgb` (see `Color.getColorSpace`).
  */
-fun thinkingLevelColorHex(level: String): Long = when (level) {
-    "minimal" -> 0xFF2DD4BF // Mint / Teal
-    "low" -> 0xFF38BDF8 // Sky Blue
-    "medium" -> 0xFF818CF8 // Indigo
-    "high" -> 0xFFC084FC // Violet / Purple
-    "xhigh" -> 0xFFF472B6 // Fuchsia / Magenta
-    "max" -> 0xFFFBBF24 // Warm Amber / Gold
-    else -> 0xFF575757 // Off / unknown: muted ghost
-}
+fun thinkingLevelColorHex(level: String): Long =
+    when (level) {
+        "minimal" -> 0xFF2DD4BF // Mint / Teal
+        "low" -> 0xFF38BDF8 // Sky Blue
+        "medium" -> 0xFF818CF8 // Indigo
+        "high" -> 0xFFC084FC // Violet / Purple
+        "xhigh" -> 0xFFF472B6 // Fuchsia / Magenta
+        "max" -> 0xFFFBBF24 // Warm Amber / Gold
+        else -> 0xFF575757 // Off / unknown: muted ghost
+    }
 
 /** Whole-number percent (the server sends 0..100) for the ring; null until known. */
-fun contextPercent(usedTokens: Int, contextWindow: Int, percentUsed: Double): Int? {
-    val pct = when {
-        percentUsed > 0.0 -> percentUsed
-        contextWindow > 0 -> usedTokens * 100.0 / contextWindow
-        else -> return null
-    }
+fun contextPercent(
+    usedTokens: Int,
+    contextWindow: Int,
+    percentUsed: Double,
+): Int? {
+    val pct =
+        when {
+            percentUsed > 0.0 -> percentUsed
+            contextWindow > 0 -> usedTokens * 100.0 / contextWindow
+            else -> return null
+        }
     return pct.toInt().coerceIn(0, 100)
 }

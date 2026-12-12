@@ -19,7 +19,12 @@ internal object ScrollMemory {
 
     fun get(key: String): Position? = positions[key]
 
-    fun save(key: String, index: Int, offset: Int, atEnd: Boolean = false) {
+    fun save(
+        key: String,
+        index: Int,
+        offset: Int,
+        atEnd: Boolean = false,
+    ) {
         positions[key] = Position(index, offset, atEnd)
     }
 }

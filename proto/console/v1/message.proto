@@ -62,6 +62,10 @@ message AgentUserMessage {
   optional string source = 7;
   // Human label for a synthetic wake turn (e.g. "Bash tool completed, continuing agent").
   optional string wake_label = 8;
+  // Changes to the system prompt's sections since the previous turn (rules,
+  // skills, model...). The model sees it ahead of the message text; clients
+  // never render it. Sent as an addition so the cached prefix is untouched.
+  optional string prompt_update = 9;
 }
 
 message TextPart {
@@ -119,6 +123,19 @@ message AgentAssistantMessage {
   // Absent when the provider reported no usage or the stream was too short
   // to be meaningful.
   optional double tok_per_sec = 4;
+  // Provider-reported token usage of this turn. Compaction reads the last one
+  // to know the real prompt size instead of estimating it.
+  optional TurnUsage usage = 5;
+}
+
+message TurnUsage {
+  int32 input = 1;
+  int32 cache_read = 2;
+  int32 cache_write = 3;
+  int32 output = 4;
+  optional int32 reasoning_tokens = 5;
+  int32 total_tokens = 6;
+  string cache_status = 7;
 }
 
 // VisualPart is a client-rendered artifact attached to a tool result. It is

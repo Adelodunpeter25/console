@@ -93,21 +93,29 @@ func (s *FsService) BrowseDirectory(targetPath string, showHidden bool) (types.F
 	if err != nil {
 		return types.FsBrowseResult{}, err
 	}
+	ignored := IgnoredPaths(resolved)
 	entries := make([]types.FsTreeEntry, 0)
 	for _, de := range dirEntries {
-		if !showHidden && utils.IsHiddenName(de.Name()) {
+		hidden := utils.IsHiddenName(de.Name())
+		if hidden && !showHidden {
+			continue
+		}
+		abs := filepath.Join(resolved, de.Name())
+		rel, _ := filepath.Rel(resolved, abs)
+		rel = filepath.ToSlash(rel)
+		hidden = hidden || ignored[rel] || ignored[rel+"/"]
+		if utils.IsPathIgnored(de.Name()) {
 			continue
 		}
 		entry := types.FsTreeEntry{
-			Name:  de.Name(),
-			Path:  filepath.Join(resolved, de.Name()),
-			IsDir: de.IsDir(),
+			Name:   de.Name(),
+			Path:   abs,
+			IsDir:  de.IsDir(),
+			Hidden: hidden,
 		}
-		if !de.IsDir() && !utils.IsPathIgnored(de.Name()) {
-			if info, err := de.Info(); err == nil {
-				size := info.Size()
-				entry.Size = &size
-			}
+		if info, err := de.Info(); err == nil {
+			size := info.Size()
+			entry.Size = &size
 		}
 		entries = append(entries, entry)
 	}
@@ -156,14 +164,24 @@ func (s *FsService) ListAllEntries(targetPath string, maxDepth int, showHidden b
 		if err != nil {
 			return nil
 		}
+		ignored := IgnoredPaths(resolved)
 		visible := make([]os.DirEntry, 0, len(dirEntries))
+		hiddenByEntry := make(map[string]bool, len(dirEntries))
+		gitIgnored := make(map[string]bool)
 		for _, de := range dirEntries {
-			if !showHidden && utils.IsHiddenName(de.Name()) {
+			abs := filepath.Join(dir, de.Name())
+			rel, _ := filepath.Rel(resolved, abs)
+			rel = filepath.ToSlash(rel)
+			isIgnored := ignored[rel] || ignored[rel+"/"]
+			hidden := utils.IsHiddenName(de.Name()) || isIgnored
+			if hidden && !showHidden {
 				continue
 			}
-			if !showHidden && utils.IsPathIgnored(de.Name()) {
+			gitIgnored[de.Name()] = isIgnored
+			if utils.IsPathIgnored(de.Name()) {
 				continue
 			}
+			hiddenByEntry[de.Name()] = hidden
 			visible = append(visible, de)
 		}
 		sort.Slice(visible, func(i, j int) bool {
@@ -181,9 +199,10 @@ func (s *FsService) ListAllEntries(targetPath string, maxDepth int, showHidden b
 			}
 			counter++
 			entry := types.FsTreeEntry{
-				Name:  de.Name(),
-				Path:  filepath.Join(dir, de.Name()),
-				IsDir: de.IsDir(),
+				Name:   de.Name(),
+				Path:   filepath.Join(dir, de.Name()),
+				IsDir:  de.IsDir(),
+				Hidden: hiddenByEntry[de.Name()],
 			}
 			if opts.WithSizes && !de.IsDir() {
 				if info, err := de.Info(); err == nil {
@@ -195,7 +214,7 @@ func (s *FsService) ListAllEntries(targetPath string, maxDepth int, showHidden b
 		}
 		// Interleave children DFS-style after their parent directory.
 		for i, entry := range local {
-			if !entry.IsDir {
+			if !entry.IsDir || gitIgnored[entry.Name] {
 				continue
 			}
 			children := walk(entry.Path, depth+1)

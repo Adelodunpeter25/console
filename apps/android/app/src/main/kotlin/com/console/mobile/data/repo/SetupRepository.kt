@@ -8,7 +8,6 @@ import com.console.mobile.data.store.SetupStateHolder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
 /**
@@ -48,7 +47,10 @@ class SetupRepository(
             setupState.close()
             return
         }
-        val name = environmentsState.state.value.environments.firstOrNull { it.id == id }?.name
+        val name =
+            environmentsState.state.value.environments
+                .firstOrNull { it.id == id }
+                ?.name
         val api = servers.api(id) ?: return
         scope.launch {
             val status = fetchStatus(api)
@@ -62,12 +64,16 @@ class SetupRepository(
     }
 
     /** The three live facts, each isolated so one failure cannot blank the rest. */
-    private suspend fun fetchStatus(api: ConsoleApi): SetupState = SetupState(
-        hasProject = runCatching { api.getProjects() }.getOrNull()?.isNotEmpty() == true,
-        hasProvider = runCatching { api.getProviderCredentials() }.getOrNull()
-            ?.values?.any { it.configured == true } == true,
-        hasGithub = runCatching { api.getGitHubStatus() }.getOrNull()?.connected == true,
-    )
+    private suspend fun fetchStatus(api: ConsoleApi): SetupState =
+        SetupState(
+            hasProject = runCatching { api.getProjects() }.getOrNull()?.isNotEmpty() == true,
+            hasProvider =
+                runCatching { api.getProviderCredentials() }
+                    .getOrNull()
+                    ?.values
+                    ?.any { it.configured == true } == true,
+            hasGithub = runCatching { api.getGitHubStatus() }.getOrNull()?.connected == true,
+        )
 
     /**
      * Dismiss the panel. It never comes back.

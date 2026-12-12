@@ -36,7 +36,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.console.mobile.AppContainer
 import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.theme.NewTheme
@@ -48,7 +47,9 @@ import kotlinx.serialization.json.put
 private const val COMPUTER_PLAYER_URL = "https://appassets.androidplatform.net/computer/player.html"
 private const val COMPUTER_PLAYER_ASSET = "computer/player.html"
 
-private class ComputerBridge(private val onStatus: (String) -> Unit) {
+private class ComputerBridge(
+    private val onStatus: (String) -> Unit,
+) {
     @JavascriptInterface
     fun postMessage(json: String) {
         try {
@@ -58,7 +59,8 @@ private class ComputerBridge(private val onStatus: (String) -> Unit) {
                 val status = root["status"]?.toString()?.trim('"') ?: ""
                 onStatus(status)
             }
-        } catch (_: Exception) {}
+        } catch (_: Exception) {
+        }
     }
 }
 
@@ -68,30 +70,35 @@ fun ComputerScreen(
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
 ) {
-    val server = com.console.mobile.ui.components.common.new.rememberChatServer()
+    val server =
+        com.console.mobile.ui.components.common.new
+            .rememberChatServer()
     val serverId = server.serverId
     var streamStatus by remember { mutableStateOf("idle") }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var pageReady by remember { mutableStateOf(false) }
 
-    val streamUrl = remember(serverId) {
-        if (serverId == null) "" else AppContainer.deviceRepository.getComputerStreamUrl(serverId)
-    }
+    val streamUrl =
+        remember(serverId) {
+            if (serverId == null) "" else AppContainer.deviceRepository.getComputerStreamUrl(serverId)
+        }
 
     LaunchedEffect(streamUrl, webViewRef, pageReady) {
         val wv = webViewRef ?: return@LaunchedEffect
         if (!pageReady || streamUrl.isBlank()) return@LaunchedEffect
-        val config = buildJsonObject {
-            put("streamUrl", streamUrl)
-        }.toString()
+        val config =
+            buildJsonObject {
+                put("streamUrl", streamUrl)
+            }.toString()
         val escaped = config.replace("\\", "\\\\").replace("'", "\\'")
         wv.evaluateJavascript("window.__consoleComputer && window.__consoleComputer.start('$escaped')", null)
     }
 
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(NewTheme.Background)
+        modifier =
+            modifier
+                .fillMaxSize()
+                .background(NewTheme.Background),
     ) {
         PageHeader(
             title = "Computer",
@@ -100,9 +107,10 @@ fun ComputerScreen(
         )
 
         Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
             contentAlignment = Alignment.Center,
         ) {
             AndroidView(
@@ -114,25 +122,36 @@ fun ComputerScreen(
                         settings.cacheMode = WebSettings.LOAD_NO_CACHE
                         settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                         setBackgroundColor(0xFF0A0A0B.toInt())
-                        addJavascriptInterface(ComputerBridge { s ->
-                            streamStatus = s
-                        }, "AndroidBridge")
-                        webChromeClient = object : WebChromeClient() {
-                            override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
-                                Log.d("ComputerPlayer", "${consoleMessage.message()} -- From line ${consoleMessage.lineNumber()}")
-                                return true
+                        addJavascriptInterface(
+                            ComputerBridge { s ->
+                                streamStatus = s
+                            },
+                            "AndroidBridge",
+                        )
+                        webChromeClient =
+                            object : WebChromeClient() {
+                                override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
+                                    Log.d("ComputerPlayer", "${consoleMessage.message()} -- From line ${consoleMessage.lineNumber()}")
+                                    return true
+                                }
                             }
-                        }
-                        webViewClient = object : WebViewClient() {
-                            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-                                if (request.url.toString() != COMPUTER_PLAYER_URL) return null
-                                return WebResourceResponse("text/html", "utf-8", view.context.assets.open(COMPUTER_PLAYER_ASSET))
-                            }
+                        webViewClient =
+                            object : WebViewClient() {
+                                override fun shouldInterceptRequest(
+                                    view: WebView,
+                                    request: WebResourceRequest,
+                                ): WebResourceResponse? {
+                                    if (request.url.toString() != COMPUTER_PLAYER_URL) return null
+                                    return WebResourceResponse("text/html", "utf-8", view.context.assets.open(COMPUTER_PLAYER_ASSET))
+                                }
 
-                            override fun onPageFinished(view: WebView, url: String?) {
-                                if (url == COMPUTER_PLAYER_URL) pageReady = true
+                                override fun onPageFinished(
+                                    view: WebView,
+                                    url: String?,
+                                ) {
+                                    if (url == COMPUTER_PLAYER_URL) pageReady = true
+                                }
                             }
-                        }
                         loadUrl(COMPUTER_PLAYER_URL)
                         webViewRef = this
                     }
@@ -147,12 +166,13 @@ fun ComputerScreen(
             )
 
             if (streamStatus != "streaming") {
-                val msg = when (streamStatus) {
-                    "idle", "connecting" -> "Connecting to remote desktop…"
-                    "waiting for video" -> "Waiting for video…"
-                    "disconnected" -> "Stream disconnected. Retrying…"
-                    else -> streamStatus
-                }
+                val msg =
+                    when (streamStatus) {
+                        "idle", "connecting" -> "Connecting to remote desktop…"
+                        "waiting for video" -> "Waiting for video…"
+                        "disconnected" -> "Stream disconnected. Retrying…"
+                        else -> streamStatus
+                    }
                 Text(
                     text = msg,
                     color = if (streamStatus == "disconnected" || streamStatus == "error") NewTheme.Danger else NewTheme.TextSecondary,
@@ -162,37 +182,39 @@ fun ComputerScreen(
         }
 
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(NewTheme.Card)
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .background(NewTheme.Card)
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            val keys = listOf(
-                "Esc" to 0xff1b,
-                "Tab" to 0xff09,
-                "Ctrl" to 0xffe3,
-                "Alt" to 0xffe9,
-                "Super" to 0xffeb,
-                "Enter" to 0xff0d,
-                "Backspace" to 0xff08,
-            )
+            val keys =
+                listOf(
+                    "Esc" to 0xff1b,
+                    "Tab" to 0xff09,
+                    "Ctrl" to 0xffe3,
+                    "Alt" to 0xffe9,
+                    "Super" to 0xffeb,
+                    "Enter" to 0xff0d,
+                    "Backspace" to 0xff08,
+                )
             keys.forEach { (label, keysym) ->
                 Text(
                     text = label,
                     color = NewTheme.TextPrimary,
                     fontSize = 12.sp,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(NewTheme.ChipRadius))
-                        .background(NewTheme.Raised)
-                        .clickable {
-                            webViewRef?.evaluateJavascript(
-                                "window.__consoleComputer && (window.__consoleComputer.sendKey($keysym, true), window.__consoleComputer.sendKey($keysym, false))",
-                                null
-                            )
-                        }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    modifier =
+                        Modifier
+                            .clip(RoundedCornerShape(NewTheme.ChipRadius))
+                            .background(NewTheme.Raised)
+                            .clickable {
+                                webViewRef?.evaluateJavascript(
+                                    "window.__consoleComputer && (window.__consoleComputer.sendKey($keysym, true), window.__consoleComputer.sendKey($keysym, false))",
+                                    null,
+                                )
+                            }.padding(horizontal = 12.dp, vertical = 6.dp),
                 )
             }
         }

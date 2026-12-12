@@ -15,14 +15,15 @@ import java.io.File
  * proto/testdata/events and are shared by Go, Rust, and Kotlin.
  */
 class EventsFixtureTest {
-    private val moshi: Moshi = Moshi.Builder()
-        .add(WireJsonAdapterFactory())
-        .build()
+    private val moshi: Moshi =
+        Moshi
+            .Builder()
+            .add(WireJsonAdapterFactory())
+            .build()
     private val eventAdapter = moshi.adapter(BusEvent::class.java)
     private val resetAdapter = moshi.adapter(BusReset::class.java)
 
-    private fun fixture(name: String): String =
-        File("../../../proto/testdata/events/$name").readText().trim()
+    private fun fixture(name: String): String = File("../../../proto/testdata/events/$name").readText().trim()
 
     @Test
     fun decodesGoldenEventFixture() {
@@ -57,16 +58,17 @@ class EventsFixtureTest {
 
     @Test
     fun encodesCamelCase() {
-        val raw = eventAdapter.toJson(
-            BusEvent(
-                seq = 1L,
-                entity = "session",
-                id = "s1",
-                op = "created",
-                version = 2L,
-                project_id = "p1",
-            ),
-        )
+        val raw =
+            eventAdapter.toJson(
+                BusEvent(
+                    seq = 1L,
+                    entity = "session",
+                    id = "s1",
+                    op = "created",
+                    version = 2L,
+                    project_id = "p1",
+                ),
+            )
         assertTrue(raw, raw.contains("\"projectId\":\"p1\""))
         assertTrue(raw, raw.contains("\"seq\":\"1\""))
     }

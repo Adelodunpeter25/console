@@ -2,9 +2,9 @@ package com.console.mobile.ui.components.common.new
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -50,7 +50,9 @@ fun ScrollThumb(
     // vanish the instant the user's finger lifts.
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(scrolling) {
-        if (scrolling) shown = true else {
+        if (scrolling) {
+            shown = true
+        } else {
             delay(hideDelayMillis)
             shown = false
         }
@@ -65,10 +67,11 @@ fun ScrollThumb(
     Canvas(modifier = modifier.width(thickness).fillMaxHeight()) {
         val track = size.height
         if (track <= 0f || !metrics.scrollable) return@Canvas
-        val thumbHeight = (track * metrics.heightFraction).coerceIn(
-            minimumValue = size.width * 4f,
-            maximumValue = track,
-        )
+        val thumbHeight =
+            (track * metrics.heightFraction).coerceIn(
+                minimumValue = size.width * 4f,
+                maximumValue = track,
+            )
         val thumbTop = (track - thumbHeight) * metrics.positionFraction
         drawRoundRect(
             color = color.copy(alpha = color.alpha * alpha),

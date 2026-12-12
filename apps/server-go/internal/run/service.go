@@ -8,6 +8,7 @@ import (
 	"errors"
 	notification "github.com/Adelodunpeter25/console/apps/server-go/internal/services/notification"
 	pullrequest "github.com/Adelodunpeter25/console/apps/server-go/internal/services/pull_request"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/usagestats"
 	"log/slog"
 	"sync"
 	"time"
@@ -91,6 +92,7 @@ type Service struct {
 	// automations backs the console.automation.* tools and the fire scanner
 	// (nil-safe: tools report unavailable and the scanner does nothing).
 	automations *automations.Service
+	usageStats  *usagestats.Service
 	// webhooks backs the console.webhooks.* tools and public webhook ingress.
 	webhooks *webhooks.Service
 	ports    *terminalsvc.PortRegistry
@@ -285,8 +287,8 @@ func (s *Service) SetConsoleServices(projects *projectssvc.ProjectService) {
 	}
 }
 
-func (s *Service) startConsoleSession(sessionID, text, modelID, provider, approval, thinking string) error {
-	_, err := s.StartRun(sessionID, Prompt{Text: text, ModelID: modelID, Provider: provider, ApprovalMode: approval, Thinking: thinking})
+func (s *Service) startConsoleSession(sessionID, text, source, modelID, provider, approval, thinking string) error {
+	_, err := s.StartRun(sessionID, Prompt{Text: text, Source: source, ModelID: modelID, Provider: provider, ApprovalMode: approval, Thinking: thinking})
 	return err
 }
 

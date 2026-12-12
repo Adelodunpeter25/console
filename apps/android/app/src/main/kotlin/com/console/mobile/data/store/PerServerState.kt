@@ -18,21 +18,35 @@ import kotlinx.coroutines.flow.update
  * they sit side by side instead of being cleared when another server is shown.
  * A server nobody has loaded yet has the default (empty) slice.
  */
-class PerServerState<S>(private val empty: S) {
+class PerServerState<S>(
+    private val empty: S,
+) {
     private val _all = MutableStateFlow<Map<String, S>>(emptyMap())
     val all: StateFlow<Map<String, S>> = _all.asStateFlow()
 
     fun get(serverId: String?): S = _all.value[serverId] ?: empty
 
-    fun set(serverId: String, value: S) { _all.update { it + (serverId to value) } }
+    fun set(
+        serverId: String,
+        value: S,
+    ) {
+        _all.update { it + (serverId to value) }
+    }
 
-    fun patch(serverId: String, fn: (S) -> S) {
+    fun patch(
+        serverId: String,
+        fn: (S) -> S,
+    ) {
         _all.update { it + (serverId to fn(it[serverId] ?: empty)) }
     }
 
-    fun remove(serverId: String) { _all.update { it - serverId } }
+    fun remove(serverId: String) {
+        _all.update { it - serverId }
+    }
 
-    fun clear() { _all.value = emptyMap() }
+    fun clear() {
+        _all.value = emptyMap()
+    }
 
     /** This server's slice as a flow that only emits when the slice changes. */
     fun flowFor(serverId: String?): Flow<S> = _all.map { it[serverId] ?: empty }.distinctUntilChanged()

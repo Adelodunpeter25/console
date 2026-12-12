@@ -33,7 +33,7 @@ pub use layout::*;
 pub use markdown::*;
 pub use onboarding::{OnboardingPanel, SetupStatus};
 pub use primitives::*;
-pub use pull_requests::PullRequestsView;
+pub use pull_requests::{PickedServer, PullRequestServer, PullRequestsView};
 pub use run::*;
 pub use settings::*;
 pub use theme::*;

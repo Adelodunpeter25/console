@@ -16,16 +16,18 @@ import java.io.File
  * proto/testdata/assist and are shared by Go, Rust, and Kotlin.
  */
 class AssistFixtureTest {
-    private val moshi: Moshi = Moshi.Builder()
-        .add(WireJsonAdapterFactory())
-        .build()
-    private val listAdapter = moshi.adapter<List<SlashCommandInfo>>(
-        Types.newParameterizedType(List::class.java, SlashCommandInfo::class.java),
-    )
+    private val moshi: Moshi =
+        Moshi
+            .Builder()
+            .add(WireJsonAdapterFactory())
+            .build()
+    private val listAdapter =
+        moshi.adapter<List<SlashCommandInfo>>(
+            Types.newParameterizedType(List::class.java, SlashCommandInfo::class.java),
+        )
     private val searchAdapter = moshi.adapter(AssistFileSearchResponse::class.java)
 
-    private fun fixture(name: String): String =
-        File("../../../proto/testdata/assist/$name").readText().trim()
+    private fun fixture(name: String): String = File("../../../proto/testdata/assist/$name").readText().trim()
 
     @Test
     fun decodesGoldenCommandsFixture() {
@@ -63,9 +65,10 @@ class AssistFixtureTest {
 
     @Test
     fun ignoresUnknownFields() {
-        val cmds = listAdapter.fromJson(
-            """[{"name":"a","description":"b","builtin":true,"futureField":"x"}]""",
-        )!!
+        val cmds =
+            listAdapter.fromJson(
+                """[{"name":"a","description":"b","builtin":true,"futureField":"x"}]""",
+            )!!
         assertEquals("a", cmds[0].name)
         assertTrue(cmds[0].builtin)
     }

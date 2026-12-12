@@ -2,10 +2,10 @@ package com.console.mobile.feature.chat
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -26,8 +26,14 @@ import kotlin.math.roundToInt
 class ComposerHold {
     private var count by mutableIntStateOf(0)
     val held: Boolean get() = count > 0
-    fun acquire() { count++ }
-    fun release() { if (count > 0) count-- }
+
+    fun acquire() {
+        count++
+    }
+
+    fun release() {
+        if (count > 0) count--
+    }
 }
 
 val LocalComposerHold = staticCompositionLocalOf<ComposerHold?> { null }
@@ -81,7 +87,10 @@ const val DEFAULT_IME_HEIGHT_DP = 280
  * keyboard's own animated inset so the composer moves in lockstep with it —
  * a separate timer made the two run one after the other.
  */
-fun imeExpansion(imeBottomPx: Int, referencePx: Int): Float {
+fun imeExpansion(
+    imeBottomPx: Int,
+    referencePx: Int,
+): Float {
     if (imeBottomPx <= 0 || referencePx <= 0) return 0f
     return (imeBottomPx.toFloat() / referencePx).coerceIn(0f, 1f)
 }

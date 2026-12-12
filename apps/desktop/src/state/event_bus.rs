@@ -12,8 +12,9 @@ use std::time::Duration;
 
 use console_core::types::session::session_list_item_from_header;
 use console_core::{
-    AutomationEvent, BusEvent, BusFrame, NotificationEvent, ServerStatus, SessionDetailResponse,
-    SessionHeader, SessionHeaderExt, SessionListItem, SessionPageOptions, WebhookEvent,
+    AutomationEvent, BusEvent, BusFrame, NotificationEvent, Prompt, ServerStatus,
+    SessionDetailResponse, SessionHeader, SessionHeaderExt, SessionListItem, SessionPageOptions,
+    WebhookEvent,
 };
 use console_shared::realtime::{
     BUS_IDLE_TIMEOUT_MS, accept_version, is_own_origin, message_session_id, next_retry_delay_ms,
@@ -297,6 +298,33 @@ impl ConsoleDesktopApp {
                     match serde_json::from_str::<WebhookEvent>(data) {
                         Ok(ev) => self.apply_webhook_event(env_id, ev),
                         Err(err) => log::debug!("Bad webhook payload: {err}"),
+                    }
+                }
+            }
+            "prompt" => {
+                if !self.accept_bus_version(env_id, "prompt", &id, event.version) {
+                    return;
+                }
+                let prompt = if event.op == "deleted" {
+                    None
+                } else {
+                    match event.data.as_deref() {
+                        Some(data) => match serde_json::from_str::<Prompt>(data) {
+                            Ok(prompt) => Some(prompt),
+                            Err(err) => {
+                                log::debug!("Bad prompt payload: {err}");
+                                return;
+                            }
+                        },
+                        None => return,
+                    }
+                };
+                self.apply_saved_prompt_event(env_id, &id, &event.op, prompt.clone(), cx);
+                if self.settings_server_id().as_deref() == Some(env_id) {
+                    if let Some(view) = self.settings_view.clone() {
+                        let _ = view.update(cx, |view, cx| {
+                            view.apply_prompt_event(&id, &event.op, prompt, cx)
+                        });
                     }
                 }
             }

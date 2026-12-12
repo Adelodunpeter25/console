@@ -37,12 +37,12 @@ import com.console.mobile.ui.components.common.new.LoadingState
 import com.console.mobile.ui.components.common.new.SearchInput
 import com.console.mobile.ui.theme.ConsoleMonoFamily
 import com.console.mobile.ui.theme.NewTheme
+import console.v1.GitCommit
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.Check
 import io.github.lyxnx.compose.ui.tablericons.outline.GitBranch
 import io.github.lyxnx.compose.ui.tablericons.outline.GitCommit
 import io.github.lyxnx.compose.ui.tablericons.outline.Search
-import console.v1.GitCommit
 
 /**
  * The commit picker: "Working tree" first, then one row per commit, one page at
@@ -75,7 +75,10 @@ fun CommitPickerSheet(
     // instead of stalling at the last item.
     val nearEnd by remember {
         derivedStateOf {
-            val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            val last =
+                listState.layoutInfo.visibleItemsInfo
+                    .lastOrNull()
+                    ?.index ?: 0
             last >= listState.layoutInfo.totalItemsCount - 4
         }
     }
@@ -148,10 +151,11 @@ fun CommitPickerSheet(
                 CommitRow(
                     sha = commit.short_sha,
                     title = commit.subject,
-                    subtitle = listOfNotNull(
-                        commit.author.takeIf { it.isNotBlank() },
-                        formatCommitDate(commit.date),
-                    ).joinToString(" · "),
+                    subtitle =
+                        listOfNotNull(
+                            commit.author.takeIf { it.isNotBlank() },
+                            formatCommitDate(commit.date),
+                        ).joinToString(" · "),
                     selected = commit.sha == selectedSha || commit.short_sha == selectedSha,
                     onClick = { onPick(commit.sha) },
                 )
@@ -179,21 +183,23 @@ private fun CommitRow(
     onClick: () -> Unit,
 ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(NewTheme.ChipRadius))
-            .background(if (selected) NewTheme.Accent.copy(alpha = 0.13f) else NewTheme.Background)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 11.dp),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(NewTheme.ChipRadius))
+                .background(if (selected) NewTheme.Accent.copy(alpha = 0.13f) else NewTheme.Background)
+                .clickable(onClick = onClick)
+                .padding(horizontal = 10.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(11.dp),
     ) {
         Box(
-            modifier = Modifier
-                .size(26.dp)
-                .clip(CircleShape)
-                .background(if (selected) NewTheme.Accent else NewTheme.Raised)
-                .border(1.dp, if (selected) NewTheme.Accent else NewTheme.CardBorder, CircleShape),
+            modifier =
+                Modifier
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .background(if (selected) NewTheme.Accent else NewTheme.Raised)
+                    .border(1.dp, if (selected) NewTheme.Accent else NewTheme.CardBorder, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -257,9 +263,13 @@ private fun CommitRow(
 private val DATE_PREFIX = Regex("""^\d{4}-\d{2}-\d{2}""")
 
 fun formatCommitDate(iso: String): String {
-    val parsed = runCatching { java.time.OffsetDateTime.parse(iso) }.getOrNull()
-        ?: return DATE_PREFIX.find(iso)?.value ?: iso
-    val minutes = java.time.Duration.between(parsed.toInstant(), java.time.Instant.now()).toMinutes()
+    val parsed =
+        runCatching { java.time.OffsetDateTime.parse(iso) }.getOrNull()
+            ?: return DATE_PREFIX.find(iso)?.value ?: iso
+    val minutes =
+        java.time.Duration
+            .between(parsed.toInstant(), java.time.Instant.now())
+            .toMinutes()
     return when {
         minutes < 1 -> "just now"
         minutes < 60 -> "$minutes min ago"
@@ -268,6 +278,10 @@ fun formatCommitDate(iso: String): String {
         minutes < 60 * 24 * 30 -> "${minutes / (60 * 24 * 7)} wk ago"
         // Past a month a count of weeks stops being readable, so it becomes a
         // date: the same cut-off the desktop uses.
-        else -> parsed.format(java.time.format.DateTimeFormatter.ofPattern("d MMM"))
+        else ->
+            parsed.format(
+                java.time.format.DateTimeFormatter
+                    .ofPattern("d MMM"),
+            )
     }
 }

@@ -1,4 +1,5 @@
 use crate::state::ConsoleDesktopApp;
+use console_core::Prompt;
 use console_ui::input::ComposerInput;
 use console_ui::settings::{
     BrowserPage, BrowserProfileRow, DeletedChatsPage, IntegrationsPage, KeybindingsPage,
@@ -585,6 +586,23 @@ impl SettingsWindow {
             (app.settings_server_id(), app.client_for_selected_server())
         };
         self.prompts.fetch_for(server, client, cx);
+    }
+
+    /// Apply a prompt event from the bus to the open Prompts tab without
+    /// refetching the list or showing the loading state.
+    pub fn apply_prompt_event(
+        &mut self,
+        id: &str,
+        op: &str,
+        prompt: Option<Prompt>,
+        cx: &mut Context<Self>,
+    ) {
+        if op == "deleted" {
+            self.prompts.remove_prompt(id);
+        } else if let Some(prompt) = prompt {
+            self.prompts.apply_prompt(prompt);
+        }
+        cx.notify();
     }
 
     /// The settings server changed: drop the previous server's MCP list and
@@ -1267,7 +1285,11 @@ impl Render for SettingsWindow {
                     Rc::new(move |_w: &mut Window, cx: &mut App| {
                         if let Some(app) = app_handle.upgrade() {
                             app.update(cx, |app_state, cx| {
-                                app_state.fetch_usage(cx);
+                                if app_state.usage_show_stats {
+                                    app_state.fetch_usage_stats(cx);
+                                } else {
+                                    app_state.fetch_usage(cx);
+                                }
                             });
                         }
                     })
@@ -1292,6 +1314,28 @@ impl Render for SettingsWindow {
                         app.provider_credentials.read(cx).statuses.clone(),
                     ),
                     loading: app.usage_loading,
+                    show_stats: app.usage_show_stats,
+                    stats: app.usage_stats.clone(),
+                    stats_days: app.usage_stats_days,
+                    stats_loading: app.usage_stats_loading,
+                    on_view: {
+                        let app_handle = self.app.clone();
+                        Rc::new(move |show: bool, _w: &mut Window, cx: &mut App| {
+                            if let Some(app) = app_handle.upgrade() {
+                                app.update(cx, |app_state, cx| app_state.set_usage_view(show, cx));
+                            }
+                        })
+                    },
+                    on_days: {
+                        let app_handle = self.app.clone();
+                        Rc::new(move |days: i32, _w: &mut Window, cx: &mut App| {
+                            if let Some(app) = app_handle.upgrade() {
+                                app.update(cx, |app_state, cx| {
+                                    app_state.set_usage_stats_days(days, cx)
+                                });
+                            }
+                        })
+                    },
                     on_refresh,
                     on_login,
                 }

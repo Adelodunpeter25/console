@@ -19,9 +19,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    App, Bounds, Context, Corners, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    ParentElement, PinchEvent, Pixels, Point, Render, RenderOnce, ScrollDelta, ScrollEvent, SharedString,
-    Size, Styled, Window, canvas, div, point, prelude::*, px, size,
+    App, Bounds, Context, Corners, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, ParentElement, PinchEvent, Pixels, Point, Render, RenderOnce, ScrollDelta,
+    ScrollEvent, SharedString, Size, Styled, Window, canvas, div, point, prelude::*, px, size,
 };
 
 use crate::primitives::{IconName, app_icon, paint_grid};

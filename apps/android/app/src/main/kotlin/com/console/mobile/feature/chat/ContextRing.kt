@@ -2,15 +2,15 @@ package com.console.mobile.feature.chat
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -33,15 +33,22 @@ import console.v1.ContextSnapshot
  * compaction threshold and red past it.
  */
 @Composable
-fun ContextRing(snapshot: ContextSnapshot?, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun ContextRing(
+    snapshot: ContextSnapshot?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val pct = snapshot?.let { contextPercent(it.used_tokens, it.context_window, it.percent_used) }
     // Blue like desktop's gauge, going amber at 80% and red at 95%.
     val tone = if (pct == null) UsageTone.Normal else ringTone(pct.toDouble())
     val tint = tone.color()
     Row(
         // Padding is inside the clickable so the touch target is larger than the 14dp glyph.
-        modifier = modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "Show usage", onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+        modifier =
+            modifier
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(onClickLabel = "Show usage", onClick = onClick)
+                .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Canvas(modifier = Modifier.size(14.dp)) {
@@ -55,7 +62,20 @@ fun ContextRing(snapshot: ContextSnapshot?, onClick: () -> Unit, modifier: Modif
         }
         if (pct != null) {
             // The arc carries the blue; the number only takes on a colour once it matters.
-            Text("$pct%", color = if (tone == UsageTone.Normal) NewTheme.TextSecondary else tint, fontSize = 11.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 5.dp))
+            Text(
+                "$pct%",
+                color =
+                    if (tone ==
+                        UsageTone.Normal
+                    ) {
+                        NewTheme.TextSecondary
+                    } else {
+                        tint
+                    },
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(start = 5.dp),
+            )
         }
     }
 }

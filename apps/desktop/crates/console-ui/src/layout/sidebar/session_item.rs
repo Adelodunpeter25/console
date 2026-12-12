@@ -82,21 +82,49 @@ pub fn settle_tooltip_label(settled: bool) -> String {
     format!("{action} ({SETTLE_SHORTCUT_LABEL})")
 }
 
-/// The row's second line: the server the chat lives on, always shown in full.
-fn server_line(text: &str, theme: Theme) -> gpui::Div {
+/// The row's second line: the server the chat lives on, always shown in full,
+/// followed by the worktree branch, which is the part that truncates.
+fn server_line(host: Option<&str>, branch: Option<&str>, theme: Theme) -> gpui::Div {
     div()
         .ml(px(STATUS_SLOT + ROW_GAP))
+        .min_w_0()
         .flex()
         .items_center()
         .gap_x(px(4.0))
         .text_size(px(11.5))
         .text_color(theme.text_ghost)
-        .child(
-            div()
-                .flex_none()
-                .child(app_icon(IconName::Server, 11.0, theme.text_ghost)),
-        )
-        .child(div().flex_none().child(text.to_string()))
+        .when_some(host, |line, host| {
+            line.child(
+                div()
+                    .flex_none()
+                    .child(app_icon(IconName::Server, 11.0, theme.text_ghost)),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .whitespace_nowrap()
+                    .child(host.to_string()),
+            )
+        })
+        .when_some(branch, |line, branch| {
+            line.when(host.is_some(), |line| {
+                line.child(div().flex_none().child("·"))
+            })
+            .child(
+                div()
+                    .flex_none()
+                    .child(app_icon(IconName::GitBranch, 11.0, theme.text_ghost)),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .child(branch.to_string()),
+            )
+        })
 }
 
 #[derive(IntoElement)]
@@ -312,6 +340,11 @@ impl RenderOnce for SidebarSessionItem {
             .clone();
 
         let host_label = self.host_badge.as_ref().and_then(|m| m.host.as_deref());
+        let worktree_branch = session
+            .worktree
+            .as_ref()
+            .map(|wt| wt.branch.as_str())
+            .filter(|branch| !branch.is_empty());
 
         let mut row = row_container(ElementId::Name(session.id.clone().into()), is_active, theme)
             .relative()
@@ -376,8 +409,8 @@ impl RenderOnce for SidebarSessionItem {
                                 ))
                             }),
                     )
-                    .when_some(host_label, |col, label| {
-                        col.child(server_line(label, theme))
+                    .when(host_label.is_some() || worktree_branch.is_some(), |col| {
+                        col.child(server_line(host_label, worktree_branch, theme))
                     }),
             );
 

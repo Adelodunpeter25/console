@@ -261,6 +261,11 @@ impl RenderOnce for UserMessageBubble {
             Some(handler) => message_text_element.on_image_click(handler),
             None => message_text_element,
         };
+        let message_text_element = message_text_element.text_hover(_window.use_keyed_state(
+            ElementId::Name(format!("user-text-hover-{}", self.selection_row).into()),
+            cx,
+            |_, _| crate::common::text_hover::TextChipHover::default(),
+        ));
         let message_text_element = if self.attachments.is_empty() {
             message_text_element
         } else {
@@ -352,7 +357,7 @@ impl RenderOnce for UserMessageBubble {
                                         } else {
                                             format!("{label}\n{comment}")
                                         };
-                                        let thumb = ann.screenshot_base64.as_ref().and_then(|b64| {
+                                        let thumb = ann.screenshot_base64.as_ref().map(|b64| {
                                             crate::chat::image::annotation_images(
                                                 session_id.as_deref(),
                                                 b64,
@@ -367,7 +372,14 @@ impl RenderOnce for UserMessageBubble {
                                             .flex_col()
                                             .items_end()
                                             .gap(px(4.0))
-                                            .when_some(thumb, |column, (thumb, image)| {
+                                            .when_some(thumb, |column, state| {
+                                                let crate::chat::image::WorkspaceImageState::Ready { image: thumb, full: image, .. } = state else {
+                                                    let text = match state {
+                                                        crate::chat::image::WorkspaceImageState::Failed => "Image unavailable",
+                                                        _ => "Loading…",
+                                                    };
+                                                    return column.child(crate::chat::image::image_notice(text, 80.0, 80.0, &theme));
+                                                };
                                                 column.child(
                                                     div()
                                                         .id(ElementId::Name(
@@ -870,10 +882,21 @@ impl RenderOnce for AssistantMessageBubble {
                         AssistantContentPart::Image { data, mime_type } => {
                             let decoded =
                                 crate::chat::image::cached_inline_image_state(data, mime_type);
-                            let crate::chat::image::WorkspaceImageState::Ready { image, full, dims } =
-                                decoded
+                            let crate::chat::image::WorkspaceImageState::Ready {
+                                image,
+                                full,
+                                dims,
+                            } = decoded
                             else {
-                                return div().into_any_element();
+                                let text = match decoded {
+                                    crate::chat::image::WorkspaceImageState::Failed => {
+                                        "Image unavailable"
+                                    }
+                                    _ => "Loading…",
+                                };
+                                return crate::chat::image::image_notice(
+                                    text, 240.0, 120.0, &theme,
+                                );
                             };
                             let scale_factor = window.scale_factor();
                             let sized = dims.and_then(|(w, h)| {

@@ -58,16 +58,18 @@ fun ActionButton(
     /** Fill for non-primary kinds. Pass [NewTheme.Raised] when the button sits on a card or dialog. */
     surface: Color = NewTheme.Card,
 ) {
-    val fill = when {
-        kind == ActionButtonKind.Primary -> if (enabled) NewTheme.Primary else NewTheme.PrimaryDisabled
-        else -> surface
-    }
-    val content = when {
-        kind == ActionButtonKind.Primary -> if (enabled) NewTheme.OnPrimary else NewTheme.TextMuted
-        !enabled -> NewTheme.TextMuted
-        kind == ActionButtonKind.Danger -> NewTheme.Danger
-        else -> NewTheme.TextPrimary
-    }
+    val fill =
+        when {
+            kind == ActionButtonKind.Primary -> if (enabled) NewTheme.Primary else NewTheme.PrimaryDisabled
+            else -> surface
+        }
+    val content =
+        when {
+            kind == ActionButtonKind.Primary -> if (enabled) NewTheme.OnPrimary else NewTheme.TextMuted
+            !enabled -> NewTheme.TextMuted
+            kind == ActionButtonKind.Danger -> NewTheme.Danger
+            else -> NewTheme.TextPrimary
+        }
     val shape = RoundedCornerShape(if (compact) NewTheme.ChipRadius else NewTheme.FieldRadius)
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
@@ -77,24 +79,25 @@ fun ActionButton(
         label = "actionButtonScale",
     )
     Row(
-        modifier = modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(shape)
-            .background(fill)
-            .then(
-                if (kind != ActionButtonKind.Primary) Modifier.border(1.dp, NewTheme.CardBorder, shape)
-                else Modifier
-            )
-            .clickable(
-                interactionSource = interactionSource,
-                indication = ripple(color = content),
-                enabled = enabled && !loading,
-                onClick = onClick,
-            )
-            .padding(horizontal = if (compact) 14.dp else 20.dp, vertical = if (compact) 9.dp else 15.dp),
+        modifier =
+            modifier
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }.clip(shape)
+                .background(fill)
+                .then(
+                    if (kind != ActionButtonKind.Primary) {
+                        Modifier.border(1.dp, NewTheme.CardBorder, shape)
+                    } else {
+                        Modifier
+                    },
+                ).clickable(
+                    interactionSource = interactionSource,
+                    indication = ripple(color = content),
+                    enabled = enabled && !loading,
+                    onClick = onClick,
+                ).padding(horizontal = if (compact) 14.dp else 20.dp, vertical = if (compact) 9.dp else 15.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
@@ -118,12 +121,20 @@ fun HeaderIconButton(
     enabled: Boolean = true,
 ) {
     IconButton(onClick = onClick, enabled = enabled, modifier = modifier.size(36.dp)) {
-        Icon(icon, contentDescription = contentDescription, tint = if (enabled) tint else NewTheme.TextMuted, modifier = Modifier.size(22.dp))
+        Icon(
+            icon,
+            contentDescription = contentDescription,
+            tint = if (enabled) tint else NewTheme.TextMuted,
+            modifier = Modifier.size(22.dp),
+        )
     }
 }
 
 /** Round "+" for a screen header, to add an item (environment, server, folder). */
 @Composable
-fun AddButton(contentDescription: String, onClick: () -> Unit) {
+fun AddButton(
+    contentDescription: String,
+    onClick: () -> Unit,
+) {
     HeaderIconButton(TablerIcons.Outline.Plus, contentDescription, onClick)
 }

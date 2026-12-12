@@ -22,7 +22,10 @@ class EventBusCursors {
     fun get(serverId: String): Long? = _state.value[serverId]
 
     /** Advance a cursor, never backwards. */
-    fun note(serverId: String, seq: Long?) {
+    fun note(
+        serverId: String,
+        seq: Long?,
+    ) {
         _state.update { current ->
             val advanced = SharedNative.cursorAdvance(current[serverId], seq)
             if (advanced == null || advanced == current[serverId]) current else current + (serverId to advanced)
@@ -30,7 +33,10 @@ class EventBusCursors {
     }
 
     /** A reset says the old cursor is meaningless; replace it outright. */
-    fun reset(serverId: String, seq: Long) {
+    fun reset(
+        serverId: String,
+        seq: Long,
+    ) {
         _state.update { it + (serverId to SharedNative.cursorReset(seq)) }
     }
 

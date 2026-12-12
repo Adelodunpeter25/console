@@ -13,6 +13,7 @@ import com.console.mobile.data.model.WebhookEvent
 import com.console.mobile.data.repo.AutomationsRepository
 import com.console.mobile.data.repo.ChatRepository
 import com.console.mobile.data.repo.ChatServerRouter
+import com.console.mobile.data.repo.PromptsRepository
 import com.console.mobile.data.repo.SessionRepository
 import com.console.mobile.data.store.AppStateHolder
 import com.console.mobile.data.store.EnvironmentsStateHolder
@@ -21,10 +22,6 @@ import com.squareup.wire.WireJsonAdapterFactory
 import console.v1.BusEvent
 import console.v1.BusReset
 import console.v1.NotificationEvent
-import java.io.BufferedReader
-import java.io.IOException
-import java.io.InputStreamReader
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,6 +41,10 @@ import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import java.io.BufferedReader
+import java.io.IOException
+import java.io.InputStreamReader
+import java.util.concurrent.TimeUnit
 
 /** The phone retries sooner than the desktop; the growth is shared policy. */
 private const val RECONNECT_BASE_MS = 1_000L
@@ -63,6 +64,7 @@ class EventBusCoordinator(
     private val sessionRepository: SessionRepository,
     private val chatRepository: ChatRepository,
     private val automationsRepository: AutomationsRepository,
+    private val promptsRepository: PromptsRepository,
     private val notificationCoordinator: NotificationCoordinator,
     private val appStateHolder: AppStateHolder,
     private val router: ChatServerRouter,
@@ -72,9 +74,11 @@ class EventBusCoordinator(
     // The shared client keeps SSE reads open forever; the bus needs an idle
     // timeout so a silently dead connection reconnects instead of looking
     // online indefinitely.
-    private val busClient = httpClient.newBuilder()
-        .readTimeout(SharedNative.busIdleTimeoutSeconds(), TimeUnit.SECONDS)
-        .build()
+    private val busClient =
+        httpClient
+            .newBuilder()
+            .readTimeout(SharedNative.busIdleTimeoutSeconds(), TimeUnit.SECONDS)
+            .build()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val streams = mutableMapOf<String, Pair<String, Job>>()
     private val versions = mutableMapOf<Triple<String, String, String>, Long>()
@@ -104,9 +108,10 @@ class EventBusCoordinator(
      * The list clears the banner even if the stream is still connecting.
      */
     fun retry(serverIds: Collection<String>) {
-        val desired = environmentsState.state.value.environments.associate {
-            it.id to it.url.trim().trimEnd('/')
-        }
+        val desired =
+            environmentsState.state.value.environments.associate {
+                it.id to it.url.trim().trimEnd('/')
+            }
         for (id in serverIds) {
             reconnectStartedAt.remove(id)
             reconnectFailures.remove(id)
@@ -147,7 +152,10 @@ class EventBusCoordinator(
         versions.keys.removeAll { it.first !in desired }
     }
 
-    private suspend fun runStream(serverId: String, url: String) {
+    private suspend fun runStream(
+        serverId: String,
+        url: String,
+    ) {
         var backoffMs = RECONNECT_BASE_MS
         while (scope.isActive) {
             val connection = connections.get(serverId)
@@ -256,9 +264,10 @@ class EventBusCoordinator(
         suspended = false
         reconnectStartedAt.clear()
         reconnectFailures.clear()
-        val desired = environmentsState.state.value.environments.associate {
-            it.id to it.url.trim().trimEnd('/')
-        }
+        val desired =
+            environmentsState.state.value.environments.associate {
+                it.id to it.url.trim().trimEnd('/')
+            }
         for (id in desired.keys) {
             // The streams stayed open, so let the list fetch confirm the
             // server instead of marking every server "reconnecting".
@@ -280,7 +289,10 @@ class EventBusCoordinator(
         }
     }
 
-    private fun handle(serverId: String, event: BusEvent) {
+    private fun handle(
+        serverId: String,
+        event: BusEvent,
+    ) {
         val id = event.id
         when (event.entity) {
             "session" -> {
@@ -321,13 +333,20 @@ class EventBusCoordinator(
                         .onSuccess { automationsRepository.applyWebhookEvent(serverId, it.copy(op = event.op)) }
                 }
             }
+            "prompt" -> {
+                if (!acceptVersion(serverId, "prompt", id, event.version)) return
+                promptsRepository.applyPromptEvent(serverId, id, event.op, event.data_)
+            }
             // "port": Android reads ports when the screen opens, so the signal
             // needs no cached state refreshed here.
         }
     }
 
     /** One header fetch at a time per chat; a burst collapses into one more. */
-    private fun refreshSessionHeader(serverId: String, sessionId: String) {
+    private fun refreshSessionHeader(
+        serverId: String,
+        sessionId: String,
+    ) {
         if (!headerInFlight.add(sessionId)) {
             headerQueued.add(sessionId)
             return
@@ -349,7 +368,12 @@ class EventBusCoordinator(
         }
     }
 
-    private fun acceptVersion(serverId: String, entity: String, id: String, version: Long): Boolean {
+    private fun acceptVersion(
+        serverId: String,
+        entity: String,
+        id: String,
+        version: Long,
+    ): Boolean {
         val key = Triple(serverId, entity, id)
         if (!SharedNative.acceptVersion(versions[key], version)) return false
         versions[key] = version
@@ -361,73 +385,91 @@ class EventBusCoordinator(
      * [BusFrame.Connected]; close-with-cause makes the caller report the
      * server's status and reconnect.
      */
-    private fun busFrames(connection: ServerConnection, since: Long?): Flow<BusFrame> = callbackFlow {
-        val baseUrl = connection.baseUrl().trimEnd('/')
-        val path = if (since != null) "/api/events?since=$since" else "/api/events"
-        val builder = Request.Builder()
-            .url("$baseUrl$path")
-            .addHeader("Accept", "text/event-stream")
-            .addHeader("Cache-Control", "no-cache")
-        connection.authToken()?.let { builder.addHeader("Authorization", "Bearer $it") }
-        val call = busClient.newCall(builder.build())
+    private fun busFrames(
+        connection: ServerConnection,
+        since: Long?,
+    ): Flow<BusFrame> =
+        callbackFlow {
+            val baseUrl = connection.baseUrl().trimEnd('/')
+            val path = if (since != null) "/api/events?since=$since" else "/api/events"
+            val builder =
+                Request
+                    .Builder()
+                    .url("$baseUrl$path")
+                    .addHeader("Accept", "text/event-stream")
+                    .addHeader("Cache-Control", "no-cache")
+            connection.authToken()?.let { builder.addHeader("Authorization", "Bearer $it") }
+            val call = busClient.newCall(builder.build())
 
-        val job = scope.launch(Dispatchers.IO) {
-            call.enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) {
-                    close(e)
-                }
-
-                override fun onResponse(call: Call, response: Response) {
-                    if (!response.isSuccessful) {
-                        val code = response.code.toString()
-                        response.close()
-                        close(ApiException("Event stream failed ($code)", code))
-                        return
-                    }
-                    val body = response.body
-                    if (body == null) {
-                        response.close()
-                        close(IOException("Event stream had no body"))
-                        return
-                    }
-                    trySend(BusFrame.Connected)
-                    try {
-                        val reader = BufferedReader(InputStreamReader(body.byteStream(), Charsets.UTF_8))
-                        var eventName = ""
-                        val data = StringBuilder()
-                        var line: String?
-                        while (reader.readLine().also { line = it } != null) {
-                            if (call.isCanceled()) break
-                            val raw = line ?: continue
-                            if (raw.isEmpty()) {
-                                dispatchBusFrame(eventName, data.toString())?.let { trySend(it) }
-                                eventName = ""
-                                data.setLength(0)
-                                continue
+            val job =
+                scope.launch(Dispatchers.IO) {
+                    call.enqueue(
+                        object : Callback {
+                            override fun onFailure(
+                                call: Call,
+                                e: IOException,
+                            ) {
+                                close(e)
                             }
-                            if (raw.startsWith(":")) continue
-                            if (raw.startsWith("event:")) {
-                                eventName = raw.substring(6).trim()
-                            } else if (raw.startsWith("data:")) {
-                                if (data.isNotEmpty()) data.append('\n')
-                                data.append(raw.substring(5).trim())
-                            }
-                        }
-                    } catch (_: Exception) {
-                    } finally {
-                        response.close()
-                        close()
-                    }
-                }
-            })
-        }
-        awaitClose {
-            job.cancel()
-            call.cancel()
-        }
-    }
 
-    private fun dispatchBusFrame(eventName: String, data: String): BusFrame? {
+                            override fun onResponse(
+                                call: Call,
+                                response: Response,
+                            ) {
+                                if (!response.isSuccessful) {
+                                    val code = response.code.toString()
+                                    response.close()
+                                    close(ApiException("Event stream failed ($code)", code))
+                                    return
+                                }
+                                val body = response.body
+                                if (body == null) {
+                                    response.close()
+                                    close(IOException("Event stream had no body"))
+                                    return
+                                }
+                                trySend(BusFrame.Connected)
+                                try {
+                                    val reader = BufferedReader(InputStreamReader(body.byteStream(), Charsets.UTF_8))
+                                    var eventName = ""
+                                    val data = StringBuilder()
+                                    var line: String?
+                                    while (reader.readLine().also { line = it } != null) {
+                                        if (call.isCanceled()) break
+                                        val raw = line ?: continue
+                                        if (raw.isEmpty()) {
+                                            dispatchBusFrame(eventName, data.toString())?.let { trySend(it) }
+                                            eventName = ""
+                                            data.setLength(0)
+                                            continue
+                                        }
+                                        if (raw.startsWith(":")) continue
+                                        if (raw.startsWith("event:")) {
+                                            eventName = raw.substring(6).trim()
+                                        } else if (raw.startsWith("data:")) {
+                                            if (data.isNotEmpty()) data.append('\n')
+                                            data.append(raw.substring(5).trim())
+                                        }
+                                    }
+                                } catch (_: Exception) {
+                                } finally {
+                                    response.close()
+                                    close()
+                                }
+                            }
+                        },
+                    )
+                }
+            awaitClose {
+                job.cancel()
+                call.cancel()
+            }
+        }
+
+    private fun dispatchBusFrame(
+        eventName: String,
+        data: String,
+    ): BusFrame? {
         if (data.isEmpty()) return null
         return when (eventName) {
             "bus", "message", "" -> runCatching { busAdapter.fromJson(data) }.getOrNull()?.let { BusFrame.Event(it) }
@@ -439,6 +481,12 @@ class EventBusCoordinator(
 
 private sealed interface BusFrame {
     data object Connected : BusFrame
-    data class Event(val event: BusEvent) : BusFrame
-    data class Reset(val reset: BusReset) : BusFrame
+
+    data class Event(
+        val event: BusEvent,
+    ) : BusFrame
+
+    data class Reset(
+        val reset: BusReset,
+    ) : BusFrame
 }

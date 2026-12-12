@@ -24,9 +24,10 @@ fun NotificationPermissionRequest() {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
 
     val context = LocalContext.current
-    val launcher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) { /* granted or denied — notifications simply don't post if denied */ }
+    val launcher =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestPermission(),
+        ) { /* granted or denied — notifications simply don't post if denied */ }
 
     LaunchedEffect(Unit) {
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {

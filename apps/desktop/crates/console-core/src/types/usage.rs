@@ -8,7 +8,10 @@
 
 use serde::{Deserialize, Serialize};
 
-pub use console_proto::{UsageAmount, UsageLimit, UsageReport, UsageScope, UsageWindow};
+pub use console_proto::{
+    UsageAmount, UsageBucket, UsageLimit, UsageReport, UsageScope, UsageStats, UsageTotals,
+    UsageWindow,
+};
 
 /// Estimated context-window occupancy for one session, served by
 /// `GET /api/sessions/:id/context` and pushed as `contextUpdate` frames.

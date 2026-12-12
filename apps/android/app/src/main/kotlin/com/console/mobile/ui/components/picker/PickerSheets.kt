@@ -1,12 +1,10 @@
 package com.console.mobile.ui.components.picker
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -19,14 +17,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.LoadingIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,60 +32,46 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.lyxnx.compose.ui.tablericons.TablerIcons
-import io.github.lyxnx.compose.ui.tablericons.outline.BrandGithub
-import io.github.lyxnx.compose.ui.tablericons.filled.Star
-import io.github.lyxnx.compose.ui.tablericons.outline.Check
-import io.github.lyxnx.compose.ui.tablericons.outline.Brain
-import io.github.lyxnx.compose.ui.tablericons.outline.Star
-import io.github.lyxnx.compose.ui.tablericons.outline.X
 import com.console.mobile.AppContainer
-import com.console.mobile.data.store.collectFor
-import com.console.mobile.core.chat.thinkingLevelColorHex
 import com.console.mobile.core.util.formatContextWindow
 import com.console.mobile.core.util.formatModelName
-import com.console.mobile.data.model.ApprovalMode
-import com.console.mobile.data.model.ApprovalModeOption
 import com.console.mobile.data.api.ApiException
 import com.console.mobile.data.model.GithubRepo
-import console.v1.Model
-import console.v1.ProjectInfo
 import com.console.mobile.data.model.favoriteKey
-import com.console.mobile.ui.theme.ConsoleColors
-import com.console.mobile.ui.theme.ConsoleMonoFamily
-import kotlinx.coroutines.launch
-import com.console.mobile.ui.components.common.new.BaseSheet
-import com.console.mobile.ui.components.common.new.IconTabPill
-import com.console.mobile.ui.components.common.new.OptionRow
-import com.console.mobile.ui.components.common.new.SearchInput
-import com.console.mobile.ui.components.common.new.SectionDivider
-import com.console.mobile.ui.components.common.new.TabPill
-import com.console.mobile.ui.components.common.new.TintPill
-import com.console.mobile.ui.components.common.new.LoadingState
-import com.console.mobile.ui.theme.NewTheme
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.lazy.itemsIndexed
+import com.console.mobile.data.store.collectFor
 import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.ActionButtonKind
 import com.console.mobile.ui.components.common.new.ActionRow
 import com.console.mobile.ui.components.common.new.Banner
+import com.console.mobile.ui.components.common.new.BaseSheet
+import com.console.mobile.ui.components.common.new.IconTabPill
 import com.console.mobile.ui.components.common.new.InlineEmptyState
+import com.console.mobile.ui.components.common.new.LoadingState
 import com.console.mobile.ui.components.common.new.Note
+import com.console.mobile.ui.components.common.new.OptionRow
+import com.console.mobile.ui.components.common.new.SearchInput
 import com.console.mobile.ui.components.common.new.Section
 import com.console.mobile.ui.components.common.new.SectionCard
+import com.console.mobile.ui.components.common.new.SectionDivider
+import com.console.mobile.ui.components.common.new.TabPill
+import com.console.mobile.ui.components.common.new.TintPill
+import com.console.mobile.ui.theme.NewTheme
+import console.v1.Model
+import console.v1.ProjectInfo
+import io.github.lyxnx.compose.ui.tablericons.TablerIcons
+import io.github.lyxnx.compose.ui.tablericons.filled.Star
+import io.github.lyxnx.compose.ui.tablericons.outline.Brain
 import io.github.lyxnx.compose.ui.tablericons.outline.BrandGithub
 import io.github.lyxnx.compose.ui.tablericons.outline.GitBranch
 import io.github.lyxnx.compose.ui.tablericons.outline.Refresh
+import io.github.lyxnx.compose.ui.tablericons.outline.Star
+import io.github.lyxnx.compose.ui.tablericons.outline.X
+import kotlinx.coroutines.launch
 
-/**
+/*
  * Selection sheets shared by the composer strip and settings. These are
  * generic "pick one of N" surfaces — no chat state, no session mutation — so
  * they live with the other shared UI rather than inside a feature.
@@ -113,7 +93,9 @@ fun ServerPickerSheet(
             servers.forEachIndexed { index, env ->
                 OptionRow(
                     title = env.name,
-                    subtitle = com.console.mobile.core.util.urlHostPort(env.url),
+                    subtitle =
+                        com.console.mobile.core.util
+                            .urlHostPort(env.url),
                     selected = env.id == selectedId,
                     leading = {
                         Icon(
@@ -144,7 +126,12 @@ fun ProjectPickerSheet(
 ) {
     BaseSheet(onDismiss = onDismiss, title = "Select Folder", skipPartiallyExpanded = true) {
         if (locked) {
-            Text("Folder cannot be changed once a chat has started.", color = NewTheme.TextMuted, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp))
+            Text(
+                "Folder cannot be changed once a chat has started.",
+                color = NewTheme.TextMuted,
+                fontSize = 14.sp,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
+            )
         } else {
             SectionCard {
                 projects.forEach { p ->
@@ -236,11 +223,12 @@ private fun GithubPickerSection(
                 ActionRow(icon = TablerIcons.Outline.Refresh, title = "Retry") { load() }
             }
             repos == null -> ActionRow(icon = TablerIcons.Outline.BrandGithub, title = "Connect GitHub…") { onConnectGithub() }
-            repos?.isEmpty() == true -> InlineEmptyState(
-                title = "No repositories found",
-                description = "Nothing on this GitHub account matches.",
-                icon = TablerIcons.Outline.BrandGithub,
-            )
+            repos?.isEmpty() == true ->
+                InlineEmptyState(
+                    title = "No repositories found",
+                    description = "Nothing on this GitHub account matches.",
+                    icon = TablerIcons.Outline.BrandGithub,
+                )
             else -> {
                 repos?.take(20)?.forEach { repo ->
                     val label = repo.fullName.ifBlank { repo.name }
@@ -314,17 +302,21 @@ fun ModelPickerSheet(
 
     val modelsByProvider = providerState.modelsByProvider
     val favorites = providerState.favorites
-    val favoriteEntries: List<FavoriteEntry> = favorites.mapNotNull { key ->
-        val sep = key.indexOf(':')
-        if (sep <= 0) return@mapNotNull null
-        val provider = key.substring(0, sep)
-        val modelId = key.substring(sep + 1)
-        val model = modelsByProvider[provider]?.firstOrNull { it.id == modelId } ?: return@mapNotNull null
-        val entry = providerState.providers.firstOrNull { it.name == provider }
-        FavoriteEntry(provider, model, entry?.display_name?.ifBlank { provider } ?: provider)
-    }
+    val favoriteEntries: List<FavoriteEntry> =
+        favorites.mapNotNull { key ->
+            val sep = key.indexOf(':')
+            if (sep <= 0) return@mapNotNull null
+            val provider = key.substring(0, sep)
+            val modelId = key.substring(sep + 1)
+            val model = modelsByProvider[provider]?.firstOrNull { it.id == modelId } ?: return@mapNotNull null
+            val entry = providerState.providers.firstOrNull { it.name == provider }
+            FavoriteEntry(provider, model, entry?.display_name?.ifBlank { provider } ?: provider)
+        }
 
-    fun toggleFavorite(providerId: String, modelId: String) {
+    fun toggleFavorite(
+        providerId: String,
+        modelId: String,
+    ) {
         val isFav = favoriteKey(providerId, modelId) in favorites
         val id = serverId ?: return
         scope.launch { AppContainer.providerRepository.setFavorite(id, providerId, modelId, !isFav) }
@@ -362,8 +354,12 @@ fun ModelPickerSheet(
         )
         if (onClear != null) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
-                    .clip(RoundedCornerShape(NewTheme.CardRadius)).background(NewTheme.Card),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp)
+                        .clip(RoundedCornerShape(NewTheme.CardRadius))
+                        .background(NewTheme.Card),
             ) {
                 OptionRow(
                     title = "Not set",
@@ -386,8 +382,9 @@ fun ModelPickerSheet(
         // The favourites tab resolves entries against every provider's model
         // list, so it has to wait on all of them — not just the favourites
         // request, which finishes long before the models arrive.
-        val anyModelLoading = providerState.loadingProviders ||
-            providerState.providers.any { providerState.loadingModels[it.name] == true }
+        val anyModelLoading =
+            providerState.loadingProviders ||
+                providerState.providers.any { providerState.loadingModels[it.name] == true }
         // On the first frame the provider list is still in flight, so no
         // per-provider flag is set yet. Without this the sheet flashes
         // "No models available" before the spinner ever appears.
@@ -395,7 +392,10 @@ fun ModelPickerSheet(
 
         // Star button for a row. Filled once starred, outline otherwise.
         @Composable
-        fun starFor(providerId: String, modelId: String) {
+        fun starFor(
+            providerId: String,
+            modelId: String,
+        ) {
             val isFav = favoriteKey(providerId, modelId) in favorites
             Icon(
                 if (isFav) TablerIcons.Filled.Star else TablerIcons.Outline.Star,
@@ -412,20 +412,38 @@ fun ModelPickerSheet(
             verticalAlignment = Alignment.Top,
         ) { page ->
             if (page == 0) {
-                val visibleFavorites = if (q.isEmpty()) favoriteEntries else favoriteEntries.filter { it.model.id.lowercase().contains(q) }
+                val visibleFavorites =
+                    if (q.isEmpty()) {
+                        favoriteEntries
+                    } else {
+                        favoriteEntries.filter {
+                            it.model.id
+                                .lowercase()
+                                .contains(q)
+                        }
+                    }
                 when {
                     (providerState.loadingFavorites || anyModelLoading || bootstrapping) && favoriteEntries.isEmpty() -> LoadingState()
-                    visibleFavorites.isEmpty() -> ModelPlaceholder(if (search.isNotEmpty()) "No matching favorites" else "No favorites yet — tap a star to pin a model")
-                    else -> ModelListCard(visibleFavorites, key = { favoriteKey(it.provider, it.model.id) }) { entry ->
-                        val isSelected = entry.model.id == selectedModel && entry.provider == selectedProvider
-                        OptionRow(
-                            title = formatModelName(entry.model.id),
-                            // Provider is not shown as a tab here, so it belongs on the row (desktop parity).
-                            subtitle = "${entry.providerLabel} · ${formatContextWindow(entry.model.context_window)} context",
-                            titleBadge = if (isSelected) { { TintPill("Active", NewTheme.Accent, horizontalPadding = 12.dp, verticalPadding = 3.dp) } } else null,
-                            trailing = { starFor(entry.provider, entry.model.id) },
-                        ) { onSelect(entry.model.id, entry.provider) }
-                    }
+                    visibleFavorites.isEmpty() ->
+                        ModelPlaceholder(
+                            if (search.isNotEmpty()) "No matching favorites" else "No favorites yet — tap a star to pin a model",
+                        )
+                    else ->
+                        ModelListCard(visibleFavorites, key = { favoriteKey(it.provider, it.model.id) }) { entry ->
+                            val isSelected = entry.model.id == selectedModel && entry.provider == selectedProvider
+                            OptionRow(
+                                title = formatModelName(entry.model.id),
+                                // Provider is not shown as a tab here, so it belongs on the row (desktop parity).
+                                subtitle = "${entry.providerLabel} · ${formatContextWindow(entry.model.context_window)} context",
+                                titleBadge =
+                                    if (isSelected) {
+                                        { TintPill("Active", NewTheme.Accent, horizontalPadding = 12.dp, verticalPadding = 3.dp) }
+                                    } else {
+                                        null
+                                    },
+                                trailing = { starFor(entry.provider, entry.model.id) },
+                            ) { onSelect(entry.model.id, entry.provider) }
+                        }
                 }
             } else {
                 val pageProvider = providers.getOrNull(page - 1)?.name
@@ -435,18 +453,24 @@ fun ModelPickerSheet(
                 when {
                     (pageLoading || bootstrapping) && models.isEmpty() -> LoadingState()
                     filtered.isEmpty() -> ModelPlaceholder(if (search.isNotEmpty()) "No matching models found" else "No models available")
-                    else -> ModelListCard(filtered.take(100), key = { it.id }) { m ->
-                        val providerId = pageProvider.orEmpty()
-                        val isSelected = m.id == selectedModel
-                        OptionRow(
-                            title = formatModelName(m.id),
-                            // The formatted name is already the row title, so the id under it
-                            // repeated itself — the context window is the useful second line.
-                            subtitle = "${formatContextWindow(m.context_window)} context",
-                            titleBadge = if (isSelected) { { TintPill("Active", NewTheme.Accent, horizontalPadding = 12.dp, verticalPadding = 3.dp) } } else null,
-                            trailing = { starFor(providerId, m.id) },
-                        ) { onSelect(m.id, pageProvider) }
-                    }
+                    else ->
+                        ModelListCard(filtered.take(100), key = { it.id }) { m ->
+                            val providerId = pageProvider.orEmpty()
+                            val isSelected = m.id == selectedModel
+                            OptionRow(
+                                title = formatModelName(m.id),
+                                // The formatted name is already the row title, so the id under it
+                                // repeated itself — the context window is the useful second line.
+                                subtitle = "${formatContextWindow(m.context_window)} context",
+                                titleBadge =
+                                    if (isSelected) {
+                                        { TintPill("Active", NewTheme.Accent, horizontalPadding = 12.dp, verticalPadding = 3.dp) }
+                                    } else {
+                                        null
+                                    },
+                                trailing = { starFor(providerId, m.id) },
+                            ) { onSelect(m.id, pageProvider) }
+                        }
                 }
             }
         }
@@ -459,10 +483,17 @@ fun ModelPickerSheet(
  * provider lists (antigravity) with no way to reach the overflow items.
  */
 @Composable
-private fun <T> ModelListCard(items: List<T>, key: (T) -> Any, row: @Composable (T) -> Unit) {
+private fun <T> ModelListCard(
+    items: List<T>,
+    key: (T) -> Any,
+    row: @Composable (T) -> Unit,
+) {
     LazyColumn(
-        modifier = Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(NewTheme.CardRadius)).background(NewTheme.Card),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(NewTheme.CardRadius))
+                .background(NewTheme.Card),
     ) {
         itemsIndexed(items, key = { _, item -> key(item) }) { index, item ->
             row(item)
@@ -543,7 +574,12 @@ fun BranchPickerSheet(
     // The branch list scrolls itself, so the sheet must not also scroll.
     BaseSheet(onDismiss = onDismiss, title = title, scrollable = false) {
         if (locked && !lockedReason.isNullOrBlank()) {
-            Text(lockedReason, color = NewTheme.TextMuted, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
+            Text(
+                lockedReason,
+                color = NewTheme.TextMuted,
+                fontSize = 14.sp,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+            )
         }
         if (!error.isNullOrBlank()) {
             Banner(error, modifier = Modifier.padding(vertical = 8.dp))
@@ -567,26 +603,35 @@ fun BranchPickerSheet(
             }
             when {
                 loading && branches == null -> LoadingState()
-                branches.isNullOrEmpty() -> InlineEmptyState(
-                    title = "No branches found",
-                    description = "This repository has no branches to switch to.",
-                    icon = TablerIcons.Outline.GitBranch,
-                )
-                else -> LazyColumn(
-                    modifier = Modifier.fillMaxWidth().weight(1f, fill = false)
-                        .clip(RoundedCornerShape(NewTheme.CardRadius)).background(NewTheme.Card),
-                ) {
-                    itemsIndexed(branches, key = { _, b -> b.name }) { index, b ->
-                        OptionRow(
-                            title = b.name,
-                            selected = if (selectedName != null) b.name == selectedName else b.current,
-                            trailing = if (switchingTo == b.name) {
-                                { LoadingIndicator(color = NewTheme.TextMuted, modifier = Modifier.size(20.dp)) }
-                            } else null,
-                        ) { if (!locked && switchingTo == null) onSelect(b.name) }
-                        if (index < branches.lastIndex) SectionDivider()
+                branches.isNullOrEmpty() ->
+                    InlineEmptyState(
+                        title = "No branches found",
+                        description = "This repository has no branches to switch to.",
+                        icon = TablerIcons.Outline.GitBranch,
+                    )
+                else ->
+                    LazyColumn(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .weight(1f, fill = false)
+                                .clip(RoundedCornerShape(NewTheme.CardRadius))
+                                .background(NewTheme.Card),
+                    ) {
+                        itemsIndexed(branches, key = { _, b -> b.name }) { index, b ->
+                            OptionRow(
+                                title = b.name,
+                                selected = if (selectedName != null) b.name == selectedName else b.current,
+                                trailing =
+                                    if (switchingTo == b.name) {
+                                        { LoadingIndicator(color = NewTheme.TextMuted, modifier = Modifier.size(20.dp)) }
+                                    } else {
+                                        null
+                                    },
+                            ) { if (!locked && switchingTo == null) onSelect(b.name) }
+                            if (index < branches.lastIndex) SectionDivider()
+                        }
                     }
-                }
             }
         }
     }

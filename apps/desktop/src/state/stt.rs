@@ -297,17 +297,21 @@ impl ConsoleDesktopApp {
         self.stt_recording_pane = Some(pane_id);
         self.stt_recording_started_at = Some(std::time::Instant::now());
         self.stt_recording_secs = 0;
+        self.stt_waveform = std::rc::Rc::from([]);
+        self.stt_waveform_level = 0.02;
         cx.notify();
         self.tick_speech_recording(cx);
     }
 
-    /// Keep the elapsed label repainting while a take is running. The loop
-    /// exits on its own when the recorder is gone — no thread handle to join.
+    /// Keep the elapsed label and the live waveform repainting while a take
+    /// is running. The loop exits on its own when the recorder is gone — no
+    /// thread handle to join. Sampling at ~18 Hz from the captured samples:
+    /// cheap, and about as often as bars can usefully move.
     fn tick_speech_recording(&mut self, cx: &mut Context<Self>) {
         cx.spawn(async move |entity, cx| {
             loop {
                 cx.background_executor()
-                    .timer(Duration::from_millis(250))
+                    .timer(Duration::from_millis(55))
                     .await;
                 let keep_going = cx
                     .update(|cx| {
@@ -327,10 +331,33 @@ impl ConsoleDesktopApp {
                                     this.stop_speech_recording(cx);
                                     return false;
                                 }
+                                // Smooth the raw peak: fast attack so speech
+                                // lands at once, slower release so bars ramp
+                                // down through a pause instead of dropping.
+                                let peak = this
+                                    .stt_recorder
+                                    .as_ref()
+                                    .map(|r| r.take_level())
+                                    .unwrap_or(0.0);
+                                let target = (peak * 1.8).clamp(0.02, 1.0);
+                                let level = if target > this.stt_waveform_level {
+                                    this.stt_waveform_level
+                                        + (target - this.stt_waveform_level) * 0.7
+                                } else {
+                                    this.stt_waveform_level
+                                        + (target - this.stt_waveform_level) * 0.35
+                                };
+                                this.stt_waveform_level = level;
+                                let mut levels = this.stt_waveform.to_vec();
+                                levels.push(level);
+                                if levels.len() > 240 {
+                                    levels.drain(..levels.len() - 240);
+                                }
+                                this.stt_waveform = std::rc::Rc::from(levels.as_slice());
                                 if elapsed != this.stt_recording_secs {
                                     this.stt_recording_secs = elapsed;
-                                    cx.notify();
                                 }
+                                cx.notify();
                                 true
                             })
                         })
@@ -378,6 +405,8 @@ impl ConsoleDesktopApp {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
                         this.stt_transcribing = false;
+                        this.stt_waveform = std::rc::Rc::from([]);
+                        this.stt_waveform_level = 0.02;
                         match (result, pane_id.as_deref()) {
                             (Ok(transcript), Some(pane)) if !transcript.text.trim().is_empty() => {
                                 this.insert_transcript(pane, &transcript.text, cx);

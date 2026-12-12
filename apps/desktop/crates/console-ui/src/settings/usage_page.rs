@@ -1,8 +1,9 @@
+use super::usage_stats_view::{segmented, usage_stats_view};
 use crate::primitives::icons::{IconName, app_icon};
 use crate::theme::Theme;
 use console_core::types::{
     AuthStatusResponse, ProviderCatalogEntry, ProviderCredentialStatus, UsageLimit, UsageReport,
-    auth_status_for,
+    UsageStats, auth_status_for,
 };
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -21,6 +22,12 @@ pub struct UsagePage {
     /// is read here — the key itself never reaches a client.
     pub credentials: Rc<HashMap<String, ProviderCredentialStatus>>,
     pub loading: bool,
+    pub show_stats: bool,
+    pub stats: Option<Rc<UsageStats>>,
+    pub stats_days: i32,
+    pub stats_loading: bool,
+    pub on_view: Rc<dyn Fn(bool, &mut Window, &mut App) + 'static>,
+    pub on_days: Rc<dyn Fn(i32, &mut Window, &mut App) + 'static>,
     pub on_refresh: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
     pub on_login: Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
 }
@@ -35,7 +42,30 @@ impl RenderOnce for UsagePage {
         let on_refresh = self.on_refresh.clone();
         let on_login = self.on_login.clone();
         let auth_status = self.auth_status.clone();
-        let is_loading = self.loading;
+        let is_loading = self.loading || (self.show_stats && self.stats_loading);
+        let show_stats = self.show_stats;
+        let view_toggle = {
+            let (on_a, on_b) = (self.on_view.clone(), self.on_view.clone());
+            let a: Rc<dyn Fn(&mut Window, &mut App)> = Rc::new(move |w, cx| (on_a)(false, w, cx));
+            let b: Rc<dyn Fn(&mut Window, &mut App)> = Rc::new(move |w, cx| (on_b)(true, w, cx));
+            segmented(
+                &theme,
+                "usage-view",
+                vec![
+                    ("Limits".into(), !show_stats, a),
+                    ("Usage".into(), show_stats, b),
+                ],
+            )
+        };
+        let stats_view = show_stats.then(|| {
+            usage_stats_view(
+                &theme,
+                self.stats.as_deref(),
+                self.stats_loading,
+                self.stats_days,
+                self.on_days.clone(),
+            )
+        });
 
         let reports_map = self.reports.clone();
 
@@ -58,15 +88,20 @@ impl RenderOnce for UsagePage {
                                     .text_size(px(16.0))
                                     .font_weight(gpui::FontWeight::SEMIBOLD)
                                     .text_color(theme.text)
-                                    .child("AI Quota & Usage"),
+                                    .child(if show_stats { "Token Usage" } else { "AI Quota & Usage" }),
                             )
                             .child(
                                 div()
                                     .text_size(px(12.5))
                                     .text_color(theme.text_secondary)
-                                    .child("Live quota tracking and rate limits across AI providers."),
+                                    .child(if show_stats {
+                                        "Tokens and cache hit rate from runs on this server."
+                                    } else {
+                                        "Live quota tracking and rate limits across AI providers."
+                                    }),
                             ),
                     )
+                    .child(view_toggle)
                     .child(
                         div()
                             .id("btn-refresh-usage")
@@ -100,7 +135,7 @@ impl RenderOnce for UsagePage {
                             ),
                     ),
             )
-            .child(
+            .when(!show_stats, |root| root.child(
                 div()
                     .flex()
                     .flex_col()
@@ -390,6 +425,7 @@ impl RenderOnce for UsagePage {
                                 )
                             })
                     }))
-            )
+            ))
+            .children(stats_view)
     }
 }

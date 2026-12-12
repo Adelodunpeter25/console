@@ -15,16 +15,19 @@ import java.io.File
  * and Kotlin. Frames stay hand-shaped; only the nested part is schema'd.
  */
 class EventPartsFixtureTest {
-    private val moshi: Moshi = Moshi.Builder()
-        .add(WireJsonAdapterFactory())
-        .build()
+    private val moshi: Moshi =
+        Moshi
+            .Builder()
+            .add(WireJsonAdapterFactory())
+            .build()
     private val adapter = moshi.adapter(ModelStreamPart::class.java)
 
-    private fun fixture(name: String): String =
-        File("../../../proto/testdata/event/$name").readText().trim()
+    private fun fixture(name: String): String = File("../../../proto/testdata/event/$name").readText().trim()
 
     private fun partOf(name: String): ModelStreamPart.Part {
-        val element = kotlinx.serialization.json.Json.parseToJsonElement(fixture(name))
+        val element =
+            kotlinx.serialization.json.Json
+                .parseToJsonElement(fixture(name))
         val raw = element.jsonObject.getValue("part").toString()
         return adapter.fromJson(raw)!!.part!!
     }

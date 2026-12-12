@@ -1,19 +1,15 @@
 package com.console.mobile.feature.settings
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -32,46 +28,40 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.lyxnx.compose.ui.tablericons.TablerIcons
-import io.github.lyxnx.compose.ui.tablericons.outline.ChevronRight
-import io.github.lyxnx.compose.ui.tablericons.outline.Edit
-import io.github.lyxnx.compose.ui.tablericons.outline.Plus
 import com.console.mobile.AppContainer
 import com.console.mobile.data.store.collectFor
-import com.console.mobile.ui.components.confirmAlert
-import com.console.mobile.ui.components.common.new.PageHeaderHeight
-import com.console.mobile.ui.components.common.new.PageBottomPadding
-import com.console.mobile.ui.components.common.new.ProvideHazeState
-import com.console.mobile.ui.theme.NewTheme
-import dev.chrisbanes.haze.hazeSource
 import com.console.mobile.ui.components.ProviderIcon
-import kotlinx.coroutines.launch
-import com.console.mobile.ui.components.common.new.BaseSheet
-import com.console.mobile.ui.components.common.new.OptionRow
 import com.console.mobile.ui.components.common.new.ActionRow
+import com.console.mobile.ui.components.common.new.BaseSheet
 import com.console.mobile.ui.components.common.new.InlineEmptyState
-import com.console.mobile.ui.components.common.new.Note
-import io.github.lyxnx.compose.ui.tablericons.outline.Key
-import io.github.lyxnx.compose.ui.tablericons.outline.UserCircle
+import com.console.mobile.ui.components.common.new.OptionRow
+import com.console.mobile.ui.components.common.new.PageBottomPadding
+import com.console.mobile.ui.components.common.new.PageHeader
+import com.console.mobile.ui.components.common.new.PageHeaderHeight
+import com.console.mobile.ui.components.common.new.ProvideHazeState
 import com.console.mobile.ui.components.common.new.Section
 import com.console.mobile.ui.components.common.new.SectionCard
 import com.console.mobile.ui.components.common.new.SectionDivider
-import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.components.common.new.SectionSkeleton
-import com.console.mobile.ui.components.common.new.ActionButton
-import com.console.mobile.ui.components.common.new.ActionButtonKind
+import com.console.mobile.ui.components.confirmAlert
+import com.console.mobile.ui.theme.NewTheme
 import console.v1.ProviderAccount
+import dev.chrisbanes.haze.hazeSource
+import io.github.lyxnx.compose.ui.tablericons.TablerIcons
+import io.github.lyxnx.compose.ui.tablericons.outline.ChevronRight
+import io.github.lyxnx.compose.ui.tablericons.outline.Edit
+import io.github.lyxnx.compose.ui.tablericons.outline.Key
+import io.github.lyxnx.compose.ui.tablericons.outline.Plus
+import io.github.lyxnx.compose.ui.tablericons.outline.UserCircle
+import kotlinx.coroutines.launch
 
 /**
  * What an account row shows instead of the raw email: its label when the
@@ -95,7 +85,9 @@ internal fun accountDisplayName(acc: ProviderAccount): String =
 fun ProvidersSettings(onBack: () -> Unit) {
     val context = LocalContext.current
     val envState by AppContainer.environmentsStateHolder.state.collectAsStateWithLifecycle()
-    val serverId = com.console.mobile.data.store.settingsServerId(AppContainer.settingsSelection, envState)
+    val serverId =
+        com.console.mobile.data.store
+            .settingsServerId(AppContainer.settingsSelection, envState)
     val authState by AppContainer.authStateHolder.slices.collectFor(serverId)
     val providerState by AppContainer.providerStateHolder.slices.collectFor(serverId)
     var sheetProvider by remember { mutableStateOf<String?>(null) }
@@ -117,115 +109,146 @@ fun ProvidersSettings(onBack: () -> Unit) {
     // reflect the new connection immediately instead of after re-entering.
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, serverId) {
-        val observer = LifecycleEventObserver { _, event ->
-            val id = serverId
-            if (event == Lifecycle.Event.ON_RESUME && id != null) {
-                AppContainer.authRepository.loadStatus(id)
-                scope.launch {
-                    AppContainer.authRepository.loadProviderCredentials(id)
-                    AppContainer.authRepository.loadSttStatus(id)
+        val observer =
+            LifecycleEventObserver { _, event ->
+                val id = serverId
+                if (event == Lifecycle.Event.ON_RESUME && id != null) {
+                    AppContainer.authRepository.loadStatus(id)
+                    scope.launch {
+                        AppContainer.authRepository.loadProviderCredentials(id)
+                        AppContainer.authRepository.loadSttStatus(id)
+                    }
                 }
             }
-        }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     ProvideHazeState { hazeState ->
-    Box(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
-        PullToRefreshBox(
-            isRefreshing = refreshing,
-            onRefresh = {
-                val id = serverId
-                if (id == null) return@PullToRefreshBox
-                refreshing = true
-                AppContainer.providerRepository.loadProviders(id)
-                AppContainer.authRepository.loadStatus(id)
-                scope.launch {
-                    AppContainer.authRepository.loadProviderCredentials(id)
-                    AppContainer.authRepository.loadSttStatus(id)
-                    refreshing = false
-                }
-            },
-            modifier = Modifier.fillMaxSize().hazeSource(state = hazeState),
-        ) {
-        Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = PageHeaderHeight, bottom = PageBottomPadding)) {
-            Text("Sign in to AI providers to use their models in chat.", color = NewTheme.TextSecondary, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 12.dp).padding(top = 8.dp))
-            if (providerState.loadingProviders && providerState.providers.isEmpty()) {
-                SectionSkeleton(rows = 4)
-            } else {
-                val providers = providerState.providers.filter { it.auth_method != "none" }
-                Section("Providers") {
-                    if (providers.isEmpty()) {
-                        InlineEmptyState(
-                            title = "No providers available",
-                            description = "This server reported none to sign in to.",
-                            icon = TablerIcons.Outline.Key,
-                        )
+        Box(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
+            PullToRefreshBox(
+                isRefreshing = refreshing,
+                onRefresh = {
+                    val id = serverId
+                    if (id == null) return@PullToRefreshBox
+                    refreshing = true
+                    AppContainer.providerRepository.loadProviders(id)
+                    AppContainer.authRepository.loadStatus(id)
+                    scope.launch {
+                        AppContainer.authRepository.loadProviderCredentials(id)
+                        AppContainer.authRepository.loadSttStatus(id)
+                        refreshing = false
                     }
-                    providers.forEachIndexed { i, p ->
-                        // A pasted API key is not a login: there is no browser
-                        // trip and no session to renew, so it gets a field
-                        // instead of the account sheet below.
-                        if (p.auth_method == "api-key") {
-                            ApiKeyProviderRow(
-                                serverId = serverId,
-                                providerId = p.name,
-                                displayName = p.display_name,
-                                description = p.description,
-                            )
-                            if (i < providers.lastIndex) SectionDivider(startInset = 58.dp)
-                            return@forEachIndexed
-                        }
-                        val status = authState.status?.get(p.name)
-                        val accounts = status?.accounts.orEmpty()
-                        val activeAccount = accounts.firstOrNull { it.active == true }
-                        val loggedIn = status?.logged_in == true
-                        val busy = loggingIn == p.name
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { sheetProvider = p.name }
-                                .padding(horizontal = 18.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            ProviderIcon(provider = p.name, sizeDp = 24)
-                            Column(modifier = Modifier.weight(1f).padding(start = 16.dp, end = 12.dp)) {
-                                Text(p.display_name.ifBlank { p.name }, color = NewTheme.TextPrimary, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(
-                                    when {
-                                        actuallySignedIn(accounts, loggedIn) -> activeAccount?.let { accountDisplayName(it) } ?: "Connected"
-                                        // Zero-active with stored rows means the
-                                        // provider is disabled (no credential
-                                        // file, no fallback) until one is picked.
-                                        accounts.isNotEmpty() -> "No account selected"
-                                        else -> "Not connected"
-                                    },
-                                    color = if (actuallySignedIn(accounts, loggedIn)) NewTheme.Success else NewTheme.TextMuted,
-                                    fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 1.dp),
+                },
+                modifier = Modifier.fillMaxSize().hazeSource(state = hazeState),
+            ) {
+                Column(
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .verticalScroll(
+                                rememberScrollState(),
+                            ).padding(horizontal = 16.dp)
+                            .padding(top = PageHeaderHeight, bottom = PageBottomPadding),
+                ) {
+                    Text(
+                        "Sign in to AI providers to use their models in chat.",
+                        color = NewTheme.TextSecondary,
+                        fontSize = 14.sp,
+                        modifier = Modifier.padding(horizontal = 12.dp).padding(top = 8.dp),
+                    )
+                    if (providerState.loadingProviders && providerState.providers.isEmpty()) {
+                        SectionSkeleton(rows = 4)
+                    } else {
+                        val providers = providerState.providers.filter { it.auth_method != "none" }
+                        Section("Providers") {
+                            if (providers.isEmpty()) {
+                                InlineEmptyState(
+                                    title = "No providers available",
+                                    description = "This server reported none to sign in to.",
+                                    icon = TablerIcons.Outline.Key,
                                 )
                             }
-                            Icon(
-                                TablerIcons.Outline.ChevronRight,
-                                contentDescription = if (busy) "Signing in…" else "Accounts",
-                                tint = if (busy) NewTheme.Success else NewTheme.TextMuted,
-                                modifier = Modifier.size(18.dp),
-                            )
+                            providers.forEachIndexed { i, p ->
+                                // A pasted API key is not a login: there is no browser
+                                // trip and no session to renew, so it gets a field
+                                // instead of the account sheet below.
+                                if (p.auth_method == "api-key") {
+                                    ApiKeyProviderRow(
+                                        serverId = serverId,
+                                        providerId = p.name,
+                                        displayName = p.display_name,
+                                        description = p.description,
+                                    )
+                                    if (i < providers.lastIndex) SectionDivider(startInset = 58.dp)
+                                    return@forEachIndexed
+                                }
+                                val status = authState.status?.get(p.name)
+                                val accounts = status?.accounts.orEmpty()
+                                val activeAccount = accounts.firstOrNull { it.active == true }
+                                val loggedIn = status?.logged_in == true
+                                val busy = loggingIn == p.name
+                                Row(
+                                    modifier =
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clickable { sheetProvider = p.name }
+                                            .padding(horizontal = 18.dp, vertical = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    ProviderIcon(provider = p.name, sizeDp = 24)
+                                    Column(modifier = Modifier.weight(1f).padding(start = 16.dp, end = 12.dp)) {
+                                        Text(
+                                            p.display_name.ifBlank { p.name },
+                                            color = NewTheme.TextPrimary,
+                                            fontSize = 17.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            when {
+                                                actuallySignedIn(accounts, loggedIn) ->
+                                                    activeAccount?.let { accountDisplayName(it) }
+                                                        ?: "Connected"
+                                                // Zero-active with stored rows means the
+                                                // provider is disabled (no credential
+                                                // file, no fallback) until one is picked.
+                                                accounts.isNotEmpty() -> "No account selected"
+                                                else -> "Not connected"
+                                            },
+                                            color = if (actuallySignedIn(accounts, loggedIn)) NewTheme.Success else NewTheme.TextMuted,
+                                            fontSize = 13.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(top = 1.dp),
+                                        )
+                                    }
+                                    Icon(
+                                        TablerIcons.Outline.ChevronRight,
+                                        contentDescription = if (busy) "Signing in…" else "Accounts",
+                                        tint = if (busy) NewTheme.Success else NewTheme.TextMuted,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                                if (i < providers.lastIndex) SectionDivider(startInset = 58.dp)
+                            }
                         }
-                        if (i < providers.lastIndex) SectionDivider(startInset = 58.dp)
+                    }
+                    GitHubAccountSection(serverId)
+                    SttAccountSection(serverId)
+                    val err = authState.error
+                    if (err != null) {
+                        Text(
+                            err,
+                            color = NewTheme.Danger,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 16.dp),
+                        )
                     }
                 }
             }
-            GitHubAccountSection(serverId)
-            SttAccountSection(serverId)
-            val err = authState.error
-            if (err != null) {
-                Text(err, color = NewTheme.Danger, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 4.dp, vertical = 16.dp))
-            }
+            PageHeader(title = "Account", blurred = true, onBack = onBack, modifier = Modifier.align(Alignment.TopCenter))
         }
-        }
-        PageHeader(title = "Account", blurred = true, onBack = onBack, modifier = Modifier.align(Alignment.TopCenter))
-    }
     }
     // Account sheet for the tapped provider: every stored login as a row
     // (named by its label / email name, never the raw email), plus one
@@ -292,10 +315,13 @@ fun ProvidersSettings(onBack: () -> Unit) {
     // the provider row subtitle, the sheet rows, and (server-merge letting)
     // every other session that reads the status.
     renameTarget?.let { (rProvider, rId) ->
-        val existing = authState.status?.get(rProvider)?.accounts
-            ?.firstOrNull { it.id == rId }
-            ?.let { accountDisplayName(it) }
-            .orEmpty()
+        val existing =
+            authState.status
+                ?.get(rProvider)
+                ?.accounts
+                ?.firstOrNull { it.id == rId }
+                ?.let { accountDisplayName(it) }
+                .orEmpty()
         var name by remember(rProvider, rId) { mutableStateOf(existing) }
         AlertDialog(
             onDismissRequest = { renameTarget = null },
@@ -314,8 +340,13 @@ fun ProvidersSettings(onBack: () -> Unit) {
                     onClick = {
                         renameTarget = null
                         scope.launch {
-                            try { AppContainer.authRepository.renameAccount(serverId ?: return@launch, rProvider, rId, name) }
-                            catch (_: Exception) { /* authState.error shows it */ }
+                            try {
+                                AppContainer.authRepository.renameAccount(serverId ?: return@launch, rProvider, rId, name)
+                            } catch (
+                                _: Exception,
+                            ) {
+                                // authState.error shows it
+                            }
                         }
                     },
                 ) { Text("Save") }
@@ -332,8 +363,10 @@ fun ProvidersSettings(onBack: () -> Unit) {
  * an env token owns the provider, loggedIn stays true but no file account is
  * active, and the row must not pretend a file account is running.
  */
-private fun actuallySignedIn(accounts: List<ProviderAccount>, loggedIn: Boolean): Boolean =
-    loggedIn && accounts.any { it.active == true }
+private fun actuallySignedIn(
+    accounts: List<ProviderAccount>,
+    loggedIn: Boolean,
+): Boolean = loggedIn && accounts.any { it.active == true }
 
 /**
  * One account row inside the sheet: display name (label / email name), the
@@ -360,57 +393,76 @@ private fun AccountSheetRow(
         title = accountDisplayName(account),
         subtitle = if (isEnv) "Environment token (set on this server)" else null,
         selected = active,
-        trailing = if (busy) {
-            {
-                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-            }
-        } else if (!isEnv) {
-            {
-                Icon(
-                    TablerIcons.Outline.Edit,
-                    contentDescription = "Rename",
-                    tint = NewTheme.TextSecondary,
-                    modifier = Modifier
-                        .size(18.dp)
-                        .clickable(onClick = onRename),
-                )
-                if (!active) {
+        trailing =
+            if (busy) {
+                {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                }
+            } else if (!isEnv) {
+                {
+                    Icon(
+                        TablerIcons.Outline.Edit,
+                        contentDescription = "Rename",
+                        tint = NewTheme.TextSecondary,
+                        modifier =
+                            Modifier
+                                .size(18.dp)
+                                .clickable(onClick = onRename),
+                    )
+                    if (!active) {
+                        Text(
+                            "Use",
+                            color = NewTheme.TextSecondary,
+                            fontSize = 13.sp,
+                            modifier =
+                                Modifier
+                                    .clickable {
+                                        scope.launch {
+                                            try {
+                                                AppContainer.authRepository.useAccount(serverId ?: return@launch, providerId, accId)
+                                            } catch (
+                                                _: Exception,
+                                            ) {
+                                                // authState.error shows it
+                                            }
+                                        }
+                                    }.padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
                     Text(
-                        "Use",
-                        color = NewTheme.TextSecondary,
+                        "Remove",
+                        color = NewTheme.Danger,
                         fontSize = 13.sp,
-                        modifier = Modifier
-                            .clickable {
-                                scope.launch {
-                                    try { AppContainer.authRepository.useAccount(serverId ?: return@launch, providerId, accId) }
-                                    catch (_: Exception) { /* authState.error shows it */ }
-                                }
-                            }
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        modifier =
+                            Modifier
+                                .clickable {
+                                    scope.launch {
+                                        try {
+                                            AppContainer.authRepository.removeAccount(serverId ?: return@launch, providerId, accId)
+                                        } catch (
+                                            _: Exception,
+                                        ) {
+                                            // authState.error shows it
+                                        }
+                                    }
+                                }.padding(start = 8.dp, top = 4.dp, bottom = 4.dp),
                     )
                 }
-                Text(
-                    "Remove",
-                    color = NewTheme.Danger,
-                    fontSize = 13.sp,
-                    modifier = Modifier
-                        .clickable {
-                            scope.launch {
-                                try { AppContainer.authRepository.removeAccount(serverId ?: return@launch, providerId, accId) }
-                                catch (_: Exception) { /* authState.error shows it */ }
-                            }
-                        }
-                        .padding(start = 8.dp, top = 4.dp, bottom = 4.dp),
-                )
-            }
-        } else null,
+            } else {
+                null
+            },
         onClick = {
             // Tapping the row itself switches: the same action the Use label
             // offers, and a no-op for the already-active or env account.
             if (!isEnv && !active && authState.accountBusy == null) {
                 scope.launch {
-                    try { AppContainer.authRepository.useAccount(serverId ?: return@launch, providerId, accId) }
-                    catch (_: Exception) { /* authState.error shows it */ }
+                    try {
+                        AppContainer.authRepository.useAccount(serverId ?: return@launch, providerId, accId)
+                    } catch (
+                        _: Exception,
+                    ) {
+                        // authState.error shows it
+                    }
                 }
             }
         },

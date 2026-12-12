@@ -5,8 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -19,22 +17,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.lyxnx.compose.ui.tablericons.TablerIcons
-import io.github.lyxnx.compose.ui.tablericons.outline.Login
-import io.github.lyxnx.compose.ui.tablericons.outline.Refresh
 import com.console.mobile.AppContainer
 import com.console.mobile.data.store.collectFor
 import com.console.mobile.ui.components.ConfirmButton
-import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.ActionButtonKind
-import com.console.mobile.ui.components.common.new.BaseSheet
 import com.console.mobile.ui.components.common.new.Banner
+import com.console.mobile.ui.components.common.new.BaseSheet
 import com.console.mobile.ui.components.common.new.Note
 import com.console.mobile.ui.components.common.new.Section
 import com.console.mobile.ui.components.common.new.TextInput
+import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.theme.NewTheme
+import io.github.lyxnx.compose.ui.tablericons.TablerIcons
+import io.github.lyxnx.compose.ui.tablericons.outline.Login
+import io.github.lyxnx.compose.ui.tablericons.outline.Refresh
 import kotlinx.coroutines.launch
 
 /**
@@ -64,7 +61,9 @@ fun GitHubAccountSection(serverId: String?) {
                 Text(
                     if (connected) github.username?.takeIf { it.isNotBlank() }?.let { "@$it" } ?: "Connected" else "Not connected",
                     color = if (connected) NewTheme.Success else NewTheme.TextMuted,
-                    fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 1.dp),
                 )
                 // Scopes, as on desktop. Only shown when there are any: a
@@ -132,18 +131,26 @@ fun GitHubAccountSection(serverId: String?) {
 
 /** Paste sheet: validates the token on the server and closes on success. */
 @Composable
-private fun GitHubTokenSheet(serverId: String?, onDismiss: () -> Unit) {
+private fun GitHubTokenSheet(
+    serverId: String?,
+    onDismiss: () -> Unit,
+) {
     var token by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     BaseSheet(onDismiss = { if (!busy) onDismiss() }, title = "Connect GitHub") {
-        Note("Paste a personal access token. A fine-grained token with access to your repositories works, as does a classic token with the repo scope.")
+        Note(
+            "Paste a personal access token. A fine-grained token with access to your repositories works, as does a classic token with the repo scope.",
+        )
         TextInput(
             label = "Token",
             value = token,
-            onValueChange = { token = it; error = null },
+            onValueChange = {
+                token = it
+                error = null
+            },
             placeholder = "github_pat_… or ghp_…",
             monospace = true,
             secret = true,

@@ -13,20 +13,34 @@ object AppForegroundTracker {
     private var activityCount = 0
 
     fun register(app: Application) {
-        app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
-            override fun onActivityStarted(activity: Activity) {
-                if (activityCount == 0) _isForeground.value = true
-                activityCount++
-            }
-            override fun onActivityStopped(activity: Activity) {
-                activityCount--
-                if (activityCount == 0) _isForeground.value = false
-            }
-            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
-            override fun onActivityDestroyed(activity: Activity) {}
-            override fun onActivityResumed(activity: Activity) {}
-            override fun onActivityPaused(activity: Activity) {}
-            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
-        })
+        app.registerActivityLifecycleCallbacks(
+            object : Application.ActivityLifecycleCallbacks {
+                override fun onActivityStarted(activity: Activity) {
+                    if (activityCount == 0) _isForeground.value = true
+                    activityCount++
+                }
+
+                override fun onActivityStopped(activity: Activity) {
+                    activityCount--
+                    if (activityCount == 0) _isForeground.value = false
+                }
+
+                override fun onActivityCreated(
+                    activity: Activity,
+                    savedInstanceState: Bundle?,
+                ) {}
+
+                override fun onActivityDestroyed(activity: Activity) {}
+
+                override fun onActivityResumed(activity: Activity) {}
+
+                override fun onActivityPaused(activity: Activity) {}
+
+                override fun onActivitySaveInstanceState(
+                    activity: Activity,
+                    outState: Bundle,
+                ) {}
+            },
+        )
     }
 }

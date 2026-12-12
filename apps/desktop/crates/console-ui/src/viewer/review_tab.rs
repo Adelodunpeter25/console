@@ -298,8 +298,8 @@ impl RenderOnce for ReviewTab {
                                 is_collapsed,
                                 Some(&list_state),
                                 &on_toggle_collapsed,
-                                &on_comment_target,
-                                &sync_comments,
+                                Some(&on_comment_target),
+                                Some(&sync_comments),
                                 window,
                                 cx,
                             )
@@ -329,8 +329,8 @@ impl RenderOnce for ReviewTab {
                                     is_collapsed,
                                     None,
                                     &on_toggle_collapsed,
-                                    &on_comment_target,
-                                    &sync_comments,
+                                    Some(&on_comment_target),
+                                    Some(&sync_comments),
                                     window,
                                     cx,
                                 )
@@ -737,15 +737,20 @@ fn picker_panel(
         .into_any_element()
 }
 
+/// One changed file of a review: its header row and, when expanded, its diff.
+///
+/// Shared by the Changes tab and the pull request Code tab. Comments are
+/// optional: with no handlers the diff has no comment gutter, which is what a
+/// view that cannot take inline comments wants.
 #[allow(clippy::too_many_arguments)]
-fn render_review_entry(
+pub fn render_review_entry(
     _ix: usize,
     entry: &ChangesRow,
     is_collapsed: bool,
     _list_state: Option<&ListState>,
     on_toggle_collapsed: &Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
-    on_comment_target: &ReviewCommentTargetHandler,
-    sync_comments: &ReviewSyncCommentsHandler,
+    on_comment_target: Option<&ReviewCommentTargetHandler>,
+    sync_comments: Option<&ReviewSyncCommentsHandler>,
     window: &mut Window,
     cx: &mut App,
 ) -> gpui::AnyElement {
@@ -794,7 +799,7 @@ fn render_review_entry(
                     text.len()
                 );
                 let comment_path = entry.path.clone();
-                let comment_handler = on_comment_target.clone();
+                let comment_handler = on_comment_target.cloned();
                 let state =
                     window.use_keyed_state(gpui::ElementId::Name(key.into()), cx, |_, cx| {
                         let diff = build_editor_diff_sized(
@@ -806,9 +811,11 @@ fn render_review_entry(
                             cx,
                         );
                         diff.view.update(cx, |view, _| {
-                            view.on_comment_target(move |target| {
-                                comment_handler(comment_path.clone(), target);
-                            });
+                            if let Some(comment_handler) = comment_handler {
+                                view.on_comment_target(move |target| {
+                                    comment_handler(comment_path.clone(), target);
+                                });
+                            }
                         });
                         diff
                     });
@@ -949,28 +956,41 @@ fn render_review_entry(
             // Expanded with no patch to show. A failed fetch says so: it used to
             // read "Loading patch…" forever, waiting on something that was never
             // coming. Anything else is genuinely still in flight.
-            let (label, color) = if failed {
-                ("Could not load this patch", theme.danger)
-            } else {
-                ("Loading patch…", theme.text_tertiary)
-            };
-            el.child(
-                div()
-                    .px(px(14.0))
-                    .py(px(6.0))
-                    .text_size(px(11.0))
-                    .text_color(color)
-                    .child(label),
-            )
+            if failed {
+                return el.child(
+                    div()
+                        .px(px(14.0))
+                        .py(px(6.0))
+                        .text_size(px(11.0))
+                        .text_color(theme.danger)
+                        .child("Could not load this patch"),
+                );
+            }
+            // A reason there is nothing to draw (a patch too large to send)
+            // reads as that reason; otherwise the patch is on its way.
+            match entry.diff_note.clone() {
+                Some(note) => el.child(
+                    div()
+                        .px(px(14.0))
+                        .py(px(6.0))
+                        .text_size(px(11.0))
+                        .text_color(theme.text_tertiary)
+                        .child(note),
+                ),
+                None => el.child(patch_skeleton(theme)),
+            }
         })
         .when_some(editor_diff, |el, diff| {
-            let overlay_rows = sync_comments(
-                entry.path.clone(),
-                &diff.view,
-                &diff.commentable_lines,
-                window,
-                cx,
-            );
+            let overlay_rows = match sync_comments {
+                Some(sync) => sync(
+                    entry.path.clone(),
+                    &diff.view,
+                    &diff.commentable_lines,
+                    window,
+                    cx,
+                ),
+                None => 0,
+            };
             let height =
                 (diff.line_count + overlay_rows as usize) as f32 * REVIEW_LINE_HEIGHT + 8.0;
             el.child(
@@ -985,4 +1005,31 @@ fn render_review_entry(
             )
         })
         .into_any_element()
+}
+
+/// A pulsing stand-in for a patch on its way, in the diff's own black, so an
+/// expanded file never shows a bare "loading" line or an empty box.
+fn patch_skeleton(theme: Theme) -> AnyElement {
+    crate::primitives::motion::pulse(std::time::Duration::from_millis(1400), move |phase| {
+        let wave = 0.5 - 0.5 * (phase * std::f32::consts::TAU).cos();
+        let color = theme.raised.opacity(0.45 + 0.35 * wave);
+        let widths = [
+            340.0, 520.0, 260.0, 610.0, 430.0, 180.0, 560.0, 300.0, 470.0, 240.0,
+        ];
+        div()
+            .w_full()
+            .bg(theme.chat_canvas)
+            .px(px(14.0))
+            .py(px(12.0))
+            .flex()
+            .flex_col()
+            .gap(px(9.0))
+            .children(
+                widths
+                    .iter()
+                    .map(|w| div().w(px(*w)).h(px(10.0)).rounded(px(4.0)).bg(color)),
+            )
+            .into_any_element()
+    })
+    .into_any_element()
 }

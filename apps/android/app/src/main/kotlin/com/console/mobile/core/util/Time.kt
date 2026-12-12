@@ -12,11 +12,21 @@ private val ZONE_ID = ZoneId.systemDefault()
 
 fun formatMessageTime(dateInput: Any?): String {
     if (dateInput == null) return ""
-    val ms = when (dateInput) {
-        is Number -> dateInput.toLong()
-        is String -> dateInput.toLongOrNull() ?: try { java.time.OffsetDateTime.parse(dateInput).toInstant().toEpochMilli() } catch (_: Exception) { return "" }
-        else -> return ""
-    }
+    val ms =
+        when (dateInput) {
+            is Number -> dateInput.toLong()
+            is String ->
+                dateInput.toLongOrNull()
+                    ?: try {
+                        java.time.OffsetDateTime
+                            .parse(dateInput)
+                            .toInstant()
+                            .toEpochMilli()
+                    } catch (_: Exception) {
+                        return ""
+                    }
+            else -> return ""
+        }
     return try {
         Instant.ofEpochMilli(ms).atZone(ZONE_ID).format(MESSAGE_TIME_FORMATTER)
     } catch (_: Exception) {
@@ -29,22 +39,30 @@ fun formatMessageTime(dateInput: Any?): String {
  * "just now", then one coarse unit ("5m ago", "3h ago", "2d ago"), and a bare
  * date like "Oct 29" once older than a week. [timestampMs] is Unix milliseconds.
  */
-fun formatTimeAgo(timestampMs: Long, nowMs: Long = System.currentTimeMillis()): String {
-    val dateText = try {
-        Instant.ofEpochMilli(timestampMs).atZone(ZONE_ID).format(DATE_AGO_FORMATTER)
-    } catch (_: Exception) {
-        ""
-    }
+fun formatTimeAgo(
+    timestampMs: Long,
+    nowMs: Long = System.currentTimeMillis(),
+): String {
+    val dateText =
+        try {
+            Instant.ofEpochMilli(timestampMs).atZone(ZONE_ID).format(DATE_AGO_FORMATTER)
+        } catch (_: Exception) {
+            ""
+        }
     return SharedNative.timeAgo(timestampMs, nowMs, dateText)
 }
 
-fun formatRelativeTime(dateInput: Any?, nowMs: Long = System.currentTimeMillis()): String {
+fun formatRelativeTime(
+    dateInput: Any?,
+    nowMs: Long = System.currentTimeMillis(),
+): String {
     if (dateInput == null) return ""
-    val ms = when (dateInput) {
-        is Number -> dateInput.toLong()
-        is String -> dateInput.toLongOrNull() ?: return ""
-        else -> return ""
-    }
+    val ms =
+        when (dateInput) {
+            is Number -> dateInput.toLong()
+            is String -> dateInput.toLongOrNull() ?: return ""
+            else -> return ""
+        }
     val diffSec = (nowMs - ms) / 1000
     if (diffSec < 0) return ""
     if (diffSec < 60) return "just now"

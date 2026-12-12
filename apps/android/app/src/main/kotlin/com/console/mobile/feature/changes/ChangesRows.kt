@@ -6,10 +6,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -17,8 +17,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -27,10 +27,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.lyxnx.compose.ui.tablericons.TablerIcons
-import io.github.lyxnx.compose.ui.tablericons.outline.ChevronDown
-import io.github.lyxnx.compose.ui.tablericons.outline.FileDiff
-import io.github.lyxnx.compose.ui.tablericons.outline.ChevronRight
 import com.console.mobile.AppContainer
 import com.console.mobile.SharedNative
 import com.console.mobile.core.util.ChangesRow
@@ -45,8 +41,12 @@ import com.console.mobile.ui.components.common.new.Banner
 import com.console.mobile.ui.components.common.new.InlineEmptyState
 import com.console.mobile.ui.components.common.new.SkeletonBlock
 import com.console.mobile.ui.theme.NewTheme
+import io.github.lyxnx.compose.ui.tablericons.TablerIcons
+import io.github.lyxnx.compose.ui.tablericons.outline.ChevronDown
+import io.github.lyxnx.compose.ui.tablericons.outline.ChevronRight
+import io.github.lyxnx.compose.ui.tablericons.outline.FileDiff
 
-/**
+/*
  * The rows of the Changes list and the diff each expands into.
  *
  * Source-agnostic on purpose: a git commit, the git working tree, and the
@@ -92,23 +92,48 @@ private val CountColumnWidth = 56.dp
 
 /** One line per file: status, icon, name with a dim parent-folder hint, +/-, chevron. */
 @Composable
-internal fun FileChangeRow(row: ChangesRow, open: Boolean, onToggle: () -> Unit) {
+internal fun FileChangeRow(
+    row: ChangesRow,
+    open: Boolean,
+    onToggle: () -> Unit,
+) {
     val hint = parentLabel(row.rel)
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 40.dp)
-            .clickable(onClick = onToggle)
-            .padding(start = 10.dp, end = 11.dp),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 40.dp)
+                .clickable(onClick = onToggle)
+                .padding(start = 10.dp, end = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(statusLetter(row.status), color = gitBadgeColor(row.status), fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(14.dp))
+        Text(
+            statusLetter(row.status),
+            color = gitBadgeColor(row.status),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.width(14.dp),
+        )
         Box(modifier = Modifier.padding(start = 6.dp)) { FileIcon(filename = row.name, sizeDp = 18) }
         // The name keeps priority; the folder hint gives way first.
         Row(modifier = Modifier.weight(1f).padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(row.name, color = NewTheme.TextPrimary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(2f, fill = false))
+            Text(
+                row.name,
+                color = NewTheme.TextPrimary,
+                fontSize = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(2f, fill = false),
+            )
             if (hint.isNotEmpty()) {
-                Text(hint, color = NewTheme.TextMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).padding(start = 7.dp))
+                Text(
+                    hint,
+                    color = NewTheme.TextMuted,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false).padding(start = 7.dp),
+                )
             }
         }
         // A rename carries no churn, so it has no numbers to draw; the space is
@@ -157,7 +182,10 @@ internal fun GitDiffBody(
     var error by remember(key) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(key) {
-        if (text != null || repoPath == null) { loading = false; return@LaunchedEffect }
+        if (text != null || repoPath == null) {
+            loading = false
+            return@LaunchedEffect
+        }
         loading = true
         error = null
         val d = AppContainer.gitRepository.getDiff(repoPath, row.path, sha, sessionId, serverId)
@@ -175,16 +203,22 @@ internal fun GitDiffBody(
  * they render it.
  */
 @Composable
-private fun DiffBodyShell(loading: Boolean, error: String?, body: String?, path: String) {
+private fun DiffBodyShell(
+    loading: Boolean,
+    error: String?,
+    body: String?,
+    path: String,
+) {
     Column(modifier = Modifier.fillMaxWidth().background(NewTheme.Black)) {
         when {
             loading -> Text("Loading diff…", color = NewTheme.TextMuted, fontSize = 13.sp, modifier = Modifier.padding(16.dp))
             error != null -> Banner(error)
-            body.isNullOrEmpty() -> InlineEmptyState(
-                title = "No diff for this file",
-                description = "Git reported no patch, which happens to binary and renamed files.",
-                icon = TablerIcons.Outline.FileDiff,
-            )
+            body.isNullOrEmpty() ->
+                InlineEmptyState(
+                    title = "No diff for this file",
+                    description = "Git reported no patch, which happens to binary and renamed files.",
+                    icon = TablerIcons.Outline.FileDiff,
+                )
             else -> {
                 val diff = remember(body) { SharedNative.parseDiff(body) }
                 DiffView(

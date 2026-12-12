@@ -7,26 +7,29 @@ import java.time.Duration
 import java.time.Instant
 
 /** Wire state to colour. The server decides every label; the client only picks a tint. */
-fun prStateTint(pr: PullRequestSummary): Color = when {
-    pr.state == "merged" -> NewTheme.VisualSeries[4]
-    pr.state == "closed" -> NewTheme.Danger
-    pr.is_draft -> NewTheme.TextMuted
-    else -> NewTheme.Success
-}
+fun prStateTint(pr: PullRequestSummary): Color =
+    when {
+        pr.state == "merged" -> NewTheme.VisualSeries[4]
+        pr.state == "closed" -> NewTheme.Danger
+        pr.is_draft -> NewTheme.TextMuted
+        else -> NewTheme.Success
+    }
 
-fun checksTint(state: String): Color = when (state) {
-    "passing" -> NewTheme.Success
-    "failing" -> NewTheme.Danger
-    "pending" -> NewTheme.Warning
-    else -> NewTheme.TextMuted
-}
+fun checksTint(state: String): Color =
+    when (state) {
+        "passing" -> NewTheme.Success
+        "failing" -> NewTheme.Danger
+        "pending" -> NewTheme.Warning
+        else -> NewTheme.TextMuted
+    }
 
-fun checksLabel(state: String): String? = when (state) {
-    "passing" -> "Checks passing"
-    "failing" -> "Checks failing"
-    "pending" -> "Checks running"
-    else -> null
-}
+fun checksLabel(state: String): String? =
+    when (state) {
+        "passing" -> "Checks passing"
+        "failing" -> "Checks failing"
+        "pending" -> "Checks running"
+        else -> null
+    }
 
 fun prTimeAgo(iso: String): String {
     val then = runCatching { Instant.parse(iso) }.getOrNull() ?: return ""

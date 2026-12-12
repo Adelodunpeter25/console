@@ -1,7 +1,6 @@
 package com.console.mobile.feature.chat
 
 import androidx.compose.foundation.layout.fillMaxWidth
-import kotlinx.coroutines.flow.drop
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.runtime.Composable
@@ -18,9 +17,9 @@ import com.console.mobile.AppContainer
 import com.console.mobile.core.chat.projectForSession
 import com.console.mobile.data.model.UpdateSessionDto
 import com.console.mobile.data.model.toList
+import com.console.mobile.ui.components.common.new.ServerIconVector
 import com.console.mobile.ui.components.picker.BranchPickerSheet
 import com.console.mobile.ui.components.picker.PickerChip
-import com.console.mobile.ui.components.common.new.ServerIconVector
 import com.console.mobile.ui.components.picker.ProjectPickerSheet
 import com.console.mobile.ui.components.picker.ServerPickerSheet
 import console.v1.GitBranchInfo
@@ -28,6 +27,7 @@ import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.Folder
 import io.github.lyxnx.compose.ui.tablericons.outline.GitBranch
 import io.github.lyxnx.compose.ui.tablericons.outline.Lock
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 /**
@@ -36,7 +36,13 @@ import kotlinx.coroutines.launch
  * repo rather than showing a control that can't do anything.
  */
 @Composable
-fun ComposerTopStrip(sessionId: String, running: Boolean, projectLocked: Boolean, onAddProject: (String?) -> Unit, onConnectGithub: () -> Unit = {}) {
+fun ComposerTopStrip(
+    sessionId: String,
+    running: Boolean,
+    projectLocked: Boolean,
+    onAddProject: (String?) -> Unit,
+    onConnectGithub: () -> Unit = {},
+) {
     val projectState by AppContainer.projectStateHolder.state.collectAsStateWithLifecycle()
     val sessionViews by AppContainer.sessionStateHolder.views.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -49,7 +55,9 @@ fun ComposerTopStrip(sessionId: String, running: Boolean, projectLocked: Boolean
     var serverSheet by remember { mutableStateOf(false) }
     HoldComposerOpen(projectSheet || branchSheet || baseSheet || serverSheet)
     val environments by AppContainer.environmentsStateHolder.state.collectAsStateWithLifecycle()
-    val isNewChat = com.console.mobile.core.chat.isNewChatId(sessionId)
+    val isNewChat =
+        com.console.mobile.core.chat
+            .isNewChatId(sessionId)
     val chatServerId = AppContainer.chatServerRouter.serverOrDefault(sessionId)
     val chatServer = environments.environments.firstOrNull { it.id == chatServerId }
 
@@ -66,7 +74,11 @@ fun ComposerTopStrip(sessionId: String, running: Boolean, projectLocked: Boolean
     var switchingTo by remember(cwd) { mutableStateOf<String?>(null) }
     var switchError by remember(cwd) { mutableStateOf<String?>(null) }
     LaunchedEffect(cwd, reloadTick) {
-        if (cwd.isNullOrEmpty()) { isRepo = false; branches = null; return@LaunchedEffect }
+        if (cwd.isNullOrEmpty()) {
+            isRepo = false
+            branches = null
+            return@LaunchedEffect
+        }
         loadingBranches = true
         try {
             val res = AppContainer.gitRepository.listBranches(cwd, sessionId, chatServerId)
@@ -82,7 +94,10 @@ fun ComposerTopStrip(sessionId: String, running: Boolean, projectLocked: Boolean
     // The server sends a snapshot on subscribe, which the load above already covers.
     LaunchedEffect(cwd) {
         if (cwd.isNullOrEmpty()) return@LaunchedEffect
-        AppContainer.gitRepository.watchStatus(cwd, sessionId, chatServerId).drop(1).collect { reloadTick++ }
+        AppContainer.gitRepository
+            .watchStatus(cwd, sessionId, chatServerId)
+            .drop(1)
+            .collect { reloadTick++ }
     }
 
     val worktreeBranch = view?.worktreeBranch
@@ -215,11 +230,12 @@ fun ComposerTopStrip(sessionId: String, running: Boolean, projectLocked: Boolean
         // A worktree chat is pinned to its own branch, and a run in flight would
         // only pick a change up on the next turn — neither can be switched here.
         // Starting a worktree is further limited to a chat with no messages yet.
-        val reason = when {
-            running -> "Locked while a run is active — a change would only apply to the next message."
-            worktreeBranch != null && !worktreePending -> "This chat works in its own worktree branch."
-            else -> null
-        }
+        val reason =
+            when {
+                running -> "Locked while a run is active — a change would only apply to the next message."
+                worktreeBranch != null && !worktreePending -> "This chat works in its own worktree branch."
+                else -> null
+            }
         BranchPickerSheet(
             branches = branches,
             loading = loadingBranches,
@@ -266,15 +282,19 @@ fun ComposerTopStrip(sessionId: String, running: Boolean, projectLocked: Boolean
             },
             onNewWorktree = {
                 branchSheet = false
-                if (com.console.mobile.core.chat.isNewChatId(sessionId)) {
+                if (com.console.mobile.core.chat
+                        .isNewChatId(sessionId)
+                ) {
                     AppContainer.sessionRepository.requestNewChatWorktree(sessionId)
-                } else scope.launch {
-                    try {
-                        val header = AppContainer.sessionRepository.attachWorktree(sessionId)
-                        // The Home list reads its own copy of the header; without this it
-                        // keeps showing the project's branch until the list reloads.
-                        AppContainer.projectStateHolder.patchSession(sessionId, header.toList())
-                    } catch (_: Exception) {
+                } else {
+                    scope.launch {
+                        try {
+                            val header = AppContainer.sessionRepository.attachWorktree(sessionId)
+                            // The Home list reads its own copy of the header; without this it
+                            // keeps showing the project's branch until the list reloads.
+                            AppContainer.projectStateHolder.patchSession(sessionId, header.toList())
+                        } catch (_: Exception) {
+                        }
                     }
                 }
             },

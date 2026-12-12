@@ -17,22 +17,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.lyxnx.compose.ui.tablericons.TablerIcons
-import io.github.lyxnx.compose.ui.tablericons.outline.Key
-import io.github.lyxnx.compose.ui.tablericons.outline.Refresh
 import com.console.mobile.AppContainer
 import com.console.mobile.data.store.collectFor
 import com.console.mobile.ui.components.ConfirmButton
-import com.console.mobile.ui.components.confirmAlert
+import com.console.mobile.ui.components.ProviderIcon
 import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.ActionButtonKind
-import com.console.mobile.ui.components.common.new.BaseSheet
 import com.console.mobile.ui.components.common.new.Banner
-import com.console.mobile.ui.components.ProviderIcon
+import com.console.mobile.ui.components.common.new.BaseSheet
 import com.console.mobile.ui.components.common.new.Note
 import com.console.mobile.ui.components.common.new.TextInput
+import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.theme.NewTheme
+import io.github.lyxnx.compose.ui.tablericons.TablerIcons
+import io.github.lyxnx.compose.ui.tablericons.outline.Key
+import io.github.lyxnx.compose.ui.tablericons.outline.Refresh
 import kotlinx.coroutines.launch
 
 /**
@@ -77,8 +76,10 @@ fun ApiKeyProviderRow(
             Column(modifier = Modifier.weight(1f).padding(start = 16.dp, end = 12.dp)) {
                 Text(
                     displayName.ifBlank { providerId },
-                    color = NewTheme.TextPrimary, fontSize = 17.sp,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = NewTheme.TextPrimary,
+                    fontSize = 17.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     when {
@@ -88,7 +89,8 @@ fun ApiKeyProviderRow(
                     },
                     color = if (configured) NewTheme.Success else NewTheme.TextMuted,
                     fontSize = 13.sp,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 1.dp),
                 )
             }
@@ -159,7 +161,12 @@ fun ApiKeyProviderRow(
  * way the GitHub token sheet does.
  */
 @Composable
-private fun ApiKeySheet(serverId: String?, providerId: String, displayName: String, onDismiss: () -> Unit) {
+private fun ApiKeySheet(
+    serverId: String?,
+    providerId: String,
+    displayName: String,
+    onDismiss: () -> Unit,
+) {
     var key by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -170,7 +177,10 @@ private fun ApiKeySheet(serverId: String?, providerId: String, displayName: Stri
         TextInput(
             label = "API key",
             value = key,
-            onValueChange = { key = it; error = null },
+            onValueChange = {
+                key = it
+                error = null
+            },
             placeholder = "sk-…",
             monospace = true,
             secret = true,

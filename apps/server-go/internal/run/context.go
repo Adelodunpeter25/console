@@ -45,7 +45,7 @@ func (s *Service) ContextUsage(ctx context.Context, sessionID string) (loop.Cont
 	s.ctxCache.mu.Unlock()
 
 	model := s.resolveModel(ctx, header.Provider, header.ModelID)
-	prompt := s.prompts.get(sessionID, systemprompt.BuildOptions{
+	prompt := s.sessionPrompt(sessionID, systemprompt.BuildOptions{
 		Cwd:   header.Cwd,
 		Model: header.ModelID,
 	})
@@ -58,11 +58,13 @@ func (s *Service) ContextUsage(ctx context.Context, sessionID string) (loop.Cont
 	// Resolve — not Apply — because a read-only meter must never drop the
 	// checkpoint: doing so re-compacted the full history every turn.
 	history = loop.MaterializeHistory(history)
-	if compacted, ok := s.checkpoint(sessionID).Resolve(history); ok {
-		history = compacted
+	trustFrom := 0
+	cp := s.checkpoint(sessionID)
+	if compacted, ok := cp.Resolve(history); ok {
+		history, trustFrom = compacted, cp.PrefixLen()
 	}
 	defs := tools.NewRegistry(tools.DefaultTools()...).Definitions()
-	est := compaction.EstimatePayloadTokens(history, prompt.SystemPrompt, defs)
+	est := compaction.ContextTokens(history, trustFrom, prompt.SystemPrompt, defs)
 
 	snap := loop.ContextSnapshot{
 		UsedTokens:     est.Tokens,

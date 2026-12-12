@@ -14,7 +14,6 @@ import com.console.mobile.AppContainer
 import com.console.mobile.data.model.SessionReadAction
 import com.console.mobile.data.model.UpdateSessionDto
 import com.console.mobile.ui.components.ConfirmButton
-import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.ActionButtonKind
 import com.console.mobile.ui.components.common.new.ActionRow
@@ -22,6 +21,7 @@ import com.console.mobile.ui.components.common.new.BaseSheet
 import com.console.mobile.ui.components.common.new.SectionCard
 import com.console.mobile.ui.components.common.new.SectionDivider
 import com.console.mobile.ui.components.common.new.TextInput
+import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.theme.NewTheme
 import console.v1.SessionListItem
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
@@ -162,7 +162,10 @@ internal fun SessionActionsSheet(
                     AppContainer.actionScope.launch {
                         try {
                             withContext(Dispatchers.IO) {
-                                AppContainer.sessionRepository.updateSession(session.id, UpdateSessionDto(title = renameValue.trim().ifBlank { session.title }))
+                                AppContainer.sessionRepository.updateSession(
+                                    session.id,
+                                    UpdateSessionDto(title = renameValue.trim().ifBlank { session.title }),
+                                )
                             }
                         } catch (e: Exception) {
                             confirmAlert("Failed", e.message ?: "Unable to rename chat.")

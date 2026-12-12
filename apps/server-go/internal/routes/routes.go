@@ -13,6 +13,7 @@ import (
 	pullrequest "github.com/Adelodunpeter25/console/apps/server-go/internal/services/pull_request"
 	settings "github.com/Adelodunpeter25/console/apps/server-go/internal/services/settings"
 	skills "github.com/Adelodunpeter25/console/apps/server-go/internal/services/skills"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/usagestats"
 	"log/slog"
 	"strings"
 	"time"
@@ -140,6 +141,8 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	// the same cache the usage routes read from.
 	usageSvc := usage.NewService()
 	RegisterUsageRoutes(app, usageSvc)
+	usageStats := usagestats.NewService(cfg.DB)
+	RegisterUsageStatsRoutes(app, usageStats)
 	prSvc := pullrequest.NewService(projects, cfg.DB)
 	RegisterPullRequestRoutes(app, prSvc)
 	authSvc := auth.NewAuthService()
@@ -154,6 +157,7 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	registerProviderRoutes(app, favorite.NewService(cfg.DB))
 	runSvc = run.NewService(services.NewSessionService(cfg.DB))
 	runSvc.SetNotifications(cfg.Notifications)
+	runSvc.SetUsageStats(usageStats)
 	runSvc.SetMemories(memory.NewRegistry(""))
 	bashJobs := terminal.NewBashJobManager(cfg.Ports)
 	runSvc.SetBashJobs(bashJobs)

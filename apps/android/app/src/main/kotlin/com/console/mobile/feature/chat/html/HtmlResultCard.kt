@@ -12,12 +12,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -45,98 +48,112 @@ import io.github.lyxnx.compose.ui.tablericons.outline.Maximize
 fun HtmlResultCard(
     artifact: HtmlArtifact,
     sessionId: String = "",
+    live: Boolean = false,
+    expandedHtml: MutableMap<String, Boolean> = remember { mutableStateMapOf() },
     onOpenPreview: (HtmlArtifact) -> Unit,
     onOpenEditor: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val displayTitle = artifact.title.ifBlank { artifact.path.substringAfterLast('/') }
     var menuOpen by remember { mutableStateOf(false) }
-    var expanded by remember(sessionId, artifact.path) { mutableStateOf(false) }
+    // Held by the open chat, so it survives the card scrolling away and the run
+    // ending, and resets when the chat is closed and reopened.
+    LaunchedEffect(live) {
+        if (live && artifact.path !in expandedHtml) expandedHtml[artifact.path] = true
+    }
+    val expanded = expandedHtml[artifact.path] ?: false
     // Sized to the page so it never scrolls inside the card; the hint is only
     // used until the page reports its real height.
     var frameHeight by remember(artifact.path) {
         val cached = InlineWebViewCache.cachedHeight(artifact.path)
-        val initial = when {
-            cached != null -> cached.coerceIn(80, 6000)
-            artifact.height > 0 -> artifact.height.coerceIn(120, 4000)
-            else -> 320
-        }
+        val initial =
+            when {
+                cached != null -> cached.coerceIn(80, 6000)
+                artifact.height > 0 -> artifact.height.coerceIn(120, 4000)
+                else -> 320
+            }
         mutableStateOf(initial)
     }
 
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 6.dp),
-        color = NewTheme.Card,
-        shape = RoundedCornerShape(NewTheme.CardRadius),
-        border = BorderStroke(1.dp, NewTheme.Divider),
-    ) {
-        Column {
-            Row(
-                modifier = Modifier
+    DisableSelection {
+        Surface(
+            modifier =
+                modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Icon(
-                    TablerIcons.Outline.Globe,
-                    contentDescription = null,
-                    tint = NewTheme.Accent,
-                    modifier = Modifier.size(18.dp),
-                )
-                Text(
-                    displayTitle,
-                    color = NewTheme.TextPrimary,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).clickable { expanded = !expanded },
-                )
-                Box {
-                    IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(32.dp)) {
-                        Icon(
-                            TablerIcons.Outline.DotsVertical,
-                            contentDescription = "Page options",
-                            tint = NewTheme.TextSecondary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                    OverflowMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        OverflowMenuItem(
-                            label = "Open in editor",
-                            icon = TablerIcons.Outline.Code,
-                            onClick = {
-                                menuOpen = false
-                                onOpenEditor(artifact.path)
-                            },
-                        )
-                        OverflowMenuItem(
-                            label = "Open full screen",
-                            icon = TablerIcons.Outline.Maximize,
-                            onClick = {
-                                menuOpen = false
-                                onOpenPreview(artifact)
-                            },
-                        )
+                    .padding(vertical = 6.dp),
+            color = NewTheme.Card,
+            shape = RoundedCornerShape(NewTheme.CardRadius),
+            border = BorderStroke(1.dp, NewTheme.Divider),
+        ) {
+            Column {
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { expandedHtml[artifact.path] = !expanded }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        TablerIcons.Outline.Globe,
+                        contentDescription = null,
+                        tint = NewTheme.Accent,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        displayTitle,
+                        color = NewTheme.TextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Box {
+                        IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(32.dp)) {
+                            Icon(
+                                TablerIcons.Outline.DotsVertical,
+                                contentDescription = "Page options",
+                                tint = NewTheme.TextSecondary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        OverflowMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            OverflowMenuItem(
+                                label = "Open in editor",
+                                icon = TablerIcons.Outline.Code,
+                                onClick = {
+                                    menuOpen = false
+                                    onOpenEditor(artifact.path)
+                                },
+                            )
+                            OverflowMenuItem(
+                                label = "Open full screen",
+                                icon = TablerIcons.Outline.Maximize,
+                                onClick = {
+                                    menuOpen = false
+                                    onOpenPreview(artifact)
+                                },
+                            )
+                        }
                     }
                 }
-            }
-            if (expanded) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(frameHeight.dp)
-                        .background(NewTheme.Card),
-                ) {
-                    HtmlPreviewWebView(
-                        path = artifact.path,
-                        nestedInList = true,
-                        onContentHeight = { frameHeight = it.coerceIn(80, 6000) },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                if (expanded) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .height(frameHeight.dp)
+                                .background(NewTheme.Card),
+                    ) {
+                        HtmlPreviewWebView(
+                            path = artifact.path,
+                            nestedInList = true,
+                            onContentHeight = { frameHeight = it.coerceIn(80, 6000) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
             }
         }

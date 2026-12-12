@@ -11,6 +11,7 @@ use gpui::{
 };
 
 use crate::primitives::icons::{IconName, app_icon};
+use crate::primitives::motion;
 use crate::theme::Theme;
 
 type PromptHandler = Rc<dyn Fn(String, &mut Window, &mut App) + 'static>;
@@ -20,6 +21,7 @@ type ToggleHandler = Rc<dyn Fn(String, bool, &mut Window, &mut App) + 'static>;
 pub struct PromptsPage {
     pub prompts: Rc<[Prompt]>,
     pub projects: Rc<[ProjectInfo]>,
+    pub loading: bool,
     pub on_open_add: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
     pub on_open_edit: PromptHandler,
     pub on_toggle: ToggleHandler,
@@ -30,6 +32,17 @@ impl RenderOnce for PromptsPage {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::current(cx);
         let on_add = self.on_open_add.clone();
+        let visible_prompts = self
+            .prompts
+            .iter()
+            .filter(|prompt| {
+                prompt.project_id.is_empty()
+                    || self.projects.iter().any(|project| {
+                        project.id == prompt.project_id
+                            && (!project.name.is_empty() || !project.path.is_empty())
+                    })
+            })
+            .collect::<Vec<_>>();
 
         div()
             .flex()
@@ -91,7 +104,28 @@ impl RenderOnce for PromptsPage {
                             ),
                     ),
             )
-            .when(self.prompts.is_empty(), |el| {
+            .when(self.loading, |el| {
+                el.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .justify_center()
+                        .py(px(48.0))
+                        .gap(px(8.0))
+                        .rounded(px(8.0))
+                        .border_1()
+                        .border_color(theme.border)
+                        .child(motion::spin(IconName::LoadingDot, 14.0, theme.accent))
+                        .child(
+                            div()
+                                .text_size(px(12.0))
+                                .text_color(theme.text_secondary)
+                                .child("Loading prompts…"),
+                        ),
+                )
+            })
+            .when(!self.loading && visible_prompts.is_empty(), |el| {
                 el.child(
                     div()
                         .flex()
@@ -118,14 +152,14 @@ impl RenderOnce for PromptsPage {
                         ),
                 )
             })
-            .when(!self.prompts.is_empty(), |el| {
+            .when(!self.loading && !visible_prompts.is_empty(), |el| {
                 el.child(
                     div()
                         .flex()
                         .flex_col()
                         .min_w_0()
                         .gap(px(8.0))
-                        .children(self.prompts.iter().map(|prompt| {
+                        .children(visible_prompts.iter().map(|prompt| {
                             let id = prompt.id.clone();
                             let scope = if prompt.project_id.is_empty() {
                                 "Global".to_string()
@@ -133,9 +167,14 @@ impl RenderOnce for PromptsPage {
                                 self.projects
                                     .iter()
                                     .find(|p| p.id == prompt.project_id)
-                                    .map(|p| p.name.clone())
-                                    .filter(|name| !name.is_empty())
-                                    .unwrap_or_else(|| format!("Project: {}", prompt.project_id))
+                                    .map(|p| {
+                                        if p.name.is_empty() {
+                                            p.path.clone()
+                                        } else {
+                                            p.name.clone()
+                                        }
+                                    })
+                                    .unwrap_or_default()
                             };
                             let on_edit = self.on_open_edit.clone();
                             let on_toggle = self.on_toggle.clone();
@@ -260,11 +299,7 @@ where
         .rounded(px(999.0))
         .border_1()
         .border_color(if enabled { accent } else { border })
-        .bg(if enabled {
-            accent
-        } else {
-            overlay
-        })
+        .bg(if enabled { accent } else { overlay })
         .cursor_pointer()
         .on_mouse_down(MouseButton::Left, move |_, window, cx| {
             cx.stop_propagation();

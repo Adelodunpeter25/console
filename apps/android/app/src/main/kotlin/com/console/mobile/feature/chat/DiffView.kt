@@ -7,13 +7,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,16 +21,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.lyxnx.compose.ui.tablericons.TablerIcons
-import io.github.lyxnx.compose.ui.tablericons.outline.ChevronDown
-import io.github.lyxnx.compose.ui.tablericons.outline.ChevronUp
 import com.console.mobile.SharedNative.Diff
 import com.console.mobile.SharedNative.DiffKind
 import com.console.mobile.SharedNative.DiffLine
@@ -41,8 +35,11 @@ import com.console.mobile.ui.code.highlightCodeLine
 import com.console.mobile.ui.code.languageForPath
 import com.console.mobile.ui.components.FileIcon
 import com.console.mobile.ui.theme.ConsoleColors
-import com.console.mobile.ui.theme.NewTheme
 import com.console.mobile.ui.theme.ConsoleMonoFamily
+import com.console.mobile.ui.theme.NewTheme
+import io.github.lyxnx.compose.ui.tablericons.TablerIcons
+import io.github.lyxnx.compose.ui.tablericons.outline.ChevronDown
+import io.github.lyxnx.compose.ui.tablericons.outline.ChevronUp
 
 /** Lines a diff shows before "Show more": the chat sheet and the Changes screen share it. */
 const val DIFF_PREVIEW_LINES = 120
@@ -69,9 +66,10 @@ fun DiffView(
     ) {
         if (showFileHeader && !filePath.isNullOrBlank()) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 FileIcon(filename = filePath, sizeDp = 13, modifier = Modifier.padding(end = 6.dp))
@@ -97,16 +95,37 @@ fun DiffView(
             }
         }
         if (!expanded && diff.lines.size > maxCollapsedLines) {
-            Row(modifier = Modifier.fillMaxWidth().clickable { expanded = true }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            expanded = true
+                        }.padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(TablerIcons.Outline.ChevronDown, contentDescription = null, tint = NewTheme.TextSecondary)
-                        Text("Show ${diff.lines.size - maxCollapsedLines} more lines", color = NewTheme.TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp))
+                        Text(
+                            "Show ${diff.lines.size - maxCollapsedLines} more lines",
+                            color = NewTheme.TextSecondary,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(start = 4.dp),
+                        )
                     }
                 }
             }
         } else if (expanded && diff.lines.size > maxCollapsedLines) {
-            Row(modifier = Modifier.fillMaxWidth().clickable { expanded = false }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            expanded = false
+                        }.padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(TablerIcons.Outline.ChevronUp, contentDescription = null, tint = NewTheme.TextSecondary)
@@ -119,26 +138,33 @@ fun DiffView(
 }
 
 @Composable
-private fun DiffLineRow(line: DiffLine, language: String) {
-    val (gutter, fg, bg) = when (line.kind) {
-        DiffKind.Added -> Triple("+", NewTheme.Success, AddedLineBg)
-        DiffKind.Removed -> Triple("-", NewTheme.Danger, RemovedLineBg)
-        DiffKind.Context -> Triple(" ", NewTheme.TextSecondary, Color.Transparent)
-    }
-    val lineNo = when (line.kind) {
-        DiffKind.Added -> line.newNo?.toString() ?: ""
-        DiffKind.Removed -> line.oldNo?.toString() ?: ""
-        DiffKind.Context -> line.newNo?.toString() ?: ""
-    }
-    val highlighted = remember(line.text, language) {
-        highlightCodeLine(line.text, language)
-    }
+private fun DiffLineRow(
+    line: DiffLine,
+    language: String,
+) {
+    val (gutter, fg, bg) =
+        when (line.kind) {
+            DiffKind.Added -> Triple("+", NewTheme.Success, AddedLineBg)
+            DiffKind.Removed -> Triple("-", NewTheme.Danger, RemovedLineBg)
+            DiffKind.Context -> Triple(" ", NewTheme.TextSecondary, Color.Transparent)
+        }
+    val lineNo =
+        when (line.kind) {
+            DiffKind.Added -> line.newNo?.toString() ?: ""
+            DiffKind.Removed -> line.oldNo?.toString() ?: ""
+            DiffKind.Context -> line.newNo?.toString() ?: ""
+        }
+    val highlighted =
+        remember(line.text, language) {
+            highlightCodeLine(line.text, language)
+        }
 
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(bg)
-            .padding(horizontal = 8.dp, vertical = 1.dp),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .background(bg)
+                .padding(horizontal = 8.dp, vertical = 1.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Column 1: Line number gutter (matching desktop 32dp width)
@@ -179,11 +205,35 @@ private fun DiffLineRow(line: DiffLine, language: String) {
  * Chat surfaces leave it off, where a zero is noise.
  */
 @Composable
-fun DiffSummaryBadge(addedCount: Int, removedCount: Int, showZeroes: Boolean = false) {
+fun DiffSummaryBadge(
+    addedCount: Int,
+    removedCount: Int,
+    showZeroes: Boolean = false,
+) {
     val showAdded = addedCount > 0 || showZeroes
     val showRemoved = removedCount > 0 || showZeroes
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (showAdded) Text("+$addedCount", color = Color(0xFF34D399), fontSize = 11.sp, fontFamily = ConsoleMonoFamily, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
-        if (showRemoved) Text("-$removedCount", color = Color(0xFFF87171), fontSize = 11.sp, fontFamily = ConsoleMonoFamily, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+        if (showAdded) {
+            Text(
+                "+$addedCount",
+                color = Color(0xFF34D399),
+                fontSize = 11.sp,
+                fontFamily = ConsoleMonoFamily,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+        if (showRemoved) {
+            Text(
+                "-$removedCount",
+                color = Color(0xFFF87171),
+                fontSize = 11.sp,
+                fontFamily = ConsoleMonoFamily,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
     }
 }

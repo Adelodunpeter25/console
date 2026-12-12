@@ -1,0 +1,210 @@
+#!/usr/bin/env bash
+# Server-only end-to-end checks for compaction, prompt persistence and cache
+# stability. Runs against a fake OpenCode upstream, so it costs no tokens.
+#
+#   scripts/harness-e2e/e2e.sh            # builds the server, runs, cleans up
+#   KEEP=1 scripts/harness-e2e/e2e.sh     # leave the work dir for inspection
+set -uo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$ROOT"
+WORK="${E2E_DIR:-$ROOT/.console-harness-e2e}"
+PORT="${E2E_PORT:-3290}"; FAKE_PORT="${E2E_FAKE_PORT:-3291}"
+BIN="$WORK/console-e2e"
+H=(scripts/harness)
+PASS=0; FAIL=0
+ok()   { PASS=$((PASS+1)); printf '  ok   %s\n' "$*"; }
+bad()  { FAIL=$((FAIL+1)); printf '  FAIL %s\n' "$*"; }
+check(){ if [[ "$2" == "$3" ]]; then ok "$1 ($2)"; else bad "$1: got '$2', want '$3'"; fi; }
+
+cleanup() {
+  [[ -n "${FAKE_PID:-}" ]] && kill "$FAKE_PID" 2>/dev/null
+  "${H[@]}" stop --dir "$WORK" >/dev/null 2>&1
+  [[ "${KEEP:-}" == 1 ]] || rm -rf "$WORK"
+}
+trap cleanup EXIT
+
+rm -rf "$WORK"; mkdir -p "$WORK"
+echo "== build"; go -C apps/server-go build -o "$BIN" ./cmd/console || { echo build failed; exit 1; }
+
+echo "== fake upstream"
+export FAKE_LOG="$WORK/fake.jsonl"; : > "$FAKE_LOG"
+python3 scripts/harness-e2e/fake_upstream.py "$FAKE_PORT" & FAKE_PID=$!
+sleep 0.5
+FAKE="http://127.0.0.1:$FAKE_PORT"
+
+start_server() {
+  # The fake serves /models and /chat/completions under the base URL.
+  OPENCODE_BASE_URL="$FAKE" OPENCODE_API_KEY=fake-key CONSOLE_SERVER_BIN="$BIN" \
+    CONSOLE_PROMPT_SEED=1 "${H[@]}" start --port "$PORT" --dir "$WORK" --no-desktop >"$WORK/start.json" 2>"$WORK/start.err" \
+    || { echo "server failed to start"; cat "$WORK/start.err"; exit 1; }
+  TOKEN="$(jq -r '.data.token' "$WORK/run/device.json")"
+  API="http://127.0.0.1:$PORT"
+}
+stop_server() { "${H[@]}" stop --dir "$WORK" >/dev/null 2>&1; sleep 0.5; }
+get()  { curl -fsS -H "Authorization: Bearer $TOKEN" "$API$1"; }
+post() { curl -sS -o "$WORK/resp.json" -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "${2:-{\}}" "$API$1"; }
+run_prompt() { # session prompt -> waits for the run to end
+  curl -sS -N --max-time 120 -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+    --data "$(jq -n --arg p "$2" '{prompt:$p,provider:"opencode",modelId:"fake-model",approvalMode:"full-access"}')" \
+    "$API/api/sessions/$1/run" >"$WORK/run.sse" 2>&1
+}
+sdb() { sqlite3 "$(find "$WORK/server" -name '*.db' -path "*$1*" | head -1)" "$2"; }
+fake_count() { wc -l < "$FAKE_LOG"; }
+last_req()   { tail -1 "$FAKE_LOG" | jq -c .body; }
+
+echo "== start"
+start_server
+check "health" "$(curl -fsS "$API/health" | jq -r .status)" ok
+
+echo "== seed a huge session"
+PROJ_DIR="$WORK/proj"; mkdir -p "$PROJ_DIR"; git -C "$PROJ_DIR" init -q 2>/dev/null
+printf '# Rules\n- Be concise.\n' > "$PROJ_DIR/AGENTS.md"
+PROJECT="$(curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "{\"path\":\"$PROJ_DIR\"}" "$API/api/projects" | jq -r .data.id)"
+SID="$(curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  --data "{\"title\":\"huge\",\"cwd\":\"$PROJ_DIR\",\"projectId\":\"$PROJECT\",\"provider\":\"opencode\",\"modelId\":\"fake-model\"}" "$API/api/sessions" | jq -r .data.id)"
+python3 - "$WORK/seed.json" "$SID" <<'PY'
+import json, sys
+out, sid = sys.argv[1], sys.argv[2]
+filler = ("The quick brown fox jumps over the lazy dog. " * 40)
+msgs = []
+for i in range(600):
+    msgs.append({"id": f"u{i}", "role": "user", "data": {"user": {"content": f"question {i}: {filler}", "approvalMode": "full-access"}}})
+    msgs.append({"id": f"a{i}", "role": "assistant", "data": {"assistant": {"id": f"a{i}", "stopReason": "stop",
+        "content": [{"text": {"text": f"answer {i}: {filler}"}}],
+        "usage": {"input": 1000, "cacheRead": 9000, "cacheWrite": 0, "output": 50, "totalTokens": 10050, "cacheStatus": "hit"}}}})
+json.dump({"sessionId": sid, "messages": msgs}, open(out, "w"))
+PY
+curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data @"$WORK/seed.json" "$API/api/debug/seed/messages" >/dev/null
+check "seeded messages" "$(sdb "$SID" 'select count(*) from messages')" 1200
+
+echo "== manual compaction"
+check "compact route" "$(post "/api/sessions/$SID/compact")" 200
+sleep 1
+CHK="$(sdb "$SID" 'select covered from session_compaction' 2>/dev/null)"
+[[ -n "$CHK" && "$CHK" -gt 0 ]] && ok "checkpoint saved (covers $CHK)" || bad "no checkpoint saved"
+grep -q "compaction applied" "$WORK/logs/server.log" && ok "compaction logged" || bad "no compaction log line"
+check "second compact has nothing to do or is accepted" "$(post "/api/sessions/$SID/compact" | grep -E '^(200|422)$' | head -1 | sed 's/.*/ok/')" ok
+check "unknown session -> 404" "$(post /api/sessions/nope/compact)" 404
+
+echo "== compact refused while a run is active"
+curl -sS "$FAKE/__ctl" -X POST --data '{"delay":6}' >/dev/null
+( run_prompt "$SID" "hold the run open" ) & RP=$!
+sleep 2
+check "active run -> 409" "$(post "/api/sessions/$SID/compact")" 409
+wait $RP
+curl -sS "$FAKE/__ctl" -X POST --data '{"delay":0}' >/dev/null
+
+echo "== model is in the request tail, not the cached prefix"
+run_prompt "$SID" "first question after compaction"
+FIRST="$(last_req)"
+run_prompt "$SID" "second question"
+SECOND="$(last_req)"
+echo "$FIRST" | jq -r '.messages[0].content // ""' | grep -q 'Model:' && bad "model line in first message (prefix)" || ok "no Model: line in setup/prefix"
+echo "$SECOND" | jq -r '.messages[-1].content | if type=="array" then map(.text? // "") | join("") else . end' | grep -q 'Model: fake-model' && ok "Model: in the tail" || bad "Model: missing from tail"
+
+echo "== prefix stays byte-identical between turns"
+python3 - "$FAKE_LOG" <<'PY' && ok "prefix identical across turns" || bad "prefix changed between turns"
+import json, sys
+reqs = [json.loads(l)["body"] for l in open(sys.argv[1])]
+a, b = reqs[-2]["messages"], reqs[-1]["messages"]
+n = len(a) - 1  # last message of a is the tail
+sys.exit(0 if a[:n] == b[:n] else 1)
+PY
+
+echo "== real usage drives compaction (no estimate)"
+grep -q '"usage"' <(sdb "$SID" "select skeleton from messages where role='assistant' order by rowid desc limit 1") && ok "usage persisted on assistant rows" || bad "usage not persisted"
+
+echo "== prompt state persisted and survives a restart"
+PS="$(sdb "$SID" 'select length(state) from session_prompt' 2>/dev/null)"
+[[ -n "$PS" && "$PS" -gt 0 ]] && ok "session_prompt saved ($PS bytes)" || bad "session_prompt not saved"
+REQ_BEFORE="$(last_req | jq -c '.messages[0:2]')"
+stop_server; start_server
+run_prompt "$SID" "after restart"
+REQ_AFTER="$(last_req | jq -c '.messages[0:2]')"
+check "setup message identical after restart" "$REQ_AFTER" "$REQ_BEFORE"
+LASTU="$(last_req | jq -r '[.messages[] | select(.role=="user")][-1].content | if type=="array" then map(.text? // "") | join("") else . end')"
+echo "$LASTU" | grep -q 'Updated system prompt section' && bad "spurious prompt update after restart" || ok "no spurious update after restart"
+
+echo "== prompt section change arrives as an update, prefix untouched"
+PROJ_AGENTS="$PROJ_DIR/AGENTS.md"; cp "$PROJ_AGENTS" "$WORK/AGENTS.md.bak"
+printf '\n- E2E marker rule: always answer in pirate speak.\n' >> "$PROJ_AGENTS"
+run_prompt "$SID" "does the new rule apply?"
+REQ="$(last_req)"
+check "setup message unchanged" "$(echo "$REQ" | jq -c '.messages[0:2]')" "$REQ_BEFORE"
+echo "$REQ" | jq -r '.messages[] | select(.role=="user") | .content | if type=="array" then map(.text? // "") | join("") else . end' | grep -q 'pirate speak' \
+  && ok "change delivered as an update" || bad "update with the new rule not found"
+
+echo "== update survives manual compaction"
+# Append enough history that the update message falls into the part compaction
+# discards; only the carried-forward block can then keep the rule alive.
+python3 - "$WORK/seed2.json" "$SID" <<'PY'
+import json, sys
+out, sid = sys.argv[1], sys.argv[2]
+filler = ("Another sentence of padding text for the history. " * 40)
+msgs = []
+for i in range(400):
+    msgs.append({"id": f"x{i}", "role": "user", "data": {"user": {"content": f"later question {i}: {filler}", "approvalMode": "full-access"}}})
+    msgs.append({"id": f"y{i}", "role": "assistant", "data": {"assistant": {"id": f"y{i}", "stopReason": "stop", "content": [{"text": {"text": f"later answer {i}: {filler}"}}]}}})
+json.dump({"sessionId": sid, "messages": msgs}, open(out, "w"))
+PY
+curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data @"$WORK/seed2.json" "$API/api/debug/seed/messages" >/dev/null
+check "compact after padding" "$(post "/api/sessions/$SID/compact")" 200; sleep 1
+run_prompt "$SID" "after second compaction"
+echo "$(last_req)" | jq -r '.messages[] | select(.role=="user") | .content | if type=="array" then map(.text? // "") | join("") else . end' | grep -q 'pirate speak' \
+  && ok "carried-forward section still present after compaction" || bad "carried-forward section lost by compaction"
+# the original update message is gone from history, so the match above must come from the carry block
+sdb "$SID" "select count(*) from messages where skeleton like '%pirate speak%' or text like '%pirate speak%'" | grep -qx 0 && ok "(original update row not stored in history text)" || true
+echo "$(last_req)" | jq -r '.messages[2].content | if type=="array" then map(.text? // "") | join("") else . end' | grep -q 'changed since this session began' \
+  && ok "carry block sits in the compacted opening message" || bad "no carry block in the opening message"
+check "setup message still unchanged after compaction" "$(last_req | jq -c '.messages[0:2]')" "$REQ_BEFORE"
+
+cp "$WORK/AGENTS.md.bak" "$PROJ_AGENTS"
+
+echo "== real provider usage triggers compaction (moderate text, huge reported usage)"
+SID2="$(curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  --data "{\"title\":\"usage\",\"cwd\":\"$PROJ_DIR\",\"projectId\":\"$PROJECT\",\"provider\":\"opencode\",\"modelId\":\"fake-model\"}" "$API/api/sessions" | jq -r .data.id)"
+python3 - "$WORK/seed3.json" "$SID2" <<'PY'
+import json, sys
+out, sid = sys.argv[1], sys.argv[2]
+# ~60K estimated tokens: past the 40K kept tail so a cut exists, far below the
+# ~150K threshold, so only the reported usage below can trigger compaction.
+pad = "x" * 1000
+msgs = []
+for i in range(60):
+    msgs.append({"id": f"p{i}", "role": "user", "data": {"user": {"content": f"question {i} {pad}", "approvalMode": "full-access"}}})
+    msgs.append({"id": f"q{i}", "role": "assistant", "data": {"assistant": {"id": f"q{i}", "stopReason": "stop",
+        "content": [{"text": {"text": f"answer {i} {pad}"}}],
+        "usage": {"input": 100, "cacheRead": 190000, "cacheWrite": 0, "output": 50, "totalTokens": 190150, "cacheStatus": "hit"}}}})
+json.dump({"sessionId": sid, "messages": msgs}, open(out, "w"))
+PY
+curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data @"$WORK/seed3.json" "$API/api/debug/seed/messages" >/dev/null
+BEFORE="$(grep -c 'compaction applied' "$WORK/logs/server.log")"
+run_prompt "$SID2" "trigger"
+AFTER="$(grep -c 'compaction applied' "$WORK/logs/server.log")"
+[[ "$AFTER" -gt "$BEFORE" ]] && ok "compacted on reported usage although the text estimate is far below the threshold" || bad "no compaction despite 190K reported prompt tokens"
+SID3="$(curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  --data "{\"title\":\"nousage\",\"cwd\":\"$PROJ_DIR\",\"projectId\":\"$PROJECT\",\"provider\":\"opencode\",\"modelId\":\"fake-model\"}" "$API/api/sessions" | jq -r .data.id)"
+jq --arg s "$SID3" '.sessionId=$s | .messages |= map(if .role=="assistant" then .data.assistant |= del(.usage) else . end)' "$WORK/seed3.json" > "$WORK/seed4.json"
+curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data @"$WORK/seed4.json" "$API/api/debug/seed/messages" >/dev/null
+BEFORE="$(grep -c 'compaction applied' "$WORK/logs/server.log")"
+run_prompt "$SID3" "trigger"
+AFTER="$(grep -c 'compaction applied' "$WORK/logs/server.log")"
+[[ "$AFTER" -eq "$BEFORE" ]] && ok "no compaction for the same text without usage (estimate fallback)" || bad "compacted without reported usage although the estimate is under the threshold"
+
+echo "== cache warming"
+stop_server
+CACHE_WARMING=on CACHE_WARMING_TTL=14 start_server
+: > "$FAKE_LOG"
+run_prompt "$SID" "warm me"
+N0="$(fake_count)"
+sleep 8
+N1="$(fake_count)"
+[[ "$N1" -gt "$N0" ]] && ok "idle conversation was replayed to keep its cache warm ($N0 -> $N1 requests)" || bad "no warming request after the idle delay"
+grep -q "cache warmed" "$WORK/logs/server.log" && ok "warm logged" || bad "no 'cache warmed' log line"
+BEFORE_REAL="$(fake_count)"
+run_prompt "$SID" "real request cancels pending warm"
+check "warming did not send extra requests during a real turn" "$(( $(fake_count) - BEFORE_REAL ))" 1
+
+echo
+echo "passed $PASS, failed $FAIL"
+[[ $FAIL -eq 0 ]]

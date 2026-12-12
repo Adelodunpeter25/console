@@ -10,8 +10,7 @@ fun folderName(path: String?): String {
 }
 
 /** Human-size context window, from the desktop's formatter: 1_000_000 -> "1M", 272_000 -> "272k". */
-fun formatContextWindow(contextWindow: Int): String =
-    SharedNative.contextWindow(contextWindow) ?: contextWindow.toString()
+fun formatContextWindow(contextWindow: Int): String = SharedNative.contextWindow(contextWindow) ?: contextWindow.toString()
 
 fun formatModelName(modelId: String?): String {
     if (modelId.isNullOrEmpty()) return ""
@@ -40,7 +39,13 @@ fun formatSelectorLabel(selector: String): String {
     SharedNative.selectorLabel(selector)?.let { return it }
     val trimmed = selector.trim()
     if (trimmed.isEmpty()) return ""
-    val leaf = trimmed.substringAfterLast('>').substringAfterLast('+').substringAfterLast('~').substringAfterLast(' ').trim()
+    val leaf =
+        trimmed
+            .substringAfterLast('>')
+            .substringAfterLast('+')
+            .substringAfterLast('~')
+            .substringAfterLast(' ')
+            .trim()
     if (leaf.startsWith('#')) return leaf
     val base = leaf.substringBefore(':')
     val pseudo = if (':' in leaf) ":" + leaf.substringAfter(':') else ""

@@ -39,8 +39,8 @@ console-ui = { path = "crates/console-ui" }
 # Editor & Syntax
 # Pinned to e99991d: editable editor with IME input and atomic file saving.
 # Update together with the zed gpui rev in Cargo.lock — see the gpui note above.
-syntax = { git = "https://github.com/Adelodunpeter25/gpui-editor.git", rev = "c008af3ca90f665c14f9f4d9a76a0aa0ba177aa0" }
-editor-ui = { git = "https://github.com/Adelodunpeter25/gpui-editor.git", rev = "c008af3ca90f665c14f9f4d9a76a0aa0ba177aa0" }
+syntax = { git = "https://github.com/Adelodunpeter25/gpui-editor.git", rev = "fa493132feeea46d4c2b511ab82f7e558a949c93" }
+editor-ui = { git = "https://github.com/Adelodunpeter25/gpui-editor.git", rev = "fa493132feeea46d4c2b511ab82f7e558a949c93" }
 
 # Serialization & Networking
 serde = { version = "1.0", features = ["derive"] }

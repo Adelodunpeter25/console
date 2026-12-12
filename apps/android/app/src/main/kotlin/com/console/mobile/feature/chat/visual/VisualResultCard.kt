@@ -7,11 +7,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.console.mobile.data.model.VisualArtifact
@@ -25,7 +25,10 @@ import com.console.mobile.ui.theme.NewTheme
  * specs show a compact fallback.
  */
 @Composable
-fun VisualResultCard(artifact: VisualArtifact, modifier: Modifier = Modifier) {
+fun VisualResultCard(
+    artifact: VisualArtifact,
+    modifier: Modifier = Modifier,
+) {
     val parsed = artifact.parsed ?: parseVisual(artifact)
     when (parsed) {
         is VisualParse.Ok -> {

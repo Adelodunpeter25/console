@@ -1,6 +1,8 @@
-use console_core::types::{PullRequestCheck, PullRequestDetail, PullRequestFile};
+use std::rc::Rc;
+
+use console_core::types::{ChangesRow, PullRequestCheck, PullRequestDetail, PullRequestFile};
 use gpui::{
-    AnyElement, Context, InteractiveElement, IntoElement, MouseButton, ParentElement,
+    AnyElement, Context, InteractiveElement, IntoElement, ParentElement,
     StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px,
 };
 
@@ -12,28 +14,26 @@ use crate::markdown::render::{
     Ctx, MONO_FAMILY, MarkdownView, Metrics, Palette, TranscriptSelection, markdown,
 };
 use crate::primitives::menu::{MenuAlign, MenuItem, dropdown_menu};
-use crate::primitives::{IconName, app_icon, file_type_icon};
+use crate::primitives::{IconName, app_icon};
 use crate::theme::Theme;
 use crate::utils::time::format_commit_time_ago;
-use crate::viewer::diff_viewer::{build_editor_diff_capped, file_diff_block};
+use crate::viewer::render_review_entry;
 
 /// How many rows from the end of the files list the next page is requested.
 const FILES_PREFETCH_ROWS: usize = 12;
-const DIFF_MAX_HEIGHT: f32 = 460.0;
-/// A diff longer than this is cut: building the editor view is linear in lines,
-/// and nobody reviews a 40,000-line diff inline.
-const DIFF_MAX_LINES: usize = 1500;
 
 impl PullRequestsView {
     pub(super) fn open_detail(&mut self, key: PrKey, cx: &mut Context<Self>) {
+        let server_key = self.server_id.clone().unwrap_or_default();
         let mut state = DetailState {
             key: key.clone(),
             detail: Load::Loading,
             files: FilesState::new(),
             tab: DetailTab::Summary,
-            open_file: None,
+            open_files: Default::default(),
             diffs: Default::default(),
             merging: false,
+            marking_ready: false,
             merge_error: None,
             merged: false,
             body_md: None,
@@ -42,7 +42,7 @@ impl PullRequestsView {
         };
         // A pull request seen before shows what it had at once; the fetch below
         // refreshes it. Only one never opened starts from the skeleton.
-        if let Some(cached) = self.cache.details.get(&key) {
+        if let Some(cached) = self.cache.details.get(&(server_key.clone(), key.clone())) {
             state.body_md = parsed(&cached.body);
             state.timeline = timeline_entries(cached);
             state.detail = Load::Ready(cached.clone());
@@ -60,9 +60,12 @@ impl PullRequestsView {
     /// Fetch the pull request itself: summary, checks, reviews, comments. The
     /// changed files are not part of it; they load when the Code tab opens.
     fn fetch_detail(&mut self, cx: &mut Context<Self>) {
+        let server_key = self.server_id.clone().unwrap_or_default();
         let Some(state) = &self.detail else { return };
         let key = state.key.clone();
-        let client = self.client.clone();
+        let Some(client) = self.client() else {
+            return;
+        };
         cx.spawn(async move |this, cx| {
             let detail = client
                 .pull_requests
@@ -71,7 +74,9 @@ impl PullRequestsView {
             let _ = this.update(cx, |this, cx| {
                 match &detail {
                     Ok(d) => {
-                        this.cache.details.insert(key.clone(), d.clone());
+                        this.cache
+                            .details
+                            .insert((server_key.clone(), key.clone()), d.clone());
                     }
                     Err(_) => {}
                 }
@@ -96,6 +101,9 @@ impl PullRequestsView {
     /// Load the next page of changed files, or the first if none has been asked
     /// for. Called when the Code tab opens and again as the list nears its end.
     pub(super) fn load_files(&mut self, cx: &mut Context<Self>) {
+        let Some(client) = self.client() else {
+            return;
+        };
         let Some(state) = self.detail.as_mut() else {
             return;
         };
@@ -108,7 +116,6 @@ impl PullRequestsView {
         files.error = None;
         let cursor = files.cursor.clone();
         let key = state.key.clone();
-        let client = self.client.clone();
         cx.notify();
         cx.spawn(async move |this, cx| {
             let result = client
@@ -140,57 +147,93 @@ impl PullRequestsView {
         .detach();
     }
 
-    fn toggle_file(&mut self, path: String, cx: &mut Context<Self>) {
+    /// Expand or collapse a file. Several can be open at once, like the Changes
+    /// review: opening one fetches its patch, and collapsing keeps what was loaded.
+    pub(super) fn toggle_file(&mut self, path: String, cx: &mut Context<Self>) {
+        let client = self.client();
         let Some(state) = self.detail.as_mut() else {
             return;
         };
-        if state.open_file.as_deref() == Some(path.as_str()) {
-            state.open_file = None;
-            cx.notify();
-            return;
+        let index = state.files.files.iter().position(|f| f.filename == path);
+        if !state.open_files.remove(&path) {
+            state.open_files.insert(path.clone());
+            if !state.diffs.contains_key(&path) {
+                state.diffs.insert(path.clone(), FileDiff::Loading);
+                let key = state.key.clone();
+                if let Some(client) = client {
+                    cx.spawn(async move |this, cx| {
+                        let result = client
+                            .pull_requests
+                            .file_diff(&key.owner, &key.repo, key.number, &path)
+                            .await;
+                        let _ = this.update(cx, |this, cx| {
+                            let diff = match result {
+                                Ok(r) if r.too_large => FileDiff::TooLarge,
+                                Ok(r) => FileDiff::Ready(r.diff),
+                                Err(_) => FileDiff::Failed,
+                            };
+                            if let Some(state) = this.detail.as_mut().filter(|s| s.key == key) {
+                                state.diffs.insert(path.clone(), diff);
+                                if let Some(ix) =
+                                    state.files.files.iter().position(|f| f.filename == path)
+                                {
+                                    state.files_list.splice(ix..ix + 1, 1);
+                                }
+                                cx.notify();
+                            }
+                        });
+                    })
+                    .detach();
+                }
+            }
         }
-        state.open_file = Some(path.clone());
-        if !state.diffs.contains_key(&path) {
-            state.diffs.insert(path.clone(), FileDiff::Loading);
-            let key = state.key.clone();
-            let client = self.client.clone();
-            cx.spawn(async move |this, cx| {
-                let result = client
-                    .pull_requests
-                    .file_diff(&key.owner, &key.repo, key.number, &path)
-                    .await;
-                let _ = this.update(cx, |this, cx| {
-                    let theme = Theme::current(cx);
-                    let diff = match result {
-                        Ok(r) if r.too_large => FileDiff::TooLarge,
-                        Ok(r) => {
-                            let (diff, total) = build_editor_diff_capped(
-                                &r.diff,
-                                &path,
-                                &theme,
-                                DIFF_MAX_LINES,
-                                cx,
-                            );
-                            FileDiff::Ready(diff, (total > DIFF_MAX_LINES).then_some(total))
-                        }
-                        Err(e) => FileDiff::Failed(e.to_string()),
-                    };
-                    if let Some(state) = this.detail.as_mut().filter(|s| s.key == key) {
-                        if let Some(ix) = state.files.files.iter().position(|f| f.filename == path)
-                        {
-                            state.files_list.splice(ix..ix + 1, 1);
-                        }
-                        state.diffs.insert(path, diff);
-                        cx.notify();
-                    }
-                });
-            })
-            .detach();
+        if let Some(ix) = index {
+            state.files_list.splice(ix..ix + 1, 1);
         }
         cx.notify();
     }
 
+    fn mark_ready(&mut self, cx: &mut Context<Self>) {
+        let Some(client) = self.client() else {
+            return;
+        };
+        let Some(state) = self.detail.as_mut() else {
+            return;
+        };
+        if state.marking_ready {
+            return;
+        }
+        let key = state.key.clone();
+        state.marking_ready = true;
+        state.merge_error = None;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = client
+                .pull_requests
+                .mark_ready(&key.owner, &key.repo, key.number)
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                let done = result.is_ok();
+                if let Some(state) = this.detail.as_mut().filter(|s| s.key == key) {
+                    state.marking_ready = false;
+                    if let Err(e) = result {
+                        state.merge_error = Some(e.to_string());
+                    }
+                }
+                if done {
+                    this.fetch_detail(cx);
+                    this.refresh(cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     fn merge(&mut self, method: String, cx: &mut Context<Self>) {
+        let Some(client) = self.client() else {
+            return;
+        };
         let Some(state) = self.detail.as_mut() else {
             return;
         };
@@ -204,7 +247,6 @@ impl PullRequestsView {
         let key = state.key.clone();
         state.merging = true;
         state.merge_error = None;
-        let client = self.client.clone();
         cx.notify();
         cx.spawn(async move |this, cx| {
             let result = client
@@ -325,8 +367,13 @@ impl PullRequestsView {
             }
             let open = detail.summary.as_ref().is_some_and(|s| s.state == "open");
             if open && !state.merged {
-                merge_control =
-                    Some(self.merge_control(&theme, detail, state.merging, entity.clone()));
+                merge_control = Some(self.merge_control(
+                    &theme,
+                    detail,
+                    state.merging,
+                    state.marking_ready,
+                    entity.clone(),
+                ));
             }
         }
 
@@ -404,9 +451,46 @@ impl PullRequestsView {
         theme: &Theme,
         detail: &PullRequestDetail,
         merging: bool,
+        marking_ready: bool,
         entity: gpui::WeakEntity<PullRequestsView>,
     ) -> AnyElement {
         let theme = *theme;
+        if detail.merge_state == "draft" {
+            return div()
+                .id("pull-request-ready")
+                .h(px(28.0))
+                .px(px(12.0))
+                .rounded(px(7.0))
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .text_size(px(13.0))
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .when(!marking_ready, |el| {
+                    el.bg(theme.inverse)
+                        .text_color(theme.on_inverse)
+                        .cursor_pointer()
+                        .on_click(move |_, _w, cx| {
+                            if let Some(view) = entity.upgrade() {
+                                view.update(cx, |this, cx| this.mark_ready(cx));
+                            }
+                        })
+                })
+                .when(marking_ready, |el| {
+                    el.bg(theme.surface).text_color(theme.text_ghost)
+                })
+                .child(if marking_ready {
+                    crate::primitives::motion::spin(IconName::LoaderCircle, 13.0, theme.text_ghost)
+                } else {
+                    app_icon(IconName::Check, 13.0, theme.on_inverse).into_any_element()
+                })
+                .child(if marking_ready {
+                    "Marking ready…"
+                } else {
+                    "Ready for review"
+                })
+                .into_any_element();
+        }
         let ready = detail.merge_state == "ready" && !detail.allowed_merge_methods.is_empty();
         let label = match (merging, detail.merge_state.as_str()) {
             (true, _) => "Merging…",
@@ -436,15 +520,20 @@ impl PullRequestsView {
             .when(!ready || merging, |el| {
                 el.bg(theme.surface).text_color(theme.text_ghost)
             })
-            .child(app_icon(
-                IconName::GitBranch,
-                13.0,
-                if ready && !merging {
-                    theme.on_inverse
-                } else {
-                    theme.text_ghost
-                },
-            ))
+            .child(if merging {
+                crate::primitives::motion::spin(IconName::LoaderCircle, 13.0, theme.text_ghost)
+            } else {
+                app_icon(
+                    IconName::GitBranch,
+                    13.0,
+                    if ready {
+                        theme.on_inverse
+                    } else {
+                        theme.text_ghost
+                    },
+                )
+                .into_any_element()
+            })
             .child(label);
         let menu: AnyElement = if ready && !merging {
             dropdown_menu(
@@ -496,24 +585,29 @@ impl PullRequestsView {
                 None => skeleton_files(theme),
             };
         }
-        // The list builds rows later, outside this render, so what it needs is
-        // snapshotted here rather than read back from the view (which is
-        // borrowed for the whole of this render).
-        let rows: std::rc::Rc<Vec<FileRow>> = std::rc::Rc::new(
+        // The Changes review's own rows, fed from the pull request: the same
+        // header, status badge, counts and editor diff, expanded in place and
+        // scrolled through the one virtualised list.
+        let rows: Rc<Vec<ChangesRow>> = Rc::new(
             files
                 .files
                 .iter()
-                .map(|file| FileRow {
-                    file: file.clone(),
-                    open: state.open_file.as_deref() == Some(file.filename.as_str()),
-                    diff: state.diffs.get(&file.filename).map(FileDiff::snapshot),
-                })
+                .map(|file| changes_row(file, state.diffs.get(&file.filename)))
                 .collect(),
         );
+        let open = Rc::new(state.open_files.clone());
         let entity = cx.entity().downgrade();
         let more = files.cursor.is_some();
         let loading_more = files.loading;
         let error = files.error.clone();
+        let on_toggle: Rc<dyn Fn(String, &mut gpui::Window, &mut gpui::App)> = {
+            let entity = entity.clone();
+            Rc::new(move |path, _window, cx| {
+                if let Some(view) = entity.upgrade() {
+                    view.update(cx, |this, cx| this.toggle_file(path, cx));
+                }
+            })
+        };
         // Ask for the next page while the reader is still a screen away from
         // the end, so it arrives before they stall at the bottom.
         let paging = entity.clone();
@@ -527,19 +621,40 @@ impl PullRequestsView {
                     cx.defer(move |cx| view.update(cx, |this, cx| this.load_files(cx)));
                 }
             });
-        gpui::list(state.files_list.clone(), move |index, _window, _cx| {
-            let Some(row) = rows.get(index) else {
+        let list_state = state.files_list.clone();
+        let total = rows.len();
+        gpui::list(state.files_list.clone(), move |index, window, cx| {
+            let Some(entry) = rows.get(index) else {
                 return div().into_any_element();
             };
+            let row = render_review_entry(
+                index,
+                entry,
+                !open.contains(&entry.path),
+                Some(&list_state),
+                &on_toggle,
+                None,
+                None,
+                window,
+                cx,
+            );
             div()
-                .px(px(20.0))
-                .pb(px(8.0))
-                .when(index == 0, |el| el.pt(px(14.0)))
-                .child(file_card(&theme, index, row, entity.clone()))
-                .when(index + 1 == rows.len() && (more || loading_more), |el| {
-                    el.child(div().pt(px(8.0)).child(skeleton_file_row(theme)))
+                .w_full()
+                .flex()
+                .flex_col()
+                .when(index > 0, |el| {
+                    el.border_t_1().border_color(Theme::current(cx).border)
                 })
-                .when(index + 1 == rows.len() && error.is_some(), |el| {
+                .child(row)
+                .when(index + 1 == total && (more || loading_more), |el| {
+                    el.child(
+                        div()
+                            .px(px(14.0))
+                            .py(px(8.0))
+                            .child(skeleton_file_row(theme)),
+                    )
+                })
+                .when(index + 1 == total && error.is_some(), |el| {
                     el.child(note(&theme, error.as_deref().unwrap_or_default(), true))
                 })
                 .into_any_element()
@@ -550,118 +665,33 @@ impl PullRequestsView {
     }
 }
 
-/// What one changed-file row needs to draw, copied out of the detail state.
-struct FileRow {
-    file: PullRequestFile,
-    open: bool,
-    diff: Option<FileDiff>,
-}
-
-impl FileDiff {
-    fn snapshot(&self) -> FileDiff {
-        match self {
-            FileDiff::Loading => FileDiff::Loading,
-            FileDiff::Ready(diff, cut) => FileDiff::Ready(diff.clone(), *cut),
-            FileDiff::TooLarge => FileDiff::TooLarge,
-            FileDiff::Failed(message) => FileDiff::Failed(message.clone()),
-        }
+/// A pull request file as a review row. Its patch, once fetched, is what the
+/// shared row builds the editor diff from; a patch too large to send, or one
+/// that failed, is carried as the reason to show instead.
+fn changes_row(file: &PullRequestFile, diff: Option<&FileDiff>) -> ChangesRow {
+    let rel = file.filename.clone();
+    let name = rel.rsplit('/').next().unwrap_or(&rel).to_string();
+    let status = match file.status.as_str() {
+        "added" => "A",
+        "removed" => "D",
+        "renamed" | "copied" => "R",
+        _ => "M",
+    };
+    ChangesRow {
+        path: rel.clone(),
+        rel,
+        name,
+        status,
+        additions: file.additions.unwrap_or(0),
+        deletions: file.deletions.unwrap_or(0),
+        diff_text: match diff {
+            Some(FileDiff::Ready(text)) => Some(text.clone()),
+            _ => None,
+        },
+        diff_failed: matches!(diff, Some(FileDiff::Failed)),
+        diff_note: matches!(diff, Some(FileDiff::TooLarge))
+            .then(|| "This diff is too large to show here. Open it on GitHub.".to_string()),
     }
-}
-
-fn file_card(
-    theme: &Theme,
-    index: usize,
-    row: &FileRow,
-    entity: gpui::WeakEntity<PullRequestsView>,
-) -> AnyElement {
-    let file = &row.file;
-    let open = row.open;
-    let path = file.filename.clone();
-    let body = open.then(|| match &row.diff {
-        Some(FileDiff::Ready(diff, cut)) => div()
-            .px(px(10.0))
-            .pb(px(10.0))
-            .flex()
-            .flex_col()
-            .gap(px(6.0))
-            .child(file_diff_block(
-                "",
-                file.additions.unwrap_or(0) as usize,
-                file.deletions.unwrap_or(0) as usize,
-                diff.clone(),
-                DIFF_MAX_HEIGHT,
-                theme,
-            ))
-            .children(cut.map(|total| {
-                div()
-                    .text_size(px(12.0))
-                    .text_color(theme.text_tertiary)
-                    .child(format!(
-                        "Showing the first {DIFF_MAX_LINES} of {total} lines. Open on GitHub for the rest."
-                    ))
-            }))
-            .into_any_element(),
-        Some(FileDiff::TooLarge) => note(theme, "This diff is too large to show here.", false),
-        Some(FileDiff::Failed(message)) => note(theme, message, true),
-        _ => note(theme, "Loading…", false),
-    });
-    div()
-        .flex_none()
-        .rounded(px(8.0))
-        .bg(theme.surface)
-        .flex()
-        .flex_col()
-        .child(
-            div()
-                .id(("pull-request-file", index))
-                .px(px(12.0))
-                .py(px(10.0))
-                .flex()
-                .items_center()
-                .gap(px(8.0))
-                .cursor_pointer()
-                .hover(|s| s.bg(theme.overlay))
-                .on_mouse_down(MouseButton::Left, move |_, _window, cx| {
-                    if let Some(view) = entity.upgrade() {
-                        let path = path.clone();
-                        view.update(cx, |this, cx| this.toggle_file(path, cx));
-                    }
-                })
-                .child(app_icon(
-                    if open {
-                        IconName::ChevronDown
-                    } else {
-                        IconName::ChevronRight
-                    },
-                    13.0,
-                    theme.text_tertiary,
-                ))
-                .child(file_type_icon(&file.filename, 13.0))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .font_family(MONO_FAMILY)
-                        .text_size(px(12.0))
-                        .text_color(theme.text)
-                        .child(file.filename.clone()),
-                )
-                .children(file.additions.map(|n| {
-                    div()
-                        .text_size(px(12.0))
-                        .text_color(theme.success)
-                        .child(format!("+{n}"))
-                }))
-                .children(file.deletions.map(|n| {
-                    div()
-                        .text_size(px(12.0))
-                        .text_color(theme.danger)
-                        .child(format!("-{n}"))
-                })),
-        )
-        .children(body)
-        .into_any_element()
 }
 
 /// Parse markdown once; `None` for an empty body.

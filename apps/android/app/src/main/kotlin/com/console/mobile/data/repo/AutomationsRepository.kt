@@ -10,7 +10,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -26,12 +25,14 @@ class AutomationsRepository(
     private val webhooksByServer = MutableStateFlow<Map<String, List<WebhookSubscription>>>(emptyMap())
 
     /** Every server's automations, merged; each carries the id of the chat it belongs to. */
-    val automations: StateFlow<List<Automation>> = byServer
-        .map { it.values.flatten() }
-        .stateIn(scope, SharingStarted.Eagerly, emptyList())
-    val webhooks: StateFlow<List<WebhookSubscription>> = webhooksByServer
-        .map { it.values.flatten() }
-        .stateIn(scope, SharingStarted.Eagerly, emptyList())
+    val automations: StateFlow<List<Automation>> =
+        byServer
+            .map { it.values.flatten() }
+            .stateIn(scope, SharingStarted.Eagerly, emptyList())
+    val webhooks: StateFlow<List<WebhookSubscription>> =
+        webhooksByServer
+            .map { it.values.flatten() }
+            .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     /** Fetch a server's automation and webhook lists (the old stream snapshot). */
     fun loadServer(serverId: String) {
@@ -44,15 +45,24 @@ class AutomationsRepository(
         }
     }
 
-    private fun editAutomations(serverId: String, fn: (List<Automation>) -> List<Automation>) {
+    private fun editAutomations(
+        serverId: String,
+        fn: (List<Automation>) -> List<Automation>,
+    ) {
         byServer.update { it + (serverId to fn(it[serverId].orEmpty())) }
     }
 
-    private fun editWebhooks(serverId: String, fn: (List<WebhookSubscription>) -> List<WebhookSubscription>) {
+    private fun editWebhooks(
+        serverId: String,
+        fn: (List<WebhookSubscription>) -> List<WebhookSubscription>,
+    ) {
         webhooksByServer.update { it + (serverId to fn(it[serverId].orEmpty())) }
     }
 
-    fun applyAutomationEvent(serverId: String, ev: AutomationEvent) {
+    fun applyAutomationEvent(
+        serverId: String,
+        ev: AutomationEvent,
+    ) {
         if (ev.op == "deleted") {
             val id = ev.id ?: ev.automation?.id ?: return
             editAutomations(serverId) { list -> list.filterNot { it.id == id } }
@@ -60,12 +70,18 @@ class AutomationsRepository(
         }
         val auto = ev.automation ?: return
         editAutomations(serverId) { list ->
-            if (list.any { it.id == auto.id }) list.map { if (it.id == auto.id) auto else it }
-            else list + auto
+            if (list.any { it.id == auto.id }) {
+                list.map { if (it.id == auto.id) auto else it }
+            } else {
+                list + auto
+            }
         }
     }
 
-    fun applyWebhookEvent(serverId: String, ev: WebhookEvent) {
+    fun applyWebhookEvent(
+        serverId: String,
+        ev: WebhookEvent,
+    ) {
         if (ev.op == "deleted") {
             val id = ev.id ?: ev.subscription?.id ?: return
             editWebhooks(serverId) { list -> list.filterNot { it.id == id } }
@@ -73,16 +89,23 @@ class AutomationsRepository(
         }
         val sub = ev.subscription ?: return
         editWebhooks(serverId) { list ->
-            if (list.any { it.id == sub.id }) list.map { if (it.id == sub.id) sub else it }
-            else list + sub
+            if (list.any { it.id == sub.id }) {
+                list.map { if (it.id == sub.id) sub else it }
+            } else {
+                list + sub
+            }
         }
     }
 
     private fun ownerOfAutomation(id: String): String? =
-        byServer.value.entries.firstOrNull { (_, l) -> l.any { it.id == id } }?.key
+        byServer.value.entries
+            .firstOrNull { (_, l) -> l.any { it.id == id } }
+            ?.key
 
     private fun ownerOfWebhook(id: String): String? =
-        webhooksByServer.value.entries.firstOrNull { (_, l) -> l.any { it.id == id } }?.key
+        webhooksByServer.value.entries
+            .firstOrNull { (_, l) -> l.any { it.id == id } }
+            ?.key
 
     fun pauseAutomation(id: String) {
         val serverId = ownerOfAutomation(id) ?: return
@@ -119,5 +142,4 @@ class AutomationsRepository(
             }
         }
     }
-
 }

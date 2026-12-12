@@ -1,9 +1,9 @@
 package com.console.mobile.feature.chat
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -18,17 +18,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -39,6 +36,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
@@ -47,13 +45,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.console.mobile.AppContainer
@@ -66,23 +63,6 @@ import com.console.mobile.data.model.BackgroundWork
 import com.console.mobile.data.model.BackgroundWorkOutput
 import com.console.mobile.data.model.WebhookSubscription
 import com.console.mobile.data.model.applyFrame
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
-import io.github.lyxnx.compose.ui.tablericons.TablerIcons
-import io.github.lyxnx.compose.ui.tablericons.outline.ArrowLeft
-import io.github.lyxnx.compose.ui.tablericons.outline.ArrowUp
-import io.github.lyxnx.compose.ui.tablericons.outline.Bolt
-import io.github.lyxnx.compose.ui.tablericons.outline.Calendar
-import io.github.lyxnx.compose.ui.tablericons.outline.GitPullRequest
-import io.github.lyxnx.compose.ui.tablericons.outline.Edit
-import io.github.lyxnx.compose.ui.tablericons.outline.PlayerPause
-import io.github.lyxnx.compose.ui.tablericons.outline.PlayerPlay
-import io.github.lyxnx.compose.ui.tablericons.outline.X
-import io.github.lyxnx.compose.ui.tablericons.outline.GridDots
-import io.github.lyxnx.compose.ui.tablericons.outline.PlayerStop
-import io.github.lyxnx.compose.ui.tablericons.outline.Clock
-import io.github.lyxnx.compose.ui.tablericons.outline.Terminal2
-import console.v1.SubagentInfo
 import com.console.mobile.ui.components.common.new.BaseSheet
 import com.console.mobile.ui.components.common.new.InlineEmptyState
 import com.console.mobile.ui.components.common.new.OptionRow
@@ -90,6 +70,23 @@ import com.console.mobile.ui.components.common.new.SectionCard
 import com.console.mobile.ui.components.common.new.SectionDivider
 import com.console.mobile.ui.theme.ConsoleMonoFamily
 import com.console.mobile.ui.theme.NewTheme
+import console.v1.SubagentInfo
+import io.github.lyxnx.compose.ui.tablericons.TablerIcons
+import io.github.lyxnx.compose.ui.tablericons.outline.ArrowLeft
+import io.github.lyxnx.compose.ui.tablericons.outline.ArrowUp
+import io.github.lyxnx.compose.ui.tablericons.outline.Bolt
+import io.github.lyxnx.compose.ui.tablericons.outline.Calendar
+import io.github.lyxnx.compose.ui.tablericons.outline.Clock
+import io.github.lyxnx.compose.ui.tablericons.outline.Edit
+import io.github.lyxnx.compose.ui.tablericons.outline.GitPullRequest
+import io.github.lyxnx.compose.ui.tablericons.outline.GridDots
+import io.github.lyxnx.compose.ui.tablericons.outline.PlayerPause
+import io.github.lyxnx.compose.ui.tablericons.outline.PlayerPlay
+import io.github.lyxnx.compose.ui.tablericons.outline.PlayerStop
+import io.github.lyxnx.compose.ui.tablericons.outline.Terminal2
+import io.github.lyxnx.compose.ui.tablericons.outline.X
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 
 /**
  * The instant worktree launch's state banner, above the composer:
@@ -105,58 +102,64 @@ fun WorktreeLaunchBanner(
     onDiscard: () -> Unit,
 ) {
     when (state) {
-        "provisioning" -> Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 2.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(NewTheme.Raised)
-                .padding(horizontal = 10.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(NewTheme.Accent))
-            Spacer(modifier = Modifier.size(8.dp))
-            Text("Creating worktree…", color = NewTheme.TextSecondary, fontSize = 12.sp)
-        }
-        "failed" -> Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 2.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(NewTheme.Raised)
-                .border(1.dp, NewTheme.Danger.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
-                .padding(horizontal = 10.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                error?.takeIf { it.isNotBlank() } ?: "Worktree launch failed",
-                color = NewTheme.Danger,
-                fontSize = 12.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                "Retry",
-                color = NewTheme.TextPrimary,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .clickable { onRetry() }
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-            )
-            Text(
-                "Discard",
-                color = NewTheme.TextSecondary,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .clickable { onDiscard() }
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-            )
-        }
+        "provisioning" ->
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 2.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(NewTheme.Raised)
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(NewTheme.Accent))
+                Spacer(modifier = Modifier.size(8.dp))
+                Text("Creating worktree…", color = NewTheme.TextSecondary, fontSize = 12.sp)
+            }
+        "failed" ->
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 2.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(NewTheme.Raised)
+                        .border(1.dp, NewTheme.Danger.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    error?.takeIf { it.isNotBlank() } ?: "Worktree launch failed",
+                    color = NewTheme.Danger,
+                    fontSize = 12.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    "Retry",
+                    color = NewTheme.TextPrimary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier =
+                        Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { onRetry() }
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+                Text(
+                    "Discard",
+                    color = NewTheme.TextSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier =
+                        Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { onDiscard() }
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
     }
 }
 
@@ -185,7 +188,17 @@ fun ComposerPills(
     onEditSuggestion: (String) -> Unit = {},
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    if (subagents.isEmpty() && shellCount == 0 && automationCount == 0 && webhookCount == 0 && !changes.isDrawable && pullRequests == 0 && suggestions.isEmpty() && trailing == null) return
+    if (subagents.isEmpty() &&
+        shellCount == 0 &&
+        automationCount == 0 &&
+        webhookCount == 0 &&
+        !changes.isDrawable &&
+        pullRequests == 0 &&
+        suggestions.isEmpty() &&
+        trailing == null
+    ) {
+        return
+    }
     val scroll = rememberScrollState()
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp).padding(bottom = 8.dp),
@@ -225,11 +238,12 @@ fun ComposerPills(
                 )
             }
             if (automationCount > 0 || webhookCount > 0) {
-                val label = when {
-                    automationCount > 0 && webhookCount > 0 -> "$automationCount sched · $webhookCount hook"
-                    automationCount > 0 -> "$automationCount ${if (automationCount == 1) "schedule" else "schedules"}"
-                    else -> "$webhookCount ${if (webhookCount == 1) "webhook" else "webhooks"}"
-                }
+                val label =
+                    when {
+                        automationCount > 0 && webhookCount > 0 -> "$automationCount sched · $webhookCount hook"
+                        automationCount > 0 -> "$automationCount ${if (automationCount == 1) "schedule" else "schedules"}"
+                        else -> "$webhookCount ${if (webhookCount == 1) "webhook" else "webhooks"}"
+                    }
                 ContextPill(
                     icon = if (automationCount > 0) TablerIcons.Outline.Calendar else TablerIcons.Outline.Bolt,
                     text = label,
@@ -261,19 +275,23 @@ private val PillHeight = 36.dp
  * Tapping opens the Changes tab.
  */
 @Composable
-private fun ChangesPill(changes: ChangeTotals, onClick: () -> Unit) {
+private fun ChangesPill(
+    changes: ChangeTotals,
+    onClick: () -> Unit,
+) {
     val label = "${changes.files} ${if (changes.files == 1) "file" else "files"} changed, +${changes.additions} -${changes.deletions}"
     val spans = splitRing(listOf(changes.additions.toFloat(), changes.deletions.toFloat()), gap = 0.06f, min = 0.06f)
     val addColor = NewTheme.Success
     val delColor = NewTheme.Danger
     Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(NewTheme.Raised)
-            .clickable(onClick = onClick)
-            .semantics { contentDescription = label }
-            .height(PillHeight)
-            .padding(horizontal = 12.dp),
+        modifier =
+            Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .background(NewTheme.Raised)
+                .clickable(onClick = onClick)
+                .semantics { contentDescription = label }
+                .height(PillHeight)
+                .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Canvas(modifier = Modifier.size(16.dp)) {
@@ -314,27 +332,31 @@ private fun ChangesPill(changes: ChangeTotals, onClick: () -> Unit) {
  * so a pill ends in a fade and not a hard slice. An edge with nothing further
  * to scroll stays crisp.
  */
-private fun Modifier.fadeScrollEdges(scroll: ScrollState, width: Dp = 28.dp): Modifier = this
-    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-    .drawWithContent {
-        drawContent()
-        val fade = width.toPx()
-        if (scroll.value > 0) {
-            drawRect(
-                brush = Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), startX = 0f, endX = fade),
-                size = Size(fade, size.height),
-                blendMode = BlendMode.DstIn,
-            )
+private fun Modifier.fadeScrollEdges(
+    scroll: ScrollState,
+    width: Dp = 28.dp,
+): Modifier =
+    this
+        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            val fade = width.toPx()
+            if (scroll.value > 0) {
+                drawRect(
+                    brush = Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), startX = 0f, endX = fade),
+                    size = Size(fade, size.height),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+            if (scroll.value < scroll.maxValue) {
+                drawRect(
+                    brush = Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), startX = size.width - fade, endX = size.width),
+                    topLeft = Offset(size.width - fade, 0f),
+                    size = Size(fade, size.height),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
         }
-        if (scroll.value < scroll.maxValue) {
-            drawRect(
-                brush = Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), startX = size.width - fade, endX = size.width),
-                topLeft = Offset(size.width - fade, 0f),
-                size = Size(fade, size.height),
-                blendMode = BlendMode.DstIn,
-            )
-        }
-    }
 
 /**
  * One follow-up prompt. The pill shape of its neighbours, with an accent send
@@ -343,60 +365,77 @@ private fun Modifier.fadeScrollEdges(scroll: ScrollState, width: Dp = 28.dp): Mo
  * transcript show through.
  */
 @Composable
-private fun SuggestionPill(label: String, onClick: () -> Unit, onLongClick: () -> Unit) {
+private fun SuggestionPill(
+    label: String,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
     var menuOpen by remember { mutableStateOf(false) }
     Box {
-    Row(
-        modifier = Modifier
-            .widthIn(max = 260.dp)
-            .clip(RoundedCornerShape(999.dp))
-            .background(NewTheme.Raised)
-            .combinedClickable(onClick = onClick, onLongClick = { menuOpen = true })
-            .height(PillHeight)
-            .padding(start = 7.dp, end = 13.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier.size(24.dp).clip(CircleShape).background(NewTheme.Accent),
-            contentAlignment = Alignment.Center,
+        Row(
+            modifier =
+                Modifier
+                    .widthIn(max = 260.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(NewTheme.Raised)
+                    .combinedClickable(onClick = onClick, onLongClick = { menuOpen = true })
+                    .height(PillHeight)
+                    .padding(start = 7.dp, end = 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(TablerIcons.Outline.ArrowUp, contentDescription = "Send", tint = Color.White, modifier = Modifier.size(14.dp))
+            Box(
+                modifier = Modifier.size(24.dp).clip(CircleShape).background(NewTheme.Accent),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(TablerIcons.Outline.ArrowUp, contentDescription = "Send", tint = Color.White, modifier = Modifier.size(14.dp))
+            }
+            Text(
+                text = label,
+                color = NewTheme.TextSecondary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 8.dp),
+            )
         }
-        Text(
-            text = label,
-            color = NewTheme.TextSecondary,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 8.dp),
-        )
-    }
-    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-        DropdownMenuItem(
-            text = { Text("Send", color = NewTheme.TextPrimary) },
-            onClick = { menuOpen = false; onClick() },
-            leadingIcon = { Icon(TablerIcons.Outline.ArrowUp, contentDescription = null, tint = NewTheme.TextMuted) },
-        )
-        DropdownMenuItem(
-            text = { Text("Edit Before Sending", color = NewTheme.TextPrimary) },
-            onClick = { menuOpen = false; onLongClick() },
-            leadingIcon = { Icon(TablerIcons.Outline.Edit, contentDescription = null, tint = NewTheme.TextMuted) },
-        )
-    }
+        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            DropdownMenuItem(
+                text = { Text("Send", color = NewTheme.TextPrimary) },
+                onClick = {
+                    menuOpen = false
+                    onClick()
+                },
+                leadingIcon = { Icon(TablerIcons.Outline.ArrowUp, contentDescription = null, tint = NewTheme.TextMuted) },
+            )
+            DropdownMenuItem(
+                text = { Text("Edit Before Sending", color = NewTheme.TextPrimary) },
+                onClick = {
+                    menuOpen = false
+                    onLongClick()
+                },
+                leadingIcon = { Icon(TablerIcons.Outline.Edit, contentDescription = null, tint = NewTheme.TextMuted) },
+            )
+        }
     }
 }
 
 /** A small floating pill: an icon and a count, the way context above the composer is summarised. */
 @Composable
-private fun ContextPill(icon: ImageVector, text: String, running: Boolean, onClick: () -> Unit) {
+private fun ContextPill(
+    icon: ImageVector,
+    text: String,
+    running: Boolean,
+    onClick: () -> Unit,
+) {
     Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(NewTheme.Raised)
-            .clickable(onClick = onClick)
-            .height(PillHeight)
-            .padding(horizontal = 12.dp),
+        modifier =
+            Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .background(NewTheme.Raised)
+                .clickable(onClick = onClick)
+                .height(PillHeight)
+                .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -406,8 +445,12 @@ private fun ContextPill(icon: ImageVector, text: String, running: Boolean, onCli
             modifier = Modifier.size(15.dp),
         )
         Text(
-            text, color = NewTheme.TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium,
-            maxLines = 1, modifier = Modifier.padding(start = 7.dp),
+            text,
+            color = NewTheme.TextSecondary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            modifier = Modifier.padding(start = 7.dp),
         )
     }
 }
@@ -434,12 +477,13 @@ fun SubagentFloatingPanel(
         }
     }
     Column(
-        modifier = Modifier
-            .padding(horizontal = 10.dp)
-            .padding(bottom = 8.dp)
-            .widthIn(max = 280.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(NewTheme.Card),
+        modifier =
+            Modifier
+                .padding(horizontal = 10.dp)
+                .padding(bottom = 8.dp)
+                .widthIn(max = 280.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(NewTheme.Card),
     ) {
         Column(modifier = Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
             subagents.forEachIndexed { index, subagent ->
@@ -451,12 +495,17 @@ fun SubagentFloatingPanel(
 }
 
 @Composable
-private fun SubagentPanelRow(subagent: SubagentInfo, now: Long, onClick: () -> Unit) {
-    val tint = when (subagent.status) {
-        "running" -> NewTheme.Accent
-        "completed" -> NewTheme.Success
-        else -> NewTheme.Danger
-    }
+private fun SubagentPanelRow(
+    subagent: SubagentInfo,
+    now: Long,
+    onClick: () -> Unit,
+) {
+    val tint =
+        when (subagent.status) {
+            "running" -> NewTheme.Accent
+            "completed" -> NewTheme.Success
+            else -> NewTheme.Danger
+        }
     Row(
         modifier = Modifier.clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -469,14 +518,20 @@ private fun SubagentPanelRow(subagent: SubagentInfo, now: Long, onClick: () -> U
         )
         Text(
             subagent.name.ifBlank { subagent.role.ifBlank { "Subagent" } },
-            color = NewTheme.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            color = NewTheme.TextPrimary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(start = 10.dp).widthIn(max = 170.dp),
         )
         val duration = subagentDuration(subagent, now)
         if (duration.isNotEmpty()) {
             Text(
-                duration, color = NewTheme.TextMuted, fontSize = 12.sp, fontFamily = ConsoleMonoFamily,
+                duration,
+                color = NewTheme.TextMuted,
+                fontSize = 12.sp,
+                fontFamily = ConsoleMonoFamily,
                 modifier = Modifier.padding(start = 12.dp),
             )
         }
@@ -484,7 +539,10 @@ private fun SubagentPanelRow(subagent: SubagentInfo, now: Long, onClick: () -> U
 }
 
 /** Elapsed time for a subagent, in the compact form the list uses: "3m 01s", "1h 03m". */
-private fun subagentDuration(subagent: SubagentInfo, now: Long): String {
+private fun subagentDuration(
+    subagent: SubagentInfo,
+    now: Long,
+): String {
     if (subagent.created_at <= 0) return ""
     val end = if (subagent.status == "running") now else subagent.updated_at.takeIf { it > 0 } ?: now
     val seconds = ((end - subagent.created_at) / 1000).coerceAtLeast(0)
@@ -496,7 +554,13 @@ private fun subagentDuration(subagent: SubagentInfo, now: Long): String {
 }
 
 private fun shellCommand(work: BackgroundWork?): String =
-    work?.metadata?.get("command")?.lineSequence()?.firstOrNull()?.trim().orEmpty()
+    work
+        ?.metadata
+        ?.get("command")
+        ?.lineSequence()
+        ?.firstOrNull()
+        ?.trim()
+        .orEmpty()
         .ifBlank { work?.summary?.trim().orEmpty() }
         .ifBlank { work?.let { "Shell ${it.id.take(6)}" }.orEmpty() }
 
@@ -576,25 +640,27 @@ private fun ShellOutputSheet(
 
     val current = output
     val running = current?.status?.let { it == "running" } ?: !unavailable
-    val statusText = when {
-        current == null && unavailable -> "Output unavailable"
-        current == null -> "Connecting…"
-        current.timedOut -> "Timed out"
-        current.status == "running" -> "Running"
-        current.status == "killed" -> "Stopped"
-        current.status == "exited" -> "Exited${current.exitCode?.let { " · code $it" }.orEmpty()}"
-        current.status == "failed" -> "Failed${current.exitCode?.let { " · code $it" }.orEmpty()}"
-        else -> current.status
-    }
+    val statusText =
+        when {
+            current == null && unavailable -> "Output unavailable"
+            current == null -> "Connecting…"
+            current.timedOut -> "Timed out"
+            current.status == "running" -> "Running"
+            current.status == "killed" -> "Stopped"
+            current.status == "exited" -> "Exited${current.exitCode?.let { " · code $it" }.orEmpty()}"
+            current.status == "failed" -> "Failed${current.exitCode?.let { " · code $it" }.orEmpty()}"
+            else -> current.status
+        }
     val stdout = current?.stdout.orEmpty()
     val stderr = current?.stderr.orEmpty()
-    val text = buildString {
-        append(stdout)
-        if (stderr.isNotBlank()) {
-            if (isNotEmpty() && !endsWith("\n")) append('\n')
-            append(stderr)
+    val text =
+        buildString {
+            append(stdout)
+            if (stderr.isNotBlank()) {
+                if (isNotEmpty() && !endsWith("\n")) append('\n')
+                append(stderr)
+            }
         }
-    }
 
     LaunchedEffect(stdout.length, stderr.length) {
         if (current == null) return@LaunchedEffect
@@ -608,18 +674,32 @@ private fun ShellOutputSheet(
                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onBack).padding(horizontal = 4.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(TablerIcons.Outline.ArrowLeft, contentDescription = null, tint = NewTheme.TextSecondary, modifier = Modifier.size(16.dp))
+                Icon(
+                    TablerIcons.Outline.ArrowLeft,
+                    contentDescription = null,
+                    tint = NewTheme.TextSecondary,
+                    modifier = Modifier.size(16.dp),
+                )
                 Text("Shells", color = NewTheme.TextSecondary, fontSize = 13.sp, modifier = Modifier.padding(start = 6.dp))
             }
             Spacer(modifier = Modifier.weight(1f))
             if (running) {
-                StopShellButton(onClick = { if (!stopping) { stopping = true; onStop() } }, enabled = !stopping)
+                StopShellButton(onClick = {
+                    if (!stopping) {
+                        stopping = true
+                        onStop()
+                    }
+                }, enabled = !stopping)
             }
         }
         Text(
             shellCommand(work),
-            color = NewTheme.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium,
-            fontFamily = ConsoleMonoFamily, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            color = NewTheme.TextPrimary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            fontFamily = ConsoleMonoFamily,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 4.dp).padding(top = 6.dp, bottom = 6.dp),
         )
         Row(
@@ -627,8 +707,11 @@ private fun ShellOutputSheet(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
-                modifier = Modifier.size(7.dp).clip(CircleShape)
-                    .background(if (running) NewTheme.Accent else NewTheme.TextMuted),
+                modifier =
+                    Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(if (running) NewTheme.Accent else NewTheme.TextMuted),
             )
             Text(statusText, color = NewTheme.TextMuted, fontSize = 11.sp, modifier = Modifier.padding(start = 7.dp))
             if (current?.truncated == true) {
@@ -636,27 +719,38 @@ private fun ShellOutputSheet(
             }
         }
         Column(
-            modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp)
-                .clip(RoundedCornerShape(NewTheme.FieldRadius))
-                .background(NewTheme.Card)
-                .verticalScroll(scroll)
-                .padding(12.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .clip(RoundedCornerShape(NewTheme.FieldRadius))
+                    .background(NewTheme.Card)
+                    .verticalScroll(scroll)
+                    .padding(12.dp),
         ) {
             Text(
                 text.ifBlank { if (unavailable) "No output available." else "Waiting for output…" },
                 color = if (unavailable) NewTheme.Danger else NewTheme.TextSecondary,
-                fontSize = 11.sp, lineHeight = 16.sp, fontFamily = ConsoleMonoFamily,
+                fontSize = 11.sp,
+                lineHeight = 16.sp,
+                fontFamily = ConsoleMonoFamily,
             )
         }
     }
 }
 
 @Composable
-private fun StopShellButton(onClick: () -> Unit, enabled: Boolean = true) {
+private fun StopShellButton(
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+) {
     Box(
-        modifier = Modifier.size(36.dp).clip(RoundedCornerShape(999.dp))
-            .background(NewTheme.Danger.copy(alpha = if (enabled) 0.16f else 0.08f))
-            .clickable(enabled = enabled, onClick = onClick),
+        modifier =
+            Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(NewTheme.Danger.copy(alpha = if (enabled) 0.16f else 0.08f))
+                .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -693,11 +787,12 @@ fun AutomationsBottomSheet(
                 automations.forEachIndexed { index, auto ->
                     val isPaused = auto.status == "paused"
                     val isError = auto.status == "error"
-                    val subtitle = if (auto.kind == "interval") {
-                        "Every ${auto.intervalSeconds}s · ${auto.status}"
-                    } else {
-                        "One-shot · ${auto.status}"
-                    }
+                    val subtitle =
+                        if (auto.kind == "interval") {
+                            "Every ${auto.intervalSeconds}s · ${auto.status}"
+                        } else {
+                            "One-shot · ${auto.status}"
+                        }
                     OptionRow(
                         title = auto.prompt,
                         subtitle = subtitle,
@@ -705,19 +800,32 @@ fun AutomationsBottomSheet(
                             Icon(
                                 TablerIcons.Outline.Calendar,
                                 contentDescription = null,
-                                tint = if (isError) NewTheme.Danger else if (isPaused) NewTheme.TextMuted else NewTheme.Accent,
+                                tint =
+                                    if (isError) {
+                                        NewTheme.Danger
+                                    } else if (isPaused) {
+                                        NewTheme.TextMuted
+                                    } else {
+                                        NewTheme.Accent
+                                    },
                                 modifier = Modifier.size(18.dp),
                             )
                         },
                         trailing = {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Box(
-                                    modifier = Modifier.size(34.dp).clip(CircleShape)
-                                        .background(NewTheme.Raised)
-                                        .clickable {
-                                            if (isPaused || isError) onResumeAutomation(auto.id)
-                                            else onPauseAutomation(auto.id)
-                                        },
+                                    modifier =
+                                        Modifier
+                                            .size(34.dp)
+                                            .clip(CircleShape)
+                                            .background(NewTheme.Raised)
+                                            .clickable {
+                                                if (isPaused || isError) {
+                                                    onResumeAutomation(auto.id)
+                                                } else {
+                                                    onPauseAutomation(auto.id)
+                                                }
+                                            },
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
@@ -728,9 +836,12 @@ fun AutomationsBottomSheet(
                                     )
                                 }
                                 Box(
-                                    modifier = Modifier.size(34.dp).clip(CircleShape)
-                                        .background(NewTheme.Danger.copy(alpha = 0.16f))
-                                        .clickable { onDeleteAutomation(auto.id) },
+                                    modifier =
+                                        Modifier
+                                            .size(34.dp)
+                                            .clip(CircleShape)
+                                            .background(NewTheme.Danger.copy(alpha = 0.16f))
+                                            .clickable { onDeleteAutomation(auto.id) },
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
@@ -759,9 +870,12 @@ fun AutomationsBottomSheet(
                         },
                         trailing = {
                             Box(
-                                modifier = Modifier.size(34.dp).clip(CircleShape)
-                                    .background(NewTheme.Danger.copy(alpha = 0.16f))
-                                    .clickable { onDeleteWebhook(hook.id) },
+                                modifier =
+                                    Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(NewTheme.Danger.copy(alpha = 0.16f))
+                                        .clickable { onDeleteWebhook(hook.id) },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(

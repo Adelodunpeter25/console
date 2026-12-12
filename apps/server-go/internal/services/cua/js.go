@@ -42,16 +42,17 @@ type JSCaller interface {
 // without a chat session; the agent path goes through Manager, which owns
 // one per session.
 type JSRuntime struct {
-	kernel   *jskernel.Runtime
-	caller   JSCaller
-	cancel   func() bool
-	captures captureStore
+	kernel              *jskernel.Runtime
+	caller              JSCaller
+	cancel              func() bool
+	captures            captureStore
+	revisionsBySnapshot map[string]int64
 }
 
 // NewJSRuntime builds a runtime and installs print plus the cua object from
 // the live inventory, so new driver methods appear with no Console release.
 func NewJSRuntime(caller JSCaller) (*JSRuntime, error) {
-	r := &JSRuntime{caller: caller}
+	r := &JSRuntime{caller: caller, revisionsBySnapshot: map[string]int64{}}
 	defs, err := caller.ListTools()
 	if err != nil {
 		return nil, err
@@ -167,6 +168,63 @@ func structuredResult(value any) (*jskernel.Result, error) {
 	return &jskernel.Result{StructuredContent: raw}, nil
 }
 
+// revisionMethods are the driver actions that accept ui_tree_revision: the
+// driver refuses them with stale_revision when the window tree changed
+// since the read they were planned from.
+var revisionMethods = map[string]bool{
+	"click": true, "double_click": true, "right_click": true, "drag": true,
+	"type_text": true, "set_value": true, "press_key": true, "hotkey": true, "scroll": true,
+}
+
+// attachTreeRevision fills ui_tree_revision from this session's own reads
+// when the script did not pass one: the element_id resolution's snapshot,
+// or the get_window_state read that minted the element_token being acted
+// on. An explicit value always wins — passing a wrong one is how a caller
+// asks the driver to prove the window has not changed.
+func (r *JSRuntime) attachTreeRevision(name string, args map[string]any, resolved *resolvedElement) {
+	if !revisionMethods[name] {
+		return
+	}
+	if value, present := args["ui_tree_revision"]; present && value != nil {
+		return
+	}
+	if resolved != nil && resolved.hasRevision {
+		args["ui_tree_revision"] = resolved.revision
+		return
+	}
+	token, _ := args["element_token"].(string)
+	snapshotID, _, found := strings.Cut(token, ":")
+	if !found {
+		return
+	}
+	if revision, ok := r.revisionsBySnapshot[snapshotID]; ok {
+		args["ui_tree_revision"] = revision
+	}
+}
+
+// recordTreeRevision remembers the revision of each successful
+// get_window_state read in this session, keyed by its snapshot_id, so a
+// later token action can be guarded by attachTreeRevision.
+func (r *JSRuntime) recordTreeRevision(name string, result *ToolResult) {
+	if name != "get_window_state" || result == nil || result.IsError {
+		return
+	}
+	var read struct {
+		SnapshotID string `json:"snapshot_id"`
+		Revision   *int64 `json:"ui_tree_revision"`
+	}
+	if len(result.StructuredContent) == 0 || json.Unmarshal(result.StructuredContent, &read) != nil {
+		return
+	}
+	if read.SnapshotID == "" || read.Revision == nil {
+		return
+	}
+	if r.revisionsBySnapshot == nil {
+		r.revisionsBySnapshot = map[string]int64{}
+	}
+	r.revisionsBySnapshot[read.SnapshotID] = *read.Revision
+}
+
 // callDriver is every cua.* method: fix up the arguments, call the driver, and
 // translate the result. Driver failures throw as JavaScript errors so the model
 // sees the driver's own message and can react, rather than getting a harness
@@ -191,6 +249,7 @@ func (r *JSRuntime) callDriver(ctx context.Context, name string, args map[string
 			waitTimeoutMs = int(timeout)
 		}
 	}
+	r.attachTreeRevision(name, args, resolved)
 	if err := r.requireFreshCapture(name, args); err != nil {
 		return nil, err
 	}
@@ -198,6 +257,7 @@ func (r *JSRuntime) callDriver(ctx context.Context, name string, args map[string
 	if err != nil {
 		return nil, fmt.Errorf("cua.%s failed: %w", name, err)
 	}
+	r.recordTreeRevision(name, result)
 	capture, err := r.recordCapture(name, args, result)
 	if err != nil {
 		return nil, err

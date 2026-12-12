@@ -20,6 +20,7 @@ import (
 	"github.com/MoeForge/moego/regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/MoeForge/moejs"
@@ -146,14 +147,17 @@ func (o Options) withDefaults() Options {
 // Runtime is one persistent JavaScript interpreter with a preinstalled root
 // object. Runtimes are guarded by mu for serialized evaluation.
 type Runtime struct {
-	mu      sync.Mutex
-	rt      *moejs.Runtime
-	loop    *eventloop.Loop
-	opts    Options
-	method  map[string]Method
-	output  []string
-	evalCtx context.Context
-	cancel  func() bool
+	mu     sync.Mutex
+	rt     *moejs.Runtime
+	loop   *eventloop.Loop
+	opts   Options
+	method map[string]Method
+	output []string
+	// produced counts image parts handed to script code this evaluation, so a
+	// screenshot the script never returned can be reported.
+	produced atomic.Int64
+	evalCtx  context.Context
+	cancel   func() bool
 }
 
 // New builds a runtime and installs print plus the root object from methods.
@@ -336,6 +340,7 @@ func (r *Runtime) resultObject(result *Result) (moejs.Value, error) {
 		case "text":
 			content = append(content, map[string]any{"type": "text", "text": part.Text})
 		case "image":
+			r.produced.Add(1)
 			content = append(content, map[string]any{
 				"type": "image", "data": base64.StdEncoding.EncodeToString(part.Data), "mimeType": part.MIMEType,
 			})
@@ -467,6 +472,7 @@ func (r *Runtime) Eval(ctx context.Context, code string, timeout time.Duration) 
 	defer r.mu.Unlock()
 
 	r.output = nil
+	r.produced.Store(0)
 	r.evalCtx = callCtx
 	defer func() { r.evalCtx = nil }()
 
@@ -614,6 +620,11 @@ func (r *Runtime) renderCompletion(completion moejs.Value) ([]map[string]any, er
 		return nil, err
 	}
 	texts = append(texts, notes...)
+	if len(notes) == 0 {
+		if dropped := int(r.produced.Load()) - len(images); dropped > 0 {
+			texts = append(texts, fmt.Sprintf("[%d image(s) captured but not returned: the model only sees an image when it is in the final expression, e.g. end the script with the result object or its image part]", dropped))
+		}
+	}
 	if !completion.IsUndefined() {
 		if rendered := r.stringifyCompletion(completion); rendered != "" {
 			texts = append(texts, rendered)

@@ -25,6 +25,8 @@ impl ConsoleDesktopApp {
         self.usage_reports = None;
         self.usage_last_fetched = None;
         self.usage_loading = false;
+        self.usage_stats = None;
+        self.usage_stats_loading = false;
         self.models_by_provider = Rc::new(std::collections::HashMap::new());
         self.loading_models.clear();
         self.provider_credentials.update(cx, |creds, _| {

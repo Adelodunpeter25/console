@@ -10,8 +10,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Providers, models, roles and favorites. Every call names the server it is
@@ -37,7 +37,8 @@ class ProviderRepository(
                         try {
                             val models = api.getProviderModels(entry.name)
                             providerState.setModels(serverId, entry.name, models)
-                        } catch (_: Exception) {}
+                        } catch (_: Exception) {
+                        }
                     }
                 }
             } catch (e: Exception) {
@@ -48,7 +49,10 @@ class ProviderRepository(
         }
     }
 
-    suspend fun loadModels(serverId: String, providerId: String): List<Model> {
+    suspend fun loadModels(
+        serverId: String,
+        providerId: String,
+    ): List<Model> {
         val cached = providerState.stateOf(serverId).modelsByProvider[providerId]
         if (cached != null) return cached
         val api = servers.api(serverId) ?: return emptyList()
@@ -96,7 +100,10 @@ class ProviderRepository(
     }
 
     /** PATCH the given roles; a null reference clears that role. */
-    suspend fun saveModelRoles(serverId: String, roles: Map<String, String?>): Boolean {
+    suspend fun saveModelRoles(
+        serverId: String,
+        roles: Map<String, String?>,
+    ): Boolean {
         val api = servers.api(serverId) ?: return false
         providerState.setSavingRoles(serverId, true)
         return try {
@@ -129,7 +136,12 @@ class ProviderRepository(
      * Star or unstar a model. The optimistic update keeps the star responsive;
      * a failure restores the previous value rather than leaving the UI lying.
      */
-    suspend fun setFavorite(serverId: String, providerId: String, modelId: String, isFavorite: Boolean) {
+    suspend fun setFavorite(
+        serverId: String,
+        providerId: String,
+        modelId: String,
+        isFavorite: Boolean,
+    ) {
         val api = servers.api(serverId) ?: return
         val key = favoriteKey(providerId, modelId)
         val before = providerState.stateOf(serverId).favorites
@@ -143,30 +155,44 @@ class ProviderRepository(
         }
     }
 
-    fun resolveProvider(serverId: String?, modelId: String, fallback: String? = null): String? =
-        providerState.resolveProvider(serverId, modelId, fallback)
+    fun resolveProvider(
+        serverId: String?,
+        modelId: String,
+        fallback: String? = null,
+    ): String? = providerState.resolveProvider(serverId, modelId, fallback)
 
     /**
      * The saved level if this model still offers it, else null so the server
      * falls back to the model's default. Switching models can leave a level
      * the new one doesn't list, which the server would reject for the run.
      */
-    fun validThinkingLevel(serverId: String?, providerId: String?, modelId: String?, level: String?): String? {
+    fun validThinkingLevel(
+        serverId: String?,
+        providerId: String?,
+        modelId: String?,
+        level: String?,
+    ): String? {
         if (level.isNullOrBlank() || providerId.isNullOrBlank() || modelId.isNullOrBlank()) return null
         val state = providerState.stateOf(serverId)
-        val models = state.modelsByProvider[providerId]
-            ?: state.providers.firstOrNull { it.name == providerId }?.models
-            ?: return level
+        val models =
+            state.modelsByProvider[providerId]
+                ?: state.providers.firstOrNull { it.name == providerId }?.models
+                ?: return level
         val model = models.firstOrNull { it.id == modelId } ?: return level
         return level.takeIf { it in model.supported_thinking_levels }
     }
 
-    fun supportsImages(serverId: String?, providerId: String?, modelId: String?): Boolean {
+    fun supportsImages(
+        serverId: String?,
+        providerId: String?,
+        modelId: String?,
+    ): Boolean {
         if (providerId.isNullOrBlank() || modelId.isNullOrBlank()) return true
         val state = providerState.stateOf(serverId)
-        val models = state.modelsByProvider[providerId]
-            ?: state.providers.firstOrNull { it.name == providerId }?.models
-            ?: return true
+        val models =
+            state.modelsByProvider[providerId]
+                ?: state.providers.firstOrNull { it.name == providerId }?.models
+                ?: return true
         val model = models.firstOrNull { it.id == modelId } ?: return true
         return model.supports_images
     }
@@ -186,12 +212,14 @@ class ProviderRepository(
         modelId: String?,
     ): Pair<String?, String?> {
         if (modelId.isNullOrBlank()) return provider to modelId
-        val state = withTimeoutOrNull(CATALOG_WAIT_MS) {
-            providerState.flowFor(serverId).first { it.providers.isNotEmpty() }
-        } ?: return provider to modelId
-        val on = state.providers.firstOrNull { p ->
-            (state.modelsByProvider[p.name] ?: p.models).any { it.id == modelId }
-        } ?: return null to null
+        val state =
+            withTimeoutOrNull(CATALOG_WAIT_MS) {
+                providerState.flowFor(serverId).first { it.providers.isNotEmpty() }
+            } ?: return provider to modelId
+        val on =
+            state.providers.firstOrNull { p ->
+                (state.modelsByProvider[p.name] ?: p.models).any { it.id == modelId }
+            } ?: return null to null
         return (on.name.takeIf { provider.isNullOrBlank() || it == provider } ?: provider) to modelId
     }
 

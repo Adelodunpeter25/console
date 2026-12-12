@@ -39,6 +39,7 @@ type rawUserMessage struct {
 	Source       string               `json:"source"`
 	ApprovalMode string               `json:"approvalMode"`
 	WakeLabel    string               `json:"wakeLabel"`
+	PromptUpdate string               `json:"promptUpdate"`
 	ContextFiles []string             `json:"contextFiles"`
 	Attachments  []rawImageAttachment `json:"attachments"`
 	Annotations  []json.RawMessage    `json:"annotations"`
@@ -53,7 +54,18 @@ type rawAssistantMessage struct {
 	ID         string                `json:"id"`
 	StopReason string                `json:"stopReason"`
 	TokPerSec  *float64              `json:"tokPerSec"`
+	Usage      *rawTurnUsage         `json:"usage"`
 	Content    []rawAssistantContent `json:"content"`
+}
+
+type rawTurnUsage struct {
+	Input           int    `json:"input"`
+	CacheRead       int    `json:"cacheRead"`
+	CacheWrite      int    `json:"cacheWrite"`
+	Output          int    `json:"output"`
+	ReasoningTokens *int   `json:"reasoningTokens"`
+	TotalTokens     int    `json:"totalTokens"`
+	CacheStatus     string `json:"cacheStatus"`
 }
 
 type rawAssistantContent struct {
@@ -126,6 +138,12 @@ func MessageFromSplit(skeleton []byte, parts []msgparts.Part) (any, error) {
 			ID:         root.Assistant.ID,
 			StopReason: StopReason(root.Assistant.StopReason),
 			TokPerSec:  root.Assistant.TokPerSec,
+		}
+		if u := root.Assistant.Usage; u != nil {
+			assistant.Usage = &TurnUsage{
+				Input: u.Input, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite, Output: u.Output,
+				ReasoningTokens: u.ReasoningTokens, TotalTokens: u.TotalTokens, CacheStatus: CacheStatus(u.CacheStatus),
+			}
 		}
 		for _, c := range root.Assistant.Content {
 			if c.Text != nil {
@@ -256,6 +274,7 @@ func MessageFromSplit(skeleton []byte, parts []msgparts.Part) (any, error) {
 			Source:       root.User.Source,
 			ApprovalMode: root.User.ApprovalMode,
 			WakeLabel:    root.User.WakeLabel,
+			PromptUpdate: root.User.PromptUpdate,
 			ContextFiles: append([]string(nil), root.User.ContextFiles...),
 		}
 		for _, att := range root.User.Attachments {

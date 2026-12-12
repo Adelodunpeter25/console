@@ -16,24 +16,40 @@ class AssistRepository(
     private val servers: SettingsServers,
     private val router: ChatServerRouter,
 ) {
-    private fun apiFor(sessionId: String, newChatServerId: String?) =
-        if (isNewChatId(sessionId)) newChatServerId?.let { servers.api(it) } else router.apiFor(sessionId)
+    private fun apiFor(
+        sessionId: String,
+        newChatServerId: String?,
+    ) = if (isNewChatId(sessionId)) newChatServerId?.let { servers.api(it) } else router.apiFor(sessionId)
 
-    suspend fun listSlashCommands(sessionId: String, newChatServerId: String? = null): List<SlashCommandInfo> = withContext(Dispatchers.IO) {
-        try {
-            apiFor(sessionId, newChatServerId)?.listSlashCommands(sessionId.takeUnless { isNewChatId(it) }) ?: emptyList()
-        } catch (_: Exception) { emptyList() }
-    }
+    suspend fun listSlashCommands(
+        sessionId: String,
+        newChatServerId: String? = null,
+    ): List<SlashCommandInfo> =
+        withContext(Dispatchers.IO) {
+            try {
+                apiFor(sessionId, newChatServerId)?.listSlashCommands(sessionId.takeUnless { isNewChatId(it) }) ?: emptyList()
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
 
-    suspend fun searchMentionFiles(sessionId: String, query: String, root: String?, newChatServerId: String? = null): List<FileSearchResult> = withContext(Dispatchers.IO) {
-        try {
-            // Server order is the ranking: it interleaves directories and files
-            // by score. Re-sorting here used to bury every file behind the
-            // directory block and drop the relevance order entirely.
-            apiFor(sessionId, newChatServerId)?.assistSearchFiles(sessionId.takeUnless { isNewChatId(it) }, query, root)?.items
-                ?: emptyList()
-        } catch (_: Exception) { emptyList() }
-    }
+    suspend fun searchMentionFiles(
+        sessionId: String,
+        query: String,
+        root: String?,
+        newChatServerId: String? = null,
+    ): List<FileSearchResult> =
+        withContext(Dispatchers.IO) {
+            try {
+                // Server order is the ranking: it interleaves directories and files
+                // by score. Re-sorting here used to bury every file behind the
+                // directory block and drop the relevance order entirely.
+                apiFor(sessionId, newChatServerId)?.assistSearchFiles(sessionId.takeUnless { isNewChatId(it) }, query, root)?.items
+                    ?: emptyList()
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
 
     /**
      * Same-project chats for `$` chat-ref suggestions, excluding the current
@@ -46,25 +62,36 @@ class AssistRepository(
         projectId: String? = null,
         cwd: String? = null,
         newChatServerId: String? = null,
-    ): List<SessionListItem> = withContext(Dispatchers.IO) {
-        try {
-            val api = apiFor(sessionId, newChatServerId) ?: return@withContext emptyList()
-            val newChat = isNewChatId(sessionId)
-            val header = if (!newChat) {
-                try { api.getSession(sessionId, limit = 0).header } catch (_: Exception) { null }
-            } else null
-            val scopeProject = header?.project_id?.takeIf { it.isNotBlank() }
-                ?: projectId?.takeIf { it.isNotBlank() }
-            val scopeCwd = header?.cwd?.takeIf { it.isNotBlank() }
-                ?: cwd?.takeIf { it.isNotBlank() }
-            val siblings = when {
-                scopeProject != null -> api.getSessions(projectId = scopeProject)
-                scopeCwd != null -> api.getSessions(cwd = scopeCwd)
-                else -> api.getSessions()
+    ): List<SessionListItem> =
+        withContext(Dispatchers.IO) {
+            try {
+                val api = apiFor(sessionId, newChatServerId) ?: return@withContext emptyList()
+                val newChat = isNewChatId(sessionId)
+                val header =
+                    if (!newChat) {
+                        try {
+                            api.getSession(sessionId, limit = 0).header
+                        } catch (_: Exception) {
+                            null
+                        }
+                    } else {
+                        null
+                    }
+                val scopeProject =
+                    header?.project_id?.takeIf { it.isNotBlank() }
+                        ?: projectId?.takeIf { it.isNotBlank() }
+                val scopeCwd =
+                    header?.cwd?.takeIf { it.isNotBlank() }
+                        ?: cwd?.takeIf { it.isNotBlank() }
+                val siblings =
+                    when {
+                        scopeProject != null -> api.getSessions(projectId = scopeProject)
+                        scopeCwd != null -> api.getSessions(cwd = scopeCwd)
+                        else -> api.getSessions()
+                    }
+                siblings.filter { it.id != sessionId }
+            } catch (_: Exception) {
+                emptyList()
             }
-            siblings.filter { it.id != sessionId }
-        } catch (_: Exception) {
-            emptyList()
         }
-    }
 }

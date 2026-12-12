@@ -1,80 +1,77 @@
 package com.console.mobile.data.api
 
 import com.console.mobile.data.model.AnswerQuestionDto
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import com.console.mobile.data.model.toUi
 import com.console.mobile.data.model.ApprovalModeOption
 import com.console.mobile.data.model.Automation
 import com.console.mobile.data.model.BackgroundWork
-import com.console.mobile.data.model.WebhookSubscription
 import com.console.mobile.data.model.BackgroundWorkOutput
-import com.console.mobile.data.model.SessionBootstrapResponse
-import console.v1.AuthStatusResponse
-import console.v1.OAuthLoginUrlResponse
-import console.v1.SessionSettleResponse
 import com.console.mobile.data.model.CreateSessionDto
+import com.console.mobile.data.model.DeviceInfo
+import com.console.mobile.data.model.GitHubTokenDto
+import com.console.mobile.data.model.McpOAuthCallbackPayload
+import com.console.mobile.data.model.McpSavePayload
+import com.console.mobile.data.model.OAuthCallbackDto
+import com.console.mobile.data.model.OAuthLoginUrlDto
+import com.console.mobile.data.model.PairingData
+import com.console.mobile.data.model.PairingGrantData
+import com.console.mobile.data.model.PairingGrantRequest
+import com.console.mobile.data.model.PairingRequest
+import com.console.mobile.data.model.PromptUpdate
+import com.console.mobile.data.model.ProviderCredentialRequest
+import com.console.mobile.data.model.RunPromptDto
+import com.console.mobile.data.model.SessionBootstrapResponse
+import com.console.mobile.data.model.SessionDetailResponse
+import com.console.mobile.data.model.UpdateSessionDto
+import com.console.mobile.data.model.WebhookSubscription
+import com.console.mobile.data.model.toUi
+import com.squareup.moshi.Moshi
+import com.squareup.wire.WireJsonAdapterFactory
+import console.v1.AssistFileSearchResponse
+import console.v1.AuthStatusResponse
+import console.v1.ChatDraft
+import console.v1.ConsoleSettings
+import console.v1.CreateDirRequest
 import console.v1.DeviceActionRequest
 import console.v1.DeviceDescriptor
 import console.v1.DeviceDiagnostics
-import console.v1.CreateDirRequest
-import console.v1.AssistFileSearchResponse
 import console.v1.FileSearchResult
-import console.v1.SlashCommandInfo
+import console.v1.ForwardedPort
 import console.v1.FsBrowseResult
 import console.v1.FsDirectoryTree
 import console.v1.FsFileContent
 import console.v1.FsTreeEntry
-import console.v1.ForwardedPort
-import com.console.mobile.data.model.McpOAuthCallbackPayload
-import com.console.mobile.data.model.McpSavePayload
-import console.v1.McpServerStatus
-import console.v1.Model
-import com.squareup.moshi.Moshi
-import com.squareup.wire.WireJsonAdapterFactory
-import console.v1.ConsoleSettings
-import console.v1.ChatDraft
-import console.v1.ModelFavorite
-import console.v1.PutDraftResponse
 import console.v1.GitBranchesResponse
 import console.v1.GitCheckoutRequest
 import console.v1.GitCommitFilesResponse
 import console.v1.GitCommitsResponse
 import console.v1.GitDiffResponse
 import console.v1.GitStatusSummary
-import console.v1.Prompt
+import console.v1.McpServerStatus
+import console.v1.Model
+import console.v1.ModelFavorite
+import console.v1.OAuthLoginUrlResponse
 import console.v1.ProjectInfo
 import console.v1.ProjectScriptsResult
-import console.v1.QueuedPrompt
-import console.v1.ScriptRun
-import console.v1.SetFavoriteRequest
-import console.v1.UsageReport
-import com.console.mobile.data.model.OAuthCallbackDto
-import com.console.mobile.data.model.PromptUpdate
-import com.console.mobile.data.model.GitHubTokenDto
-import com.console.mobile.data.model.ProviderCredentialRequest
-import com.console.mobile.data.model.OAuthLoginUrlDto
-import com.console.mobile.data.model.DeviceInfo
-import com.console.mobile.data.model.DeviceListData
-import com.console.mobile.data.model.PairingData
-import com.console.mobile.data.model.PairingGrantData
-import com.console.mobile.data.model.PairingGrantRequest
-import com.console.mobile.data.model.PairingRequest
+import console.v1.Prompt
+import console.v1.ProviderCatalogEntry
 import console.v1.ProviderCredentialStatus
 import console.v1.ProviderCredentialStatuses
-import console.v1.SetProviderCredentialResponse
-import console.v1.ProviderCatalogEntry
 import console.v1.ProviderModelsResponse
-import com.console.mobile.data.model.RunPromptDto
-import com.console.mobile.data.model.SessionDetailResponse
+import console.v1.PutDraftResponse
+import console.v1.QueuedPrompt
+import console.v1.ScriptRun
 import console.v1.SessionFileChange
 import console.v1.SessionHeader
+import console.v1.SessionSettleResponse
+import console.v1.SetFavoriteRequest
+import console.v1.SetProviderCredentialResponse
+import console.v1.SlashCommandInfo
 import console.v1.SubagentInfo
-import com.console.mobile.data.model.UpdateSessionDto
-import java.net.URLEncoder
+import console.v1.UsageReport
+import console.v1.UsageStats
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.builtins.MapSerializer
-import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -85,14 +82,16 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import okio.ByteString.Companion.toByteString
+import java.net.URLEncoder
 
-class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
+class OkHttpConsoleApi(
+    private val http: HttpTransport,
+) : ConsoleApi {
     // Moshi JSON layer for Wire types (shared protobuf schema). kotlinx stays
     // for the {success, data} envelope and all non-wire types.
     private val wireMoshi: Moshi by lazy { Moshi.Builder().add(WireJsonAdapterFactory()).build() }
@@ -103,6 +102,7 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
     private val settingsAdapter by lazy { wireMoshi.adapter(ConsoleSettings::class.java) }
     private val projectAdapter by lazy { wireMoshi.adapter(ProjectInfo::class.java) }
     private val usageReportAdapter by lazy { wireMoshi.adapter(UsageReport::class.java) }
+    private val usageStatsAdapter by lazy { wireMoshi.adapter(UsageStats::class.java) }
     private val sessionAdapter by lazy { wireMoshi.adapter(SessionHeader::class.java) }
     private val sessionListItemAdapter by lazy { wireMoshi.adapter(console.v1.SessionListItem::class.java) }
     private val settleResponseAdapter by lazy { wireMoshi.adapter(SessionSettleResponse::class.java) }
@@ -158,9 +158,15 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
     private val pairingGrantAdapter by lazy { wireMoshi.adapter(console.v1.PairingGrantRequest::class.java) }
     private val pairingGrantResponseAdapter by lazy { wireMoshi.adapter(console.v1.PairingGrantResponse::class.java) }
     private val serverDevicesAdapter by lazy { wireMoshi.adapter(console.v1.ServerDevicesResponse::class.java) }
+
     private fun enc(v: String): String = URLEncoder.encode(v, "UTF-8")
 
-    override suspend fun getSessions(cwd: String?, projectId: String?, onlyDeleted: Boolean, query: String?): List<console.v1.SessionListItem> {
+    override suspend fun getSessions(
+        cwd: String?,
+        projectId: String?,
+        onlyDeleted: Boolean,
+        query: String?,
+    ): List<console.v1.SessionListItem> {
         val params = mutableMapOf<String, String?>()
         if (cwd != null) params["cwd"] = cwd
         if (projectId != null) params["projectId"] = projectId
@@ -175,23 +181,29 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         }
     }
 
-    override suspend fun getSessionsWithCursor(cwd: String?, projectId: String?, query: String?): SessionListWithCursor {
+    override suspend fun getSessionsWithCursor(
+        cwd: String?,
+        projectId: String?,
+        query: String?,
+    ): SessionListWithCursor {
         val params = mutableMapOf<String, String?>()
         if (cwd != null) params["cwd"] = cwd
         if (projectId != null) params["projectId"] = projectId
         if (!query.isNullOrBlank()) params["query"] = query
         val raw = http.get("/api/sessions", params)
-        val root = try {
-            ConsoleJson.parseToJsonElement(raw) as? JsonObject
-        } catch (_: Exception) {
-            null
-        } ?: throw ApiException("Failed to list sessions")
+        val root =
+            try {
+                ConsoleJson.parseToJsonElement(raw) as? JsonObject
+            } catch (_: Exception) {
+                null
+            } ?: throw ApiException("Failed to list sessions")
         val success = (root["success"] as? JsonPrimitive)?.booleanOrNull ?: true
         if (!success) throw ApiException((root["error"] as? JsonPrimitive)?.contentOrNull ?: "Failed to list sessions")
         val array = root["data"] as? JsonArray ?: throw ApiException("Failed to list sessions")
-        val items = array.map { item ->
-            sessionListItemAdapter.fromJson(item.toString()) ?: throw ApiException("Failed to list sessions")
-        }
+        val items =
+            array.map { item ->
+                sessionListItemAdapter.fromJson(item.toString()) ?: throw ApiException("Failed to list sessions")
+            }
         val seq = (root["seq"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull()
         return SessionListWithCursor(items, seq)
     }
@@ -201,18 +213,25 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         return http.unwrapOrRawAdapter(raw, sessionAdapter, "load session header")
     }
 
-    override suspend fun getSession(id: String, limit: Int?, before: Long?): SessionDetailResponse {
+    override suspend fun getSession(
+        id: String,
+        limit: Int?,
+        before: Long?,
+    ): SessionDetailResponse {
         val params = mutableMapOf<String, String?>()
         if (limit != null) params["limit"] = limit.toString()
         if (before != null) params["before"] = before.toString()
         val (contentType, bytes) = http.getRaw("/api/sessions/${enc(id)}", "application/x-protobuf", params)
         if (contentType.startsWith("application/x-protobuf")) {
-            val page = console.v1.SessionMessagesPage.ADAPTER.decode(bytes.toByteString())
-            val header = page.header_ ?: if (before != null) {
-                console.v1.SessionHeader()
-            } else {
-                throw ApiException("Failed to load session")
-            }
+            val page =
+                console.v1.SessionMessagesPage.ADAPTER
+                    .decode(bytes.toByteString())
+            val header =
+                page.header_ ?: if (before != null) {
+                    console.v1.SessionHeader()
+                } else {
+                    throw ApiException("Failed to load session")
+                }
             return SessionDetailResponse(
                 header = header,
                 turns = page.turns.map { it.toUi() },
@@ -226,31 +245,49 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         )
     }
 
-    override suspend fun getSessionImage(sessionId: String, ref: String): ByteArray =
+    override suspend fun getSessionImage(
+        sessionId: String,
+        ref: String,
+    ): ByteArray =
         withContext(Dispatchers.IO) {
             http.getBytes("/api/sessions/${enc(sessionId)}/images/${enc(ref)}")
         }
 
-    override suspend fun getToolResult(sessionId: String, messageId: String, callId: String): com.console.mobile.data.model.ToolResult {
-        val (contentType, bytes) = http.getRaw(
-            "/api/sessions/${enc(sessionId)}/messages/${enc(messageId)}/results/${enc(callId)}",
-            "application/x-protobuf",
-        )
+    override suspend fun getToolResult(
+        sessionId: String,
+        messageId: String,
+        callId: String,
+    ): com.console.mobile.data.model.ToolResult {
+        val (contentType, bytes) =
+            http.getRaw(
+                "/api/sessions/${enc(sessionId)}/messages/${enc(messageId)}/results/${enc(callId)}",
+                "application/x-protobuf",
+            )
         if (contentType.startsWith("application/x-protobuf")) {
-            return console.v1.ToolResult.ADAPTER.decode(bytes.toByteString()).toUi()
+            return console.v1.ToolResult.ADAPTER
+                .decode(bytes.toByteString())
+                .toUi()
         }
         val obj = http.unwrap(bytes.toString(Charsets.UTF_8), JsonObject.serializer(), "load tool result")
         return toolResultMoshi.fromJson(obj.toString())?.toUi()
             ?: throw ApiException("Failed to decode tool result")
     }
 
-    private fun decodeSessionDetail(obj: JsonObject, allowMissingHeader: Boolean = false): SessionDetailResponse {
-        val header = obj["header"]?.let { sessionAdapter.fromJson(it.toString()) }
-            ?: if (allowMissingHeader) console.v1.SessionHeader()
-            else throw ApiException("Failed to load session")
-        val turns = obj["turns"]?.jsonArray?.mapNotNull { item ->
-            runCatching { turnMoshi.fromJson(item.toString())?.toUi() }.getOrNull()
-        } ?: emptyList()
+    private fun decodeSessionDetail(
+        obj: JsonObject,
+        allowMissingHeader: Boolean = false,
+    ): SessionDetailResponse {
+        val header =
+            obj["header"]?.let { sessionAdapter.fromJson(it.toString()) }
+                ?: if (allowMissingHeader) {
+                    console.v1.SessionHeader()
+                } else {
+                    throw ApiException("Failed to load session")
+                }
+        val turns =
+            obj["turns"]?.jsonArray?.mapNotNull { item ->
+                runCatching { turnMoshi.fromJson(item.toString())?.toUi() }.getOrNull()
+            } ?: emptyList()
         return SessionDetailResponse(
             header = header,
             turns = turns,
@@ -262,14 +299,17 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
     override suspend fun getSessionBootstrap(id: String): SessionBootstrapResponse {
         val (contentType, bytes) = http.getRaw("/api/sessions/${enc(id)}/bootstrap", "application/x-protobuf")
         if (contentType.startsWith("application/x-protobuf")) {
-            val wire = console.v1.SessionBootstrapResponse.ADAPTER.decode(bytes.toByteString())
+            val wire =
+                console.v1.SessionBootstrapResponse.ADAPTER
+                    .decode(bytes.toByteString())
             return SessionBootstrapResponse(
-                detail = SessionDetailResponse(
-                    header = wire.header_ ?: throw ApiException("Session bootstrap is missing its header"),
-                    turns = wire.turns.map { it.toUi() },
-                    hasMore = wire.has_more,
-                    nextCursor = wire.next_cursor,
-                ),
+                detail =
+                    SessionDetailResponse(
+                        header = wire.header_ ?: throw ApiException("Session bootstrap is missing its header"),
+                        turns = wire.turns.map { it.toUi() },
+                        hasMore = wire.has_more,
+                        nextCursor = wire.next_cursor,
+                    ),
                 changes = wire.changes,
                 fileChangeSummary = wire.file_change_summary,
                 suggestions = wire.suggestions,
@@ -281,28 +321,42 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         }
         val raw = bytes.toString(Charsets.UTF_8)
         val obj = http.unwrap(raw, JsonObject.serializer(), "load session bootstrap")
-        fun <T : Any> list(key: String, decode: (JsonElement) -> T?): List<T> =
-            (obj[key] as? JsonArray)?.mapNotNull { decode(it) } ?: emptyList()
+
+        fun <T : Any> list(
+            key: String,
+            decode: (JsonElement) -> T?,
+        ): List<T> = (obj[key] as? JsonArray)?.mapNotNull { decode(it) } ?: emptyList()
         return SessionBootstrapResponse(
             detail = decodeSessionDetail(obj),
             changes = list("changes") { sessionChangeAdapter.fromJson(it.toString()) },
-            fileChangeSummary = obj["fileChangeSummary"]?.takeIf { it !is JsonNull }
-                ?.let { wireMoshi.adapter(console.v1.FileChangeSummary::class.java).fromJson(it.toString()) },
+            fileChangeSummary =
+                obj["fileChangeSummary"]
+                    ?.takeIf { it !is JsonNull }
+                    ?.let { wireMoshi.adapter(console.v1.FileChangeSummary::class.java).fromJson(it.toString()) },
             suggestions = list("suggestions") { it.jsonPrimitive.content },
             queuedPrompts = list("queuedPrompts") { queuedPromptAdapter.fromJson(it.toString()) },
-            backgroundWork = list("backgroundWork") {
-                runCatching { ConsoleJson.decodeFromJsonElement(BackgroundWork.serializer(), it) }.getOrNull()
-            },
+            backgroundWork =
+                list("backgroundWork") {
+                    runCatching { ConsoleJson.decodeFromJsonElement(BackgroundWork.serializer(), it) }.getOrNull()
+                },
             draft = obj["draft"]?.takeIf { it !is JsonNull }?.let { chatDraftAdapter.fromJson(it.toString()) },
-            pendingQuestions = list("pendingQuestions") {
-                wireMoshi.adapter(console.v1.AskQuestionRequest::class.java).fromJson(it.toString())
-            },
+            pendingQuestions =
+                list("pendingQuestions") {
+                    wireMoshi.adapter(console.v1.AskQuestionRequest::class.java).fromJson(it.toString())
+                },
         )
     }
 
     override suspend fun getSessionPrompts(id: String): List<com.console.mobile.data.model.SessionPrompt> {
         val raw = http.get("/api/sessions/${enc(id)}/prompts")
-        return http.unwrap(raw, ListSerializer(com.console.mobile.data.model.SessionPrompt.serializer()), "list session prompts")
+        return http.unwrap(
+            raw,
+            ListSerializer(
+                com.console.mobile.data.model.SessionPrompt
+                    .serializer(),
+            ),
+            "list session prompts",
+        )
     }
 
     override suspend fun createSession(payload: CreateSessionDto): SessionHeader {
@@ -313,7 +367,15 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
     }
 
     override suspend fun launchWorktreeSession(payload: com.console.mobile.data.model.LaunchWorktreeDto): SessionHeader {
-        val raw = http.post("/api/sessions/with-worktree", http.encodeBody(com.console.mobile.data.model.LaunchWorktreeDto.serializer(), payload))
+        val raw =
+            http.post(
+                "/api/sessions/with-worktree",
+                http.encodeBody(
+                    com.console.mobile.data.model.LaunchWorktreeDto
+                        .serializer(),
+                    payload,
+                ),
+            )
         val element = http.unwrap(raw, JsonElement.serializer(), "launch worktree session")
         return sessionAdapter.fromJson(element.toString())
             ?: throw ApiException("Failed to launch worktree session")
@@ -324,11 +386,19 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         ensureOk(raw, "retry worktree launch")
     }
 
-    override suspend fun updateSession(id: String, payload: UpdateSessionDto): SessionHeader {
+    override suspend fun updateSession(
+        id: String,
+        payload: UpdateSessionDto,
+    ): SessionHeader {
         var body = http.encodeBody(UpdateSessionDto.serializer(), payload)
         if (payload.clearProject) {
-            val obj = kotlinx.serialization.json.Json.parseToJsonElement(body) as kotlinx.serialization.json.JsonObject
-            body = kotlinx.serialization.json.JsonObject(obj + ("projectId" to kotlinx.serialization.json.JsonNull)).toString()
+            val obj =
+                kotlinx.serialization.json.Json
+                    .parseToJsonElement(body) as kotlinx.serialization.json.JsonObject
+            body =
+                kotlinx.serialization.json
+                    .JsonObject(obj + ("projectId" to kotlinx.serialization.json.JsonNull))
+                    .toString()
         }
         val raw = http.patch("/api/sessions/${enc(id)}", body)
         val element = http.unwrap(raw, JsonElement.serializer(), "update session")
@@ -375,7 +445,10 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         ensureOk(raw, "permanently delete session")
     }
 
-    override suspend fun forkSession(id: String, messageId: String): SessionHeader {
+    override suspend fun forkSession(
+        id: String,
+        messageId: String,
+    ): SessionHeader {
         val body = buildJsonObject { put("messageId", messageId) }.toString()
         val raw = http.post("/api/sessions/${enc(id)}/fork", body)
         val element = http.unwrap(raw, JsonElement.serializer(), "fork session")
@@ -405,7 +478,10 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         return http.unwrap(raw, ListSerializer(BackgroundWork.serializer()), "get background work")
     }
 
-    override suspend fun cancelBackgroundWork(id: String, workId: String): BackgroundWork {
+    override suspend fun cancelBackgroundWork(
+        id: String,
+        workId: String,
+    ): BackgroundWork {
         val raw = http.post("/api/sessions/${enc(id)}/background-work/${enc(workId)}/cancel")
         return http.unwrap(raw, BackgroundWork.serializer(), "cancel background work")
     }
@@ -416,10 +492,11 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         cursor: Int,
         limit: Int,
     ): BackgroundWorkOutput {
-        val raw = http.get(
-            "/api/sessions/${enc(id)}/background-work/${enc(workId)}/output",
-            mapOf("cursor" to cursor.toString(), "limit" to limit.toString()),
-        )
+        val raw =
+            http.get(
+                "/api/sessions/${enc(id)}/background-work/${enc(workId)}/output",
+                mapOf("cursor" to cursor.toString(), "limit" to limit.toString()),
+            )
         return http.unwrap(raw, BackgroundWorkOutput.serializer(), "get background work output")
     }
 
@@ -434,25 +511,34 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         }
     }
 
-    override suspend fun getChangeDiff(id: String, path: String, turnIndex: Int): String? {
-        val raw = http.get(
-            "/api/sessions/${enc(id)}/changes/diff",
-            mapOf("path" to path, "turnIndex" to turnIndex.toString()),
-        )
+    override suspend fun getChangeDiff(
+        id: String,
+        path: String,
+        turnIndex: Int,
+    ): String? {
+        val raw =
+            http.get(
+                "/api/sessions/${enc(id)}/changes/diff",
+                mapOf("path" to path, "turnIndex" to turnIndex.toString()),
+            )
         val element = http.unwrap(raw, JsonElement.serializer(), "load change diff")
         return (element as? JsonObject)?.get("diffText")?.jsonPrimitive?.contentOrNull
     }
 
-    override suspend fun markChangeReviewed(id: String, path: String, turnIndex: Int, reviewed: Boolean) {
-        val body = buildJsonObject {
-            put("path", path)
-            put("turnIndex", turnIndex)
-            put("reviewed", reviewed)
-        }.toString()
+    override suspend fun markChangeReviewed(
+        id: String,
+        path: String,
+        turnIndex: Int,
+        reviewed: Boolean,
+    ) {
+        val body =
+            buildJsonObject {
+                put("path", path)
+                put("turnIndex", turnIndex)
+                put("reviewed", reviewed)
+            }.toString()
         http.post("/api/sessions/${enc(id)}/changes/reviewed", body)
     }
-
-
 
     override suspend fun getQueuedPrompt(id: String): QueuedPrompt? {
         val raw = http.get("/api/sessions/${enc(id)}/queue")
@@ -461,14 +547,20 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         return queuedPromptAdapter.fromJson(element.toString())
     }
 
-    override suspend fun queuePrompt(id: String, payload: RunPromptDto): QueuedPrompt {
+    override suspend fun queuePrompt(
+        id: String,
+        payload: RunPromptDto,
+    ): QueuedPrompt {
         val raw = http.post("/api/sessions/${enc(id)}/queue", http.encodeBody(RunPromptDto.serializer(), payload))
         val element = http.unwrap(raw, JsonElement.serializer(), "queue prompt")
         return queuedPromptAdapter.fromJson(element.toString())
             ?: throw ApiException("Failed to queue prompt")
     }
 
-    override suspend fun editQueuedPrompt(id: String, payload: RunPromptDto): QueuedPrompt {
+    override suspend fun editQueuedPrompt(
+        id: String,
+        payload: RunPromptDto,
+    ): QueuedPrompt {
         val raw = http.put("/api/sessions/${enc(id)}/queue", http.encodeBody(RunPromptDto.serializer(), payload))
         val element = http.unwrap(raw, JsonElement.serializer(), "edit queued prompt")
         return queuedPromptAdapter.fromJson(element.toString())
@@ -481,13 +573,19 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         return (element as? JsonObject)?.get("deleted")?.jsonPrimitive?.booleanOrNull ?: false
     }
 
-    override suspend fun deleteQueuedPrompt(id: String, queueId: String): Boolean {
+    override suspend fun deleteQueuedPrompt(
+        id: String,
+        queueId: String,
+    ): Boolean {
         val raw = http.delete("/api/sessions/${enc(id)}/queue/${enc(queueId)}")
         val element = http.unwrap(raw, JsonElement.serializer(), "delete queued prompt")
         return (element as? JsonObject)?.get("deleted")?.jsonPrimitive?.booleanOrNull ?: false
     }
 
-    override suspend fun steerRun(id: String, payload: RunPromptDto) {
+    override suspend fun steerRun(
+        id: String,
+        payload: RunPromptDto,
+    ) {
         val raw = http.post("/api/sessions/${enc(id)}/steer", http.encodeBody(RunPromptDto.serializer(), payload))
         ensureOk(raw, "steer run")
     }
@@ -497,11 +595,15 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         ensureOk(raw, "abort run")
     }
 
-    override suspend fun answerQuestion(sessionId: String, payload: AnswerQuestionDto) {
-        val raw = http.post(
-            "/api/sessions/${enc(sessionId)}/answer",
-            http.encodeBody(AnswerQuestionDto.serializer(), payload),
-        )
+    override suspend fun answerQuestion(
+        sessionId: String,
+        payload: AnswerQuestionDto,
+    ) {
+        val raw =
+            http.post(
+                "/api/sessions/${enc(sessionId)}/answer",
+                http.encodeBody(AnswerQuestionDto.serializer(), payload),
+            )
         ensureOk(raw, "answer question")
     }
 
@@ -529,14 +631,18 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         http.unwrapOrRaw(raw, JsonElement.serializer(), "delete project")
     }
 
-    override suspend fun getFsBrowse(path: String?, showHidden: Boolean): FsBrowseResult {
-        val raw = http.get(
-            "/api/fs/browse",
-            mapOf(
-                "path" to path,
-                "hidden" to if (showHidden) "true" else null,
-            ),
-        )
+    override suspend fun getFsBrowse(
+        path: String?,
+        showHidden: Boolean,
+    ): FsBrowseResult {
+        val raw =
+            http.get(
+                "/api/fs/browse",
+                mapOf(
+                    "path" to path,
+                    "hidden" to if (showHidden) "true" else null,
+                ),
+            )
         // Envelope stays kotlinx; only the data payload is a Wire type.
         val data = http.unwrapOrRaw(raw, JsonObject.serializer(), "browse fs")
         return fsBrowseAdapter.fromJson(data.toString())
@@ -550,8 +656,16 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
             ?: throw ApiException("Failed to load fs tree")
     }
 
-    override suspend fun getFsEntries(path: String, depth: Int): List<FsTreeEntry> {
-        val raw = http.get("/api/fs/entries", mapOf("path" to path, "depth" to depth.toString()))
+    override suspend fun getFsEntries(
+        path: String,
+        depth: Int,
+        showHidden: Boolean,
+    ): List<FsTreeEntry> {
+        val raw =
+            http.get(
+                "/api/fs/entries",
+                mapOf("path" to path, "depth" to depth.toString(), "hidden" to if (showHidden) "true" else null),
+            )
         val element = http.unwrapOrRaw(raw, JsonElement.serializer(), "load fs entries")
         val array = element as? JsonArray ?: throw ApiException("Failed to load fs entries")
         return array.map { item ->
@@ -560,11 +674,17 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         }
     }
 
-    override suspend fun searchFiles(root: String, query: String, limit: Int, includeDirs: Boolean): List<FileSearchResult> {
-        val raw = http.get(
-            "/api/fs/search",
-            mapOf("root" to root, "q" to query, "limit" to limit.toString(), "includeDirs" to includeDirs.toString()),
-        )
+    override suspend fun searchFiles(
+        root: String,
+        query: String,
+        limit: Int,
+        includeDirs: Boolean,
+    ): List<FileSearchResult> {
+        val raw =
+            http.get(
+                "/api/fs/search",
+                mapOf("root" to root, "q" to query, "limit" to limit.toString(), "includeDirs" to includeDirs.toString()),
+            )
         return try {
             val element = http.unwrapOrRaw(raw, JsonElement.serializer(), "search files")
             val array = element as? JsonArray ?: return emptyList()
@@ -581,11 +701,14 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
             ?: throw ApiException("Failed to read file")
     }
 
-    override suspend fun readFileRaw(path: String): ByteArray =
-        withContext(Dispatchers.IO) { http.getBytes("/api/fs/file/raw", mapOf("path" to path)) }
+    override suspend fun readFileRaw(path: String): ByteArray = withContext(Dispatchers.IO) { http.getBytes("/api/fs/file/raw", mapOf("path" to path)) }
 
     override fun fsMediaUrl(path: String): String = http.mediaUrl(path)
-    override fun fsHtmlUrl(path: String, theme: String): String = http.htmlUrl(path, theme)
+
+    override fun fsHtmlUrl(
+        path: String,
+        theme: String,
+    ): String = http.htmlUrl(path, theme)
 
     override suspend fun deleteFile(path: String) {
         val raw = http.delete("/api/fs/file", mapOf("path" to path))
@@ -608,7 +731,6 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
     // rendered as "The working tree is clean." Callers (ChangesScreen,
     // GitRepository) already handle the throw.
 
-
     override suspend fun getGitStatus(path: String): GitStatusSummary? {
         val raw = http.get("/api/git/status", mapOf("path" to path))
         val element = http.unwrap(raw, JsonElement.serializer(), "load git status")
@@ -616,33 +738,47 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         return gitStatusAdapter.fromJson(element.toString())
     }
 
-    override suspend fun getGitCommits(path: String, limit: Int, before: String?, query: String?): GitCommitsResponse? {
-        val raw = http.get(
-            "/api/git/log",
-            mapOf(
-                "path" to path,
-                "limit" to limit.toString(),
-                "before" to before,
-                "q" to query?.takeIf { it.isNotBlank() },
-            ),
-        )
+    override suspend fun getGitCommits(
+        path: String,
+        limit: Int,
+        before: String?,
+        query: String?,
+    ): GitCommitsResponse? {
+        val raw =
+            http.get(
+                "/api/git/log",
+                mapOf(
+                    "path" to path,
+                    "limit" to limit.toString(),
+                    "before" to before,
+                    "q" to query?.takeIf { it.isNotBlank() },
+                ),
+            )
         val element = http.unwrap(raw, JsonElement.serializer(), "load git commits")
         if (element is JsonNull) return null
         return gitCommitsAdapter.fromJson(element.toString())
     }
 
-    override suspend fun getGitCommitFiles(path: String, commit: String): GitCommitFilesResponse? {
+    override suspend fun getGitCommitFiles(
+        path: String,
+        commit: String,
+    ): GitCommitFilesResponse? {
         val raw = http.get("/api/git/commit-files", mapOf("path" to path, "commit" to commit))
         val element = http.unwrap(raw, JsonElement.serializer(), "load commit files")
         if (element is JsonNull) return null
         return gitCommitFilesAdapter.fromJson(element.toString())
     }
 
-    override suspend fun getGitDiff(repoPath: String, path: String, commit: String?): GitDiffResponse? {
-        val raw = http.get(
-            "/api/git/diff",
-            mapOf("repoPath" to repoPath, "path" to path, "commit" to commit),
-        )
+    override suspend fun getGitDiff(
+        repoPath: String,
+        path: String,
+        commit: String?,
+    ): GitDiffResponse? {
+        val raw =
+            http.get(
+                "/api/git/diff",
+                mapOf("repoPath" to repoPath, "path" to path, "commit" to commit),
+            )
         val element = http.unwrap(raw, JsonElement.serializer(), "load git diff")
         if (element is JsonNull) return null
         return gitDiffAdapter.fromJson(element.toString())
@@ -662,17 +798,26 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         return contextAdapter.fromJson(element.toString())
     }
 
-    override suspend fun attachWorktree(sessionId: String, branch: String?, baseBranch: String?): SessionHeader {
-        val body = kotlinx.serialization.json.buildJsonObject {
-            if (!branch.isNullOrBlank()) put("branch", kotlinx.serialization.json.JsonPrimitive(branch))
-            if (!baseBranch.isNullOrBlank()) put("baseBranch", kotlinx.serialization.json.JsonPrimitive(baseBranch))
-        }.toString()
+    override suspend fun attachWorktree(
+        sessionId: String,
+        branch: String?,
+        baseBranch: String?,
+    ): SessionHeader {
+        val body =
+            kotlinx.serialization.json
+                .buildJsonObject {
+                    if (!branch.isNullOrBlank()) put("branch", kotlinx.serialization.json.JsonPrimitive(branch))
+                    if (!baseBranch.isNullOrBlank()) put("baseBranch", kotlinx.serialization.json.JsonPrimitive(baseBranch))
+                }.toString()
         val raw = http.post("/api/sessions/${enc(sessionId)}/worktree", body)
         val element = http.unwrap(raw, JsonElement.serializer(), "attach worktree")
         return sessionAdapter.fromJson(element.toString()) ?: throw ApiException("Failed to attach worktree")
     }
 
-    override suspend fun checkoutBranch(repoPath: String, branch: String) {
+    override suspend fun checkoutBranch(
+        repoPath: String,
+        branch: String,
+    ) {
         // Same bytes as the old hand-built object: path, branch.
         val body = gitCheckoutAdapter.toJson(GitCheckoutRequest(path = repoPath, branch = branch))
         val raw = http.post("/api/git/checkout", body)
@@ -707,7 +852,10 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         return http.unwrapOrRawAdapter(raw, pairDeviceResponseAdapter, "pair with server")
     }
 
-    override suspend fun pairWithUrl(baseUrl: String, request: PairingRequest): PairingData {
+    override suspend fun pairWithUrl(
+        baseUrl: String,
+        request: PairingRequest,
+    ): PairingData {
         val body = pairDeviceAdapter.toJson(request)
         val raw = http.postAbsolute(baseUrl, "/api/auth/pair", body)
         return http.unwrapOrRawAdapter(raw, pairDeviceResponseAdapter, "pair with server")
@@ -744,19 +892,29 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         http.unwrap(raw, JsonElement.serializer(), "handle auth callback")
     }
 
-    override suspend fun patchAccount(provider: String, id: String, active: Boolean?, label: String?): console.v1.AccountMutationResponse {
-        val body = buildJsonObject {
-            if (active != null) put("active", active)
-            if (label != null) put("label", label)
-        }.toString()
-        val raw = http.patch(
-            "/api/auth/accounts/${enc(provider)}/${enc(id)}",
-            body,
-        )
+    override suspend fun patchAccount(
+        provider: String,
+        id: String,
+        active: Boolean?,
+        label: String?,
+    ): console.v1.AccountMutationResponse {
+        val body =
+            buildJsonObject {
+                if (active != null) put("active", active)
+                if (label != null) put("label", label)
+            }.toString()
+        val raw =
+            http.patch(
+                "/api/auth/accounts/${enc(provider)}/${enc(id)}",
+                body,
+            )
         return http.unwrapOrRawAdapter(raw, accountMutationAdapter, "patch account")
     }
 
-    override suspend fun deleteAccount(provider: String, id: String): console.v1.AccountMutationResponse {
+    override suspend fun deleteAccount(
+        provider: String,
+        id: String,
+    ): console.v1.AccountMutationResponse {
         val raw = http.delete("/api/auth/accounts/${enc(provider)}/${enc(id)}")
         return http.unwrapOrRawAdapter(raw, accountMutationAdapter, "delete account")
     }
@@ -780,17 +938,25 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         val raw = http.get("/api/github/repos")
         return http.unwrapOrRaw(
             raw,
-            ListSerializer(com.console.mobile.data.model.GithubRepo.serializer()),
+            ListSerializer(
+                com.console.mobile.data.model.GithubRepo
+                    .serializer(),
+            ),
             "list GitHub repos",
         )
     }
 
-    override suspend fun cloneProject(url: String, parentDir: String, name: String?): ProjectInfo {
-        val body = buildJsonObject {
-            put("url", url)
-            put("parentDir", parentDir)
-            if (name != null) put("name", name)
-        }.toString()
+    override suspend fun cloneProject(
+        url: String,
+        parentDir: String,
+        name: String?,
+    ): ProjectInfo {
+        val body =
+            buildJsonObject {
+                put("url", url)
+                put("parentDir", parentDir)
+                if (name != null) put("name", name)
+            }.toString()
         val raw = http.post("/api/projects/clone", body, timeoutSeconds = 600)
         return http.unwrapOrRawAdapter(raw, projectAdapter, "clone project")
     }
@@ -804,7 +970,10 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         return statuses.providers
     }
 
-    override suspend fun setProviderCredential(provider: String, apiKey: String): SetProviderCredentialResponse {
+    override suspend fun setProviderCredential(
+        provider: String,
+        apiKey: String,
+    ): SetProviderCredentialResponse {
         // The key is sent once and dropped: the response reports only whether
         // one is configured and where it came from.
         val body = http.encodeBody(ProviderCredentialRequest.serializer(), ProviderCredentialRequest(apiKey))
@@ -822,14 +991,19 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         return http.unwrapOrRawAdapter(raw, sttStatusAdapter, "get speech-to-text status")
     }
 
-    override suspend fun setSttConfig(provider: String, accountId: String?, apiKey: String): console.v1.SetSttConfigResponse {
+    override suspend fun setSttConfig(
+        provider: String,
+        accountId: String?,
+        apiKey: String,
+    ): console.v1.SetSttConfigResponse {
         // The key is sent once and dropped: the response reports only which
         // accounts exist and where they came from.
-        val body = buildJsonObject {
-            put("provider", provider)
-            accountId?.let { put("accountId", it) }
-            put("apiKey", apiKey)
-        }.toString()
+        val body =
+            buildJsonObject {
+                put("provider", provider)
+                accountId?.let { put("accountId", it) }
+                put("apiKey", apiKey)
+            }.toString()
         val raw = http.put("/api/stt/config", body)
         return http.unwrapOrRawAdapter(raw, setSttConfigAdapter, "set speech-to-text config")
     }
@@ -845,7 +1019,11 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         return http.unwrapOrRawAdapter(raw, setSttConfigAdapter, "clear speech-to-text config")
     }
 
-    override suspend fun transcribeStt(audio: ByteArray, fileName: String, contentType: String): console.v1.SttTranscript {
+    override suspend fun transcribeStt(
+        audio: ByteArray,
+        fileName: String,
+        contentType: String,
+    ): console.v1.SttTranscript {
         val raw = http.postMultipart("/api/stt/transcribe", "audio", fileName, audio, contentType)
         return http.unwrapOrRawAdapter(raw, sttTranscriptAdapter, "transcribe recording")
     }
@@ -860,11 +1038,15 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         return http.unwrapOrRawAdapter(raw, integrationsAdapter, "install integration")
     }
 
-    override suspend fun saveProjectId(provider: String, projectId: String?) {
-        val body = buildJsonObject {
-            put("provider", provider)
-            projectId?.let { put("projectId", it) }
-        }.toString()
+    override suspend fun saveProjectId(
+        provider: String,
+        projectId: String?,
+    ) {
+        val body =
+            buildJsonObject {
+                put("provider", provider)
+                projectId?.let { put("projectId", it) }
+            }.toString()
         val raw = http.post("/api/auth/project-id", body)
         http.unwrapOrRaw(raw, JsonElement.serializer(), "save project id")
     }
@@ -883,24 +1065,36 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         return items.mapNotNull { promptAdapter.fromJson(it.toString()) }
     }
 
-    override suspend fun createPrompt(name: String, content: String, projectId: String?): Prompt {
-        val body = buildJsonObject {
-            put("name", name.trim())
-            put("content", content.trim())
-            put("projectId", projectId?.trim().orEmpty())
-        }.toString()
+    override suspend fun createPrompt(
+        name: String,
+        content: String,
+        projectId: String?,
+    ): Prompt {
+        val body =
+            buildJsonObject {
+                put("name", name.trim())
+                put("content", content.trim())
+                put("projectId", projectId?.trim().orEmpty())
+            }.toString()
         val raw = http.post("/api/prompts", body)
         return http.unwrapOrRawAdapter(raw, promptAdapter, "create prompt")
     }
 
-    override suspend fun updatePrompt(id: String, payload: PromptUpdate): Prompt {
-        val body = buildJsonObject {
-            payload.name?.let { put("name", it) }
-            payload.content?.let { put("content", it) }
-            payload.enabled?.let { put("enabled", it) }
-            if (payload.clearProjectId) put("projectId", "")
-            else payload.projectId?.let { put("projectId", it) }
-        }.toString()
+    override suspend fun updatePrompt(
+        id: String,
+        payload: PromptUpdate,
+    ): Prompt {
+        val body =
+            buildJsonObject {
+                payload.name?.let { put("name", it) }
+                payload.content?.let { put("content", it) }
+                payload.enabled?.let { put("enabled", it) }
+                if (payload.clearProjectId) {
+                    put("projectId", "")
+                } else {
+                    payload.projectId?.let { put("projectId", it) }
+                }
+            }.toString()
         val raw = http.patch("/api/prompts/${enc(id)}", body)
         return http.unwrapOrRawAdapter(raw, promptAdapter, "update prompt")
     }
@@ -910,7 +1104,11 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         ensureOk(raw, "delete prompt")
     }
 
-    override suspend fun assistSearchFiles(sessionId: String?, query: String, root: String?): AssistFileSearchResponse {
+    override suspend fun assistSearchFiles(
+        sessionId: String?,
+        query: String,
+        root: String?,
+    ): AssistFileSearchResponse {
         val path = if (sessionId != null) "/api/assist/${enc(sessionId)}/search" else "/api/assist/search"
         val params = mutableMapOf("q" to query)
         if (root != null) params["root"] = root
@@ -935,9 +1133,19 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         val raw = http.get("/api/usage")
         val obj = http.unwrap(raw, JsonObject.serializer(), "get all usage")
         return obj.mapValues { (_, value) ->
-            if (value is JsonNull) null
-            else usageReportAdapter.fromJson(value.toString())
+            if (value is JsonNull) {
+                null
+            } else {
+                usageReportAdapter.fromJson(value.toString())
+            }
         }
+    }
+
+    override suspend fun getUsageStats(days: Int): UsageStats {
+        val raw = http.get("/api/usage/stats?days=$days")
+        val element = http.unwrap(raw, JsonElement.serializer(), "get usage stats")
+        return usageStatsAdapter.fromJson(element.toString())
+            ?: throw ApiException("Failed to get usage stats")
     }
 
     override suspend fun getDraft(sessionId: String): ChatDraft? {
@@ -964,15 +1172,19 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         }
     }
 
-    override suspend fun setFavorite(favorite: ModelFavorite, isFavorite: Boolean) {
+    override suspend fun setFavorite(
+        favorite: ModelFavorite,
+        isFavorite: Boolean,
+    ) {
         // Canonical bytes match the old hand-built object: provider, modelId, favorite.
-        val body = setFavoriteAdapter.toJson(
-            SetFavoriteRequest(
-                provider = favorite.provider,
-                model_id = favorite.model_id,
-                favorite = isFavorite,
-            ),
-        )
+        val body =
+            setFavoriteAdapter.toJson(
+                SetFavoriteRequest(
+                    provider = favorite.provider,
+                    model_id = favorite.model_id,
+                    favorite = isFavorite,
+                ),
+            )
         val raw = http.put("/api/model-favorites", body)
         http.unwrap(raw, JsonElement.serializer(), "update model favorite")
     }
@@ -988,13 +1200,14 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
     override suspend fun updateModelRoles(roles: Map<String, String?>): ConsoleSettings {
         // Request stays hand-built: a null reference clears the role, so it
         // must be sent as JSON null rather than dropped from the patch.
-        val body = buildJsonObject {
-            putJsonObject("modelRoles") {
-                for ((role, ref) in roles) {
-                    if (ref == null) put(role, JsonNull) else put(role, ref)
+        val body =
+            buildJsonObject {
+                putJsonObject("modelRoles") {
+                    for ((role, ref) in roles) {
+                        if (ref == null) put(role, JsonNull) else put(role, ref)
+                    }
                 }
-            }
-        }.toString()
+            }.toString()
         val raw = http.patch("/api/settings", body)
         val data = http.unwrap(raw, JsonObject.serializer(), "save model roles")
         return settingsAdapter.fromJson(data.toString())
@@ -1021,7 +1234,10 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
             ?: throw ApiException("Failed to save MCP server")
     }
 
-    override suspend fun updateMcpServer(id: String, payload: McpSavePayload): McpServerStatus {
+    override suspend fun updateMcpServer(
+        id: String,
+        payload: McpSavePayload,
+    ): McpServerStatus {
         val raw = http.put("/api/mcp/servers/${enc(id)}", http.encodeBody(McpSavePayload.serializer(), payload))
         val element = http.unwrap(raw, JsonElement.serializer(), "update MCP server")
         return mcpServerAdapter.fromJson(element.toString())
@@ -1033,12 +1249,16 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         ensureOk(raw, "delete MCP server")
     }
 
-    override suspend fun connectMcpServer(id: String, redirectUri: String?) {
-        val body = if (redirectUri != null) {
-            buildJsonObject { put("redirectUri", redirectUri) }.toString()
-        } else {
-            null
-        }
+    override suspend fun connectMcpServer(
+        id: String,
+        redirectUri: String?,
+    ) {
+        val body =
+            if (redirectUri != null) {
+                buildJsonObject { put("redirectUri", redirectUri) }.toString()
+            } else {
+                null
+            }
         val raw = http.post("/api/mcp/servers/${enc(id)}/connect", body)
         ensureOk(raw, "connect MCP server")
     }
@@ -1048,11 +1268,15 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         ensureOk(raw, "disconnect MCP server")
     }
 
-    override suspend fun forwardMcpOAuthCallback(id: String, payload: McpOAuthCallbackPayload) {
-        val raw = http.post(
-            "/api/mcp/servers/${enc(id)}/oauth/callback",
-            http.encodeBody(McpOAuthCallbackPayload.serializer(), payload),
-        )
+    override suspend fun forwardMcpOAuthCallback(
+        id: String,
+        payload: McpOAuthCallbackPayload,
+    ) {
+        val raw =
+            http.post(
+                "/api/mcp/servers/${enc(id)}/oauth/callback",
+                http.encodeBody(McpOAuthCallbackPayload.serializer(), payload),
+            )
         ensureOk(raw, "forward MCP OAuth callback")
     }
 
@@ -1067,50 +1291,106 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         return http.unwrapOrRawAdapter(raw, deviceDiagnosticsAdapter, "load device diagnostics")
     }
 
-    override suspend fun bootDevice(id: String, platform: String) {
+    override suspend fun bootDevice(
+        id: String,
+        platform: String,
+    ) {
         val raw = http.post("/api/devices/${enc(id)}/boot?platform=${enc(platform)}", "{}")
         ensureOk(raw, "boot device")
     }
 
-    override suspend fun shutdownDevice(id: String, platform: String) {
+    override suspend fun shutdownDevice(
+        id: String,
+        platform: String,
+    ) {
         val raw = http.post("/api/devices/${enc(id)}/shutdown?platform=${enc(platform)}", "{}")
         ensureOk(raw, "shutdown device")
     }
 
-    override suspend fun interactDevice(id: String, platform: String, action: DeviceActionRequest) {
+    override suspend fun interactDevice(
+        id: String,
+        platform: String,
+        action: DeviceActionRequest,
+    ) {
         // Wire type: encoded through Moshi, not kotlinx.
         val body = deviceActionAdapter.toJson(action)
         val raw = http.post("/api/devices/${enc(id)}/interact?platform=${enc(platform)}", body)
         ensureOk(raw, "interact with device")
     }
 
-    override suspend fun listPullRequests(scope: String, state: String, projectId: String?, draft: Boolean?, cursor: String?): console.v1.PullRequestListResponse {
-        val raw = http.get("/api/pull-requests", mapOf("scope" to scope, "state" to state, "project_id" to projectId, "draft" to draft?.toString(), "cursor" to cursor))
+    override suspend fun listPullRequests(
+        scope: String,
+        state: String,
+        projectId: String?,
+        draft: Boolean?,
+        cursor: String?,
+    ): console.v1.PullRequestListResponse {
+        val raw =
+            http.get(
+                "/api/pull-requests",
+                mapOf(
+                    "scope" to scope,
+                    "state" to state,
+                    "project_id" to projectId,
+                    "draft" to draft?.toString(),
+                    "cursor" to cursor,
+                ),
+            )
         return http.unwrapOrRawAdapter(raw, prListAdapter, "load pull requests")
     }
 
-    override suspend fun getPullRequest(owner: String, repo: String, number: Int): console.v1.PullRequestDetail {
+    override suspend fun getPullRequest(
+        owner: String,
+        repo: String,
+        number: Int,
+    ): console.v1.PullRequestDetail {
         val raw = http.get("/api/pull-requests/${enc(owner)}/${enc(repo)}/$number")
         return http.unwrapOrRawAdapter(raw, prDetailAdapter, "load the pull request")
     }
 
-    override suspend fun getPullRequestFiles(owner: String, repo: String, number: Int, cursor: String?): console.v1.PullRequestFilesResponse {
+    override suspend fun getPullRequestFiles(
+        owner: String,
+        repo: String,
+        number: Int,
+        cursor: String?,
+    ): console.v1.PullRequestFilesResponse {
         val raw = http.get("/api/pull-requests/${enc(owner)}/${enc(repo)}/$number/files", mapOf("cursor" to cursor))
         return http.unwrapOrRawAdapter(raw, prFilesAdapter, "load the changed files")
     }
 
-    override suspend fun getPullRequestFileDiff(owner: String, repo: String, number: Int, path: String): console.v1.PullRequestFileDiffResponse {
+    override suspend fun getPullRequestFileDiff(
+        owner: String,
+        repo: String,
+        number: Int,
+        path: String,
+    ): console.v1.PullRequestFileDiffResponse {
         val raw = http.get("/api/pull-requests/${enc(owner)}/${enc(repo)}/$number/files/${path.split('/').joinToString("/") { enc(it) }}")
         return http.unwrapOrRawAdapter(raw, prFileDiffAdapter, "load the diff")
     }
 
-    override suspend fun mergePullRequest(owner: String, repo: String, number: Int, method: String, expectedHead: String): console.v1.MergePullRequestResponse {
-        val body = buildJsonObject {
-            put("method", method)
-            put("expectedHead", expectedHead)
-        }.toString()
+    override suspend fun mergePullRequest(
+        owner: String,
+        repo: String,
+        number: Int,
+        method: String,
+        expectedHead: String,
+    ): console.v1.MergePullRequestResponse {
+        val body =
+            buildJsonObject {
+                put("method", method)
+                put("expectedHead", expectedHead)
+            }.toString()
         val raw = http.post("/api/pull-requests/${enc(owner)}/${enc(repo)}/$number/merge", body)
         return http.unwrapOrRawAdapter(raw, prMergeAdapter, "merge the pull request")
+    }
+
+    override suspend fun markPullRequestReady(
+        owner: String,
+        repo: String,
+        number: Int,
+    ) {
+        val raw = http.patch("/api/pull-requests/${enc(owner)}/${enc(repo)}/$number", buildJsonObject { put("draft", false) }.toString())
+        http.unwrapOrRaw(raw, JsonObject.serializer(), "mark the pull request ready")
     }
 
     override suspend fun getSessionPullRequests(sessionId: String): console.v1.SessionPullRequestsResponse {
@@ -1118,7 +1398,12 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         return http.unwrapOrRawAdapter(raw, sessionPrsAdapter, "load session pull requests")
     }
 
-    override suspend fun unlinkPullRequest(sessionId: String, owner: String, repo: String, number: Int): console.v1.UnlinkPullRequestResponse {
+    override suspend fun unlinkPullRequest(
+        sessionId: String,
+        owner: String,
+        repo: String,
+        number: Int,
+    ): console.v1.UnlinkPullRequestResponse {
         val raw = http.delete("/api/sessions/${enc(sessionId)}/pull-requests/${enc(owner)}/${enc(repo)}/$number")
         return http.unwrapOrRawAdapter(raw, prUnlinkAdapter, "unlink the pull request")
     }
@@ -1129,57 +1414,83 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         return items.mapNotNull { forwardedPortAdapter.fromJson(it.toString()) }
     }
 
-    override suspend fun forwardPort(port: Int, projectId: String?): ForwardedPort {
-        val body = buildJsonObject {
-            put("port", port)
-            if (projectId != null) put("projectId", projectId)
-        }.toString()
+    override suspend fun forwardPort(
+        port: Int,
+        projectId: String?,
+    ): ForwardedPort {
+        val body =
+            buildJsonObject {
+                put("port", port)
+                if (projectId != null) put("projectId", projectId)
+            }.toString()
         val raw = http.post("/api/ports/forward", body)
         return http.unwrapOrRawAdapter(raw, forwardedPortAdapter, "forward port")
     }
 
-    override suspend fun unforwardPort(port: Int, projectId: String?) {
+    override suspend fun unforwardPort(
+        port: Int,
+        projectId: String?,
+    ) {
         val raw = http.delete("/api/ports/$port", mapOf("projectId" to projectId))
         ensureOk(raw, "unforward port")
     }
 
-
-    override suspend fun getProjectScripts(projectId: String, cwd: String?): ProjectScriptsResult {
+    override suspend fun getProjectScripts(
+        projectId: String,
+        cwd: String?,
+    ): ProjectScriptsResult {
         val raw = http.get("/api/projects/${enc(projectId)}/scripts", mapOf("cwd" to cwd))
         return http.unwrapOrRawAdapter(raw, projectScriptsResultAdapter, "load run scripts")
     }
 
-    override suspend fun startScriptRun(projectId: String, scriptId: String, cwd: String?): ScriptRun {
-        val raw = http.post(
-            "/api/projects/${enc(projectId)}/scripts/${enc(scriptId)}/runs" +
-                (cwd?.let { "?cwd=${enc(it)}" } ?: ""),
-        )
+    override suspend fun startScriptRun(
+        projectId: String,
+        scriptId: String,
+        cwd: String?,
+    ): ScriptRun {
+        val raw =
+            http.post(
+                "/api/projects/${enc(projectId)}/scripts/${enc(scriptId)}/runs" +
+                    (cwd?.let { "?cwd=${enc(it)}" } ?: ""),
+            )
         return http.unwrapOrRawAdapter(raw, scriptRunAdapter, "run script")
     }
 
-    override suspend fun listScriptRuns(projectId: String, cwd: String?): List<ScriptRun> {
+    override suspend fun listScriptRuns(
+        projectId: String,
+        cwd: String?,
+    ): List<ScriptRun> {
         val raw = http.get("/api/projects/${enc(projectId)}/scripts/runs", mapOf("cwd" to cwd))
         val items = http.unwrapOrRaw(raw, JsonArray.serializer(), "load script runs")
         return items.mapNotNull { scriptRunAdapter.fromJson(it.toString()) }
     }
 
-    override suspend fun getScriptRun(projectId: String, runId: String, cwd: String?): ScriptRun {
-        val raw = http.get(
-            "/api/projects/${enc(projectId)}/scripts/runs/${enc(runId)}",
-            mapOf("cwd" to cwd),
-        )
+    override suspend fun getScriptRun(
+        projectId: String,
+        runId: String,
+        cwd: String?,
+    ): ScriptRun {
+        val raw =
+            http.get(
+                "/api/projects/${enc(projectId)}/scripts/runs/${enc(runId)}",
+                mapOf("cwd" to cwd),
+            )
         return http.unwrapOrRawAdapter(raw, scriptRunAdapter, "load script run")
     }
 
-    override suspend fun stopScriptRun(projectId: String, runId: String, cwd: String?): Boolean {
-        val raw = http.post(
-            "/api/projects/${enc(projectId)}/scripts/runs/${enc(runId)}/stop" +
-                (cwd?.let { "?cwd=${enc(it)}" } ?: ""),
-        )
+    override suspend fun stopScriptRun(
+        projectId: String,
+        runId: String,
+        cwd: String?,
+    ): Boolean {
+        val raw =
+            http.post(
+                "/api/projects/${enc(projectId)}/scripts/runs/${enc(runId)}/stop" +
+                    (cwd?.let { "?cwd=${enc(it)}" } ?: ""),
+            )
         val stopped = http.unwrapOrRawAdapter(raw, stopScriptRunAdapter, "stop script run")
         return stopped.stopped
     }
-
 
     override suspend fun getAutomations(sessionId: String?): List<Automation> {
         val raw = http.get("/api/automations", mapOf("sessionId" to sessionId))
@@ -1211,7 +1522,10 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         ensureOk(raw, "delete webhook")
     }
 
-    private fun ensureOk(raw: String, action: String) {
+    private fun ensureOk(
+        raw: String,
+        action: String,
+    ) {
         try {
             val root = ConsoleJson.parseToJsonElement(raw) as? JsonObject
             val success = (root?.get("success") as? JsonPrimitive)?.booleanOrNull
@@ -1223,5 +1537,4 @@ class OkHttpConsoleApi(private val http: HttpTransport) : ConsoleApi {
         } catch (_: Exception) {
         }
     }
-
 }

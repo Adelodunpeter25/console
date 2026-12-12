@@ -2,10 +2,10 @@ package com.console.mobile.data.repo
 
 import com.console.mobile.data.api.ConsoleApi
 import com.console.mobile.data.api.ServerConnections
-import console.v1.ProjectInfo
 import com.console.mobile.data.store.AppStateHolder
 import com.console.mobile.data.store.EnvironmentsStateHolder
 import com.console.mobile.data.store.ProjectStateHolder
+import console.v1.ProjectInfo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -44,18 +44,23 @@ class ProjectRepository(
         }
     }
 
-    suspend fun addProject(serverId: String, path: String): ProjectInfo = withContext(Dispatchers.IO) {
-        val proj = apiOf(serverId).addProject(path)
-        withContext(Dispatchers.Main.immediate) {
-            projectState.addProject(serverId, proj)
+    suspend fun addProject(
+        serverId: String,
+        path: String,
+    ): ProjectInfo =
+        withContext(Dispatchers.IO) {
+            val proj = apiOf(serverId).addProject(path)
+            withContext(Dispatchers.Main.immediate) {
+                projectState.addProject(serverId, proj)
+            }
+            proj
         }
-        proj
-    }
 
     /** Repos of the connected GitHub account, for the pickers' GitHub section. */
-    suspend fun listGithubRepos(serverId: String): List<com.console.mobile.data.model.GithubRepo> = withContext(Dispatchers.IO) {
-        apiOf(serverId).getGithubRepos()
-    }
+    suspend fun listGithubRepos(serverId: String): List<com.console.mobile.data.model.GithubRepo> =
+        withContext(Dispatchers.IO) {
+            apiOf(serverId).getGithubRepos()
+        }
 
     /**
      * Clone a GitHub repo on the server (into the server's projects root when
@@ -64,24 +69,33 @@ class ProjectRepository(
      * "target folder already exists" error — the project registered on the
      * first tap is then selectable from the regular list.
      */
-    suspend fun cloneProject(serverId: String, url: String, parentDir: String = "", name: String? = null): ProjectInfo = withContext(Dispatchers.IO) {
-        val proj = apiOf(serverId).cloneProject(url, parentDir, name)
-        withContext(Dispatchers.Main.immediate) {
-            projectState.addProject(serverId, proj)
+    suspend fun cloneProject(
+        serverId: String,
+        url: String,
+        parentDir: String = "",
+        name: String? = null,
+    ): ProjectInfo =
+        withContext(Dispatchers.IO) {
+            val proj = apiOf(serverId).cloneProject(url, parentDir, name)
+            withContext(Dispatchers.Main.immediate) {
+                projectState.addProject(serverId, proj)
+            }
+            proj
         }
-        proj
-    }
 
-    suspend fun deleteProject(projectId: String) = withContext(Dispatchers.IO) {
-        val owner = projectState.state.value.projectsByServer.entries
-            .firstOrNull { (_, list) -> list.any { it.id == projectId } }?.key
-            ?: error("No server lists that project.")
-        apiOf(owner).deleteProject(projectId)
-        withContext(Dispatchers.Main.immediate) {
-            projectState.removeProject(projectId)
-            if (appState.state.value.selectedProjectId == projectId) {
-                appState.setSelectedProjectId(null)
+    suspend fun deleteProject(projectId: String) =
+        withContext(Dispatchers.IO) {
+            val owner =
+                projectState.state.value.projectsByServer.entries
+                    .firstOrNull { (_, list) -> list.any { it.id == projectId } }
+                    ?.key
+                    ?: error("No server lists that project.")
+            apiOf(owner).deleteProject(projectId)
+            withContext(Dispatchers.Main.immediate) {
+                projectState.removeProject(projectId)
+                if (appState.state.value.selectedProjectId == projectId) {
+                    appState.setSelectedProjectId(null)
+                }
             }
         }
-    }
 }

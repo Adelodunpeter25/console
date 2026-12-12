@@ -41,7 +41,10 @@ internal object InlineWebViewCache {
 
     fun cachedHeight(path: String): Int? = heights[path]
 
-    fun recordHeight(path: String, height: Int) {
+    fun recordHeight(
+        path: String,
+        height: Int,
+    ) {
         heights[path] = height
     }
 }
@@ -65,14 +68,17 @@ fun HtmlPreviewWebView(
     // The page is served by the server the chat lives on. Inside a chat that is the
     // chat the card is drawn in; from the Files tab or the preview route it is the
     // chat currently selected.
-    val chatId = com.console.mobile.feature.chat.visual.LocalChatSessionId.current
-        ?: AppContainer.appStateHolder.state.value.selectedSessionId
-    val pageUrl = remember(path, chatId) {
-        val serverId = AppContainer.chatServerRouter.serverOrDefault(chatId)
-        val api = serverId?.let { AppContainer.settingsServers.api(it) }
-            ?: error("No server is saved")
-        api.fsHtmlUrl(path, theme = "dark")
-    }
+    val chatId =
+        com.console.mobile.feature.chat.visual.LocalChatSessionId.current
+            ?: AppContainer.appStateHolder.state.value.selectedSessionId
+    val pageUrl =
+        remember(path, chatId) {
+            val serverId = AppContainer.chatServerRouter.serverOrDefault(chatId)
+            val api =
+                serverId?.let { AppContainer.settingsServers.api(it) }
+                    ?: error("No server is saved")
+            api.fsHtmlUrl(path, theme = "dark")
+        }
     val basePage = remember(pageUrl) { pageUrl.substringBefore('#') }
     var loading by remember(path, chatId) { mutableStateOf(true) }
 
@@ -83,10 +89,11 @@ fun HtmlPreviewWebView(
             modifier = Modifier.matchParentSize(),
             factory = { context ->
                 WebView(context.applicationContext).apply {
-                    layoutParams = ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                    )
+                    layoutParams =
+                        ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                        )
                     setBackgroundColor(Color.TRANSPARENT)
                     if (nestedInList) {
                         // The card is sized to the page, so the page itself never scrolls
@@ -99,9 +106,13 @@ fun HtmlPreviewWebView(
                             object {
                                 @JavascriptInterface
                                 fun postMessage(message: String) {
-                                    val height = runCatching {
-                                        org.json.JSONObject(message).getJSONObject("params").getInt("height")
-                                    }.getOrNull() ?: return
+                                    val height =
+                                        runCatching {
+                                            org.json
+                                                .JSONObject(message)
+                                                .getJSONObject("params")
+                                                .getInt("height")
+                                        }.getOrNull() ?: return
                                     InlineWebViewCache.recordHeight(path, height)
                                     post { heightCallback.get()?.invoke(height) }
                                 }
@@ -110,33 +121,41 @@ fun HtmlPreviewWebView(
                         )
                     }
                     configurePreviewSettings(settings)
-                    webViewClient = object : WebViewClient() {
-                        override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
-                            loading = true
-                        }
+                    webViewClient =
+                        object : WebViewClient() {
+                            override fun onPageStarted(
+                                view: WebView,
+                                url: String?,
+                                favicon: android.graphics.Bitmap?,
+                            ) {
+                                loading = true
+                            }
 
-                        override fun onPageFinished(view: WebView, url: String?) {
-                            loading = false
-                        }
+                            override fun onPageFinished(
+                                view: WebView,
+                                url: String?,
+                            ) {
+                                loading = false
+                            }
 
-                        override fun onReceivedError(
-                            view: WebView,
-                            request: WebResourceRequest,
-                            error: WebResourceError,
-                        ) {
-                            if (request.isForMainFrame) loading = false
-                        }
+                            override fun onReceivedError(
+                                view: WebView,
+                                request: WebResourceRequest,
+                                error: WebResourceError,
+                            ) {
+                                if (request.isForMainFrame) loading = false
+                            }
 
-                        override fun shouldOverrideUrlLoading(
-                            view: WebView,
-                            request: WebResourceRequest,
-                        ): Boolean {
-                            val target = request.url.toString()
-                            if (target.substringBefore('#') == basePage) return false
-                            externalCallback.get()?.invoke(target)
-                            return true
+                            override fun shouldOverrideUrlLoading(
+                                view: WebView,
+                                request: WebResourceRequest,
+                            ): Boolean {
+                                val target = request.url.toString()
+                                if (target.substringBefore('#') == basePage) return false
+                                externalCallback.get()?.invoke(target)
+                                return true
+                            }
                         }
-                    }
                     tag = pageUrl
                     loadUrl(pageUrl)
                 }

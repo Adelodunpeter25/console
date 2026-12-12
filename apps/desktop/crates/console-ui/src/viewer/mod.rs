@@ -30,7 +30,7 @@ pub use image_preview::{
 pub use logs_viewer::{ESTIMATED_LOG_ROW_HEIGHT, LogsViewer};
 pub use markdown_viewer::MarkdownViewer;
 pub use media_view::{FileMediaView, MediaFileKind, media_page_html};
-pub use review_tab::ReviewTab;
+pub use review_tab::{ReviewTab, render_review_entry};
 pub use svg::rasterize_svg;
 pub use syntax::{
     Capture as SyntaxCapture, HighlightSpan, Language, LanguageRegistry,

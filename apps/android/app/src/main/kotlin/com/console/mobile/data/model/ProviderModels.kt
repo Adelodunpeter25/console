@@ -24,4 +24,7 @@ object ThinkingLevels {
 // list decodes to empty instead of null.
 
 /** Star key format, matching the desktop's `"{provider}:{model_id}"`. */
-fun favoriteKey(provider: String, modelId: String): String = "$provider:$modelId"
+fun favoriteKey(
+    provider: String,
+    modelId: String,
+): String = "$provider:$modelId"

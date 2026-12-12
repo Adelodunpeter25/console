@@ -19,7 +19,8 @@ data class VisualSpec(
 @Serializable
 @JsonClassDiscriminator("type")
 sealed interface VisualBlock {
-    @Serializable @SerialName("image")
+    @Serializable
+    @SerialName("image")
     data class Image(
         val path: String,
         val alt: String? = null,
@@ -27,16 +28,20 @@ sealed interface VisualBlock {
 }
 
 sealed interface VisualParse {
-    data class Ok(val spec: VisualSpec) : VisualParse
+    data class Ok(
+        val spec: VisualSpec,
+    ) : VisualParse
+
     data object Unsupported : VisualParse
+
     data object Invalid : VisualParse
 }
 
 private val specJson = Json { ignoreUnknownKeys = true }
-private val parsedCache = object : LinkedHashMap<String, VisualParse>(32, 0.75f, true) {
-    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, VisualParse>?): Boolean =
-        size > 32
-}
+private val parsedCache =
+    object : LinkedHashMap<String, VisualParse>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, VisualParse>?): Boolean = size > 32
+    }
 
 const val SUPPORTED_VISUAL_VERSION = 1
 

@@ -1,23 +1,19 @@
 package com.console.mobile.feature.settings
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import io.github.lyxnx.compose.ui.tablericons.outline.ChevronRight
-import io.github.lyxnx.compose.ui.tablericons.outline.Folder
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -31,37 +27,38 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.console.mobile.AppContainer
+import com.console.mobile.ui.components.common.new.ActionButton
+import com.console.mobile.ui.components.common.new.ActionButtonKind
+import com.console.mobile.ui.components.common.new.EmptyView
+import com.console.mobile.ui.components.common.new.LoadingState
+import com.console.mobile.ui.components.common.new.PageHeader
+import com.console.mobile.ui.components.common.new.PageHeaderHeight
+import com.console.mobile.ui.components.common.new.ProvideHazeState
+import com.console.mobile.ui.components.common.new.Section
+import com.console.mobile.ui.components.common.new.SectionDivider
+import com.console.mobile.ui.components.confirmAlert
+import com.console.mobile.ui.theme.ConsoleMonoFamily
+import com.console.mobile.ui.theme.NewTheme
+import dev.chrisbanes.haze.hazeSource
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.AlertTriangle
 import io.github.lyxnx.compose.ui.tablericons.outline.Check
+import io.github.lyxnx.compose.ui.tablericons.outline.ChevronRight
 import io.github.lyxnx.compose.ui.tablericons.outline.ChevronUp
 import io.github.lyxnx.compose.ui.tablericons.outline.Eye
 import io.github.lyxnx.compose.ui.tablericons.outline.EyeOff
+import io.github.lyxnx.compose.ui.tablericons.outline.Folder
 import io.github.lyxnx.compose.ui.tablericons.outline.FolderOpen
-import com.console.mobile.AppContainer
-import com.console.mobile.ui.components.confirmAlert
-import com.console.mobile.ui.components.common.new.ProvideHazeState
-import com.console.mobile.ui.theme.NewTheme
-import dev.chrisbanes.haze.hazeSource
-import com.console.mobile.ui.theme.ConsoleMonoFamily
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import com.console.mobile.ui.components.common.new.ActionButton
-import com.console.mobile.ui.components.common.new.ActionButtonKind
-import com.console.mobile.ui.components.common.new.LoadingState
-import com.console.mobile.ui.components.common.new.Section
-import com.console.mobile.ui.components.common.new.SectionDivider
-import com.console.mobile.ui.components.common.new.EmptyView
-import com.console.mobile.ui.components.common.new.PageHeader
-import com.console.mobile.ui.components.common.new.PageHeaderHeight
 
 /**
  * Full-screen folder picker for adding a project. Starts at the server's home
@@ -69,7 +66,11 @@ import com.console.mobile.ui.components.common.new.PageHeaderHeight
  * The footer pins "Use this folder" for whatever is currently open.
  */
 @Composable
-fun AddProjectScreen(serverId: String?, onBack: () -> Unit, onAdded: () -> Unit) {
+fun AddProjectScreen(
+    serverId: String?,
+    onBack: () -> Unit,
+    onAdded: () -> Unit,
+) {
     val scope = rememberCoroutineScope()
     // The folder is picked on, and the project added to, the server the caller named.
     // The first-run panel names none, so it gets the first saved server.
@@ -84,12 +85,18 @@ fun AddProjectScreen(serverId: String?, onBack: () -> Unit, onAdded: () -> Unit)
     var footerHeightPx by remember { mutableStateOf(0) }
     val footerHeightDp = with(LocalDensity.current) { footerHeightPx.toDp() }
 
-    fun browse(path: String?, hidden: Boolean = showHidden) {
+    fun browse(
+        path: String?,
+        hidden: Boolean = showHidden,
+    ) {
         loading = true
         error = null
         scope.launch {
             try {
-                val res = withContext(Dispatchers.IO) { AppContainer.fsRepository.browseDirectory(serverId ?: error("No server is saved"), path, hidden) }
+                val res =
+                    withContext(
+                        Dispatchers.IO,
+                    ) { AppContainer.fsRepository.browseDirectory(serverId ?: error("No server is saved"), path, hidden) }
                 currentPath = res.current_path
                 parentPath = res.parent_path
                 dirs = res.entries.filter { it.is_dir }
@@ -104,106 +111,166 @@ fun AddProjectScreen(serverId: String?, onBack: () -> Unit, onAdded: () -> Unit)
     LaunchedEffect(Unit) { browse(null) }
 
     ProvideHazeState { hazeState ->
-    Box(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
-        // Content scrolls under the blurred header; the footer and header are
-        // overlaid on top, so this fills the whole screen and pads its top by
-        // the header height instead of the header sitting in a column above.
-        Box(modifier = Modifier.fillMaxSize().hazeSource(state = hazeState)) {
-            when {
-                loading -> LoadingState("Browsing…", Modifier.fillMaxSize().padding(top = PageHeaderHeight))
-                error != null -> EmptyView(
-                    title = "Couldn't list that folder",
-                    description = error ?: "Browse failed.",
-                    icon = TablerIcons.Outline.AlertTriangle,
-                    iconTint = NewTheme.Danger,
-                    action = { ActionButton(text = "Retry", onClick = { browse(currentPath) }) },
-                    modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight),
-                )
-                else -> Column(
-                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp).padding(top = PageHeaderHeight, bottom = footerHeightDp + 16.dp),
-                ) {
-                    // "Up one level" must stay reachable when there is nothing
-                    // else to tap: in a folder with no subfolders it is the only
-                    // way back out, since the header back button leaves the screen.
-                    if (parentPath != null) {
-                        Spacer(Modifier.height(8.dp))
-                        Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(NewTheme.CardRadius)).background(NewTheme.Card)) {
-                            UpOneLevelRow(onClick = { browse(parentPath) })
-                        }
-                    }
-                    if (dirs.isEmpty()) {
-                        EmptyView(title = "No subfolders", description = "This folder has no subfolders. You can still add it as a project below.", icon = TablerIcons.Outline.FolderOpen, iconTint = NewTheme.TextMuted)
-                    } else {
-                        Section("Folders") {
-                            dirs.forEachIndexed { index, d ->
-                                Row(modifier = Modifier.fillMaxWidth().clickable { browse(d.path) }.padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(TablerIcons.Outline.Folder, contentDescription = null, tint = NewTheme.TextPrimary, modifier = Modifier.size(24.dp))
-                                    Text(d.name, color = NewTheme.TextPrimary, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 16.dp))
-                                    Icon(TablerIcons.Outline.ChevronRight, contentDescription = null, tint = NewTheme.TextMuted, modifier = Modifier.size(20.dp))
+        Box(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
+            // Content scrolls under the blurred header; the footer and header are
+            // overlaid on top, so this fills the whole screen and pads its top by
+            // the header height instead of the header sitting in a column above.
+            Box(modifier = Modifier.fillMaxSize().hazeSource(state = hazeState)) {
+                when {
+                    loading -> LoadingState("Browsing…", Modifier.fillMaxSize().padding(top = PageHeaderHeight))
+                    error != null ->
+                        EmptyView(
+                            title = "Couldn't list that folder",
+                            description = error ?: "Browse failed.",
+                            icon = TablerIcons.Outline.AlertTriangle,
+                            iconTint = NewTheme.Danger,
+                            action = { ActionButton(text = "Retry", onClick = { browse(currentPath) }) },
+                            modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight),
+                        )
+                    else ->
+                        Column(
+                            modifier =
+                                Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(horizontal = 16.dp)
+                                    .padding(top = PageHeaderHeight, bottom = footerHeightDp + 16.dp),
+                        ) {
+                            // "Up one level" must stay reachable when there is nothing
+                            // else to tap: in a folder with no subfolders it is the only
+                            // way back out, since the header back button leaves the screen.
+                            if (parentPath != null) {
+                                Spacer(Modifier.height(8.dp))
+                                Column(
+                                    modifier =
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clip(
+                                                RoundedCornerShape(NewTheme.CardRadius),
+                                            ).background(NewTheme.Card),
+                                ) {
+                                    UpOneLevelRow(onClick = { browse(parentPath) })
                                 }
-                                if (index < dirs.lastIndex) SectionDivider(startInset = 58.dp)
+                            }
+                            if (dirs.isEmpty()) {
+                                EmptyView(
+                                    title = "No subfolders",
+                                    description = "This folder has no subfolders. You can still add it as a project below.",
+                                    icon = TablerIcons.Outline.FolderOpen,
+                                    iconTint = NewTheme.TextMuted,
+                                )
+                            } else {
+                                Section("Folders") {
+                                    dirs.forEachIndexed { index, d ->
+                                        Row(
+                                            modifier =
+                                                Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable {
+                                                        browse(d.path)
+                                                    }.padding(horizontal = 18.dp, vertical = 14.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Icon(
+                                                TablerIcons.Outline.Folder,
+                                                contentDescription = null,
+                                                tint = NewTheme.TextPrimary,
+                                                modifier = Modifier.size(24.dp),
+                                            )
+                                            Text(
+                                                d.name,
+                                                color = NewTheme.TextPrimary,
+                                                fontSize = 17.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f).padding(start = 16.dp),
+                                            )
+                                            Icon(
+                                                TablerIcons.Outline.ChevronRight,
+                                                contentDescription = null,
+                                                tint = NewTheme.TextMuted,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
+                                        if (index < dirs.lastIndex) SectionDivider(startInset = 58.dp)
+                                    }
+                                }
                             }
                         }
-                    }
                 }
             }
-        }
-        // Footer: current folder + use-it button. No typing anywhere.
-        Column(
-            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .onSizeChanged { footerHeightPx = it.height }
-                .clip(RoundedCornerShape(topStart = NewTheme.CardRadius, topEnd = NewTheme.CardRadius))
-                .background(NewTheme.Card).padding(horizontal = 20.dp).padding(top = 16.dp, bottom = 24.dp),
-        ) {
-            Text("Selected folder", color = NewTheme.Accent, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-            Text(currentPath ?: "…", color = NewTheme.TextPrimary, fontSize = 13.sp, fontFamily = ConsoleMonoFamily, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp, bottom = 14.dp))
-            ActionButton(
-                text = "Use this folder",
-                onClick = {
-                    val target = currentPath ?: return@ActionButton
-                    adding = true
-                    scope.launch {
-                        try {
-                            withContext(Dispatchers.IO) { AppContainer.projectRepository.addProject(serverId ?: error("No server is saved"), target) }
-                            onAdded()
-                        } catch (e: Exception) {
-                            confirmAlert("Failed", e.message ?: "Unable to add project.")
-                        } finally { adding = false }
+            // Footer: current folder + use-it button. No typing anywhere.
+            Column(
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .onSizeChanged { footerHeightPx = it.height }
+                        .clip(RoundedCornerShape(topStart = NewTheme.CardRadius, topEnd = NewTheme.CardRadius))
+                        .background(NewTheme.Card)
+                        .padding(horizontal = 20.dp)
+                        .padding(top = 16.dp, bottom = 24.dp),
+            ) {
+                Text("Selected folder", color = NewTheme.Accent, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    currentPath ?: "…",
+                    color = NewTheme.TextPrimary,
+                    fontSize = 13.sp,
+                    fontFamily = ConsoleMonoFamily,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 4.dp, bottom = 14.dp),
+                )
+                ActionButton(
+                    text = "Use this folder",
+                    onClick = {
+                        val target = currentPath ?: return@ActionButton
+                        adding = true
+                        scope.launch {
+                            try {
+                                withContext(
+                                    Dispatchers.IO,
+                                ) { AppContainer.projectRepository.addProject(serverId ?: error("No server is saved"), target) }
+                                onAdded()
+                            } catch (e: Exception) {
+                                confirmAlert("Failed", e.message ?: "Unable to add project.")
+                            } finally {
+                                adding = false
+                            }
+                        }
+                    },
+                    kind = ActionButtonKind.Primary,
+                    enabled = currentPath != null && !adding,
+                    loading = adding,
+                    icon = TablerIcons.Outline.Check,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            PageHeader(
+                title = "Add Project",
+                subtitle = currentPath,
+                onBack = onBack,
+                blurred = true,
+                actions = {
+                    IconButton(
+                        onClick = {
+                            val next = !showHidden
+                            showHidden = next
+                            browse(currentPath, next)
+                        },
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (showHidden) TablerIcons.Outline.Eye else TablerIcons.Outline.EyeOff,
+                            contentDescription = if (showHidden) "Hide hidden files" else "Show hidden files",
+                            tint = if (showHidden) NewTheme.TextPrimary else NewTheme.TextMuted,
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
                 },
-                kind = ActionButtonKind.Primary,
-                enabled = currentPath != null && !adding,
-                loading = adding,
-                icon = TablerIcons.Outline.Check,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.align(Alignment.TopCenter),
             )
         }
-        PageHeader(
-            title = "Add Project",
-            subtitle = currentPath,
-            onBack = onBack,
-            blurred = true,
-            actions = {
-                IconButton(
-                    onClick = {
-                        val next = !showHidden
-                        showHidden = next
-                        browse(currentPath, next)
-                    },
-                    modifier = Modifier.size(40.dp),
-                ) {
-                    Icon(
-                        imageVector = if (showHidden) TablerIcons.Outline.Eye else TablerIcons.Outline.EyeOff,
-                        contentDescription = if (showHidden) "Hide hidden files" else "Show hidden files",
-                        tint = if (showHidden) NewTheme.TextPrimary else NewTheme.TextMuted,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            },
-            modifier = Modifier.align(Alignment.TopCenter),
-        )
-    }
     }
 }
 

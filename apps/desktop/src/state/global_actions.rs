@@ -100,6 +100,16 @@ fn command_palette_entries(
             }
         })
         .icon(IconName::FileDiff),
+        PaletteEntry::new("open-pull-requests", "Open Pull Requests", {
+            let entity = entity.clone();
+            move |window, cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| this.open_pull_requests(window, cx));
+                }
+            }
+        })
+        .icon(IconName::GitPullRequest)
+        .keywords(["pr", "prs", "pull request", "review", "merge", "github"]),
         PaletteEntry::new("open-settings", "Open Settings", {
             let entity = entity.clone();
             move |window, cx| {

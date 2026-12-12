@@ -27,6 +27,30 @@ type PayloadEstimate struct {
 	Source string // "local" (heuristic) — "provider" plugs in later
 }
 
+// ContextTokens is the prompt size of history. It uses the provider-reported
+// usage of the last assistant turn at or after trustUsageFrom (earlier ones
+// describe a prompt that compaction has since replaced) plus an estimate of
+// the messages added after it. With no usable usage the whole payload is
+// estimated.
+func ContextTokens(history []any, trustUsageFrom int, systemPrompt string, defs []tools.Definition) PayloadEstimate {
+	for i := len(history) - 1; i >= max(trustUsageFrom, 0); i-- {
+		var m *loop.AssistantMessage
+		switch a := history[i].(type) {
+		case loop.AssistantMessage:
+			m = &a
+		case *loop.AssistantMessage:
+			m = a
+		}
+		if m == nil || m.Usage == nil || m.StopReason == loop.StopError {
+			continue
+		}
+		if prompt := m.Usage.PromptTokens() + m.Usage.Output; prompt > 0 {
+			return PayloadEstimate{Tokens: prompt + EstimateMessageTokens(history[i+1:]), Source: "provider"}
+		}
+	}
+	return EstimatePayloadTokens(history, systemPrompt, defs)
+}
+
 // EstimateMessageTokens counts history tokens (message bodies only).
 func EstimateMessageTokens(history []any) int {
 	totalChars, imageTokens := 0, 0

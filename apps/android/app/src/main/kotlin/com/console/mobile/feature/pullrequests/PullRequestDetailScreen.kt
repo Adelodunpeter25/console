@@ -11,12 +11,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.console.mobile.AppContainer
+import com.console.mobile.feature.chat.markdown.CustomMarkdown
 import com.console.mobile.SharedNative
 import com.console.mobile.feature.chat.DiffView
 import com.console.mobile.ui.components.common.new.ActionButton
@@ -41,9 +42,9 @@ import com.console.mobile.ui.components.common.new.ActionButtonKind
 import com.console.mobile.ui.components.common.new.BaseSheet
 import com.console.mobile.ui.components.common.new.EmptyView
 import com.console.mobile.ui.components.common.new.HeaderIconButton
-import com.console.mobile.ui.components.common.new.SkeletonBlock
 import com.console.mobile.ui.components.common.new.OptionRow
 import com.console.mobile.ui.components.common.new.PageHeader
+import com.console.mobile.ui.components.common.new.SkeletonBlock
 import com.console.mobile.ui.components.common.new.TabPill
 import com.console.mobile.ui.components.common.new.TintPill
 import com.console.mobile.ui.theme.ConsoleMonoFamily
@@ -51,14 +52,19 @@ import com.console.mobile.ui.theme.NewTheme
 import console.v1.PullRequestDetail
 import console.v1.PullRequestFile
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
-import io.github.lyxnx.compose.ui.tablericons.outline.Check
 import io.github.lyxnx.compose.ui.tablericons.outline.ChevronDown
 import io.github.lyxnx.compose.ui.tablericons.outline.ChevronRight
 import io.github.lyxnx.compose.ui.tablericons.outline.ExternalLink
 import io.github.lyxnx.compose.ui.tablericons.outline.GitPullRequest
 import kotlinx.coroutines.launch
 
-private enum class DetailTab(val label: String) { Summary("Summary"), Timeline("Timeline"), Code("Code") }
+private enum class DetailTab(
+    val label: String,
+) {
+    Summary("Summary"),
+    Timeline("Timeline"),
+    Code("Code"),
+}
 
 @Composable
 fun PullRequestDetailScreen(
@@ -81,10 +87,12 @@ fun PullRequestDetailScreen(
     var merged by remember { mutableStateOf<String?>(null) }
     var mergeError by remember { mutableStateOf<String?>(null) }
     var merging by remember { mutableStateOf(false) }
+    var markingReady by remember { mutableStateOf(false) }
 
     LaunchedEffect(serverId, owner, repo, number, reload) {
         error = null
-        repository.detail(serverId, owner, repo, number)
+        repository
+            .detail(serverId, owner, repo, number)
             .onSuccess { detail = it }
             .onFailure { error = it.message ?: "Could not load this pull request" }
     }
@@ -116,24 +124,41 @@ fun PullRequestDetailScreen(
                     }
                 }
                 if (summary.state == "open" && merged == null) {
-                    MergeBar(d, onMerge = { mergeSheet = true })
+                    MergeBar(
+                        d = d,
+                        merging = merging,
+                        markingReady = markingReady,
+                        error = mergeError,
+                        onMerge = { mergeSheet = true },
+                        onMarkReady = {
+                            markingReady = true
+                            mergeError = null
+                            scope.launch {
+                                repository
+                                    .markReady(serverId, owner, repo, number)
+                                    .onSuccess { reload++ }
+                                    .onFailure { mergeError = it.message ?: "Could not mark ready" }
+                                markingReady = false
+                            }
+                        },
+                    )
                 }
             }
-            error != null -> EmptyView(
-                title = "Could not load pull request",
-                description = error,
-                icon = TablerIcons.Outline.GitPullRequest,
-                iconTint = NewTheme.Danger,
-                action = { ActionButton("Retry", { reload++ }) },
-            )
+            error != null ->
+                EmptyView(
+                    title = "Could not load pull request",
+                    description = error,
+                    icon = TablerIcons.Outline.GitPullRequest,
+                    iconTint = NewTheme.Danger,
+                    action = { ActionButton("Retry", { reload++ }) },
+                )
             else -> DetailSkeleton()
         }
     }
 
     val d = detail
     if (mergeSheet && d != null) {
-        BaseSheet(onDismiss = { if (!merging) mergeSheet = false }, title = "Merge pull request") {
-            mergeError?.let { Text(it, color = NewTheme.Danger, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)) }
+        BaseSheet(onDismiss = { mergeSheet = false }, title = "Merge pull request") {
             d.allowed_merge_methods.forEach { method ->
                 OptionRow(
                     title = mergeLabel(method),
@@ -142,10 +167,14 @@ fun PullRequestDetailScreen(
                         if (merging) return@OptionRow
                         merging = true
                         mergeError = null
+                        mergeSheet = false
                         scope.launch {
-                            repository.merge(serverId, owner, repo, number, method, d.head_ref_oid)
-                                .onSuccess { merged = it.method; mergeSheet = false; reload++ }
-                                .onFailure { mergeError = it.message ?: "Merge failed" }
+                            repository
+                                .merge(serverId, owner, repo, number, method, d.head_ref_oid)
+                                .onSuccess {
+                                    merged = it.method
+                                    reload++
+                                }.onFailure { mergeError = it.message ?: "Merge failed" }
                             merging = false
                         }
                     },
@@ -155,36 +184,59 @@ fun PullRequestDetailScreen(
     }
 }
 
-private fun mergeLabel(method: String) = when (method) {
-    "squash" -> "Squash and merge"
-    "rebase" -> "Rebase and merge"
-    else -> "Create a merge commit"
-}
+private fun mergeLabel(method: String) =
+    when (method) {
+        "squash" -> "Squash and merge"
+        "rebase" -> "Rebase and merge"
+        else -> "Create a merge commit"
+    }
 
-private fun mergeHint(method: String) = when (method) {
-    "squash" -> "Combine all commits into one"
-    "rebase" -> "Replay commits onto the base branch"
-    else -> "Keep every commit with a merge commit"
-}
+private fun mergeHint(method: String) =
+    when (method) {
+        "squash" -> "Combine all commits into one"
+        "rebase" -> "Replay commits onto the base branch"
+        else -> "Keep every commit with a merge commit"
+    }
 
 @Composable
-private fun MergeBar(d: PullRequestDetail, onMerge: () -> Unit) {
+private fun MergeBar(
+    d: PullRequestDetail,
+    merging: Boolean,
+    markingReady: Boolean,
+    error: String?,
+    onMerge: () -> Unit,
+    onMarkReady: () -> Unit,
+) {
     val ready = d.merge_state == "ready"
+    val draft = d.merge_state == "draft"
     Column(
         Modifier.fillMaxWidth().background(NewTheme.Background).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        if (!ready && d.merge_blocker.isNotBlank()) {
+        error?.let { Text(it, color = NewTheme.Danger, fontSize = 13.sp) }
+        if (!ready && !draft && d.merge_blocker.isNotBlank()) {
             Text(d.merge_blocker, color = NewTheme.Warning, fontSize = 13.sp)
         }
+        if (draft) {
+            ActionButton(
+                text = if (markingReady) "Marking ready…" else "Ready for review",
+                onClick = onMarkReady,
+                loading = markingReady,
+                kind = ActionButtonKind.Primary,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            return@Column
+        }
         ActionButton(
-            text = when (d.merge_state) {
-                "draft" -> "Draft"
-                "checking" -> "Checking mergeability…"
-                "ready" -> "Merge"
-                else -> "Cannot merge yet"
-            },
+            text =
+                when {
+                    merging -> "Merging…"
+                    d.merge_state == "checking" -> "Checking mergeability…"
+                    ready -> "Merge"
+                    else -> "Cannot merge yet"
+                },
             onClick = onMerge,
+            loading = merging,
             enabled = ready && d.allowed_merge_methods.isNotEmpty(),
             kind = ActionButtonKind.Primary,
             modifier = Modifier.fillMaxWidth(),
@@ -201,7 +253,9 @@ private fun SummaryTab(
     val s = d.summary ?: return
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+        contentPadding =
+            androidx.compose.foundation.layout
+                .PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item {
@@ -209,18 +263,44 @@ private fun SummaryTab(
         }
         item {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TintPill(if (merged != null) "Merged" else s.state.replaceFirstChar { it.uppercase() }, if (merged != null) NewTheme.VisualSeries[4] else prStateTint(s))
+                TintPill(
+                    if (merged !=
+                        null
+                    ) {
+                        "Merged"
+                    } else {
+                        s.state.replaceFirstChar { it.uppercase() }
+                    },
+                    if (merged !=
+                        null
+                    ) {
+                        NewTheme.VisualSeries[4]
+                    } else {
+                        prStateTint(s)
+                    },
+                )
                 if (s.status_label.isNotBlank()) TintPill(s.status_label, NewTheme.TextSecondary)
                 Text("${s.author} · ${prTimeAgo(s.updated_at)}", color = NewTheme.TextMuted, fontSize = 13.sp)
             }
         }
         item {
             Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(NewTheme.FieldRadius)).background(NewTheme.Card).padding(16.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(NewTheme.FieldRadius))
+                    .background(NewTheme.Card)
+                    .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 PropRow("Branch") {
-                    Text("${s.head_ref_name} → ${s.base_ref_name}", color = NewTheme.TextPrimary, fontSize = 13.sp, fontFamily = ConsoleMonoFamily, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        "${s.head_ref_name} → ${s.base_ref_name}",
+                        color = NewTheme.TextPrimary,
+                        fontSize = 13.sp,
+                        fontFamily = ConsoleMonoFamily,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
                 PropRow("Changes") {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -230,35 +310,70 @@ private fun SummaryTab(
                     }
                 }
                 PropRow("Reviews") {
-                    if (d.reviews.isEmpty()) Text("No reviews yet", color = NewTheme.TextMuted, fontSize = 13.sp)
-                    else Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        d.reviews.forEach { r -> Text("${r.author} · ${reviewLabel(r.state)}", color = reviewTint(r.state), fontSize = 13.sp) }
+                    if (d.reviews.isEmpty()) {
+                        Text("No reviews yet", color = NewTheme.TextMuted, fontSize = 13.sp)
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            d.reviews.forEach { r ->
+                                Text("${r.author} · ${reviewLabel(r.state)}", color = reviewTint(r.state), fontSize = 13.sp)
+                            }
+                        }
                     }
                 }
-                PropRow("Comments") { Text("${d.comments.size}${if (d.comments_has_more) "+" else ""}", color = NewTheme.TextPrimary, fontSize = 13.sp) }
+                PropRow(
+                    "Comments",
+                ) { Text("${d.comments.size}${if (d.comments_has_more) "+" else ""}", color = NewTheme.TextPrimary, fontSize = 13.sp) }
             }
         }
-        if (d.linked_sessions.isNotEmpty()) item {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(NewTheme.FieldRadius)).background(NewTheme.Card).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Sessions", color = NewTheme.TextMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                d.linked_sessions.forEach { session ->
-                    Row(Modifier.fillMaxWidth().clickable { onOpenSession(session.id) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(session.title, color = NewTheme.TextPrimary, fontSize = 13.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (session.settled_at != null) TintPill("Settled", NewTheme.TextMuted)
+        if (d.linked_sessions.isNotEmpty()) {
+            item {
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(NewTheme.FieldRadius)).background(NewTheme.Card).padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text("Sessions", color = NewTheme.TextMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    d.linked_sessions.forEach { session ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { onOpenSession(session.id) }.padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(session.title, color = NewTheme.TextPrimary, fontSize = 13.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (session.settled_at != null) TintPill("Settled", NewTheme.TextMuted)
+                        }
                     }
                 }
             }
         }
-        if (d.checks.isNotEmpty()) item {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(NewTheme.FieldRadius)).background(NewTheme.Card)) {
-                d.checks.forEachIndexed { i, c ->
-                    val tint = checkTint(c)
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(9.dp).clip(CircleShape).background(tint))
-                        Text(c.name, color = NewTheme.TextPrimary, fontSize = 14.sp, modifier = Modifier.weight(1f).padding(start = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(c.conclusion.ifBlank { c.status }.replace('_', ' '), color = NewTheme.TextMuted, fontSize = 12.sp)
+        if (d.checks.isNotEmpty()) {
+            item {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(NewTheme.FieldRadius)).background(NewTheme.Card)) {
+                    d.checks.forEachIndexed { i, c ->
+                        val tint = checkTint(c)
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.size(9.dp).clip(CircleShape).background(tint))
+                            Text(
+                                c.name,
+                                color = NewTheme.TextPrimary,
+                                fontSize = 14.sp,
+                                modifier = Modifier.weight(1f).padding(start = 12.dp),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(c.conclusion.ifBlank { c.status }.replace('_', ' '), color = NewTheme.TextMuted, fontSize = 12.sp)
+                        }
+                        if (i != d.checks.lastIndex) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 16.dp)
+                                    .size(1.dp)
+                                    .background(NewTheme.Divider),
+                            )
+                        }
                     }
-                    if (i != d.checks.lastIndex) Box(Modifier.fillMaxWidth().padding(start = 16.dp).size(1.dp).background(NewTheme.Divider))
                 }
             }
         }
@@ -266,69 +381,87 @@ private fun SummaryTab(
             Text("Description", color = NewTheme.TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
         item {
-            if (d.body.isBlank()) Text("No description provided.", color = NewTheme.TextMuted, fontSize = 14.sp)
-            else Text(d.body, color = NewTheme.TextPrimary, fontSize = 14.sp, lineHeight = 21.sp)
+            if (d.body.isBlank()) {
+                Text("No description provided.", color = NewTheme.TextMuted, fontSize = 14.sp)
+            } else {
+                CustomMarkdown(content = d.body)
+            }
         }
     }
 }
 
 @Composable
-private fun PropRow(label: String, content: @Composable () -> Unit) {
+private fun PropRow(
+    label: String,
+    content: @Composable () -> Unit,
+) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         Text(label, color = NewTheme.TextMuted, fontSize = 13.sp, modifier = Modifier.size(width = 84.dp, height = 20.dp))
         Box(Modifier.weight(1f)) { content() }
     }
 }
 
-private fun checkTint(c: console.v1.PullRequestCheck): Color = when {
-    c.conclusion == "success" || c.status == "success" -> NewTheme.Success
-    c.conclusion == "failure" || c.status == "failure" -> NewTheme.Danger
-    c.status == "completed" -> NewTheme.TextMuted
-    else -> NewTheme.Warning
-}
+private fun checkTint(c: console.v1.PullRequestCheck): Color =
+    when {
+        c.conclusion == "success" || c.status == "success" -> NewTheme.Success
+        c.conclusion == "failure" || c.status == "failure" -> NewTheme.Danger
+        c.status == "completed" -> NewTheme.TextMuted
+        else -> NewTheme.Warning
+    }
 
-private fun reviewLabel(state: String) = when (state) {
-    "APPROVED" -> "Approved"
-    "CHANGES_REQUESTED" -> "Changes requested"
-    "COMMENTED" -> "Commented"
-    "DISMISSED" -> "Dismissed"
-    else -> "Pending"
-}
+private fun reviewLabel(state: String) =
+    when (state) {
+        "APPROVED" -> "Approved"
+        "CHANGES_REQUESTED" -> "Changes requested"
+        "COMMENTED" -> "Commented"
+        "DISMISSED" -> "Dismissed"
+        else -> "Pending"
+    }
 
-private fun reviewTint(state: String) = when (state) {
-    "APPROVED" -> NewTheme.Success
-    "CHANGES_REQUESTED" -> NewTheme.Danger
-    else -> NewTheme.TextSecondary
-}
+private fun reviewTint(state: String) =
+    when (state) {
+        "APPROVED" -> NewTheme.Success
+        "CHANGES_REQUESTED" -> NewTheme.Danger
+        else -> NewTheme.TextSecondary
+    }
 
 @Composable
 private fun TimelineTab(d: PullRequestDetail) {
-    val entries = remember(d) {
-        (d.reviews.filter { it.body.isNotBlank() || it.state != "COMMENTED" }
-            .map { Triple(it.author, "${reviewLabel(it.state)}" , it.body to it.submitted_at) } +
-            d.comments.map { Triple(it.author, "commented", it.body to it.created_at) })
-            .sortedBy { it.third.second }
-    }
+    val entries =
+        remember(d) {
+            (
+                d.reviews
+                    .filter { it.body.isNotBlank() || it.state != "COMMENTED" }
+                    .map { Triple(it.author, "${reviewLabel(it.state)}", it.body to it.submitted_at) } +
+                    d.comments.map { Triple(it.author, "commented", it.body to it.created_at) }
+            ).sortedBy { it.third.second }
+        }
     if (entries.isEmpty()) {
         EmptyView("No activity yet", description = "Reviews and comments show up here.", icon = TablerIcons.Outline.GitPullRequest)
         return
     }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+        contentPadding =
+            androidx.compose.foundation.layout
+                .PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         items(entries.size) { i ->
             val (author, verb, rest) = entries[i]
             Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(NewTheme.FieldRadius)).background(NewTheme.Card).padding(14.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(NewTheme.FieldRadius))
+                    .background(NewTheme.Card)
+                    .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(author, color = NewTheme.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     Text("$verb · ${prTimeAgo(rest.second)}", color = NewTheme.TextMuted, fontSize = 12.sp)
                 }
-                if (rest.first.isNotBlank()) Text(rest.first, color = NewTheme.TextPrimary, fontSize = 14.sp, lineHeight = 20.sp)
+                if (rest.first.isNotBlank()) CustomMarkdown(content = rest.first)
             }
         }
     }
@@ -338,7 +471,12 @@ private fun TimelineTab(d: PullRequestDetail) {
 private const val FILES_PREFETCH_ROWS = 10
 
 @Composable
-private fun CodeTab(serverId: String, owner: String, repo: String, number: Int) {
+private fun CodeTab(
+    serverId: String,
+    owner: String,
+    repo: String,
+    number: Int,
+) {
     val repository = AppContainer.pullRequestRepository
     // Only this tab asks for the changed files, so a pull request nobody opens the code of never costs them.
     val state = remember(serverId, owner, repo, number) { FilesPager(repository, serverId, owner, repo, number) }
@@ -349,29 +487,48 @@ private fun CodeTab(serverId: String, owner: String, repo: String, number: Int) 
     // Ask for the next page while the reader is still a screen from the end.
     val nearEnd by remember(listState, state.files.size) {
         derivedStateOf {
-            val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+            val last =
+                listState.layoutInfo.visibleItemsInfo
+                    .lastOrNull()
+                    ?.index ?: -1
             state.files.isNotEmpty() && last >= state.files.size - FILES_PREFETCH_ROWS
         }
     }
     LaunchedEffect(nearEnd, state.files.size) { if (nearEnd) state.loadMore() }
 
     when {
-        state.files.isEmpty() && state.error != null -> EmptyView("Could not load files", description = state.error, icon = TablerIcons.Outline.GitPullRequest, iconTint = NewTheme.Danger)
+        state.files.isEmpty() && state.error != null ->
+            EmptyView(
+                "Could not load files",
+                description = state.error,
+                icon = TablerIcons.Outline.GitPullRequest,
+                iconTint = NewTheme.Danger,
+            )
         state.files.isEmpty() && (state.loading || !state.requested) -> FilesSkeleton()
         state.files.isEmpty() -> EmptyView("No changed files", icon = TablerIcons.Outline.GitPullRequest)
-        else -> LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items(state.files.size, key = { state.files[it].filename }, contentType = { "file-card" }) { i ->
-                val f = state.files[i]
-                FileCard(serverId, owner, repo, number, f, expanded = open == f.filename, onToggle = { open = if (open == f.filename) null else f.filename })
+        else ->
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding =
+                    androidx.compose.foundation.layout
+                        .PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(state.files.size, key = { state.files[it].filename }, contentType = { "file-card" }) { i ->
+                    val f = state.files[i]
+                    FileCard(serverId, owner, repo, number, f, expanded = open == f.filename, onToggle = {
+                        open =
+                            if (open == f.filename) null else f.filename
+                    })
+                }
+                if (state.hasMore || state.loading) item(key = "files-more", contentType = "file-skeleton") { FileRowSkeleton() }
+                state.error?.let { message ->
+                    item(
+                        key = "files-error",
+                    ) { Text(message, color = NewTheme.Danger, fontSize = 13.sp, modifier = Modifier.padding(8.dp)) }
+                }
             }
-            if (state.hasMore || state.loading) item(key = "files-more", contentType = "file-skeleton") { FileRowSkeleton() }
-            state.error?.let { message -> item(key = "files-error") { Text(message, color = NewTheme.Danger, fontSize = 13.sp, modifier = Modifier.padding(8.dp)) } }
-        }
     }
 }
 
@@ -404,7 +561,8 @@ private class FilesPager(
         val page = cursor
         val cached = repository.cachedFiles(serverId, owner, repo, number, page)
         if (cached != null) apply(cached)
-        repository.files(serverId, owner, repo, number, page)
+        repository
+            .files(serverId, owner, repo, number, page)
             .onSuccess { if (cached == null) apply(it) }
             .onFailure { if (cached == null) error = it.message ?: "Could not load the changed files" }
         loading = false
@@ -420,7 +578,12 @@ private class FilesPager(
 @Composable
 private fun FileRowSkeleton() {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(NewTheme.FieldRadius)).background(NewTheme.Card).padding(horizontal = 14.dp, vertical = 14.dp),
+        Modifier
+            .fillMaxWidth()
+            .clip(
+                RoundedCornerShape(NewTheme.FieldRadius),
+            ).background(NewTheme.Card)
+            .padding(horizontal = 14.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -448,7 +611,11 @@ private fun DetailSkeleton() {
             SkeletonBlock(width = 120.dp, height = 16.dp, radius = 4.dp)
         }
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(NewTheme.FieldRadius)).background(NewTheme.Card).padding(16.dp),
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(NewTheme.FieldRadius))
+                .background(NewTheme.Card)
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             repeat(4) { SkeletonBlock(modifier = Modifier.fillMaxWidth(1f - it * 0.12f), height = 14.dp, radius = 4.dp) }
@@ -459,15 +626,36 @@ private fun DetailSkeleton() {
 }
 
 @Composable
-private fun FileCard(serverId: String, owner: String, repo: String, number: Int, f: PullRequestFile, expanded: Boolean, onToggle: () -> Unit) {
+private fun FileCard(
+    serverId: String,
+    owner: String,
+    repo: String,
+    number: Int,
+    f: PullRequestFile,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(NewTheme.FieldRadius)).background(NewTheme.Card)) {
         Row(
             Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(if (expanded) TablerIcons.Outline.ChevronDown else TablerIcons.Outline.ChevronRight, null, tint = NewTheme.TextMuted, modifier = Modifier.size(16.dp))
-            Text(f.filename, color = NewTheme.TextPrimary, fontSize = 13.sp, fontFamily = ConsoleMonoFamily, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Icon(
+                if (expanded) TablerIcons.Outline.ChevronDown else TablerIcons.Outline.ChevronRight,
+                null,
+                tint = NewTheme.TextMuted,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                f.filename,
+                color = NewTheme.TextPrimary,
+                fontSize = 13.sp,
+                fontFamily = ConsoleMonoFamily,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
             f.additions?.let { Text("+$it", color = NewTheme.Success, fontSize = 12.sp) }
             f.deletions?.let { Text("-$it", color = NewTheme.Danger, fontSize = 12.sp) }
         }
@@ -476,7 +664,13 @@ private fun FileCard(serverId: String, owner: String, repo: String, number: Int,
 }
 
 @Composable
-private fun FileDiffBody(serverId: String, owner: String, repo: String, number: Int, path: String) {
+private fun FileDiffBody(
+    serverId: String,
+    owner: String,
+    repo: String,
+    number: Int,
+    path: String,
+) {
     var diff by remember(path) { mutableStateOf<SharedNative.Diff?>(null) }
     var note by remember(path) { mutableStateOf<String?>(null) }
     LaunchedEffect(path) {
@@ -485,11 +679,13 @@ private fun FileDiffBody(serverId: String, owner: String, repo: String, number: 
         val result = if (cached != null) Result.success(cached) else repository.fileDiff(serverId, owner, repo, number, path)
         result
             .onSuccess { r ->
-                if (r.too_large) note = "This diff is too large to show here."
-                // Parsing a large patch is native work proportional to its size; keep it off the main thread.
-                else diff = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { SharedNative.parseDiff(r.diff) }
-            }
-            .onFailure { note = it.message ?: "Could not load the diff" }
+                if (r.too_large) {
+                    note = "This diff is too large to show here."
+                } else {
+                    // Parsing a large patch is native work proportional to its size; keep it off the main thread.
+                    diff = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { SharedNative.parseDiff(r.diff) }
+                }
+            }.onFailure { note = it.message ?: "Could not load the diff" }
     }
     Box(Modifier.fillMaxWidth().background(NewTheme.Output).padding(vertical = 4.dp)) {
         val d = diff

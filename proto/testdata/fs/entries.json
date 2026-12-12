@@ -1,1 +1,1 @@
-[{"name":"src","path":"/p/src","isDir":true,"children":[{"name":"a.go","path":"/p/src/a.go","previewKind":"text"}],"previewKind":"text"},{"name":"README.md","path":"/p/README.md","size":"42","previewKind":"text"}]
+[{"name":"src","path":"/p/src","isDir":true,"children":[{"name":"a.go","path":"/p/src/a.go","previewKind":"text"}],"previewKind":"text"},{"name":"README.md","path":"/p/README.md","size":"42","previewKind":"text"},{"name":"secret.txt","path":"/p/secret.txt","size":"256","previewKind":"text","isHidden":true}]

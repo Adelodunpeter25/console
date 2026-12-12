@@ -15,10 +15,13 @@ import java.io.File
  */
 class NotificationFixtureTest {
     private val adapter: com.squareup.moshi.JsonAdapter<NotificationEvent> =
-        Moshi.Builder().add(WireJsonAdapterFactory()).build().adapter(NotificationEvent::class.java)
+        Moshi
+            .Builder()
+            .add(WireJsonAdapterFactory())
+            .build()
+            .adapter(NotificationEvent::class.java)
 
-    private fun fixture(name: String): String =
-        File("../../../proto/testdata/notification/$name").readText().trim()
+    private fun fixture(name: String): String = File("../../../proto/testdata/notification/$name").readText().trim()
 
     @Test
     fun decodesGoldenAttentionFixture() {
@@ -52,17 +55,19 @@ class NotificationFixtureTest {
     fun missingSubtitleDefaultsToBlank() {
         // Absent key (old omitempty) must read as a blank subtitle, which the
         // presenter renders as a single-line banner.
-        val n = adapter.fromJson(
-            "{\"type\":\"notification\",\"kind\":\"done\",\"sessionId\":\"s\",\"title\":\"Done\",\"body\":\"b\"}",
-        )!!
+        val n =
+            adapter.fromJson(
+                "{\"type\":\"notification\",\"kind\":\"done\",\"sessionId\":\"s\",\"title\":\"Done\",\"body\":\"b\"}",
+            )!!
         assertEquals("", n.subtitle)
     }
 
     @Test
     fun ignoresUnknownFields() {
-        val n = adapter.fromJson(
-            "{\"type\":\"notification\",\"kind\":\"done\",\"sessionId\":\"s\",\"title\":\"t\",\"body\":\"b\",\"futureField\":1}",
-        )!!
+        val n =
+            adapter.fromJson(
+                "{\"type\":\"notification\",\"kind\":\"done\",\"sessionId\":\"s\",\"title\":\"t\",\"body\":\"b\",\"futureField\":1}",
+            )!!
         assertEquals("s", n.session_id)
         assertTrue(n.title == "t")
     }

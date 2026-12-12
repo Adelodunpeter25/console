@@ -127,6 +127,11 @@ pub fn set_workspace_image_client(client: &ConsoleClient) {
     }
 }
 
+/// The fs client chip previews read files through.
+pub fn workspace_fs() -> Option<FsService> {
+    REGISTRY.lock().ok()?.fs.clone()
+}
+
 /// Point one chat's image fetches at the server it lives on.
 pub fn set_session_image_client(session_id: &str, client: &ConsoleClient) {
     if let Ok(mut reg) = REGISTRY.lock() {
@@ -240,12 +245,22 @@ fn session_image_key(session_id: &str, ref_id: &str) -> String {
 /// Decoded bytes for a content-addressed ref, independent of session. Lets
 /// synchronous bubble and hover renderers use an image after a fetch completes.
 pub fn cached_ref_image(ref_id: &str) -> Option<Arc<gpui::Image>> {
-    REGISTRY.lock().ok()?.ref_images.get(ref_id).map(|(_, full)| full.clone())
+    REGISTRY
+        .lock()
+        .ok()?
+        .ref_images
+        .get(ref_id)
+        .map(|(_, full)| full.clone())
 }
 
 /// The downscaled copy of a fetched ref, for small in-place renderers.
 pub fn cached_ref_thumb(ref_id: &str) -> Option<Arc<gpui::Image>> {
-    REGISTRY.lock().ok()?.ref_images.get(ref_id).map(|(thumb, _)| thumb.clone())
+    REGISTRY
+        .lock()
+        .ok()?
+        .ref_images
+        .get(ref_id)
+        .map(|(thumb, _)| thumb.clone())
 }
 
 /// Free an evicted image's decoded frames and, for the painted thumbnail, its
@@ -258,7 +273,9 @@ fn release_images(evicted: Vec<(Arc<gpui::Image>, Arc<gpui::Image>)>, cx: &mut A
         // only looks it up.
         let render = cx.windows().into_iter().next().and_then(|handle| {
             handle
-                .update(cx, |_, window, cx| thumb.clone().get_render_image(window, cx))
+                .update(cx, |_, window, cx| {
+                    thumb.clone().get_render_image(window, cx)
+                })
                 .ok()
                 .flatten()
         });
@@ -569,9 +586,13 @@ pub fn annotation_images(
     session_id: Option<&str>,
     data: &str,
     cx: &mut App,
-) -> Option<(Arc<gpui::Image>, Arc<gpui::Image>)> {
-    let state = if let Some(ref_id) = session_image_ref(data) {
-        session_image_state(session_id?, ref_id, "image/png", cx)?
+) -> WorkspaceImageState {
+    if let Some(ref_id) = session_image_ref(data) {
+        let Some(session_id) = session_id else {
+            return WorkspaceImageState::Failed;
+        };
+        session_image_state(session_id, ref_id, "image/png", cx)
+            .unwrap_or(WorkspaceImageState::Failed)
     } else {
         let key = inline_cache_key("annotation", "image/png", data);
         cached_state(key, || {
@@ -583,11 +604,27 @@ pub fn annotation_images(
             }
         })
         .1
-    };
-    match state {
-        WorkspaceImageState::Ready { image, full, .. } => Some((image, full)),
-        _ => None,
     }
+}
+
+/// The quiet tile an image shows while it loads or after it cannot be shown,
+/// so a row never renders as empty space.
+pub fn image_notice(text: &'static str, width: f32, height: f32, theme: &Theme) -> AnyElement {
+    div()
+        .w(px(width))
+        .h(px(height))
+        .rounded(px(6.0))
+        .bg(theme.inset)
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            div()
+                .text_size(px(12.0))
+                .text_color(theme.text_tertiary)
+                .child(text),
+        )
+        .into_any_element()
 }
 
 fn is_remote_url(s: &str) -> bool {

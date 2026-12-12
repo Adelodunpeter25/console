@@ -70,9 +70,12 @@ fun BaseSheet(
         containerColor = containerColor,
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth()
-                .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-                .padding(horizontal = 16.dp).padding(bottom = 40.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 40.dp),
         ) {
             if (title != null) SheetTitle(title)
             content()
@@ -133,8 +136,11 @@ fun OptionRow(
             }
             if (!subtitle.isNullOrBlank()) {
                 Text(
-                    subtitle, color = NewTheme.TextMuted, fontSize = if (monoSubtitle) 12.sp else 13.sp,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    subtitle,
+                    color = NewTheme.TextMuted,
+                    fontSize = if (monoSubtitle) 12.sp else 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     fontFamily = if (monoSubtitle) ConsoleMonoFamily else null,
                     modifier = Modifier.padding(top = 1.dp),
                 )
@@ -144,7 +150,14 @@ fun OptionRow(
             trailing()
             Spacer(modifier = Modifier.size(12.dp))
         }
-        if (selected) Icon(TablerIcons.Outline.Check, contentDescription = "Selected", tint = NewTheme.Accent, modifier = Modifier.size(20.dp))
+        if (selected) {
+            Icon(
+                TablerIcons.Outline.Check,
+                contentDescription = "Selected",
+                tint = NewTheme.Accent,
+                modifier = Modifier.size(20.dp),
+            )
+        }
     }
 }
 
@@ -180,23 +193,29 @@ fun TabPill(
         label = "tabPillBorder",
     )
     Row(
-        modifier = modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(shape)
-            .background(bg)
-            .border(1.dp, borderColor, shape)
-            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 9.dp),
+        modifier =
+            modifier
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }.clip(shape)
+                .background(bg)
+                .border(1.dp, borderColor, shape)
+                .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+                .padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leading != null) {
             leading()
             Spacer(Modifier.size(6.dp))
         }
-        Text(label, color = if (selected) NewTheme.Accent else NewTheme.TextSecondary, fontSize = 14.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1)
+        Text(
+            label,
+            color = if (selected) NewTheme.Accent else NewTheme.TextSecondary,
+            fontSize = 14.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+        )
     }
 }
 
@@ -229,18 +248,23 @@ fun IconTabPill(
         label = "iconTabPillBorder",
     )
     Box(
-        modifier = modifier
-            .size(38.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(shape)
-            .background(bg)
-            .border(1.dp, borderColor, shape)
-            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
+        modifier =
+            modifier
+                .size(38.dp)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }.clip(shape)
+                .background(bg)
+                .border(1.dp, borderColor, shape)
+                .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = contentDescription, tint = if (selected) NewTheme.Accent else NewTheme.TextSecondary, modifier = Modifier.size(18.dp))
+        Icon(
+            icon,
+            contentDescription = contentDescription,
+            tint = if (selected) NewTheme.Accent else NewTheme.TextSecondary,
+            modifier = Modifier.size(18.dp),
+        )
     }
 }

@@ -16,8 +16,7 @@ import java.io.File
 class SessionSettleFixtureTest {
     private val moshi = Moshi.Builder().add(WireJsonAdapterFactory()).build()
 
-    private fun fixture(name: String): String =
-        File("../../../proto/testdata/session/$name").readText().trim()
+    private fun fixture(name: String): String = File("../../../proto/testdata/session/$name").readText().trim()
 
     @Test
     fun decodesGoldenSettleResponse() {
@@ -34,27 +33,32 @@ class SessionSettleFixtureTest {
         assertEquals(1700000000005L, header.settled_at)
     }
 
-    private fun header(id: String, settledAt: Long? = null, pinnedAt: Long? = null, projectId: String? = null) =
-        SessionListItem(
-            id = id,
-            title = id,
-            cwd = "",
-            project_id = projectId,
-            created_at = 1_000L,
-            updated_at = 1_000L,
-                status = "done",
-            pinned_at = pinnedAt,
-            settled_at = settledAt,
-        )
+    private fun header(
+        id: String,
+        settledAt: Long? = null,
+        pinnedAt: Long? = null,
+        projectId: String? = null,
+    ) = SessionListItem(
+        id = id,
+        title = id,
+        cwd = "",
+        project_id = projectId,
+        created_at = 1_000L,
+        updated_at = 1_000L,
+        status = "done",
+        pinned_at = pinnedAt,
+        settled_at = settledAt,
+    )
 
     @Test
     fun settledSessionsLeaveActiveSectionsAndGroupLast() {
-        val sessions = listOf(
-            header("fresh"),
-            header("pinned-one", pinnedAt = 9_000L),
-            header("settled-old", settledAt = 5_000L),
-            header("settled-new", settledAt = 9_000L),
-        )
+        val sessions =
+            listOf(
+                header("fresh"),
+                header("pinned-one", pinnedAt = 9_000L),
+                header("settled-old", settledAt = 5_000L),
+                header("settled-new", settledAt = 9_000L),
+            )
         val sections = buildGroupedProjectSections(sessions, emptyList<ProjectInfo>(), emptyMap())
 
         // Settled is its own section at the bottom, below Pinned and General.

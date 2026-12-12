@@ -18,12 +18,12 @@ import com.console.mobile.core.util.closestMatch
 import com.console.mobile.core.util.isBareFileName
 import com.console.mobile.core.util.stripLineSuffix
 import com.console.mobile.data.model.FilePreviewKind
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import com.console.mobile.data.model.filePreviewKind
 import com.console.mobile.data.store.SheetFile
 import com.console.mobile.ui.components.common.new.BaseSheet
 import com.console.mobile.ui.components.common.new.ProvideStillScroll
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Preview a single file in a bottom sheet without leaving the current screen. */
 @Composable
@@ -48,12 +48,12 @@ fun FilePreviewSheet(
         val serverId = context.serverId
         if (isBareFileName(file.path) && !trimmed.startsWith("~") && root != null && serverId != null) {
             val name = stripLineSuffix(trimmed)
-            val found = withContext(Dispatchers.IO) {
-                runCatching { AppContainer.fsRepository.searchFiles(serverId, root, name, 20, false) }
-                    .getOrDefault(emptyList())
-            }
-                .filter { !it.is_dir && it.absolute_path.substringAfterLast('/').equals(name, ignoreCase = true) }
-                .map { it.absolute_path }
+            val found =
+                withContext(Dispatchers.IO) {
+                    runCatching { AppContainer.fsRepository.searchFiles(serverId, root, name, 20, false) }
+                        .getOrDefault(emptyList())
+                }.filter { !it.is_dir && it.absolute_path.substringAfterLast('/').equals(name, ignoreCase = true) }
+                    .map { it.absolute_path }
             if (target !in found) closestMatch(context.sessionCwd ?: root, found)?.let { target = it }
         }
         resolvedPath = target
@@ -62,32 +62,32 @@ fun FilePreviewSheet(
 
     val fileName = resolvedPath.substringAfterLast('/')
     val kind = filePreviewKind(fileName)
-    BaseSheet(onDismiss = onDismiss, title = fileName, scrollable = false) {
+    BaseSheet(onDismiss = onDismiss, title = fileName, scrollable = false, skipPartiallyExpanded = true) {
         ProvideStillScroll {
-        if (kind == FilePreviewKind.HTML) {
-            // A WebView cannot live in this sheet: use the full-screen page or
-            // go straight to its source.
-            HtmlPreviewCard(
-                onFullPreview = { onOpenHtmlPreview(resolvedPath) },
-                onEditor = { onOpenFiles(resolvedPath, true) },
-            )
-        } else {
-            // BaseSheet does not scroll here; the preview body owns it. Fill the
-            // sheet so it opens full height, like the change-chip diff sheet.
-            Box(modifier = Modifier.fillMaxWidth().fillMaxHeight().heightIn(min = 420.dp)) {
-                FilePreviewBody(
-                    fileName = fileName,
-                    path = resolvedPath,
-                    kind = kind,
-                    state = preview.state,
-                    scope = scope,
-                    serverId = context.serverId,
-                    api = context.api,
-                    line = file.line,
-                    onZoomImage = { preview.setZoomImage(it) },
+            if (kind == FilePreviewKind.HTML) {
+                // A WebView cannot live in this sheet: use the full-screen page or
+                // go straight to its source.
+                HtmlPreviewCard(
+                    onFullPreview = { onOpenHtmlPreview(resolvedPath) },
+                    onEditor = { onOpenFiles(resolvedPath, true) },
                 )
+            } else {
+                // BaseSheet does not scroll here; the preview body owns it. Fill the
+                // sheet so it opens full height, like the change-chip diff sheet.
+                Box(modifier = Modifier.fillMaxWidth().fillMaxHeight().heightIn(min = 420.dp)) {
+                    FilePreviewBody(
+                        fileName = fileName,
+                        path = resolvedPath,
+                        kind = kind,
+                        state = preview.state,
+                        scope = scope,
+                        serverId = context.serverId,
+                        api = context.api,
+                        line = file.line,
+                        onZoomImage = { preview.setZoomImage(it) },
+                    )
+                }
             }
-        }
         }
     }
 }

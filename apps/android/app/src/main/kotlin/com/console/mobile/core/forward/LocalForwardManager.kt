@@ -1,13 +1,5 @@
 package com.console.mobile.core.forward
 
-import java.io.IOException
-import java.net.InetAddress
-import java.net.InetSocketAddress
-import java.net.ServerSocket
-import java.net.Socket
-import java.util.Collections
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -28,6 +20,14 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.ByteString
 import okio.ByteString.Companion.toByteString
+import java.io.IOException
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** A remote dev port exposed as a loopback URL on this device. */
 data class LocalForward(
@@ -74,8 +74,7 @@ class LocalForwardManager(
     val forwards: StateFlow<List<LocalForward>> = _forwards.asStateFlow()
 
     /** The loopback URL for [remotePort], or null when it is not forwarded. */
-    fun localUrl(remotePort: Int): String? =
-        _forwards.value.firstOrNull { it.remotePort == remotePort }?.localUrl
+    fun localUrl(remotePort: Int): String? = _forwards.value.firstOrNull { it.remotePort == remotePort }?.localUrl
 
     /**
      * Start (or reuse) the listener for [remotePort]. Null when no loopback
@@ -91,21 +90,24 @@ class LocalForwardManager(
             val wsUrl = tunnelUrl(remotePort)
             val sockets = Collections.synchronizedSet(mutableSetOf<Socket>())
             val connections = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-            val acceptJob = scope.launch {
-                while (isActive) {
-                    val socket = try {
-                        listener.accept()
-                    } catch (_: IOException) {
-                        break // listener closed by remove()/clear()
+            val acceptJob =
+                scope.launch {
+                    while (isActive) {
+                        val socket =
+                            try {
+                                listener.accept()
+                            } catch (_: IOException) {
+                                break // listener closed by remove()/clear()
+                            }
+                        connections.launch { pipe(socket, wsUrl, sockets) }
                     }
-                    connections.launch { pipe(socket, wsUrl, sockets) }
                 }
-            }
-            val forward = LocalForward(
-                remotePort = remotePort,
-                localPort = listener.localPort,
-                localUrl = "http://127.0.0.1:${listener.localPort}/",
-            )
+            val forward =
+                LocalForward(
+                    remotePort = remotePort,
+                    localPort = listener.localPort,
+                    localUrl = "http://127.0.0.1:${listener.localPort}/",
+                )
             active[remotePort] = ActiveForward(forward, listener, acceptJob, connections, sockets)
             publish()
             forward
@@ -126,20 +128,22 @@ class LocalForwardManager(
 
     /** Stop forwarding [remotePort] and drop its in-flight connections. */
     suspend fun remove(remotePort: Int) {
-        val entry = mutex.withLock {
-            active.remove(remotePort)?.also { publish() }
-        } ?: return
+        val entry =
+            mutex.withLock {
+                active.remove(remotePort)?.also { publish() }
+            } ?: return
         entry.shutdown()
     }
 
     /** Stop every forward (settings change, sign-out, process teardown). */
     suspend fun clear() {
-        val entries = mutex.withLock {
-            val all = active.values.toList()
-            active.clear()
-            publish()
-            all
-        }
+        val entries =
+            mutex.withLock {
+                val all = active.values.toList()
+                active.clear()
+                publish()
+                all
+            }
         for (entry in entries) entry.shutdown()
     }
 
@@ -164,11 +168,12 @@ class LocalForwardManager(
     /** Tunnel WebSocket URL for a remote port, derived from the backend URL. */
     fun tunnelUrl(remotePort: Int): String {
         val base = baseUrl().trim().trimEnd('/')
-        val wsBase = when {
-            base.startsWith("https://", ignoreCase = true) -> "wss://" + base.substring(8)
-            base.startsWith("http://", ignoreCase = true) -> "ws://" + base.substring(7)
-            else -> "ws://$base"
-        }
+        val wsBase =
+            when {
+                base.startsWith("https://", ignoreCase = true) -> "wss://" + base.substring(8)
+                base.startsWith("http://", ignoreCase = true) -> "ws://" + base.substring(7)
+                else -> "ws://$base"
+            }
         return "$wsBase/api/ports/$remotePort/tunnel"
     }
 
@@ -197,50 +202,78 @@ class LocalForwardManager(
      * Pipe one local TCP connection through one tunnel WebSocket: each WS
      * message is one TCP chunk in either direction, byte for byte.
      */
-    private fun pipe(socket: Socket, wsUrl: String, sockets: MutableSet<Socket>) {
+    private fun pipe(
+        socket: Socket,
+        wsUrl: String,
+        sockets: MutableSet<Socket>,
+    ) {
         val closed = CountDownLatch(1)
         var ws: WebSocket? = null
         sockets.add(socket)
         try {
-            val request = Request.Builder().url(wsUrl).apply {
-                authToken()?.takeIf { it.isNotBlank() }?.let { addHeader("Authorization", "Bearer $it") }
-            }.build()
-            ws = client.newWebSocket(
-                request,
-                object : WebSocketListener() {
-                    override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
-                        writeToSocket(webSocket, socket, bytes.toByteArray())
-                    }
+            val request =
+                Request
+                    .Builder()
+                    .url(wsUrl)
+                    .apply {
+                        authToken()?.takeIf { it.isNotBlank() }?.let { addHeader("Authorization", "Bearer $it") }
+                    }.build()
+            ws =
+                client.newWebSocket(
+                    request,
+                    object : WebSocketListener() {
+                        override fun onMessage(
+                            webSocket: WebSocket,
+                            bytes: ByteString,
+                        ) {
+                            writeToSocket(webSocket, socket, bytes.toByteArray())
+                        }
 
-                    override fun onMessage(webSocket: WebSocket, text: String) {
-                        writeToSocket(webSocket, socket, text.toByteArray(Charsets.UTF_8))
-                    }
+                        override fun onMessage(
+                            webSocket: WebSocket,
+                            text: String,
+                        ) {
+                            writeToSocket(webSocket, socket, text.toByteArray(Charsets.UTF_8))
+                        }
 
-                    override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-                        webSocket.close(code, reason)
-                    }
+                        override fun onClosing(
+                            webSocket: WebSocket,
+                            code: Int,
+                            reason: String,
+                        ) {
+                            webSocket.close(code, reason)
+                        }
 
-                    override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                        // The tunnel ended: unblock the socket read loop too.
-                        runCatching { socket.close() }
-                        closed.countDown()
-                    }
+                        override fun onClosed(
+                            webSocket: WebSocket,
+                            code: Int,
+                            reason: String,
+                        ) {
+                            // The tunnel ended: unblock the socket read loop too.
+                            runCatching { socket.close() }
+                            closed.countDown()
+                        }
 
-                    override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                        runCatching { socket.close() }
-                        closed.countDown()
-                    }
-                },
-            )
+                        override fun onFailure(
+                            webSocket: WebSocket,
+                            t: Throwable,
+                            response: Response?,
+                        ) {
+                            runCatching { socket.close() }
+                            closed.countDown()
+                        }
+                    },
+                )
 
             val input = socket.getInputStream()
             val buffer = ByteArray(CHUNK)
             while (true) {
-                val read = try {
-                    input.read(buffer)
-                } catch (_: IOException) {
-                    -1
-                }
+                val read =
+                    try {
+                        input.read(buffer)
+                    } catch (_: IOException) {
+                        -1
+                    }
                 if (read <= 0) break
                 // send() is false once the queue is closed or full: stop reading
                 // rather than buffering a response nobody can receive.
@@ -261,7 +294,11 @@ class LocalForwardManager(
         }
     }
 
-    private fun writeToSocket(webSocket: WebSocket, socket: Socket, bytes: ByteArray) {
+    private fun writeToSocket(
+        webSocket: WebSocket,
+        socket: Socket,
+        bytes: ByteArray,
+    ) {
         try {
             val output = socket.getOutputStream()
             output.write(bytes)
@@ -284,6 +321,7 @@ class LocalForwardManager(
 
     private companion object {
         const val BACKLOG = 50
+
         /** TCP read size: one WS binary frame per chunk. */
         const val CHUNK = 16 * 1024
         const val CLOSE_GRACE_MS = 500L

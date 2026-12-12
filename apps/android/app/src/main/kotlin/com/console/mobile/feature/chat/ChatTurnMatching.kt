@@ -16,18 +16,23 @@ fun buildTurnChangesMap(
 
     turns.forEachIndexed { i, turn ->
         if (turn.responses.isEmpty()) return@forEachIndexed
-        val closesUserTurn = turns.subList(i + 1, turns.size)
-            .takeWhile { it.userMessage == null }
-            .all { it.responses.isEmpty() }
+        val closesUserTurn =
+            turns
+                .subList(i + 1, turns.size)
+                .takeWhile { it.userMessage == null }
+                .all { it.responses.isEmpty() }
         if (!closesUserTurn) return@forEachIndexed
-        val userId = turns.subList(0, i + 1)
-            .lastOrNull { it.userMessage != null }
-            ?.userMessage
-            ?.id
+        val userId =
+            turns
+                .subList(0, i + 1)
+                .lastOrNull { it.userMessage != null }
+                ?.userMessage
+                ?.id
         if (!userId.isNullOrEmpty()) {
-            val turnChanges = sessionChanges
-                .filter { it.user_message_id == userId }
-                .reversed()
+            val turnChanges =
+                sessionChanges
+                    .filter { it.user_message_id == userId }
+                    .reversed()
             if (turnChanges.isNotEmpty()) {
                 map[i] = turnChanges
             }

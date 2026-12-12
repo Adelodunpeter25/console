@@ -37,72 +37,203 @@ object SharedNative {
     private const val VERSION: Short = 1
 
     /** True when the library loaded *and* speaks the ABI this build expects. */
-    val available: Boolean = try {
-        System.loadLibrary("console_shared_android")
-        abiVersion() == EXPECTED_ABI
-    } catch (_: UnsatisfiedLinkError) {
-        false
-    }
+    val available: Boolean =
+        try {
+            System.loadLibrary("console_shared_android")
+            abiVersion() == EXPECTED_ABI
+        } catch (_: UnsatisfiedLinkError) {
+            false
+        }
 
     private external fun abiVersion(): Int
+
     private external fun extractHtmlTitle(html: String): String?
+
     private external fun closeHanging(text: String): String?
+
     private external fun fileIconKey(path: String): String?
+
     private external fun languageIconKey(tag: String): String?
+
     private external fun formatContextWindow(tokens: Int): String?
+
     private external fun formatModelName(id: String): String?
+
     private external fun formatTokensPerSecond(rate: Double): String?
+
     private external fun formatSelectorLabel(selector: String): String?
+
     private external fun parsePairingUrl(raw: String): ByteArray?
+
     private external fun splitPairingLine(raw: String): ByteArray?
+
     private external fun hostPort(address: String): String?
+
     private external fun nativeIrohTunnel(nodeId: String): String?
-    private external fun diffLines(old: String, new: String, context: Int): ByteArray?
+
+    private external fun diffLines(
+        old: String,
+        new: String,
+        context: Int,
+    ): ByteArray?
+
     private external fun parseUnifiedDiff(raw: String): ByteArray?
+
     private external fun nativeParseReadFileOutput(raw: String): ByteArray?
+
     private external fun nativeGitBadgeTable(): ByteArray?
-    private external fun nativeGitBadges(paths: Array<String>, statuses: Array<String>): ByteArray?
+
+    private external fun nativeGitBadges(
+        paths: Array<String>,
+        statuses: Array<String>,
+    ): ByteArray?
+
     private external fun nativeNormalizeBackendUrl(raw: String): String?
+
     private external fun nativeIrohNodeId(url: String): String?
+
     private external fun nativeIsFileLink(link: String): Boolean
+
     private external fun nativeIsKnownBareName(name: String): Boolean
+
     private external fun nativeStripLineSuffix(link: String): String?
+
     private external fun nativeParseLineSuffix(link: String): Int
-    private external fun nativeResolveFileLink(link: String, cwd: String, project: String): String?
+
+    private external fun nativeResolveFileLink(
+        link: String,
+        cwd: String,
+        project: String,
+    ): String?
+
     private external fun nativeIsBareFileName(link: String): Boolean
-    private external fun nativeClosestMatch(cwd: String, candidates: Array<String>): String?
+
+    private external fun nativeClosestMatch(
+        cwd: String,
+        candidates: Array<String>,
+    ): String?
+
     private external fun nativeParseChatRefs(text: String): ByteArray?
-    private external fun nativeBubbleResolve(text: String, paths: Array<String>, streaming: Boolean): ByteArray?
-    private external fun nativeDetectComposerTrigger(text: String, cursor: Int): ByteArray?
+
+    private external fun nativeBubbleResolve(
+        text: String,
+        paths: Array<String>,
+        streaming: Boolean,
+    ): ByteArray?
+
+    private external fun nativeDetectComposerTrigger(
+        text: String,
+        cursor: Int,
+    ): ByteArray?
+
     private external fun nativeSlugifyTitle(title: String): String?
+
     private external fun nativeToolSingleLine(value: String): String?
-    private external fun nativeToolTruncate(value: String, maxChars: Int): String?
-    private external fun nativeToolRelativePath(value: String, cwd: String): String?
+
+    private external fun nativeToolTruncate(
+        value: String,
+        maxChars: Int,
+    ): String?
+
+    private external fun nativeToolRelativePath(
+        value: String,
+        cwd: String,
+    ): String?
+
     private external fun nativeToolArgumentPath(argumentsJson: String): String?
+
     private external fun nativeToolResultText(contentJson: String): String?
+
     private external fun nativeFormatCompactCount(count: Int): String?
-    private external fun nativeChangeSummary(paths: Array<String>, additions: IntArray, deletions: IntArray): ByteArray?
-    private external fun nativeFormatUsageAmount(value: Double, unit: String): String?
-    private external fun nativeFormatUsageValue(used: Double, limit: Double, unit: String, percent: Double): String?
-    private external fun nativeUsageLimitTone(status: String, percent: Double): Int
-    private external fun nativeContextTone(percent: Double, thresholdRatio: Double): Int
+
+    private external fun nativeChangeSummary(
+        paths: Array<String>,
+        additions: IntArray,
+        deletions: IntArray,
+    ): ByteArray?
+
+    private external fun nativeFormatUsageAmount(
+        value: Double,
+        unit: String,
+    ): String?
+
+    private external fun nativeFormatUsageValue(
+        used: Double,
+        limit: Double,
+        unit: String,
+        percent: Double,
+    ): String?
+
+    private external fun nativeUsageLimitTone(
+        status: String,
+        percent: Double,
+    ): Int
+
+    private external fun nativeContextTone(
+        percent: Double,
+        thresholdRatio: Double,
+    ): Int
+
     private external fun nativeRingTone(percent: Double): Int
-    private external fun nativeFormatTimeAgo(timestampMs: Long, nowMs: Long, dateText: String): String?
-    private external fun nativeUpdateIsNewer(candidate: Long, installed: Long): Boolean
-    private external fun nativeCursorAdvance(current: Long, seq: Long): Long
+
+    private external fun nativeFormatTimeAgo(
+        timestampMs: Long,
+        nowMs: Long,
+        dateText: String,
+    ): String?
+
+    private external fun nativeUpdateIsNewer(
+        candidate: Long,
+        installed: Long,
+    ): Boolean
+
+    private external fun nativeCursorAdvance(
+        current: Long,
+        seq: Long,
+    ): Long
+
     private external fun nativeCursorReset(seq: Long): Long
-    private external fun nativeConfirmedOffline(failures: Int, windowMs: Long): Boolean
+
+    private external fun nativeConfirmedOffline(
+        failures: Int,
+        windowMs: Long,
+    ): Boolean
+
     private external fun nativeNextRetryDelayMs(currentMs: Long): Long
-    private external fun nativeAcceptVersion(held: Long, incoming: Long): Boolean
-    private external fun nativeIsOwnOrigin(origin: String, deviceId: String): Boolean
+
+    private external fun nativeAcceptVersion(
+        held: Long,
+        incoming: Long,
+    ): Boolean
+
+    private external fun nativeIsOwnOrigin(
+        origin: String,
+        deviceId: String,
+    ): Boolean
+
     private external fun nativeMessageSessionId(data: String): String?
+
     private external fun nativeBusIdleTimeoutSeconds(): Long
+
     private external fun nativeFaviconHost(url: String): String?
+
     private external fun nativeBaseName(path: String): String?
+
     private external fun nativeParentDir(path: String): String?
+
     private external fun nativeFolderDisplayName(path: String): String?
-    private external fun nativePartitionSettled(settled: BooleanArray, timestamps: LongArray): ByteArray?
-    private external fun nativeGroupByProject(keys: Array<String>, timestamps: LongArray, ids: Array<String>, createdAt: LongArray): ByteArray?
+
+    private external fun nativePartitionSettled(
+        settled: BooleanArray,
+        timestamps: LongArray,
+    ): ByteArray?
+
+    private external fun nativeGroupByProject(
+        keys: Array<String>,
+        timestamps: LongArray,
+        ids: Array<String>,
+        createdAt: LongArray,
+    ): ByteArray?
 
     // ── iroh ──────────────────────────────────────────────────────────────
 
@@ -131,8 +262,9 @@ object SharedNative {
 
     /** Shared read-file parser, returning `(line numbers, code body)`. */
     fun parseReadFileOutput(raw: String): Pair<String, String>? {
-        val reader = (if (available) nativeParseReadFileOutput(raw) else null)?.let(::Reader)?.takeIf { it.valid }
-            ?: return null
+        val reader =
+            (if (available) nativeParseReadFileOutput(raw) else null)?.let(::Reader)?.takeIf { it.valid }
+                ?: return null
         return reader.str() to reader.str()
     }
 
@@ -146,7 +278,10 @@ object SharedNative {
     enum class GitRole { SUCCESS, WARNING, DANGER, MUTED }
 
     /** A git badge as the shared rules describe it: the letter, and the role. */
-    data class GitBadgeInfo(val label: String, val role: GitRole)
+    data class GitBadgeInfo(
+        val label: String,
+        val role: GitRole,
+    )
 
     /** Every status code the shared rules know, by code. */
     private val gitBadgeTable: Map<String, GitBadgeInfo> by lazy {
@@ -166,7 +301,10 @@ object SharedNative {
      *
      * [paths] and [statuses] are parallel arrays, one entry per changed file.
      */
-    fun gitBadges(paths: List<String>, statuses: List<String>): Map<String, GitBadgeInfo> {
+    fun gitBadges(
+        paths: List<String>,
+        statuses: List<String>,
+    ): Map<String, GitBadgeInfo> {
         if (!available || paths.size != statuses.size) return emptyMap()
         return decodeGitBadges(nativeGitBadges(paths.toTypedArray(), statuses.toTypedArray()))
     }
@@ -196,8 +334,7 @@ object SharedNative {
     // ── Icons ─────────────────────────────────────────────────────────────
 
     /** Icon key (`rust`, `typescript`, ...) for a path or file name; `file` when unknown. */
-    fun fileIcon(pathOrName: String): String =
-        (if (available) fileIconKey(pathOrName) else null) ?: "file"
+    fun fileIcon(pathOrName: String): String = (if (available) fileIconKey(pathOrName) else null) ?: "file"
 
     /** Icon key for a code-fence language tag, or null when there is none. */
     fun languageIcon(tag: String): String? = if (available) languageIconKey(tag) else null
@@ -209,15 +346,17 @@ object SharedNative {
     fun modelName(id: String): String? = if (available) formatModelName(id) else null
 
     /** "42.1 tok/s", or null when the rate is missing, non-finite or not positive. */
-    fun tokensPerSecond(rate: Double?): String? =
-        if (available) formatTokensPerSecond(rate ?: Double.NaN) else null
+    fun tokensPerSecond(rate: Double?): String? = if (available) formatTokensPerSecond(rate ?: Double.NaN) else null
 
-    fun selectorLabel(selector: String): String? =
-        if (available) formatSelectorLabel(selector) else null
+    fun selectorLabel(selector: String): String? = if (available) formatSelectorLabel(selector) else null
 
     // ── Pairing ───────────────────────────────────────────────────────────
 
-    data class Pairing(val baseUrl: String, val serverId: String, val code: String)
+    data class Pairing(
+        val baseUrl: String,
+        val serverId: String,
+        val code: String,
+    )
 
     /**
      * Parse a pairing URL. [Result.failure] carries the user-facing reason, or
@@ -226,8 +365,9 @@ object SharedNative {
      */
     fun pairing(raw: String): Result<Pairing> {
         val bytes = if (available) parsePairingUrl(raw) else null
-        val reader = bytes?.let(::Reader)?.takeIf { it.valid }
-            ?: return Result.failure(IllegalStateException("Pairing is unavailable on this build."))
+        val reader =
+            bytes?.let(::Reader)?.takeIf { it.valid }
+                ?: return Result.failure(IllegalStateException("Pairing is unavailable on this build."))
         return if (reader.u8() == 1) {
             Result.success(Pairing(reader.str(), reader.str(), reader.str()))
         } else {
@@ -237,36 +377,50 @@ object SharedNative {
 
     /** Split pasted text into `(address, code)`; `(raw, "")` when unavailable. */
     fun splitPairing(raw: String): Pair<String, String> {
-        val reader = (if (available) splitPairingLine(raw) else null)?.let(::Reader)?.takeIf { it.valid }
-            ?: return raw.trim() to ""
+        val reader =
+            (if (available) splitPairingLine(raw) else null)?.let(::Reader)?.takeIf { it.valid }
+                ?: return raw.trim() to ""
         return reader.str() to reader.str()
     }
 
     /** `host:port` for display; the input unchanged when unavailable. */
-    fun displayHost(address: String): String =
-        (if (available) hostPort(address) else null) ?: address
+    fun displayHost(address: String): String = (if (available) hostPort(address) else null) ?: address
 
     // ── Diffs ─────────────────────────────────────────────────────────────
 
     enum class DiffKind { Context, Added, Removed }
 
-    data class DiffLine(val kind: DiffKind, val text: String, val oldNo: Int?, val newNo: Int?)
+    data class DiffLine(
+        val kind: DiffKind,
+        val text: String,
+        val oldNo: Int?,
+        val newNo: Int?,
+    )
 
-    data class Diff(val lines: List<DiffLine>, val added: Int, val removed: Int) {
+    data class Diff(
+        val lines: List<DiffLine>,
+        val added: Int,
+        val removed: Int,
+    ) {
         companion object {
             val EMPTY = Diff(emptyList(), 0, 0)
         }
     }
 
-    data class FileDiff(val path: String, val diff: Diff)
+    data class FileDiff(
+        val path: String,
+        val diff: Diff,
+    )
 
     /** Diff of two texts with [context] unchanged lines around each change. */
-    fun diff(old: String, new: String, context: Int = 3): Diff =
-        decodeDiff(if (available) diffLines(old, new, context) else null)
+    fun diff(
+        old: String,
+        new: String,
+        context: Int = 3,
+    ): Diff = decodeDiff(if (available) diffLines(old, new, context) else null)
 
     /** Parse the unified diff the server produced (Changes tab, review sheet). */
-    fun parseDiff(raw: String): Diff =
-        decodeDiff(if (available) parseUnifiedDiff(raw) else null)
+    fun parseDiff(raw: String): Diff = decodeDiff(if (available) parseUnifiedDiff(raw) else null)
 
     private fun decodeDiff(bytes: ByteArray?): Diff {
         val reader = bytes?.let(::Reader)?.takeIf { it.valid } ?: return Diff.EMPTY
@@ -278,43 +432,46 @@ object SharedNative {
 
     // ── Backend URLs ──────────────────────────────────────────────────────
 
-    fun normalizeBackendUrl(input: String): String? =
-        if (available) nativeNormalizeBackendUrl(input) else null
+    fun normalizeBackendUrl(input: String): String? = if (available) nativeNormalizeBackendUrl(input) else null
 
-    fun irohNodeId(url: String): String? =
-        if (available) nativeIrohNodeId(url) else null
+    fun irohNodeId(url: String): String? = if (available) nativeIrohNodeId(url) else null
 
     // ── File links ────────────────────────────────────────────────────────
 
     fun isFileLink(link: String): Boolean = if (available) nativeIsFileLink(link) else false
 
-    fun knownBareName(name: String): Boolean =
-        if (available) nativeIsKnownBareName(name) else false
+    fun knownBareName(name: String): Boolean = if (available) nativeIsKnownBareName(name) else false
 
-    fun strippedLineSuffix(path: String): String =
-        if (available) nativeStripLineSuffix(path) ?: path else path
+    fun strippedLineSuffix(path: String): String = if (available) nativeStripLineSuffix(path) ?: path else path
 
     /** The line a path points at, or null when it has no line suffix. */
-    fun lineSuffix(path: String): Int? =
-        if (available) nativeParseLineSuffix(path).takeIf { it > 0 } else null
+    fun lineSuffix(path: String): Int? = if (available) nativeParseLineSuffix(path).takeIf { it > 0 } else null
 
     /** Resolve a workspace path against the session's working directory. */
-    fun resolveFileLink(path: String, cwd: String?): String =
-        if (available) nativeResolveFileLink(path, cwd.orEmpty(), "") ?: path else path
+    fun resolveFileLink(
+        path: String,
+        cwd: String?,
+    ): String = if (available) nativeResolveFileLink(path, cwd.orEmpty(), "") ?: path else path
 
-    fun isBareFileName(link: String): Boolean =
-        if (available) nativeIsBareFileName(link) else false
+    fun isBareFileName(link: String): Boolean = if (available) nativeIsBareFileName(link) else false
 
     /** Of same-named candidates, the one sharing the longest prefix with [cwd]. */
-    fun closestMatch(cwd: String?, candidates: List<String>): String? =
-        if (available) nativeClosestMatch(cwd.orEmpty(), candidates.toTypedArray()) else null
+    fun closestMatch(
+        cwd: String?,
+        candidates: List<String>,
+    ): String? = if (available) nativeClosestMatch(cwd.orEmpty(), candidates.toTypedArray()) else null
 
     // ── Composer ──────────────────────────────────────────────────────────
 
     enum class ComposerTriggerKind { SLASH, FILE, CHAT, MODEL }
 
     /** A trigger ending at the caret; [start] and [end] are Kotlin text indices. */
-    data class ComposerTrigger(val kind: ComposerTriggerKind, val start: Int, val end: Int, val query: String)
+    data class ComposerTrigger(
+        val kind: ComposerTriggerKind,
+        val start: Int,
+        val end: Int,
+        val query: String,
+    )
 
     /** `$ref` tokens as Kotlin text ranges paired with their slugs. */
     fun chatRefs(text: String): List<Pair<IntRange, String>> {
@@ -342,25 +499,30 @@ object SharedNative {
             val resolved = str()
             val count = u32()
             require(count >= 0 && count <= remaining() / 12)
-            val mentions = List(count) {
-                val start = scalarToUtf16(resolved, u32())
-                val end = scalarToUtf16(resolved, u32())
-                val path = str()
-                Triple(start until end, path, mentionLabel(path))
-            }
+            val mentions =
+                List(count) {
+                    val start = scalarToUtf16(resolved, u32())
+                    val end = scalarToUtf16(resolved, u32())
+                    val path = str()
+                    Triple(start until end, path, mentionLabel(path))
+                }
             resolved to mentions
         }
     }
 
-    fun composerTrigger(text: String, cursor: Int): ComposerTrigger? {
+    fun composerTrigger(
+        text: String,
+        cursor: Int,
+    ): ComposerTrigger? {
         if (!available) return null
         return readFrame(nativeDetectComposerTrigger(text, cursor), null) {
-            val kind = when (u8()) {
-                0 -> ComposerTriggerKind.SLASH
-                1 -> ComposerTriggerKind.FILE
-                2 -> ComposerTriggerKind.CHAT
-                else -> ComposerTriggerKind.MODEL
-            }
+            val kind =
+                when (u8()) {
+                    0 -> ComposerTriggerKind.SLASH
+                    1 -> ComposerTriggerKind.FILE
+                    2 -> ComposerTriggerKind.CHAT
+                    else -> ComposerTriggerKind.MODEL
+                }
             val start = scalarToUtf16(text, u32())
             val end = scalarToUtf16(text, u32())
             require(end >= start)
@@ -369,19 +531,22 @@ object SharedNative {
     }
 
     /** Chat-title slug for a `$ref` typed from a session's title. */
-    fun composerTriggerSlug(title: String): String =
-        if (available) nativeSlugifyTitle(title) ?: title else title
+    fun composerTriggerSlug(title: String): String = if (available) nativeSlugifyTitle(title) ?: title else title
 
-    private fun mentionLabel(path: String): String = when {
-        path.startsWith("skill:") -> "/" + path.removePrefix("skill:")
-        path.startsWith("chat:") -> "$" + path.removePrefix("chat:")
-        path.startsWith("image:") -> "[Image " + path.removePrefix("image:") + "]"
-        path.startsWith("model:") -> "#" + path.removePrefix("model:")
-        else -> path.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\')
-    }
+    private fun mentionLabel(path: String): String =
+        when {
+            path.startsWith("skill:") -> "/" + path.removePrefix("skill:")
+            path.startsWith("chat:") -> "$" + path.removePrefix("chat:")
+            path.startsWith("image:") -> "[Image " + path.removePrefix("image:") + "]"
+            path.startsWith("model:") -> "#" + path.removePrefix("model:")
+            else -> path.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\')
+        }
 
     // Frames carry Unicode scalar offsets; Compose indexes Kotlin strings.
-    private fun scalarToUtf16(text: String, index: Int): Int {
+    private fun scalarToUtf16(
+        text: String,
+        index: Int,
+    ): Int {
         var scalars = 0
         var units = 0
         while (units < text.length && scalars < index) {
@@ -397,25 +562,30 @@ object SharedNative {
 
     fun toolSingleLine(value: String): String = if (available) nativeToolSingleLine(value) ?: value else value
 
-    fun toolTruncate(value: String, maxChars: Int): String =
-        if (available) nativeToolTruncate(value, maxChars) ?: value else value
+    fun toolTruncate(
+        value: String,
+        maxChars: Int,
+    ): String = if (available) nativeToolTruncate(value, maxChars) ?: value else value
 
-    fun toolRelativePath(path: String, cwd: String?): String =
-        if (available) nativeToolRelativePath(path, cwd.orEmpty()) ?: path else path
+    fun toolRelativePath(
+        path: String,
+        cwd: String?,
+    ): String = if (available) nativeToolRelativePath(path, cwd.orEmpty()) ?: path else path
 
-    fun toolArgumentPath(argumentsJson: String): String? =
-        if (available) nativeToolArgumentPath(argumentsJson) else null
+    fun toolArgumentPath(argumentsJson: String): String? = if (available) nativeToolArgumentPath(argumentsJson) else null
 
-    fun toolResultText(contentJson: String): String =
-        if (available) nativeToolResultText(contentJson) ?: "" else ""
+    fun toolResultText(contentJson: String): String = if (available) nativeToolResultText(contentJson) ?: "" else ""
 
     // ── Counts, usage and time ────────────────────────────────────────────
 
-    fun compactCount(n: Int): String =
-        if (available) nativeFormatCompactCount(n) ?: n.toString() else n.toString()
+    fun compactCount(n: Int): String = if (available) nativeFormatCompactCount(n) ?: n.toString() else n.toString()
 
     /** Distinct-file count with churn summed over every row. */
-    fun changeTotals(paths: List<String>, additions: List<Int>, deletions: List<Int>): Triple<Int, Int, Int> {
+    fun changeTotals(
+        paths: List<String>,
+        additions: List<Int>,
+        deletions: List<Int>,
+    ): Triple<Int, Int, Int> {
         if (!available || paths.size != additions.size || paths.size != deletions.size) return Triple(0, 0, 0)
         return readFrame(
             nativeChangeSummary(paths.toTypedArray(), additions.toIntArray(), deletions.toIntArray()),
@@ -425,30 +595,47 @@ object SharedNative {
         }
     }
 
-    fun usageAmount(value: Double, unit: String): String =
-        if (available) nativeFormatUsageAmount(value, unit).orEmpty() else ""
+    fun usageAmount(
+        value: Double,
+        unit: String,
+    ): String = if (available) nativeFormatUsageAmount(value, unit).orEmpty() else ""
 
-    fun usageValue(used: Double?, cap: Double?, unit: String, percent: Double): String =
-        if (available) nativeFormatUsageValue(used ?: Double.NaN, cap ?: Double.NaN, unit, percent).orEmpty() else ""
+    fun usageValue(
+        used: Double?,
+        cap: Double?,
+        unit: String,
+        percent: Double,
+    ): String = if (available) nativeFormatUsageValue(used ?: Double.NaN, cap ?: Double.NaN, unit, percent).orEmpty() else ""
 
-    fun usageLimitTone(status: String?, percent: Double): Int =
-        if (available) nativeUsageLimitTone(status.orEmpty(), percent) else 0
+    fun usageLimitTone(
+        status: String?,
+        percent: Double,
+    ): Int = if (available) nativeUsageLimitTone(status.orEmpty(), percent) else 0
 
-    fun usageContextTone(percent: Double, thresholdRatio: Double): Int =
-        if (available) nativeContextTone(percent, thresholdRatio) else 0
+    fun usageContextTone(
+        percent: Double,
+        thresholdRatio: Double,
+    ): Int = if (available) nativeContextTone(percent, thresholdRatio) else 0
 
-    fun usageRingTone(percent: Double): Int =
-        if (available) nativeRingTone(percent) else 0
+    fun usageRingTone(percent: Double): Int = if (available) nativeRingTone(percent) else 0
 
     /** Age label for a session list row, falling back to its preformatted date. */
-    fun timeAgo(timestampMs: Long, nowMs: Long, dateText: String): String =
-        if (available) nativeFormatTimeAgo(timestampMs, nowMs, dateText) ?: dateText else dateText
+    fun timeAgo(
+        timestampMs: Long,
+        nowMs: Long,
+        dateText: String,
+    ): String = if (available) nativeFormatTimeAgo(timestampMs, nowMs, dateText) ?: dateText else dateText
 
-    fun updateIsNewer(candidate: Long, installed: Long): Boolean =
-        if (available) nativeUpdateIsNewer(candidate, installed) else false
+    fun updateIsNewer(
+        candidate: Long,
+        installed: Long,
+    ): Boolean = if (available) nativeUpdateIsNewer(candidate, installed) else false
 
     /** Advance a resume cursor; lower or missing sequence numbers are ignored. */
-    fun cursorAdvance(current: Long?, seq: Long?): Long? {
+    fun cursorAdvance(
+        current: Long?,
+        seq: Long?,
+    ): Long? {
         if (!available) return null
         return nativeCursorAdvance(current ?: -1, seq ?: -1).takeIf { it > 0 }
     }
@@ -463,47 +650,54 @@ object SharedNative {
      * offline. Without the library this answers false, so a server shows as
      * reconnecting rather than being called down by mistake.
      */
-    fun confirmedOffline(failures: Int, windowMs: Long): Boolean =
-        if (available) nativeConfirmedOffline(failures, windowMs) else false
+    fun confirmedOffline(
+        failures: Int,
+        windowMs: Long,
+    ): Boolean = if (available) nativeConfirmedOffline(failures, windowMs) else false
 
     /** The delay after the current one; doubles up to the shared ceiling. */
-    fun nextRetryDelayMs(currentMs: Long): Long =
-        if (available) nativeNextRetryDelayMs(currentMs) else currentMs
+    fun nextRetryDelayMs(currentMs: Long): Long = if (available) nativeNextRetryDelayMs(currentMs) else currentMs
 
     /** Apply an event only when [incoming] is newer than [held], the last one applied. */
-    fun acceptVersion(held: Long?, incoming: Long): Boolean =
-        if (available) nativeAcceptVersion(held ?: -1L, incoming) else true
+    fun acceptVersion(
+        held: Long?,
+        incoming: Long,
+    ): Boolean = if (available) nativeAcceptVersion(held ?: -1L, incoming) else true
 
     /** Whether this device wrote the event, so applying it would echo a local change. */
-    fun isOwnOrigin(origin: String?, deviceId: String?): Boolean =
-        if (available) nativeIsOwnOrigin(origin.orEmpty(), deviceId.orEmpty()) else false
+    fun isOwnOrigin(
+        origin: String?,
+        deviceId: String?,
+    ): Boolean = if (available) nativeIsOwnOrigin(origin.orEmpty(), deviceId.orEmpty()) else false
 
     /** The chat a message event belongs to, or null when the payload does not say. */
-    fun messageSessionId(data: String?): String? =
-        if (available && data != null) nativeMessageSessionId(data) else null
+    fun messageSessionId(data: String?): String? = if (available && data != null) nativeMessageSessionId(data) else null
 
     /** How long the bus may stay silent before its socket is treated as dead. */
     fun busIdleTimeoutSeconds(): Long = if (available) nativeBusIdleTimeoutSeconds() else 45L
 
     // ── Paths ─────────────────────────────────────────────────────────────
 
-    fun baseName(path: String): String =
-        if (available) nativeBaseName(path).orEmpty() else ""
+    fun baseName(path: String): String = if (available) nativeBaseName(path).orEmpty() else ""
 
-    fun parentDir(path: String): String =
-        if (available) nativeParentDir(path).orEmpty() else ""
+    fun parentDir(path: String): String = if (available) nativeParentDir(path).orEmpty() else ""
 
-    fun folderDisplayName(path: String): String =
-        if (available) nativeFolderDisplayName(path).orEmpty() else ""
+    fun folderDisplayName(path: String): String = if (available) nativeFolderDisplayName(path).orEmpty() else ""
 
     // ── Session lists ─────────────────────────────────────────────────────
 
     /** Session indices in list order, then settled ones newest first. */
-    fun partitionSettled(flags: List<Boolean>, timestamps: List<Long>): Pair<List<Int>, List<Int>> {
+    fun partitionSettled(
+        flags: List<Boolean>,
+        timestamps: List<Long>,
+    ): Pair<List<Int>, List<Int>> {
         // JVM fixture tests have no native library; keep their fallback here so
         // production and the tests use the same result shape.
-        val fallback = flags.indices.filter { !flags[it] } to flags.indices.filter { flags[it] }
-            .sortedByDescending { timestamps.getOrElse(it) { 0 } }
+        val fallback =
+            flags.indices.filter { !flags[it] } to
+                flags.indices
+                    .filter { flags[it] }
+                    .sortedByDescending { timestamps.getOrElse(it) { 0 } }
         if (!available || flags.size != timestamps.size) return fallback
         return readFrame(nativePartitionSettled(flags.toBooleanArray(), timestamps.toLongArray()), fallback) {
             val activeCount = u32()
@@ -524,16 +718,16 @@ object SharedNative {
     ): List<Pair<String?, List<Int>>> {
         // Same JVM fallback rationale as partitionSettled.
         val createdById = ids.zip(createdAt).toMap()
-        val fallback = linkedMapOf<String?, MutableList<Int>>()
-            .apply { keys.indices.forEach { getOrPut(keys[it]) { mutableListOf() }.add(it) } }
-            .map { (key, positions) ->
-                key to positions.sortedByDescending { timestamps.getOrElse(it) { 0 } }
-            }
-            .sortedWith(
-                compareBy<Pair<String?, List<Int>>> { it.first == null }
-                    .thenByDescending { it.first?.let(createdById::get) ?: Long.MIN_VALUE }
-                    .thenBy { it.first.orEmpty() },
-            )
+        val fallback =
+            linkedMapOf<String?, MutableList<Int>>()
+                .apply { keys.indices.forEach { getOrPut(keys[it]) { mutableListOf() }.add(it) } }
+                .map { (key, positions) ->
+                    key to positions.sortedByDescending { timestamps.getOrElse(it) { 0 } }
+                }.sortedWith(
+                    compareBy<Pair<String?, List<Int>>> { it.first == null }
+                        .thenByDescending { it.first?.let(createdById::get) ?: Long.MIN_VALUE }
+                        .thenBy { it.first.orEmpty() },
+                )
         if (!available || keys.size != timestamps.size) return fallback
         return readFrame(
             nativeGroupByProject(
@@ -556,13 +750,19 @@ object SharedNative {
     }
 
     /** Decode a framed body, returning [fallback] for a missing or malformed frame. */
-    private inline fun <T> readFrame(bytes: ByteArray?, fallback: T, read: Reader.() -> T): T {
+    private inline fun <T> readFrame(
+        bytes: ByteArray?,
+        fallback: T,
+        read: Reader.() -> T,
+    ): T {
         val reader = bytes?.let(::Reader)?.takeIf { it.valid } ?: return fallback
         return runCatching { read(reader) }.getOrDefault(fallback)
     }
 
     /** Big-endian reader over a framed payload; [valid] is false on a bad preamble. */
-    private class Reader(bytes: ByteArray) {
+    private class Reader(
+        bytes: ByteArray,
+    ) {
         private val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN)
         val valid: Boolean =
             bytes.size >= 6 && buffer.int == MAGIC && buffer.short == VERSION
@@ -590,27 +790,30 @@ object SharedNative {
         fun diff(): Diff {
             val added = u32()
             val removed = u32()
-            val lines = List(u32()) {
-                val kind = when (u8()) {
-                    1 -> DiffKind.Added
-                    2 -> DiffKind.Removed
-                    else -> DiffKind.Context
+            val lines =
+                List(u32()) {
+                    val kind =
+                        when (u8()) {
+                            1 -> DiffKind.Added
+                            2 -> DiffKind.Removed
+                            else -> DiffKind.Context
+                        }
+                    val old = buffer.int
+                    val new = buffer.int
+                    DiffLine(kind, str(), old.takeIf { it >= 0 }, new.takeIf { it >= 0 })
                 }
-                val old = buffer.int
-                val new = buffer.int
-                DiffLine(kind, str(), old.takeIf { it >= 0 }, new.takeIf { it >= 0 })
-            }
             return Diff(lines, added, removed)
         }
 
         fun badge(): GitBadgeInfo {
             val label = str()
-            val role = when (u8()) {
-                0 -> GitRole.SUCCESS
-                1 -> GitRole.WARNING
-                2 -> GitRole.DANGER
-                else -> GitRole.MUTED
-            }
+            val role =
+                when (u8()) {
+                    0 -> GitRole.SUCCESS
+                    1 -> GitRole.WARNING
+                    2 -> GitRole.DANGER
+                    else -> GitRole.MUTED
+                }
             return GitBadgeInfo(label, role)
         }
     }

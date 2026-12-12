@@ -7,24 +7,54 @@ import kotlinx.serialization.Serializable
  * plus onboarding. Navigation Compose 2.8 + kotlinx.serialization.
  */
 @Serializable object RouteOnboarding
+
 @Serializable object RouteSetup
+
 @Serializable object RouteHome
+
 @Serializable object RouteChat
+
 @Serializable object RouteTerminal
+
 @Serializable object RouteFiles
+
 @Serializable object RouteDevices
+
 @Serializable object RouteComputer
+
 @Serializable object RoutePorts
+
 @Serializable object RoutePullRequests
-@Serializable data class RoutePullRequest(val serverId: String, val owner: String, val repo: String, val number: Int)
+
+@Serializable data class RoutePullRequest(
+    val serverId: String,
+    val owner: String,
+    val repo: String,
+    val number: Int,
+)
+
 @Serializable object RouteChanges
-@Serializable data class RouteBrowser(val url: String)
-@Serializable data class RouteHtmlPreview(val path: String, val title: String = "")
+
+@Serializable data class RouteBrowser(
+    val url: String,
+)
+
+@Serializable data class RouteHtmlPreview(
+    val path: String,
+    val title: String = "",
+)
+
 @Serializable object RouteUsage
+
 @Serializable object RouteSettings
+
 @Serializable object RouteSettingsFromSetup
+
 // Settings, opened straight on Providers — where the GitHub token row lives.
 // The project pickers' "Connect GitHub…" hands off here.
 @Serializable object RouteSettingsProviders
+
 /** [serverId] is the server the folder is added to; null falls back to the first saved server. */
-@Serializable data class RouteAddProject(val serverId: String? = null)
+@Serializable data class RouteAddProject(
+    val serverId: String? = null,
+)

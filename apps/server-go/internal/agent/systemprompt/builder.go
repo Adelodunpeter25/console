@@ -195,9 +195,6 @@ func renderWorkstation(env EnvironmentInfo) string {
 		fmt.Sprintf("OS: %s", env.OS),
 		fmt.Sprintf("Arch: %s", env.Arch),
 	}
-	if env.Model != "" {
-		lines = append(lines, fmt.Sprintf("Model: %s", env.Model))
-	}
 
 	out := []string{"# Workstation", "<workstation>"}
 	for _, l := range lines {

@@ -33,7 +33,7 @@ func (p *PrefixTracker) Observe(key, system, setup string, defs []tools.Definiti
 	cur := prefixSnapshot{system: digest(system), setup: digest(setup), tools: digestJSON(defs)}
 	cur.messages = make([]string, len(history))
 	for i, m := range history {
-		cur.messages[i] = digestJSON(m)
+		cur.messages[i] = digestJSON(wireView(m))
 	}
 
 	p.mu.Lock()
@@ -62,6 +62,25 @@ func (p *PrefixTracker) Observe(key, system, setup string, defs []tools.Definiti
 		}
 	}
 	return ""
+}
+
+// wireView drops assistant fields that never reach the provider. Usage and
+// TokPerSec exist only in memory during a run, so a reloaded history differs
+// from it there while the provider sees identical bytes.
+func wireView(m any) any {
+	switch a := m.(type) {
+	case AssistantMessage:
+		a.Usage, a.TokPerSec = nil, nil
+		return a
+	case *AssistantMessage:
+		if a == nil {
+			return m
+		}
+		c := *a
+		c.Usage, c.TokPerSec = nil, nil
+		return c
+	}
+	return m
 }
 
 func digest(s string) string {

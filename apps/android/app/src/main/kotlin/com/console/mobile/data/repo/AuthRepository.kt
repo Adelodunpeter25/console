@@ -1,36 +1,33 @@
 package com.console.mobile.data.repo
 
-import com.console.mobile.data.api.ConsoleApi
+import com.console.mobile.core.util.normalizeBackendUrl
+import com.console.mobile.core.util.reachableUrl
 import com.console.mobile.data.api.ApiException
+import com.console.mobile.data.api.ConsoleApi
 import com.console.mobile.data.local.TokenStore
-import com.console.mobile.data.model.parsePairingUrl
-import console.v1.AuthStatusResponse
-import console.v1.GitHubAuthStatus
-import console.v1.OAuthLoginUrlResponse
-import console.v1.ProviderAuthStatus
-import console.v1.ProviderCredentialStatus
 import com.console.mobile.data.model.DeviceInfo
 import com.console.mobile.data.model.GitHubTokenDto
 import com.console.mobile.data.model.OAuthCallbackDto
+import com.console.mobile.data.model.OAuthLoginUrlDto
+import com.console.mobile.data.model.PLATFORM_ANDROID
 import com.console.mobile.data.model.PairingData
 import com.console.mobile.data.model.PairingGrantData
 import com.console.mobile.data.model.PairingGrantRequest
 import com.console.mobile.data.model.PairingRequest
-import com.console.mobile.data.model.PLATFORM_ANDROID
 import com.console.mobile.data.model.parsePairingUrl
-import com.console.mobile.core.util.normalizeBackendUrl
-import com.console.mobile.core.util.reachableUrl
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import java.util.concurrent.TimeUnit
-import com.console.mobile.data.model.OAuthLoginUrlDto
-import com.console.mobile.data.store.AuthState
 import com.console.mobile.data.store.AuthStateHolder
+import console.v1.GitHubAuthStatus
+import console.v1.OAuthLoginUrlResponse
+import console.v1.ProviderAuthStatus
+import console.v1.ProviderCredentialStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.util.concurrent.TimeUnit
 
 class AuthRepository(
     /** Pairing posts to an address it is given, so it needs no saved server. */
@@ -45,22 +42,26 @@ class AuthRepository(
      * server it came from. Pairing is per-server: the same app can be paired
      * to several environments without their tokens overwriting each other.
      */
-    suspend fun pair(serverUrl: String, request: PairingRequest): PairingData = withContext(Dispatchers.IO) {
-        val paired = pairingApi.pair(request)
-        // The device is optional in the schema, so it is read defensively:
-        // the token is what the client actually needs.
-        val device = paired.device
-        tokenStore.save(
-            serverUrl,
-            com.console.mobile.data.local.StoredServerAuth(
-                token = paired.token,
-                deviceId = device?.id.orEmpty(),
-                deviceName = device?.name.orEmpty(),
-                expiresAt = paired.expires_at,
-            ),
-        )
-        paired
-    }
+    suspend fun pair(
+        serverUrl: String,
+        request: PairingRequest,
+    ): PairingData =
+        withContext(Dispatchers.IO) {
+            val paired = pairingApi.pair(request)
+            // The device is optional in the schema, so it is read defensively:
+            // the token is what the client actually needs.
+            val device = paired.device
+            tokenStore.save(
+                serverUrl,
+                com.console.mobile.data.local.StoredServerAuth(
+                    token = paired.token,
+                    deviceId = device?.id.orEmpty(),
+                    deviceName = device?.name.orEmpty(),
+                    expiresAt = paired.expires_at,
+                ),
+            )
+            paired
+        }
 
     /**
      * Pair with a server using a host and a pairing code.
@@ -77,29 +78,32 @@ class AuthRepository(
         host: String,
         code: String,
         deviceName: String,
-    ): PairingData = withContext(Dispatchers.IO) {
-        val baseUrl = normalizeBackendUrl(host)
-            ?: throw ApiException("That host cannot be used.")
-        val paired = pairingApi.pairWithUrl(
-            reachableUrl(baseUrl),
-            PairingRequest(
-                grant = code.trim(),
-                device_name = deviceName,
-                platform = PLATFORM_ANDROID,
-            ),
-        )
-        val device = paired.device
-        tokenStore.save(
-            baseUrl,
-            com.console.mobile.data.local.StoredServerAuth(
-                token = paired.token,
-                deviceId = device?.id.orEmpty(),
-                deviceName = device?.name.orEmpty(),
-                expiresAt = paired.expires_at,
-            ),
-        )
-        paired
-    }
+    ): PairingData =
+        withContext(Dispatchers.IO) {
+            val baseUrl =
+                normalizeBackendUrl(host)
+                    ?: throw ApiException("That host cannot be used.")
+            val paired =
+                pairingApi.pairWithUrl(
+                    reachableUrl(baseUrl),
+                    PairingRequest(
+                        grant = code.trim(),
+                        device_name = deviceName,
+                        platform = PLATFORM_ANDROID,
+                    ),
+                )
+            val device = paired.device
+            tokenStore.save(
+                baseUrl,
+                com.console.mobile.data.local.StoredServerAuth(
+                    token = paired.token,
+                    deviceId = device?.id.orEmpty(),
+                    deviceName = device?.name.orEmpty(),
+                    expiresAt = paired.expires_at,
+                ),
+            )
+            paired
+        }
 
     /**
      * Pair with a server using a pasted pairing URL.
@@ -112,30 +116,37 @@ class AuthRepository(
      * The token is stored against that address, so the app talks to the
      * server it just paired with from then on.
      */
-    suspend fun pairWithUrl(url: String, deviceName: String, platform: String): PairingData = withContext(Dispatchers.IO) {
-        val parsed = parsePairingUrl(url).getOrElse { error ->
-            throw ApiException(error.message ?: "That is not a pairing URL.")
+    suspend fun pairWithUrl(
+        url: String,
+        deviceName: String,
+        platform: String,
+    ): PairingData =
+        withContext(Dispatchers.IO) {
+            val parsed =
+                parsePairingUrl(url).getOrElse { error ->
+                    throw ApiException(error.message ?: "That is not a pairing URL.")
+                }
+            val paired =
+                pairingApi.pairWithUrl(
+                    reachableUrl(parsed.baseUrl),
+                    PairingRequest(
+                        grant = parsed.code,
+                        device_name = deviceName,
+                        platform = platform,
+                    ),
+                )
+            val device = paired.device
+            tokenStore.save(
+                parsed.baseUrl,
+                com.console.mobile.data.local.StoredServerAuth(
+                    token = paired.token,
+                    deviceId = device?.id.orEmpty(),
+                    deviceName = device?.name.orEmpty(),
+                    expiresAt = paired.expires_at,
+                ),
+            )
+            paired
         }
-        val paired = pairingApi.pairWithUrl(
-            reachableUrl(parsed.baseUrl),
-            PairingRequest(
-                grant = parsed.code,
-                device_name = deviceName,
-                platform = platform,
-            ),
-        )
-        val device = paired.device
-        tokenStore.save(
-            parsed.baseUrl,
-            com.console.mobile.data.local.StoredServerAuth(
-                token = paired.token,
-                deviceId = device?.id.orEmpty(),
-                deviceName = device?.name.orEmpty(),
-                expiresAt = paired.expires_at,
-            ),
-        )
-        paired
-    }
 
     /**
      * Check that a server is reachable, using that server's own credential.
@@ -144,39 +155,51 @@ class AuthRepository(
      * request without its credential, so probing without the header would
      * report every paired server as unreachable.
      */
-    suspend fun probeServer(url: String): Boolean = withContext(Dispatchers.IO) {
-        val normalized = normalizeBackendUrl(url) ?: return@withContext false
-        try {
-            val request = Request.Builder()
-                .url("${reachableUrl(normalized).trimEnd('/')}/api/projects")
-                .get()
-                .apply {
-                    tokenStore.tokenFor(normalized)?.let { header("Authorization", "Bearer $it") }
-                }
-                .build()
-            val client = OkHttpClient.Builder()
-                .connectTimeout(6, TimeUnit.SECONDS)
-                .readTimeout(6, TimeUnit.SECONDS)
-                .callTimeout(6, TimeUnit.SECONDS)
-                .build()
-            client.newCall(request).execute().use { it.isSuccessful }
-        } catch (_: Exception) {
-            false
+    suspend fun probeServer(url: String): Boolean =
+        withContext(Dispatchers.IO) {
+            val normalized = normalizeBackendUrl(url) ?: return@withContext false
+            try {
+                val request =
+                    Request
+                        .Builder()
+                        .url("${reachableUrl(normalized).trimEnd('/')}/api/projects")
+                        .get()
+                        .apply {
+                            tokenStore.tokenFor(normalized)?.let { header("Authorization", "Bearer $it") }
+                        }.build()
+                val client =
+                    OkHttpClient
+                        .Builder()
+                        .connectTimeout(6, TimeUnit.SECONDS)
+                        .readTimeout(6, TimeUnit.SECONDS)
+                        .callTimeout(6, TimeUnit.SECONDS)
+                        .build()
+                client.newCall(request).execute().use { it.isSuccessful }
+            } catch (_: Exception) {
+                false
+            }
         }
-    }
 
     /** Forget one server's device credential (e.g. the server revoked us). */
-    suspend fun unpair(serverUrl: String) = withContext(Dispatchers.IO) {
-        tokenStore.clear(serverUrl)
-    }
+    suspend fun unpair(serverUrl: String) =
+        withContext(Dispatchers.IO) {
+            tokenStore.clear(serverUrl)
+        }
 
-    suspend fun createPairingGrant(serverId: String, request: PairingGrantRequest): PairingGrantData = withContext(Dispatchers.IO) {
-        servers.requireApi(serverId).createPairingGrant(request)
-    }
+    suspend fun createPairingGrant(
+        serverId: String,
+        request: PairingGrantRequest,
+    ): PairingGrantData =
+        withContext(Dispatchers.IO) {
+            servers.requireApi(serverId).createPairingGrant(request)
+        }
 
     suspend fun listDevices(serverId: String): List<DeviceInfo> = withContext(Dispatchers.IO) { servers.requireApi(serverId).listAuthDevices() }
 
-    suspend fun revokeDevice(serverId: String, id: String) = withContext(Dispatchers.IO) { servers.requireApi(serverId).revokeAuthDevice(id) }
+    suspend fun revokeDevice(
+        serverId: String,
+        id: String,
+    ) = withContext(Dispatchers.IO) { servers.requireApi(serverId).revokeAuthDevice(id) }
 
     fun loadStatus(serverId: String) {
         val api = servers.api(serverId) ?: return
@@ -184,21 +207,23 @@ class AuthRepository(
             authState.patch(serverId) { it.copy(loading = true, error = null) }
             try {
                 val status = withContext(Dispatchers.IO) { api.getAuthStatus() }
+
                 // Provider sub-messages are optional in proto; the server always
                 // sends all four, but an absent one must still read as logged
                 // out rather than crash the settings page.
-                fun ProviderAuthStatus?.orLoggedOut(): ProviderAuthStatus =
-                    this ?: ProviderAuthStatus(logged_in = false)
+                fun ProviderAuthStatus?.orLoggedOut(): ProviderAuthStatus = this ?: ProviderAuthStatus(logged_in = false)
                 val antigravity = status.antigravity.orLoggedOut()
-                val statusMap = mapOf(
-                    "antigravity" to antigravity,
-                    "codex" to status.codex.orLoggedOut(),
-                    "devin" to status.devin.orLoggedOut(),
-                    "claude" to status.claude.orLoggedOut(),
-                )
-                val projectIds = mapOf(
-                    "antigravity" to antigravity.configured_project_id,
-                )
+                val statusMap =
+                    mapOf(
+                        "antigravity" to antigravity,
+                        "codex" to status.codex.orLoggedOut(),
+                        "devin" to status.devin.orLoggedOut(),
+                        "claude" to status.claude.orLoggedOut(),
+                    )
+                val projectIds =
+                    mapOf(
+                        "antigravity" to antigravity.configured_project_id,
+                    )
                 authState.patch(serverId) {
                     it.copy(
                         status = statusMap,
@@ -223,12 +248,20 @@ class AuthRepository(
         }
     }
 
-    suspend fun getLoginUrl(serverId: String, provider: String): OAuthLoginUrlResponse =
+    suspend fun getLoginUrl(
+        serverId: String,
+        provider: String,
+    ): OAuthLoginUrlResponse =
         withContext(Dispatchers.IO) {
             servers.requireApi(serverId).getLoginUrl(OAuthLoginUrlDto(provider = provider))
         }
 
-    suspend fun submitCallback(serverId: String, provider: String, code: String, state: String? = null) {
+    suspend fun submitCallback(
+        serverId: String,
+        provider: String,
+        code: String,
+        state: String? = null,
+    ) {
         withContext(Dispatchers.IO) {
             servers.requireApi(serverId).handleCallback(OAuthCallbackDto(provider = provider, code = code, state = state))
         }
@@ -257,8 +290,9 @@ class AuthRepository(
                 st.copy(
                     accountBusy = null,
                     error = null,
-                    status = (st.status ?: emptyMap()) +
-                        (mutated.provider to (mutated.status ?: ProviderAuthStatus(logged_in = false))),
+                    status =
+                        (st.status ?: emptyMap()) +
+                            (mutated.provider to (mutated.status ?: ProviderAuthStatus(logged_in = false))),
                 )
             }
         } catch (e: Exception) {
@@ -268,7 +302,11 @@ class AuthRepository(
     }
 
     /** Activate one stored account (decision 2: explicit switching only). */
-    suspend fun useAccount(serverId: String, provider: String, id: String) {
+    suspend fun useAccount(
+        serverId: String,
+        provider: String,
+        id: String,
+    ) {
         applyAccountMutation(serverId, provider, id, "Failed to switch account") { api ->
             api.patchAccount(provider, id, active = true)
         }
@@ -279,7 +317,11 @@ class AuthRepository(
      * clears its legacy credential file, so the response may drop the row's
      * loggedIn to false entirely.
      */
-    suspend fun removeAccount(serverId: String, provider: String, id: String) {
+    suspend fun removeAccount(
+        serverId: String,
+        provider: String,
+        id: String,
+    ) {
         applyAccountMutation(serverId, provider, id, "Failed to remove account") { api ->
             api.deleteAccount(provider, id)
         }
@@ -290,7 +332,12 @@ class AuthRepository(
      * every account row shows instead of the raw email, so the name goes
      * with the account wherever it renders.
      */
-    suspend fun renameAccount(serverId: String, provider: String, id: String, label: String) {
+    suspend fun renameAccount(
+        serverId: String,
+        provider: String,
+        id: String,
+        label: String,
+    ) {
         applyAccountMutation(serverId, provider, id, "Failed to rename account") { api ->
             api.patchAccount(provider, id, label = label.trim())
         }
@@ -302,7 +349,10 @@ class AuthRepository(
      * answers with the username only; the token is never kept here. Throws the
      * server's message on failure (invalid token, GitHub unreachable).
      */
-    suspend fun connectGitHub(serverId: String, token: String) {
+    suspend fun connectGitHub(
+        serverId: String,
+        token: String,
+    ) {
         val api = servers.requireApi(serverId)
         authState.patch(serverId) { it.copy(githubBusy = true) }
         try {
@@ -352,7 +402,11 @@ class AuthRepository(
      * mean holding the user's provider secret in app state for no benefit,
      * since nothing on this side ever needs to read it back.
      */
-    suspend fun setProviderCredential(serverId: String, provider: String, apiKey: String) {
+    suspend fun setProviderCredential(
+        serverId: String,
+        provider: String,
+        apiKey: String,
+    ) {
         val api = servers.requireApi(serverId)
         authState.patch(serverId) { it.copy(credentialsBusy = it.credentialsBusy + provider) }
         try {
@@ -360,11 +414,13 @@ class AuthRepository(
             authState.patch(serverId) {
                 it.copy(
                     credentialsBusy = it.credentialsBusy - provider,
-                    providerCredentials = it.providerCredentials + (
-                        provider to ProviderCredentialStatus(
-                            configured = response.configured ?: true,
-                            source = response.source,
-                        )
+                    providerCredentials =
+                        it.providerCredentials + (
+                            provider to
+                                ProviderCredentialStatus(
+                                    configured = response.configured ?: true,
+                                    source = response.source,
+                                )
                         ),
                 )
             }
@@ -375,7 +431,10 @@ class AuthRepository(
     }
 
     /** Remove a provider's stored key, falling back to whatever the server did before. */
-    suspend fun clearProviderCredential(serverId: String, provider: String) {
+    suspend fun clearProviderCredential(
+        serverId: String,
+        provider: String,
+    ) {
         val api = servers.requireApi(serverId)
         authState.patch(serverId) { it.copy(credentialsBusy = it.credentialsBusy + provider) }
         try {
@@ -383,11 +442,13 @@ class AuthRepository(
             authState.patch(serverId) {
                 it.copy(
                     credentialsBusy = it.credentialsBusy - provider,
-                    providerCredentials = it.providerCredentials + (
-                        provider to ProviderCredentialStatus(
-                            configured = response.configured ?: false,
-                            source = response.source,
-                        )
+                    providerCredentials =
+                        it.providerCredentials + (
+                            provider to
+                                ProviderCredentialStatus(
+                                    configured = response.configured ?: false,
+                                    source = response.source,
+                                )
                         ),
                 )
             }
@@ -419,7 +480,12 @@ class AuthRepository(
      * so replacing a provider always needs all of its fields again; the key is
      * handed straight to the server and dropped, like the GitHub token above.
      */
-    suspend fun setSttConfig(serverId: String, provider: String, accountId: String?, apiKey: String) {
+    suspend fun setSttConfig(
+        serverId: String,
+        provider: String,
+        accountId: String?,
+        apiKey: String,
+    ) {
         val api = servers.requireApi(serverId)
         authState.patch(serverId) { it.copy(sttBusy = true) }
         try {
@@ -432,7 +498,10 @@ class AuthRepository(
     }
 
     /** Make a stored provider active without sending its key again. */
-    suspend fun setActiveSttProvider(serverId: String, provider: String) {
+    suspend fun setActiveSttProvider(
+        serverId: String,
+        provider: String,
+    ) {
         val api = servers.requireApi(serverId)
         authState.patch(serverId) { it.copy(sttBusy = true) }
         try {
@@ -458,10 +527,18 @@ class AuthRepository(
     }
 
     /** Transcribe one recorded clip on a server. The audio is sent once and dropped. */
-    suspend fun transcribeStt(serverId: String, audio: ByteArray, fileName: String, contentType: String): String =
-        withContext(Dispatchers.IO) { servers.requireApi(serverId).transcribeStt(audio, fileName, contentType).text }
+    suspend fun transcribeStt(
+        serverId: String,
+        audio: ByteArray,
+        fileName: String,
+        contentType: String,
+    ): String = withContext(Dispatchers.IO) { servers.requireApi(serverId).transcribeStt(audio, fileName, contentType).text }
 
-    suspend fun saveProjectId(serverId: String, provider: String, projectId: String?) {
+    suspend fun saveProjectId(
+        serverId: String,
+        provider: String,
+        projectId: String?,
+    ) {
         val api = servers.requireApi(serverId)
         authState.patch(serverId) { it.copy(savingProjectId = true, error = null) }
         try {

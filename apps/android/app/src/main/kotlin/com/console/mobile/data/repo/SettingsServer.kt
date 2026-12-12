@@ -15,23 +15,27 @@ class SettingsServers(
     private val environmentsState: EnvironmentsStateHolder,
 ) {
     fun environment(serverId: String): Environment? =
-        environmentsState.state.value.environments.firstOrNull { it.id == serverId }
+        environmentsState.state.value.environments
+            .firstOrNull { it.id == serverId }
 
     /** A saved server's connection (api, base url, token), or null when no such server is saved. */
-    fun connection(serverId: String): com.console.mobile.data.api.ServerConnection? =
-        environment(serverId)?.let { connections.upsert(it) }
+    fun connection(serverId: String): com.console.mobile.data.api.ServerConnection? = environment(serverId)?.let { connections.upsert(it) }
 
     fun requireConnection(serverId: String): com.console.mobile.data.api.ServerConnection =
-        connection(serverId) ?: throw com.console.mobile.data.api.ApiException("That server is no longer saved.")
+        connection(serverId) ?: throw com.console.mobile.data.api
+            .ApiException("That server is no longer saved.")
 
     /** The api for a saved server, or null when no such server is saved. */
     fun api(serverId: String): ConsoleApi? = environment(serverId)?.let { connections.upsert(it).api }
 
     fun requireApi(serverId: String): ConsoleApi =
-        api(serverId) ?: throw com.console.mobile.data.api.ApiException("That server is no longer saved.")
+        api(serverId) ?: throw com.console.mobile.data.api
+            .ApiException("That server is no longer saved.")
 
     /** Every saved server's id, in saved order. */
-    fun ids(): List<String> = environmentsState.state.value.environments.map { it.id }
+    fun ids(): List<String> =
+        environmentsState.state.value.environments
+            .map { it.id }
 
     /**
      * The server a settings page opens on when it has not been told one: the
@@ -41,5 +45,7 @@ class SettingsServers(
 }
 
 /** The server to start on, given the one the user last picked and the saved servers. */
-fun pickSettingsServer(selected: String?, saved: List<String>): String? =
-    selected?.takeIf { it in saved } ?: saved.firstOrNull()
+fun pickSettingsServer(
+    selected: String?,
+    saved: List<String>,
+): String? = selected?.takeIf { it in saved } ?: saved.firstOrNull()

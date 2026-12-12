@@ -3,7 +3,6 @@ package com.console.mobile.feature.settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,15 +13,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -33,51 +26,44 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.lyxnx.compose.ui.tablericons.TablerIcons
-import io.github.lyxnx.compose.ui.tablericons.outline.Camera
-import io.github.lyxnx.compose.ui.tablericons.outline.ChevronRight
-import io.github.lyxnx.compose.ui.tablericons.outline.Plus
 import com.console.mobile.AppContainer
 import com.console.mobile.core.util.normalizeBackendUrl
 import com.console.mobile.core.util.urlHostPort
-import com.console.mobile.data.store.Environment
 import com.console.mobile.data.model.deviceName
 import com.console.mobile.data.model.pairingCode
 import com.console.mobile.data.model.pairingHost
 import com.console.mobile.data.model.splitHostAndCode
+import com.console.mobile.data.store.Environment
+import com.console.mobile.ui.components.ConfirmButton
+import com.console.mobile.ui.components.common.new.ActionButton
+import com.console.mobile.ui.components.common.new.ActionButtonKind
+import com.console.mobile.ui.components.common.new.HeaderIconButton
+import com.console.mobile.ui.components.common.new.InlineEmptyState
+import com.console.mobile.ui.components.common.new.PageBottomPadding
+import com.console.mobile.ui.components.common.new.PageHeader
+import com.console.mobile.ui.components.common.new.PageHeaderHeight
+import com.console.mobile.ui.components.common.new.ProvideHazeState
+import com.console.mobile.ui.components.common.new.SectionCard
+import com.console.mobile.ui.components.common.new.SectionDivider
+import com.console.mobile.ui.components.common.new.ServerCard
+import com.console.mobile.ui.components.common.new.TextFieldRow
+import com.console.mobile.ui.components.confirmAlert
+import com.console.mobile.ui.theme.NewTheme
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
-import com.console.mobile.ui.components.ConfirmButton
-import com.console.mobile.ui.components.confirmAlert
-import com.console.mobile.ui.components.common.new.PageHeaderHeight
-import com.console.mobile.ui.components.common.new.PageBottomPadding
-import com.console.mobile.ui.components.common.new.ProvideHazeState
-import com.console.mobile.ui.theme.NewTheme
 import dev.chrisbanes.haze.hazeSource
+import io.github.lyxnx.compose.ui.tablericons.TablerIcons
+import io.github.lyxnx.compose.ui.tablericons.outline.Camera
+import io.github.lyxnx.compose.ui.tablericons.outline.ChevronRight
+import io.github.lyxnx.compose.ui.tablericons.outline.Plus
+import io.github.lyxnx.compose.ui.tablericons.outline.Server
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import java.util.concurrent.TimeUnit
-import com.console.mobile.ui.components.common.new.HeaderIconButton
-import com.console.mobile.ui.components.common.new.ActionButton
-import com.console.mobile.ui.components.common.new.ActionButtonKind
-import com.console.mobile.ui.components.common.new.InlineEmptyState
-import com.console.mobile.ui.components.common.new.Note
-import io.github.lyxnx.compose.ui.tablericons.outline.Server
-import com.console.mobile.ui.components.common.new.SectionCard
-import com.console.mobile.ui.components.common.new.ServerCard
-import com.console.mobile.ui.components.common.new.SectionDivider
-import com.console.mobile.ui.components.common.new.TextFieldRow
-import com.console.mobile.ui.components.common.new.TextInput
-import com.console.mobile.ui.components.common.new.PageHeader
 
 /**
  * Port of screens/settings/environments-settings.tsx + components/environments/environment-editor.tsx.
@@ -110,31 +96,33 @@ fun ServersSettings(onBack: () -> Unit) {
 
     // The QR code the server prints carries the whole pairing URL: the host
     // and the code. Scanning it fills both fields.
-    val scannerLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
-        val scanned = result.contents
-        if (scanned.isNullOrBlank()) return@rememberLauncherForActivityResult
-        val host = pairingHost(scanned)
-        val code = pairingCode(scanned)
-        if (host == null || code == null) {
-            scanError = "That QR code is not a Console pairing code."
-        } else {
-            pairingHost = host
-            pairingCode = code
-            scanError = null
+    val scannerLauncher =
+        rememberLauncherForActivityResult(ScanContract()) { result ->
+            val scanned = result.contents
+            if (scanned.isNullOrBlank()) return@rememberLauncherForActivityResult
+            val host = pairingHost(scanned)
+            val code = pairingCode(scanned)
+            if (host == null || code == null) {
+                scanError = "That QR code is not a Console pairing code."
+            } else {
+                pairingHost = host
+                pairingCode = code
+                scanError = null
+            }
         }
-    }
 
     LaunchedEffect(envState.environments) {
         val envs = envState.environments
         if (envs.isEmpty()) return@LaunchedEffect
-        val results = withContext(Dispatchers.IO) {
-            envs.associate { env ->
-                // The probe carries that server's own credential: a paired
-                // server answers 401 without it, and the dot would show
-                // every paired server as unreachable.
-                env.id to AppContainer.authRepository.probeServer(env.url)
+        val results =
+            withContext(Dispatchers.IO) {
+                envs.associate { env ->
+                    // The probe carries that server's own credential: a paired
+                    // server answers 401 without it, and the dot would show
+                    // every paired server as unreachable.
+                    env.id to AppContainer.authRepository.probeServer(env.url)
+                }
             }
-        }
         probes = results
     }
 
@@ -159,7 +147,7 @@ fun ServersSettings(onBack: () -> Unit) {
                                         setPrompt("Scan the server's pairing code")
                                         setBeepEnabled(false)
                                         setOrientationLocked(false)
-                                    }
+                                    },
                                 )
                             },
                         )
@@ -172,7 +160,13 @@ fun ServersSettings(onBack: () -> Unit) {
                     onCodeChange = { pairingCode = it },
                     error = scanError,
                     onDone = { editing = null },
-                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = PageBottomPadding),
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(
+                                rememberScrollState(),
+                            ).padding(horizontal = 16.dp)
+                            .padding(bottom = PageBottomPadding),
                 )
             } else {
                 PageHeader(
@@ -189,7 +183,7 @@ fun ServersSettings(onBack: () -> Unit) {
                                         setPrompt("Scan the server's pairing code")
                                         setBeepEnabled(false)
                                         setOrientationLocked(false)
-                                    }
+                                    },
                                 )
                             },
                         )
@@ -202,59 +196,107 @@ fun ServersSettings(onBack: () -> Unit) {
                     onHostChange = { pairingHost = it },
                     onCodeChange = { pairingCode = it },
                     onDone = { editing = null },
-                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = PageBottomPadding),
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(
+                                rememberScrollState(),
+                            ).padding(horizontal = 16.dp)
+                            .padding(bottom = PageBottomPadding),
                 )
             }
         } else {
             ProvideHazeState { hazeState ->
-            Box(modifier = Modifier.fillMaxSize()) {
-            Column(modifier = Modifier.fillMaxSize().hazeSource(state = hazeState).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = PageHeaderHeight, bottom = PageBottomPadding)) {
-                // No section heading: the page is already called
-                // "Connection", and a second "Environments" under it says
-                // the same thing twice.
-                SectionCard {
-                    if (envState.environments.isEmpty()) {
-                        InlineEmptyState(
-                            title = "No servers yet",
-                            description = "Add one to get started.",
-                            icon = TablerIcons.Outline.Server,
-                        )
-                    } else {
-                        envState.environments.forEachIndexed { index, env ->
-                            val probe = probes[env.id]
-                            Row(
-                                modifier = Modifier.fillMaxWidth().clickable { editing = env.id }.padding(horizontal = 18.dp, vertical = 16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                // Reachability: grey until probed, then green/red.
-                                Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(when (probe) { null -> NewTheme.TextGhost; true -> NewTheme.Success; else -> NewTheme.Danger }))
-                                Column(modifier = Modifier.weight(1f).padding(start = 16.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(env.name, color = NewTheme.TextPrimary, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Column(
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .hazeSource(
+                                    state = hazeState,
+                                ).verticalScroll(
+                                    rememberScrollState(),
+                                ).padding(horizontal = 16.dp)
+                                .padding(top = PageHeaderHeight, bottom = PageBottomPadding),
+                    ) {
+                        // No section heading: the page is already called
+                        // "Connection", and a second "Environments" under it says
+                        // the same thing twice.
+                        SectionCard {
+                            if (envState.environments.isEmpty()) {
+                                InlineEmptyState(
+                                    title = "No servers yet",
+                                    description = "Add one to get started.",
+                                    icon = TablerIcons.Outline.Server,
+                                )
+                            } else {
+                                envState.environments.forEachIndexed { index, env ->
+                                    val probe = probes[env.id]
+                                    Row(
+                                        modifier =
+                                            Modifier.fillMaxWidth().clickable { editing = env.id }.padding(
+                                                horizontal = 18.dp,
+                                                vertical = 16.dp,
+                                            ),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        // Reachability: grey until probed, then green/red.
+                                        Box(
+                                            modifier =
+                                                Modifier.size(10.dp).clip(CircleShape).background(
+                                                    when (probe) {
+                                                        null -> NewTheme.TextGhost
+                                                        true -> NewTheme.Success
+                                                        else -> NewTheme.Danger
+                                                    },
+                                                ),
+                                        )
+                                        Column(modifier = Modifier.weight(1f).padding(start = 16.dp)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Text(
+                                                    env.name,
+                                                    color = NewTheme.TextPrimary,
+                                                    fontSize = 17.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f, fill = false),
+                                                )
+                                            }
+                                            Text(
+                                                urlHostPort(env.url),
+                                                color = NewTheme.TextMuted,
+                                                fontSize = 13.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(top = 1.dp),
+                                            )
+                                        }
+                                        Icon(
+                                            TablerIcons.Outline.ChevronRight,
+                                            contentDescription = null,
+                                            tint = NewTheme.TextMuted,
+                                            modifier = Modifier.size(20.dp),
+                                        )
                                     }
-                                    Text(urlHostPort(env.url), color = NewTheme.TextMuted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 1.dp))
+                                    if (index < envState.environments.lastIndex) SectionDivider(startInset = 44.dp)
                                 }
-                                Icon(TablerIcons.Outline.ChevronRight, contentDescription = null, tint = NewTheme.TextMuted, modifier = Modifier.size(20.dp))
                             }
-                            if (index < envState.environments.lastIndex) SectionDivider(startInset = 44.dp)
                         }
                     }
-                }
-            }
-            PageHeader(
-                title = "Connection",
-                blurred = true,
-                onBack = onBack,
-                actions = {
-                    HeaderIconButton(
-                        icon = TablerIcons.Outline.Plus,
-                        contentDescription = "Add environment",
-                        onClick = { editing = "__create__" },
+                    PageHeader(
+                        title = "Connection",
+                        blurred = true,
+                        onBack = onBack,
+                        actions = {
+                            HeaderIconButton(
+                                icon = TablerIcons.Outline.Plus,
+                                contentDescription = "Add environment",
+                                onClick = { editing = "__create__" },
+                            )
+                        },
+                        modifier = Modifier.align(Alignment.TopCenter),
                     )
-                },
-                modifier = Modifier.align(Alignment.TopCenter),
-            )
-            }
+                }
             }
         }
     }
@@ -298,10 +340,11 @@ private fun AddEnvironmentForm(
             text = if (busy) "Adding…" else "Add environment",
             onClick = {
                 if (busy) return@ActionButton
-                val normalized = normalizeBackendUrl(host) ?: run {
-                    failure = "That host cannot be used."
-                    return@ActionButton
-                }
+                val normalized =
+                    normalizeBackendUrl(host) ?: run {
+                        failure = "That host cannot be used."
+                        return@ActionButton
+                    }
                 busy = true
                 failure = null
                 scope.launch {
@@ -310,18 +353,23 @@ private fun AddEnvironmentForm(
                         // is connected to: a failed pairing must not lose
                         // the entry the user typed. The sheet stays open
                         // until the connection actually succeeds.
-                        val saved = withContext(Dispatchers.IO) {
-                            AppContainer.environmentsRepository.saveEnvironment(
-                                urlHostPort(normalized),
-                                normalized,
-                            )
-                        }
+                        val saved =
+                            withContext(Dispatchers.IO) {
+                                AppContainer.environmentsRepository.saveEnvironment(
+                                    urlHostPort(normalized),
+                                    normalized,
+                                )
+                            }
                         // A code means the server wants this phone to pair:
                         // exchange it for a credential, and only then make
                         // the saved server the active one.
                         if (code.isNotBlank()) {
                             val paired = AppContainer.authRepository.pairWithCode(normalized, code, deviceName())
-                            val serverName = paired.server?.name?.takeIf { it.isNotBlank() }.orEmpty()
+                            val serverName =
+                                paired.server
+                                    ?.name
+                                    ?.takeIf { it.isNotBlank() }
+                                    .orEmpty()
                             if (serverName.isNotBlank()) {
                                 withContext(Dispatchers.IO) {
                                     AppContainer.environmentsRepository.updateEnvironment(saved.id, name = serverName)
@@ -376,7 +424,10 @@ private fun EnvironmentEditorForm(
             TextFieldRow(
                 "Name",
                 name,
-                { name = it; if (status != "testing" && status != "saving") status = "idle" },
+                {
+                    name = it
+                    if (status != "testing" && status != "saving") status = "idle"
+                },
                 "My server",
                 // The card clips its content to a rounded corner, so the only
                 // field has to stand off the bottom edge or its own rounded
@@ -395,7 +446,10 @@ private fun EnvironmentEditorForm(
                 if (pasted.isNotBlank()) onCodeChange(pasted)
                 if (status != "testing" && status != "saving") status = "idle"
             },
-            onCodeChange = { onCodeChange(it); if (status != "testing" && status != "saving") status = "idle" },
+            onCodeChange = {
+                onCodeChange(it)
+                if (status != "testing" && status != "saving") status = "idle"
+            },
             modifier = Modifier.padding(top = 12.dp),
         )
         failure?.let { message ->
@@ -415,25 +469,51 @@ private fun EnvironmentEditorForm(
             loading = status == "testing",
             modifier = Modifier.fillMaxWidth().padding(top = 20.dp),
         )
-        if (status == "test-ok") Text("Connection OK", color = NewTheme.Success, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
-        else if (status == "test-fail") Text("Could not reach the backend", color = NewTheme.Danger, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+        if (status ==
+            "test-ok"
+        ) {
+            Text(
+                "Connection OK",
+                color = NewTheme.Success,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+        } else if (status ==
+            "test-fail"
+        ) {
+            Text(
+                "Could not reach the backend",
+                color = NewTheme.Danger,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+        }
         Row(modifier = Modifier.fillMaxWidth().padding(top = 24.dp)) {
             val doSave: () -> Unit = {
                 val normalized = normalizeBackendUrl(host)
                 if (normalized == null) {
                     confirmAlert("Invalid URL", "Backend server endpoint cannot be empty.")
                 } else if (status != "test-ok") {
-                    confirmAlert("Untested environment", "Save without a successful connection test?", listOf(ConfirmButton("Cancel", cancel = true), ConfirmButton("Save", onPress = {
-                        scope.launch {
-                            status = "saving"
-                            try {
-                                saveEnvironment(env, name, normalized, code)
-                                onDone()
-                            } catch (e: Exception) {
-                                confirmAlert("Error", e.message ?: "Failed to save.")
-                            } finally { status = "idle" }
-                        }
-                    })))
+                    confirmAlert(
+                        "Untested environment",
+                        "Save without a successful connection test?",
+                        listOf(
+                            ConfirmButton("Cancel", cancel = true),
+                            ConfirmButton("Save", onPress = {
+                                scope.launch {
+                                    status = "saving"
+                                    try {
+                                        saveEnvironment(env, name, normalized, code)
+                                        onDone()
+                                    } catch (e: Exception) {
+                                        confirmAlert("Error", e.message ?: "Failed to save.")
+                                    } finally {
+                                        status = "idle"
+                                    }
+                                }
+                            }),
+                        ),
+                    )
                 } else {
                     scope.launch {
                         status = "saving"
@@ -442,7 +522,9 @@ private fun EnvironmentEditorForm(
                             onDone()
                         } catch (e: Exception) {
                             confirmAlert("Error", e.message ?: "Failed to save.")
-                        } finally { status = "idle" }
+                        } finally {
+                            status = "idle"
+                        }
                     }
                 }
             }
@@ -458,10 +540,21 @@ private fun EnvironmentEditorForm(
                 ActionButton(
                     text = "Delete",
                     onClick = {
-                        confirmAlert("Delete environment", "Remove \"${env.name}\" from your environments?", listOf(ConfirmButton("Cancel", cancel = true), ConfirmButton("Delete", destructive = true, onPress = {
-                            scope.launch { withContext(Dispatchers.IO) { AppContainer.environmentsRepository.removeEnvironment(env.id) } }
-                            onDone()
-                        })))
+                        confirmAlert(
+                            "Delete environment",
+                            "Remove \"${env.name}\" from your environments?",
+                            listOf(
+                                ConfirmButton("Cancel", cancel = true),
+                                ConfirmButton("Delete", destructive = true, onPress = {
+                                    scope.launch {
+                                        withContext(
+                                            Dispatchers.IO,
+                                        ) { AppContainer.environmentsRepository.removeEnvironment(env.id) }
+                                    }
+                                    onDone()
+                                }),
+                            ),
+                        )
                     },
                     kind = ActionButtonKind.Danger,
                     enabled = canDelete,
@@ -479,7 +572,12 @@ private fun EnvironmentEditorForm(
  * issued it, so the credential is taken before the app starts talking to
  * the new address.
  */
-private suspend fun saveEnvironment(env: Environment?, name: String, url: String, code: String) {
+private suspend fun saveEnvironment(
+    env: Environment?,
+    name: String,
+    url: String,
+    code: String,
+) {
     withContext(Dispatchers.IO) {
         if (code.isNotBlank()) {
             AppContainer.authRepository.pairWithCode(url, code, deviceName())

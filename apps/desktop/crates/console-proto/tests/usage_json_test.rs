@@ -1,4 +1,4 @@
-use console_proto::{UsageLimit, UsageReport};
+use console_proto::{UsageLimit, UsageReport, UsageStats};
 use std::path::PathBuf;
 
 fn fixture(name: &str) -> String {
@@ -73,4 +73,19 @@ fn serializes_camel_case_strings() {
         raw.contains(r#""unit":"percent""#),
         "unexpected encoding: {raw}"
     );
+}
+
+#[test]
+fn decodes_golden_stats_fixture() {
+    let msg: UsageStats =
+        serde_json::from_str(fixture("stats.json").trim()).expect("decode stats fixture");
+    assert_eq!(msg.days, 30);
+    assert_eq!(msg.from, 1700000000000);
+    let totals = msg.totals.as_ref().expect("totals present");
+    assert_eq!(totals.processed, 1050);
+    assert_eq!(totals.cache_read, 900);
+    assert!((totals.hit_rate - 85.71428571428571).abs() < 1e-9);
+    assert_eq!(msg.models.len(), 1);
+    assert_eq!(msg.models[0].key, "claude/claude-sonnet-5-5");
+    assert_eq!(msg.sessions[0].share, 100.0);
 }

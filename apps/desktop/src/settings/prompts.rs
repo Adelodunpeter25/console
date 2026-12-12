@@ -31,6 +31,7 @@ pub struct PromptTabState {
     pub project_menu: ContextMenuHandle,
     pub action_error: Option<String>,
     pub is_submitting: bool,
+    pub is_loading: bool,
 }
 
 impl PromptTabState {
@@ -62,6 +63,7 @@ impl PromptTabState {
             project_menu: ContextMenuHandle::new(cx),
             action_error: None,
             is_submitting: false,
+            is_loading: false,
         }
     }
 
@@ -73,6 +75,8 @@ impl PromptTabState {
         client: ConsoleClient,
         cx: &mut Context<SettingsWindow>,
     ) {
+        self.is_loading = true;
+        cx.notify();
         let app = self.app.clone();
         cx.spawn(async move |entity, cx| {
             let (prompts, projects) =
@@ -99,11 +103,24 @@ impl PromptTabState {
                     if let Ok(list) = projects {
                         window.prompts.projects = list;
                     }
+                    window.prompts.is_loading = false;
                     cx.notify();
                 });
             });
         })
         .detach();
+    }
+
+    pub(crate) fn apply_prompt(&mut self, prompt: Prompt) {
+        if let Some(existing) = self.prompts.iter_mut().find(|p| p.id == prompt.id) {
+            *existing = prompt;
+        } else {
+            self.prompts.push(prompt);
+        }
+    }
+
+    pub(crate) fn remove_prompt(&mut self, id: &str) {
+        self.prompts.retain(|prompt| prompt.id != id);
     }
 
     pub fn render_tab(
@@ -176,12 +193,17 @@ impl PromptTabState {
                         project_id: None,
                     };
                     cx.spawn(async move |cx| {
-                        let _ = client.prompts.update(&id, &pat).await;
-                        let _ = cx.update(|cx| {
-                            let _ = entity.update(cx, |window: &mut SettingsWindow, cx| {
-                                window.prompts.fetch_for(server, client, cx);
+                        if let Ok(prompt) = client.prompts.update(&id, &pat).await {
+                            let _ = cx.update(|cx| {
+                                let mut prompts = Vec::new();
+                                let _ = entity.update(cx, |window: &mut SettingsWindow, cx| {
+                                    window.prompts.apply_prompt(prompt);
+                                    prompts = window.prompts.prompts.clone();
+                                    cx.notify();
+                                });
+                                mirror_prompts_to_app(&app_entity, &server, &prompts, cx);
                             });
-                        });
+                        }
                     })
                     .detach();
                 },
@@ -199,12 +221,17 @@ impl PromptTabState {
                 let server = app_entity.read(cx).settings_server_id();
                 let client = app_entity.read(cx).client_for_selected_server();
                 cx.spawn(async move |cx| {
-                    let _ = client.prompts.delete(&id).await;
-                    let _ = cx.update(|cx| {
-                        let _ = entity.update(cx, |window: &mut SettingsWindow, cx| {
-                            window.prompts.fetch_for(server, client, cx);
+                    if client.prompts.delete(&id).await.is_ok() {
+                        let _ = cx.update(|cx| {
+                            let mut prompts = Vec::new();
+                            let _ = entity.update(cx, |window: &mut SettingsWindow, cx| {
+                                window.prompts.remove_prompt(&id);
+                                prompts = window.prompts.prompts.clone();
+                                cx.notify();
+                            });
+                            mirror_prompts_to_app(&app_entity, &server, &prompts, cx);
                         });
-                    });
+                    }
                 })
                 .detach();
             })
@@ -213,6 +240,7 @@ impl PromptTabState {
         PromptsPage {
             prompts: Rc::from(self.prompts.clone()),
             projects: Rc::from(self.projects.clone()),
+            loading: self.is_loading,
             on_open_add,
             on_open_edit,
             on_toggle,
@@ -313,6 +341,7 @@ impl PromptTabState {
                 window.prompts.action_error = None;
                 cx.notify();
             });
+            let app_for_mirror = app_entity.clone();
             cx.spawn(async move |cx| {
                 let result = match editing_id {
                     Some(id) => {
@@ -322,7 +351,7 @@ impl PromptTabState {
                             enabled: None,
                             project_id: Some(scope),
                         };
-                        client.prompts.update(&id, &patch).await.map(|_| ())
+                        client.prompts.update(&id, &patch).await
                     }
                     None => {
                         let body = CreatePromptRequest {
@@ -330,23 +359,28 @@ impl PromptTabState {
                             content,
                             project_id: scope,
                         };
-                        client.prompts.create(&body).await.map(|_| ())
+                        client.prompts.create(&body).await
                     }
                 };
-                let _ = cx.update(|cx| {
-                    let _ = entity.update(cx, |window: &mut SettingsWindow, cx| {
-                        window.prompts.is_submitting = false;
-                        match result {
-                            Ok(()) => {
-                                window.prompts.is_modal_open = false;
-                                window.prompts.fetch_for(server, client, cx);
-                            }
-                            Err(error) => {
-                                window.prompts.action_error = Some(error.to_string());
-                            }
-                        }
-                        cx.notify();
-                    });
+                let _ = cx.update(|cx| match result {
+                    Ok(prompt) => {
+                        let mut prompts = Vec::new();
+                        let _ = entity.update(cx, |window: &mut SettingsWindow, cx| {
+                            window.prompts.is_submitting = false;
+                            window.prompts.is_modal_open = false;
+                            window.prompts.apply_prompt(prompt);
+                            prompts = window.prompts.prompts.clone();
+                            cx.notify();
+                        });
+                        mirror_prompts_to_app(&app_for_mirror, &server, &prompts, cx);
+                    }
+                    Err(error) => {
+                        let _ = entity.update(cx, |window: &mut SettingsWindow, cx| {
+                            window.prompts.is_submitting = false;
+                            window.prompts.action_error = Some(error.to_string());
+                            cx.notify();
+                        });
+                    }
                 });
             })
             .detach();
@@ -505,6 +539,21 @@ impl PromptTabState {
     }
 }
 
+fn mirror_prompts_to_app(
+    app: &gpui::Entity<ConsoleDesktopApp>,
+    server: &Option<String>,
+    prompts: &[Prompt],
+    cx: &mut App,
+) {
+    let Some(server) = server else {
+        return;
+    };
+    let prompts = prompts.to_vec();
+    let _ = app.update(cx, |app, cx| {
+        app.replace_saved_prompts(server.clone(), prompts, cx)
+    });
+}
+
 /// Two-option segmented selector for the prompt's scope: Global vs one project.
 /// Selecting either side always switches the other side off, so the choice is
 /// never stuck on Global.
@@ -538,12 +587,7 @@ fn scope_segmented(
         .into_any_element()
 }
 
-fn scope_option<F>(
-    text: &'static str,
-    selected: bool,
-    on_click: F,
-    cx: &App,
-) -> gpui::AnyElement
+fn scope_option<F>(text: &'static str, selected: bool, on_click: F, cx: &App) -> gpui::AnyElement
 where
     F: Fn(&mut Window, &mut App) + 'static,
 {

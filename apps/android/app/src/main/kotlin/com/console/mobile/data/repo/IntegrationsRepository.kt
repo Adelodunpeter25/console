@@ -35,7 +35,10 @@ class IntegrationsRepository(
      * and a failed install reads like a failed refresh. Success replaces the
      * rows, so the button flips to Installed with no extra fetch.
      */
-    fun installIntegration(serverId: String, id: String) {
+    fun installIntegration(
+        serverId: String,
+        id: String,
+    ) {
         val api = servers.api(serverId) ?: return
         scope.launch {
             integrationsState.patch(serverId) { it.copy(loading = true, error = null) }

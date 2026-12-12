@@ -12,10 +12,25 @@ sealed class ComposerTrigger {
     abstract val start: Int
     abstract val query: String
 
-    data class Slash(override val start: Int, override val query: String) : ComposerTrigger()
-    data class Mention(override val start: Int, override val query: String) : ComposerTrigger()
-    data class Chat(override val start: Int, override val query: String) : ComposerTrigger()
-    data class Model(override val start: Int, override val query: String) : ComposerTrigger()
+    data class Slash(
+        override val start: Int,
+        override val query: String,
+    ) : ComposerTrigger()
+
+    data class Mention(
+        override val start: Int,
+        override val query: String,
+    ) : ComposerTrigger()
+
+    data class Chat(
+        override val start: Int,
+        override val query: String,
+    ) : ComposerTrigger()
+
+    data class Model(
+        override val start: Int,
+        override val query: String,
+    ) : ComposerTrigger()
 }
 
 /**
@@ -24,7 +39,10 @@ sealed class ComposerTrigger {
  * desktop app; `@` counts anywhere as long as there's no whitespace between it
  * and the cursor.
  */
-fun detectComposerTrigger(text: String, cursor: Int): ComposerTrigger? {
+fun detectComposerTrigger(
+    text: String,
+    cursor: Int,
+): ComposerTrigger? {
     val found = SharedNative.composerTrigger(text, cursor) ?: return null
     val range = found.start until found.end
     return when (found.kind) {
@@ -60,8 +78,7 @@ fun filterChatRefs(
                 slugifyChatTitle(s.title).contains(q) ||
                 s.title.lowercase().contains(q) ||
                 s.id.lowercase().startsWith(q)
-        }
-        .sortedWith(
+        }.sortedWith(
             compareByDescending<console.v1.SessionListItem> { s ->
                 val slug = slugifyChatTitle(s.title)
                 when {

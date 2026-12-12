@@ -17,7 +17,10 @@ class UsageRepository(
         const val STALE_MS = 30_000L
     }
 
-    fun loadAllUsage(serverId: String, force: Boolean = false) {
+    fun loadAllUsage(
+        serverId: String,
+        force: Boolean = false,
+    ) {
         val api = servers.api(serverId) ?: return
         val current = usageState.stateOf(serverId)
         val last = current.lastFetchedAt
@@ -43,7 +46,30 @@ class UsageRepository(
         }
     }
 
-    fun loadUsage(serverId: String, providerId: String) {
+    fun loadStats(
+        serverId: String,
+        days: Int,
+    ) {
+        val api = servers.api(serverId) ?: return
+        scope.launch {
+            usageState.patch(serverId) { it.copy(statsLoading = true, statsDays = days, statsError = null) }
+            try {
+                val stats = withContext(Dispatchers.IO) { api.getUsageStats(days) }
+                // A newer range pick may have landed while this was in flight.
+                usageState.patch(serverId) {
+                    if (it.statsDays != days) it else it.copy(stats = stats, statsLoading = false)
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                usageState.patch(serverId) { it.copy(statsLoading = false, statsError = e.message ?: "Failed to load usage stats") }
+            }
+        }
+    }
+
+    fun loadUsage(
+        serverId: String,
+        providerId: String,
+    ) {
         val api = servers.api(serverId) ?: return
         val current = usageState.stateOf(serverId)
         val cached = current.reports[providerId]
@@ -76,7 +102,10 @@ class UsageRepository(
         }
     }
 
-    fun invalidate(serverId: String, providerId: String? = null) {
+    fun invalidate(
+        serverId: String,
+        providerId: String? = null,
+    ) {
         usageState.invalidate(serverId, providerId)
     }
 }

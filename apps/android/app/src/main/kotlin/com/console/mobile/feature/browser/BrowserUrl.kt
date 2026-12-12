@@ -39,7 +39,8 @@ private fun looksLikeAddress(input: String): Boolean {
 }
 
 /** True for pages worth a lock rather than a "not secure" globe. */
-fun isSecureUrl(url: String): Boolean = when (url.substringBefore(':', "").lowercase()) {
-    "https", "wss", "file", "about", "data" -> true
-    else -> false
-}
+fun isSecureUrl(url: String): Boolean =
+    when (url.substringBefore(':', "").lowercase()) {
+        "https", "wss", "file", "about", "data" -> true
+        else -> false
+    }

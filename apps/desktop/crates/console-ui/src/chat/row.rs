@@ -409,11 +409,18 @@ fn render_run_block(
             crate::chat::visual::VisualCard::new(call_id, visual, visual_selection.clone())
         }))
         .children(htmls.into_iter().map(|(call_id, html)| {
-            crate::chat::html::HtmlCard::new(call_id, view_ref.session_id.clone(), html)
-                .on_open_browser(on_open_browser.clone())
-                .on_open_editor(on_open_editor.clone())
-                .on_wheel(Some(on_wheel.clone()))
-                .live(live)
+            crate::chat::html::HtmlCard::new(
+                format!(
+                    "{}:{call_id}",
+                    view_ref.session_id.as_deref().unwrap_or_default()
+                ),
+                view_ref.session_id.clone(),
+                html,
+            )
+            .on_open_browser(on_open_browser.clone())
+            .on_open_editor(on_open_editor.clone())
+            .on_wheel(Some(on_wheel.clone()))
+            .live(live)
         }))
         .into_any_element()
 }

@@ -18,8 +18,7 @@ import java.io.File
 class SessionUnreadFixtureTest {
     private val moshi = Moshi.Builder().add(WireJsonAdapterFactory()).build()
 
-    private fun fixture(name: String): String =
-        File("../../../proto/testdata/session/$name").readText().trim()
+    private fun fixture(name: String): String = File("../../../proto/testdata/session/$name").readText().trim()
 
     private fun header(
         status: String = "done",
@@ -28,18 +27,20 @@ class SessionUnreadFixtureTest {
     ): SessionListItem {
         val running = status == "working" || status == "running"
         val attention = !running && (status == "needs_attention" || status == "waiting")
-        val rowStatus = when {
-            running -> "running"
-            attention -> "needs_attention"
-            unread -> "unread"
-            status == "done" || status == "completed" -> "done"
-            else -> "quiet"
-        }
-        val readAction = when {
-            unread -> "mark_read"
-            settledAt == null && !running -> "mark_unread"
-            else -> null
-        }
+        val rowStatus =
+            when {
+                running -> "running"
+                attention -> "needs_attention"
+                unread -> "unread"
+                status == "done" || status == "completed" -> "done"
+                else -> "quiet"
+            }
+        val readAction =
+            when {
+                unread -> "mark_read"
+                settledAt == null && !running -> "mark_unread"
+                else -> null
+            }
         return SessionListItem(
             id = "s1",
             title = "Demo",

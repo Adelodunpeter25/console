@@ -32,7 +32,7 @@ type Runtime struct {
 	prompt         PromptFunc
 	queue          QueueControl
 	ceiling        string
-	start          func(string, string, string, string, string, string) error
+	start          func(string, string, string, string, string, string, string) error
 	projectID      string
 	cwd            string
 	sessionID      string
@@ -40,7 +40,7 @@ type Runtime struct {
 }
 
 // NewRuntime builds a console kernel with the console API methods installed.
-func NewRuntime(ports *terminalsvc.PortRegistry, scripts *projectssvc.ProjectScriptsService, sessions *services.SessionService, projects *projectssvc.ProjectService, active func(string) bool, start func(string, string, string, string, string, string) error, abort func(string) bool, prompt PromptFunc, queue QueueControl, projectID, cwd string) (*Runtime, error) {
+func NewRuntime(ports *terminalsvc.PortRegistry, scripts *projectssvc.ProjectScriptsService, sessions *services.SessionService, projects *projectssvc.ProjectService, active func(string) bool, start func(string, string, string, string, string, string, string) error, abort func(string) bool, prompt PromptFunc, queue QueueControl, projectID, cwd string) (*Runtime, error) {
 	r := &Runtime{ports: ports, scripts: scripts, sessions: sessions, projects: projects, active: active, abort: abort, prompt: prompt, queue: queue, start: start, projectID: projectID, cwd: cwd}
 	methods := kernelMethods(r)
 	kernel, err := jskernel.New(jskernel.Options{

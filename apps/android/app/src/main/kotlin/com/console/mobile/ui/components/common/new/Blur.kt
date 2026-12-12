@@ -46,33 +46,37 @@ fun BoxScope.BlurredHeaderScrim(
 ) {
     if (hazeState != null) {
         Box(
-            modifier = Modifier
-                .matchParentSize()
-                .hazeEffect(
-                    state = hazeState,
-                    style = HazeStyle(
-                        backgroundColor = backgroundColor,
-                        tint = HazeTint(backgroundColor.copy(alpha = 0.65f)),
-                        blurRadius = blurRadius,
-                    ),
-                ) {
-                    progressive = HazeProgressive.verticalGradient(
-                        startIntensity = 1f,
-                        endIntensity = 0f,
-                    )
-                },
+            modifier =
+                Modifier
+                    .matchParentSize()
+                    .hazeEffect(
+                        state = hazeState,
+                        style =
+                            HazeStyle(
+                                backgroundColor = backgroundColor,
+                                tint = HazeTint(backgroundColor.copy(alpha = 0.65f)),
+                                blurRadius = blurRadius,
+                            ),
+                    ) {
+                        progressive =
+                            HazeProgressive.verticalGradient(
+                                startIntensity = 1f,
+                                endIntensity = 0f,
+                            )
+                    },
         )
     } else {
         Box(
-            modifier = Modifier
-                .matchParentSize()
-                .background(
-                    Brush.verticalGradient(
-                        0.0f to backgroundColor.copy(alpha = 0.95f),
-                        0.75f to backgroundColor.copy(alpha = 0.85f),
-                        1.0f to backgroundColor.copy(alpha = 0.65f),
-                    )
-                ),
+            modifier =
+                Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to backgroundColor.copy(alpha = 0.95f),
+                            0.75f to backgroundColor.copy(alpha = 0.85f),
+                            1.0f to backgroundColor.copy(alpha = 0.65f),
+                        ),
+                    ),
         )
     }
 }
@@ -92,33 +96,37 @@ fun BlurredBottomBar(
     Box(modifier = modifier.fillMaxWidth()) {
         if (hazeState != null) {
             Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .hazeEffect(
-                        state = hazeState,
-                        style = HazeStyle(
-                            backgroundColor = backgroundColor,
-                            tint = HazeTint(backgroundColor.copy(alpha = 0.72f)),
-                            blurRadius = blurRadius,
-                        ),
-                    ) {
-                        progressive = HazeProgressive.verticalGradient(
-                            startIntensity = 0f,
-                            endIntensity = 1f,
-                        )
-                    },
+                modifier =
+                    Modifier
+                        .matchParentSize()
+                        .hazeEffect(
+                            state = hazeState,
+                            style =
+                                HazeStyle(
+                                    backgroundColor = backgroundColor,
+                                    tint = HazeTint(backgroundColor.copy(alpha = 0.72f)),
+                                    blurRadius = blurRadius,
+                                ),
+                        ) {
+                            progressive =
+                                HazeProgressive.verticalGradient(
+                                    startIntensity = 0f,
+                                    endIntensity = 1f,
+                                )
+                        },
             )
         } else {
             Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0.0f to backgroundColor.copy(alpha = 0.70f),
-                            0.35f to backgroundColor.copy(alpha = 0.92f),
-                            1.0f to backgroundColor,
-                        )
-                    ),
+                modifier =
+                    Modifier
+                        .matchParentSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0.0f to backgroundColor.copy(alpha = 0.70f),
+                                0.35f to backgroundColor.copy(alpha = 0.92f),
+                                1.0f to backgroundColor,
+                            ),
+                        ),
             )
         }
         content()

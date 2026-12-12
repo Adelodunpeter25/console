@@ -5,7 +5,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import com.console.mobile.ui.theme.ConsoleColors
 
-/**
+/*
  * The token vocabulary and per-language rules the code viewer highlights with.
  * This is the only highlighter in the app — it runs inside Sora's
  * `AnalyzeManager` (see CodeViewer.kt), which runs the analysis on a background
@@ -15,23 +15,96 @@ import com.console.mobile.ui.theme.ConsoleColors
 /** Identifiers coloured as keywords. A single union across languages: the
  * analyser is deliberately language-agnostic, so `class` in CSS and `class` in
  * Kotlin both highlight rather than maintaining per-language keyword tables. */
-val CODE_KEYWORDS = setOf(
-    "as", "break", "case", "catch", "class", "const", "continue", "data", "do",
-    "else", "enum", "export", "extends", "false", "finally", "for", "from", "fun",
-    "if", "implements", "import", "in", "interface", "is", "nil", "null", "object",
-    "package", "private", "protected", "public", "return", "sealed", "struct",
-    "super", "this", "throw", "true", "try", "type", "typeof", "val", "var",
-    "when", "while", "yield", "fn", "let", "mut", "use", "mod", "impl", "match",
-    "def", "lambda", "with", "pass", "raise", "await", "async", "new", "delete",
-    "switch", "default", "static", "final", "void", "int", "float", "double",
-    "boolean", "string", "select", "where", "from", "table", "yes", "no", "on", "off",
-)
+val CODE_KEYWORDS =
+    setOf(
+        "as",
+        "break",
+        "case",
+        "catch",
+        "class",
+        "const",
+        "continue",
+        "data",
+        "do",
+        "else",
+        "enum",
+        "export",
+        "extends",
+        "false",
+        "finally",
+        "for",
+        "from",
+        "fun",
+        "if",
+        "implements",
+        "import",
+        "in",
+        "interface",
+        "is",
+        "nil",
+        "null",
+        "object",
+        "package",
+        "private",
+        "protected",
+        "public",
+        "return",
+        "sealed",
+        "struct",
+        "super",
+        "this",
+        "throw",
+        "true",
+        "try",
+        "type",
+        "typeof",
+        "val",
+        "var",
+        "when",
+        "while",
+        "yield",
+        "fn",
+        "let",
+        "mut",
+        "use",
+        "mod",
+        "impl",
+        "match",
+        "def",
+        "lambda",
+        "with",
+        "pass",
+        "raise",
+        "await",
+        "async",
+        "new",
+        "delete",
+        "switch",
+        "default",
+        "static",
+        "final",
+        "void",
+        "int",
+        "float",
+        "double",
+        "boolean",
+        "string",
+        "select",
+        "where",
+        "from",
+        "table",
+        "yes",
+        "no",
+        "on",
+        "off",
+    )
 
 /** Strings, comments and numbers in one pass, so the analyser needs a single
  * scan per line rather than a per-category pass. */
-val CODE_TOKEN_REGEX = Regex(
-    """"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`|//.*|#.*|/\*.*?\*/|\b\d[\d_]*(?:\.\d+)?\b|\b[A-Za-z_][A-Za-z0-9_.-]*\b"""
-)
+val CODE_TOKEN_REGEX =
+    Regex(
+        """"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`|//.*|#.*|/\*.*?\*/|\b\d[\d_]*(?:\.\d+)?\b|\b[A-Za-z_][A-Za-z0-9_.-]*\b""",
+    )
 
 /** `key = value` / `key: value` at the head of a line. */
 val KEY_LINE_REGEX = Regex("""^(\s*)([A-Za-z0-9_.\-]+)(\s*[:=])""")
@@ -46,22 +119,97 @@ val SECTION_LANGUAGES = setOf("toml", "ini", "cfg")
  * Natural language / documentation / plain text formats (e.g. md, txt, log, csv) are intentionally
  * omitted so normal English prose words ("is", "as", "for", capitalized words) do not get false-positive
  * keyword or class styling. */
-val HIGHLIGHTABLE_LANGUAGES = setOf(
-    "kt", "kts", "kotlin", "java", "scala", "groovy", "dart", "swift",
-    "c", "cpp", "cc", "cxx", "h", "hpp", "hh", "hxx", "rs", "rust", "go", "golang", "zig",
-    "js", "jsx", "mjs", "cjs", "javascript",
-    "ts", "tsx", "mts", "cts", "typescript",
-    "py", "pyw", "python",
-    "rb", "ruby", "php", "lua", "r", "pl", "pm", "perl",
-    "sh", "bash", "zsh", "fish", "bat", "cmd", "ps1", "powershell",
-    "json", "jsonc", "json5",
-    "yaml", "yml",
-    "toml", "ini", "cfg", "conf", "env", "properties",
-    "xml", "html", "htm", "svg", "css", "scss", "sass", "less",
-    "sql", "graphql", "gql", "proto", "protobuf",
-    "docker", "dockerfile", "make", "makefile", "cmake", "gradle",
-    "sol", "ex", "exs", "erl", "hs", "ml", "clj", "vim",
-)
+val HIGHLIGHTABLE_LANGUAGES =
+    setOf(
+        "kt",
+        "kts",
+        "kotlin",
+        "java",
+        "scala",
+        "groovy",
+        "dart",
+        "swift",
+        "c",
+        "cpp",
+        "cc",
+        "cxx",
+        "h",
+        "hpp",
+        "hh",
+        "hxx",
+        "rs",
+        "rust",
+        "go",
+        "golang",
+        "zig",
+        "js",
+        "jsx",
+        "mjs",
+        "cjs",
+        "javascript",
+        "ts",
+        "tsx",
+        "mts",
+        "cts",
+        "typescript",
+        "py",
+        "pyw",
+        "python",
+        "rb",
+        "ruby",
+        "php",
+        "lua",
+        "r",
+        "pl",
+        "pm",
+        "perl",
+        "sh",
+        "bash",
+        "zsh",
+        "fish",
+        "bat",
+        "cmd",
+        "ps1",
+        "powershell",
+        "json",
+        "jsonc",
+        "json5",
+        "yaml",
+        "yml",
+        "toml",
+        "ini",
+        "cfg",
+        "conf",
+        "env",
+        "properties",
+        "xml",
+        "html",
+        "htm",
+        "svg",
+        "css",
+        "scss",
+        "sass",
+        "less",
+        "sql",
+        "graphql",
+        "gql",
+        "proto",
+        "protobuf",
+        "docker",
+        "dockerfile",
+        "make",
+        "makefile",
+        "cmake",
+        "gradle",
+        "sol",
+        "ex",
+        "exs",
+        "erl",
+        "hs",
+        "ml",
+        "clj",
+        "vim",
+    )
 
 fun isHighlightableLanguage(language: String?): Boolean {
     if (language.isNullOrBlank()) return false
@@ -94,7 +242,10 @@ private val COMMENT_STYLE = SpanStyle(color = ConsoleColors.Syntax.Comment)
 private val BUILTIN_STYLE = SpanStyle(color = ConsoleColors.Syntax.Builtin)
 private val CLASS_NAME_STYLE = SpanStyle(color = ConsoleColors.Syntax.ClassName)
 
-fun highlightCodeLine(line: String, language: String = ""): AnnotatedString {
+fun highlightCodeLine(
+    line: String,
+    language: String = "",
+): AnnotatedString {
     val displayText = line.ifEmpty { " " }
     if (line.isEmpty() || !isHighlightableLanguage(language)) return AnnotatedString(displayText)
 
@@ -122,18 +273,19 @@ fun highlightCodeLine(line: String, language: String = ""): AnnotatedString {
             val tokenStart = m.range.first
             val tokenEnd = m.range.last + 1
 
-            val style = when {
-                token.startsWith("//") || token.startsWith("#") || token.startsWith("/*") -> COMMENT_STYLE
-                token.startsWith("\"") || token.startsWith("'") || token.startsWith("`") -> STRING_STYLE
-                token.firstOrNull()?.isDigit() == true -> NUMBER_STYLE
-                token in CODE_KEYWORDS -> KEYWORD_STYLE
-                token.firstOrNull()?.isUpperCase() == true -> CLASS_NAME_STYLE
-                else -> {
-                    var j = m.range.last + 1
-                    while (j < line.length && line[j].isWhitespace()) j++
-                    if (j < line.length && line[j] == '(') BUILTIN_STYLE else null
+            val style =
+                when {
+                    token.startsWith("//") || token.startsWith("#") || token.startsWith("/*") -> COMMENT_STYLE
+                    token.startsWith("\"") || token.startsWith("'") || token.startsWith("`") -> STRING_STYLE
+                    token.firstOrNull()?.isDigit() == true -> NUMBER_STYLE
+                    token in CODE_KEYWORDS -> KEYWORD_STYLE
+                    token.firstOrNull()?.isUpperCase() == true -> CLASS_NAME_STYLE
+                    else -> {
+                        var j = m.range.last + 1
+                        while (j < line.length && line[j].isWhitespace()) j++
+                        if (j < line.length && line[j] == '(') BUILTIN_STYLE else null
+                    }
                 }
-            }
             if (style != null) {
                 addStyle(style, tokenStart, tokenEnd)
             }
@@ -141,7 +293,10 @@ fun highlightCodeLine(line: String, language: String = ""): AnnotatedString {
     }
 }
 
-fun highlightCode(code: String, language: String = ""): AnnotatedString {
+fun highlightCode(
+    code: String,
+    language: String = "",
+): AnnotatedString {
     if (!isHighlightableLanguage(language)) return AnnotatedString(code)
     val lines = code.split("\n")
     return buildAnnotatedString {
@@ -151,4 +306,3 @@ fun highlightCode(code: String, language: String = ""): AnnotatedString {
         }
     }
 }
-

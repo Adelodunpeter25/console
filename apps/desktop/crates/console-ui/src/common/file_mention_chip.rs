@@ -124,6 +124,7 @@ pub(crate) struct InlineFileMention {
 struct MentionIconLayout {
     /// Set for an `[Image N]` chip, so a click can open that image.
     image_number: Option<usize>,
+    path: String,
     spacer_range: Range<usize>,
     chip_range: Range<usize>,
     icon: gpui::AnyElement,
@@ -160,6 +161,8 @@ pub(crate) struct InlineFileMentionText {
         gpui::Entity<crate::common::image_hover::ImageChipHover>,
         Vec<console_core::ImageAttachment>,
     )>,
+    /// Hover state for pasted-text and file chips.
+    text_hover: Option<gpui::Entity<crate::common::text_hover::TextChipHover>>,
 }
 
 impl InlineFileMentionText {
@@ -170,7 +173,16 @@ impl InlineFileMentionText {
             selection: None,
             on_image_click: None,
             image_hover: None,
+            text_hover: None,
         }
+    }
+
+    pub(crate) fn text_hover(
+        mut self,
+        state: gpui::Entity<crate::common::text_hover::TextChipHover>,
+    ) -> Self {
+        self.text_hover = Some(state);
+        self
     }
 
     pub(crate) fn image_hover(
@@ -327,6 +339,7 @@ impl Element for InlineFileMentionText {
                     .path
                     .strip_prefix(console_shared::composer::mentions::IMAGE_PATH_PREFIX)
                     .and_then(|n| n.parse().ok()),
+                path: m.path.clone(),
                 spacer_range: m.spacer_range,
                 chip_range: m.chip_range,
                 icon,
@@ -402,6 +415,33 @@ impl Element for InlineFileMentionText {
                 gpui::Point::new(offset.x.round(), offset.y.round()),
                 |window| mention_icon.icon.prepaint(window, cx),
             );
+        }
+
+        if let Some(state) = &self.text_hover {
+            let theme = Theme::current(cx);
+            let icons = &layout_state.mention_icons;
+            let card = crate::common::text_hover::open_card(
+                state,
+                |path| {
+                    let chip = icons.iter().find(|m| m.path == path)?;
+                    range_rects(&layout, &chip.chip_range, 0.0, 2.0)
+                        .first()
+                        .copied()
+                },
+                theme,
+                cx,
+            );
+            if let Some(mut card) = card {
+                card.layout_as_root(
+                    gpui::size(
+                        gpui::AvailableSpace::Definite(window.viewport_size().width),
+                        gpui::AvailableSpace::Definite(window.viewport_size().height),
+                    ),
+                    window,
+                    cx,
+                );
+                window.defer_draw(card, gpui::Point::default(), 100, None);
+            }
         }
 
         if let Some((state, attachments)) = &self.image_hover {
@@ -497,6 +537,31 @@ impl Element for InlineFileMentionText {
         );
         for mention_icon in &mut layout_state.mention_icons {
             mention_icon.icon.paint(window, cx);
+        }
+
+        if let Some(state) = self.text_hover.clone() {
+            let chips: Vec<(String, Vec<Bounds<gpui::Pixels>>)> = layout_state
+                .mention_icons
+                .iter()
+                .filter(|m| crate::common::text_hover::previewable(&m.path))
+                .map(|m| {
+                    (
+                        m.path.clone(),
+                        range_rects(&layout, &m.chip_range, 0.0, 2.0),
+                    )
+                })
+                .collect();
+            crate::common::text_hover::dismiss_on_scroll(window, state.clone());
+            window.on_mouse_event(move |event: &gpui::MouseMoveEvent, phase, _window, cx| {
+                if phase != gpui::DispatchPhase::Bubble {
+                    return;
+                }
+                let hovered = chips
+                    .iter()
+                    .find(|(_, rects)| rects.iter().any(|r| r.contains(&event.position)))
+                    .map(|(path, _)| path.clone());
+                state.update(cx, |hover, cx| hover.hover_chip(hovered, cx));
+            });
         }
 
         if self.on_image_click.is_some() || self.image_hover.is_some() {

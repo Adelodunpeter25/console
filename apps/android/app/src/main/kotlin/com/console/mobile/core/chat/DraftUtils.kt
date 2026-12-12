@@ -4,7 +4,6 @@ import com.console.mobile.SharedNative
 import com.console.mobile.core.util.folderName
 import console.v1.ProjectInfo
 import console.v1.SessionListItem
-import com.console.mobile.data.model.SessionStatus
 
 /** Client-only id of a new chat that has no server session until its first send. */
 const val NEW_CHAT_PREFIX = "new-chat:"
@@ -14,8 +13,7 @@ fun newChatId(): String = NEW_CHAT_PREFIX + "draft"
 
 fun isNewChatId(id: String?): Boolean = id != null && id.startsWith(NEW_CHAT_PREFIX)
 
-fun isDraftSession(state: ChatSessionState): Boolean =
-    state.input.trim().isNotEmpty() || state.attachments.isNotEmpty()
+fun isDraftSession(state: ChatSessionState): Boolean = state.input.trim().isNotEmpty() || state.attachments.isNotEmpty()
 
 /**
  * The unsent drafts the chat list shows as rows of their own. The list is
@@ -23,16 +21,17 @@ fun isDraftSession(state: ChatSessionState): Boolean =
  * streaming a reply changes its state many times a second, and none of that
  * is a draft.
  */
-fun draftChatsForList(chats: Map<String, ChatSessionState>): Map<String, ChatSessionState> =
-    chats.filter { (id, state) -> !isNewChatId(id) && state.turns.isEmpty() && isDraftSession(state) }
+fun draftChatsForList(chats: Map<String, ChatSessionState>): Map<String, ChatSessionState> = chats.filter { (id, state) -> !isNewChatId(id) && state.turns.isEmpty() && isDraftSession(state) }
 
 /** Ids of every chat with an unsent draft, for the pencil on its row. */
-fun draftChatIds(chats: Map<String, ChatSessionState>): Set<String> =
-    chats.filterValues { isDraftSession(it) }.keys
+fun draftChatIds(chats: Map<String, ChatSessionState>): Set<String> = chats.filterValues { isDraftSession(it) }.keys
 
 private val WHITESPACE_REGEX = Regex("\\s+")
 
-fun draftPreview(state: ChatSessionState, maxLen: Int = 48): String {
+fun draftPreview(
+    state: ChatSessionState,
+    maxLen: Int = 48,
+): String {
     val text = state.input.trim().replace(WHITESPACE_REGEX, " ")
     if (text.isNotEmpty()) {
         return if (text.length > maxLen) "Draft: ${text.take(maxLen)}…" else "Draft: $text"
@@ -71,8 +70,7 @@ data class GroupedProjectSection(
 )
 
 /** Capitalises the first letter only, like the desktop sidebar; the rest keeps what the user typed. */
-fun formatProjectTitle(name: String): String =
-    name.trim().replaceFirstChar { it.uppercaseChar() }
+fun formatProjectTitle(name: String): String = name.trim().replaceFirstChar { it.uppercaseChar() }
 
 fun buildGroupedProjectSections(
     sessions: List<SessionListItem>,
@@ -85,21 +83,25 @@ fun buildGroupedProjectSections(
 
     // Drafts on 0-message chats group like any other session; a draft whose
     // chat has no server header yet gets an ephemeral one so the row survives.
-    val draftEntries = draftSessions.filter { (id, s) ->
-        !isNewChatId(id) && s.turns.isEmpty() && isDraftSession(s)
-    }
+    val draftEntries =
+        draftSessions.filter { (id, s) ->
+            !isNewChatId(id) && s.turns.isEmpty() && isDraftSession(s)
+        }
     val draftUpdatedAt = draftEntries.mapValues { it.value.draftUpdatedAt }
 
     val seenIds = mutableSetOf<String>()
-    val allSessions = filteredSessions.map { s ->
-        draftUpdatedAt[s.id]?.let { s.copy(updated_at = it) } ?: s
-    }.filter { s ->
-        if (s.id in seenIds) false
-        else {
-            seenIds.add(s.id)
-            true
-        }
-    }.toMutableList()
+    val allSessions =
+        filteredSessions
+            .map { s ->
+                draftUpdatedAt[s.id]?.let { s.copy(updated_at = it) } ?: s
+            }.filter { s ->
+                if (s.id in seenIds) {
+                    false
+                } else {
+                    seenIds.add(s.id)
+                    true
+                }
+            }.toMutableList()
     for ((id, draftState) in draftEntries) {
         if (allSessions.none { it.id == id }) {
             val fallbackProj = projects.firstOrNull()
@@ -131,15 +133,18 @@ fun buildGroupedProjectSections(
 
     // Settled chats leave every active section and gather in their own
     // Settled section at the bottom, most recently settled first.
-    val (activeIndices, settledIndices) = SharedNative.partitionSettled(
-        allSessions.map { (it.settled_at ?: 0L) > 0 },
-        allSessions.map { it.settled_at ?: 0L },
-    )
+    val (activeIndices, settledIndices) =
+        SharedNative.partitionSettled(
+            allSessions.map { (it.settled_at ?: 0L) > 0 },
+            allSessions.map { it.settled_at ?: 0L },
+        )
     val activeSessions = activeIndices.map { allSessions[it] }
     val settledSessions = settledIndices.map { allSessions[it] }
 
-    val pinnedSessions = activeSessions.filter { (it.pinned_at ?: 0L) > 0 }
-        .sortedByDescending { it.pinned_at }
+    val pinnedSessions =
+        activeSessions
+            .filter { (it.pinned_at ?: 0L) > 0 }
+            .sortedByDescending { it.pinned_at }
     val groupable = activeSessions.filter { (it.pinned_at ?: 0L) <= 0 }
 
     // Session-to-project resolution stays local: a project link wins, but a
@@ -147,61 +152,73 @@ fun buildGroupedProjectSections(
     val names = mutableMapOf<String?, String>()
     val createdAtByProject = LinkedHashMap<String, Long>()
     projects.forEach { createdAtByProject.putIfAbsent(it.id, it.created_at) }
-    val keys = groupable.map { session ->
-        val project = if (session.project_id == null) null else projects.firstOrNull { p ->
-            (session.cwd.isNotEmpty() && (p.path == session.cwd || session.cwd.startsWith("${p.path}/"))) ||
-                p.id == session.project_id
+    val keys =
+        groupable.map { session ->
+            val project =
+                if (session.project_id == null) {
+                    null
+                } else {
+                    projects.firstOrNull { p ->
+                        (session.cwd.isNotEmpty() && (p.path == session.cwd || session.cwd.startsWith("${p.path}/"))) ||
+                            p.id == session.project_id
+                    }
+                }
+            val key = (project?.id ?: session.project_id)?.takeIf { it.isNotEmpty() }
+            if (key != null) createdAtByProject.putIfAbsent(key, Long.MIN_VALUE)
+            val name =
+                if (key == null) {
+                    "General"
+                } else {
+                    val raw = project?.name ?: folderName(session.cwd).ifBlank { "General" }
+                    formatProjectTitle(raw)
+                }
+            names.putIfAbsent(key, name)
+            key
         }
-        val key = (project?.id ?: session.project_id)?.takeIf { it.isNotEmpty() }
-        if (key != null) createdAtByProject.putIfAbsent(key, Long.MIN_VALUE)
-        val name = if (key == null) "General" else {
-            val raw = project?.name ?: folderName(session.cwd).ifBlank { "General" }
-            formatProjectTitle(raw)
-        }
-        names.putIfAbsent(key, name)
-        key
-    }
 
-    val grouped = SharedNative.groupByProject(
-        keys,
-        groupable.map { maxOf(it.updated_at, it.created_at) },
-        createdAtByProject.keys.toList(),
-        createdAtByProject.values.toList(),
-    )
-    val sections = grouped.map { (key, indices) ->
-        GroupedProjectSection(
-            projectId = key,
-            projectName = names[key] ?: "General",
-            data = indices.map { groupable[it] },
-            latestAt = key?.let { createdAtByProject[it] } ?: Long.MIN_VALUE,
+    val grouped =
+        SharedNative.groupByProject(
+            keys,
+            groupable.map { maxOf(it.updated_at, it.created_at) },
+            createdAtByProject.keys.toList(),
+            createdAtByProject.values.toList(),
         )
-    }
+    val sections =
+        grouped.map { (key, indices) ->
+            GroupedProjectSection(
+                projectId = key,
+                projectName = names[key] ?: "General",
+                data = indices.map { groupable[it] },
+                latestAt = key?.let { createdAtByProject[it] } ?: Long.MIN_VALUE,
+            )
+        }
 
     // Pinned sits at the absolute top.
-    val ordered = buildList {
-        if (pinnedSessions.isNotEmpty()) {
-            add(
-                GroupedProjectSection(
-                    projectId = "pinned",
-                    projectName = "Pinned",
-                    data = pinnedSessions,
-                    latestAt = Long.MAX_VALUE,
-                ),
-            )
+    val ordered =
+        buildList {
+            if (pinnedSessions.isNotEmpty()) {
+                add(
+                    GroupedProjectSection(
+                        projectId = "pinned",
+                        projectName = "Pinned",
+                        data = pinnedSessions,
+                        latestAt = Long.MAX_VALUE,
+                    ),
+                )
+            }
+            addAll(sections)
+            // Settled always last, like desktop, below every active section.
+            if (settledSessions.isNotEmpty()) {
+                add(
+                    GroupedProjectSection(
+                        projectId = "settled",
+                        projectName = "Settled",
+                        data = settledSessions,
+                        latestAt = Long.MIN_VALUE,
+                    ),
+                )
+            }
         }
-        addAll(sections)
-        // Settled always last, like desktop, below every active section.
-        if (settledSessions.isNotEmpty()) {
-            add(
-                GroupedProjectSection(
-                    projectId = "settled",
-                    projectName = "Settled",
-                    data = settledSessions,
-                    latestAt = Long.MIN_VALUE,
-                ),
-            )
-        }
-    }
     return ordered
 }
 
@@ -225,7 +242,11 @@ fun projectForSession(
  * wins; the project's branch is the main checkout's and is only right for chats
  * working in it.
  */
-fun sessionBranch(worktreeBranch: String?, projectId: String?, projectBranches: Map<String, String>): String? {
+fun sessionBranch(
+    worktreeBranch: String?,
+    projectId: String?,
+    projectBranches: Map<String, String>,
+): String? {
     worktreeBranch?.takeIf { it.isNotBlank() }?.let { return it }
     return projectId?.let { projectBranches[it] }?.ifBlank { null }
 }
@@ -234,14 +255,16 @@ fun sessionBranch(worktreeBranch: String?, projectId: String?, projectBranches: 
  * Placeholder titles the server's autotitle treats as unset. Kept for
  * display fallbacks; pending state itself comes from the server.
  */
-fun isGenericTitle(title: String): Boolean = title.trim() in setOf(
-    "",
-    "New Session",
-    "New mobile session",
-    "New Chat",
-    "New chat",
-    "Untitled",
-)
+fun isGenericTitle(title: String): Boolean =
+    title.trim() in
+        setOf(
+            "",
+            "New Session",
+            "New mobile session",
+            "New Chat",
+            "New chat",
+            "Untitled",
+        )
 
 /**
  * The session's title is still a placeholder but the first prompt is already

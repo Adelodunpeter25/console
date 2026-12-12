@@ -15,17 +15,19 @@ import java.io.File
  * proto/testdata/favorites and are shared by Go, Rust, and Kotlin.
  */
 class FavoritesFixtureTest {
-    private val moshi: Moshi = Moshi.Builder()
-        .add(WireJsonAdapterFactory())
-        .build()
-    private val listAdapter = moshi.adapter<List<ModelFavorite>>(
-        Types.newParameterizedType(List::class.java, ModelFavorite::class.java),
-    )
+    private val moshi: Moshi =
+        Moshi
+            .Builder()
+            .add(WireJsonAdapterFactory())
+            .build()
+    private val listAdapter =
+        moshi.adapter<List<ModelFavorite>>(
+            Types.newParameterizedType(List::class.java, ModelFavorite::class.java),
+        )
     private val setResponseAdapter = moshi.adapter(SetFavoriteResponse::class.java)
     private val favoriteAdapter = moshi.adapter(ModelFavorite::class.java)
 
-    private fun fixture(name: String): String =
-        File("../../../proto/testdata/favorites/$name").readText().trim()
+    private fun fixture(name: String): String = File("../../../proto/testdata/favorites/$name").readText().trim()
 
     @Test
     fun decodesGoldenListFixture() {

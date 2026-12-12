@@ -7,8 +7,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.viewinterop.AndroidView
 import com.console.mobile.ui.theme.ConsoleColors
-import com.console.mobile.ui.theme.NewTheme
 import com.console.mobile.ui.theme.ConsoleDimens
+import com.console.mobile.ui.theme.NewTheme
 import io.github.rosemoe.sora.lang.EmptyLanguage
 import io.github.rosemoe.sora.lang.Language
 import io.github.rosemoe.sora.lang.analysis.AnalyzeManager
@@ -34,7 +34,9 @@ import io.github.rosemoe.sora.widget.schemes.EditorColorScheme
  * sits directly on the screen (no boxed card). Used by the file viewer,
  * chat code blocks and the diff viewer.
  */
-class ConsoleColorScheme(gutter: androidx.compose.ui.graphics.Color = NewTheme.Background) : EditorColorScheme() {
+class ConsoleColorScheme(
+    gutter: androidx.compose.ui.graphics.Color = NewTheme.Background,
+) : EditorColorScheme() {
     init {
         applyDefault()
         val s = ConsoleColors.Syntax
@@ -69,7 +71,11 @@ class ConsoleColorScheme(gutter: androidx.compose.ui.graphics.Color = NewTheme.B
     override fun isDark(): Boolean = true
 }
 
-private fun soraColorId(token: String, line: String, matchEnd: Int): Int {
+private fun soraColorId(
+    token: String,
+    line: String,
+    matchEnd: Int,
+): Int {
     if (token.startsWith("//") || token.startsWith("#") || token.startsWith("/*")) {
         return EditorColorScheme.COMMENT
     }
@@ -98,7 +104,10 @@ class ConsoleAnalyzeManager(
     private val addLines: Set<Int>,
     private val removeLines: Set<Int>,
 ) : SimpleAnalyzeManager<Any?>() {
-    override fun analyze(text: StringBuilder, delegate: Delegate<Any?>): Styles {
+    override fun analyze(
+        text: StringBuilder,
+        delegate: Delegate<Any?>,
+    ): Styles {
         val builder = MappedSpans.Builder()
         val raw = text.toString()
         val lines = raw.split("\n")
@@ -107,7 +116,8 @@ class ConsoleAnalyzeManager(
                 if (index % 200 == 0 && delegate.isCancelled) return@forEachIndexed
                 // TOML/INI section header: whole line in type color.
                 if (language in SECTION_LANGUAGES &&
-                    line.trim().startsWith("[") && line.trim().endsWith("]")
+                    line.trim().startsWith("[") &&
+                    line.trim().endsWith("]")
                 ) {
                     builder.addIfNeeded(index, 0, TextStyle.makeStyle(EditorColorScheme.IDENTIFIER_NAME))
                     return@forEachIndexed
@@ -118,7 +128,11 @@ class ConsoleAnalyzeManager(
                     if (keyMatch != null) {
                         val keyStart = keyMatch.groupValues[1].length
                         builder.addIfNeeded(index, keyStart, TextStyle.makeStyle(EditorColorScheme.FUNCTION_NAME))
-                        builder.addIfNeeded(index, keyStart + keyMatch.groupValues[2].length, TextStyle.makeStyle(EditorColorScheme.TEXT_NORMAL))
+                        builder.addIfNeeded(
+                            index,
+                            keyStart + keyMatch.groupValues[2].length,
+                            TextStyle.makeStyle(EditorColorScheme.TEXT_NORMAL),
+                        )
                         cursor = keyMatch.range.last + 1
                     }
                 }
@@ -148,7 +162,9 @@ class ConsoleLanguage(
     private val emptyFallback = EmptyLanguage()
 
     override fun getAnalyzeManager(): AnalyzeManager = manager
+
     override fun getInterruptionLevel(): Int = Language.INTERRUPTION_LEVEL_NONE
+
     @Throws(CompletionCancelledException::class)
     override fun requireAutoComplete(
         content: ContentReference,
@@ -157,18 +173,32 @@ class ConsoleLanguage(
         extraArguments: Bundle,
     ) {
     }
-    override fun getIndentAdvance(content: ContentReference, line: Int, column: Int): Int = 0
+
+    override fun getIndentAdvance(
+        content: ContentReference,
+        line: Int,
+        column: Int,
+    ): Int = 0
+
     override fun useTab(): Boolean = false
+
     override fun getFormatter(): Formatter = emptyFallback.formatter
+
     override fun getSymbolPairs(): SymbolPairMatch = EmptyLanguage.EMPTY_SYMBOL_PAIRS
+
     override fun getNewlineHandlers(): Array<NewlineHandler> = emptyArray()
+
     override fun destroy() {
         manager.destroy()
     }
 }
 
 /** Jump once per (text, line): `update` runs on every recomposition and must not fight the user's scrolling. */
-private fun scrollToLine(editor: CodeEditor, code: String, line: Int?) {
+private fun scrollToLine(
+    editor: CodeEditor,
+    code: String,
+    line: Int?,
+) {
     if (line == null) return
     val key = code.hashCode() to line
     if (editor.tag == key) return
@@ -182,7 +212,7 @@ fun CodeViewer(
     language: String = "",
     modifier: Modifier = Modifier,
     showLineNumbers: Boolean = true,
-    fontSizeSp: Float = ConsoleDimens.CodeFontSizeSp,
+    fontSizeSp: Float = ConsoleDimens.CODE_FONT_SIZE_SP,
     addLines: Set<Int> = emptySet(),
     removeLines: Set<Int> = emptySet(),
     /** What the viewer sits on, so the pinned line-number gutter blends in. */
@@ -191,9 +221,10 @@ fun CodeViewer(
     jumpToLine: Int? = null,
 ) {
     val colorScheme = remember(gutterColor) { ConsoleColorScheme(gutterColor) }
-    val soraLanguage = remember(language, addLines, removeLines) {
-        ConsoleLanguage(language, addLines, removeLines)
-    }
+    val soraLanguage =
+        remember(language, addLines, removeLines) {
+            ConsoleLanguage(language, addLines, removeLines)
+        }
     val typeface = rememberJetBrainsMonoTypeface()
     AndroidView(
         modifier = modifier,

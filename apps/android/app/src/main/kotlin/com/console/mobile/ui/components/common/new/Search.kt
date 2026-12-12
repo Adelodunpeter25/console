@@ -45,10 +45,12 @@ fun SearchInput(
     placeholder: String = "Search",
 ) {
     Row(
-        modifier = modifier.height(48.dp)
-            .clip(RoundedCornerShape(NewTheme.InputRadius))
-            .background(NewTheme.Card)
-            .padding(horizontal = 14.dp),
+        modifier =
+            modifier
+                .height(48.dp)
+                .clip(RoundedCornerShape(NewTheme.InputRadius))
+                .background(NewTheme.Card)
+                .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(TablerIcons.Outline.Search, contentDescription = null, tint = NewTheme.TextMuted, modifier = Modifier.size(18.dp))
@@ -70,14 +72,15 @@ fun SearchInput(
             val focus = LocalFocusManager.current
             val keyboard = LocalSoftwareKeyboardController.current
             Box(
-                modifier = Modifier.size(24.dp).clip(CircleShape).clickable(onClickLabel = "Clear") {
-                    onValueChange("")
-                    // Closing the keyboard is part of clearing: leaving it up
-                    // over an empty field suggests more typing is expected,
-                    // and the results are already back to the unfiltered list.
-                    focus.clearFocus(force = true)
-                    keyboard?.hide()
-                },
+                modifier =
+                    Modifier.size(24.dp).clip(CircleShape).clickable(onClickLabel = "Clear") {
+                        onValueChange("")
+                        // Closing the keyboard is part of clearing: leaving it up
+                        // over an empty field suggests more typing is expected,
+                        // and the results are already back to the unfiltered list.
+                        focus.clearFocus(force = true)
+                        keyboard?.hide()
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(TablerIcons.Outline.X, contentDescription = null, tint = NewTheme.TextSecondary, modifier = Modifier.size(14.dp))

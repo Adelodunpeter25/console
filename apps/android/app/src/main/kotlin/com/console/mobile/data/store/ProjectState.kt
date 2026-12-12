@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.update
 enum class ServerHealth {
     Unknown,
     Online,
+
     /** The stream dropped and is retrying; not yet a confirmed outage. */
     Reconnecting,
     Offline,
@@ -43,6 +44,7 @@ data class ProjectState(
     val allProjects: List<ProjectInfo> get() = projectsByServer.values.flatten().distinctBy { it.id }
 
     fun sessionsOf(serverId: String?): List<SessionListItem> = sessionsByServer[serverId].orEmpty()
+
     fun projectsOf(serverId: String?): List<ProjectInfo> = projectsByServer[serverId].orEmpty()
 
     /**
@@ -64,52 +66,87 @@ data class ProjectState(
      * The projects a chat can see: those of the server that lists it. A chat
      * no server lists yet (a new chat) gets [fallbackServerId]'s.
      */
-    fun projectsForChat(sessionId: String?, fallbackServerId: String?): List<ProjectInfo> {
+    fun projectsForChat(
+        sessionId: String?,
+        fallbackServerId: String?,
+    ): List<ProjectInfo> {
         val owner = sessionId?.let { id -> sessionsByServer.entries.firstOrNull { (_, list) -> list.any { it.id == id } }?.key }
         return projectsByServer[owner ?: fallbackServerId].orEmpty()
     }
 }
 
-class ProjectStateHolder(initial: ProjectState = ProjectState()) {
+class ProjectStateHolder(
+    initial: ProjectState = ProjectState(),
+) {
     private val _state = MutableStateFlow(initial)
     val state: StateFlow<ProjectState> = _state.asStateFlow()
 
-    fun patchDeletedLoading(loading: Boolean) { _state.update { it.copy(deletedLoading = loading) } }
+    fun patchDeletedLoading(loading: Boolean) {
+        _state.update { it.copy(deletedLoading = loading) }
+    }
 
-    fun setServerSessions(serverId: String, sessions: List<SessionListItem>) {
+    fun setServerSessions(
+        serverId: String,
+        sessions: List<SessionListItem>,
+    ) {
         _state.update { it.copy(sessionsByServer = it.sessionsByServer + (serverId to sessions)) }
     }
-    fun setServerProjects(serverId: String, projects: List<ProjectInfo>) {
+
+    fun setServerProjects(
+        serverId: String,
+        projects: List<ProjectInfo>,
+    ) {
         _state.update { it.copy(projectsByServer = it.projectsByServer + (serverId to projects)) }
     }
-    fun setServerLoading(serverId: String, loading: Boolean) {
+
+    fun setServerLoading(
+        serverId: String,
+        loading: Boolean,
+    ) {
         _state.update { it.copy(loadingServers = if (loading) it.loadingServers + serverId else it.loadingServers - serverId) }
     }
+
     /** Record a server's load failure, or clear it with null. */
-    fun setServerError(serverId: String, message: String?) {
+    fun setServerError(
+        serverId: String,
+        message: String?,
+    ) {
         _state.update {
             it.copy(errorsByServer = if (message != null) it.errorsByServer + (serverId to message) else it.errorsByServer - serverId)
         }
     }
 
-    fun setServerHealth(serverId: String, health: ServerHealth) {
+    fun setServerHealth(
+        serverId: String,
+        health: ServerHealth,
+    ) {
         _state.update { it.copy(serverHealth = it.serverHealth + (serverId to health)) }
     }
 
-    fun addProject(serverId: String, p: ProjectInfo) {
+    fun addProject(
+        serverId: String,
+        p: ProjectInfo,
+    ) {
         _state.update { it.copy(projectsByServer = it.projectsByServer + (serverId to (it.projectsOf(serverId) + p))) }
     }
+
     fun removeProject(id: String) {
         _state.update { s -> s.copy(projectsByServer = s.projectsByServer.mapValues { (_, list) -> list.filter { p -> p.id != id } }) }
     }
 
     /** A new chat goes to the top of its own server's list. */
-    fun prependSession(serverId: String, s: SessionListItem) {
+    fun prependSession(
+        serverId: String,
+        s: SessionListItem,
+    ) {
         _state.update { it.copy(sessionsByServer = it.sessionsByServer + (serverId to (listOf(s) + it.sessionsOf(serverId)))) }
     }
 
     /** Search results join their server's list without repeating a chat it already has. */
-    fun mergeSessions(serverId: String, incoming: List<SessionListItem>) {
+    fun mergeSessions(
+        serverId: String,
+        incoming: List<SessionListItem>,
+    ) {
         if (incoming.isEmpty()) return
         _state.update { current ->
             val existing = current.sessionsOf(serverId)
@@ -119,23 +156,47 @@ class ProjectStateHolder(initial: ProjectState = ProjectState()) {
         }
     }
 
-    fun patchSession(id: String, patch: SessionListItem) = editSession(id) { patch }
+    fun patchSession(
+        id: String,
+        patch: SessionListItem,
+    ) = editSession(id) { patch }
 
     fun unsettleSession(id: String) = editSession(id) { if (it.settled_at != null) it.copy(settled_at = null) else it }
 
-    fun updateSessionTitle(id: String, title: String) = editSession(id) { it.copy(title = title, title_pending = false) }
+    fun updateSessionTitle(
+        id: String,
+        title: String,
+    ) = editSession(id) { it.copy(title = title, title_pending = false) }
 
     fun removeSession(id: String) {
-        _state.update { s -> s.copy(sessionsByServer = s.sessionsByServer.mapValues { (_, list) -> if (list.any { it.id == id }) list.filter { c -> c.id != id } else list }) }
+        _state.update { s ->
+            s.copy(
+                sessionsByServer =
+                    s.sessionsByServer.mapValues { (_, list) ->
+                        if (list.any { it.id == id }) {
+                            list.filter { c ->
+                                c.id !=
+                                    id
+                            }
+                        } else {
+                            list
+                        }
+                    },
+            )
+        }
     }
 
     /** Apply an edit to a chat wherever it is listed; a list without that chat is left as it was. */
-    private fun editSession(id: String, edit: (SessionListItem) -> SessionListItem) {
+    private fun editSession(
+        id: String,
+        edit: (SessionListItem) -> SessionListItem,
+    ) {
         _state.update { s ->
             s.copy(
-                sessionsByServer = s.sessionsByServer.mapValues { (_, list) ->
-                    if (list.none { it.id == id }) list else list.map { c -> if (c.id == id) edit(c) else c }
-                },
+                sessionsByServer =
+                    s.sessionsByServer.mapValues { (_, list) ->
+                        if (list.none { it.id == id }) list else list.map { c -> if (c.id == id) edit(c) else c }
+                    },
             )
         }
     }
@@ -143,7 +204,10 @@ class ProjectStateHolder(initial: ProjectState = ProjectState()) {
     fun setDeleted(v: List<SessionListItem>) {
         _state.update { it.copy(deletedSessions = v, deletedLoading = false) }
     }
-    fun removeDeleted(id: String) { _state.update { it.copy(deletedSessions = it.deletedSessions.filter { s -> s.id != id }) } }
+
+    fun removeDeleted(id: String) {
+        _state.update { it.copy(deletedSessions = it.deletedSessions.filter { s -> s.id != id }) }
+    }
 
     fun removeServer(serverId: String) {
         _state.update {
@@ -157,7 +221,16 @@ class ProjectStateHolder(initial: ProjectState = ProjectState()) {
             )
         }
     }
-    fun setEnvFilter(envId: String?) { _state.update { it.copy(envFilter = envId) } }
-    fun setProjectFilter(projectId: String?) { _state.update { it.copy(projectFilter = projectId) } }
-    fun clear() { _state.update { ProjectState() } }
+
+    fun setEnvFilter(envId: String?) {
+        _state.update { it.copy(envFilter = envId) }
+    }
+
+    fun setProjectFilter(projectId: String?) {
+        _state.update { it.copy(projectFilter = projectId) }
+    }
+
+    fun clear() {
+        _state.update { ProjectState() }
+    }
 }

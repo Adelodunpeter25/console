@@ -1,6 +1,5 @@
 package com.console.mobile.core.chat
 
-import com.console.mobile.data.model.AgentMessage
 import com.console.mobile.data.model.AskQuestionRequest
 import com.console.mobile.data.model.AssistantMessage
 import com.console.mobile.data.model.BackgroundWork
@@ -12,22 +11,40 @@ import console.v1.ContextSnapshot
 import console.v1.SubagentInfo
 import kotlinx.serialization.Serializable
 
-data class PendingQuestion(val request: AskQuestionRequest)
+data class PendingQuestion(
+    val request: AskQuestionRequest,
+)
 
 /** A title-only chip. Saved prompts show their name; generated suggestions show their text. */
-data class PromptChip(val label: String, val prompt: String)
+data class PromptChip(
+    val label: String,
+    val prompt: String,
+)
 
 enum class RunStatus { Working, Completed, Aborted, Failed }
 
 @Serializable
 sealed interface ActivityEvent {
     val id: String
+
     @Serializable
-    data class Text(override val id: String, val text: String) : ActivityEvent
+    data class Text(
+        override val id: String,
+        val text: String,
+    ) : ActivityEvent
+
     @Serializable
-    data class Thinking(override val id: String, val text: String) : ActivityEvent
+    data class Thinking(
+        override val id: String,
+        val text: String,
+    ) : ActivityEvent
+
     @Serializable
-    data class ToolCallEvent(override val id: String, val call: ToolCall, val result: ToolResult? = null) : ActivityEvent
+    data class ToolCallEvent(
+        override val id: String,
+        val call: ToolCall,
+        val result: ToolResult? = null,
+    ) : ActivityEvent
 }
 
 @Serializable
@@ -88,5 +105,4 @@ data class ChatSnapshot(
 fun createChatSessionState(): ChatSessionState = ChatSessionState()
 
 /** Only detached shells that are still running: what the chat chip and sheet show. */
-fun runningBackgroundShells(works: List<BackgroundWork>): List<BackgroundWork> =
-    works.filter { it.kind == "shell" && it.status == "running" }
+fun runningBackgroundShells(works: List<BackgroundWork>): List<BackgroundWork> = works.filter { it.kind == "shell" && it.status == "running" }

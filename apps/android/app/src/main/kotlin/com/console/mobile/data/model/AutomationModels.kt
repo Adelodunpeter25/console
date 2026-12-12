@@ -1,6 +1,5 @@
 package com.console.mobile.data.model
 
-import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 

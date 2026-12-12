@@ -1,18 +1,11 @@
 package com.console.mobile.feature.settings.mcp
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -20,30 +13,29 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.lyxnx.compose.ui.tablericons.TablerIcons
-import io.github.lyxnx.compose.ui.tablericons.outline.AlertTriangle
-import io.github.lyxnx.compose.ui.tablericons.outline.Check
 import com.console.mobile.AppContainer
 import com.console.mobile.data.model.McpAuthConfig
 import com.console.mobile.data.model.McpSavePayload
-import console.v1.McpServerStatus as McpServerEntry
 import com.console.mobile.data.model.displayName
-import com.console.mobile.ui.theme.NewTheme
-import kotlinx.coroutines.launch
 import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.ActionButtonKind
 import com.console.mobile.ui.components.common.new.Banner
 import com.console.mobile.ui.components.common.new.ChoiceGroup
 import com.console.mobile.ui.components.common.new.TextInput
+import com.console.mobile.ui.theme.NewTheme
+import kotlinx.coroutines.launch
+import console.v1.McpServerStatus as McpServerEntry
 
 @Composable
-internal fun McpEditorForm(serverId: String?, server: McpServerEntry?, onDone: () -> Unit, modifier: Modifier = Modifier) {
+internal fun McpEditorForm(
+    serverId: String?,
+    server: McpServerEntry?,
+    onDone: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     var name by remember(server?.id) { mutableStateOf(server?.displayName ?: "") }
     var isHttp by remember(server?.id) { mutableStateOf(server?.transport == "http") }
     var url by remember(server?.id) { mutableStateOf(server?.url ?: "") }
@@ -59,7 +51,13 @@ internal fun McpEditorForm(serverId: String?, server: McpServerEntry?, onDone: (
     val scope = rememberCoroutineScope()
 
     @Composable
-    fun Field(label: String, value: String, onValue: (String) -> Unit, placeholder: String, singleLine: Boolean = true) {
+    fun Field(
+        label: String,
+        value: String,
+        onValue: (String) -> Unit,
+        placeholder: String,
+        singleLine: Boolean = true,
+    ) {
         TextInput(label, value, onValue, placeholder, singleLine)
     }
 
@@ -80,34 +78,47 @@ internal fun McpEditorForm(serverId: String?, server: McpServerEntry?, onDone: (
             formError = "Token is required for static auth"
             return
         }
-        val id = server?.id ?: name.trim().lowercase().replace(' ', '-').filter { it.isLetterOrDigit() || it == '-' }
+        val id =
+            server?.id ?: name
+                .trim()
+                .lowercase()
+                .replace(' ', '-')
+                .filter { it.isLetterOrDigit() || it == '-' }
         if (id.isBlank()) {
             formError = "Server name must contain letters or digits"
             return
         }
-        val payload = com.console.mobile.data.model.McpSavePayload(
-            label = name.trim(),
-            transport = if (isHttp) "http" else "stdio",
-            url = url.trim().ifBlank { null }?.takeIf { isHttp },
-            command = command.trim().ifBlank { null }?.takeIf { !isHttp },
-            args = args.split(Regex("\\s+")).filter { it.isNotBlank() }.takeIf { !isHttp } ?: emptyList(),
-            env = env.split(',').mapNotNull { part ->
-                val k = part.substringBefore('=').trim()
-                val v = part.substringAfter('=', "").trim()
-                if (k.isEmpty()) null else k to v
-            }.toMap().takeIf { !isHttp } ?: emptyMap(),
-            auth = com.console.mobile.data.model.McpAuthConfig(type = auth),
-            token = token.ifBlank { null }?.takeIf { isHttp && auth == "static" },
-            enabled = true,
-        )
+        val payload =
+            com.console.mobile.data.model.McpSavePayload(
+                label = name.trim(),
+                transport = if (isHttp) "http" else "stdio",
+                url = url.trim().ifBlank { null }?.takeIf { isHttp },
+                command = command.trim().ifBlank { null }?.takeIf { !isHttp },
+                args = args.split(Regex("\\s+")).filter { it.isNotBlank() }.takeIf { !isHttp } ?: emptyList(),
+                env =
+                    env
+                        .split(',')
+                        .mapNotNull { part ->
+                            val k = part.substringBefore('=').trim()
+                            val v = part.substringAfter('=', "").trim()
+                            if (k.isEmpty()) null else k to v
+                        }.toMap()
+                        .takeIf { !isHttp } ?: emptyMap(),
+                auth =
+                    com.console.mobile.data.model
+                        .McpAuthConfig(type = auth),
+                token = token.ifBlank { null }?.takeIf { isHttp && auth == "static" },
+                enabled = true,
+            )
         saving = true
         formError = null
         scope.launch {
-            val ok = if (server != null) {
-                AppContainer.mcpRepository.saveServer(serverId ?: return@launch, payload, server.id)
-            } else {
-                AppContainer.mcpRepository.saveServer(serverId ?: return@launch, payload.copy(id = id))
-            }
+            val ok =
+                if (server != null) {
+                    AppContainer.mcpRepository.saveServer(serverId ?: return@launch, payload, server.id)
+                } else {
+                    AppContainer.mcpRepository.saveServer(serverId ?: return@launch, payload.copy(id = id))
+                }
             saving = false
             if (ok) onDone()
         }
@@ -130,7 +141,18 @@ internal fun McpEditorForm(serverId: String?, server: McpServerEntry?, onDone: (
                 onSelect = { auth = it },
             )
             if (auth == "static") {
-                Field("Token", token, { token = it }, if (server != null) "Leave blank to keep the stored token" else "Bearer token (stored server-side, never shown again)")
+                Field(
+                    "Token",
+                    token,
+                    { token = it },
+                    if (server !=
+                        null
+                    ) {
+                        "Leave blank to keep the stored token"
+                    } else {
+                        "Bearer token (stored server-side, never shown again)"
+                    },
+                )
             }
         } else {
             Field("Command", command, { command = it }, "npx, uvx, docker, or path to binary")
@@ -152,7 +174,8 @@ internal fun McpEditorForm(serverId: String?, server: McpServerEntry?, onDone: (
         if (server != null) {
             Text(
                 "Editing “${server.displayName}”. Token fields left blank keep their stored value.",
-                color = NewTheme.TextMuted, fontSize = 12.sp,
+                color = NewTheme.TextMuted,
+                fontSize = 12.sp,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
             )
         }

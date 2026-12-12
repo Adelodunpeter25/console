@@ -127,6 +127,25 @@ func (s *ProjectService) List() ([]types.ProjectInfo, error) {
 // Delete closes cached session connections, removes the project's storage
 // tree, then clears the global index rows.
 func (s *ProjectService) Delete(projectID string) (bool, error) {
+	promptRows, err := s.manager.Global().Query(`SELECT id FROM saved_prompts WHERE project_id = ?`, projectID)
+	if err != nil {
+		return false, err
+	}
+	var promptIDs []string
+	for promptRows.Next() {
+		var id string
+		if err := promptRows.Scan(&id); err != nil {
+			promptRows.Close()
+			return false, err
+		}
+		promptIDs = append(promptIDs, id)
+	}
+	err = promptRows.Err()
+	promptRows.Close()
+	if err != nil {
+		return false, err
+	}
+
 	rows, err := s.manager.Global().Query(`SELECT id FROM sessions WHERE project_id = ?`, projectID)
 	if err != nil {
 		return false, err
@@ -167,6 +186,9 @@ func (s *ProjectService) Delete(projectID string) (bool, error) {
 	if n > 0 {
 		for _, id := range sessionIDs {
 			events.PublishFrom(s.origin, events.EntitySession, id, events.OpDeleted, "")
+		}
+		for _, id := range promptIDs {
+			events.PublishFrom(s.origin, events.EntityPrompt, id, events.OpDeleted, "")
 		}
 		events.PublishFrom(s.origin, events.EntityProject, projectID, events.OpDeleted, "")
 	}

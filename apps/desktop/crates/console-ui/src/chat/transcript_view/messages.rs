@@ -39,7 +39,6 @@ impl TranscriptView {
         self.presentation_cache.borrow_mut().clear();
         self.markdown_cache.borrow_mut().clear();
         self.tool_calls_state.borrow_mut().clear();
-        crate::chat::html::reset_cards();
         self.thinking_expanded.borrow_mut().clear();
         self.expanded_user_messages.borrow_mut().clear();
         self.has_more = has_more;
@@ -145,7 +144,6 @@ impl TranscriptView {
         self.scroll_restore_generation = self.scroll_restore_generation.wrapping_add(1);
         self.selection.clear();
         self.tool_calls_state.borrow_mut().clear();
-        crate::chat::html::reset_cards();
         self.thinking_expanded.borrow_mut().clear();
         self.expanded_user_messages.borrow_mut().clear();
         self.is_streaming = false;

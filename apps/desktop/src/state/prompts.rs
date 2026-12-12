@@ -5,6 +5,12 @@ use std::rc::Rc;
 use console_core::Prompt;
 use gpui::Context;
 
+fn prompt_order(a: &Prompt, b: &Prompt) -> std::cmp::Ordering {
+    a.created_at
+        .cmp(&b.created_at)
+        .then_with(|| a.name.cmp(&b.name))
+}
+
 use super::ConsoleDesktopApp;
 
 impl ConsoleDesktopApp {
@@ -29,6 +35,47 @@ impl ConsoleDesktopApp {
             });
         })
         .detach();
+    }
+
+    pub(crate) fn replace_saved_prompts(
+        &mut self,
+        server_id: String,
+        list: Vec<Prompt>,
+        cx: &mut Context<Self>,
+    ) {
+        self.saved_prompts_by_server
+            .insert(server_id, Rc::from(list));
+        cx.notify();
+    }
+
+    pub(crate) fn apply_saved_prompt_event(
+        &mut self,
+        server_id: &str,
+        id: &str,
+        op: &str,
+        prompt: Option<Prompt>,
+        cx: &mut Context<Self>,
+    ) {
+        let mut list = self
+            .saved_prompts_by_server
+            .get(server_id)
+            .map(|list| list.to_vec())
+            .unwrap_or_default();
+        if op == "deleted" {
+            list.retain(|prompt| prompt.id != id);
+        } else if let Some(prompt) = prompt {
+            if let Some(existing) = list.iter_mut().find(|p| p.id == prompt.id) {
+                *existing = prompt;
+            } else {
+                list.push(prompt);
+            }
+            list.sort_by(prompt_order);
+        } else {
+            return;
+        }
+        self.saved_prompts_by_server
+            .insert(server_id.to_string(), Rc::from(list));
+        cx.notify();
     }
 
     /// Global prompts plus prompts scoped to this chat's project. Disabled

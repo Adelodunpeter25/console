@@ -17,15 +17,23 @@ import java.io.File
  * schema'd (args as JSON bytes).
  */
 class EventRequestsFixtureTest {
-    private val moshi: Moshi = Moshi.Builder()
-        .add(WireJsonAdapterFactory())
-        .build()
+    private val moshi: Moshi =
+        Moshi
+            .Builder()
+            .add(WireJsonAdapterFactory())
+            .build()
 
-    private fun fixture(name: String): String =
-        File("../../../proto/testdata/event/$name").readText().trim()
+    private fun fixture(name: String): String = File("../../../proto/testdata/event/$name").readText().trim()
 
-    private fun payload(name: String, key: String): String =
-        kotlinx.serialization.json.Json.parseToJsonElement(fixture(name)).jsonObject.getValue(key).toString()
+    private fun payload(
+        name: String,
+        key: String,
+    ): String =
+        kotlinx.serialization.json.Json
+            .parseToJsonElement(fixture(name))
+            .jsonObject
+            .getValue(key)
+            .toString()
 
     @Test
     fun decodesGoldenAskFrame() {
@@ -41,14 +49,21 @@ class EventRequestsFixtureTest {
 
     @Test
     fun decodesGoldenErrorFrame() {
-        val raw = kotlinx.serialization.json.Json.parseToJsonElement(fixture("error.json")).jsonObject.getValue("error").toString()
+        val raw =
+            kotlinx.serialization.json.Json
+                .parseToJsonElement(fixture("error.json"))
+                .jsonObject
+                .getValue("error")
+                .toString()
         assertEquals("boom", moshi.adapter(ErrorPayload::class.java).fromJson(raw)!!.message)
     }
 
     @Test
     fun ignoresUnknownFields() {
-        val req = moshi.adapter(AskQuestionRequest::class.java)
-            .fromJson("{\"requestId\":\"r\",\"question\":\"q\",\"futureField\":1}")!!
+        val req =
+            moshi
+                .adapter(AskQuestionRequest::class.java)
+                .fromJson("{\"requestId\":\"r\",\"question\":\"q\",\"futureField\":1}")!!
         assertEquals("r", req.request_id)
     }
 }

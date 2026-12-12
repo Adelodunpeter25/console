@@ -24,27 +24,41 @@ data class TerminalSpawnParams(
  * alone (`{"cols":..,"rows":..}`) is rejected by the server as an unknown
  * frame, so the PTY silently stays at its spawn size.
  */
-private val clientFrameAdapter = com.squareup.moshi.Moshi.Builder()
-    .add(com.squareup.wire.WireJsonAdapterFactory())
-    .build()
-    .adapter(console.v1.TerminalClientMessage::class.java)
+private val clientFrameAdapter =
+    com.squareup.moshi.Moshi
+        .Builder()
+        .add(com.squareup.wire.WireJsonAdapterFactory())
+        .build()
+        .adapter(console.v1.TerminalClientMessage::class.java)
 
-fun encodeResizeFrame(cols: Int, rows: Int): String = clientFrameAdapter.toJson(
-    console.v1.TerminalClientMessage(
-        event = console.v1.TerminalClientMessage.Event.Resize(console.v1.TerminalResize(cols = cols, rows = rows)),
-    ),
-)
+fun encodeResizeFrame(
+    cols: Int,
+    rows: Int,
+): String =
+    clientFrameAdapter.toJson(
+        console.v1.TerminalClientMessage(
+            event =
+                console.v1.TerminalClientMessage.Event
+                    .Resize(console.v1.TerminalResize(cols = cols, rows = rows)),
+        ),
+    )
 
-fun encodeKillFrame(): String = clientFrameAdapter.toJson(
-    console.v1.TerminalClientMessage(
-        event = console.v1.TerminalClientMessage.Event.Kill(console.v1.TerminalKill()),
-    ),
-)
+fun encodeKillFrame(): String =
+    clientFrameAdapter.toJson(
+        console.v1.TerminalClientMessage(
+            event =
+                console.v1.TerminalClientMessage.Event
+                    .Kill(console.v1.TerminalKill()),
+        ),
+    )
 
 const val OUTPUT_FRAME_TAG: Byte = 0x01
 const val INPUT_FRAME_TAG: Byte = 0x01
 
-fun buildTerminalWsUrl(baseUrl: String, params: TerminalSpawnParams): String {
+fun buildTerminalWsUrl(
+    baseUrl: String,
+    params: TerminalSpawnParams,
+): String {
     val wsBase = baseUrl.replaceFirst("http://", "ws://").replaceFirst("https://", "wss://")
     val cols = params.cols ?: 80
     val rows = params.rows ?: 24

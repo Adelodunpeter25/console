@@ -6,6 +6,7 @@ type FsTreeEntry struct {
 	IsDir    bool          `json:"isDir"`
 	Size     *int64        `json:"size,omitempty"`
 	Children []FsTreeEntry `json:"children,omitempty"`
+	Hidden   bool          `json:"hidden,omitempty"`
 }
 
 type FsBrowseResult struct {

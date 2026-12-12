@@ -162,47 +162,58 @@ func (s *Service) Create(name, content, projectID string) (*Prompt, error) {
 }
 
 func (s *Service) Update(id string, in Update) (*Prompt, error) {
-	current, err := s.Get(id)
-	if err != nil {
-		return nil, err
-	}
-	name, content, enabled, projectID := current.Name, current.Content, current.Enabled, current.ProjectID
+	var name, content, enabled any
 	if in.Name != nil {
-		name, err = cleanName(*in.Name)
+		cleaned, err := cleanName(*in.Name)
 		if err != nil {
 			return nil, err
 		}
+		name = cleaned
 	}
 	if in.Content != nil {
-		content, err = cleanContent(*in.Content)
+		cleaned, err := cleanContent(*in.Content)
 		if err != nil {
 			return nil, err
 		}
+		content = cleaned
 	}
 	if in.Enabled != nil {
-		enabled = *in.Enabled
+		enabled = boolToInt(*in.Enabled)
 	}
+	var projectSet int
+	var projectID any
 	if in.ProjectID != nil {
-		projectID = strings.TrimSpace(*in.ProjectID)
-		if projectID != "" {
-			if err := s.checkProject(projectID); err != nil {
+		projectSet = 1
+		cleaned := strings.TrimSpace(*in.ProjectID)
+		if cleaned != "" {
+			if err := s.checkProject(cleaned); err != nil {
 				return nil, err
 			}
 		}
+		projectID = nullableString(cleaned)
 	}
-	res, err := s.manager.Global().Exec(
-		`UPDATE saved_prompts SET name = ?, content = ?, enabled = ?, updated_at = ?, project_id = ? WHERE id = ?`,
-		name, content, boolToInt(enabled), utils.NowMillis(), nullableString(projectID), id)
+
+	updated, err := scanPrompt(s.manager.Global().QueryRow(
+		`UPDATE saved_prompts
+		 SET name = CASE WHEN ? IS NULL THEN name ELSE ? END,
+		     content = CASE WHEN ? IS NULL THEN content ELSE ? END,
+		     enabled = CASE WHEN ? IS NULL THEN enabled ELSE ? END,
+		     updated_at = ?,
+		     project_id = CASE WHEN ? = 0 THEN project_id ELSE ? END
+		 WHERE id = ?
+		 RETURNING `+columns,
+		name, name, content, content, enabled, enabled, utils.NowMillis(),
+		projectSet, projectID, id))
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
 		if isUniqueErr(err) {
 			return nil, ErrNameExists
 		}
 		return nil, err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return nil, ErrNotFound
-	}
-	return s.Get(id)
+	return updated, nil
 }
 
 func (s *Service) Delete(id string) (bool, error) {

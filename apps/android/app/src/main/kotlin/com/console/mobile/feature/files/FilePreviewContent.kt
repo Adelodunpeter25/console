@@ -74,12 +74,12 @@ import io.github.lyxnx.compose.ui.tablericons.outline.ExternalLink
 import io.github.lyxnx.compose.ui.tablericons.outline.FileTypePdf
 import io.github.lyxnx.compose.ui.tablericons.outline.Globe
 import io.github.lyxnx.compose.ui.tablericons.outline.PlayerPlay
-import java.io.File
-import java.io.FileOutputStream
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
 
 private const val NO_SERVER = "No server is saved"
 private const val PDF_PREVIEW_MAX_BYTES = 200L * 1024 * 1024
@@ -109,23 +109,37 @@ internal fun FilePreviewBody(
     val details = if (kind == FilePreviewKind.DETAILS) fileDetails(fileName, size) else null
     Box(modifier.fillMaxSize()) {
         when {
-            kind == FilePreviewKind.BLOCKED && block != null -> Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = topPadding)
-                    .clip(RoundedCornerShape(NewTheme.CardRadius))
-                    .background(NewTheme.Card)
-                    .padding(20.dp),
-            ) {
-                Text(block.title, color = NewTheme.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                Text(block.message, color = NewTheme.TextSecondary, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
-            }
+            kind == FilePreviewKind.BLOCKED && block != null ->
+                Column(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(top = topPadding)
+                            .clip(RoundedCornerShape(NewTheme.CardRadius))
+                            .background(NewTheme.Card)
+                            .padding(20.dp),
+                ) {
+                    Text(block.title, color = NewTheme.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text(block.message, color = NewTheme.TextSecondary, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
+                }
             kind == FilePreviewKind.VIDEO || kind == FilePreviewKind.AUDIO -> {
                 val mediaUrl = state.mediaUrl
                 when {
                     state.loading && mediaUrl == null -> LoadingState("Loading media…", Modifier.fillMaxSize())
-                    state.error != null && mediaUrl == null -> EmptyView(title = "Failed to load media", description = state.error, icon = TablerIcons.Outline.AlertTriangle, iconTint = NewTheme.Danger, modifier = Modifier.fillMaxSize())
-                    mediaUrl != null -> MediaPreview(url = mediaUrl, isVideo = kind == FilePreviewKind.VIDEO, modifier = Modifier.fillMaxSize().padding(top = topPadding))
+                    state.error != null && mediaUrl == null ->
+                        EmptyView(
+                            title = "Failed to load media",
+                            description = state.error,
+                            icon = TablerIcons.Outline.AlertTriangle,
+                            iconTint = NewTheme.Danger,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    mediaUrl != null ->
+                        MediaPreview(
+                            url = mediaUrl,
+                            isVideo = kind == FilePreviewKind.VIDEO,
+                            modifier = Modifier.fillMaxSize().padding(top = topPadding),
+                        )
                     else -> LoadingState("Loading media…", Modifier.fillMaxSize())
                 }
             }
@@ -133,7 +147,14 @@ internal fun FilePreviewBody(
                 val pdfBytes = state.bytes
                 when {
                     state.loading && pdfBytes == null -> LoadingState("Loading PDF…", Modifier.fillMaxSize())
-                    state.error != null && pdfBytes == null -> EmptyView(title = "Failed to load PDF", description = state.error, icon = TablerIcons.Outline.AlertTriangle, iconTint = NewTheme.Danger, modifier = Modifier.fillMaxSize())
+                    state.error != null && pdfBytes == null ->
+                        EmptyView(
+                            title = "Failed to load PDF",
+                            description = state.error,
+                            icon = TablerIcons.Outline.AlertTriangle,
+                            iconTint = NewTheme.Danger,
+                            modifier = Modifier.fillMaxSize(),
+                        )
                     pdfBytes != null -> {
                         PdfPreview(
                             bytes = pdfBytes,
@@ -145,53 +166,76 @@ internal fun FilePreviewBody(
                     else -> LoadingState("Loading PDF…", Modifier.fillMaxSize())
                 }
             }
-            kind == FilePreviewKind.DETAILS && details != null -> FileDetailsCard(
-                details = details,
-                fileName = fileName,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = topPadding)
-                    .clip(RoundedCornerShape(NewTheme.CardRadius))
-                    .background(NewTheme.Card)
-                    .padding(20.dp),
-                onOpenExternal = { openFetchedFileExternally(scope, context, fileName, path, serverId, api) },
-            )
-            kind == FilePreviewKind.IMAGE -> when {
-                state.loading && state.bytes == null -> LoadingState("Loading image…", Modifier.fillMaxSize())
-                state.error != null && state.bytes == null -> EmptyView(title = "Failed to load image", description = state.error, icon = TablerIcons.Outline.AlertTriangle, iconTint = NewTheme.Danger, modifier = Modifier.fillMaxSize())
-                else -> Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(top = topPadding)
-                        .padding(16.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    state.bytes?.let { bytes ->
-                        AsyncImage(
-                            model = ImageRequest.Builder(context)
-                                .data(bytes)
-                                .decoderFactory(SvgDecoder.Factory())
-                                .build(),
-                            contentDescription = fileName,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxSize().clickable { onZoomImage(bytes) },
+            kind == FilePreviewKind.DETAILS && details != null ->
+                FileDetailsCard(
+                    details = details,
+                    fileName = fileName,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(top = topPadding)
+                            .clip(RoundedCornerShape(NewTheme.CardRadius))
+                            .background(NewTheme.Card)
+                            .padding(20.dp),
+                    onOpenExternal = { openFetchedFileExternally(scope, context, fileName, path, serverId, api) },
+                )
+            kind == FilePreviewKind.IMAGE ->
+                when {
+                    state.loading && state.bytes == null -> LoadingState("Loading image…", Modifier.fillMaxSize())
+                    state.error != null && state.bytes == null ->
+                        EmptyView(
+                            title = "Failed to load image",
+                            description = state.error,
+                            icon = TablerIcons.Outline.AlertTriangle,
+                            iconTint = NewTheme.Danger,
+                            modifier = Modifier.fillMaxSize(),
                         )
-                    }
+                    else ->
+                        Box(
+                            modifier =
+                                Modifier
+                                    .fillMaxSize()
+                                    .padding(top = topPadding)
+                                    .padding(16.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            state.bytes?.let { bytes ->
+                                AsyncImage(
+                                    model =
+                                        ImageRequest
+                                            .Builder(context)
+                                            .data(bytes)
+                                            .decoderFactory(SvgDecoder.Factory())
+                                            .build(),
+                                    contentDescription = fileName,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.fillMaxSize().clickable { onZoomImage(bytes) },
+                                )
+                            }
+                        }
                 }
-            }
-            state.loading && state.content == null -> LoadingState("Loading file…", Modifier.fillMaxSize())
-            state.error != null && state.content == null -> EmptyView(title = "Failed to load file", description = state.error, icon = TablerIcons.Outline.AlertTriangle, iconTint = NewTheme.Danger, modifier = Modifier.fillMaxSize())
+            // loading is still false before the fetch starts (e.g. while the project root resolves).
+            state.error == null && state.content == null -> LoadingState("Loading file…", Modifier.fillMaxSize())
+            state.error != null && state.content == null ->
+                EmptyView(
+                    title = "Failed to load file",
+                    description = state.error,
+                    icon = TablerIcons.Outline.AlertTriangle,
+                    iconTint = NewTheme.Danger,
+                    modifier = Modifier.fillMaxSize(),
+                )
             else -> {
                 val content = state.content ?: ""
                 if (isMarkdownPath(path)) {
                     // The document scrolls under the header on purpose: its scrim
                     // fades the text out as it leaves instead of cutting it off.
                     Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .padding(top = topPadding)
-                            .padding(4.dp),
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(top = topPadding)
+                                .padding(4.dp),
                     ) {
                         CustomMarkdown(content = content)
                     }
@@ -218,11 +262,12 @@ internal fun HtmlPreviewCard(
     onEditor: () -> Unit,
 ) {
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(NewTheme.CardRadius))
-            .background(NewTheme.Card)
-            .padding(20.dp),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(NewTheme.CardRadius))
+                .background(NewTheme.Card)
+                .padding(20.dp),
     ) {
         Text("HTML page", color = NewTheme.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         Text(
@@ -248,12 +293,24 @@ internal fun HtmlPreviewCard(
 
 /** Opaque files get a metadata card instead of the dead-end panel. */
 @Composable
-internal fun FileDetailsCard(details: FileDetails, fileName: String, modifier: Modifier, onOpenExternal: () -> Unit) {
+internal fun FileDetailsCard(
+    details: FileDetails,
+    fileName: String,
+    modifier: Modifier,
+    onOpenExternal: () -> Unit,
+) {
     Column(modifier = modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             FileIcon(filename = fileName, sizeDp = 40)
             Column(modifier = Modifier.padding(start = 16.dp)) {
-                Text(details.fileName, color = NewTheme.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    details.fileName,
+                    color = NewTheme.TextPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 Text(details.label, color = NewTheme.TextSecondary, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
             }
         }
@@ -267,38 +324,60 @@ internal fun FileDetailsCard(details: FileDetails, fileName: String, modifier: M
                 }
             }
         }
-        PreviewAction(text = "Open externally", icon = TablerIcons.Outline.ExternalLink, onClick = onOpenExternal, modifier = Modifier.padding(top = 16.dp))
+        PreviewAction(
+            text = "Open externally",
+            icon = TablerIcons.Outline.ExternalLink,
+            onClick = onOpenExternal,
+            modifier = Modifier.padding(top = 16.dp),
+        )
     }
 }
 
 @Composable
-internal fun PreviewAction(text: String, icon: ImageVector, onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun PreviewAction(
+    text: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(NewTheme.Raised)
-            .clickable(onClick = onClick)
-            .padding(vertical = 12.dp),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(NewTheme.Raised)
+                .clickable(onClick = onClick)
+                .padding(vertical = 12.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, contentDescription = null, tint = NewTheme.TextSecondary, modifier = Modifier.size(16.dp))
-        Text(text, color = NewTheme.TextSecondary, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 8.dp))
+        Text(
+            text,
+            color = NewTheme.TextSecondary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.padding(start = 8.dp),
+        )
     }
 }
 
 /** Streams the authenticated media URL; ExoPlayer keeps range requests so seeking works. */
 @Composable
-internal fun MediaPreview(url: String, isVideo: Boolean, modifier: Modifier = Modifier) {
+internal fun MediaPreview(
+    url: String,
+    isVideo: Boolean,
+    modifier: Modifier = Modifier,
+) {
     val context = LocalContext.current
-    val player = remember(url) {
-        ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(url))
-            prepare()
-            if (isVideo) playWhenReady = true
+    val player =
+        remember(url) {
+            ExoPlayer.Builder(context).build().apply {
+                setMediaItem(MediaItem.fromUri(url))
+                prepare()
+                if (isVideo) playWhenReady = true
+            }
         }
-    }
     DisposableEffect(player) {
         onDispose { player.release() }
     }
@@ -326,7 +405,12 @@ internal fun MediaPreview(url: String, isVideo: Boolean, modifier: Modifier = Mo
 
 /** Renders PDF pages with the framework PdfRenderer over bytes from the raw endpoint. */
 @Composable
-internal fun PdfPreview(bytes: ByteArray, fileName: String, modifier: Modifier = Modifier, onOpenExternal: () -> Unit = {}) {
+internal fun PdfPreview(
+    bytes: ByteArray,
+    fileName: String,
+    modifier: Modifier = Modifier,
+    onOpenExternal: () -> Unit = {},
+) {
     if (bytes.size > PDF_PREVIEW_MAX_BYTES) {
         Column(
             modifier = modifier.padding(16.dp),
@@ -335,36 +419,48 @@ internal fun PdfPreview(bytes: ByteArray, fileName: String, modifier: Modifier =
         ) {
             Text("This PDF is too large to preview here.", color = NewTheme.TextSecondary, fontSize = 14.sp)
             Text("Open it in another app instead.", color = NewTheme.TextMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
-            PreviewAction(text = "Open externally", icon = TablerIcons.Outline.ExternalLink, onClick = onOpenExternal, modifier = Modifier.padding(top = 16.dp))
+            PreviewAction(
+                text = "Open externally",
+                icon = TablerIcons.Outline.ExternalLink,
+                onClick = onOpenExternal,
+                modifier = Modifier.padding(top = 16.dp),
+            )
         }
         return
     }
     val context = LocalContext.current
     var loadError by remember(bytes) { mutableStateOf<String?>(null) }
     val renderer by produceState<PdfRenderer?>(initialValue = null, bytes) {
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                val dir = File(context.cacheDir, "file_previews").apply { mkdirs() }
-                val file = File(dir, "preview-${System.nanoTime()}.pdf")
-                try {
-                    FileOutputStream(file).use { it.write(bytes) }
-                    val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        value =
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val dir = File(context.cacheDir, "file_previews").apply { mkdirs() }
+                    val file = File(dir, "preview-${System.nanoTime()}.pdf")
                     try {
-                        PdfRenderer(pfd)
-                    } catch (e: Exception) {
-                        pfd.close()
-                        throw e
+                        FileOutputStream(file).use { it.write(bytes) }
+                        val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+                        try {
+                            PdfRenderer(pfd)
+                        } catch (e: Exception) {
+                            pfd.close()
+                            throw e
+                        }
+                    } finally {
+                        file.delete()
                     }
-                } finally {
-                    file.delete()
-                }
-            }.onFailure { loadError = it.message ?: "Couldn't render this PDF." }.getOrNull()
-        }
+                }.onFailure { loadError = it.message ?: "Couldn't render this PDF." }.getOrNull()
+            }
     }
     val pdf = renderer
     if (pdf == null) {
         if (loadError != null) {
-            EmptyView(title = "Couldn't render this PDF", description = loadError, icon = TablerIcons.Outline.AlertTriangle, iconTint = NewTheme.Danger, modifier = modifier)
+            EmptyView(
+                title = "Couldn't render this PDF",
+                description = loadError,
+                icon = TablerIcons.Outline.AlertTriangle,
+                iconTint = NewTheme.Danger,
+                modifier = modifier,
+            )
         } else {
             LoadingState("Loading PDF…", modifier)
         }
@@ -382,18 +478,19 @@ internal fun PdfPreview(bytes: ByteArray, fileName: String, modifier: Modifier =
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         for (pageIndex in 0 until pdf.pageCount) {
-            val pageBitmap = remember(pdf, pageIndex) {
-                val page = pdf.openPage(pageIndex)
-                try {
-                    val width = page.width
-                    val height = (page.height.toFloat() * width / page.width).toInt()
-                    Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bmp ->
-                        page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            val pageBitmap =
+                remember(pdf, pageIndex) {
+                    val page = pdf.openPage(pageIndex)
+                    try {
+                        val width = page.width
+                        val height = (page.height.toFloat() * width / page.width).toInt()
+                        Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bmp ->
+                            page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        }
+                    } finally {
+                        page.close()
                     }
-                } finally {
-                    page.close()
                 }
-            }
             Image(
                 bitmap = pageBitmap.asImageBitmap(),
                 contentDescription = "$fileName page ${pageIndex + 1}",
@@ -405,7 +502,11 @@ internal fun PdfPreview(bytes: ByteArray, fileName: String, modifier: Modifier =
 }
 
 /** Copies bytes into the shared cache so FileProvider can hand them to another app. */
-private fun writeExternalCopy(context: Context, fileName: String, bytes: ByteArray): Uri {
+private fun writeExternalCopy(
+    context: Context,
+    fileName: String,
+    bytes: ByteArray,
+): Uri {
     val dir = File(context.cacheDir, "file_previews").apply { mkdirs() }
     val safeName = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_")
     val file = File(dir, safeName)
@@ -413,16 +514,26 @@ private fun writeExternalCopy(context: Context, fileName: String, bytes: ByteArr
     return FileProvider.getUriForFile(context, "${context.packageName}.updates", file)
 }
 
-private fun openExternal(context: Context, fileName: String, uri: Uri) {
+private fun openExternal(
+    context: Context,
+    fileName: String,
+    uri: Uri,
+) {
     val mime = mimeTypeForName(fileName) ?: "*/*"
-    val intent = Intent(Intent.ACTION_VIEW).apply {
-        setDataAndType(uri, mime)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
+    val intent =
+        Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, mime)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
     runCatching { context.startActivity(Intent.createChooser(intent, "Open $fileName")) }
 }
 
-private fun openBytesExternally(scope: CoroutineScope, context: Context, fileName: String, bytes: ByteArray) {
+private fun openBytesExternally(
+    scope: CoroutineScope,
+    context: Context,
+    fileName: String,
+    bytes: ByteArray,
+) {
     scope.launch {
         val uri = withContext(Dispatchers.IO) { writeExternalCopy(context, fileName, bytes) }
         openExternal(context, fileName, uri)
@@ -440,18 +551,23 @@ private fun openFetchedFileExternally(
     scope.launch {
         // Opaque files have no preview bytes, so fetch them now (raw endpoint,
         // media URL as fallback for files too large for it).
-        val uri = withContext(Dispatchers.IO) {
-            runCatching {
-                AppContainer.fsRepository.readFileRaw(serverId ?: error(NO_SERVER), path)
-            }.mapCatching { writeExternalCopy(context, fileName, it) }
-                .getOrElse { Uri.parse((api ?: error(NO_SERVER)).fsMediaUrl(path)) }
-        }
+        val uri =
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    AppContainer.fsRepository.readFileRaw(serverId ?: error(NO_SERVER), path)
+                }.mapCatching { writeExternalCopy(context, fileName, it) }
+                    .getOrElse { Uri.parse((api ?: error(NO_SERVER)).fsMediaUrl(path)) }
+            }
         openExternal(context, fileName, uri)
     }
 }
 
 @Composable
-internal fun CodePreview(content: String, path: String?, line: Int?) {
+internal fun CodePreview(
+    content: String,
+    path: String?,
+    line: Int?,
+) {
     // Cap render size; Sora virtualizes so 2k+ line files stay smooth.
     val capped = if (content.length > 200_000) content.take(200_000) + "\n…(truncated)" else content
     val language = remember(path) { languageForPath(path) }

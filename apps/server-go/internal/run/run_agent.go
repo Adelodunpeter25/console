@@ -22,6 +22,7 @@ func (s *Service) runAgentEvents(ctx context.Context, sessionID, providerID, mod
 			"cacheWrite", total.CacheWrite, "output", total.Output, "coldMisses", total.ColdMisses,
 			"missTurns", total.MissTurns, "unreported", total.UnreportedTurns,
 			"hitRate", hitRate(total))
+		s.recordUsage(sessionID, providerID, modelID, total)
 	}()
 	for {
 		event, err, ok := events.Next()

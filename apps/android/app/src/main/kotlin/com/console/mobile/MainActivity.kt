@@ -1,32 +1,31 @@
 package com.console.mobile
 
 import android.content.Intent
-import android.util.Log
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
+import com.console.mobile.core.notification.LocalNotificationPresenter
+import com.console.mobile.core.update.AppUpdateManager
+import com.console.mobile.core.update.UpdatePromptHost
 import com.console.mobile.core.util.urlHostPort
 import com.console.mobile.data.api.HttpTransport
 import com.console.mobile.data.api.OkHttpConsoleApi
 import com.console.mobile.data.local.StoredServerAuth
-import console.v1.PairDeviceRequest
-import com.console.mobile.core.notification.LocalNotificationPresenter
-import com.console.mobile.core.update.AppUpdateManager
-import com.console.mobile.core.update.UpdatePromptHost
 import com.console.mobile.ui.navigation.AppNavGraph
 import com.console.mobile.ui.theme.ConsoleTheme
+import console.v1.PairDeviceRequest
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     companion object {
@@ -92,10 +91,17 @@ class MainActivity : ComponentActivity() {
         // The shared native library is not shipped for every emulator ABI,
         // and it is only a URL parser here. Accept the two forms the harness
         // emits without depending on it: http(s) and console-iroh://<node-id>.
-        val baseUrl = host.trim().trimEnd('/').let {
-            if (it.startsWith("http://") || it.startsWith("https://") ||
-                it.startsWith("console-iroh://")) it else null
-        }
+        val baseUrl =
+            host.trim().trimEnd('/').let {
+                if (it.startsWith("http://") ||
+                    it.startsWith("https://") ||
+                    it.startsWith("console-iroh://")
+                ) {
+                    it
+                } else {
+                    null
+                }
+            }
         if (baseUrl == null) {
             Log.e(TAG, "Invalid harness host: " + host)
             return
@@ -106,21 +112,23 @@ class MainActivity : ComponentActivity() {
                 // some emulator ABIs, so pair through the API with the exact URL
                 // the harness validated, then persist the same shape as the
                 // normal flow.
-                val api = OkHttpConsoleApi(
-                    HttpTransport(
-                        callClient = AppContainer.httpCallClient,
-                        baseUrl = { error("Pairing names its own address") },
-                        authToken = { null },
-                    ),
-                )
-                val paired = api.pairWithUrl(
-                    baseUrl,
-                    PairDeviceRequest(
-                        grant = grant,
-                        device_name = "harness-mobile",
-                        platform = "android",
-                    ),
-                )
+                val api =
+                    OkHttpConsoleApi(
+                        HttpTransport(
+                            callClient = AppContainer.httpCallClient,
+                            baseUrl = { error("Pairing names its own address") },
+                            authToken = { null },
+                        ),
+                    )
+                val paired =
+                    api.pairWithUrl(
+                        baseUrl,
+                        PairDeviceRequest(
+                            grant = grant,
+                            device_name = "harness-mobile",
+                            platform = "android",
+                        ),
+                    )
                 val device = paired.device
                 AppContainer.tokenStore.save(
                     baseUrl,
@@ -145,8 +153,11 @@ class MainActivity : ComponentActivity() {
 
     private fun handleNotificationLaunchIntent(intent: Intent?) {
         val tid = intent?.getStringExtra(LocalNotificationPresenter.EXTRA_THREAD_ID)?.trim() ?: return
-        val serverId = intent.getStringExtra(LocalNotificationPresenter.EXTRA_SERVER_ID)?.trim()
-            ?.takeIf { it.isNotEmpty() }
+        val serverId =
+            intent
+                .getStringExtra(LocalNotificationPresenter.EXTRA_SERVER_ID)
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
         if (tid.isNotEmpty() && LocalNotificationPresenter.consumeLaunchToken(this, intent, tid)) {
             // A cold start has no stream yet, so the banner says which server the chat is on.
             serverId?.let { AppContainer.chatServerRouter.noteOwner(tid, it) }

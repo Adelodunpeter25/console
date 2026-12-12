@@ -353,6 +353,8 @@ pub struct ConsoleDesktopApp {
     /// The `+` dropdown's open state, one per workspace pane.
     pub(crate) new_tab_menus: std::collections::HashMap<String, console_ui::ContextMenuHandle>,
     pub file_tree_nodes: Rc<[console_ui::FileTreeNode]>,
+    /// Per-pane eye toggle: show dotfiles and git-ignored paths in the Files tree.
+    pub(crate) file_tree_show_hidden: std::collections::HashMap<String, bool>,
     /// Server preview kinds from the filesystem listing, by path. File tabs
     /// opened from links or restored tabs fall back to the local extension map.
     pub file_preview_kinds: std::collections::HashMap<String, String>,
@@ -610,6 +612,13 @@ pub struct ConsoleDesktopApp {
     /// Elapsed seconds of the current take, ticked by a spawn loop so the
     /// composer can repaint the `0:07` label.
     pub stt_recording_secs: u32,
+    /// Rolling mic levels (0..1, newest last) sampled while a take runs, for
+    /// the composer's live waveform. Kept after stop so the transcribing
+    /// state can show it frozen; cleared once transcription settles.
+    pub stt_waveform: Rc<[f32]>,
+    /// Smoothed current level, so neighbours in the waveform ramp instead
+    /// of jumping between raw peaks (≈18 samples a second).
+    pub stt_waveform_level: f32,
     /// True while a finished take is being transcribed.
     pub stt_transcribing: bool,
     /// Failure text for the recording flow, shown by the composer. Cleared
@@ -636,6 +645,11 @@ pub struct ConsoleDesktopApp {
     pub usage_reports:
         Option<Rc<std::collections::HashMap<String, Option<console_core::types::UsageReport>>>>,
     pub usage_loading: bool,
+    /// Usage tab sub-view: false = provider limits, true = token stats.
+    pub usage_show_stats: bool,
+    pub usage_stats: Option<Rc<console_core::types::UsageStats>>,
+    pub usage_stats_days: i32,
+    pub usage_stats_loading: bool,
     pub usage_last_fetched: Option<std::time::SystemTime>,
     /// Estimated context-window occupancy per session id, fed by the
     /// `contextUpdate` stream frames and the on-demand context endpoint.
@@ -652,6 +666,8 @@ pub struct ConsoleDesktopApp {
     pub selected_server_id: Option<String>,
     /// The server of the chat opened last, remembered for the starting rule.
     pub last_chat_server_id: Option<String>,
+    /// The server picked on the pull requests page, remembered between launches.
+    pub pull_requests_server_id: Option<String>,
     /// One server-wide event stream per server, keyed like the notification
     /// streams. Its cursor lives in `bus_cursors`.
     pub(crate) bus_streams: std::collections::HashMap<String, (String, gpui::Task<()>)>,

@@ -173,10 +173,9 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	// File baselines are per turn: the first touch of a path in this turn
 	// captures its "before" side, so repeated edits record the net change.
 	s.snapshots.drop(sessionID)
-	prompt := s.prompts.get(sessionID, systemprompt.BuildOptions{
-		Cwd:   header.Cwd,
-		Model: modelID,
-	})
+	promptOpts := systemprompt.BuildOptions{Cwd: header.Cwd, Model: modelID}
+	prompt := s.sessionPrompt(sessionID, promptOpts)
+	user.PromptUpdate = s.prompts.diffSetup(sessionID, promptOpts)
 
 	// The session cwd is the only root a run may write to. NewGuard returns
 	// nil when the header carries no cwd, which leaves the turn unguarded
@@ -250,7 +249,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	// mid-run, finished background work) rides in the request tail.
 	enabled := s.enabledCapabilities(sessionID)
 	frozenCaps := capabilityNames(enabled)
-	setup := s.prompts.frozenSetup(sessionID, frozenCaps, func() string {
+	setup, frozenCaps := s.prompts.frozenSetup(sessionID, frozenCaps, func() string {
 		text := strings.TrimSpace(prompt.Setup + "\n\n" + codemode.SetupHint)
 		if list := BuiltinSkillsSetup(string(permissions.FullAccess)); list != "" {
 			text = strings.TrimSpace(text + "\n\n" + list)
@@ -260,6 +259,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		}
 		return text
 	})
+	s.savePrompt(sessionID)
 	// $referenced chats resolve to a named target for this run only, never
 	// transcript content, and never for synthetic wake turns whose text the
 	// user did not write.
@@ -387,7 +387,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		return systemprompt.ModeNotice(systemprompt.ApprovalMode(m))
 	}
 	agent.TurnContext = func() string {
-		var parts []string
+		parts := []string{"Model: " + modelID}
 		for _, c := range s.enabledCapabilities(sessionID) {
 			if !slices.Contains(frozenCaps, c.Name) {
 				parts = append(parts, c.Text())

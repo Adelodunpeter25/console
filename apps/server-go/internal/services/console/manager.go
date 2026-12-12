@@ -29,7 +29,7 @@ type Manager struct {
 	webhooks       *webhooks.Service
 	webhookBaseURL func() string
 	active         func(string) bool
-	start          func(string, string, string, string, string, string) error
+	start          func(string, string, string, string, string, string, string) error
 	abort          func(string) bool
 	prompt         PromptFunc
 	queue          QueueControl
@@ -112,13 +112,13 @@ func (m *Manager) webhookBaseURLFn() func() string {
 
 // SetSessions attaches session and project services plus run hooks used by the
 // console session control surface.
-func (m *Manager) SetSessions(sessions *services.SessionService, projects *projectssvc.ProjectService, active func(string) bool, abort func(string) bool, start func(string, string, string, string, string, string) error, prompt PromptFunc, queue QueueControl) {
+func (m *Manager) SetSessions(sessions *services.SessionService, projects *projectssvc.ProjectService, active func(string) bool, abort func(string) bool, start func(string, string, string, string, string, string, string) error, prompt PromptFunc, queue QueueControl) {
 	m.mu.Lock()
 	m.sessions, m.projects, m.active, m.abort, m.start, m.prompt, m.queue = sessions, projects, active, abort, start, prompt, queue
 	m.mu.Unlock()
 }
 
-func (m *Manager) sessionConfig() (*services.SessionService, *projectssvc.ProjectService, func(string) bool, func(string) bool, func(string, string, string, string, string, string) error, PromptFunc, QueueControl) {
+func (m *Manager) sessionConfig() (*services.SessionService, *projectssvc.ProjectService, func(string) bool, func(string) bool, func(string, string, string, string, string, string, string) error, PromptFunc, QueueControl) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.sessions, m.projects, m.active, m.abort, m.start, m.prompt, m.queue

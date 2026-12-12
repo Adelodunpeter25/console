@@ -7,6 +7,9 @@ import android.content.Intent
 import android.net.Uri
 import androidx.browser.customtabs.CustomTabsIntent
 import com.console.mobile.data.repo.AuthRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.InetAddress
@@ -17,9 +20,6 @@ import java.net.URI
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import kotlin.coroutines.coroutineContext
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.withContext
 
 /**
  * OAuth login for providers the server supports (codex, claude).
@@ -48,7 +48,10 @@ object OAuthLoginLauncher {
     /** Accept poll interval, kept short so cancellation and the deadline are responsive. */
     private const val ACCEPT_POLL_MS = 500L
 
-    private data class Callback(val code: String, val state: String)
+    private data class Callback(
+        val code: String,
+        val state: String,
+    )
 
     private const val SUCCESS_PAGE =
         "<!DOCTYPE html><html><head><title>Signed in</title></head>" +
@@ -70,7 +73,12 @@ object OAuthLoginLauncher {
      * Runs the full interactive login. Suspends until the provider redirects
      * back and the server has exchanged the code. Throws on any failure.
      */
-    suspend fun login(context: Context, authRepo: AuthRepository, serverId: String, provider: String) {
+    suspend fun login(
+        context: Context,
+        authRepo: AuthRepository,
+        serverId: String,
+        provider: String,
+    ) {
         val result = authRepo.getLoginUrl(serverId, provider)
         val port = redirectPort(result.redirect_uri)
 
@@ -79,9 +87,11 @@ object OAuthLoginLauncher {
             val server = bindLoopback(port)
             try {
                 withContext(Dispatchers.Main) {
-                    val tab = CustomTabsIntent.Builder()
-                        .setShowTitle(true)
-                        .build()
+                    val tab =
+                        CustomTabsIntent
+                            .Builder()
+                            .setShowTitle(true)
+                            .build()
                     if (context !is Activity) {
                         // Non-Activity callers can't start activities at all
                         // without this; the tab lands in a new task instead.
@@ -122,16 +132,20 @@ object OAuthLoginLauncher {
                 throw IllegalStateException("Could not listen on OAuth callback port $port: ${it.message}", it)
             }
 
-    private suspend fun awaitCallback(server: ServerSocket, expectedState: String): Callback {
+    private suspend fun awaitCallback(
+        server: ServerSocket,
+        expectedState: String,
+    ): Callback {
         val deadline = System.currentTimeMillis() + CALLBACK_TIMEOUT_MS
         while (System.currentTimeMillis() < deadline) {
             coroutineContext.ensureActive()
             server.soTimeout = minOf(deadline - System.currentTimeMillis(), ACCEPT_POLL_MS).toInt().coerceAtLeast(1)
-            val client = try {
-                server.accept()
-            } catch (_: SocketTimeoutException) {
-                continue
-            }
+            val client =
+                try {
+                    server.accept()
+                } catch (_: SocketTimeoutException) {
+                    continue
+                }
             client.use { socket -> handleRequest(socket, expectedState)?.let { return it } }
         }
         throw IllegalStateException("Timed out waiting for the provider to finish sign-in.")
@@ -142,16 +156,20 @@ object OAuthLoginLauncher {
      * this was not the provider redirect (favicon probe, provider error page,
      * …) and we should keep waiting.
      */
-    private fun handleRequest(client: Socket, expectedState: String): Callback? {
+    private fun handleRequest(
+        client: Socket,
+        expectedState: String,
+    ): Callback? {
         client.soTimeout = 4_000
         // HTTP request lines are ISO-8859-1. Don't close the reader: the socket
         // stays open so we can still write the response.
         val reader = BufferedReader(InputStreamReader(client.getInputStream(), StandardCharsets.ISO_8859_1))
-        val requestLine = try {
-            reader.readLine()
-        } catch (_: Exception) {
-            null
-        } ?: return null
+        val requestLine =
+            try {
+                reader.readLine()
+            } catch (_: Exception) {
+                null
+            } ?: return null
 
         val query = requestLine.substringAfter('?', "").substringBefore(' ').trim()
         if (query.isEmpty()) {
@@ -159,11 +177,14 @@ object OAuthLoginLauncher {
             return null
         }
 
-        val params = query.split('&').mapNotNull { part ->
-            if (part.isEmpty()) return@mapNotNull null
-            val key = part.substringBefore('=')
-            if (key.isEmpty()) null else decode(key) to decode(part.substringAfter('=', ""))
-        }.toMap()
+        val params =
+            query
+                .split('&')
+                .mapNotNull { part ->
+                    if (part.isEmpty()) return@mapNotNull null
+                    val key = part.substringBefore('=')
+                    if (key.isEmpty()) null else decode(key) to decode(part.substringAfter('=', ""))
+                }.toMap()
 
         val code = params["code"]
         val state = params["state"]
@@ -183,15 +204,31 @@ object OAuthLoginLauncher {
         return Callback(code = code, state = state)
     }
 
-    private fun respond(client: Socket, status: Int, body: String) {
-        val reason = if (status == 200) "OK" else if (status == 404) "Not Found" else "Bad Request"
+    private fun respond(
+        client: Socket,
+        status: Int,
+        body: String,
+    ) {
+        val reason =
+            if (status == 200) {
+                "OK"
+            } else if (status == 404) {
+                "Not Found"
+            } else {
+                "Bad Request"
+            }
         val bodyBytes = body.toByteArray(StandardCharsets.UTF_8)
-        val head = buildString {
-            append("HTTP/1.1 ").append(status).append(' ').append(reason).append("\r\n")
-            append("Content-Type: text/html; charset=utf-8\r\n")
-            append("Content-Length: ").append(bodyBytes.size).append("\r\n")
-            append("Connection: close\r\n\r\n")
-        }.toByteArray(StandardCharsets.ISO_8859_1)
+        val head =
+            buildString {
+                append("HTTP/1.1 ")
+                    .append(status)
+                    .append(' ')
+                    .append(reason)
+                    .append("\r\n")
+                append("Content-Type: text/html; charset=utf-8\r\n")
+                append("Content-Length: ").append(bodyBytes.size).append("\r\n")
+                append("Connection: close\r\n\r\n")
+            }.toByteArray(StandardCharsets.ISO_8859_1)
         runCatching {
             val out = client.getOutputStream()
             out.write(head)
@@ -200,6 +237,5 @@ object OAuthLoginLauncher {
         }
     }
 
-    private fun decode(value: String): String =
-        runCatching { URLDecoder.decode(value, "UTF-8") }.getOrDefault(value)
+    private fun decode(value: String): String = runCatching { URLDecoder.decode(value, "UTF-8") }.getOrDefault(value)
 }

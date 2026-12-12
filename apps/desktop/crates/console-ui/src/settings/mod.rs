@@ -19,6 +19,7 @@ pub mod settings_shell;
 pub mod stt_section;
 pub mod updates_page;
 pub mod usage_page;
+pub mod usage_stats_view;
 
 pub use api_key_section::*;
 pub use browser_page::*;

@@ -19,37 +19,37 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.lyxnx.compose.ui.tablericons.TablerIcons
-import io.github.lyxnx.compose.ui.tablericons.outline.Check
-import io.github.lyxnx.compose.ui.tablericons.outline.Login
-import io.github.lyxnx.compose.ui.tablericons.outline.Refresh
 import com.console.mobile.AppContainer
 import com.console.mobile.data.store.collectFor
 import com.console.mobile.ui.components.ConfirmButton
-import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.ActionButtonKind
-import com.console.mobile.ui.components.common.new.BaseSheet
 import com.console.mobile.ui.components.common.new.Banner
+import com.console.mobile.ui.components.common.new.BaseSheet
 import com.console.mobile.ui.components.common.new.Note
 import com.console.mobile.ui.components.common.new.Section
 import com.console.mobile.ui.components.common.new.SectionDivider
 import com.console.mobile.ui.components.common.new.TabPill
 import com.console.mobile.ui.components.common.new.TextInput
+import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.theme.NewTheme
 import console.v1.SttAccountStatus
+import io.github.lyxnx.compose.ui.tablericons.TablerIcons
+import io.github.lyxnx.compose.ui.tablericons.outline.Check
+import io.github.lyxnx.compose.ui.tablericons.outline.Login
+import io.github.lyxnx.compose.ui.tablericons.outline.Refresh
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 private const val STT_CLOUDFLARE = "cloudflare"
 private const val STT_GROQ = "groq"
 
-private fun sttProviderLabel(provider: String): String = when (provider) {
-    STT_CLOUDFLARE -> "Cloudflare"
-    STT_GROQ -> "Groq"
-    else -> provider.ifBlank { "Speech-to-text" }
-}
+private fun sttProviderLabel(provider: String): String =
+    when (provider) {
+        STT_CLOUDFLARE -> "Cloudflare"
+        STT_GROQ -> "Groq"
+        else -> provider.ifBlank { "Speech-to-text" }
+    }
 
 /**
  * Speech-to-text accounts under the AI providers. Each provider's key is
@@ -84,7 +84,9 @@ fun SttAccountSection(serverId: String?) {
                         else -> "Connected"
                     },
                     color = if (configured) NewTheme.Success else NewTheme.TextMuted,
-                    fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 1.dp),
                 )
                 if (configured) {
@@ -145,7 +147,9 @@ fun SttAccountSection(serverId: String?) {
             SttAccountRow(account, serverId, busy = authState.sttBusy, scope)
         }
     }
-    Note("Cloudflare uses an account ID and API token; Groq uses an API key. Keys stay on the server and dictation uses the active account.")
+    Note(
+        "Cloudflare uses an account ID and API token; Groq uses an API key. Keys stay on the server and dictation uses the active account.",
+    )
 
     if (sheetOpen) {
         SttConfigSheet(
@@ -218,7 +222,11 @@ private fun SttAccountRow(
  * same way the GitHub and API-key sheets do.
  */
 @Composable
-private fun SttConfigSheet(serverId: String?, initialProvider: String, onDismiss: () -> Unit) {
+private fun SttConfigSheet(
+    serverId: String?,
+    initialProvider: String,
+    onDismiss: () -> Unit,
+) {
     var provider by remember { mutableStateOf(initialProvider) }
     var accountId by remember { mutableStateOf("") }
     var apiToken by remember { mutableStateOf("") }
@@ -253,14 +261,20 @@ private fun SttConfigSheet(serverId: String?, initialProvider: String, onDismiss
             TextInput(
                 label = "Cloudflare account ID",
                 value = accountId,
-                onValueChange = { accountId = it; error = null },
+                onValueChange = {
+                    accountId = it
+                    error = null
+                },
                 placeholder = "e.g. e32ab932dec1b35e0df9c0ec56ab6c8f",
                 monospace = true,
             )
             TextInput(
                 label = "API token",
                 value = apiToken,
-                onValueChange = { apiToken = it; error = null },
+                onValueChange = {
+                    apiToken = it
+                    error = null
+                },
                 placeholder = "Workers AI API token",
                 monospace = true,
                 secret = true,
@@ -269,7 +283,10 @@ private fun SttConfigSheet(serverId: String?, initialProvider: String, onDismiss
             TextInput(
                 label = "Groq API key",
                 value = apiKey,
-                onValueChange = { apiKey = it; error = null },
+                onValueChange = {
+                    apiKey = it
+                    error = null
+                },
                 placeholder = "gsk_…",
                 monospace = true,
                 secret = true,
