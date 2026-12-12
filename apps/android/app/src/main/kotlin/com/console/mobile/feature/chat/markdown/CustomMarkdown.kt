@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.console.mobile.SharedNative
+import com.console.mobile.feature.files.rememberFilePreviewContext
 import com.console.mobile.core.util.BARE_FILE_PATH_REGEX
 import com.console.mobile.core.util.BARE_FILE_URL_REGEX
 import com.console.mobile.core.util.FILE_LINK_PREFIX
@@ -131,13 +132,18 @@ fun CustomMarkdown(
         val parser = remember { StreamingMarkdownParser() }
         // A title arriving later must rebuild blocks that were parsed without it.
         val pageTitlesVersion = PageTitles.version
+        val fileStatusVersion = FileLinkStatus.version
+        val fileScope = rememberFilePreviewContext()
         val blocks =
-            remember(content, streaming, pageTitlesVersion) {
+            remember(content, streaming, pageTitlesVersion, fileStatusVersion) {
                 parser.update(content, streaming, pageTitlesVersion)
             }
         // Only settled text is looked up, so a URL still streaming in is never fetched.
-        LaunchedEffect(content, streaming) {
-            if (!streaming) bareWebUrls(content).forEach(PageTitles::request)
+        LaunchedEffect(content, streaming, fileScope.serverId, fileScope.projectRoot) {
+            if (!streaming) {
+                bareWebUrls(content).forEach(PageTitles::request)
+                FileLinkStatus.requestAll(content)
+            }
         }
         Column(Modifier.fillMaxWidth()) {
             MdBlocks(blocks, color ?: NewTheme.TextPrimary, 15.sp, 22.sp, 6.dp, streaming)
@@ -871,6 +877,8 @@ private fun parseAlignments(separator: String): List<TableAlign> =
 
 private val CODE_SPAN =
     SpanStyle(color = NewTheme.CodeText, fontFamily = ConsoleMonoFamily, fontSize = 13.sp, background = NewTheme.CodeWash)
+private val CODE_MUTED_SPAN = CODE_SPAN.copy(color = NewTheme.TextMuted)
+private val MUTED_SPAN = SpanStyle(color = NewTheme.TextMuted)
 private val BOLD_SPAN = SpanStyle(fontWeight = FontWeight.Bold, color = NewTheme.TextPrimary)
 private val STRIKE_SPAN = SpanStyle(textDecoration = TextDecoration.LineThrough)
 private val ITALIC_SPAN = SpanStyle(fontStyle = FontStyle.Italic)
@@ -911,17 +919,30 @@ private inline fun AnnotatedString.Builder.link(
         block()
         return
     }
-    // File paths get their file-type icon and open in the Files tab; web
-    // links get the site favicon.
+    // File paths get their file-type icon and open in the Files tab only when
+    // the target exists. Web links get the site favicon.
     val host = faviconHostOrNull(url)
     val path = if (host == null) fileLinkTarget(url)?.let { withLineSuffix(it, url) } else null
     when {
-        host != null -> appendIcon("favicon", host)
-        path != null -> appendIcon("file", stripLineSuffix(path))
+        host != null -> {
+            appendIcon("favicon", host)
+            pushLink(LinkAnnotation.Url(url, LINK_STYLES))
+            block()
+            pop()
+        }
+        path != null && FileLinkStatus.isFound(path) -> {
+            appendIcon("file", stripLineSuffix(path))
+            pushLink(LinkAnnotation.Url(FILE_LINK_PREFIX + path, LINK_STYLES))
+            block()
+            pop()
+        }
+        path != null -> styled(MUTED_SPAN) { block() }
+        else -> {
+            pushLink(LinkAnnotation.Url(url, LINK_STYLES))
+            block()
+            pop()
+        }
     }
-    pushLink(LinkAnnotation.Url(if (path != null) FILE_LINK_PREFIX + path else url, LINK_STYLES))
-    block()
-    pop()
 }
 
 private fun withoutMarkers(nodes: List<ASTNode>): List<ASTNode> =
@@ -959,8 +980,10 @@ private fun AnnotatedString.Builder.appendInline(
                 val code = n.children.filter { it.type != MarkdownTokenTypes.BACKTICK }
                 val codeText = code.joinToString("") { it.text(src) }
                 val path = if (linked) null else filePathOrNull(codeText)?.let { withLineSuffix(it, codeText) }
-                if (path == null) {
-                    styled(CODE_SPAN) { code.forEach { append(src, it.startOffset, it.endOffset) } }
+                if (path == null || !FileLinkStatus.isFound(path)) {
+                    styled(if (path == null) CODE_SPAN else CODE_MUTED_SPAN) {
+                        code.forEach { append(src, it.startOffset, it.endOffset) }
+                    }
                 } else {
                     // A path in backticks: icon, then a tappable code chip that opens the file.
                     appendIcon("file", stripLineSuffix(path))
@@ -1264,6 +1287,10 @@ private fun AnnotatedString.Builder.appendFileLinkified(
         target: String,
         shown: String,
     ) {
+        if (!FileLinkStatus.isFound(target)) {
+            styled(CODE_MUTED_SPAN) { append(shown) }
+            return
+        }
         appendIcon("file", stripLineSuffix(target))
         pushLink(LinkAnnotation.Url(FILE_LINK_PREFIX + target, LINK_STYLES))
         styled(CODE_SPAN) { append(shown) }

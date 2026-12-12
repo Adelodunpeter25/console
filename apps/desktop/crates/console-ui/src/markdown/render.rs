@@ -19,6 +19,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ops::Range;
+use std::path::Path;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -30,7 +31,9 @@ use gpui::{
     prelude::*, px, quad, relative, size,
 };
 
-use super::file_links::{is_file_link, is_html_link, is_http_url, is_web_url, strip_line_suffix};
+use super::file_links::{
+    is_file_link, is_html_link, is_http_url, is_web_url, resolve_file_link, strip_line_suffix,
+};
 use super::highlight::TokenClass;
 use super::math::{self, MathMode};
 use super::mend::PENDING_LINK_URL;
@@ -269,11 +272,19 @@ pub struct IconSlot {
 
 const ICON_SIZE: f32 = 11.0;
 
+/// A file link only gets an icon and click target when the resolved path is a
+/// real file. The renderer is synchronous, so this is a local check; a path
+/// that lives only on a remote server is treated the same as missing.
+fn file_link_exists(url: &str, cwd: Option<&str>) -> bool {
+    let resolved = resolve_file_link(url, cwd, None);
+    Path::new(&resolved).is_file()
+}
+
 /// The icon a link deserves, or `None` for plain destinations.
-fn link_icon_kind(url: &str) -> Option<IconKind> {
+fn link_icon_kind(url: &str, cwd: Option<&str>) -> Option<IconKind> {
     if is_web_url(url) {
         Some(IconKind::Favicon(url.to_owned()))
-    } else if is_file_link(url) {
+    } else if is_file_link(url) && file_link_exists(url, cwd) {
         Some(IconKind::File(url.to_owned()))
     } else {
         None
@@ -286,6 +297,7 @@ pub fn flatten(
     palette: &Palette,
     base_weight: FontWeight,
     base_color: Hsla,
+    cwd: Option<&str>,
 ) -> FlatText {
     flatten_sized(
         runs,
@@ -293,6 +305,7 @@ pub fn flatten(
         base_weight,
         base_color,
         Metrics::BODY.text_size,
+        cwd,
     )
 }
 
@@ -304,6 +317,7 @@ pub fn flatten_sized(
     base_weight: FontWeight,
     base_color: Hsla,
     em: f32,
+    cwd: Option<&str>,
 ) -> FlatText {
     let mut text = String::new();
     let mut out: Vec<TextRun> = Vec::with_capacity(runs.len());
@@ -356,6 +370,7 @@ pub fn flatten_sized(
         // The gap belongs to the run (and its code wash) but not the link,
         // so only the label is clickable.
         let mut gap = 0;
+        let mut missing_file = false;
         // A bare web URL shows its page title once it resolves.
         let mut shown: &str = &run.text;
         let mut wants_title = false;
@@ -367,6 +382,9 @@ pub fn flatten_sized(
             .as_deref()
             .filter(|url| *url != PENDING_LINK_URL)
         {
+            if is_file_link(url) && !file_link_exists(url, cwd) {
+                missing_file = true;
+            }
             if is_http_url(url) && run.text == url {
                 match page_title_state(url) {
                     TitleState::Ready(found) => {
@@ -381,7 +399,7 @@ pub fn flatten_sized(
                 links.last(),
                 Some((range, last)) if range.end == start && last == url
             );
-            if !continues && let Some(kind) = link_icon_kind(url) {
+            if !continues && let Some(kind) = link_icon_kind(url, cwd) {
                 text.push_str(ICON_GAP);
                 gap = ICON_GAP.len();
                 icons.push(IconSlot {
@@ -423,7 +441,7 @@ pub fn flatten_sized(
         if let Some(url) = &run.style.link {
             // A still-streaming link keeps link styling — so the URL settling
             // changes nothing visually — but must not become clickable.
-            if url != PENDING_LINK_URL {
+            if url != PENDING_LINK_URL && !missing_file {
                 match links.last_mut() {
                     Some((range, last)) if range.end == start && last == url => range.end = end,
                     _ => links.push((start..end, url.clone())),
@@ -432,12 +450,15 @@ pub fn flatten_sized(
         }
 
         // Links (web + file paths) render in accent with no underline —
-        // affordance is color + pointer cursor, not decoration.
-        let is_link = run.style.link.is_some();
+        // affordance is color + pointer cursor, not decoration. A file path
+        // that does not exist is muted prose: no icon, no underline, no click.
+        let is_link = run.style.link.is_some() && !missing_file;
         out.push(TextRun {
             len: gap + shown.len(),
             font: run_font,
-            color: if run.style.code {
+            color: if missing_file {
+                palette.tertiary
+            } else if run.style.code {
                 palette.code_text
             } else if is_link {
                 palette.accent
@@ -1928,6 +1949,7 @@ fn render_block(block: &Block, ctx: &Ctx) -> AnyElement {
                     FontWeight::NORMAL,
                     ctx.palette.text,
                     ctx.metrics.text_size,
+                    ctx.cwd.as_deref(),
                 )
             });
             div()
@@ -1942,7 +1964,14 @@ fn render_block(block: &Block, ctx: &Ctx) -> AnyElement {
             let (size, line_height, weight) = heading_metrics(*level, &ctx.metrics);
             let key = ctx.next_key();
             let flat = ctx.flat(key.index, || {
-                flatten_sized(runs, ctx.palette, weight, ctx.palette.text, size)
+                flatten_sized(
+                    runs,
+                    ctx.palette,
+                    weight,
+                    ctx.palette.text,
+                    size,
+                    ctx.cwd.as_deref(),
+                )
             });
             div()
                 .w_full()
@@ -2180,7 +2209,13 @@ fn render_math_block(latex: &str, ctx: &Ctx) -> AnyElement {
                 },
             }];
             let flat = ctx.flat(key.index, || {
-                flatten(&runs, ctx.palette, FontWeight::NORMAL, ctx.palette.text)
+                flatten(
+                    &runs,
+                    ctx.palette,
+                    FontWeight::NORMAL,
+                    ctx.palette.text,
+                    ctx.cwd.as_deref(),
+                )
             });
             div()
                 .w_full()
@@ -2629,6 +2664,7 @@ fn table_row(
                 weight,
                 ctx.palette.text,
                 ctx.metrics.text_size,
+                ctx.cwd.as_deref(),
             )
         });
         let alignment = align.get(index).copied().unwrap_or_default();
