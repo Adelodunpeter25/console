@@ -105,11 +105,45 @@ func (s *Service) healHistory(sessionID string, history []any) ([]any, error) {
 // HealHistoryMessages inspects decoded history and ensures every assistant message
 // that contains tool calls is immediately followed by a tool-result message covering
 // all of its calls. Any missing results are filled with interrupted error results.
+// stripLegacyModelNotice removes the old "<context>\nModel: ..." block that
+// the harness injected into user history. It is provider-facing text that
+// shifts with the model, so keeping it in stored history poisons the cache.
+func stripLegacyModelNotice(content string) (string, bool) {
+	const prefix = "<context>\n"
+	if !strings.HasPrefix(content, prefix) {
+		return content, false
+	}
+	rest := content[len(prefix):]
+	i := strings.Index(rest, "\n</context>\n\n")
+	if i < 0 {
+		return content, false
+	}
+	if !strings.HasPrefix(rest[:i], "Model: ") {
+		return content, false
+	}
+	return rest[i+len("\n</context>\n\n"):], true
+}
+
 func HealHistoryMessages(history []any) ([]any, bool) {
 	out := make([]any, 0, len(history))
 	changed := false
 	for i := 0; i < len(history); i++ {
 		msg := history[i]
+		switch u := msg.(type) {
+		case loop.UserMessage:
+			if content, changed := stripLegacyModelNotice(u.Content); changed {
+				u.Content = content
+				msg = u
+			}
+		case *loop.UserMessage:
+			if u != nil {
+				if content, changed := stripLegacyModelNotice(u.Content); changed {
+					copy := *u
+					copy.Content = content
+					msg = &copy
+				}
+			}
+		}
 		out = append(out, msg)
 
 		asst, ok := asAssistant(msg)

@@ -34,11 +34,14 @@ func (s *Service) Compact(ctx context.Context, sessionID string) error {
 	history = loop.MaterializeHistory(history)
 	checkpoint := s.checkpoint(sessionID)
 	working, reused := checkpoint.Apply(history)
-	if !reused {
+	trustFrom := 0
+	if reused {
+		trustFrom = checkpoint.PrefixLen()
+	} else {
 		working = history
 	}
 	defs := tools.NewRegistry(tools.DefaultTools()...).Definitions()
-	_, ok := s.compactHistory(ctx, sessionID, model, prompt.SystemPrompt, defs, &accountPins{}, s.Hub(sessionID), history, working, checkpoint, reused, compaction.Options{})
+	_, ok := s.compactHistory(ctx, sessionID, model, prompt.SystemPrompt, defs, &accountPins{}, s.Hub(sessionID), history, working, checkpoint, reused, trustFrom, compaction.Options{})
 	if !ok {
 		return ErrNothingToCompact
 	}

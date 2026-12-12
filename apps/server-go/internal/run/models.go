@@ -202,7 +202,7 @@ func (s *Service) compactionHooks(sessionID string, model types.Model, systemPro
 			if !compaction.ShouldCompact(working, trustFrom, model.ContextWindow, options, systemPrompt, defs) {
 				return working
 			}
-			if compacted, ok := s.compactHistory(ctx, sessionID, model, systemPrompt, defs, pins, hub, history, working, checkpoint, reused, options); ok {
+			if compacted, ok := s.compactHistory(ctx, sessionID, model, systemPrompt, defs, pins, hub, history, working, checkpoint, reused, trustFrom, options); ok {
 				return compacted
 			}
 			return working
@@ -219,7 +219,7 @@ func (s *Service) compactionHooks(sessionID string, model types.Model, systemPro
 // compactHistory rewrites working into a summarized prefix, saves the checkpoint
 // and announces it. history is the uncompacted conversation the checkpoint is
 // keyed on. It reports false when compaction would not shrink the context.
-func (s *Service) compactHistory(ctx context.Context, sessionID string, model types.Model, systemPrompt string, defs []tools.Definition, pins *accountPins, hub *Hub, history, working []any, checkpoint *compaction.Checkpoint, reused bool, options compaction.Options) ([]any, bool) {
+func (s *Service) compactHistory(ctx context.Context, sessionID string, model types.Model, systemPrompt string, defs []tools.Definition, pins *accountPins, hub *Hub, history, working []any, checkpoint *compaction.Checkpoint, reused bool, trustFrom int, options compaction.Options) ([]any, bool) {
 	started := time.Now()
 	result := compaction.CompactHistory(working, options)
 	summaryKind := "structural"
@@ -241,18 +241,14 @@ func (s *Service) compactHistory(ctx context.Context, sessionID string, model ty
 	checkpoint.Set(history, result.CompactedMessages)
 	s.persistCheckpoint(sessionID, checkpoint)
 	s.invalidateContextCache(sessionID)
-	// Label with the payload estimate so the timeline matches the Context
-	// meter (which counts system prompt + tools too), not just messages.
-	before := compaction.EstimatePayloadTokens(working, systemPrompt, defs).Tokens
-	after := compaction.EstimatePayloadTokens(result.CompactedMessages, systemPrompt, defs).Tokens
+	// Before is the same provider-backed measure the Context panel uses; after
+	// is an estimate until the next real turn reports the new prompt size.
+	beforeEst := compaction.ContextTokens(working, trustFrom, systemPrompt, defs)
+	before, after := beforeEst.Tokens, compaction.EstimatePayloadTokens(result.CompactedMessages, systemPrompt, defs).Tokens
 	label := formatCompactionLabel(before, after)
 	if s.sessions != nil {
-		_ = s.sessions.AppendMessage(sessionID, userMessageRecord(loop.UserMessage{
-			Role:      loop.RoleUser,
-			Synthetic: true,
-			Source:    "compaction",
-			WakeLabel: label,
-		}))
+		msg := userMessageRecord(loop.UserMessage{Role: loop.RoleUser, Synthetic: true, Source: "compaction", WakeLabel: label})
+		_ = s.sessions.AppendMessage(sessionID, msg)
 	}
 	if hub != nil {
 		hub.Broadcast(loop.Event{
@@ -263,7 +259,7 @@ func (s *Service) compactHistory(ctx context.Context, sessionID string, model ty
 		s.broadcastContextUsage(ctx, sessionID, hub)
 	}
 	slog.Info("compaction applied", "session", sessionID, "reused", reused,
-		"tokensBefore", result.TokensBefore, "tokensAfter", result.TokensAfter,
+		"tokensBefore", before, "tokensAfter", after, "messageTokensBefore", result.TokensBefore, "messageTokensAfter", result.TokensAfter,
 		"messagesBefore", len(working), "messagesAfter", len(result.CompactedMessages),
 		"summary", summaryKind, "tookMs", time.Since(started).Milliseconds())
 	return result.CompactedMessages, true

@@ -103,6 +103,14 @@ func renderIdentity(opts BuildOptions, systemMd string) string {
 	return defaultIdentity
 }
 
+func renderModel(model string) string {
+	model = strings.TrimSpace(model)
+	if model == "" {
+		return ""
+	}
+	return "You are powered by the model " + model + "."
+}
+
 func renderSkills(skills []Skill) string {
 	var lines []string
 	for _, s := range skills {
@@ -229,6 +237,7 @@ func BuildSystemPrompt(opts BuildOptions) Result {
 			*dst = append(*dst, *s)
 		}
 	}
+	add(&stable, section("model", renderModel(opts.Model)))
 	add(&stable, section("identity", identity))
 	add(&stable, section("skills-guide", renderSkillsGuide(context.Skills)))
 	add(&stable, section("tool-use", "Use tools or the repo to answer questions instead of asking the user."))

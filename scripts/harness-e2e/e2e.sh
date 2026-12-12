@@ -94,13 +94,13 @@ check "active run -> 409" "$(post "/api/sessions/$SID/compact")" 409
 wait $RP
 curl -sS "$FAKE/__ctl" -X POST --data '{"delay":0}' >/dev/null
 
-echo "== model is in the request tail, not the cached prefix"
+echo "== model line is not injected into conversation history"
 run_prompt "$SID" "first question after compaction"
 FIRST="$(last_req)"
 run_prompt "$SID" "second question"
 SECOND="$(last_req)"
 echo "$FIRST" | jq -r '.messages[0].content // ""' | grep -q 'Model:' && bad "model line in first message (prefix)" || ok "no Model: line in setup/prefix"
-echo "$SECOND" | jq -r '.messages[-1].content | if type=="array" then map(.text? // "") | join("") else . end' | grep -q 'Model: fake-model' && ok "Model: in the tail" || bad "Model: missing from tail"
+echo "$SECOND" | jq -r '.messages[] | .content | if type=="array" then map(.text? // "") | join("") else . end' | grep -q 'Model: fake-model' && bad "Model: injected into conversation history" || ok "no Model: injection in conversation history"
 
 echo "== prefix stays byte-identical between turns"
 python3 - "$FAKE_LOG" <<'PY' && ok "prefix identical across turns" || bad "prefix changed between turns"

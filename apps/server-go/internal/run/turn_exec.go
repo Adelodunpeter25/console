@@ -387,7 +387,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		return systemprompt.ModeNotice(systemprompt.ApprovalMode(m))
 	}
 	agent.TurnContext = func() string {
-		parts := []string{"Model: " + modelID}
+		var parts []string
 		for _, c := range s.enabledCapabilities(sessionID) {
 			if !slices.Contains(frozenCaps, c.Name) {
 				parts = append(parts, c.Text())
