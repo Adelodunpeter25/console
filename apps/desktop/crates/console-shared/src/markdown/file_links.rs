@@ -118,6 +118,14 @@ pub fn is_file_link(link: &str) -> bool {
     }
     // Strip the :line:col suffix before checking for an extension.
     let path = strip_line_suffix(link);
+    // A bare `pr.diff` is usually a dotted symbol name in agent output, not a
+    // file. Directory-qualified patch/diff paths are still real files.
+    if !path.contains(['/', '\\'])
+        && let Some((_, ext)) = path.rsplit_once('.')
+        && (ext.eq_ignore_ascii_case("diff") || ext.eq_ignore_ascii_case("patch"))
+    {
+        return false;
+    }
     let file = path.rsplit('/').next().unwrap_or(path);
     let file = file.rsplit('\\').next().unwrap_or(file);
     match file.rfind('.') {
