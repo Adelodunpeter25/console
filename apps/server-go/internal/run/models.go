@@ -249,6 +249,7 @@ func (s *Service) compactHistory(ctx context.Context, sessionID string, model ty
 	if s.sessions != nil {
 		msg := userMessageRecord(loop.UserMessage{Role: loop.RoleUser, Synthetic: true, Source: "compaction", WakeLabel: label})
 		_ = s.sessions.AppendMessage(sessionID, msg)
+		s.rememberCompactionLabel(sessionID, msg.ID, before)
 	}
 	if hub != nil {
 		hub.Broadcast(loop.Event{

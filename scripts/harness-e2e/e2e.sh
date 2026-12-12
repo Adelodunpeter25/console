@@ -86,6 +86,16 @@ grep -q "compaction applied" "$WORK/logs/server.log" && ok "compaction logged" |
 check "second compact has nothing to do or is accepted" "$(post "/api/sessions/$SID/compact" | grep -E '^(200|422)$' | head -1 | sed 's/.*/ok/')" ok
 check "unknown session -> 404" "$(post /api/sessions/nope/compact)" 404
 
+echo "== compaction label is finalized from real provider usage"
+LABEL_BEFORE="$(sdb "$SID" "select json_extract(skeleton, '$.user.wakeLabel') from messages where role='user' and skeleton like '%Context compacted%' order by rowid desc limit 1")"
+run_prompt "$SID" "first turn after manual compaction"
+sleep 1
+LABEL_AFTER="$(sdb "$SID" "select json_extract(skeleton, '$.user.wakeLabel') from messages where role='user' and skeleton like '%Context compacted%' order by rowid desc limit 1")"
+echo "     provisional: $LABEL_BEFORE"
+echo "     finalized:   $LABEL_AFTER"
+[[ "$LABEL_AFTER" != "$LABEL_BEFORE" && "$LABEL_AFTER" =~ "tokens" ]] && ok "compaction label rewritten after provider usage" || bad "compaction label was not finalized"
+grep -q '"msg":"compaction label finalized"' "$WORK/logs/server.log" && ok "label finalization logged" || bad "no label finalization log line"
+
 echo "== compact refused while a run is active"
 curl -sS "$FAKE/__ctl" -X POST --data '{"delay":6}' >/dev/null
 ( run_prompt "$SID" "hold the run open" ) & RP=$!

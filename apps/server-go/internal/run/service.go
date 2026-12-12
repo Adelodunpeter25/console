@@ -70,6 +70,11 @@ type Prompt struct {
 	woken []background.Work
 }
 
+type compactionLabel struct {
+	MessageID string
+	Before    int
+}
+
 type activeRun struct {
 	runID  string
 	hub    *Hub
@@ -125,6 +130,10 @@ type Service struct {
 	// already did. Has its own mutex: read on the request path while a
 	// run holds s.mu is legal.
 	ctxCache contextCache
+	// pendingLabels holds compaction dividers whose "after" token count still
+	// needs the first provider-reported usage after compaction.
+	labelMu      sync.Mutex
+	pendingLabel map[string]compactionLabel
 	// snapshots holds pre-write file content for whole-file overwrite tools
 	// (write_file, batchWrite), keyed by session then path. Populated just
 	// before such a tool is dispatched and consulted when its result is

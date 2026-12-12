@@ -466,6 +466,10 @@ func (s *SessionService) AppendMessages(sessionID string, messages []types.Agent
 	return s.inner.AppendMessages(sessionID, messages)
 }
 
+func (s *SessionService) UpdateMessage(sessionID, messageID string, data []byte) error {
+	return s.inner.UpdateMessage(sessionID, messageID, data)
+}
+
 func (s *SessionService) ReplaceMessages(sessionID string, messages []types.AgentMessage) error {
 	return s.inner.ReplaceMessages(sessionID, messages)
 }

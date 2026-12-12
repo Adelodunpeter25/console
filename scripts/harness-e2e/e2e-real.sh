@@ -95,6 +95,14 @@ CHK="$(sdb "$SID" 'select covered from session_compaction')"
 LINE="$(grep '"msg":"compaction applied"' "$WORK/logs/server.log" | tail -1)"
 echo "$LINE" | jq -c '{before:.tokensBefore,after:.tokensAfter,summary,tookMs}'
 check "summary written by the model" "$(echo "$LINE" | jq -r .summary)" llm
+BEFORE_LABEL="$(sdb "$SID" "select json_extract(skeleton, '$.user.wakeLabel') from messages where role='user' and skeleton like '%Context compacted%' order by rowid desc limit 1")"
+run_prompt "$SID" "Reply with exactly the word: pong"
+sleep 1
+AFTER_LABEL="$(sdb "$SID" "select json_extract(skeleton, '$.user.wakeLabel') from messages where role='user' and skeleton like '%Context compacted%' order by rowid desc limit 1")"
+echo "     label provisional: $BEFORE_LABEL"
+echo "     label finalized:   $AFTER_LABEL"
+[[ "$AFTER_LABEL" != "$BEFORE_LABEL" ]] && ok "transcript label finalized from provider usage" || bad "transcript label was not finalized"
+grep -q '"msg":"compaction label finalized"' "$WORK/logs/server.log" && ok "label finalization logged" || bad "no label finalization log line"
 run_prompt "$SID" "Reply with exactly the word: pong"
 echo "$(reply)" | grep -qi pong && ok "model still answers after compaction" || bad "no reply after compaction"
 
