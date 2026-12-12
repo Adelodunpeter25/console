@@ -1,5 +1,11 @@
 # Plan: Amp-style "CI subscription" for Console
 
+> Superseded by `docs/plan/pr-activity-wake.md`.
+>
+> Console now has a public HTTPS webhook ingress through its tunnel, so PR
+> activity should be webhook-first. Keep this document only as the historical
+> polling design and the fallback notes.
+
 ## Goal
 
 Amp's Orbs wake on outside events (CI failing on main, PR reviews, Linear issues)
