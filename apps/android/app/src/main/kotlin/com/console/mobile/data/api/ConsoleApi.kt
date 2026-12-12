@@ -571,4 +571,10 @@ interface ConsoleApi {
         method: String,
         expectedHead: String,
     ): console.v1.MergePullRequestResponse
+
+    suspend fun markPullRequestReady(
+        owner: String,
+        repo: String,
+        number: Int,
+    )
 }

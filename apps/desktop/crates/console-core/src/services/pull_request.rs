@@ -115,6 +115,26 @@ impl PullRequestService {
         )
     }
 
+    /// Take a draft out of draft. The server answers with the refreshed detail,
+    /// which callers re-read anyway, so only success is reported.
+    pub async fn mark_ready(&self, owner: &str, repo: &str, number: u32) -> Result<()> {
+        let url = self
+            .transport
+            .url(&Self::path(owner, repo, number, ""))
+            .await;
+        let response = self
+            .transport
+            .client()
+            .patch(url)
+            .headers(self.transport.build_headers().await)
+            .json(&serde_json::json!({ "draft": false }))
+            .send()
+            .await
+            .context("Failed to mark the pull request ready")?;
+        let body: ApiResponse<serde_json::Value> = self.transport.decode_json(response).await?;
+        Self::unwrap(body, "mark the pull request ready").map(|_| ())
+    }
+
     fn path(owner: &str, repo: &str, number: u32, tail: &str) -> String {
         format!(
             "/api/pull-requests/{}/{}/{number}{tail}",

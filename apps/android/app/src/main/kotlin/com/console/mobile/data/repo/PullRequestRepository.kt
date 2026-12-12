@@ -162,6 +162,20 @@ class PullRequestRepository(
                 }
             }
 
+    suspend fun markReady(
+        serverId: String,
+        owner: String,
+        repo: String,
+        number: Int,
+    ): Result<Unit> =
+        call { servers.requireApi(serverId).markPullRequestReady(owner, repo, number) }
+            .onSuccess {
+                synchronized(this) {
+                    details.remove(id(serverId, owner, repo, number))
+                    lists.clear()
+                }
+            }
+
     private suspend fun <T> call(block: suspend () -> T): Result<T> =
         withContext(Dispatchers.IO) {
             try {

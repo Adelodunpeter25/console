@@ -33,6 +33,7 @@ impl PullRequestsView {
             open_files: Default::default(),
             diffs: Default::default(),
             merging: false,
+            marking_ready: false,
             merge_error: None,
             merged: false,
             body_md: None,
@@ -192,6 +193,43 @@ impl PullRequestsView {
         cx.notify();
     }
 
+    fn mark_ready(&mut self, cx: &mut Context<Self>) {
+        let Some(client) = self.client() else {
+            return;
+        };
+        let Some(state) = self.detail.as_mut() else {
+            return;
+        };
+        if state.marking_ready {
+            return;
+        }
+        let key = state.key.clone();
+        state.marking_ready = true;
+        state.merge_error = None;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = client
+                .pull_requests
+                .mark_ready(&key.owner, &key.repo, key.number)
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                let done = result.is_ok();
+                if let Some(state) = this.detail.as_mut().filter(|s| s.key == key) {
+                    state.marking_ready = false;
+                    if let Err(e) = result {
+                        state.merge_error = Some(e.to_string());
+                    }
+                }
+                if done {
+                    this.fetch_detail(cx);
+                    this.refresh(cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     fn merge(&mut self, method: String, cx: &mut Context<Self>) {
         let Some(client) = self.client() else {
             return;
@@ -329,8 +367,13 @@ impl PullRequestsView {
             }
             let open = detail.summary.as_ref().is_some_and(|s| s.state == "open");
             if open && !state.merged {
-                merge_control =
-                    Some(self.merge_control(&theme, detail, state.merging, entity.clone()));
+                merge_control = Some(self.merge_control(
+                    &theme,
+                    detail,
+                    state.merging,
+                    state.marking_ready,
+                    entity.clone(),
+                ));
             }
         }
 
@@ -406,9 +449,46 @@ impl PullRequestsView {
         theme: &Theme,
         detail: &PullRequestDetail,
         merging: bool,
+        marking_ready: bool,
         entity: gpui::WeakEntity<PullRequestsView>,
     ) -> AnyElement {
         let theme = *theme;
+        if detail.merge_state == "draft" {
+            return div()
+                .id("pull-request-ready")
+                .h(px(28.0))
+                .px(px(12.0))
+                .rounded(px(7.0))
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .text_size(px(13.0))
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .when(!marking_ready, |el| {
+                    el.bg(theme.inverse)
+                        .text_color(theme.on_inverse)
+                        .cursor_pointer()
+                        .on_click(move |_, _w, cx| {
+                            if let Some(view) = entity.upgrade() {
+                                view.update(cx, |this, cx| this.mark_ready(cx));
+                            }
+                        })
+                })
+                .when(marking_ready, |el| {
+                    el.bg(theme.surface).text_color(theme.text_ghost)
+                })
+                .child(if marking_ready {
+                    crate::primitives::motion::spin(IconName::LoaderCircle, 13.0, theme.text_ghost)
+                } else {
+                    app_icon(IconName::Check, 13.0, theme.on_inverse).into_any_element()
+                })
+                .child(if marking_ready {
+                    "Marking ready…"
+                } else {
+                    "Ready for review"
+                })
+                .into_any_element();
+        }
         let ready = detail.merge_state == "ready" && !detail.allowed_merge_methods.is_empty();
         let label = match (merging, detail.merge_state.as_str()) {
             (true, _) => "Merging…",
@@ -438,15 +518,20 @@ impl PullRequestsView {
             .when(!ready || merging, |el| {
                 el.bg(theme.surface).text_color(theme.text_ghost)
             })
-            .child(app_icon(
-                IconName::GitBranch,
-                13.0,
-                if ready && !merging {
-                    theme.on_inverse
-                } else {
-                    theme.text_ghost
-                },
-            ))
+            .child(if merging {
+                crate::primitives::motion::spin(IconName::LoaderCircle, 13.0, theme.text_ghost)
+            } else {
+                app_icon(
+                    IconName::GitBranch,
+                    13.0,
+                    if ready {
+                        theme.on_inverse
+                    } else {
+                        theme.text_ghost
+                    },
+                )
+                .into_any_element()
+            })
             .child(label);
         let menu: AnyElement = if ready && !merging {
             dropdown_menu(

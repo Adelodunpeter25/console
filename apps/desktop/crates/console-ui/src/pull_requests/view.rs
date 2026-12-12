@@ -122,6 +122,8 @@ pub(super) struct DetailState {
     pub open_files: std::collections::HashSet<String>,
     pub diffs: HashMap<String, FileDiff>,
     pub merging: bool,
+    /// A draft is being taken out of draft.
+    pub marking_ready: bool,
     pub merge_error: Option<String>,
     pub merged: bool,
     /// The description and timeline, parsed once per load instead of per frame.

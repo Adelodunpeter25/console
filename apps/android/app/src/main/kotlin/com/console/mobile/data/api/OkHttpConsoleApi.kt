@@ -1382,6 +1382,15 @@ class OkHttpConsoleApi(
         return http.unwrapOrRawAdapter(raw, prMergeAdapter, "merge the pull request")
     }
 
+    override suspend fun markPullRequestReady(
+        owner: String,
+        repo: String,
+        number: Int,
+    ) {
+        val raw = http.patch("/api/pull-requests/${enc(owner)}/${enc(repo)}/$number", buildJsonObject { put("draft", false) }.toString())
+        http.unwrapOrRaw(raw, JsonObject.serializer(), "mark the pull request ready")
+    }
+
     override suspend fun getPorts(projectId: String?): List<ForwardedPort> {
         val raw = http.get("/api/ports", mapOf("projectId" to projectId))
         val items = http.unwrapOrRaw(raw, JsonArray.serializer(), "load ports")

@@ -86,6 +86,7 @@ fun PullRequestDetailScreen(
     var merged by remember { mutableStateOf<String?>(null) }
     var mergeError by remember { mutableStateOf<String?>(null) }
     var merging by remember { mutableStateOf(false) }
+    var markingReady by remember { mutableStateOf(false) }
 
     LaunchedEffect(serverId, owner, repo, number, reload) {
         error = null
@@ -122,7 +123,24 @@ fun PullRequestDetailScreen(
                     }
                 }
                 if (summary.state == "open" && merged == null) {
-                    MergeBar(d, onMerge = { mergeSheet = true })
+                    MergeBar(
+                        d = d,
+                        merging = merging,
+                        markingReady = markingReady,
+                        error = mergeError,
+                        onMerge = { mergeSheet = true },
+                        onMarkReady = {
+                            markingReady = true
+                            mergeError = null
+                            scope.launch {
+                                repository
+                                    .markReady(serverId, owner, repo, number)
+                                    .onSuccess { reload++ }
+                                    .onFailure { mergeError = it.message ?: "Could not mark ready" }
+                                markingReady = false
+                            }
+                        },
+                    )
                 }
             }
             error != null ->
@@ -139,15 +157,7 @@ fun PullRequestDetailScreen(
 
     val d = detail
     if (mergeSheet && d != null) {
-        BaseSheet(onDismiss = { if (!merging) mergeSheet = false }, title = "Merge pull request") {
-            mergeError?.let {
-                Text(
-                    it,
-                    color = NewTheme.Danger,
-                    fontSize = 13.sp,
-                    modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
-                )
-            }
+        BaseSheet(onDismiss = { mergeSheet = false }, title = "Merge pull request") {
             d.allowed_merge_methods.forEach { method ->
                 OptionRow(
                     title = mergeLabel(method),
@@ -156,12 +166,12 @@ fun PullRequestDetailScreen(
                         if (merging) return@OptionRow
                         merging = true
                         mergeError = null
+                        mergeSheet = false
                         scope.launch {
                             repository
                                 .merge(serverId, owner, repo, number, method, d.head_ref_oid)
                                 .onSuccess {
                                     merged = it.method
-                                    mergeSheet = false
                                     reload++
                                 }.onFailure { mergeError = it.message ?: "Merge failed" }
                             merging = false
@@ -190,25 +200,42 @@ private fun mergeHint(method: String) =
 @Composable
 private fun MergeBar(
     d: PullRequestDetail,
+    merging: Boolean,
+    markingReady: Boolean,
+    error: String?,
     onMerge: () -> Unit,
+    onMarkReady: () -> Unit,
 ) {
     val ready = d.merge_state == "ready"
+    val draft = d.merge_state == "draft"
     Column(
         Modifier.fillMaxWidth().background(NewTheme.Background).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        if (!ready && d.merge_blocker.isNotBlank()) {
+        error?.let { Text(it, color = NewTheme.Danger, fontSize = 13.sp) }
+        if (!ready && !draft && d.merge_blocker.isNotBlank()) {
             Text(d.merge_blocker, color = NewTheme.Warning, fontSize = 13.sp)
+        }
+        if (draft) {
+            ActionButton(
+                text = if (markingReady) "Marking ready…" else "Ready for review",
+                onClick = onMarkReady,
+                loading = markingReady,
+                kind = ActionButtonKind.Primary,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            return@Column
         }
         ActionButton(
             text =
-                when (d.merge_state) {
-                    "draft" -> "Draft"
-                    "checking" -> "Checking mergeability…"
-                    "ready" -> "Merge"
+                when {
+                    merging -> "Merging…"
+                    d.merge_state == "checking" -> "Checking mergeability…"
+                    ready -> "Merge"
                     else -> "Cannot merge yet"
                 },
             onClick = onMerge,
+            loading = merging,
             enabled = ready && d.allowed_merge_methods.isNotEmpty(),
             kind = ActionButtonKind.Primary,
             modifier = Modifier.fillMaxWidth(),
