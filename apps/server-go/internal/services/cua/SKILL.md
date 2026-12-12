@@ -33,11 +33,21 @@ that was not returned.
 
 1. Discover with `list_apps()` and `list_windows({pid})`.
 2. Read the exact target with `get_window_state({pid, window_id, query?, max_elements?, max_depth?})`. Both `get_desktop_state({})` and `get_window_state({...})` return a screenshot; `get_desktop_state` accepts `max_image_dimension` and `screenshot_out_file` when you need to resize or save it.
-3. Prefer the returned `element_id` or fresh `element_token`; never invent row indices.
+3. Prefer the returned `element_id` or fresh `element_token`; never invent row indices. A
+   `get_window_state` read also returns `ui_tree_revision` in `structuredContent`: pass it back
+   as `ui_tree_revision` alongside `element_token` on `click`, `double_click`, `right_click`,
+   `drag`, `type_text`, `set_value`, `press_key`, `hotkey`, and `scroll`, and the driver refuses
+   the action (`stale_revision`) if the tree changed since that read. Console fills it in for
+   you on `element_id` calls and on tokens from reads in the same session; a value you pass
+   explicitly always wins.
 4. Act with the same exact `{pid, window_id}` and a fresh target.
 5. Verify meaningful changes with `verify_state({pid, window_id, expect: [...]})` or a fresh state read. Predicates may use `label_contains` and `value_equals`; an `unknown` verdict means the assertion did not hold or the target was transient, so read state directly instead of retrying.
 
-Element tokens expire when a newer snapshot replaces them. A successful action
+Element tokens expire when a newer snapshot replaces them, and a `stale_revision` refusal
+means the tree changed since the `ui_tree_revision` you passed (or the driver has no revision
+for that window): re-read the window and plan again from the fresh read, because acting anyway
+would be guessing. The revision only covers changes a read has observed; the driver does not
+watch the window between reads. A successful action
 only means the driver accepted the call; it is not proof that the intended UI
 state was reached. An interrupted or unknown action may have completed: inspect
 fresh state before retrying, never replay blindly.

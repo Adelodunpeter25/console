@@ -139,7 +139,7 @@ jobs:
         shell: bash
         env:
           # Must match fetch-cua-lib.sh VERSION and the runtime ABI check.
-          CUA_VERSION: "0.38.0"
+          CUA_VERSION: "0.73.7"
         run: |
           curl -fL --retry 5 --retry-all-errors --retry-delay 5 \
             "https://github.com/dmtrKovalenko/fff/releases/download/0.11.1-nightly.ab3002a/${{ matrix.fff-asset }}" \

@@ -159,8 +159,10 @@ func describeRowLine(line string) (role, label string) {
 // actually touched — id requested, row landed on, role and label as the tree
 // displayed it.
 type resolvedElement struct {
-	token string
-	note  string
+	token       string
+	note        string
+	revision    int64
+	hasRevision bool
 }
 
 // resolveElementID snapshots the window and maps a stable id= attribute to a
@@ -177,6 +179,7 @@ func (r *JSRuntime) resolveElementID(ctx context.Context, pid, windowID int64, e
 		SnapshotID string `json:"snapshot_id"`
 		Tree       string `json:"tree_markdown"`
 		Truncated  bool   `json:"truncated"`
+		Revision   *int64 `json:"ui_tree_revision"`
 	}
 	if len(result.StructuredContent) > 0 {
 		_ = json.Unmarshal(result.StructuredContent, &snapshot)
@@ -191,10 +194,15 @@ func (r *JSRuntime) resolveElementID(ctx context.Context, pid, windowID int64, e
 			if label == "" {
 				label = row.ID
 			}
-			return &resolvedElement{
+			resolved := &resolvedElement{
 				token: fmt.Sprintf("%s:%d", snapshot.SnapshotID, row.Row),
 				note:  fmt.Sprintf("resolved element_id %q to row %d (%s %q)", elementID, row.Row, row.Role, label),
-			}, nil
+			}
+			if snapshot.Revision != nil {
+				resolved.revision = *snapshot.Revision
+				resolved.hasRevision = true
+			}
+			return resolved, nil
 		}
 	}
 	ids := make([]string, 0, len(rows))
@@ -272,6 +280,9 @@ func (r *JSRuntime) resolveElementArg(ctx context.Context, name string, args map
 	}
 	delete(args, "element_id")
 	args["element_token"] = resolved.token
+	if _, present := args["ui_tree_revision"]; !present && resolved.hasRevision {
+		args["ui_tree_revision"] = resolved.revision
+	}
 	return resolved, nil
 }
 
