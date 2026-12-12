@@ -853,6 +853,8 @@ impl ConsoleDesktopApp {
         div()
             .size_full()
             .min_h_0()
+            .flex()
+            .flex_col()
             .child(
                 div().flex_1().min_h_0().child(
                     console_ui::FileTreeView::new(
