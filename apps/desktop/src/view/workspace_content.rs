@@ -845,60 +845,14 @@ impl ConsoleDesktopApp {
                     app.update(cx, |this, cx| this.open_file_tab(path, cx));
                 }
             });
-        let show_hidden = self
-            .file_tree_show_hidden
-            .get(&tab_id)
-            .copied()
-            .unwrap_or(false);
-        let on_toggle_hidden: Rc<dyn Fn(&mut Window, &mut App)> = {
-            let entity = entity.clone();
-            let tab_id = tab_id.clone();
-            Rc::new(move |_w, cx| {
-                if let Some(app) = entity.upgrade() {
-                    app.update(cx, |this, cx| this.toggle_file_tree_hidden(&tab_id, cx));
-                }
-            })
-        };
         let scroll_handle = self
             .file_tree_scrolls
             .entry(tab_id.clone())
             .or_default()
             .clone();
-        let theme = Theme::current(cx);
         div()
             .size_full()
             .min_h_0()
-            .flex()
-            .flex_col()
-            .child(
-                div()
-                    .h(px(28.0))
-                    .flex_none()
-                    .flex()
-                    .justify_end()
-                    .px(px(8.0))
-                    .child(
-                        div()
-                            .id(format!("file-tree-hidden-{}", tab_id))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .size(px(22.0))
-                            .rounded(px(4.0))
-                            .cursor_pointer()
-                            .hover(|s| s.bg(theme.overlay))
-                            .on_click(move |_, window, cx| on_toggle_hidden(window, cx))
-                            .child(console_ui::app_icon(
-                                if show_hidden {
-                                    console_ui::IconName::EyeOff
-                                } else {
-                                    console_ui::IconName::Eye
-                                },
-                                14.0,
-                                theme.text_secondary,
-                            )),
-                    ),
-            )
             .child(
                 div().flex_1().min_h_0().child(
                     console_ui::FileTreeView::new(
@@ -906,7 +860,6 @@ impl ConsoleDesktopApp {
                         expanded,
                         self.file_tree_selected_path.clone(),
                         String::new(),
-                        show_hidden,
                         on_toggle_folder,
                         self.git_badges.clone(),
                         on_select_file,

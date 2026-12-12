@@ -353,8 +353,6 @@ pub struct ConsoleDesktopApp {
     /// The `+` dropdown's open state, one per workspace pane.
     pub(crate) new_tab_menus: std::collections::HashMap<String, console_ui::ContextMenuHandle>,
     pub file_tree_nodes: Rc<[console_ui::FileTreeNode]>,
-    /// Per-pane eye toggle: show dotfiles and git-ignored paths in the Files tree.
-    pub(crate) file_tree_show_hidden: std::collections::HashMap<String, bool>,
     /// Server preview kinds from the filesystem listing, by path. File tabs
     /// opened from links or restored tabs fall back to the local extension map.
     pub file_preview_kinds: std::collections::HashMap<String, String>,

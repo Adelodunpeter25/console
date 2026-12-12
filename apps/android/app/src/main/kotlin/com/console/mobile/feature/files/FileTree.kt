@@ -80,7 +80,6 @@ internal fun flattenTree(
     expanded: Set<String>,
     children: Map<String, List<FsTreeEntry>>,
     loading: Set<String>,
-    showHidden: Boolean = false,
 ): List<FlatRow> {
     val out = mutableListOf<FlatRow>()
 
@@ -90,10 +89,9 @@ internal fun flattenTree(
     ) {
         val sorted = list.sortedWith(compareBy({ !it.is_dir }, { it.name.lowercase() }))
         for (e in sorted) {
-            if (e.is_hidden && !showHidden) continue
             out.add(FlatRow("row:${e.path}", TreeKind.Entry, e, depth))
             if (e.is_dir && expanded.contains(e.path)) {
-                val kids = children[e.path].orEmpty().filter { showHidden || !it.is_hidden }
+                val kids = children[e.path].orEmpty()
                 when {
                     // Only a fetch that is still running shows a spinner. An
                     // expanded folder with no children and no fetch in flight

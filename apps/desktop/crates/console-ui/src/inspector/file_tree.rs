@@ -66,7 +66,6 @@ pub struct FileTreeView {
     expanded_folders: HashSet<String>,
     selected_path: Option<String>,
     search_query: String,
-    show_hidden: bool,
     on_toggle_folder: Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
     git_badges: Rc<HashMap<String, GitBadge>>,
     on_select_file: Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
@@ -80,7 +79,6 @@ impl FileTreeView {
         expanded_folders: HashSet<String>,
         selected_path: Option<String>,
         search_query: String,
-        show_hidden: bool,
         on_toggle_folder: Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
         git_badges: Rc<HashMap<String, GitBadge>>,
         on_select_file: Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
@@ -90,7 +88,6 @@ impl FileTreeView {
             expanded_folders,
             selected_path,
             search_query,
-            show_hidden,
             on_toggle_folder,
             git_badges,
             on_select_file,
@@ -122,15 +119,11 @@ impl FileTreeView {
         on_open_browser: &Option<Rc<dyn Fn(String, &mut Window, &mut App) + 'static>>,
         theme: &Theme,
         search_query: &str,
-        show_hidden: bool,
         git_badges: &HashMap<String, GitBadge>,
         window: &mut Window,
         cx: &mut App,
     ) -> Vec<gpui::AnyElement> {
         let mut elements = Vec::new();
-        if node.is_hidden && !show_hidden {
-            return elements;
-        }
         let query_lower = search_query.to_lowercase();
         let matches_filter =
             search_query.is_empty() || node.name.to_lowercase().contains(&query_lower);
@@ -276,7 +269,6 @@ impl FileTreeView {
                     on_open_browser,
                     theme,
                     search_query,
-                    show_hidden,
                     git_badges,
                     window,
                     cx,
@@ -379,7 +371,6 @@ impl RenderOnce for FileTreeView {
                 &self.on_open_browser,
                 &theme,
                 &self.search_query,
-                self.show_hidden,
                 &self.git_badges,
                 _window,
                 cx,
