@@ -816,6 +816,8 @@ impl ConsoleDesktopApp {
             stt_recording_pane: None,
             stt_recording_started_at: None,
             stt_recording_secs: 0,
+            stt_waveform: Rc::from([]),
+            stt_waveform_level: 0.02,
             stt_transcribing: false,
             stt_mic_error: None,
             server_auth: cx.new(|_| super::server_auth::ServerAuthSettings::default()),

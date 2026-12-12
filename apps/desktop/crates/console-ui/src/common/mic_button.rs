@@ -7,8 +7,9 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, Window, div, px,
+    AnyElement, App, BorderStyle, Bounds, FontWeight, InteractiveElement, IntoElement,
+    ParentElement, Pixels, StatefulInteractiveElement, Styled, Window, canvas, div, point,
+    prelude::FluentBuilder, px, quad, size,
 };
 
 use crate::primitives::tooltip::Tooltip;
@@ -30,7 +31,7 @@ pub enum MicPhase {
 }
 
 /// One frame of dictation state, mirrored from the app's STT flow.
-#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct MicState {
     /// False until STT credentials are configured — the idle button is then
     /// disabled with a tooltip naming the fix.
@@ -41,6 +42,9 @@ pub struct MicState {
     pub elapsed_secs: u32,
     /// A finished take is being transcribed: an inert spinner.
     pub transcribing: bool,
+    /// Rolling mic levels (0..1, newest last) for the live waveform. Kept
+    /// after stop so transcribing shows it frozen; empty when idle.
+    pub levels: Rc<[f32]>,
 }
 
 impl MicState {
@@ -60,6 +64,66 @@ impl MicState {
     }
 }
 
+/// Bar width / gap of the waveform, in px.
+const BAR_W: f32 = 2.6;
+const BAR_GAP: f32 = 3.2;
+/// Fixed waveform width in the toolbar: a flexible one would resize the
+/// control every frame as bars scroll in.
+const WAVE_WIDTH: f32 = 120.0;
+const WAVE_HEIGHT: f32 = 28.0;
+
+/// The live waveform strip: white mirrored bars on black, newest at the
+/// right edge, tiny and dim in pauses. `dimmed` (transcribing) freezes it.
+pub fn waveform(levels: Rc<[f32]>, dimmed: bool) -> AnyElement {
+    div()
+        .w(px(WAVE_WIDTH))
+        .h(px(WAVE_HEIGHT))
+        .rounded(px(8.0))
+        .bg(gpui::rgb(0x050505))
+        .overflow_hidden()
+        .flex()
+        .items_center()
+        .px(px(8.0))
+        .child(
+            canvas(
+                |_, _, _| (),
+                move |bounds: Bounds<Pixels>, _, window: &mut Window, _| {
+                    let width = f32::from(bounds.size.width);
+                    let height = f32::from(bounds.size.height);
+                    if width <= 0.0 || height <= 0.0 {
+                        return;
+                    }
+                    let slots = ((width / (BAR_W + BAR_GAP)).floor() as usize).max(1);
+                    let start = levels.len().saturating_sub(slots);
+                    let cy = f32::from(bounds.origin.y) + height / 2.0;
+                    for slot in 0..slots {
+                        let Some(&level) = levels.get(start + slot) else {
+                            break;
+                        };
+                        let level = level.clamp(0.02, 1.0);
+                        let bar_h = (level * (height - 3.0)).max(2.4);
+                        let alpha = (0.22 + 0.78 * level) * if dimmed { 0.45 } else { 1.0 };
+                        let x = f32::from(bounds.origin.x) + slot as f32 * (BAR_W + BAR_GAP);
+                        window.paint_quad(quad(
+                            Bounds::new(
+                                point(px(x), px(cy - bar_h / 2.0)),
+                                size(px(BAR_W), px(bar_h)),
+                            ),
+                            px(BAR_W / 2.0),
+                            gpui::hsla(0.0, 0.0, 1.0, alpha),
+                            px(0.0),
+                            gpui::transparent_black(),
+                            BorderStyle::default(),
+                        ));
+                    }
+                },
+            )
+            .w_full()
+            .h(px(20.0)),
+        )
+        .into_any_element()
+}
+
 /// The three-state mic control. `id_prefix` namespaces the element ids so the
 /// docked composer ("btn") and the floating card ("floating") never collide.
 pub fn mic_button(
@@ -68,43 +132,63 @@ pub fn mic_button(
     on_toggle: Option<Rc<dyn Fn(&mut Window, &mut App) + 'static>>,
     theme: &Theme,
 ) -> AnyElement {
+    let levels = state.levels.clone();
     match state.phase() {
         MicPhase::Recording { elapsed_secs } => {
             let on_toggle = on_toggle.clone();
             div()
-                .id(format!("{id_prefix}-mic-stop"))
+                .id(format!("{id_prefix}-mic-recording"))
                 .flex()
                 .items_center()
-                .gap(px(4.0))
-                .p(px(4.0))
-                .rounded(px(6.0))
-                .bg(theme.danger_soft)
-                .cursor_default()
-                .hover(|style| style.opacity(0.8))
-                .on_click(move |_, window, cx| {
-                    if let Some(on_toggle) = &on_toggle {
-                        (on_toggle)(window, cx);
-                    }
+                .gap(px(6.0))
+                .when(!levels.is_empty(), |el| {
+                    el.child(waveform(levels.clone(), false))
                 })
-                .child(app_icon(IconName::StopFilled, 13.0, theme.danger))
                 .child(
                     div()
-                        .text_size(px(11.5))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(theme.danger)
-                        .child(format!("{}:{:02}", elapsed_secs / 60, elapsed_secs % 60)),
+                        .id(format!("{id_prefix}-mic-stop"))
+                        .flex()
+                        .items_center()
+                        .gap(px(4.0))
+                        .p(px(4.0))
+                        .rounded(px(6.0))
+                        .bg(theme.danger_soft)
+                        .cursor_default()
+                        .hover(|style| style.opacity(0.8))
+                        .on_click(move |_, window, cx| {
+                            if let Some(on_toggle) = &on_toggle {
+                                (on_toggle)(window, cx);
+                            }
+                        })
+                        .child(app_icon(IconName::StopFilled, 13.0, theme.danger))
+                        .child(
+                            div()
+                                .text_size(px(11.5))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(theme.danger)
+                                .child(format!("{}:{:02}", elapsed_secs / 60, elapsed_secs % 60)),
+                        ),
                 )
                 .into_any_element()
         }
         MicPhase::Transcribing => div()
             .id(format!("{id_prefix}-mic-transcribing"))
-            .p(px(5.0))
-            .rounded(px(6.0))
-            .child(crate::primitives::motion::spin(
-                IconName::LoaderCircle,
-                13.0,
-                theme.text_tertiary,
-            ))
+            .flex()
+            .items_center()
+            .gap(px(6.0))
+            .when(!levels.is_empty(), |el| {
+                el.child(waveform(levels.clone(), true))
+            })
+            .child(
+                div()
+                    .p(px(5.0))
+                    .rounded(px(6.0))
+                    .child(crate::primitives::motion::spin(
+                        IconName::LoaderCircle,
+                        13.0,
+                        theme.text_tertiary,
+                    )),
+            )
             .into_any_element(),
         MicPhase::Idle => div()
             .id(format!("{id_prefix}-mic"))

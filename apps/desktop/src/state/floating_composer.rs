@@ -429,6 +429,11 @@ impl ConsoleDesktopApp {
                 0
             },
             self.stt_transcribing,
+            if mic_recording || self.stt_transcribing {
+                self.stt_waveform.clone()
+            } else {
+                std::rc::Rc::from([])
+            },
             self.stt_mic_error.clone(),
         );
         let card = &mut self.floating_composer;
@@ -436,13 +441,15 @@ impl ConsoleDesktopApp {
             || card.mic_recording != mic.1
             || card.mic_elapsed_secs != mic.2
             || card.mic_transcribing != mic.3
-            || card.mic_error != mic.4;
+            || card.mic_levels != mic.4
+            || card.mic_error != mic.5;
         if mic_changed {
             (
                 card.mic_enabled,
                 card.mic_recording,
                 card.mic_elapsed_secs,
                 card.mic_transcribing,
+                card.mic_levels,
                 card.mic_error,
             ) = mic;
         }

@@ -612,6 +612,13 @@ pub struct ConsoleDesktopApp {
     /// Elapsed seconds of the current take, ticked by a spawn loop so the
     /// composer can repaint the `0:07` label.
     pub stt_recording_secs: u32,
+    /// Rolling mic levels (0..1, newest last) sampled while a take runs, for
+    /// the composer's live waveform. Kept after stop so the transcribing
+    /// state can show it frozen; cleared once transcription settles.
+    pub stt_waveform: Rc<[f32]>,
+    /// Smoothed current level, so neighbours in the waveform ramp instead
+    /// of jumping between raw peaks (≈18 samples a second).
+    pub stt_waveform_level: f32,
     /// True while a finished take is being transcribed.
     pub stt_transcribing: bool,
     /// Failure text for the recording flow, shown by the composer. Cleared

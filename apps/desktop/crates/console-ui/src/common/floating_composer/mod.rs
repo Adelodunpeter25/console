@@ -264,6 +264,7 @@ pub struct FloatingComposerState {
     pub mic_recording: bool,
     pub mic_elapsed_secs: u32,
     pub mic_transcribing: bool,
+    pub mic_levels: std::rc::Rc<[f32]>,
     pub mic_error: Option<String>,
     next_paste_id: usize,
     /// The @-file / slash-command popup for the prompt field, if any.
@@ -334,6 +335,7 @@ impl FloatingComposerState {
             mic_recording: false,
             mic_elapsed_secs: 0,
             mic_transcribing: false,
+            mic_levels: std::rc::Rc::from([]),
             mic_error: None,
             next_paste_id: 0,
             autocomplete: None,
@@ -502,6 +504,7 @@ impl FloatingComposerState {
             mic_recording: self.mic_recording,
             mic_elapsed_secs: self.mic_elapsed_secs,
             mic_transcribing: self.mic_transcribing,
+            mic_levels: self.mic_levels.clone(),
             mic_error: self.mic_error.clone(),
             autocomplete: self.autocomplete.clone(),
             submitting: self.submitting,

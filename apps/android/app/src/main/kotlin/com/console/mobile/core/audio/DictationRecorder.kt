@@ -46,6 +46,10 @@ class DictationRecorder(
         outputFile = file
     }
 
+    /** Peak amplitude since the last call, 0..32767 (0 when not recording). */
+    fun amplitude(): Int =
+        recorder?.let { runCatching { it.maxAmplitude }.getOrDefault(0) } ?: 0
+
     /** Stop and return the take's bytes. Deletes the cache file. */
     fun stop(): ByteArray {
         val active = recorder ?: error("Not recording")

@@ -2249,6 +2249,7 @@ impl ConsoleDesktopApp {
         .mic_recording(self.stt_recorder.is_some())
         .mic_transcribing(self.stt_transcribing)
         .mic_elapsed_secs(self.stt_recording_secs)
+        .mic_levels(self.stt_waveform.clone())
         .mic_error(self.stt_mic_error.clone())
         .on_mic_click({
             let entity = entity.clone();

@@ -22,6 +22,7 @@ pub struct Recorder {
     // Held only to keep the stream alive; dropped with the recorder.
     _stream: Stream,
     samples: Arc<Mutex<Vec<f32>>>,
+    sampled_to: Arc<Mutex<usize>>,
     source_rate: u32,
     error: Arc<Mutex<Option<String>>>,
 }
@@ -98,9 +99,24 @@ impl Recorder {
         Ok(Self {
             _stream: stream,
             samples,
+            sampled_to: Arc::new(Mutex::new(0)),
             source_rate,
             error,
         })
+    }
+
+    /// Peak absolute sample since the last call, 0..1 (0 when nothing new
+    /// arrived). Advances a cursor over the captured samples, so the UI can
+    /// sample the live level without the capture callback doing extra work.
+    pub fn take_level(&self) -> f32 {
+        let samples = self.samples.lock().unwrap();
+        let mut sampled_to = self.sampled_to.lock().unwrap();
+        let start = (*sampled_to).min(samples.len());
+        let peak = samples[start..]
+            .iter()
+            .fold(0.0f32, |peak, &s| peak.max(s.abs()));
+        *sampled_to = samples.len();
+        peak
     }
 
     /// Stop capture and encode the take as a 16 kHz mono 16-bit WAV.

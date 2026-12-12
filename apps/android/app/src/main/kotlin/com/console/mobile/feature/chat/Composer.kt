@@ -3,6 +3,7 @@ package com.console.mobile.feature.chat
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -42,6 +43,10 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -135,6 +140,8 @@ fun Composer(
     var dictationRecording by remember(sessionId) { mutableStateOf(false) }
     var dictationTranscribing by remember(sessionId) { mutableStateOf(false) }
     var dictationElapsedSecs by remember(sessionId) { mutableStateOf(0) }
+    var dictationLevels by remember(sessionId) { mutableStateOf<List<Float>>(emptyList()) }
+    var dictationLevel by remember(sessionId) { mutableStateOf(0.02f) }
     var dictationError by remember(sessionId) { mutableStateOf<String?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
@@ -153,6 +160,8 @@ fun Composer(
             recorder.start()
             dictationRecording = true
             dictationElapsedSecs = 0
+            dictationLevels = emptyList()
+            dictationLevel = 0.02f
         } catch (e: Exception) {
             dictationError = "Couldn't start recording. ${e.message.orEmpty().trim()} In Settings, allow microphone access for Console."
         }
@@ -165,10 +174,14 @@ fun Composer(
                 recorder.stop()
             } catch (e: Exception) {
                 dictationError = e.message ?: "Recording failed."
+                dictationLevels = emptyList()
+                dictationLevel = 0.02f
                 return
             }
         if (bytes.isEmpty()) {
             dictationError = "Nothing was recorded — check the microphone and try again."
+            dictationLevels = emptyList()
+            dictationLevel = 0.02f
             return
         }
         dictationTranscribing = true
@@ -193,6 +206,8 @@ fun Composer(
                 dictationError = "Transcription failed: ${e.message.orEmpty().ifBlank { "Couldn't reach the server." }}"
             } finally {
                 dictationTranscribing = false
+                dictationLevels = emptyList()
+                dictationLevel = 0.02f
             }
         }
     }
@@ -208,14 +223,24 @@ fun Composer(
             }
         }
     // The elapsed label ticks while a take runs; at 120s the take ends on its
-    // own, since longer audio would exceed the server's 4 MB cap.
+    // own, since longer audio would exceed the server's 4 MB cap. The take
+    // also samples the recorder's peak level here (~18 Hz) for the waveform:
+    // smoothed fast-attack / slower-release so bars ramp through pauses.
     androidx.compose.runtime.LaunchedEffect(dictationRecording) {
         if (!dictationRecording) return@LaunchedEffect
         val startedAt = System.currentTimeMillis()
         while (true) {
-            kotlinx.coroutines.delay(250)
+            kotlinx.coroutines.delay(55)
             val secs = ((System.currentTimeMillis() - startedAt) / 1000).toInt()
             dictationElapsedSecs = secs
+            val target = (recorder.amplitude() / 32767f * 1.8f).coerceIn(0.02f, 1f)
+            dictationLevel =
+                if (target > dictationLevel) {
+                    dictationLevel + (target - dictationLevel) * 0.7f
+                } else {
+                    dictationLevel + (target - dictationLevel) * 0.35f
+                }
+            dictationLevels = (dictationLevels + dictationLevel).takeLast(240)
             if (secs >= com.console.mobile.core.audio.MAX_RECORD_SECONDS) {
                 finishDictation()
                 break
@@ -669,6 +694,7 @@ fun Composer(
                     dictationRecording = dictationRecording,
                     dictationTranscribing = dictationTranscribing,
                     dictationElapsedSecs = dictationElapsedSecs,
+                    dictationLevels = dictationLevels,
                     onMicClick = {
                         if (dictationRecording) {
                             finishDictation()
@@ -785,6 +811,7 @@ private fun ComposerInput(
     dictationRecording: Boolean,
     dictationTranscribing: Boolean,
     dictationElapsedSecs: Int,
+    dictationLevels: List<Float>,
     onMicClick: () -> Unit,
 ) {
     val density = androidx.compose.ui.platform.LocalDensity.current
@@ -811,7 +838,15 @@ private fun ComposerInput(
             .lerp(SEND_SIZE + 4.dp, 8.dp, expansion)
     val fieldEndPad =
         androidx.compose.ui.unit
-            .lerp(SEND_SIZE + 4.dp, 8.dp, expansion)
+            .lerp(SEND_SIZE + 4.dp, 8.dp, expansion) +
+            // Collapsed, the pinned waveform sits on the text row, so the
+            // field gives up that much width instead of running under it.
+            // Expanded, the waveform rides the bottom row below the text.
+            if (dictationRecording || dictationTranscribing) {
+                200.dp * (1f - expansion)
+            } else {
+                0.dp
+            }
     // Pill when collapsed, the rounded rect when expanded; radii larger than half
     // the height are clamped, so 26dp reads as a full pill at any font scale.
     val bubbleShape =
@@ -978,7 +1013,9 @@ private fun ComposerInput(
                     // over, so the model picker moves aside instead of being
                     // covered. The mic zone widens while recording so the
                     // timer label never reaches the picker either.
-                    val micSlot = SEND_SIZE + 8.dp + if (dictationRecording) 30.dp else 0.dp
+                    val micSlot =
+                        SEND_SIZE + 8.dp +
+                            if (dictationRecording || dictationTranscribing) 168.dp else 0.dp
                     Spacer(Modifier.size(width = micSlot, height = SEND_SIZE))
                     // Reserves the slot the send button floats over.
                     Spacer(Modifier.size(SEND_SIZE))
@@ -1011,6 +1048,7 @@ private fun ComposerInput(
             recording = dictationRecording,
             transcribing = dictationTranscribing,
             elapsedSecs = dictationElapsedSecs,
+            levels = dictationLevels,
             onMicClick = onMicClick,
             modifier =
                 Modifier
@@ -1030,6 +1068,49 @@ private fun ComposerInput(
 private val SEND_SIZE = 35.dp
 
 /**
+ * Live mic waveform: white mirrored bars on black, newest at the right edge,
+ * tiny and dim in pauses. Frozen and dimmed while transcribing.
+ */
+@Composable
+private fun DictationWaveform(
+    levels: List<Float>,
+    dimmed: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier =
+            modifier
+                .width(118.dp)
+                .height(28.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color(0xFF050505))
+                .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.fillMaxWidth().height(20.dp)) {
+            if (levels.isEmpty()) return@Canvas
+            val minBar = 2.4.dp.toPx()
+            val barW = 2.6.dp.toPx()
+            val step = barW + 3.2.dp.toPx()
+            val slots = (size.width / step).toInt().coerceAtLeast(1)
+            val start = (levels.size - slots).coerceAtLeast(0)
+            val cy = size.height / 2f
+            for (slot in 0 until slots) {
+                val level = levels.getOrNull(start + slot)?.coerceIn(0.02f, 1f) ?: break
+                val barH = (level * (size.height - 3.dp.toPx())).coerceAtLeast(minBar)
+                val alpha = (0.22f + 0.78f * level) * if (dimmed) 0.45f else 1f
+                drawRoundRect(
+                    color = Color.White.copy(alpha = alpha),
+                    topLeft = Offset(slot * step, cy - barH / 2f),
+                    size = Size(barW, barH),
+                    cornerRadius = CornerRadius(barW / 2f, barW / 2f),
+                )
+            }
+        }
+    }
+}
+
+/**
  * Voice dictation control, pinned just left of the send button. Idle: the
  * mic starts a take. Recording: the red stop control takes its place with
  * the live elapsed label. Unconfigured: dimmed and inert.
@@ -1040,6 +1121,7 @@ private fun DictationButton(
     recording: Boolean,
     transcribing: Boolean,
     elapsedSecs: Int,
+    levels: List<Float>,
     onMicClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1050,6 +1132,9 @@ private fun DictationButton(
             androidx.compose.foundation.layout.Arrangement
                 .spacedBy(6.dp, Alignment.End),
     ) {
+        if ((recording || transcribing) && levels.isNotEmpty()) {
+            DictationWaveform(levels = levels, dimmed = transcribing)
+        }
         if (recording) {
             Text(
                 text = "%d:%02d".format(elapsedSecs / 60, elapsedSecs % 60),
