@@ -1,6 +1,8 @@
 package com.console.mobile.data.api
 
-import com.console.mobile.core.util.reachableUrl
+import com.console.mobile.SharedNative
+import com.console.mobile.core.util.irohNodeId
+import com.console.mobile.core.util.resolveReachableUrl
 import com.console.mobile.data.store.Environment
 import okhttp3.OkHttpClient
 import java.io.IOException
@@ -17,12 +19,12 @@ enum class ServerStatus { Unknown, Online, Offline, Unauthorized }
 class ServerConnection internal constructor(
     val id: String,
     val url: String,
-    private val resolve: (String) -> String,
+    private val resolve: (String, (String) -> Unit) -> String,
     private val tokenFor: (String) -> String?,
     callClient: OkHttpClient,
 ) {
     /** The URL requests go to: an iroh address resolves to its tunnel's loopback port. */
-    fun baseUrl(): String = resolve(url)
+    fun baseUrl(): String = resolve(url) { nodeId -> SharedNative.resetIrohTunnel(nodeId) }
 
     /** This server's own device credential, never another server's. */
     fun authToken(): String? = tokenFor(url)
@@ -40,7 +42,8 @@ class ServerConnection internal constructor(
 class ServerConnections(
     private val callClient: OkHttpClient,
     private val tokenFor: (String) -> String?,
-    private val resolve: (String) -> String = ::reachableUrl,
+    private val resolve: (String, (String) -> Unit) -> String =
+        { url, onFailure -> resolveReachableUrl(url, onFailure) },
 ) {
     private val connections = ConcurrentHashMap<String, ServerConnection>()
     private val statuses = ConcurrentHashMap<String, ServerStatus>()
@@ -81,7 +84,13 @@ class ServerConnections(
         id: String,
         failure: Throwable?,
     ) {
-        if (connections.containsKey(id)) statuses[id] = classify(failure)
+        if (!connections.containsKey(id)) return
+        statuses[id] = classify(failure)
+        // A network failure against an iroh server most often means its
+        // cached tunnel port is dead. Reset it so the next request rebinds.
+        if (failure is IOException) {
+            connections[id]?.url?.let(::irohNodeId)?.let(SharedNative::resetIrohTunnel)
+        }
     }
 
     companion object {

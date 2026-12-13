@@ -30,7 +30,7 @@ import java.nio.ByteOrder
  */
 object SharedNative {
     /** Must match `ABI_VERSION` in `shared-native/src/shared.rs`. */
-    const val EXPECTED_ABI = 10
+    const val EXPECTED_ABI = 11
 
     /** Framed payloads start with `"CSHR"` and this version. */
     private const val MAGIC = 0x4353_4852
@@ -70,6 +70,8 @@ object SharedNative {
     private external fun hostPort(address: String): String?
 
     private external fun nativeIrohTunnel(nodeId: String): String?
+
+    private external fun nativeResetIrohTunnel(nodeId: String)
 
     private external fun diffLines(
         old: String,
@@ -231,6 +233,15 @@ object SharedNative {
      * invalid. Idempotent per node ID; makes no network call itself.
      */
     fun irohTunnel(nodeId: String): String? = if (available) nativeIrohTunnel(nodeId) else null
+
+    /**
+     * Forget the cached tunnel for [nodeId] after a failed request, so the
+     * next [irohTunnel] call binds a fresh port instead of retrying against
+     * one that is dead. No-op when the native library is unavailable.
+     */
+    fun resetIrohTunnel(nodeId: String) {
+        if (available) nativeResetIrohTunnel(nodeId)
+    }
 
     // ── Text ──────────────────────────────────────────────────────────────
 

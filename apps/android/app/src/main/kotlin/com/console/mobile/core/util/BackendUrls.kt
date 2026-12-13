@@ -8,9 +8,22 @@ import com.console.mobile.SharedNative
  * tunnel cannot be made the address is returned as is, so the request fails
  * with a connection error instead of reaching the wrong server.
  */
-fun reachableUrl(serverUrl: String): String {
+fun reachableUrl(serverUrl: String): String =
+    resolveReachableUrl(serverUrl, onFailure = null)
+
+/**
+ * As [reachableUrl], but calls [onFailure] with the node ID when an iroh
+ * tunnel could not be built. The caller can then reset the cached tunnel so a
+ * later request binds a fresh loopback port instead of reusing a dead one.
+ */
+fun resolveReachableUrl(
+    serverUrl: String,
+    onFailure: ((String) -> Unit)?,
+): String {
     val nodeId = irohNodeId(serverUrl) ?: return serverUrl
-    return SharedNative.irohTunnel(nodeId) ?: serverUrl
+    return SharedNative.irohTunnel(nodeId).also {
+        if (it == null) onFailure?.invoke(nodeId)
+    } ?: serverUrl
 }
 
 /** The node ID of a `console-iroh://<node-id>[/...]` address, or null. */

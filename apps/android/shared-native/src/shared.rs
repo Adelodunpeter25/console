@@ -43,7 +43,7 @@ const VERSION: u16 = 1;
 
 /// Bumped whenever a symbol is added, removed, or changes shape. Kotlin's
 /// `SharedNative.EXPECTED_ABI` must match.
-const ABI_VERSION: jint = 10;
+const ABI_VERSION: jint = 11;
 
 
 struct Frame(Vec<u8>);
@@ -396,22 +396,49 @@ pub extern "system" fn Java_com_console_mobile_SharedNative_nativeIrohTunnel(
 ) -> jstring {
     crate::init_logging();
     crate::guard(std::ptr::null_mut(), || {
-        let url = read(&mut env, &node_id).and_then(|id| {
-            let mut map = tunnels().lock().ok()?;
-            if let Some(existing) = map.get(&id) {
-                let _guard = runtime().enter();
-                existing.warm_up();
-                return Some(existing.base_url());
-            }
-            let _guard = runtime().enter();
-            let tunnel = runtime().block_on(console_iroh::Tunnel::new(&id)).ok()?;
-            tunnel.warm_up();
-            let url = tunnel.base_url();
-            map.insert(id, tunnel);
-            Some(url)
-        });
+        let url = read(&mut env, &node_id).and_then(|id| tunnel_url(&id));
         text(&mut env, url)
     })
+}
+
+/// `SharedNative.resetIrohTunnel(nodeId)` — forget the cached tunnel so the
+/// next `irohTunnel` call binds a fresh loopback port and dials again. Called
+/// when a request to the cached port failed to connect.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativeResetIrohTunnel(
+    mut env: JNIEnv,
+    _class: JClass,
+    node_id: JString,
+) {
+    crate::init_logging();
+    crate::guard((), || {
+        if let Some(id) = read(&mut env, &node_id) {
+            if let Ok(mut map) = tunnels().lock() {
+                map.remove(&id);
+            }
+        }
+    })
+}
+
+/// The URL of a live tunnel for `id`. A cached tunnel whose accept loop has
+/// stopped is dropped and rebound: its loopback port is dead, and retrying
+/// against it would fill the client's connect timeout with no chance of
+/// success.
+fn tunnel_url(id: &str) -> Option<String> {
+    let mut map = tunnels().lock().ok()?;
+    let _guard = runtime().enter();
+    if let Some(existing) = map.get(id) {
+        if existing.is_alive() {
+            existing.warm_up();
+            return Some(existing.base_url());
+        }
+    }
+    map.remove(id);
+    let tunnel = runtime().block_on(console_iroh::Tunnel::new(id)).ok()?;
+    tunnel.warm_up();
+    let url = tunnel.base_url();
+    map.insert(id.to_owned(), tunnel);
+    Some(url)
 }
 
 /// `SharedNative.nativeGitBadgeTable()` — framed: `[u32 count]` then per entry

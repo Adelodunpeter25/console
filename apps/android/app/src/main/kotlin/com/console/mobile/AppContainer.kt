@@ -306,7 +306,10 @@ object AppContainer {
                 .readTimeout(20, TimeUnit.SECONDS)
                 .writeTimeout(20, TimeUnit.SECONDS)
                 .callTimeout(30, TimeUnit.SECONDS)
-                .retryOnConnectionFailure(false)
+                // A fresh connection to a stale iroh loopback port fails on
+                // first use; let OkHttp retry it instead of surfacing the
+                // full connect timeout. Requests already sent are not retried.
+                .retryOnConnectionFailure(true)
                 .build()
 
         httpClient =

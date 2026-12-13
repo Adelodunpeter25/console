@@ -33,7 +33,13 @@ impl Shared {
     async fn ensure_conn(&self) -> Result<Connection> {
         let mut guard = self.conn.lock().await;
         if let Some(conn) = guard.as_ref() {
-            return Ok(conn.clone());
+            // A QUIC connection is a cloneable handle, so open_bi on a dead
+            // peer may hang until its idle timeout instead of failing fast.
+            // Drop anything the peer has already closed before reusing it.
+            if conn.close_reason().is_none() {
+                return Ok(conn.clone());
+            }
+            *guard = None;
         }
         let conn = self
             .endpoint
@@ -44,18 +50,28 @@ impl Shared {
         Ok(conn)
     }
 
+    /// Forget a cached connection so the next [Self::open] dials again.
+    async fn drop_conn(&self) {
+        *self.conn.lock().await = None;
+    }
+
     async fn open(&self) -> Result<(SendStream, RecvStream)> {
         let conn = self.ensure_conn().await?;
         match conn.open_bi().await {
             Ok(stream) => Ok(stream),
             Err(err) => {
+                // Don't leave a dead handle cached: every later request would
+                // hit the same failure until the client's connect timeout.
                 log::debug!("iroh connection lost, redialling: {err}");
-                let mut guard = self.conn.lock().await;
-                *guard = None;
-                drop(guard);
+                self.drop_conn().await;
                 let conn = self.ensure_conn().await?;
-                let stream = conn.open_bi().await.context("open stream")?;
-                Ok(stream)
+                match conn.open_bi().await {
+                    Ok(stream) => Ok(stream),
+                    Err(err) => {
+                        self.drop_conn().await;
+                        Err(err).context("open stream")
+                    }
+                }
             }
         }
     }
@@ -117,6 +133,13 @@ impl Tunnel {
             task,
             shared,
         })
+    }
+
+    /// False once the loopback accept loop has stopped. A cached URL pointing
+    /// at such a port accepts no TCP connections, so callers must rebuild the
+    /// tunnel rather than retry against a dead port until their timeout.
+    pub fn is_alive(&self) -> bool {
+        !self.task.is_finished()
     }
 
     /// The loopback address to use as the base URL host.
