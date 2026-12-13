@@ -101,10 +101,10 @@ jobs:
             cua-driver: win32-x64-msvc
             cua-lib: cua_driver_sdk.dll
             cua-asset: cua_driver_sdk-windows-x64.dll
-          # windows-arm64: windows-11-arm is a free arm64 runner now; the
-          # same mingw cgo link that proves x64 is expected to work there.
-          # If the arm64 mingw toolchain is unavailable the job fails loudly
-          # rather than silently shipping nothing for arm64.
+          # windows-arm64: the windows-11-arm runner ships no ARM64 mingw
+          # gcc (its default gcc is the x86_64 Git toolchain, which fails on
+          # ARM64 assembly), so this leg cross-compiles with llvm-mingw's
+          # aarch64 clang (see the toolchain step below).
           - os-suffix: windows-arm64
             runner: windows-11-arm
             goos: windows
@@ -127,9 +127,30 @@ jobs:
           go-version: "1.26.10"
           cache-dependency-path: apps/server-go/go.sum
 
+      # windows-arm64 only: install llvm-mingw and point cgo at its aarch64
+      # clang. The windows-11-arm runner has no ARM64 mingw gcc (go env CC
+      # is the x86_64 Git gcc, which cannot assemble ARM64), so without this
+      # the leg fails in runtime/cgo before any server code is reached.
+      - name: Install llvm-mingw (Windows ARM64 cgo toolchain)
+        if: matrix.goarch == 'arm64' && matrix.goos == 'windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          ver=20261202
+          url="https://github.com/mstorsjo/llvm-mingw/releases/download/${ver}/llvm-mingw-${ver}-ucrt-x86_64.zip"
+          tmpdir="$(mktemp -d)"
+          curl -fL --retry 5 --retry-all-errors --retry-delay 5 "$url" -o "$tmpdir/lm.zip"
+          unzip -q "$tmpdir/lm.zip" -d "$tmpdir"
+          bindir="$(ls -d "$tmpdir"/llvm-mingw-*/bin)"
+          echo "$bindir" >> "$GITHUB_PATH"
+          {
+            echo "CC=$bindir/aarch64-w64-mingw32-gcc"
+            echo "CXX=$bindir/aarch64-w64-mingw32-g++"
+          } >> "$GITHUB_ENV"
+
       # server-go uses cgo (fff + cua + voxl dlopen bindings). On Windows the
-      # runner's preinstalled mingw-w64 gcc satisfies that; a matching host
-      # keeps it a plain gcc link like the native unix runners.
+      # runner's preinstalled mingw-w64 gcc satisfies that (x64); the ARM64
+      # leg overrides CC/CXX above. A matching host keeps it a plain link.
       - name: Build console binary
         env:
           GOOS: ${{ matrix.goos }}
