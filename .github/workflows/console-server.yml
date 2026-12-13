@@ -140,7 +140,10 @@ jobs:
           url="https://github.com/mstorsjo/llvm-mingw/releases/download/${ver}/llvm-mingw-${ver}-ucrt-x86_64.zip"
           tmpdir="$(mktemp -d)"
           curl -fL --retry 5 --retry-all-errors --retry-delay 5 "$url" -o "$tmpdir/lm.zip"
-          unzip -q "$tmpdir/lm.zip" -d "$tmpdir"
+          # No unzip on this runner; python3 (from setup-go toolcache via PATH
+          # fallbacks) or tar handles zips, but use PowerShell-free bsdtar if
+          # present, else python.
+          if command -v unzip >/dev/null 2>&1; then unzip -q "$tmpdir/lm.zip" -d "$tmpdir"; elif command -v 7z >/dev/null 2>&1; then 7z x -y -o"$tmpdir" "$tmpdir/lm.zip" >/dev/null; elif command -v bsdtar >/dev/null 2>&1; then bsdtar -xf "$tmpdir/lm.zip" -C "$tmpdir"; elif command -v tar >/dev/null 2>&1; then tar -xf "$tmpdir/lm.zip" -C "$tmpdir"; else python3 -c "import zipfile,sys; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "$tmpdir/lm.zip" "$tmpdir"; fi
           bindir="$(ls -d "$tmpdir"/llvm-mingw-*/bin)"
           echo "$bindir" >> "$GITHUB_PATH"
           {
