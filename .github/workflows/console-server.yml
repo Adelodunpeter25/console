@@ -145,10 +145,13 @@ jobs:
           # present, else python.
           if command -v unzip >/dev/null 2>&1; then unzip -q "$tmpdir/lm.zip" -d "$tmpdir"; elif command -v 7z >/dev/null 2>&1; then 7z x -y -o"$tmpdir" "$tmpdir/lm.zip" >/dev/null; elif command -v bsdtar >/dev/null 2>&1; then bsdtar -xf "$tmpdir/lm.zip" -C "$tmpdir"; elif command -v tar >/dev/null 2>&1; then tar -xf "$tmpdir/lm.zip" -C "$tmpdir"; else python3 -c "import zipfile,sys; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "$tmpdir/lm.zip" "$tmpdir"; fi
           bindir="$(ls -d "$tmpdir"/llvm-mingw-*/bin)"
-          echo "$bindir" >> "$GITHUB_PATH"
+          # Git Bash paths (/tmp/...) are relative to Windows processes; go
+          # rejects a relative CC. Convert to a Windows absolute path.
+          winbindir="$(cygpath -w "$bindir")"
+          echo "$winbindir" >> "$GITHUB_PATH"
           {
-            echo "CC=$bindir/aarch64-w64-mingw32-gcc"
-            echo "CXX=$bindir/aarch64-w64-mingw32-g++"
+            echo "CC=$winbindir\aarch64-w64-mingw32-gcc.exe"
+            echo "CXX=$winbindir\aarch64-w64-mingw32-g++.exe"
           } >> "$GITHUB_ENV"
 
       # server-go uses cgo (fff + cua + voxl dlopen bindings). On Windows the
