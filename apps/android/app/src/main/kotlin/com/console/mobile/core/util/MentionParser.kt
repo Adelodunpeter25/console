@@ -46,7 +46,9 @@ fun parseFileMentions(text: String): List<FileMention> {
 
 /**
  * `#model-id` references in composer text. Mirrors the server parseModelRef:
- * a # at a word boundary followed by id characters (letters, digits, -, _, .).
+ * a # at a word boundary followed by id characters (letters, digits, -, _, .)
+ * with at least one letter, so numbers and IP addresses in tool output stay
+ * plain text.
  */
 data class ModelMention(
     val range: IntRange,
@@ -61,7 +63,8 @@ fun parseModelMentions(text: String): List<ModelMention> {
         if (text[i] == '#' && (i == 0 || text[i - 1].isWhitespace())) {
             var j = i + 1
             while (j < text.length && (text[j].isLetterOrDigit() || text[j] in "-_.")) j++
-            if (j > i + 1) out += ModelMention(i until j, null, text.substring(i + 1, j))
+            val id = text.substring(i + 1, j)
+            if (j > i + 1 && id.any { it.isLetter() }) out += ModelMention(i until j, null, id)
             i = j
         } else {
             i++

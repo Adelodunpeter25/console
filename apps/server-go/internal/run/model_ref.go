@@ -10,8 +10,8 @@ import (
 )
 
 // parseModelRef finds a #model-id reference in a prompt. IDs are ASCII letters,
-// digits, dots, dashes and underscores; that covers every catalog id while
-// leaving prose like #1 or hashtags untouched.
+// digits, dots, dashes and underscores, and must contain a letter; that covers
+// every catalog id while leaving prose like #1 or IP addresses untouched.
 func parseModelRef(text string) string {
 	for _, field := range strings.Fields(text) {
 		if !strings.HasPrefix(field, "#") || len(field) == 1 {
@@ -27,13 +27,18 @@ func parseModelRef(text string) string {
 }
 
 func validModelRef(id string) bool {
+	hasLetter := false
 	for _, r := range id {
-		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_' || r == '.' {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' {
+			hasLetter = true
+			continue
+		}
+		if r >= '0' && r <= '9' || r == '-' || r == '_' || r == '.' {
 			continue
 		}
 		return false
 	}
-	return true
+	return hasLetter
 }
 
 // resolveModelRef finds a model by exact (case-insensitive) id across every

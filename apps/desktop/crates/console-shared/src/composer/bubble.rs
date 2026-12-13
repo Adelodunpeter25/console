@@ -227,7 +227,10 @@ fn add_model_ref_mentions(text: &str, mentions: &mut Vec<ComposerMention>) {
         let Some(id) = word.strip_prefix('#') else {
             continue;
         };
+        // A digit-only id is usually a number or IP address from tool output,
+        // not a model reference. Catalog ids always contain a letter.
         if id.is_empty()
+            || !id.chars().any(|c| c.is_ascii_alphabetic())
             || !id
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
