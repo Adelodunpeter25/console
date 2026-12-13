@@ -9,6 +9,7 @@ import console.v1.FileSearchResult
 import console.v1.FsBrowseResult
 import console.v1.FsChangeEvent
 import console.v1.FsDirectoryTree
+import console.v1.FsExistsResult
 import console.v1.FsFileContent
 import console.v1.FsTreeEntry
 import console.v1.GrepResult
@@ -39,6 +40,7 @@ class FsFixtureTest {
         )
     private val grepAdapter = moshi.adapter(GrepResult::class.java)
     private val treeAdapter = moshi.adapter(FsDirectoryTree::class.java)
+    private val existsAdapter = moshi.adapter(FsExistsResult::class.java)
     private val fileContentAdapter = moshi.adapter(FsFileContent::class.java)
     private val fileSaveAdapter = moshi.adapter(SaveFileResponse::class.java)
     private val fileDeleteAdapter = moshi.adapter(FileDeleteResponse::class.java)
@@ -96,6 +98,11 @@ class FsFixtureTest {
     fun decodesGoldenSmallFixtures() {
         val tree = treeAdapter.fromJson(fixture("tree.json"))!!
         assertTrue(tree.tree_formatted.contains("a.go"))
+        val exists = existsAdapter.fromJson(fixture("exists.json"))!!
+        assertEquals(true, exists.exists)
+        assertEquals(false, exists.is_dir)
+        val missing = existsAdapter.fromJson(fixture("exists_false.json"))!!
+        assertEquals(false, missing.exists)
         val content = fileContentAdapter.fromJson(fixture("file_content.json"))!!
         assertEquals("package main\n", content.content)
         val saved = fileSaveAdapter.fromJson(fixture("file_save.json"))!!

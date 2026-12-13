@@ -19,6 +19,7 @@ import console.v1.ConsoleSettings
 import console.v1.FileSearchResult
 import console.v1.FsBrowseResult
 import console.v1.FsDirectoryTree
+import console.v1.FsExistsResult
 import console.v1.FsFileContent
 import console.v1.FsTreeEntry
 import console.v1.GitBranchesResponse
@@ -210,6 +211,8 @@ interface ConsoleApi {
     ): FsBrowseResult
 
     suspend fun getFsTree(path: String?): FsDirectoryTree
+
+    suspend fun fsExists(path: String): FsExistsResult
 
     suspend fun getFsEntries(
         path: String,

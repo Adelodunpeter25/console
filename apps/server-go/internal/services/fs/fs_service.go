@@ -3,6 +3,7 @@ package fs
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"mime"
 	"os"
@@ -388,6 +389,19 @@ func (s *FsService) GetMediaMeta(path string) (MediaMeta, error) {
 		meta.Width, meta.Height = &w, &h
 	}
 	return meta, nil
+}
+
+// PathExists stats a path for transcript file-link icons. A missing path is a
+// normal answer; permission and other IO errors are not.
+func (s *FsService) PathExists(path string) (bool, bool, error) {
+	info, err := os.Stat(ResolvePath(path))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, false, nil
+	}
+	if err != nil {
+		return false, false, err
+	}
+	return true, info.IsDir(), nil
 }
 
 func (s *FsService) DeleteFile(path string) (bool, error) {

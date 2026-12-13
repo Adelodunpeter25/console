@@ -3,8 +3,9 @@
 //! with only the pane-id source differing. Centralizing the closures here
 //! keeps the two call sites from drifting.
 
-use console_ui::chat::TranscriptView;
+use console_ui::{chat::TranscriptView, markdown::file_status};
 use gpui::WeakEntity;
+use std::sync::Arc;
 
 use super::ConsoleDesktopApp;
 
@@ -170,11 +171,31 @@ pub(crate) fn wire_fork_for_active_pane(
     });
 }
 
+/// Install the server probe used by markdown file links. The most recently
+/// wired pane supplies the client, which is the transcript repainting now.
+fn wire_file_status_probe(entity: &WeakEntity<ConsoleDesktopApp>, pane_id: &str, cx: &gpui::App) {
+    let Some(app) = entity.upgrade() else {
+        return;
+    };
+    let fs = app.read(cx).client_for_pane(pane_id).fs;
+    file_status::set_probe(Arc::new(move |path| {
+        let fs = fs.clone();
+        Box::pin(async move {
+            fs.file_exists(&path)
+                .await
+                .map(|result| result.exists.unwrap_or(false) && !result.is_dir.unwrap_or(false))
+                .unwrap_or(false)
+        })
+    }));
+}
+
 pub(crate) fn wire_open_file_for_pane(
     transcript: &mut TranscriptView,
     entity: WeakEntity<ConsoleDesktopApp>,
     pane_id: String,
+    cx: &gpui::App,
 ) {
+    wire_file_status_probe(&entity, &pane_id, cx);
     let file_entity = entity.clone();
     transcript.set_on_open_file(move |link, _window, cx| {
         if let Some(app) = file_entity.upgrade() {
@@ -189,7 +210,18 @@ pub(crate) fn wire_open_file_for_pane(
 pub(crate) fn wire_open_file_for_active_pane(
     transcript: &mut TranscriptView,
     entity: WeakEntity<ConsoleDesktopApp>,
+    cx: &gpui::App,
 ) {
+    let pane_id = entity.upgrade().map_or_else(
+        || "pane-main".to_owned(),
+        |app| {
+            app.read(cx)
+                .active_pane_id
+                .clone()
+                .unwrap_or_else(|| "pane-main".to_owned())
+        },
+    );
+    wire_file_status_probe(&entity, &pane_id, cx);
     let file_entity = entity.clone();
     transcript.set_on_open_file(move |link, _window, cx| {
         if let Some(app) = file_entity.upgrade() {

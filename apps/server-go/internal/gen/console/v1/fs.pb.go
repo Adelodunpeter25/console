@@ -247,6 +247,69 @@ func (x *FsDirectoryTree) GetTreeFormatted() string {
 	return ""
 }
 
+// Cheap existence probe for transcript file links. `exists=false` is explicit:
+// protojson otherwise omits false, and clients must not confuse a missing key
+// with an old server response.
+type FsExistsResult struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	Exists        *bool                  `protobuf:"varint,2,opt,name=exists,proto3,oneof" json:"exists,omitempty"`
+	IsDir         *bool                  `protobuf:"varint,3,opt,name=is_dir,json=isDir,proto3,oneof" json:"is_dir,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FsExistsResult) Reset() {
+	*x = FsExistsResult{}
+	mi := &file_console_v1_fs_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FsExistsResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FsExistsResult) ProtoMessage() {}
+
+func (x *FsExistsResult) ProtoReflect() protoreflect.Message {
+	mi := &file_console_v1_fs_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FsExistsResult.ProtoReflect.Descriptor instead.
+func (*FsExistsResult) Descriptor() ([]byte, []int) {
+	return file_console_v1_fs_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *FsExistsResult) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *FsExistsResult) GetExists() bool {
+	if x != nil && x.Exists != nil {
+		return *x.Exists
+	}
+	return false
+}
+
+func (x *FsExistsResult) GetIsDir() bool {
+	if x != nil && x.IsDir != nil {
+		return *x.IsDir
+	}
+	return false
+}
+
 type FileSearchResult struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	RelativePath  string                 `protobuf:"bytes,1,opt,name=relative_path,json=relativePath,proto3" json:"relative_path,omitempty"`
@@ -259,7 +322,7 @@ type FileSearchResult struct {
 
 func (x *FileSearchResult) Reset() {
 	*x = FileSearchResult{}
-	mi := &file_console_v1_fs_proto_msgTypes[3]
+	mi := &file_console_v1_fs_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -271,7 +334,7 @@ func (x *FileSearchResult) String() string {
 func (*FileSearchResult) ProtoMessage() {}
 
 func (x *FileSearchResult) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_fs_proto_msgTypes[3]
+	mi := &file_console_v1_fs_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -284,7 +347,7 @@ func (x *FileSearchResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileSearchResult.ProtoReflect.Descriptor instead.
 func (*FileSearchResult) Descriptor() ([]byte, []int) {
-	return file_console_v1_fs_proto_rawDescGZIP(), []int{3}
+	return file_console_v1_fs_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *FileSearchResult) GetRelativePath() string {
@@ -325,7 +388,7 @@ type FsFileContent struct {
 
 func (x *FsFileContent) Reset() {
 	*x = FsFileContent{}
-	mi := &file_console_v1_fs_proto_msgTypes[4]
+	mi := &file_console_v1_fs_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -337,7 +400,7 @@ func (x *FsFileContent) String() string {
 func (*FsFileContent) ProtoMessage() {}
 
 func (x *FsFileContent) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_fs_proto_msgTypes[4]
+	mi := &file_console_v1_fs_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -350,7 +413,7 @@ func (x *FsFileContent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FsFileContent.ProtoReflect.Descriptor instead.
 func (*FsFileContent) Descriptor() ([]byte, []int) {
-	return file_console_v1_fs_proto_rawDescGZIP(), []int{4}
+	return file_console_v1_fs_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *FsFileContent) GetPath() string {
@@ -383,7 +446,7 @@ type SaveFileRequest struct {
 
 func (x *SaveFileRequest) Reset() {
 	*x = SaveFileRequest{}
-	mi := &file_console_v1_fs_proto_msgTypes[5]
+	mi := &file_console_v1_fs_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -395,7 +458,7 @@ func (x *SaveFileRequest) String() string {
 func (*SaveFileRequest) ProtoMessage() {}
 
 func (x *SaveFileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_fs_proto_msgTypes[5]
+	mi := &file_console_v1_fs_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -408,7 +471,7 @@ func (x *SaveFileRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaveFileRequest.ProtoReflect.Descriptor instead.
 func (*SaveFileRequest) Descriptor() ([]byte, []int) {
-	return file_console_v1_fs_proto_rawDescGZIP(), []int{5}
+	return file_console_v1_fs_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *SaveFileRequest) GetPath() string {
@@ -444,7 +507,7 @@ type SaveFileResponse struct {
 
 func (x *SaveFileResponse) Reset() {
 	*x = SaveFileResponse{}
-	mi := &file_console_v1_fs_proto_msgTypes[6]
+	mi := &file_console_v1_fs_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -456,7 +519,7 @@ func (x *SaveFileResponse) String() string {
 func (*SaveFileResponse) ProtoMessage() {}
 
 func (x *SaveFileResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_fs_proto_msgTypes[6]
+	mi := &file_console_v1_fs_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -469,7 +532,7 @@ func (x *SaveFileResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaveFileResponse.ProtoReflect.Descriptor instead.
 func (*SaveFileResponse) Descriptor() ([]byte, []int) {
-	return file_console_v1_fs_proto_rawDescGZIP(), []int{6}
+	return file_console_v1_fs_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *SaveFileResponse) GetPath() string {
@@ -510,7 +573,7 @@ type FileDeleteResponse struct {
 
 func (x *FileDeleteResponse) Reset() {
 	*x = FileDeleteResponse{}
-	mi := &file_console_v1_fs_proto_msgTypes[7]
+	mi := &file_console_v1_fs_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -522,7 +585,7 @@ func (x *FileDeleteResponse) String() string {
 func (*FileDeleteResponse) ProtoMessage() {}
 
 func (x *FileDeleteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_fs_proto_msgTypes[7]
+	mi := &file_console_v1_fs_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -535,7 +598,7 @@ func (x *FileDeleteResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileDeleteResponse.ProtoReflect.Descriptor instead.
 func (*FileDeleteResponse) Descriptor() ([]byte, []int) {
-	return file_console_v1_fs_proto_rawDescGZIP(), []int{7}
+	return file_console_v1_fs_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *FileDeleteResponse) GetPath() string {
@@ -561,7 +624,7 @@ type CreateDirRequest struct {
 
 func (x *CreateDirRequest) Reset() {
 	*x = CreateDirRequest{}
-	mi := &file_console_v1_fs_proto_msgTypes[8]
+	mi := &file_console_v1_fs_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -573,7 +636,7 @@ func (x *CreateDirRequest) String() string {
 func (*CreateDirRequest) ProtoMessage() {}
 
 func (x *CreateDirRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_fs_proto_msgTypes[8]
+	mi := &file_console_v1_fs_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -586,7 +649,7 @@ func (x *CreateDirRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateDirRequest.ProtoReflect.Descriptor instead.
 func (*CreateDirRequest) Descriptor() ([]byte, []int) {
-	return file_console_v1_fs_proto_rawDescGZIP(), []int{8}
+	return file_console_v1_fs_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *CreateDirRequest) GetPath() string {
@@ -606,7 +669,7 @@ type DirCreateResponse struct {
 
 func (x *DirCreateResponse) Reset() {
 	*x = DirCreateResponse{}
-	mi := &file_console_v1_fs_proto_msgTypes[9]
+	mi := &file_console_v1_fs_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -618,7 +681,7 @@ func (x *DirCreateResponse) String() string {
 func (*DirCreateResponse) ProtoMessage() {}
 
 func (x *DirCreateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_fs_proto_msgTypes[9]
+	mi := &file_console_v1_fs_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -631,7 +694,7 @@ func (x *DirCreateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DirCreateResponse.ProtoReflect.Descriptor instead.
 func (*DirCreateResponse) Descriptor() ([]byte, []int) {
-	return file_console_v1_fs_proto_rawDescGZIP(), []int{9}
+	return file_console_v1_fs_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *DirCreateResponse) GetPath() string {
@@ -658,7 +721,7 @@ type DirDeleteResponse struct {
 
 func (x *DirDeleteResponse) Reset() {
 	*x = DirDeleteResponse{}
-	mi := &file_console_v1_fs_proto_msgTypes[10]
+	mi := &file_console_v1_fs_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -670,7 +733,7 @@ func (x *DirDeleteResponse) String() string {
 func (*DirDeleteResponse) ProtoMessage() {}
 
 func (x *DirDeleteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_fs_proto_msgTypes[10]
+	mi := &file_console_v1_fs_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -683,7 +746,7 @@ func (x *DirDeleteResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DirDeleteResponse.ProtoReflect.Descriptor instead.
 func (*DirDeleteResponse) Descriptor() ([]byte, []int) {
-	return file_console_v1_fs_proto_rawDescGZIP(), []int{10}
+	return file_console_v1_fs_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *DirDeleteResponse) GetPath() string {
@@ -713,7 +776,7 @@ type FsChangeEvent struct {
 
 func (x *FsChangeEvent) Reset() {
 	*x = FsChangeEvent{}
-	mi := &file_console_v1_fs_proto_msgTypes[11]
+	mi := &file_console_v1_fs_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -725,7 +788,7 @@ func (x *FsChangeEvent) String() string {
 func (*FsChangeEvent) ProtoMessage() {}
 
 func (x *FsChangeEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_fs_proto_msgTypes[11]
+	mi := &file_console_v1_fs_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -738,7 +801,7 @@ func (x *FsChangeEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FsChangeEvent.ProtoReflect.Descriptor instead.
 func (*FsChangeEvent) Descriptor() ([]byte, []int) {
-	return file_console_v1_fs_proto_rawDescGZIP(), []int{11}
+	return file_console_v1_fs_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *FsChangeEvent) GetType() string {
@@ -772,7 +835,7 @@ type GrepMatchRange struct {
 
 func (x *GrepMatchRange) Reset() {
 	*x = GrepMatchRange{}
-	mi := &file_console_v1_fs_proto_msgTypes[12]
+	mi := &file_console_v1_fs_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -784,7 +847,7 @@ func (x *GrepMatchRange) String() string {
 func (*GrepMatchRange) ProtoMessage() {}
 
 func (x *GrepMatchRange) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_fs_proto_msgTypes[12]
+	mi := &file_console_v1_fs_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -797,7 +860,7 @@ func (x *GrepMatchRange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GrepMatchRange.ProtoReflect.Descriptor instead.
 func (*GrepMatchRange) Descriptor() ([]byte, []int) {
-	return file_console_v1_fs_proto_rawDescGZIP(), []int{12}
+	return file_console_v1_fs_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *GrepMatchRange) GetStart() uint32 {
@@ -826,7 +889,7 @@ type GrepMatch struct {
 
 func (x *GrepMatch) Reset() {
 	*x = GrepMatch{}
-	mi := &file_console_v1_fs_proto_msgTypes[13]
+	mi := &file_console_v1_fs_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -838,7 +901,7 @@ func (x *GrepMatch) String() string {
 func (*GrepMatch) ProtoMessage() {}
 
 func (x *GrepMatch) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_fs_proto_msgTypes[13]
+	mi := &file_console_v1_fs_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -851,7 +914,7 @@ func (x *GrepMatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GrepMatch.ProtoReflect.Descriptor instead.
 func (*GrepMatch) Descriptor() ([]byte, []int) {
-	return file_console_v1_fs_proto_rawDescGZIP(), []int{13}
+	return file_console_v1_fs_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *GrepMatch) GetRelPath() string {
@@ -896,7 +959,7 @@ type GrepResult struct {
 
 func (x *GrepResult) Reset() {
 	*x = GrepResult{}
-	mi := &file_console_v1_fs_proto_msgTypes[14]
+	mi := &file_console_v1_fs_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -908,7 +971,7 @@ func (x *GrepResult) String() string {
 func (*GrepResult) ProtoMessage() {}
 
 func (x *GrepResult) ProtoReflect() protoreflect.Message {
-	mi := &file_console_v1_fs_proto_msgTypes[14]
+	mi := &file_console_v1_fs_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -921,7 +984,7 @@ func (x *GrepResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GrepResult.ProtoReflect.Descriptor instead.
 func (*GrepResult) Descriptor() ([]byte, []int) {
-	return file_console_v1_fs_proto_rawDescGZIP(), []int{14}
+	return file_console_v1_fs_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *GrepResult) GetMatches() []*GrepMatch {
@@ -990,7 +1053,13 @@ const file_console_v1_fs_proto_rawDesc = "" +
 	"\f_parent_path\"L\n" +
 	"\x0fFsDirectoryTree\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12%\n" +
-	"\x0etree_formatted\x18\x02 \x01(\tR\rtreeFormatted\"\x89\x01\n" +
+	"\x0etree_formatted\x18\x02 \x01(\tR\rtreeFormatted\"s\n" +
+	"\x0eFsExistsResult\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1b\n" +
+	"\x06exists\x18\x02 \x01(\bH\x00R\x06exists\x88\x01\x01\x12\x1a\n" +
+	"\x06is_dir\x18\x03 \x01(\bH\x01R\x05isDir\x88\x01\x01B\t\n" +
+	"\a_existsB\t\n" +
+	"\a_is_dir\"\x89\x01\n" +
 	"\x10FileSearchResult\x12#\n" +
 	"\rrelative_path\x18\x01 \x01(\tR\frelativePath\x12#\n" +
 	"\rabsolute_path\x18\x02 \x01(\tR\fabsolutePath\x12\x15\n" +
@@ -1061,29 +1130,30 @@ func file_console_v1_fs_proto_rawDescGZIP() []byte {
 	return file_console_v1_fs_proto_rawDescData
 }
 
-var file_console_v1_fs_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
+var file_console_v1_fs_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_console_v1_fs_proto_goTypes = []any{
 	(*FsTreeEntry)(nil),        // 0: console.v1.FsTreeEntry
 	(*FsBrowseResult)(nil),     // 1: console.v1.FsBrowseResult
 	(*FsDirectoryTree)(nil),    // 2: console.v1.FsDirectoryTree
-	(*FileSearchResult)(nil),   // 3: console.v1.FileSearchResult
-	(*FsFileContent)(nil),      // 4: console.v1.FsFileContent
-	(*SaveFileRequest)(nil),    // 5: console.v1.SaveFileRequest
-	(*SaveFileResponse)(nil),   // 6: console.v1.SaveFileResponse
-	(*FileDeleteResponse)(nil), // 7: console.v1.FileDeleteResponse
-	(*CreateDirRequest)(nil),   // 8: console.v1.CreateDirRequest
-	(*DirCreateResponse)(nil),  // 9: console.v1.DirCreateResponse
-	(*DirDeleteResponse)(nil),  // 10: console.v1.DirDeleteResponse
-	(*FsChangeEvent)(nil),      // 11: console.v1.FsChangeEvent
-	(*GrepMatchRange)(nil),     // 12: console.v1.GrepMatchRange
-	(*GrepMatch)(nil),          // 13: console.v1.GrepMatch
-	(*GrepResult)(nil),         // 14: console.v1.GrepResult
+	(*FsExistsResult)(nil),     // 3: console.v1.FsExistsResult
+	(*FileSearchResult)(nil),   // 4: console.v1.FileSearchResult
+	(*FsFileContent)(nil),      // 5: console.v1.FsFileContent
+	(*SaveFileRequest)(nil),    // 6: console.v1.SaveFileRequest
+	(*SaveFileResponse)(nil),   // 7: console.v1.SaveFileResponse
+	(*FileDeleteResponse)(nil), // 8: console.v1.FileDeleteResponse
+	(*CreateDirRequest)(nil),   // 9: console.v1.CreateDirRequest
+	(*DirCreateResponse)(nil),  // 10: console.v1.DirCreateResponse
+	(*DirDeleteResponse)(nil),  // 11: console.v1.DirDeleteResponse
+	(*FsChangeEvent)(nil),      // 12: console.v1.FsChangeEvent
+	(*GrepMatchRange)(nil),     // 13: console.v1.GrepMatchRange
+	(*GrepMatch)(nil),          // 14: console.v1.GrepMatch
+	(*GrepResult)(nil),         // 15: console.v1.GrepResult
 }
 var file_console_v1_fs_proto_depIdxs = []int32{
 	0,  // 0: console.v1.FsTreeEntry.children:type_name -> console.v1.FsTreeEntry
 	0,  // 1: console.v1.FsBrowseResult.entries:type_name -> console.v1.FsTreeEntry
-	12, // 2: console.v1.GrepMatch.match_ranges:type_name -> console.v1.GrepMatchRange
-	13, // 3: console.v1.GrepResult.matches:type_name -> console.v1.GrepMatch
+	13, // 2: console.v1.GrepMatch.match_ranges:type_name -> console.v1.GrepMatchRange
+	14, // 3: console.v1.GrepResult.matches:type_name -> console.v1.GrepMatch
 	4,  // [4:4] is the sub-list for method output_type
 	4,  // [4:4] is the sub-list for method input_type
 	4,  // [4:4] is the sub-list for extension type_name
@@ -1098,16 +1168,17 @@ func file_console_v1_fs_proto_init() {
 	}
 	file_console_v1_fs_proto_msgTypes[0].OneofWrappers = []any{}
 	file_console_v1_fs_proto_msgTypes[1].OneofWrappers = []any{}
-	file_console_v1_fs_proto_msgTypes[5].OneofWrappers = []any{}
-	file_console_v1_fs_proto_msgTypes[11].OneofWrappers = []any{}
-	file_console_v1_fs_proto_msgTypes[14].OneofWrappers = []any{}
+	file_console_v1_fs_proto_msgTypes[3].OneofWrappers = []any{}
+	file_console_v1_fs_proto_msgTypes[6].OneofWrappers = []any{}
+	file_console_v1_fs_proto_msgTypes[12].OneofWrappers = []any{}
+	file_console_v1_fs_proto_msgTypes[15].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_console_v1_fs_proto_rawDesc), len(file_console_v1_fs_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   15,
+			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

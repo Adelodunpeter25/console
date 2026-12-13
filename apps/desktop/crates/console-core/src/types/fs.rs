@@ -8,8 +8,8 @@
 
 pub use console_proto::{
     CreateDirRequest, DirCreateResponse, DirDeleteResponse, FileDeleteResponse, FileSearchResult,
-    FsBrowseResult, FsChangeEvent, FsDirectoryTree, FsFileContent, FsTreeEntry, GrepMatch,
-    GrepMatchRange, GrepResult, SaveFileRequest, SaveFileResponse,
+    FsBrowseResult, FsChangeEvent, FsDirectoryTree, FsExistsResult, FsFileContent, FsTreeEntry,
+    GrepMatch, GrepMatchRange, GrepResult, SaveFileRequest, SaveFileResponse,
 };
 
 /// Result of a successful `POST /api/fs/save`.

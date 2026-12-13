@@ -280,6 +280,24 @@ func RegisterFsRoutes(app *fiber.App, fs *fssvc.FsService, watch *fssvc.FsWatchS
 		return okProto(c, &consolev1.FsDirectoryTree{Path: dirPath, TreeFormatted: tree})
 	})
 
+	// GET /api/fs/exists — cheap stat for transcript file links. A missing
+	// path is a normal answer; a stat error is not.
+	h.Get("/exists", func(c *fiber.Ctx) error {
+		filePath := c.Query("path")
+		if filePath == "" {
+			return fail(c, fiber.StatusBadRequest, fmt.Errorf("Query parameter 'path' is required."))
+		}
+		exists, isDir, err := fs.PathExists(filePath)
+		if err != nil {
+			return fail(c, fiber.StatusBadRequest, err)
+		}
+		return okProto(c, &consolev1.FsExistsResult{
+			Path:   fssvc.ResolvePath(filePath),
+			Exists: &exists,
+			IsDir:  &isDir,
+		})
+	})
+
 	// GET /api/fs/file/raw — raw bytes for image/SVG preview with ETag/304.
 	h.Get("/file/raw", func(c *fiber.Ctx) error {
 		filePath := c.Query("path")

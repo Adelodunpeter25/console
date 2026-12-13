@@ -82,14 +82,10 @@ object FileLinkStatus {
         val serverId = scope.serverId ?: return
         val api = AppContainer.settingsServers.api(serverId) ?: return
         val resolved = resolveFilePath(fileLinkTarget(link) ?: link.trim(), scope.root)
-        val parent = resolved.substringBeforeLast('/').ifBlank { "/" }
-        val name = resolved.substringAfterLast('/')
         this.scope.launch {
             val state = try {
-                val entries = api.getFsEntries(parent, 1, true)
-                val found = entries.any { entry ->
-                    !entry.is_dir && (entry.name == name || entry.path == resolved)
-                }
+                val result = api.fsExists(resolved)
+                val found = result.exists == true && result.is_dir != true
                 if (found) LinkState.Found(resolved) else LinkState.Missing
             } catch (_: Exception) {
                 LinkState.Missing

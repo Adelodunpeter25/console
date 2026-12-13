@@ -66,6 +66,9 @@ func TestFsProtoMatchesFixtures(t *testing.T) {
 	size42 := uint64(42)
 	size256 := uint64(256)
 	kind := "text"
+	exists := true
+	missing := false
+	isDir := false
 	checkFsFixture(t, "browse.json", &consolev1.FsBrowseResult{
 		CurrentPath: "/tmp/proj", ParentPath: strptr("/tmp"),
 		Entries: []*consolev1.FsTreeEntry{
@@ -104,6 +107,12 @@ func TestFsProtoMatchesFixtures(t *testing.T) {
 	})
 	checkFsFixture(t, "tree.json", &consolev1.FsDirectoryTree{
 		Path: "/p", TreeFormatted: "Directory: /p (recursive, max depth 3)\n└── a.go\n",
+	})
+	checkFsFixture(t, "exists.json", &consolev1.FsExistsResult{
+		Path: "/p/a.go", Exists: &exists, IsDir: &isDir,
+	})
+	checkFsFixture(t, "exists_false.json", &consolev1.FsExistsResult{
+		Path: "/p/missing.go", Exists: &missing, IsDir: &isDir,
 	})
 	checkFsFixture(t, "file_content.json", &consolev1.FsFileContent{
 		Path: "/p/a.go", Content: "package main\n",

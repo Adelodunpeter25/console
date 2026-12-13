@@ -38,6 +38,7 @@ import console.v1.FileSearchResult
 import console.v1.ForwardedPort
 import console.v1.FsBrowseResult
 import console.v1.FsDirectoryTree
+import console.v1.FsExistsResult
 import console.v1.FsFileContent
 import console.v1.FsTreeEntry
 import console.v1.GitBranchesResponse
@@ -122,6 +123,7 @@ class OkHttpConsoleApi(
     private val gitCheckoutAdapter by lazy { wireMoshi.adapter(GitCheckoutRequest::class.java) }
     private val fsBrowseAdapter by lazy { wireMoshi.adapter(FsBrowseResult::class.java) }
     private val fsTreeAdapter by lazy { wireMoshi.adapter(FsDirectoryTree::class.java) }
+    private val fsExistsAdapter by lazy { wireMoshi.adapter(FsExistsResult::class.java) }
     private val fsEntryAdapter by lazy { wireMoshi.adapter(FsTreeEntry::class.java) }
     private val fileSearchAdapter by lazy { wireMoshi.adapter(FileSearchResult::class.java) }
     private val slashCommandAdapter by lazy { wireMoshi.adapter(SlashCommandInfo::class.java) }
@@ -654,6 +656,13 @@ class OkHttpConsoleApi(
         val data = http.unwrapOrRaw(raw, JsonObject.serializer(), "load fs tree")
         return fsTreeAdapter.fromJson(data.toString())
             ?: throw ApiException("Failed to load fs tree")
+    }
+
+    override suspend fun fsExists(path: String): FsExistsResult {
+        val raw = http.get("/api/fs/exists", mapOf("path" to path))
+        val data = http.unwrapOrRaw(raw, JsonObject.serializer(), "check file")
+        return fsExistsAdapter.fromJson(data.toString())
+            ?: throw ApiException("Failed to check file")
     }
 
     override suspend fun getFsEntries(

@@ -334,12 +334,13 @@ impl ConsoleDesktopApp {
         let entity = cx.entity().downgrade();
         let pane_id_owned = pane_id.to_string();
         let transcript_view = cx.new(TranscriptView::new);
-        transcript_view.update(cx, |transcript, _| {
+        transcript_view.update(cx, |transcript, cx| {
             super::super::transcript_wiring::wire_preview_image(transcript, entity.clone());
             super::super::transcript_wiring::wire_open_file_for_pane(
                 transcript,
                 entity.clone(),
                 pane_id_owned.clone(),
+                cx,
             );
             super::super::transcript_wiring::wire_open_change_for_pane(
                 transcript,

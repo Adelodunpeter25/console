@@ -136,7 +136,7 @@ fun CustomMarkdown(
         val fileScope = rememberFilePreviewContext()
         val blocks =
             remember(content, streaming, pageTitlesVersion, fileStatusVersion) {
-                parser.update(content, streaming, pageTitlesVersion)
+                parser.update(content, streaming, pageTitlesVersion, fileStatusVersion)
             }
         // Only settled text is looked up, so a URL still streaming in is never fetched.
         LaunchedEffect(content, streaming, fileScope.serverId, fileScope.projectRoot) {
@@ -620,14 +620,17 @@ private class StreamingMarkdownParser {
     private var renderedStreaming = false
 
     private var titleVersion = 0
+    private var fileStatusVersionSeen = 0
 
     fun update(
         next: String,
         streaming: Boolean,
         titles: Int,
+        fileStatusVersion: Int,
     ): List<MdBlock> {
-        if (titles != titleVersion) {
+        if (titles != titleVersion || fileStatusVersion != fileStatusVersionSeen) {
             titleVersion = titles
+            fileStatusVersionSeen = fileStatusVersion
             source = ""
         }
         if (next == source && streaming == renderedStreaming) return blocks

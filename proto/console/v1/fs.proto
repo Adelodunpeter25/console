@@ -47,6 +47,15 @@ message FsDirectoryTree {
   string tree_formatted = 2;
 }
 
+// Cheap existence probe for transcript file links. `exists=false` is explicit:
+// protojson otherwise omits false, and clients must not confuse a missing key
+// with an old server response.
+message FsExistsResult {
+  string path = 1;
+  optional bool exists = 2;
+  optional bool is_dir = 3;
+}
+
 message FileSearchResult {
   string relative_path = 1;
   string absolute_path = 2;

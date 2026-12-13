@@ -91,6 +91,38 @@ impl FsService {
         }
     }
 
+    /// Cheap stat probe for transcript file links. Missing files are returned
+    /// as data, not errors; transport and permission failures are errors.
+    pub async fn file_exists(&self, path: &str) -> Result<FsExistsResult> {
+        let url = format!(
+            "{}/api/fs/exists?path={}",
+            self.transport.url("").await,
+            urlencoding::encode(path)
+        );
+        let resp = self
+            .transport
+            .client()
+            .get(&url)
+            .headers(self.transport.build_headers().await)
+            .send()
+            .await
+            .context("Failed to check file existence")?;
+
+        let body: ApiResponse<FsExistsResult> = self
+            .transport
+            .decode_json(resp)
+            .await
+            .context("Failed to parse file existence response")?;
+        if body.success {
+            body.data.ok_or_else(|| anyhow!("File existence data is missing"))
+        } else {
+            Err(anyhow!(
+                body.error
+                    .unwrap_or_else(|| "Failed to check file existence".into())
+            ))
+        }
+    }
+
     pub async fn read_file(&self, path: &str) -> Result<FsFileContent> {
         self.read_file_with_etag(path)
             .await

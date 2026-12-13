@@ -1,6 +1,6 @@
 use console_proto::{
     DirCreateResponse, FileDeleteResponse, FileSearchResult, FsBrowseResult, FsChangeEvent,
-    FsDirectoryTree, FsFileContent, FsTreeEntry, GrepResult, SaveFileResponse,
+    FsDirectoryTree, FsExistsResult, FsFileContent, FsTreeEntry, GrepResult, SaveFileResponse,
 };
 use std::path::PathBuf;
 
@@ -66,6 +66,13 @@ fn decodes_golden_grep_fixture() {
 fn decodes_golden_small_fixtures() {
     let tree: FsDirectoryTree = serde_json::from_str(fixture("tree.json").trim()).expect("tree");
     assert!(tree.tree_formatted.contains("a.go"));
+    let exists: FsExistsResult =
+        serde_json::from_str(fixture("exists.json").trim()).expect("exists");
+    assert_eq!(exists.exists, Some(true));
+    assert_eq!(exists.is_dir, Some(false));
+    let missing: FsExistsResult =
+        serde_json::from_str(fixture("exists_false.json").trim()).expect("missing");
+    assert_eq!(missing.exists, Some(false));
     let content: FsFileContent =
         serde_json::from_str(fixture("file_content.json").trim()).expect("content");
     assert_eq!(content.content, "package main\n");

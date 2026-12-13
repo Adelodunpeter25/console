@@ -207,12 +207,13 @@ impl ConsoleDesktopApp {
         let entity = cx.entity().downgrade();
         {
             let transcript_entity = entity.clone();
-            transcript_view.update(cx, |transcript, _| {
+            transcript_view.update(cx, |transcript, cx| {
                 super::transcript_wiring::wire_preview_image(transcript, transcript_entity.clone());
                 super::transcript_wiring::wire_view_subagent(transcript, transcript_entity.clone());
                 super::transcript_wiring::wire_open_file_for_active_pane(
                     transcript,
                     transcript_entity.clone(),
+                    cx,
                 );
                 super::transcript_wiring::wire_open_change_for_active_pane(
                     transcript,

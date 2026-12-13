@@ -19,7 +19,6 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ops::Range;
-use std::path::Path;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -34,6 +33,7 @@ use gpui::{
 use super::file_links::{
     is_file_link, is_html_link, is_http_url, is_web_url, resolve_file_link, strip_line_suffix,
 };
+use super::file_status;
 use super::highlight::TokenClass;
 use super::math::{self, MathMode};
 use super::mend::PENDING_LINK_URL;
@@ -272,12 +272,13 @@ pub struct IconSlot {
 
 const ICON_SIZE: f32 = 11.0;
 
-/// A file link only gets an icon and click target when the resolved path is a
-/// real file. The renderer is synchronous, so this is a local check; a path
-/// that lives only on a remote server is treated the same as missing.
+/// A file link only gets an icon and click target when the server says the
+/// resolved path exists. Unknown results render as missing until the probe
+/// arrives; the generation bump then rebuilds the cached flatten.
 fn file_link_exists(url: &str, cwd: Option<&str>) -> bool {
     let resolved = resolve_file_link(url, cwd, None);
-    Path::new(&resolved).is_file()
+    let key = format!("{}|{}", cwd.unwrap_or_default(), resolved);
+    file_status::exists(&key, &resolved)
 }
 
 /// The icon a link deserves, or `None` for plain destinations.
@@ -571,6 +572,9 @@ pub struct MarkdownView {
     /// Page-title generation the cached flats were built at; a new title
     /// drops them so bare URLs are rebuilt with it.
     titles: Cell<usize>,
+    /// File-existence generation the cached flats were built at; a finished
+    /// server probe drops them so icons and click ranges update.
+    files: Cell<usize>,
     /// Per-element opacity spans for the live response. Text is committed to
     /// layout immediately; only these paint colors animate.
     veil: RefCell<RowVeil>,
@@ -602,6 +606,7 @@ impl MarkdownView {
             volatile_from: Cell::new(0),
             style: Cell::new(None),
             titles: Cell::new(page_title_generation()),
+            files: Cell::new(file_status::generation()),
             veil: RefCell::new(RowVeil::default()),
             copied_code_blocks: Rc::new(RefCell::new(HashMap::new())),
             source_code_blocks: Rc::new(RefCell::new(std::collections::HashSet::new())),
@@ -672,9 +677,11 @@ impl MarkdownView {
     fn sync_style(&self, palette: &Palette, metrics: &Metrics) {
         let current = (*palette, *metrics);
         let titles = page_title_generation();
-        if self.style.get() != Some(current) || self.titles.get() != titles {
+        let files = file_status::generation();
+        if self.style.get() != Some(current) || self.titles.get() != titles || self.files.get() != files {
             self.style.set(Some(current));
             self.titles.set(titles);
+            self.files.set(files);
             self.flats.borrow_mut().clear();
             self.nested_markdown.borrow_mut().clear();
         }
