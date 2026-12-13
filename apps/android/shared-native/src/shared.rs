@@ -43,7 +43,7 @@ const VERSION: u16 = 1;
 
 /// Bumped whenever a symbol is added, removed, or changes shape. Kotlin's
 /// `SharedNative.EXPECTED_ABI` must match.
-const ABI_VERSION: jint = 9;
+const ABI_VERSION: jint = 10;
 
 
 struct Frame(Vec<u8>);
@@ -679,7 +679,7 @@ pub extern "system" fn Java_com_console_mobile_SharedNative_nativeResolveFileLin
         ) else {
             return std::ptr::null_mut();
         };
-        let resolved = markdown::file_links::resolve_file_link_keep_home(
+        let resolved = markdown::file_links::resolve_file_link(
             &link,
             (!cwd.is_empty()).then_some(cwd.as_str()),
             (!project.is_empty()).then_some(project.as_str()),
@@ -829,54 +829,6 @@ pub extern "system" fn Java_com_console_mobile_SharedNative_nativeSlugifyTitle(
 }
 
 
-/// `SharedNative.toolSingleLine(value)`.
-#[no_mangle]
-pub extern "system" fn Java_com_console_mobile_SharedNative_nativeToolSingleLine(
-    mut env: JNIEnv,
-    _class: JClass,
-    value: JString,
-) -> jstring {
-    crate::init_logging();
-    crate::guard(std::ptr::null_mut(), || {
-        let result = read(&mut env, &value).map(|value| tool::single_line(&value));
-        text(&mut env, result)
-    })
-}
-
-/// `SharedNative.toolTruncate(value, maxChars)`.
-#[no_mangle]
-pub extern "system" fn Java_com_console_mobile_SharedNative_nativeToolTruncate(
-    mut env: JNIEnv,
-    _class: JClass,
-    value: JString,
-    max_chars: jint,
-) -> jstring {
-    crate::init_logging();
-    crate::guard(std::ptr::null_mut(), || {
-        let result =
-            read(&mut env, &value).map(|value| tool::truncate(&value, max_chars.max(0) as usize));
-        text(&mut env, result)
-    })
-}
-
-/// `SharedNative.toolRelativePath(path, cwd)`.
-#[no_mangle]
-pub extern "system" fn Java_com_console_mobile_SharedNative_nativeToolRelativePath(
-    mut env: JNIEnv,
-    _class: JClass,
-    value: JString,
-    cwd: JString,
-) -> jstring {
-    crate::init_logging();
-    crate::guard(std::ptr::null_mut(), || {
-        let (Some(value), Some(cwd)) = (read(&mut env, &value), read(&mut env, &cwd)) else {
-            return std::ptr::null_mut();
-        };
-        let cwd = (!cwd.is_empty()).then_some(cwd.as_str());
-        text(&mut env, Some(tool::to_relative_path(&value, cwd)))
-    })
-}
-
 /// `SharedNative.toolArgumentPath(argumentsJson)`.
 #[no_mangle]
 pub extern "system" fn Java_com_console_mobile_SharedNative_nativeToolArgumentPath(
@@ -892,41 +844,6 @@ pub extern "system" fn Java_com_console_mobile_SharedNative_nativeToolArgumentPa
     })
 }
 
-/// Unwrap nested content envelopes and join the text payloads.
-fn result_text(content: &serde_json::Value) -> String {
-    let mut content = content;
-    while let Some(inner) = content
-        .as_object()
-        .and_then(|object| object.get("content"))
-    {
-        content = inner;
-    }
-    if let Some(value) = content.as_str() {
-        value.to_owned()
-    } else if let Some(value) = content
-        .as_object()
-        .and_then(|object| object.get("text"))
-        .and_then(serde_json::Value::as_str)
-    {
-        value.to_owned()
-    } else if let Some(items) = content.as_array() {
-        items
-            .iter()
-            .filter_map(|item| {
-                item.as_str().map(str::to_owned).or_else(|| {
-                    item.as_object()
-                        .and_then(|object| object.get("text"))
-                        .and_then(serde_json::Value::as_str)
-                        .map(str::to_owned)
-                })
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-    } else {
-        serde_json::to_string_pretty(content).unwrap_or_else(|_| content.to_string())
-    }
-}
-
 /// `SharedNative.toolResultText(contentJson)`.
 #[no_mangle]
 pub extern "system" fn Java_com_console_mobile_SharedNative_nativeToolResultText(
@@ -937,7 +854,7 @@ pub extern "system" fn Java_com_console_mobile_SharedNative_nativeToolResultText
     crate::init_logging();
     crate::guard(std::ptr::null_mut(), || {
         let content = json(read(&mut env, &content_json));
-        text(&mut env, Some(result_text(&content)))
+        text(&mut env, Some(tool::result_text(&content)))
     })
 }
 

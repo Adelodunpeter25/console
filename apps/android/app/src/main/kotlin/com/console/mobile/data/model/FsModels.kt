@@ -249,7 +249,7 @@ data class FileDetails(
                 mimeType?.let { add("Type" to it) }
                 sizeBytes?.let { add("Size" to formatBytes(it)) }
                 if (width != null && height != null) add("Dimensions" to "$width × $height")
-                durationMs?.let { add("Duration" to formatDurationMs(it)) }
+                durationMs?.let { add("Duration" to formatMediaDuration(it)) }
             }
 }
 
@@ -263,7 +263,7 @@ fun fileDetails(
         sizeBytes = sizeBytes,
     )
 
-fun formatDurationMs(ms: Long): String {
+fun formatMediaDuration(ms: Long): String {
     val totalSeconds = ms.coerceAtLeast(0) / 1000
     val hours = totalSeconds / 3600
     val minutes = (totalSeconds % 3600) / 60

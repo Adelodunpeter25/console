@@ -275,8 +275,17 @@ const ICON_SIZE: f32 = 11.0;
 /// A file link only gets an icon and click target when the server says the
 /// resolved path exists. Unknown results render as missing until the probe
 /// arrives; the generation bump then rebuilds the cached flatten.
+fn expand_home(path: String) -> String {
+    if let Some(rest) = path.strip_prefix("~/")
+        && let Some(home) = console_core::utils::home_dir()
+    {
+        return format!("{}/{}", home.display(), rest);
+    }
+    path
+}
+
 fn file_link_exists(url: &str, cwd: Option<&str>) -> bool {
-    let resolved = resolve_file_link(url, cwd, None);
+    let resolved = expand_home(resolve_file_link(url, cwd, None));
     let key = format!("{}|{}", cwd.unwrap_or_default(), resolved);
     file_status::exists(&key, &resolved)
 }

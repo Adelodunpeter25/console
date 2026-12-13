@@ -153,7 +153,7 @@ pub fn storage_path() -> PathBuf {
     if let Ok(dir) = std::env::var("CONSOLE_STATE_DIR") {
         return PathBuf::from(dir).join("browser-history.json");
     }
-    console_shared::path::storage_directory().join("browser-history.json")
+    crate::utils::storage_directory().join("browser-history.json")
 }
 
 /// Load from disk; a missing or unreadable file is an empty store.

@@ -47,20 +47,9 @@ fun getToolIcon(call: ToolCall): ImageVector = SERVER_KEY_ICONS[call.icon] ?: Ta
 
 fun getFileName(filePath: String?): String = if (filePath.isNullOrEmpty()) "" else SharedNative.baseName(filePath)
 
-/** Collapse every whitespace run (newlines, tabs, spaces) to single spaces so
- * a summary always fits on one line. */
-fun singleLine(value: String): String = SharedNative.toolSingleLine(value)
-
-fun truncate(
-    value: String,
-    maxChars: Int,
-): String = SharedNative.toolTruncate(value, maxChars)
-
 fun resultText(result: ToolResult): String = SharedNative.toolResultText(result.content?.toString() ?: "null")
 
-// Tool labels, the edit/write/read classification and the per-file diffs now
-// come from `console-shared` through `SharedNative`; only Compose icons and the
-// argument summaries below are Android-specific.
+// Labels, summaries and classification are server-derived (see the icon map above); only glyphs are Android-specific.
 
 /** The target path of a file-oriented call, across the argument aliases. */
 fun argumentPath(call: ToolCall): String? = SharedNative.toolArgumentPath(call.arguments?.toString() ?: "{}")

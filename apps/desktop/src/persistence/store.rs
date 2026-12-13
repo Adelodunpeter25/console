@@ -122,7 +122,7 @@ pub struct StorageDocument {
 }
 
 pub fn storage_directory() -> PathBuf {
-    console_shared::path::storage_directory()
+    console_core::utils::storage_directory()
 }
 
 fn storage_path() -> PathBuf {

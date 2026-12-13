@@ -6,6 +6,15 @@ use gpui::Context;
 use crate::state::FileMediaDetails;
 use crate::state::app::{ConsoleDesktopApp, ImageFileState};
 
+fn expand_link_home(path: String) -> String {
+    if let Some(rest) = path.strip_prefix("~/")
+        && let Some(home) = console_core::utils::home_dir()
+    {
+        return format!("{}/{}", home.display(), rest);
+    }
+    path
+}
+
 fn is_html_path(path: &str) -> bool {
     std::path::Path::new(path)
         .extension()
@@ -34,7 +43,11 @@ impl ConsoleDesktopApp {
         let project_path = self
             .selected_project_for_pane(pane_id)
             .map(|project| project.path);
-        let resolved = links::resolve_file_link(&link, cwd.as_deref(), project_path.as_deref());
+        let resolved = expand_link_home(links::resolve_file_link(
+            &link,
+            cwd.as_deref(),
+            project_path.as_deref(),
+        ));
 
         // A bare name (`file_tree.rs`) only resolves when the file sits in the
         // cwd itself. Open the direct guess when it exists; otherwise search

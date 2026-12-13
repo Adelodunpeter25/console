@@ -184,49 +184,10 @@ pub fn parse_line_suffix(link: &str) -> Option<u32> {
     line_str.parse::<u32>().ok().filter(|&l| l > 0)
 }
 
-/// Resolve a file link to an absolute path for `open_file_tab`.
-/// Absolute paths pass through; relatives join the session cwd first, then the
-/// pane project path. `~` expands against `$HOME`.
+/// Resolve a file link against the session cwd, then the pane project path.
+/// Leaves `~/` paths for the caller: the desktop expands them against its
+/// own home dir, a platform bridge resolves them on its own side.
 pub fn resolve_file_link(link: &str, cwd: Option<&str>, project_path: Option<&str>) -> String {
-    let mut raw = link.trim().to_owned();
-    if raw.starts_with("file://") {
-        raw = raw.trim_start_matches("file://").to_owned();
-        if let Some(stripped) = raw.strip_prefix("localhost") {
-            raw = stripped.to_owned();
-        }
-    }
-    let mut path = strip_line_suffix(&raw).trim().to_owned();
-    // Percent-decode minimal: %20 → space (common from file:// URLs).
-    if path.contains('%') {
-        path = percent_decode(&path);
-    }
-    if path.starts_with("~/") {
-        if let Some(home) = crate::path::home_dir() {
-            return format!("{}{}", home.display(), &path[1..]);
-        }
-        return path;
-    }
-    if path.starts_with('/') || path.starts_with('\\') {
-        return path;
-    }
-    // Strip ./ prefix for clean joins.
-    let relative = path.strip_prefix("./").unwrap_or(&path);
-    if let Some(cwd) = cwd.filter(|c| !c.is_empty()) {
-        return crate::path::join_path_lexical(cwd, relative);
-    }
-    if let Some(root) = project_path.filter(|p| !p.is_empty()) {
-        return crate::path::join_path_lexical(root, relative);
-    }
-    relative.to_owned()
-}
-
-/// Like [`resolve_file_link`], but leaves `~/` paths for the caller (e.g. a
-/// platform bridge that resolves home paths on its own side).
-pub fn resolve_file_link_keep_home(
-    link: &str,
-    cwd: Option<&str>,
-    project_path: Option<&str>,
-) -> String {
     let mut raw = link.trim().to_owned();
     if raw.starts_with("file://") {
         raw = raw.trim_start_matches("file://").to_owned();

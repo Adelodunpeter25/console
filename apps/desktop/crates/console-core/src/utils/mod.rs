@@ -6,11 +6,13 @@ pub mod diff {
 pub mod pairing_url {
     pub use console_shared::pairing::*;
 }
+pub mod desktop_paths;
 pub mod http_transport;
 mod page_title;
 pub mod server_auth_store;
 pub mod sse_reader;
 
+pub use desktop_paths::{home_dir, log_directory, storage_directory, unix_folder_name};
 pub use diff::{DiffLine, DiffLineKind, DiffResult, FileDiff, diff_lines, parse_unified_diff};
 pub use http_transport::{HttpTransport, decode_json_bytes, fetch_url_bytes, probe_backend};
 pub use page_title::{extract_html_title, fetch_page_title};

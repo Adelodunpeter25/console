@@ -173,7 +173,7 @@ impl Render for ProjectBrowsePalette {
 fn build_breadcrumbs(current_path: &str) -> Vec<PaletteBreadcrumb> {
     let mut crumbs = Vec::new();
     let home_path =
-        console_shared::path::home_dir().and_then(|h| h.into_os_string().into_string().ok());
+        console_core::utils::home_dir().and_then(|h| h.into_os_string().into_string().ok());
 
     let mut accum = String::new();
     let segments: Vec<&str> = current_path
@@ -203,7 +203,7 @@ fn build_breadcrumbs(current_path: &str) -> Vec<PaletteBreadcrumb> {
 /// Shorten a path for the placeholder (home → ~, otherwise basename tail).
 fn short_path(path: &str) -> String {
     if let Some(home) =
-        console_shared::path::home_dir().and_then(|h| h.into_os_string().into_string().ok())
+        console_core::utils::home_dir().and_then(|h| h.into_os_string().into_string().ok())
         && let Some(rest) = path.strip_prefix(&home)
     {
         if rest.is_empty() {

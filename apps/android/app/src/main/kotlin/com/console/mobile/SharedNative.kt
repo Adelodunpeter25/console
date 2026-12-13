@@ -30,7 +30,7 @@ import java.nio.ByteOrder
  */
 object SharedNative {
     /** Must match `ABI_VERSION` in `shared-native/src/shared.rs`. */
-    const val EXPECTED_ABI = 9
+    const val EXPECTED_ABI = 10
 
     /** Framed payloads start with `"CSHR"` and this version. */
     private const val MAGIC = 0x4353_4852
@@ -127,18 +127,6 @@ object SharedNative {
     ): ByteArray?
 
     private external fun nativeSlugifyTitle(title: String): String?
-
-    private external fun nativeToolSingleLine(value: String): String?
-
-    private external fun nativeToolTruncate(
-        value: String,
-        maxChars: Int,
-    ): String?
-
-    private external fun nativeToolRelativePath(
-        value: String,
-        cwd: String,
-    ): String?
 
     private external fun nativeToolArgumentPath(argumentsJson: String): String?
 
@@ -559,18 +547,6 @@ object SharedNative {
     }
 
     // ── Tools ─────────────────────────────────────────────────────────────
-
-    fun toolSingleLine(value: String): String = if (available) nativeToolSingleLine(value) ?: value else value
-
-    fun toolTruncate(
-        value: String,
-        maxChars: Int,
-    ): String = if (available) nativeToolTruncate(value, maxChars) ?: value else value
-
-    fun toolRelativePath(
-        path: String,
-        cwd: String?,
-    ): String = if (available) nativeToolRelativePath(path, cwd.orEmpty()) ?: path else path
 
     fun toolArgumentPath(argumentsJson: String): String? = if (available) nativeToolArgumentPath(argumentsJson) else null
 

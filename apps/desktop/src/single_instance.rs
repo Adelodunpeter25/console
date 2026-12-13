@@ -69,10 +69,10 @@ mod linux_imp {
         let name = match std::env::var_os("CONSOLE_STATE_DIR") {
             Some(dir) => format!(
                 "{}-{}.lock",
-                console_shared::path::unix_folder_name(),
+                console_core::utils::unix_folder_name(),
                 stable_suffix(&dir.to_string_lossy()),
             ),
-            None => format!("{}.lock", console_shared::path::unix_folder_name()),
+            None => format!("{}.lock", console_core::utils::unix_folder_name()),
         };
         dir.join(name)
     }

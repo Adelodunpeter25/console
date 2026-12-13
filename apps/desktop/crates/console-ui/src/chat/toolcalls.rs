@@ -13,6 +13,7 @@ use console_core::{ActivityEvent, FileDiff, ToolCall, ToolCallEntry, ToolResult}
 use console_shared::diff::parse_unified_diff;
 use console_shared::tool::argument_path as shared_argument_path;
 use console_shared::tool::parse_read_file_output as shared_parse_read_file_output;
+use console_shared::tool::result_text as shared_result_text;
 use gpui::{
     AnyElement, App, ElementId, FontWeight, IntoElement, ParentElement, RenderOnce, Styled, Window,
     div, prelude::*, px, transparent_black,
@@ -36,40 +37,6 @@ pub use crate::utils::time::format_working_elapsed as format_elapsed;
 
 /// Tallest an edit row's diff grows before it scrolls inside the row.
 const EDIT_DIFF_MAX_HEIGHT: f32 = 240.0;
-
-/// Recover a result's display body from its content payload, which may be a
-/// plain string, a nested envelope, or a list of content parts.
-fn result_display_text(content: &serde_json::Value) -> String {
-    use serde_json::Value;
-    let mut content = content;
-    while let Some(inner) = content.as_object().and_then(|object| object.get("content")) {
-        content = inner;
-    }
-    if let Some(text) = content.as_str() {
-        text.to_owned()
-    } else if let Some(text) = content
-        .as_object()
-        .and_then(|object| object.get("text"))
-        .and_then(Value::as_str)
-    {
-        text.to_owned()
-    } else if let Some(items) = content.as_array() {
-        items
-            .iter()
-            .filter_map(|item| {
-                item.as_str().map(str::to_owned).or_else(|| {
-                    item.as_object()
-                        .and_then(|object| object.get("text"))
-                        .and_then(Value::as_str)
-                        .map(str::to_owned)
-                })
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-    } else {
-        serde_json::to_string_pretty(content).unwrap_or_else(|_| content.to_string())
-    }
-}
 
 /// One recorded file change of a tool call, as the server stored it. The
 /// counts and diff text are authoritative; the call's arguments are never
@@ -611,7 +578,7 @@ impl ToolCalls {
                                 theme,
                             ));
                         } else {
-                            result_display_text(&result.content)
+                            shared_result_text(&result.content)
                         };
                         if !result.calls.is_empty() {
                             element

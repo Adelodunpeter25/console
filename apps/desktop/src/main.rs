@@ -38,7 +38,7 @@ use gpui::App;
 /// Directory that receives `panic.log`: `~/Library/Logs/<App>` on macOS,
 /// `%LOCALAPPDATA%\<App>\logs` on Windows, `$XDG_STATE_HOME/<app>` on Linux.
 fn panic_log_dir() -> Option<std::path::PathBuf> {
-    console_shared::path::log_directory()
+    console_core::utils::log_directory()
 }
 
 /// Install a panic hook that appends the message plus full backtrace to
