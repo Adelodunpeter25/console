@@ -4,9 +4,22 @@ Console is a cross-platform agent workspace with a Go server, a Rust desktop app
 
 ## Install
 
+Linux and macOS:
+
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Adelodunpeter25/console/main/install.sh | sh
 ```
+
+Windows (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/Adelodunpeter25/console/main/install.ps1 | iex
+```
+
+Windows also works from Git Bash: run `install.sh` there. The server is
+supported on Windows x64 and ARM64; on Windows the Computer streaming tab
+has no library build and stays unavailable, but everything else (agent
+shell, terminal, file search, computer-use) works.
 
 ## Development
 

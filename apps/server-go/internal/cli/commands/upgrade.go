@@ -170,8 +170,18 @@ func resolveUpgradeTarget() (upgradeTarget, error) {
 	}
 	prefix := os.Getenv("CONSOLE_INSTALL_DIR")
 	if prefix == "" {
-		home, _ := os.UserHomeDir()
-		prefix = filepath.Join(home, ".local", "bin")
+		if runtime.GOOS == "windows" {
+			// Matches install.ps1 / install.sh (Windows): %LOCALAPPDATA%\Console\bin.
+			if base := os.Getenv("LOCALAPPDATA"); base != "" {
+				prefix = filepath.Join(base, "Console", "bin")
+			} else {
+				home, _ := os.UserHomeDir()
+				prefix = filepath.Join(home, "AppData", "Local", "Console", "bin")
+			}
+		} else {
+			home, _ := os.UserHomeDir()
+			prefix = filepath.Join(home, ".local", "bin")
+		}
 	}
 	return upgradeTarget{
 		suffix: suffix, binPath: filepath.Join(prefix, binName), binAsset: binAsset,

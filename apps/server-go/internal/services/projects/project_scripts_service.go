@@ -272,7 +272,7 @@ func (s *ProjectScriptsService) RunIn(projectID, scriptID, cwd string) (types.Sc
 		}
 	}
 
-	cmd := exec.Command("sh", "-c", script.Command)
+	cmd := exec.Command(shellArgvFor(script.Command)[0], shellArgvFor(script.Command)[1:]...)
 	cmd.Dir = root
 	cmd.Env = BuildScriptEnv()
 	cmd.Stdin = nil

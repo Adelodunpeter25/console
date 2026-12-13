@@ -103,7 +103,7 @@ func mergedEnv(overrides map[string]string) []string {
 }
 
 func shellArgv(command string) []string {
-	return []string{"/bin/sh", "-c", command}
+	return utils.ShellArgv(command)
 }
 
 // NewBashTool builds the "bash" tool bound to jobs (for background=true

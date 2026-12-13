@@ -69,7 +69,7 @@ func CheckGhCLI() IntegrationInfo {
 		// The Linux installer targets ~/.local/bin, which a thin daemon
 		// PATH may not carry — so check it explicitly rather than reporting
 		// a just-installed binary as missing.
-		if userGh, statErr := os.Stat(filepath.Join(UserBinDir(), "gh")); statErr != nil || userGh.IsDir() {
+		if userGh, statErr := os.Stat(filepath.Join(UserBinDir(), ghExeName())); statErr != nil || userGh.IsDir() {
 			return info
 		}
 		path = filepath.Join(UserBinDir(), "gh")

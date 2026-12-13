@@ -174,7 +174,7 @@ func (m *BashJobManager) Start(opts StartBashJobOptions) (BashJobSnapshot, error
 	}
 
 	jobID := "job_" + utils.RandomID()[:16]
-	cmd := exec.Command("sh", "-c", opts.Command)
+	cmd := exec.Command(shellArgvFor(opts.Command)[0], shellArgvFor(opts.Command)[1:]...)
 	cmd.Dir = opts.Cwd
 	cmd.Env = append(append([]string{}, opts.Env...), "CONSOLE_BASH_JOB_ID="+jobID)
 	sysproc.OwnGroup(cmd)

@@ -13,8 +13,12 @@ package tools
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
+
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
 
 // SandboxMode says how a bash tool should treat its commands.
@@ -54,17 +58,20 @@ func probeSandbox() bool {
 		return false
 	}
 	defer os.RemoveAll(dir)
-	target := dir + "/probe"
+	target := filepath.Join(dir, "probe")
 
-	// A read must work and a write outside temp must be refused.
-	read, ok := sandboxArgv([]string{"/bin/sh", "-c", "cat /etc/hosts >/dev/null 2>&1 || cat /etc/passwd >/dev/null"})
+	// A read must work and a write outside temp must be refused. The probe is
+	// phrased in the resolved shell's syntax: on Windows without a POSIX shell
+	// it is PowerShell, where /etc/hosts and single-quote escaping do not exist.
+	readCmd, writeCmd := probeCommands(target)
+	read, ok := sandboxArgv(utils.ShellArgv(readCmd))
 	if !ok {
 		return false
 	}
 	if err := exec.Command(read[0], read[1:]...).Run(); err != nil {
 		return false
 	}
-	write, _ := sandboxArgv([]string{"/bin/sh", "-c", "echo x > " + shellQuote(target)})
+	write, _ := sandboxArgv(utils.ShellArgv(writeCmd))
 	_ = exec.Command(write[0], write[1:]...).Run()
 	if _, err := os.Stat(target); err == nil {
 		return false // the write landed: this is not a working sandbox
@@ -79,6 +86,17 @@ func homeForProbe() string {
 		return home
 	}
 	return "."
+}
+
+func probeCommands(target string) (readCmd, writeCmd string) {
+	if runtime.GOOS == "windows" && !utils.LooksLikePOSIXShell(utils.ShellArgv("")[0]) {
+		return "Get-Content $env:SystemRoot\\System32\\drivers\\etc\\hosts -TotalCount 1 | Out-Null", "Set-Content -Path " + powershellQuote(target) + " -Value x"
+	}
+	return "cat /etc/hosts >/dev/null 2>&1 || cat /etc/passwd >/dev/null", "echo x > " + shellQuote(target)
+}
+
+func powershellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
 }
 
 func shellQuote(s string) string {
@@ -105,5 +123,7 @@ func looksLikeBlockedWrite(stderr string) bool {
 	s := strings.ToLower(stderr)
 	return strings.Contains(s, "operation not permitted") ||
 		strings.Contains(s, "read-only file system") ||
-		strings.Contains(s, "permission denied")
+		strings.Contains(s, "permission denied") ||
+		strings.Contains(s, "access is denied") ||
+		strings.Contains(s, "unauthorizedaccessexception")
 }

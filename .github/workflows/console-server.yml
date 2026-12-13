@@ -89,11 +89,8 @@ jobs:
             cua-asset: libcua_driver_sdk-macos-arm64.dylib
             voxl-triple: aarch64-apple-darwin
             voxl-asset: libvoxl-macos-arm64.dylib
-          # windows-x64 only for now: the sidecars ship an arm64 Windows
-          # build too, but the mingw cgo toolchain on the arm64 Windows
-          # runner is not proven, so x64 ships first. The .exe suffix is
-          # explicit (bin) because Windows will not execute a binary
-          # without it.
+          # The .exe suffix is explicit (bin) because Windows will not
+          # execute a binary without it.
           - os-suffix: windows-x64
             runner: windows-latest
             goos: windows
@@ -104,6 +101,22 @@ jobs:
             cua-driver: win32-x64-msvc
             cua-lib: cua_driver_sdk.dll
             cua-asset: cua_driver_sdk-windows-x64.dll
+          # windows-arm64: windows-11-arm is a free arm64 runner now; the
+          # same mingw cgo link that proves x64 is expected to work there.
+          # If the arm64 mingw toolchain is unavailable the job fails loudly
+          # rather than silently shipping nothing for arm64.
+          - os-suffix: windows-arm64
+            runner: windows-11-arm
+            goos: windows
+            goarch: arm64
+            bin: console-windows-arm64.exe
+            fff-asset: c-lib-aarch64-pc-windows-msvc.dll
+            lib-asset: libfff_c-windows-arm64.dll
+            cua-driver: win32-arm64-msvc
+            cua-lib: cua_driver_sdk.dll
+            cua-asset: cua_driver_sdk-windows-arm64.dll
+            voxl-triple: ''
+            voxl-asset: ''
     steps:
       - uses: actions/checkout@v4
 
@@ -234,3 +247,6 @@ jobs:
               dist/console-windows-x64.exe
               dist/libfff_c-windows-x64.dll
               dist/cua_driver_sdk-windows-x64.dll
+              dist/console-windows-arm64.exe
+              dist/libfff_c-windows-arm64.dll
+              dist/cua_driver_sdk-windows-arm64.dll

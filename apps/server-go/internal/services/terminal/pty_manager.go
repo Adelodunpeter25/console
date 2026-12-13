@@ -11,17 +11,17 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/github"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/ptyx"
 	integrationssvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/integrations"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
-	"github.com/creack/pty"
 )
 
 const maxSpawnsPerMinute = 30
@@ -44,7 +44,10 @@ const maxTerminalInputBytes = 256 * 1024
 
 const maxConcurrentTerminals = 20
 
-// Shell allowlist mirroring Bun's ALLOWED_SHELLS.
+// Shell allowlist mirroring Bun's ALLOWED_SHELLS. On Windows the names are
+// bare (powershell.exe, cmd.exe) or full Program Files paths; path.Base on
+// Unix cannot split a backslash path, so matching goes through
+// filepath.Base everywhere.
 var allowedShells = map[string]struct{}{
 	"/bin/bash":           {},
 	"/bin/zsh":            {},
@@ -58,6 +61,9 @@ var allowedShells = map[string]struct{}{
 	"powershell.exe":      {},
 	"pwsh.exe":            {},
 	"cmd.exe":             {},
+	"bash.exe":            {},
+	"sh.exe":              {},
+	"zsh.exe":             {},
 }
 
 func isAllowedShell(shell string) bool {
@@ -67,9 +73,9 @@ func isAllowedShell(shell string) bool {
 	if hostShell := os.Getenv("SHELL"); hostShell != "" && shell == hostShell {
 		return true
 	}
-	base := path.Base(shell)
+	base := filepath.Base(shell)
 	for allowed := range allowedShells {
-		if path.Base(allowed) == base {
+		if filepath.Base(allowed) == base {
 			return true
 		}
 	}
@@ -100,7 +106,7 @@ type PtySession struct {
 	Cols  int32
 	Rows  int32
 	cmd   *exec.Cmd
-	ptmx  *os.File
+	ptmx  *ptyx.Term
 
 	manager *PtyManager
 
@@ -204,7 +210,7 @@ func (s *PtySession) Write(data []byte) error {
 	if s.killed.Load() {
 		return fmt.Errorf("session killed")
 	}
-	_, err := s.ptmx.Write(data)
+	_, err := s.ptmx.Write.Write(data)
 	return err
 }
 
@@ -212,6 +218,9 @@ func (s *PtySession) Write(data []byte) error {
 // requires pid in the `spawned` frame to flip a terminal to Running.
 // cmd is assigned once during Spawn before the session is shared.
 func (s *PtySession) Pid() int {
+	if s.ptmx != nil && s.ptmx.Pid != 0 {
+		return s.ptmx.Pid
+	}
 	if s.cmd == nil || s.cmd.Process == nil {
 		return 0
 	}
@@ -238,7 +247,7 @@ func (s *PtySession) Resize(cols, rows int) error {
 	if s.killed.Load() {
 		return fmt.Errorf("session killed")
 	}
-	if err := pty.Setsize(s.ptmx, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)}); err != nil {
+	if err := s.ptmx.Resize(cols, rows); err != nil {
 		return err
 	}
 	s.Cols, s.Rows = int32(cols), int32(rows)
@@ -266,10 +275,12 @@ func (s *PtySession) Kill() {
 	}
 	s.outputMu.Unlock()
 
-	if s.cmd.Process != nil {
+	if s.ptmx != nil {
+		s.ptmx.Kill()
+		s.ptmx.Close()
+	} else if s.cmd.Process != nil {
 		_ = s.cmd.Process.Kill()
 	}
-	_ = s.ptmx.Close()
 }
 
 // Pause holds output in a bounded buffer until Resume.
@@ -454,12 +465,12 @@ func (m *PtyManager) Spawn(params types.TerminalSpawnParams) (*PtySession, error
 		shell = os.Getenv("SHELL")
 	}
 	if shell == "" {
-		shell = "/bin/bash"
+		shell = utils.DefaultShell()
 	}
 	if strings.Contains(shell, "\x00") {
 		return nil, fmt.Errorf("Invalid shell")
 	}
-	if !isAllowedShell(shell) && !isAllowedShell(path.Base(shell)) {
+	if !isAllowedShell(shell) && !isAllowedShell(filepath.Base(shell)) {
 		return nil, fmt.Errorf("Shell not allowed: %s", shell)
 	}
 
@@ -508,7 +519,7 @@ func (m *PtyManager) Spawn(params types.TerminalSpawnParams) (*PtySession, error
 	cmd.Dir = params.Cwd
 	cmd.Env = env
 
-	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
+	term, err := ptyx.StartWithSize(cmd, &ptyx.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
 	if err != nil {
 		m.unchargeSpawn(now)
 		if cmd.Process != nil {
@@ -522,7 +533,7 @@ func (m *PtyManager) Spawn(params types.TerminalSpawnParams) (*PtySession, error
 	}
 	session := &PtySession{
 		ID: id, ProjectID: projectID, Cwd: params.Cwd, Shell: shell,
-		Cols: int32(cols), Rows: int32(rows), cmd: cmd, ptmx: ptmx, manager: m,
+		Cols: int32(cols), Rows: int32(rows), cmd: cmd, ptmx: term, manager: m,
 	}
 	// Register before the pump starts: a shell that exits immediately must
 	// not be removed from the map and then resurrected by a late insert.
@@ -534,7 +545,7 @@ func (m *PtyManager) Spawn(params types.TerminalSpawnParams) (*PtySession, error
 	go func() {
 		buf := make([]byte, 32*1024)
 		for {
-			n, err := ptmx.Read(buf)
+			n, err := term.Read.Read(buf)
 			if n > 0 {
 				if m.ports != nil {
 					m.ports.ObserveOutput(PortOwner{Kind: "terminal", ID: session.ID}, string(buf[:n]), session.ProjectID)
@@ -548,7 +559,9 @@ func (m *PtyManager) Spawn(params types.TerminalSpawnParams) (*PtySession, error
 		// Flush any coalesced output before reporting exit.
 		session.flushOutput()
 		code := 0
-		if werr := cmd.Wait(); werr != nil {
+		if term.ExitCode != nil {
+			code = <-term.ExitCode
+		} else if werr := cmd.Wait(); werr != nil {
 			if exitErr, ok := werr.(*exec.ExitError); ok && exitErr.ExitCode() > 0 {
 				code = exitErr.ExitCode()
 			}

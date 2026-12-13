@@ -45,11 +45,10 @@ type ChromeCookie struct {
 // ChromeBaseDir resolves Chrome's data root on this machine, or "" when
 // Chrome has no data here.
 func ChromeBaseDir() string {
-	home, err := os.UserHomeDir()
-	if err != nil {
+	base := chromeBaseDir()
+	if base == "" {
 		return ""
 	}
-	base := filepath.Join(home, "Library", "Application Support", "Google", "Chrome")
 	info, err := os.Stat(base)
 	if err != nil || !info.IsDir() {
 		return ""

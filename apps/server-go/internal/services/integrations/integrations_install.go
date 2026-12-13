@@ -4,6 +4,10 @@
 //   - macOS: `brew install gh` (Homebrew owns placement from there)
 //   - Linux: the official release tarball from github.com, verified by
 //     checksum, unpacked to ~/.local/bin/gh
+//   - Windows: the official release zip from github.com, verified by
+//     checksum, unpacked to %LOCALAPPDATA%\\Console\\bin\\gh.exe — or
+//     `winget install GitHub.cli` when winget is present (the official
+//     Windows path; winget owns placement and PATH from there)
 //
 // Deliberately global, never a sidecar dir: the point is that bare `gh`
 // works in every agent command, script, and terminal. No sudo anywhere —
@@ -13,6 +17,7 @@ package integrations
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
@@ -52,8 +57,23 @@ var ErrGhPlatformUnsupported = errors.New("automatic gh install is not supported
 // environment lacks it (see EnsureUserBinDir) — filling a standard gap, not
 // shadowing the system: anything already on PATH keeps winning.
 func UserBinDir() string {
+	if runtime.GOOS == "windows" {
+		if base := os.Getenv("LOCALAPPDATA"); base != "" {
+			return filepath.Join(base, "Console", "bin")
+		}
+		home, _ := os.UserHomeDir()
+		return filepath.Join(home, "AppData", "Local", "Console", "bin")
+	}
 	home, _ := os.UserHomeDir()
 	return filepath.Join(home, ".local", "bin")
+}
+
+// ghExeName is the gh binary file name on this platform.
+func ghExeName() string {
+	if runtime.GOOS == "windows" {
+		return "gh.exe"
+	}
+	return "gh"
 }
 
 // EnsureUserBinDir appends the user bin dir to PATH when no entry carries
@@ -94,6 +114,8 @@ func GhReleaseAsset(version string) (assetFile, innerPath string, err error) {
 		osName = "macOS"
 	case "linux":
 		osName = "linux"
+	case "windows":
+		osName = "windows"
 	default:
 		return "", "", fmt.Errorf("%w (%s) — download it from https://cli.github.com", ErrGhPlatformUnsupported, runtime.GOOS)
 	}
@@ -108,6 +130,10 @@ func GhReleaseAsset(version string) (assetFile, innerPath string, err error) {
 	}
 	assetFile = fmt.Sprintf("gh_%s_%s_%s.tar.gz", version, osName, arch)
 	innerPath = fmt.Sprintf("gh_%s_%s_%s/bin/gh", version, osName, arch)
+	if runtime.GOOS == "windows" {
+		assetFile = fmt.Sprintf("gh_%s_%s_%s.zip", version, osName, arch)
+		innerPath = fmt.Sprintf("gh_%s_%s_%s/bin/gh.exe", version, osName, arch)
+	}
 	return assetFile, innerPath, nil
 }
 
@@ -123,6 +149,8 @@ func InstallGhCLI(ctx context.Context) (IntegrationInfo, error) {
 		return installGhBrew(ctx)
 	case "linux":
 		return installGhLinux(ctx)
+	case "windows":
+		return installGhWindows(ctx)
 	default:
 		return IntegrationInfo{}, fmt.Errorf("%w (%s) — download it from https://cli.github.com", ErrGhPlatformUnsupported, GhInstallOS)
 	}
@@ -172,8 +200,55 @@ func installGhLinux(ctx context.Context) (IntegrationInfo, error) {
 	if err := verifyChecksum(ctx, client, checksumsURL, archivePath, assetFile); err != nil {
 		return IntegrationInfo{}, err
 	}
-	dest := filepath.Join(UserBinDir(), "gh")
+	dest := filepath.Join(UserBinDir(), ghExeName())
 	if err := extractGhBinary(archivePath, innerPath, dest); err != nil {
+		return IntegrationInfo{}, err
+	}
+	return CheckGhCLI(), nil
+}
+
+// installGhWindows installs gh on Windows: winget when present (it owns
+// placement and PATH), else the official release zip verified by checksum
+// and unpacked to UserBinDir, mirroring the Linux tarball path.
+func installGhWindows(ctx context.Context) (IntegrationInfo, error) {
+	if _, err := exec.LookPath("winget"); err == nil {
+		ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+		defer cancel()
+		out, err := exec.CommandContext(ctx, "winget", "install", "--id", "GitHub.cli", "--exact", "--accept-source-agreements", "--accept-package-agreements").CombinedOutput()
+		if err != nil {
+			return IntegrationInfo{}, fmt.Errorf("winget install GitHub.cli failed: %s", firstLines(string(out), 5))
+		}
+		return CheckGhCLI(), nil
+	}
+	return installGhZip(ctx)
+}
+
+func installGhZip(ctx context.Context) (IntegrationInfo, error) {
+	tag, err := ghLatestTag(ctx)
+	if err != nil {
+		return IntegrationInfo{}, err
+	}
+	version := strings.TrimPrefix(tag, "v")
+	assetFile, innerPath, err := GhReleaseAsset(version)
+	if err != nil {
+		return IntegrationInfo{}, err
+	}
+	client := &http.Client{Timeout: 5 * time.Minute}
+	tmpDir, err := os.MkdirTemp("", "gh-install")
+	if err != nil {
+		return IntegrationInfo{}, err
+	}
+	defer os.RemoveAll(tmpDir)
+	archivePath := filepath.Join(tmpDir, assetFile)
+	if err := downloadFile(ctx, client, GhReleaseDownloadBase+"/"+tag+"/"+assetFile, archivePath); err != nil {
+		return IntegrationInfo{}, err
+	}
+	checksumsURL := GhReleaseDownloadBase + "/" + tag + "/gh_" + version + "_checksums.txt"
+	if err := verifyChecksum(ctx, client, checksumsURL, archivePath, assetFile); err != nil {
+		return IntegrationInfo{}, err
+	}
+	dest := filepath.Join(UserBinDir(), ghExeName())
+	if err := extractGhZipBinary(archivePath, innerPath, dest); err != nil {
 		return IntegrationInfo{}, err
 	}
 	return CheckGhCLI(), nil
@@ -345,4 +420,44 @@ func firstLines(s string, n int) string {
 		lines = lines[:n]
 	}
 	return strings.Join(lines, "\n")
+}
+
+// extractGhZipBinary pulls exactly innerPath out of the zip and installs
+// it at dest, mirroring extractGhBinary's exact-match rule so a hostile
+// archive cannot smuggle a sibling path.
+func extractGhZipBinary(archivePath, innerPath, dest string) error {
+	rc, err := zip.OpenReader(archivePath)
+	if err != nil {
+		return fmt.Errorf("gh archive is not a valid zip: %w", err)
+	}
+	defer rc.Close()
+	for _, f := range rc.File {
+		if f.Name != innerPath || !f.FileInfo().Mode().IsRegular() {
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+			return err
+		}
+		in, err := f.Open()
+		if err != nil {
+			return err
+		}
+		defer in.Close()
+		tmp := fmt.Sprintf("%s.new-%d", dest, os.Getpid())
+		out, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
+		if err != nil {
+			return err
+		}
+		_, copyErr := io.Copy(out, io.LimitReader(in, 64<<20))
+		closeErr := out.Close()
+		if copyErr != nil || closeErr != nil {
+			_ = os.Remove(tmp)
+			if copyErr != nil {
+				return fmt.Errorf("could not unpack gh: %w", copyErr)
+			}
+			return fmt.Errorf("could not unpack gh: %w", closeErr)
+		}
+		return os.Rename(tmp, dest)
+	}
+	return fmt.Errorf("gh archive did not contain %s", innerPath)
 }

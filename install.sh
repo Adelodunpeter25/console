@@ -3,7 +3,8 @@
 #
 # Downloads the latest multi-call `console` binary (management CLI + agent
 # server in one executable) from the rolling GitHub release and installs it
-# into ~/.local/bin.
+# into ~/.local/bin (Unix) or %LOCALAPPDATA%\Console\bin (Windows via
+# Git Bash/MSYS; PowerShell users run install.ps1).
 #
 # Usage:
 #   curl -fsSL <raw-url>/install.sh | sh
@@ -22,8 +23,9 @@ ARCH=$(uname -m)
 case "$OS" in
   Linux) os="linux" ;;
   Darwin) os="macos" ;;
+  MINGW* | MSYS* | CYGWIN*) os="windows" ;;
   *)
-    echo "Unsupported OS: $OS (only Linux and macOS are supported)" >&2
+    echo "Unsupported OS: $OS (only Linux, macOS, and Windows are supported)" >&2
     exit 1
     ;;
 esac
@@ -39,13 +41,15 @@ esac
 
 SUFFIX="${os}-${arch}"
 PREFIX="${CONSOLE_INSTALL_DIR:-$HOME/.local/bin}"
+if [ "$os" = "windows" ]; then PREFIX="${CONSOLE_INSTALL_DIR:-$HOME/AppData/Local/Console/bin}"; fi
 
 echo "Installing Console (${SUFFIX}) to ${PREFIX}..."
 
 mkdir -p "$PREFIX"
 
-curl -fSL "${BASE_URL}/console-${SUFFIX}" -o "${PREFIX}/console"
-chmod +x "${PREFIX}/console"
+EXT=""; [ "$os" = "windows" ] && EXT=".exe"
+curl -fSL "${BASE_URL}/console-${SUFFIX}${EXT}" -o "${PREFIX}/console${EXT}"
+chmod +x "${PREFIX}/console${EXT}"
 
 # fff native sidecar (libfff_c): the Go server dlopens it at runtime. The
 # server resolves it via FFF_LIB_PATH or the binary's own directory
@@ -53,6 +57,9 @@ chmod +x "${PREFIX}/console"
 if [ "$os" = "linux" ]; then
   LIB_ASSET="libfff_c-${SUFFIX}.so"
   LIB_FILE="libfff_c.so"
+elif [ "$os" = "windows" ]; then
+  LIB_ASSET="libfff_c-${SUFFIX}.dll"
+  LIB_FILE="libfff_c.dll"
 else
   LIB_ASSET="libfff_c-${SUFFIX}.dylib"
   LIB_FILE="libfff_c.dylib"
@@ -63,14 +70,15 @@ chmod 644 "${PREFIX}/${LIB_FILE}"
 
 # voxl desktop-streaming library (libvoxl): dlopened at runtime. Best-effort —
 # the server runs without it; the Computer streaming tab just stays unavailable.
-if [ "$os" = "linux" ]; then
+if [ "$os" = "windows" ]; then VOXL_FILE=""; VOXL_ASSET=""
+elif [ "$os" = "linux" ]; then
   VOXL_FILE="libvoxl.so"
   VOXL_ASSET="libvoxl-${SUFFIX}.so"
 else
   VOXL_FILE="libvoxl.dylib"
   VOXL_ASSET="libvoxl-${SUFFIX}.dylib"
 fi
-if curl -fsSL "${BASE_URL}/${VOXL_ASSET}" -o "${PREFIX}/${VOXL_FILE}"; then
+if [ -n "$VOXL_ASSET" ] && curl -fsSL "${BASE_URL}/${VOXL_ASSET}" -o "${PREFIX}/${VOXL_FILE}"; then
   chmod 644 "${PREFIX}/${VOXL_FILE}"
 else
   echo "NOTE: voxl streaming library not installed (${VOXL_ASSET} unavailable); Computer tab will be disabled." >&2
@@ -83,6 +91,9 @@ fi
 if [ "$os" = "linux" ]; then
   CUA_ASSET="libcua_driver_sdk-${SUFFIX}.so"
   CUA_FILE="libcua_driver_sdk.so"
+elif [ "$os" = "windows" ]; then
+  CUA_ASSET="cua_driver_sdk-${SUFFIX}.dll"
+  CUA_FILE="cua_driver_sdk.dll"
 else
   CUA_ASSET="libcua_driver_sdk-${SUFFIX}.dylib"
   CUA_FILE="libcua_driver_sdk.dylib"

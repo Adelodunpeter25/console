@@ -4,6 +4,8 @@ package systemprompt
 import (
 	"path/filepath"
 	"runtime"
+
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
 
 // EnvironmentInfo is the host/environment summary shown in the workstation
@@ -16,6 +18,7 @@ type EnvironmentInfo struct {
 	OS    string
 	Arch  string
 	Model string
+	Shell string
 }
 
 // CollectEnvironmentInfo gathers cwd/OS/arch for the workstation block.
@@ -29,5 +32,6 @@ func CollectEnvironmentInfo(cwd, model string) EnvironmentInfo {
 		OS:    runtime.GOOS,
 		Arch:  runtime.GOARCH,
 		Model: model,
+		Shell: utils.ShellLabel(),
 	}
 }

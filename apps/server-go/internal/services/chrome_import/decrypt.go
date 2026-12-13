@@ -10,11 +10,14 @@
 // cmux also tried iteration counts of 1 and base64-encoded keychain
 // secrets; the same matrix is attempted in order.
 //
-// The keychain secret is read by exec'ing the macOS `security` CLI — the
-// same consent gate the Swift version hit (the system prompts once for the
-// console binary, then allows it). A binary that cannot reach a user
-// session (headless daemon over SSH) surfaces a clear error instead of
-// hanging: the CLI is killed after a short timeout.
+// The key material is read per platform (key_windows.go / key_unix.go in
+// this package, wired through safeStorageKeys): on macOS the keychain
+// secret via the `security` CLI (the system prompts once for the console
+// binary, then allows it; a headless daemon surfaces a clear error after a
+// short timeout instead of hanging). On Windows there is no keychain
+// secret: Chrome's master key is DPAPI-encrypted in <profile>/Local State,
+// and cookie values are AES-256-GCM under a key derived from that master
+// key directly (no PBKDF2) — see key_windows.go.
 package chromeimport
 
 import (
@@ -24,45 +27,15 @@ import (
 	"crypto/cipher"
 	"crypto/sha1"
 	"crypto/sha256"
-	"errors"
-	"fmt"
 	"github.com/MoeForge/moego/base64"
 	"log/slog"
-	"os/exec"
 	"time"
 
 	"golang.org/x/crypto/pbkdf2"
 )
 
-const keychainService = "Chrome Safe Storage"
-
-// ErrNoKeychain says the keychain secret could not be read — denied access,
-// non-macOS, or a headless session without a keychain to prompt.
-var ErrNoKeychain = errors.New("chrome cookie key not available (grant keychain access, or run on a machine with a user session)")
-
 func safeStorageKeys(ctx context.Context) ([]string, error) {
-	secret, err := keychainSecret(ctx, keychainService)
-	if err != nil {
-		return nil, err
-	}
-	return []string{secret}, nil
-}
-
-// keychainSecret runs `security find-generic-password -s <service> -w`.
-func keychainSecret(ctx context.Context, service string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "security", "find-generic-password", "-s", service, "-w")
-	out, err := cmd.Output()
-	if err != nil {
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) && len(exitErr.Stderr) > 0 {
-			// 45 = user denied / not found; the CLI writes the reason to stderr.
-			return "", fmt.Errorf("%w: %s", ErrNoKeychain, bytes.TrimSpace(exitErr.Stderr))
-		}
-		return "", fmt.Errorf("%w: %v", ErrNoKeychain, err)
-	}
-	return string(bytes.TrimSpace(out)), nil
+	return platformSafeStorageKeys(ctx)
 }
 
 // decryptRows turns raw rows into cookies, skipping rows whose value cannot
@@ -137,6 +110,9 @@ func decryptCookieValue(encrypted []byte, host string, keychainSecrets []string)
 	}
 	for _, secret := range keychainSecrets {
 		for _, material := range keyMaterials(secret) {
+			if value, ok := tryDirectGCM(payload, material); ok {
+				return value, true
+			}
 			for _, iterations := range []int{1003, 1} {
 				if value, ok := tryCBC(payload, material, host, iterations); ok {
 					return value, true

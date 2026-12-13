@@ -15,8 +15,14 @@ var (
 )
 
 // scanListeningPorts returns every TCP port in LISTEN state, read from the
-// kernel tables. ok is false where /proc is unavailable (non-Linux).
+// kernel tables. ok is false where the table is unavailable; the caller then
+// falls back to probing common dev ports. The Linux /proc walk lives here;
+// Windows (GetExtendedTcpTable) and macOS (no cheap equivalent) go through
+// scanListeningPortsPlatform in port_scan_windows.go / port_scan_other.go.
 func scanListeningPorts() (ports []int, ok bool) {
+	if ports, ok := scanListeningPortsPlatform(); ok {
+		return ports, true
+	}
 	seen := make(map[int]bool)
 	for _, path := range []string{"/proc/net/tcp", "/proc/net/tcp6"} {
 		f, err := os.Open(path)

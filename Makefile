@@ -2,11 +2,27 @@
 
 # Where `console upgrade` and this target install the binary (matches
 # resolveUpgradeTarget's CONSOLE_INSTALL_DIR fallback in upgrade.go).
+# Windows (Git Bash/MSYS make) runs uname as MINGW64_NT-*, so detect it by
+# prefix rather than equality, and give the binary its .exe suffix.
+IS_WINDOWS := $(filter MINGW% MSYS% CYGWIN%,$(shell uname -s))
+EXEEXT := $(if $(IS_WINDOWS),.exe,)
+
+# Where `console upgrade` and this target install the binary (matches
+# resolveUpgradeTarget's CONSOLE_INSTALL_DIR fallback in upgrade.go).
+# On Windows that is %LOCALAPPDATA%\\Console\\bin; Git Bash expands
+# $LOCALAPPDATA to a unix-style path, so convert it here.
+ifdef IS_WINDOWS
+LOCALAPPDATA_UNIX ?= $(shell cygpath -u "${LOCALAPPDATA:-$HOME/AppData/Local}" 2>/dev/null || echo "$HOME/AppData/Local")
+INSTALL_DIR ?= $(LOCALAPPDATA_UNIX)/Console/bin
+else
 INSTALL_DIR ?= $(HOME)/.local/bin
+endif
 
 # Dev binaries run from the go-build cache or the repo root, not the install
 # dir, so point libvoxl's runtime loader at the copy fetch-voxl-lib.sh stages.
-VOXL_LIB ?= $(CURDIR)/apps/server-go/third_party/voxl/libvoxl.$(if $(filter Darwin,$(shell uname -s)),dylib,so)
+# Windows has no libvoxl build; the path is still named (the loader misses
+# gracefully) so dev-server needs no platform branch.
+VOXL_LIB ?= $(CURDIR)/apps/server-go/third_party/voxl/libvoxl.$(if $(filter Darwin,$(shell uname -s)),dylib,$(if $(IS_WINDOWS),dll,so))
 
 # Default target
 .DEFAULT_GOAL := help
@@ -39,7 +55,7 @@ dev-server:
 ## ~/.console-dev, matching the desktop's separate dev bundle identifier.
 ## Builds the Go binary first.
 dev-console: build-server
-	CONSOLE_ENV=$(if $(PORT),,dev) VOXL_LIB_PATH=$(VOXL_LIB) ./console start -p $(if $(PORT),$(PORT),3000)
+	CONSOLE_ENV=$(if $(PORT),,dev) VOXL_LIB_PATH=$(VOXL_LIB) ./console$(EXEEXT) start -p $(if $(PORT),$(PORT),3000)
 
 ## dev-mobile: Build and run the native Android app in dev mode
 ##   Installs debug APK and launches the app on Android emulator/device
@@ -72,8 +88,14 @@ desktop-check:
 
 ## build-server: Compile the multi-call `console` binary (Go CLI + agent server)
 ## (`console start` re-executes itself with CONSOLE_SERVE=1 to BE the daemon)
+## On Windows the output is console.exe and the daemon is stopped first,
+## because Windows will not replace a running executable.
 build-server:
+ifeq ($(IS_WINDOWS),)
 	go -C apps/server-go build -ldflags="-s -w" -trimpath -o ../../console ./cmd/console
+else
+	go -C apps/server-go build -ldflags="-s -w" -trimpath -o ../../console$(EXEEXT) ./cmd/console
+endif
 
 ## install: Build the Go server from source and swap it into $(INSTALL_DIR)
 ##   (default ~/.local/bin), stopping and restarting the daemon around the
@@ -92,16 +114,16 @@ install: build-server
 		cp apps/server-go/third_party/voxl/libvoxl.* "$(INSTALL_DIR)/" || \
 		echo "NOTE: voxl fetch failed; Computer streaming tab may be unavailable (rerun scripts/fetch-voxl-lib.sh)." >&2
 	@was_running=0; \
-	if [ -x "$(INSTALL_DIR)/console" ] && "$(INSTALL_DIR)/console" status | grep -q "is running"; then \
+	if [ -x "$(INSTALL_DIR)/console$(EXEEXT)" ] && "$(INSTALL_DIR)/console$(EXEEXT)" status | grep -q "is running"; then \
 		was_running=1; \
 		echo "Stopping running daemon..."; \
-		"$(INSTALL_DIR)/console" stop; \
+		"$(INSTALL_DIR)/console$(EXEEXT)" stop; \
 	fi; \
-	mv ./console "$(INSTALL_DIR)/console"; \
-	echo "Installed $(INSTALL_DIR)/console"; \
+	mv ./console$(EXEEXT) "$(INSTALL_DIR)/console$(EXEEXT)"; \
+	echo "Installed $(INSTALL_DIR)/console$(EXEEXT)"; \
 	if [ "$$was_running" = "1" ]; then \
 		echo "Restarting daemon on the new binary..."; \
-		"$(INSTALL_DIR)/console" start; \
+		"$(INSTALL_DIR)/console$(EXEEXT)" start; \
 	else \
 		echo "Daemon was not running. Run 'console start' to launch it."; \
 	fi

@@ -7,7 +7,6 @@ import (
 	"bufio"
 	"fmt"
 	"os"
-	"os/exec"
 	"sort"
 	"strings"
 
@@ -46,7 +45,7 @@ func readHiddenLine() (string, error) {
 		line, _ := reader.ReadString('\n')
 		return strings.TrimSpace(line), nil
 	}
-	restore, err := setRawStty()
+	restore, err := setRawTerminal()
 	if err != nil {
 		// Fall back to a plain (echoed) line read.
 		reader := bufio.NewReader(os.Stdin)
@@ -81,20 +80,8 @@ func readHiddenLine() (string, error) {
 	}
 }
 
-// setRawStty puts stdin into raw, no-echo mode and returns a restore func.
-func setRawStty() (func(), error) {
-	save, err := exec.Command("stty", "-g").Output()
-	if err != nil {
-		return nil, err
-	}
-	state := strings.TrimSpace(string(save))
-	if err := exec.Command("stty", "-icanon", "-echo", "min", "1").Run(); err != nil {
-		return nil, err
-	}
-	return func() {
-		_ = exec.Command("stty", state).Run()
-	}, nil
-}
+// setRawTerminal and hiddenEchoer live in rawterm_unix.go (stty) and
+// rawterm_windows.go (console mode) so the prompt hides input on both.
 
 // EnvList prints which known keys are set, redacted. It reads the env file and
 // the process environment (the same precedence the daemon applies), and never

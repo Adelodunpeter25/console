@@ -202,6 +202,7 @@ func renderWorkstation(env EnvironmentInfo) string {
 		fmt.Sprintf("CWD: %s", env.Cwd),
 		fmt.Sprintf("OS: %s", env.OS),
 		fmt.Sprintf("Arch: %s", env.Arch),
+		fmt.Sprintf("Shell: %s", env.Shell),
 	}
 
 	out := []string{"# Workstation", "<workstation>"}

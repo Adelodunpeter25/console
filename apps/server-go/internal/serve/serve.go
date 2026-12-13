@@ -10,11 +10,9 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	_ "net/http/pprof"
@@ -31,6 +29,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services"
 	fssvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/fs"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/terminal"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/sysproc"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/tunnel"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/tunnel/opentunnel"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
@@ -142,7 +141,7 @@ func Run() error {
 	// running, the next write hits EPIPE, which Go's runtime turns into a
 	// fatal SIGPIPE. Keep the process alive instead: losing the log pipe is
 	// not a reason to take the daemon down.
-	signal.Ignore(syscall.SIGPIPE)
+	sysproc.IgnoreBrokenPipe()
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
 		Level: logLevelFromEnv(),
@@ -286,7 +285,7 @@ func Run() error {
 	defer stopTunnel()
 
 	quit := make(chan os.Signal, 1)
-	signal.Notify(quit, os.Interrupt, syscall.SIGTERM)
+	sysproc.NotifySignals(quit)
 	<-quit
 	slog.Info("shutting down")
 	stopTunnel()

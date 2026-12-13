@@ -19,6 +19,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/run"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/browser"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/browseruse"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
 
 // Options configures one bench invocation.
@@ -405,7 +406,8 @@ func newWorktree(repo, commit string) (string, func(), error) {
 }
 
 func shell(ctx context.Context, dir, command string) (string, error) {
-	cmd := exec.CommandContext(ctx, "bash", "-c", command)
+	argv := utils.ShellArgv(command)
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = dir
 	out, err := cmd.CombinedOutput()
 	return string(out), err
