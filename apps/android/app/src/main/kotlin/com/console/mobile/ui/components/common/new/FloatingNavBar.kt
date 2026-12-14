@@ -37,7 +37,7 @@ import dev.chrisbanes.haze.hazeEffect
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.GitPullRequest
 import io.github.lyxnx.compose.ui.tablericons.outline.Message
-import io.github.lyxnx.compose.ui.tablericons.outline.Pencil
+import io.github.lyxnx.compose.ui.tablericons.outline.Edit
 import io.github.lyxnx.compose.ui.tablericons.outline.Settings
 import io.github.lyxnx.compose.ui.tablericons.outline.TrendingUp
 
@@ -51,7 +51,7 @@ enum class FloatingNavTab { Chats, PullRequests, Usage, Settings }
  */
 
 /** The bar's height; [FloatingBarClearance] in Header.kt is derived from it. */
-internal val NavBarHeight = 52.dp
+internal val NavBarHeight = 62.dp
 private val BarShape = CircleShape
 private val TabShape = CircleShape
 
@@ -154,7 +154,7 @@ fun FloatingNavBar(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = TablerIcons.Outline.Pencil,
+                imageVector = TablerIcons.Outline.Edit,
                 contentDescription = "New chat",
                 tint = NewTheme.OnPrimary,
                 modifier = Modifier.size(22.dp),
