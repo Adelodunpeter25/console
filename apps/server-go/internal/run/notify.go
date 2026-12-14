@@ -7,6 +7,7 @@ package run
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
@@ -117,19 +118,32 @@ func (s *Service) NotifyReadState(sessionID string) {
 }
 
 // SessionDeletedNotification tells connected clients a chat was deleted, so
-// they can drop its state — the agent browser tabs above all, which only the
-// client holds. Silent signal, like the resume signal: no banner.
+// they can drop its state. Silent signal, like the resume signal: no banner.
 func SessionDeletedNotification(sessionID string) *consolev1.NotificationEvent {
 	return &consolev1.NotificationEvent{
 		Type: "notification", Kind: "session_deleted", SessionId: sessionID,
 	}
 }
 
-// NotifySessionDeleted pushes the deletion signal and drops the session's
-// browser kernel state (runtime, owned-tab set). Best-effort by nature: the
-// signal reaches connected clients over the notification stream; tabs a
-// client had open while offline are closed when it processes the event or
-// never, depending on whether it was connected.
+// NotifySessionSettled closes the browser tabs a settled chat leaves open:
+// tabs persist between runs, so settling is the end of their lifecycle.
+// Refused while a run is active (the settle route guarantees that), so this
+// can never race a live run opening tabs. Best-effort: a failed close stays
+// owned and the tab stays open rather than leaking silently — the log names it.
+func (s *Service) NotifySessionSettled(sessionID string) {
+	if s.browseruseManager == nil || s.browserManager == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	s.browseruseManager.CloseOwnedTabs(ctx, sessionID, s.browserManager.HandlerFor(sessionID), "session settled")
+}
+
+// NotifySessionDeleted closes the session's browser tabs, drops its kernel
+// state (runtime, owned-tab set), and pushes the deletion signal. Best-effort
+// by nature: the signal reaches connected clients over the notification
+// stream; tabs a client had open while offline are closed when it processes
+// the event or never, depending on whether it was connected.
 func (s *Service) NotifySessionDeleted(sessionID string) {
 	s.browseruseManager.DropSession(sessionID)
 	if s.browserManager != nil {

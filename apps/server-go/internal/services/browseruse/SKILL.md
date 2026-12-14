@@ -1,6 +1,6 @@
 # Browser use
 
-You drive the app's built-in desktop browser through the `browser` object.
+You drive the app's built-in browser through the `browser` object.
 One `browser` tool call can navigate, wait, extract, and loop; variables
 persist between calls until reset. Use it for research, extraction,
 navigation, search, filtering, bounded pagination — and for one-off page
@@ -37,12 +37,23 @@ Start with `browser.help()` when you are unsure what exists, then
 
 ## Tabs and cleanup
 
-Tabs you open with `browser.open` are **kernel-owned**: `browser_reset`
-closes them and nothing else. `browser.page({tabId?})` attaches to an
-existing tab without owning it. `browser.close` refuses to close tabs the
-kernel did not open — to close one of those, ask the user, since you have no
-tool that closes user tabs. Call `browser_reset` when a browser workflow is
-done; the kernel also closes owned tabs automatically when the run ends.
+Tabs you open with `browser.open` are **kernel-owned**: only `browser_reset`,
+`browser.close`, and `browser.closeAll` close them — nothing else. They
+**persist between runs**: a tab left open stays open, on its page, for the
+user's next message, and settling or deleting the chat closes what is left.
+
+That persistence is the point, so **do not close tabs just because your own
+work is done**. Close a tab only when the task is finished and nothing points
+to it being needed again — the user asked you to close it, the workflow is
+clearly over (a superseded search, a dead end, a page you only opened to
+check one fact), or keeping it open would leave clutter in front of the user.
+When in doubt, leave it open and say where it is; the user can see it and
+ask for it later. A full `browser_reset` also forgets your variables, so
+prefer `browser.close` for one tab.
+
+`browser.page({tabId?})` attaches to an existing tab without owning it.
+`browser.close` refuses to close tabs the kernel did not open — to close
+one of those, ask the user, since you have no tool that closes user tabs.
 
 ## Example
 

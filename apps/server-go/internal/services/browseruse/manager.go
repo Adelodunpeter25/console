@@ -7,6 +7,7 @@ package browseruse
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"sync"
 
@@ -38,7 +39,7 @@ func NewManager() *Manager {
 }
 
 // runtime returns the session's kernel, creating it on first use. The handler
-// is the run's bridge to the desktop client; a runtime restored by a later
+// is the run's bridge to the server browser; a runtime restored by a later
 // run rebinds to that run's handler, so actions always ride the live
 // connection.
 func (m *Manager) runtime(sessionID string, handler tools.BrowserHandler) (*JSRuntime, error) {
@@ -107,10 +108,9 @@ func (m *Manager) ownedTabs(sessionID string) []string {
 	return out
 }
 
-// DropSession forgets a deleted chat's kernel and owned-tab set. The tabs
-// themselves are closed by the desktop when it gets the session_deleted
-// notification; this only drops the server-side state, so a deleted chat
-// cannot leave a runtime or ownership entries behind.
+// DropSession forgets a chat's kernel and owned-tab set. The caller closes
+// the tabs themselves: this only drops the server-side state, so a deleted or
+// settled chat cannot leave a runtime or ownership entries behind.
 func (m *Manager) DropSession(sessionID string) {
 	m.dropRuntime(sessionID)
 	m.mu.Lock()
@@ -118,18 +118,44 @@ func (m *Manager) DropSession(sessionID string) {
 	m.mu.Unlock()
 }
 
-// CloseOwnedTabs closes every tab this session's kernel opened. It keeps the
-// runtime and its variables: cleanup is about tabs, not the script session.
-// Failed closes stay owned so browser_reset or the next run can retry.
-func (m *Manager) CloseOwnedTabs(ctx context.Context, sessionID string, handler tools.BrowserHandler) {
+// closeTabViaHandler closes one owned tab through a browser handler. The
+// low-level handler reports failures in the result's Error field with a nil
+// Go error, so both must be checked — checking only err silently forgets
+// tabs whose close actually failed.
+func closeTabViaHandler(ctx context.Context, handler tools.BrowserHandler, sessionID, tabID, why string) bool {
+	res, err := handler(ctx, tools.BrowserActionRequest{Action: "close_tab", TabID: tabID})
+	if err != nil {
+		slog.Warn("browseruse: close owned tab failed", "session", sessionID, "tab", tabID, "why", why, "error", err)
+		return false
+	}
+	if res.Error != "" {
+		slog.Warn("browseruse: close owned tab failed", "session", sessionID, "tab", tabID, "why", why, "error", res.Error)
+		return false
+	}
+	return true
+}
+
+// CloseOwnedTabs closes every tab this session's kernel opened and clears the
+// kernel's references to them, without dropping the runtime: variables
+// survive, but handles and the active-tab pointer to closed pages do not.
+// Used when a chat settles — tabs persist between runs, so settle is the
+// lifecycle end for the tabs a session leaves open. Failed closes stay owned
+// so a later cleanup can retry.
+func (m *Manager) CloseOwnedTabs(ctx context.Context, sessionID string, handler tools.BrowserHandler, why string) {
 	if handler == nil {
 		return
 	}
+	closed := map[string]bool{}
 	for _, id := range m.ownedTabs(sessionID) {
-		if _, err := handler(ctx, tools.BrowserActionRequest{Action: "close_tab", TabID: id}); err != nil {
-			slog.Warn("browseruse: close owned tab on run end", "session", sessionID, "tab", id, "error", err)
+		if !closeTabViaHandler(ctx, handler, sessionID, id, why) {
 			continue
 		}
 		m.forgetTab(sessionID, id)
+		closed[id] = true
+	}
+	if len(closed) > 0 {
+		if rt, err := m.js.Get(sessionID, func() (*JSRuntime, error) { return nil, errors.New("no runtime") }); err == nil && rt != nil {
+			rt.dropClosedTabs(closed)
+		}
 	}
 }

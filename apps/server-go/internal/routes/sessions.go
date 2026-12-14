@@ -699,6 +699,8 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 		if !settled {
 			return sessionError(c, fiber.StatusNotFound, "Session '"+id+"' not found.")
 		}
+		// Tabs persist between runs; settling ends their lifecycle.
+		runs.NotifySessionSettled(id)
 		raw, err := protoMarshal.Marshal(&consolev1.SessionSettleResponse{Id: id, Settled: true})
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, "encode failed")

@@ -722,6 +722,21 @@ func rowSummary(rows []tabRow) string {
 	return strings.Join(parts, ", ")
 }
 
+// dropClosedTabs forgets locator handles and the active pointer for tabs
+// closed outside this runtime (settle cleanup, browser_reset full drop).
+func (r *JSRuntime) dropClosedTabs(closed map[string]bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for id, rec := range r.handles {
+		if closed[rec.tabID] {
+			delete(r.handles, id)
+		}
+	}
+	if closed[r.active] {
+		r.active = ""
+	}
+}
+
 // setActive records the tab subsequent actions target by default.
 func (r *JSRuntime) setActive(tabID string) {
 	r.mu.Lock()

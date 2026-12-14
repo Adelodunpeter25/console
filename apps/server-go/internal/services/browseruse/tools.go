@@ -32,7 +32,7 @@ type browserTool struct {
 // variables and owned tabs never leak into another session's kernel.
 func NewBrowserTool(manager *Manager, sessionID string, handler tools.BrowserHandler) tools.Tool {
 	inner := tools.NewTool("browser",
-		"Drive the built-in desktop browser with the preinstalled browser object (browser.open, browser.click, browser.query, ...). One call can navigate, wait, extract and loop; variables persist until reset. Use browser.help() and browser.describe({name}) to discover methods and arguments. Read the /browser-use skill for calling rules and safety limits. Always close the tabs you opened with the browser_reset tool when the browser workflow is done.",
+		"Drive the built-in browser with the preinstalled browser object (browser.open, browser.click, browser.query, ...). One call can navigate, wait, extract and loop; variables persist until reset. Use browser.help() and browser.describe({name}) to discover methods and arguments. Read the /browser-use skill for calling rules and safety limits. Tabs you open persist between runs for the user to see; close them with browser_reset or browser.close only when the task is finished or the user asks, and leave them open when in doubt.",
 		// Read-tier, like the low-level tool it replaced: browsing is
 		// observation, and plan mode may read pages. A click on a page is
 		// gated by the skill's risk rules, not the approval table.
@@ -106,8 +106,8 @@ func (t *browserResetTool) closeOne(ctx context.Context, tabID string) (any, err
 	if !t.manager.isOwned(t.sessionID, tabID) {
 		return nil, tools.NewToolError("tab %s was not opened by this kernel; browser_reset only closes tabs from browser's browser.open()", tabID)
 	}
-	if _, err := t.handler(ctx, tools.BrowserActionRequest{Action: "close_tab", TabID: tabID}); err != nil {
-		return nil, tools.NewToolError("could not close tab %s: %v", tabID, err)
+	if !closeTabViaHandler(ctx, t.handler, t.sessionID, tabID, "browser_reset") {
+		return nil, tools.NewToolError("could not close tab %s; it may already be gone — check browser.tabs()", tabID)
 	}
 	t.manager.forgetTab(t.sessionID, tabID)
 	return map[string]any{"closed": []string{tabID}, "cleared": false}, nil
@@ -119,8 +119,8 @@ func (t *browserResetTool) closeAllAndDrop(ctx context.Context) (any, error) {
 	owned := t.manager.ownedTabs(t.sessionID)
 	var closed, warnings []string
 	for _, tabID := range owned {
-		if _, err := t.handler(ctx, tools.BrowserActionRequest{Action: "close_tab", TabID: tabID}); err != nil {
-			warnings = append(warnings, err.Error())
+		if !closeTabViaHandler(ctx, t.handler, t.sessionID, tabID, "browser_reset") {
+			warnings = append(warnings, "tab "+tabID+" could not be closed; it stays owned for a later retry")
 			continue
 		}
 		t.manager.forgetTab(t.sessionID, tabID)
@@ -160,7 +160,7 @@ func (l *Loader) Loaded() bool {
 
 // Load appends the two browser tools to the registry and marks the group
 // loaded. Unlike computer use there is no library to open — the tools are
-// always loadable; a missing desktop client surfaces per call as an action
+// always loadable; a missing browser surfaces per call as an action
 // timeout instead of here.
 func (l *Loader) Load(registry *tools.Registry) (int, error) {
 	registry.Add(
