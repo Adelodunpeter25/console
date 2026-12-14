@@ -26,6 +26,12 @@ type Provider interface {
 	RunTurn(ctx context.Context, req TurnRequest, stream *streamOf) error
 }
 
+// TokenCounter is optionally implemented by providers that can count a
+// prompt without generating. ok is false when counting is unavailable.
+type TokenCounter interface {
+	CountTokens(ctx context.Context, req TurnRequest) (tokens int, ok bool)
+}
+
 type TurnRequest struct {
 	Model        string
 	SystemPrompt string

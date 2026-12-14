@@ -132,8 +132,12 @@ func EstimatePayloadTokens(history []any, systemPrompt string, defs []tools.Defi
 	}
 	toolTokens := 0
 	for _, d := range defs {
-		toolTokens += int(math.Ceil(float64(utf8.RuneCountInString(d.Name)+utf8.RuneCountInString(d.Description)) / charsPerProseToken))
-		toolTokens += toolSchemaOverheadTokens
+		raw, err := json.Marshal(d)
+		if err != nil {
+			toolTokens += toolSchemaOverheadTokens
+			continue
+		}
+		toolTokens += int(math.Ceil(float64(len(raw)) / charsPerCodeToken))
 	}
 	tokens := int(math.Ceil(float64(proseChars)/charsPerProseToken)) +
 		int(math.Ceil(float64(codeChars)/charsPerCodeToken)) +

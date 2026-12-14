@@ -41,9 +41,6 @@ func (s *Service) runAgentEvents(ctx context.Context, sessionID, providerID, mod
 			s.broadcastContextUsage(ctx, sessionID, hub)
 			return nil
 		}
-		if event.Kind == loop.EventUsage {
-			s.finalizeCompactionLabel(sessionID, event.Usage)
-		}
 		turner.translate(event)
 		s.notifyEvent(ctx, sessionID, event)
 	}

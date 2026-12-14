@@ -245,11 +245,22 @@ func (s *Service) compactHistory(ctx context.Context, sessionID string, model ty
 	// is an estimate until the next real turn reports the new prompt size.
 	beforeEst := compaction.ContextTokens(working, trustFrom, systemPrompt, defs)
 	before, after := beforeEst.Tokens, compaction.EstimatePayloadTokens(result.CompactedMessages, systemPrompt, defs).Tokens
-	label := formatCompactionLabel(before, after)
+	countSource := beforeEst.Source
+	if provider, err := s.Lookup(model.Provider); err == nil {
+		if counter, ok := provider.(loop.TokenCounter); ok {
+			afterMessages := loop.WithSetup("", result.CompactedMessages)
+			if n, ok := counter.CountTokens(ctx, loop.TurnRequest{
+				Model: model.ID, SystemPrompt: systemPrompt, Messages: afterMessages,
+				Tools: defs, AccountID: pins.forProvider(model.Provider),
+			}); ok {
+				after, countSource = n, "provider-count"
+			}
+		}
+	}
+	label := compactionLabelText
 	if s.sessions != nil {
 		msg := userMessageRecord(loop.UserMessage{Role: loop.RoleUser, Synthetic: true, Source: "compaction", WakeLabel: label})
 		_ = s.sessions.AppendMessage(sessionID, msg)
-		s.rememberCompactionLabel(sessionID, msg.ID, before)
 	}
 	if hub != nil {
 		hub.Broadcast(loop.Event{
@@ -260,24 +271,10 @@ func (s *Service) compactHistory(ctx context.Context, sessionID string, model ty
 		s.broadcastContextUsage(ctx, sessionID, hub)
 	}
 	slog.Info("compaction applied", "session", sessionID, "reused", reused,
-		"tokensBefore", before, "tokensAfter", after, "messageTokensBefore", result.TokensBefore, "messageTokensAfter", result.TokensAfter,
+		"tokensBefore", before, "tokensAfter", after, "countSource", countSource, "messageTokensBefore", result.TokensBefore, "messageTokensAfter", result.TokensAfter,
 		"messagesBefore", len(working), "messagesAfter", len(result.CompactedMessages),
 		"summary", summaryKind, "tookMs", time.Since(started).Milliseconds())
 	return result.CompactedMessages, true
-}
-
-func formatCompactionLabel(before, after int) string {
-	return "Context compacted · " + formatCompactTokens(before) + " → " + formatCompactTokens(after) + " tokens"
-}
-
-func formatCompactTokens(n int) string {
-	if n >= 1_000_000 {
-		return strings.TrimSuffix(fmt.Sprintf("%.1f", float64(n)/1_000_000), ".0") + "M"
-	}
-	if n >= 1_000 {
-		return fmt.Sprintf("%dk", (n+500)/1_000)
-	}
-	return fmt.Sprintf("%d", n)
 }
 
 // summarizeCompaction produces an smol-model narrative summary when a smol
