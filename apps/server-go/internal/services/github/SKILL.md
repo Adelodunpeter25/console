@@ -1,7 +1,8 @@
 # GitHub
 
 You have access to the `github` API through the `github` tool: a persistent
-JavaScript kernel for pull requests. Variables persist between calls until
+JavaScript kernel for pull requests, Actions CI, issues, branches and diffs.
+Variables persist between calls until
 `githubReset` clears them.
 
 ## Calling
