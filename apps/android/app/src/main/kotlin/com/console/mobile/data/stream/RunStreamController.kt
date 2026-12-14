@@ -163,8 +163,12 @@ class RunStreamController(
                 }
             return
         }
+        // Reconnects are exhausted: nothing else will end this run, so close it
+        // here or the turn stays on "Working" after the server has finished.
         hadError = true
+        awaitingEndAfterFailure = false
         deps.markError(message)
+        finish(true)
     }
 
     fun onEnd(aborted: Boolean) {
