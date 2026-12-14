@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/MoeForge/moego/json"
+	"sort"
 	"strings"
 
 	"github.com/invopop/jsonschema"
@@ -206,6 +207,18 @@ func (t *typedTool[I]) Execute(ctx context.Context, arguments json.RawMessage) (
 		// used to surface as a confusing failure deeper in the tool.
 		var provided map[string]json.RawMessage
 		_ = json.Unmarshal(arguments, &provided)
+		if t.schema != nil && t.schema.Properties != nil {
+			var unknown []string
+			for key := range provided {
+				if _, ok := t.schema.Properties.Get(key); !ok {
+					unknown = append(unknown, key)
+				}
+			}
+			if len(unknown) > 0 {
+				sort.Strings(unknown)
+				return nil, NewToolError("Tool %q does not take argument(s) %s; it takes: %s.", t.name, strings.Join(unknown, ", "), schemaPropertyNames(t.schema))
+			}
+		}
 		missing := missingRequired(t.schema, provided)
 		if err := json.Unmarshal(arguments, &input); err != nil {
 			msg := fmt.Sprintf("Invalid arguments for %s: %v", t.name, err)
@@ -219,6 +232,19 @@ func (t *typedTool[I]) Execute(ctx context.Context, arguments json.RawMessage) (
 		}
 	}
 	return t.run(ctx, input)
+}
+
+// schemaPropertyNames lists a schema's accepted argument names, sorted.
+func schemaPropertyNames(schema *jsonschema.Schema) string {
+	if schema == nil || schema.Properties == nil {
+		return ""
+	}
+	names := make([]string, 0, schema.Properties.Len())
+	for key := range schema.Properties.KeysFromOldest() {
+		names = append(names, key)
+	}
+	sort.Strings(names)
+	return strings.Join(names, ", ")
 }
 
 // missingRequired lists the schema's required fields absent from the call's

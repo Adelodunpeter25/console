@@ -37,10 +37,19 @@ type Capability struct {
 var ReadSkill = NewReadSkillTool(nil)
 
 // NewReadSkillTool builds readSkill. capabilities, when set, is consulted at
-// call time so Active reflects the session as it is now.
-func NewReadSkillTool(capabilities func() []Capability) Tool {
+// call time so Active reflects the session as it is now. defaultCwd is the
+// session project directory: a call that omits cwd discovers project skills
+// there instead of under the server's launch directory.
+func NewReadSkillTool(capabilities func() []Capability, defaultCwd ...string) Tool {
+	cwd := ""
+	if len(defaultCwd) > 0 {
+		cwd = defaultCwd[0]
+	}
 	return NewTool("readSkill", "Read a skill's full instructions by name. Omit name to list available skills.", TierRead,
 		func(ctx context.Context, in readSkillInput) (any, error) {
+			if in.Cwd == "" {
+				in.Cwd = cwd
+			}
 			return readSkill(in, capabilities)
 		})
 }

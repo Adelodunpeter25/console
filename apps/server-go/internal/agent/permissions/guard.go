@@ -1,6 +1,7 @@
 // Path guard: confines write-capable tool calls to the session's project
-// root, and normalizes the read roots that glob/grep would otherwise resolve
-// against the server's launch directory.
+// root, and normalizes the read roots (listDir's path, glob/grep's root,
+// readSkill's cwd) that would otherwise resolve against the server's
+// launch directory.
 //
 // Reads are deliberately NOT confined. Agents legitimately read dependency
 // caches, toolchain headers and reference repos; the hazard addressed here is
@@ -67,6 +68,10 @@ func (g *Guard) Check(call tools.ToolCall) (json.RawMessage, error) {
 		return g.checkBatchWrite(call)
 	case "glob", "grep":
 		return g.withDefaultRoot(call)
+	case "listDir":
+		return g.withDefaultPath(call)
+	case "readSkill":
+		return g.withDefaultCwd(call)
 	}
 	return call.Arguments, nil
 }
@@ -137,10 +142,11 @@ func (g *Guard) checkBatchWrite(call tools.ToolCall) (json.RawMessage, error) {
 	return json.Marshal(fields)
 }
 
-// withDefaultRoot fills glob/grep's optional "root" with the session root.
-// Both document it as "default: current dir", which today means the server's
-// launch directory — so an omitted root recurses from somewhere arbitrary.
-// An explicit root is left exactly as the model asked.
+// withDefaultRoot resolves glob/grep's "root" against the session root:
+// omitted becomes the root, relative joins it, absolute passes through.
+// Both document it as "default: current dir", which without this means the
+// server's launch directory — so an omitted root recurses from somewhere
+// arbitrary.
 func (g *Guard) withDefaultRoot(call tools.ToolCall) (json.RawMessage, error) {
 	fields, ok := decodeFields(call.Arguments)
 	if !ok {
@@ -149,10 +155,61 @@ func (g *Guard) withDefaultRoot(call tools.ToolCall) (json.RawMessage, error) {
 	if raw, present := fields["root"]; present {
 		var root string
 		if err := json.Unmarshal(raw, &root); err == nil && root != "" {
-			return call.Arguments, nil
+			if filepath.IsAbs(root) {
+				return call.Arguments, nil
+			}
+			fields["root"] = mustMarshal(filepath.Join(g.root, root))
+			return json.Marshal(fields)
 		}
 	}
 	fields["root"] = mustMarshal(g.root)
+	return json.Marshal(fields)
+}
+
+// withDefaultPath resolves listDir's path against the session root when it
+// is relative. listDir is required to take a path, so "." is the common case
+// — and without this it lists the server's launch directory, whatever
+// project the chat is in. Absolute paths pass through untouched: reads are
+// not confined.
+func (g *Guard) withDefaultPath(call tools.ToolCall) (json.RawMessage, error) {
+	fields, ok := decodeFields(call.Arguments)
+	if !ok {
+		return call.Arguments, nil
+	}
+	raw, ok := fields["path"]
+	if !ok {
+		return call.Arguments, nil
+	}
+	var path string
+	if err := json.Unmarshal(raw, &path); err != nil || path == "" {
+		return call.Arguments, nil
+	}
+	if filepath.IsAbs(path) {
+		return call.Arguments, nil
+	}
+	fields["path"] = mustMarshal(filepath.Join(g.root, path))
+	return json.Marshal(fields)
+}
+
+// withDefaultCwd fills readSkill's optional cwd with the session root when
+// omitted, and resolves a relative cwd against it. Without this a bare
+// readSkill() discovers project skills under the server's launch directory.
+func (g *Guard) withDefaultCwd(call tools.ToolCall) (json.RawMessage, error) {
+	fields, ok := decodeFields(call.Arguments)
+	if !ok {
+		return call.Arguments, nil
+	}
+	if raw, present := fields["cwd"]; present {
+		var cwd string
+		if err := json.Unmarshal(raw, &cwd); err == nil && cwd != "" {
+			if filepath.IsAbs(cwd) {
+				return call.Arguments, nil
+			}
+			fields["cwd"] = mustMarshal(filepath.Join(g.root, cwd))
+			return json.Marshal(fields)
+		}
+	}
+	fields["cwd"] = mustMarshal(g.root)
 	return json.Marshal(fields)
 }
 

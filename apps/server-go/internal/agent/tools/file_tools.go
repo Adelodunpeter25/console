@@ -277,7 +277,7 @@ var WriteFile = NewTool("writeFile", "Create or overwrite a file with the given 
 	})
 
 type listDirInput struct {
-	Path       string `json:"path" jsonschema:"required,description=Directory to list"`
+	Path       string `json:"path" jsonschema:"required,description=Directory to list (relative to the session project directory)"`
 	ShowHidden bool   `json:"showHidden,omitempty" jsonschema:"description=Include dotfiles"`
 }
 
@@ -317,52 +317,66 @@ func renderDirTree(entries []dirEntry) []string {
 	return lines
 }
 
-var ListDir = NewTool("listDir", "List files and directories at a path.", TierRead,
-	func(ctx context.Context, in listDirInput) (any, error) {
-		if in.Path == "" {
-			return nil, NewToolError("path is required")
-		}
-		info, err := os.Stat(in.Path)
-		if err != nil {
-			if os.IsNotExist(err) {
-				return nil, NewToolError("Directory not found: %s", in.Path)
+// NewListDirTool builds listDir bound to a session cwd: relative paths
+// resolve against it instead of the server's launch directory. The
+// per-run guard does the same rewriting, so this is belt-and-braces for
+// callers that run without a guard.
+func NewListDirTool(cwd string) Tool {
+	return NewTool("listDir", "List files and directories at a path.", TierRead,
+		func(ctx context.Context, in listDirInput) (any, error) {
+			if in.Path == "" {
+				return nil, NewToolError("path is required")
 			}
-			return nil, NewToolError("%v", err)
-		}
-		if !info.IsDir() {
-			return nil, NewToolError("%q is not a directory. Use read_file to read files.", in.Path)
-		}
-		entries, err := os.ReadDir(in.Path)
-		if err != nil {
-			return nil, NewToolError("Cannot read directory %q: %v", in.Path, err)
-		}
-		out := make([]dirEntry, 0, len(entries))
-		for _, e := range entries {
-			if !in.ShowHidden && strings.HasPrefix(e.Name(), ".") {
-				continue
+			path := in.Path
+			if !filepath.IsAbs(path) && cwd != "" {
+				path = filepath.Join(cwd, path)
 			}
-			entry := dirEntry{Name: e.Name(), IsDir: e.IsDir()}
-			if !e.IsDir() {
-				if fi, err := e.Info(); err == nil {
-					entry.Size = fi.Size()
+			info, err := os.Stat(path)
+			if err != nil {
+				if os.IsNotExist(err) {
+					return nil, NewToolError("Directory not found: %s", path)
 				}
+				return nil, NewToolError("%v", err)
 			}
-			out = append(out, entry)
-		}
-		sort.Slice(out, func(i, j int) bool {
-			if out[i].IsDir != out[j].IsDir {
-				return out[i].IsDir
+			if !info.IsDir() {
+				return nil, NewToolError("%q is not a directory. Use read_file to read files.", in.Path)
 			}
-			return out[i].Name < out[j].Name
-		})
+			entries, err := os.ReadDir(path)
+			if err != nil {
+				return nil, NewToolError("Cannot read directory %q: %v", path, err)
+			}
+			out := make([]dirEntry, 0, len(entries))
+			for _, e := range entries {
+				if !in.ShowHidden && strings.HasPrefix(e.Name(), ".") {
+					continue
+				}
+				entry := dirEntry{Name: e.Name(), IsDir: e.IsDir()}
+				if !e.IsDir() {
+					if fi, err := e.Info(); err == nil {
+						entry.Size = fi.Size()
+					}
+				}
+				out = append(out, entry)
+			}
+			sort.Slice(out, func(i, j int) bool {
+				if out[i].IsDir != out[j].IsDir {
+					return out[i].IsDir
+				}
+				return out[i].Name < out[j].Name
+			})
 
-		header := fmt.Sprintf("Directory: %s (top-level only)\n", in.Path)
-		body := "(empty directory)"
-		if len(out) > 0 {
-			body = strings.Join(renderDirTree(out), "\n")
-		}
-		return textResult(header + body), nil
-	})
+			header := fmt.Sprintf("Directory: %s (top-level only)\n", path)
+			body := "(empty directory)"
+			if len(out) > 0 {
+				body = strings.Join(renderDirTree(out), "\n")
+			}
+			return textResult(header + body), nil
+		})
+}
+
+// ListDir is the unbound default (relative paths resolve against the
+// process working directory); runs bind it with NewListDirTool(header.Cwd).
+var ListDir = NewListDirTool("")
 
 type globInput struct {
 	Pattern    string `json:"pattern" jsonschema:"required,description=Glob pattern relative to root, e.g. src/**/*.ts"`

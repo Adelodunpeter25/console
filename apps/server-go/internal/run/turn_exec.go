@@ -207,6 +207,8 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 			toolList = append(toolList, tools.NewReadFileTool(s.ReadFileToolOptions(model, providerID, modelID, header.Cwd, pins)))
 		case "renderImage":
 			toolList = append(toolList, tools.NewRenderImageTool(header.Cwd))
+		case "listDir":
+			toolList = append(toolList, tools.NewListDirTool(header.Cwd))
 		default:
 			toolList = append(toolList, t)
 		}
@@ -330,7 +332,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	}
 	// readSkill is rebuilt per run so it can see which capabilities are on
 	// and, for the ones the agent may switch on, load their tools mid-turn.
-	registry.Replace(tools.NewReadSkillTool(s.readSkillCapabilities(loadCtx, registry)))
+	registry.Replace(tools.NewReadSkillTool(s.readSkillCapabilities(loadCtx, registry), header.Cwd))
 	// Groups loaded earlier in this session are restored last, in load order —
 	// the same position an in-run loadTools call appends them, so the tool
 	// order matches the previous run's turns.

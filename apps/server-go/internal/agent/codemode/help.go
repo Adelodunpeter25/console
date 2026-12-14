@@ -28,13 +28,13 @@ var builtinCatalog = []builtinDoc{
 
 	{name: "bashJob", group: "shell", signature: "bashJob(action, [jobId], [opts])", doc: "Manage background jobs started with $({background:true}). action is output (peek at partial output; opts {cursor, limit}), kill, or list. Returns text."},
 
-	{name: "file", group: "files", signature: "file(path, [startLine], [endLine]) | file(path, {startLine, endLine})", doc: "Read a file FOR DISPLAY: the result has a 'File:/Showing:/Size:' header and 'N: ' line-number prefixes, so NEVER pass it to write()/edit(); use fileRaw() for that. Default cap is 300 lines, so pass a 1-based inclusive range to page through larger files. Relative to the process CWD or absolute. Aliases: readFile."},
+	{name: "file", group: "files", signature: "file(path, [startLine], [endLine]) | file(path, {startLine, endLine})", doc: "Read a file FOR DISPLAY: the result has a 'File:/Showing:/Size:' header and 'N: ' line-number prefixes, so NEVER pass it to write()/edit(); use fileRaw() for that. Default cap is 300 lines, so pass a 1-based inclusive range to page through larger files. Relative to the session project directory or absolute. Aliases: readFile."},
 	{name: "fileRaw", group: "files", signature: "fileRaw(path, [{startLine, endLine}])", doc: "Read a file's exact bytes: no header, no line numbers, no JSON parsing. The only safe read for read-modify-write (await write(p, (await fileRaw(p)).replace(...))). Errors instead of truncating when the file is over 512KB. Aliases: readRaw."},
 	{name: "write", group: "files", signature: "write(path, content)", doc: "Write/overwrite a file, creating parent directories. Aliases: writeFile."},
 	{name: "edit", group: "files", signature: "edit(path, oldStr, newStr)", doc: "Exact string replacement in a file; throws if oldStr is missing or not unique. Aliases: editFile."},
 	{name: "glob", group: "files", signature: "glob(pattern, [root]) | glob(pattern, {root, maxResults})", doc: "Find file paths matching a glob pattern. Default 200 results; raise maxResults for more."},
 	{name: "grep", group: "files", signature: "grep(pattern, [options])", doc: "Search file contents. Options: root, include, maxResults, mode (regex|plain|fuzzy), caseMode (smart|sensitive|insensitive), wholeWord, contextLines."},
-	{name: "list", group: "files", signature: "list(path, [{showHidden}])", doc: "List directory entries; pass {showHidden:true} for dotfiles. Aliases: listDir."},
+	{name: "list", group: "files", signature: "list(path, [{showHidden}])", doc: "List directory entries; a relative path is relative to the session project directory. Pass {showHidden:true} for dotfiles. Aliases: listDir."},
 
 	{name: "batchWrite", group: "files", signature: "batchWrite(files, [{stopOnError}])", doc: "Write many files at once; files is [{path, content}, ...]."},
 	{name: "memory", group: "session", signature: "memory(op, [opts])", doc: "Store and recall durable notes. op is store|recall|list|edit|delete; opts {content, tags, scope, query, id}."},
@@ -49,7 +49,7 @@ var builtinCatalog = []builtinDoc{
 	{name: "renderImage", group: "artifacts", signature: "renderImage(path, [{title}]) | renderImage({path, title?})", doc: "Render an image (workspace path, http(s):// URL, or data: URI) inline in the chat. Aliases: showImage."},
 	{name: "renderPreview", group: "artifacts", signature: "renderPreview({html|path, appearance?, click?, type?})", doc: "Verify an HTML page in the desktop browser and return a screenshot + console errors."},
 	{name: "readChat", group: "artifacts", signature: "readChat(ref, [limit]) | readChat(ref, {limit, before})", doc: "Read a previous chat transcript, most recent first; pass the returned cursor as before to read older messages."},
-	{name: "readSkill", group: "skills", signature: "readSkill([name], [{cwd}])", doc: "Read a skill's full instructions before first use; cwd sets where project-level skills are discovered."},
+	{name: "readSkill", group: "skills", signature: "readSkill([name], [{cwd}])", doc: "Read a skill's full instructions before first use; cwd sets where project-level skills are discovered (default: the session project directory)."},
 	{name: "writePlan", group: "plan", signature: "writePlan(name, content)", doc: "Save a Markdown design plan to docs/plan/<name>.md (plan mode)."},
 	{name: "requestFullAccess", group: "plan", signature: "requestFullAccess(reason)", doc: "Request user approval to escalate from plan mode to Full Access. Call before any write attempt in plan mode."},
 
