@@ -243,6 +243,7 @@ func BuildSystemPrompt(opts BuildOptions) Result {
 	add(&stable, section("skills-guide", renderSkillsGuide(context.Skills)))
 	add(&stable, section("tool-use", "Use tools or the repo to answer questions instead of asking the user."))
 	add(&stable, section("progress", "Each response must advance the task with concrete work or a specific answer. Do not narrate resuming, inspecting, or continuing, and do not repeat a status preamble between tool calls."))
+	add(&stable, section("file-paths", "Name files by the exact path a tool returned (repo-relative to CWD). Never guess or shorten a path; find unseen files with glob/grep first. Add :line only for lines you read."))
 	add(&stable, section("append", opts.AppendPrompt))
 
 	add(&setup, section("skills", renderSkills(context.Skills)))
