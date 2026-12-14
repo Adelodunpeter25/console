@@ -343,8 +343,7 @@ class SessionRepository(
                                     // request boundary.
                                     attachments = draft.attachments,
                                     contextFiles =
-                                        com.console.mobile.core.util
-                                            .mentionPaths(prompt),
+                                        chatRepo.mentionPathsFor(prompt),
                                 ),
                         ),
                     )
@@ -360,8 +359,7 @@ class SessionRepository(
                 // above the "Creating worktree…" banner while the worktree
                 // provisions, and start the new chat's composer clean.
                 val contextFiles =
-                    com.console.mobile.core.util
-                        .mentionPaths(prompt)
+                    chatRepo.mentionPathsFor(prompt)
                 val optimisticUserMessage =
                     com.console.mobile.data.model.UserMessage(
                         id =

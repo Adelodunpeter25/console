@@ -237,10 +237,16 @@ fun resolveBubbleMentions(
  * sent messages can redraw them as chips; the server keeps them out of the
  * agent text. Slash words containing `/` are paths, not skills.
  */
-fun mentionPaths(text: String): List<String> =
+fun mentionPaths(
+    text: String,
+    providerOf: (String) -> String? = { null },
+): List<String> =
     (
         parseFileMentions(text).map { it.path } +
             parseSkillMentions(text).filter { '/' !in it.name }.map { "skill:${it.name}" } +
             parseChatMentions(text).map { "chat:${it.slug}" } +
-            parseModelMentions(text).map { "model:" + (it.provider?.let { p -> p + ":" } ?: "") + it.modelId }
+            parseModelMentions(text).map {
+                val provider = it.provider ?: providerOf(it.modelId)
+                "model:" + (provider?.let { p -> p + ":" } ?: "") + it.modelId
+            }
     ).distinct()

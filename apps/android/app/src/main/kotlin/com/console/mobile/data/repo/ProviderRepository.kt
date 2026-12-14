@@ -49,6 +49,14 @@ class ProviderRepository(
         }
     }
 
+    /** Provider that lists [modelId] on any server, for a bare `#model-id` in a prompt. */
+    fun providerForModel(modelId: String): String? =
+        providerState.slices.all.value.values.firstNotNullOfOrNull { state ->
+            state.providers.firstOrNull { p ->
+                (state.modelsByProvider[p.name] ?: p.models).any { it.id == modelId }
+            }?.name
+        }
+
     suspend fun loadModels(
         serverId: String,
         providerId: String,

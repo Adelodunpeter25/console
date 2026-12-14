@@ -49,6 +49,9 @@ class ChatRepository(
     private val preferencesStore: com.console.mobile.data.local.PreferencesStore? = null,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
 ) {
+    /** Mention paths for a prompt; a bare `#model-id` takes its provider from the loaded catalog. */
+    fun mentionPathsFor(prompt: String): List<String> = mentionPaths(prompt) { providerRepo?.providerForModel(it) }
+
     private val controllers = mutableMapOf<String, RunStreamController>()
 
     /**
@@ -715,7 +718,7 @@ class ChatRepository(
             queuePrompt(sessionId, prompt)
             return
         }
-        startRun(sessionId, prompt, session.attachments, contextFiles = mentionPaths(prompt), clearComposer = true)
+        startRun(sessionId, prompt, session.attachments, contextFiles = mentionPathsFor(prompt), clearComposer = true)
     }
 
     /**
@@ -896,7 +899,7 @@ class ChatRepository(
                     providerRepo?.validThinkingLevel(serverOf(sessionId), view.sessionProvider, view.sessionModelId, view.thinkingLevel)
                         ?: view.thinkingLevel.takeIf { providerRepo == null },
                 attachments = attachments,
-                contextFiles = mentionPaths(prompt),
+                contextFiles = mentionPathsFor(prompt),
             )
         scope.launch {
             try {
@@ -981,7 +984,7 @@ class ChatRepository(
                     providerRepo?.validThinkingLevel(serverOf(sessionId), view.sessionProvider, view.sessionModelId, view.thinkingLevel)
                         ?: view.thinkingLevel.takeIf { providerRepo == null },
                 attachments = session.attachments,
-                contextFiles = mentionPaths(prompt),
+                contextFiles = mentionPathsFor(prompt),
             )
         // Snapshot the draft so only this text is cleared on success; any
         // newer typing meanwhile is the user's newer draft and stays.
