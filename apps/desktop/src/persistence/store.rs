@@ -34,6 +34,15 @@ pub struct PersistedEnvironmentsState {
     /// The server the pull requests page was last shown for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pull_requests_server_id: Option<String>,
+    /// The server the sidebar was last filtered to. Validated against the saved servers on read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sidebar_env_filter: Option<String>,
+    /// The project the sidebar was last filtered to. Restored as saved; only a server removal clears it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sidebar_project_filter: Option<String>,
+    /// The server picked for the settings pages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected_server_id: Option<String>,
     /// Which server owns each chat the app has opened, keyed by chat id.
     ///
     /// A restored workspace names its chats before any server has answered, so

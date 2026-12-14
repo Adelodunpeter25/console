@@ -77,6 +77,8 @@ data class ProjectState(
 
 class ProjectStateHolder(
     initial: ProjectState = ProjectState(),
+    private val persistEnvFilter: (String?) -> Unit = {},
+    private val persistProjectFilter: (String?) -> Unit = {},
 ) {
     private val _state = MutableStateFlow(initial)
     val state: StateFlow<ProjectState> = _state.asStateFlow()
@@ -218,19 +220,26 @@ class ProjectStateHolder(
                 errorsByServer = it.errorsByServer - serverId,
                 serverHealth = it.serverHealth - serverId,
                 envFilter = if (it.envFilter == serverId) null else it.envFilter,
+                projectFilter = if (it.projectFilter in it.projectsByServer[serverId].orEmpty().map { p -> p.id }) null else it.projectFilter,
             )
         }
+        persistEnvFilter(_state.value.envFilter)
+        persistProjectFilter(_state.value.projectFilter)
     }
 
     fun setEnvFilter(envId: String?) {
         _state.update { it.copy(envFilter = envId) }
+        persistEnvFilter(envId)
     }
 
     fun setProjectFilter(projectId: String?) {
         _state.update { it.copy(projectFilter = projectId) }
+        persistProjectFilter(projectId)
     }
 
     fun clear() {
         _state.update { ProjectState() }
+        persistEnvFilter(null)
+        persistProjectFilter(null)
     }
 }

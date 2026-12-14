@@ -37,6 +37,7 @@ import com.console.mobile.data.store.EnvironmentsStateHolder
 import com.console.mobile.data.store.FsStateHolder
 import com.console.mobile.data.store.IntegrationsStateHolder
 import com.console.mobile.data.store.McpStateHolder
+import com.console.mobile.data.store.ProjectState
 import com.console.mobile.data.store.ProjectStateHolder
 import com.console.mobile.data.store.PromptsStateHolder
 import com.console.mobile.data.store.ProviderStateHolder
@@ -355,7 +356,16 @@ object AppContainer {
         appStateHolder = AppStateHolder()
         chatStateHolder = ChatStateHolder()
         sessionStateHolder = SessionStateHolder()
-        projectStateHolder = ProjectStateHolder()
+        projectStateHolder =
+            ProjectStateHolder(
+                initial =
+                    ProjectState(
+                        envFilter = preferencesStore.homeEnvFilter,
+                        projectFilter = preferencesStore.homeProjectFilter,
+                    ),
+                persistEnvFilter = { preferencesStore.homeEnvFilter = it },
+                persistProjectFilter = { preferencesStore.homeProjectFilter = it },
+            )
         providerStateHolder = ProviderStateHolder()
         authStateHolder = AuthStateHolder()
         setupStateHolder = SetupStateHolder()

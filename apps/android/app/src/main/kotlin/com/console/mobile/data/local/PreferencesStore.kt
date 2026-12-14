@@ -102,6 +102,28 @@ class PreferencesStore(
             }
         }
 
+    /** The environment (server) the home list was last filtered to. null means all. Validated against the saved servers on read. */
+    var homeEnvFilter: String?
+        get() = prefs.getString(KEY_HOME_ENV_FILTER, null)
+        set(value) {
+            if (value != null) {
+                prefs.edit().putString(KEY_HOME_ENV_FILTER, value).apply()
+            } else {
+                prefs.edit().remove(KEY_HOME_ENV_FILTER).apply()
+            }
+        }
+
+    /** The project the home list was last filtered to. Validated against the loaded projects on read. */
+    var homeProjectFilter: String?
+        get() = prefs.getString(KEY_HOME_PROJECT_FILTER, null)
+        set(value) {
+            if (value != null) {
+                prefs.edit().putString(KEY_HOME_PROJECT_FILTER, value).apply()
+            } else {
+                prefs.edit().remove(KEY_HOME_PROJECT_FILTER).apply()
+            }
+        }
+
     /** Home section keys the user collapsed. Settled is collapsed until the
      * user first toggles something. */
     fun loadCollapsedSections(): Set<String> = prefs.getStringSet(KEY_COLLAPSED_SECTIONS, null)?.toSet() ?: setOf("settled")
@@ -138,5 +160,7 @@ class PreferencesStore(
         const val KEY_COLLAPSED_SECTIONS = "home_collapsed_sections"
         const val KEY_SETTINGS_SERVER = "settings_server_id"
         const val KEY_PULL_REQUESTS_SERVER = "pull_requests_server_id"
+        const val KEY_HOME_ENV_FILTER = "home_env_filter"
+        const val KEY_HOME_PROJECT_FILTER = "home_project_filter"
     }
 }

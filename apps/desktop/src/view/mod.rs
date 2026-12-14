@@ -766,6 +766,7 @@ impl Render for ConsoleDesktopApp {
                                         if let Some(app) = entity.upgrade() {
                                             app.update(cx, |this, cx| {
                                                 this.sidebar_env_filter = env;
+                                                this.save_persisted_environments();
                                                 cx.notify();
                                             });
                                         }
@@ -777,6 +778,7 @@ impl Render for ConsoleDesktopApp {
                                         if let Some(app) = entity.upgrade() {
                                             app.update(cx, |this, cx| {
                                                 this.sidebar_project_filter = project;
+                                                this.save_persisted_environments();
                                                 cx.notify();
                                             });
                                         }

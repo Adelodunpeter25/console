@@ -63,6 +63,15 @@ impl ConsoleDesktopApp {
         let persisted_pr_server = persisted
             .as_ref()
             .and_then(|state| state.pull_requests_server_id.clone());
+        let persisted_sidebar_env = persisted
+            .as_ref()
+            .and_then(|state| state.sidebar_env_filter.clone());
+        let persisted_sidebar_project = persisted
+            .as_ref()
+            .and_then(|state| state.sidebar_project_filter.clone());
+        let persisted_selected_server = persisted
+            .as_ref()
+            .and_then(|state| state.selected_server_id.clone());
         // Only write back when something actually changed: this runs on every
         // launch and a save is a full store read + rewrite.
         let mut mutated = false;
@@ -103,6 +112,13 @@ impl ConsoleDesktopApp {
             saved_last_chat.filter(|id| self.environments.iter().any(|e| &e.id == id));
         self.pull_requests_server_id =
             persisted_pr_server.filter(|id| self.environments.iter().any(|e| &e.id == id));
+        self.selected_server_id =
+            persisted_selected_server.filter(|id| self.environments.iter().any(|e| &e.id == id));
+        self.sidebar_env_filter =
+            persisted_sidebar_env.filter(|id| self.environments.iter().any(|e| &e.id == id));
+        // The project filter is restored as saved: its projects arrive with
+        // the server lists, and only a server removal clears it.
+        self.sidebar_project_filter = persisted_sidebar_project;
         if mutated {
             self.save_persisted_environments();
         }
@@ -186,6 +202,9 @@ impl ConsoleDesktopApp {
             environments,
             last_chat_server_id: self.last_chat_server_id.clone(),
             pull_requests_server_id: self.pull_requests_server_id.clone(),
+            sidebar_env_filter: self.sidebar_env_filter.clone(),
+            sidebar_project_filter: self.sidebar_project_filter.clone(),
+            selected_server_id: self.selected_server_id.clone(),
             chat_servers: self.known_chat_servers(),
         });
     }

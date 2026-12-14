@@ -19,6 +19,7 @@ impl ConsoleDesktopApp {
             return;
         }
         self.selected_server_id = Some(server_id);
+        self.save_persisted_environments();
         // Emptied rather than left showing the previous server's under the new
         // name. Holding each server's copy side by side is not done.
         self.providers = Rc::from([]);

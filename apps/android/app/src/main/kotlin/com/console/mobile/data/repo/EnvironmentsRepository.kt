@@ -39,7 +39,13 @@ class EnvironmentsRepository(
     private val onChatsGone: (List<String>) -> Unit = {},
 ) {
     init {
-        environmentsState.set(EnvironmentsState(environments = preferencesStore.loadEnvironments()))
+        val saved = preferencesStore.loadEnvironments()
+        environmentsState.set(EnvironmentsState(environments = saved))
+        // A remembered home filter naming a server that is no longer saved
+        // would empty the home list; forget it instead.
+        if (projectState.state.value.envFilter?.let { id -> saved.none { it.id == id } } == true) {
+            projectState.setEnvFilter(null)
+        }
     }
 
     fun addEnvironment(
