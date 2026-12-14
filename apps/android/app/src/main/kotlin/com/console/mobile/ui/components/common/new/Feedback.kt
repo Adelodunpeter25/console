@@ -54,11 +54,11 @@ fun LoadingState(
     )
     Box(modifier = modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            LoadingIndicator(color = NewTheme.Accent, modifier = Modifier.size(38.dp))
+            LoadingIndicator(color = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(38.dp))
             if (caption != null) {
                 Text(
                     caption,
-                    color = NewTheme.TextSecondary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(top = 12.dp).graphicsLayer { alpha = captionAlpha },
                 )

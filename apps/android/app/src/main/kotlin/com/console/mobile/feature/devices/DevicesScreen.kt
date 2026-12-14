@@ -374,7 +374,7 @@ fun DevicesScreen(
                             // The page is https (secure context, needed for WebCodecs)
                             // but the stream socket is usually plain ws:// on a LAN.
                             settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                            setBackgroundColor(0xFF0A0A0B.toInt())
+                            setBackgroundColor(com.console.mobile.ui.theme.NewTheme.Background.value.toInt())
                             addJavascriptInterface(
                                 AndroidBridge { s ->
                                     streamStatus = s

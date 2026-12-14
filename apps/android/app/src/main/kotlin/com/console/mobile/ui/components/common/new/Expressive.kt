@@ -1,12 +1,7 @@
 package com.console.mobile.ui.components.common.new
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,23 +11,25 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.FilledTonalIconToggleButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.console.mobile.ui.theme.NewTheme
 
 /**
@@ -55,45 +52,29 @@ fun ExpressivePill(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.94f else 1f,
-        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-        label = "pillScale",
+    val scheme = MaterialTheme.colorScheme
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1) },
+        modifier = modifier,
+        leadingIcon =
+            if (icon != null) {
+                { Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp)) }
+            } else {
+                null
+            },
+        shape = CircleShape,
+        colors =
+            FilterChipDefaults.filterChipColors(
+                containerColor = scheme.surfaceContainerHigh,
+                labelColor = scheme.onSurfaceVariant,
+                iconColor = scheme.onSurfaceVariant,
+                selectedContainerColor = scheme.secondaryContainer,
+                selectedLabelColor = scheme.onSecondaryContainer,
+                selectedLeadingIconColor = scheme.onSecondaryContainer,
+            ),
     )
-    val container by animateColorAsState(
-        targetValue = if (selected) NewTheme.AccentWash else NewTheme.Card,
-        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
-        label = "pillContainer",
-    )
-    val content by animateColorAsState(
-        targetValue = if (selected) NewTheme.Accent else NewTheme.TextSecondary,
-        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
-        label = "pillContent",
-    )
-    Row(
-        modifier =
-            modifier
-                .graphicsLayer { scaleX = scale; scaleY = scale }
-                .clip(CircleShape)
-                .background(container)
-                .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-                .padding(horizontal = 14.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (icon != null) {
-            Icon(icon, contentDescription = null, tint = content, modifier = Modifier.padding(end = 6.dp).size(15.dp))
-        }
-        Text(
-            label,
-            color = content,
-            fontSize = 13.sp,
-            // Expressive emphasis: a selected chip reads a beat heavier.
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1,
-        )
-    }
 }
 
 /**
@@ -110,38 +91,21 @@ fun TonalCircleButton(
     selected: Boolean = false,
     enabled: Boolean = true,
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled) 0.9f else 1f,
-        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-        label = "circleScale",
-    )
-    val container by animateColorAsState(
-        targetValue = if (selected) NewTheme.AccentWash else NewTheme.Card,
-        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
-        label = "circleContainer",
-    )
-    val tint by animateColorAsState(
-        targetValue = when {
-            !enabled -> NewTheme.TextMuted
-            selected -> NewTheme.Accent
-            else -> NewTheme.TextSecondary
-        },
-        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
-        label = "circleTint",
-    )
-    Box(
-        modifier =
-            modifier
-                .graphicsLayer { scaleX = scale; scaleY = scale }
-                .size(40.dp)
-                .clip(CircleShape)
-                .background(container)
-                .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center,
+    val scheme = MaterialTheme.colorScheme
+    FilledTonalIconToggleButton(
+        checked = selected,
+        onCheckedChange = { onClick() },
+        modifier = modifier.size(40.dp),
+        enabled = enabled,
+        colors =
+            IconButtonDefaults.filledTonalIconToggleButtonColors(
+                containerColor = scheme.surfaceContainerHigh,
+                contentColor = scheme.onSurfaceVariant,
+                checkedContainerColor = scheme.secondaryContainer,
+                checkedContentColor = scheme.onSecondaryContainer,
+            ),
     ) {
-        Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(20.dp))
+        Icon(icon, contentDescription = contentDescription, modifier = Modifier.size(20.dp))
     }
 }
 
@@ -159,56 +123,22 @@ fun <T> ExpressiveSegmentedControl(
     modifier: Modifier = Modifier,
     label: (T) -> String,
 ) {
-    Row(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .height(44.dp)
-                .clip(CircleShape)
-                .background(NewTheme.Card)
-                .padding(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        options.forEach { option ->
-            val isSelected = option == selected
-            val weight by animateFloatAsState(
-                targetValue = if (isSelected) 1.4f else 1f,
-                animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
-                label = "segmentWeight",
-            )
-            val container by animateColorAsState(
-                targetValue = if (isSelected) NewTheme.Raised else Color.Transparent,
-                animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
-                label = "segmentContainer",
-            )
-            val content by animateColorAsState(
-                targetValue = if (isSelected) NewTheme.TextPrimary else NewTheme.TextSecondary,
-                animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
-                label = "segmentContent",
-            )
-            val elevation by animateDpAsState(
-                targetValue = if (isSelected) 2.dp else 0.dp,
-                animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
-                label = "segmentElevation",
-            )
-            Box(
-                modifier =
-                    Modifier
-                        .weight(weight)
-                        .height(36.dp)
-                        .shadow(elevation, CircleShape, ambientColor = Color.Black, spotColor = Color.Black)
-                        .clip(CircleShape)
-                        .background(container)
-                        .clickable(onClick = { onSelect(option) }),
-                contentAlignment = Alignment.Center,
+    val scheme = MaterialTheme.colorScheme
+    SingleChoiceSegmentedButtonRow(modifier = modifier.fillMaxWidth()) {
+        options.forEachIndexed { index, option ->
+            SegmentedButton(
+                selected = option == selected,
+                onClick = { onSelect(option) },
+                shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
+                colors =
+                    SegmentedButtonDefaults.colors(
+                        activeContainerColor = scheme.secondaryContainer,
+                        activeContentColor = scheme.onSecondaryContainer,
+                        inactiveContainerColor = scheme.surfaceContainerHigh,
+                        inactiveContentColor = scheme.onSurfaceVariant,
+                    ),
             ) {
-                Text(
-                    label(option),
-                    color = content,
-                    fontSize = 13.sp,
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                    maxLines = 1,
-                )
+                Text(label(option), style = MaterialTheme.typography.labelLarge, maxLines = 1)
             }
         }
     }

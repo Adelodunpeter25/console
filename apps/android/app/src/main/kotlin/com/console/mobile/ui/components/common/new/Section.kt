@@ -45,7 +45,7 @@ fun Section(
 ) {
     Text(
         title,
-        color = NewTheme.Accent,
+        color = MaterialTheme.colorScheme.secondary,
         style = MaterialTheme.typography.titleSmall,
         fontWeight = FontWeight.SemiBold,
         modifier = modifier.padding(start = 12.dp, top = 22.dp, bottom = 8.dp),
@@ -68,8 +68,8 @@ fun SectionCard(
             modifier
                 .fillMaxWidth()
                 .clip(shape)
-                .background(NewTheme.Card)
-                .border(1.dp, NewTheme.CardBorder, shape),
+                .background(MaterialTheme.colorScheme.surfaceContainer)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape),
         content = content,
     )
 }
@@ -83,7 +83,7 @@ fun SectionDivider(startInset: Dp = 18.dp) {
                 .fillMaxWidth()
                 .padding(start = startInset, end = 18.dp)
                 .height(1.dp)
-                .background(NewTheme.Divider),
+                .background(MaterialTheme.colorScheme.outlineVariant),
     )
 }
 

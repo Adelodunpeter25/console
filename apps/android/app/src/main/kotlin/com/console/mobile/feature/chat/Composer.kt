@@ -1083,7 +1083,7 @@ private fun DictationWaveform(
                 .width(118.dp)
                 .height(28.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .background(Color(0xFF050505))
+                .background(com.console.mobile.ui.theme.NewTheme.Output)
                 .padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center,
     ) {

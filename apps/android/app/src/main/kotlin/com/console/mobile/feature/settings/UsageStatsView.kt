@@ -31,10 +31,10 @@ import console.v1.UsageStats
 import console.v1.UsageTotals
 
 private val ChartHeight = 120.dp
-private val CacheRead = Color(0xFFE2795B)
-private val CacheWrite = Color(0xFF5B9BE2)
-private val InputColor = Color(0xFF7BC47F)
-private val OutputColor = Color(0xFFD9B44A)
+private val CacheRead = NewTheme.Accent
+private val CacheWrite = NewTheme.Gauge
+private val InputColor = NewTheme.Success
+private val OutputColor = NewTheme.Warning
 
 internal fun formatTokens(v: Long): String =
     when {

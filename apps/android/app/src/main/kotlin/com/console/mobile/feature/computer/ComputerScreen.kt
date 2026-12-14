@@ -121,7 +121,7 @@ fun ComputerScreen(
                         settings.mediaPlaybackRequiresUserGesture = false
                         settings.cacheMode = WebSettings.LOAD_NO_CACHE
                         settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                        setBackgroundColor(0xFF0A0A0B.toInt())
+                        setBackgroundColor(com.console.mobile.ui.theme.NewTheme.Background.value.toInt())
                         addJavascriptInterface(
                             ComputerBridge { s ->
                                 streamStatus = s

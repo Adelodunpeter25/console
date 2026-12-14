@@ -1,36 +1,23 @@
 package com.console.mobile.ui.components.common.new
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.console.mobile.ui.theme.NewTheme
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.Plus
@@ -55,58 +42,49 @@ fun ActionButton(
     loading: Boolean = false,
     icon: ImageVector? = null,
     compact: Boolean = false,
-    /** Fill for non-primary kinds. Pass [NewTheme.Raised] when the button sits on a card or dialog. */
-    surface: Color = NewTheme.Card,
+    /** Fill for non-primary kinds. Defaults to the theme's grouped-card surface. */
+    surface: Color = MaterialTheme.colorScheme.surfaceContainer,
 ) {
+    val scheme = MaterialTheme.colorScheme
     val fill =
-        when {
-            kind == ActionButtonKind.Primary -> if (enabled) NewTheme.Primary else NewTheme.PrimaryDisabled
-            else -> surface
+        when (kind) {
+            ActionButtonKind.Primary -> scheme.primary
+            ActionButtonKind.Secondary, ActionButtonKind.Danger -> surface
         }
     val content =
         when {
-            kind == ActionButtonKind.Primary -> if (enabled) NewTheme.OnPrimary else NewTheme.TextMuted
-            !enabled -> NewTheme.TextMuted
-            kind == ActionButtonKind.Danger -> NewTheme.Danger
-            else -> NewTheme.TextPrimary
+            kind == ActionButtonKind.Primary -> scheme.onPrimary
+            !enabled -> scheme.onSurfaceVariant
+            kind == ActionButtonKind.Danger -> scheme.error
+            else -> scheme.onSurface
         }
-    val shape = RoundedCornerShape(if (compact) NewTheme.ChipRadius else NewTheme.FieldRadius)
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled && !loading) 0.96f else 1f,
-        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-        label = "actionButtonScale",
-    )
-    Row(
-        modifier =
-            modifier
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }.clip(shape)
-                .background(fill)
-                .then(
-                    if (kind != ActionButtonKind.Primary) {
-                        Modifier.border(1.dp, NewTheme.CardBorder, shape)
-                    } else {
-                        Modifier
-                    },
-                ).clickable(
-                    interactionSource = interactionSource,
-                    indication = ripple(color = content),
-                    enabled = enabled && !loading,
-                    onClick = onClick,
-                ).padding(horizontal = if (compact) 14.dp else 20.dp, vertical = if (compact) 9.dp else 15.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
+    // M3 Button supplies ripple, press state, semantics and content colour; the
+    // old hand-rolled Row had none of those.
+    Button(
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled && !loading,
+        shape = RoundedCornerShape(if (compact) NewTheme.ChipRadius else NewTheme.FieldRadius),
+        colors =
+            ButtonDefaults.buttonColors(
+                containerColor = fill,
+                contentColor = content,
+                disabledContainerColor = if (kind == ActionButtonKind.Primary) scheme.primary.copy(alpha = 0.12f) else fill,
+                disabledContentColor = scheme.onSurfaceVariant,
+            ),
+        contentPadding = PaddingValues(horizontal = if (compact) 14.dp else 20.dp, vertical = if (compact) 9.dp else 15.dp),
     ) {
         when {
-            loading -> LoadingIndicator(color = content, modifier = Modifier.size(if (compact) 16.dp else 20.dp))
-            icon != null -> Icon(icon, contentDescription = null, tint = content, modifier = Modifier.size(if (compact) 14.dp else 18.dp))
+            loading -> LoadingIndicator(modifier = Modifier.size(if (compact) 16.dp else 20.dp))
+            icon != null -> Icon(icon, contentDescription = null, modifier = Modifier.size(if (compact) 14.dp else 18.dp))
         }
         if (loading || icon != null) Spacer(Modifier.size(8.dp))
-        Text(text, color = content, fontSize = if (compact) 13.sp else 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(
+            text,
+            style = if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
     }
 }
 

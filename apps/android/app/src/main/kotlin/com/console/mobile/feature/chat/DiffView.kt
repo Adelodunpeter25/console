@@ -216,7 +216,7 @@ fun DiffSummaryBadge(
         if (showAdded) {
             Text(
                 "+$addedCount",
-                color = Color(0xFF34D399),
+                color = com.console.mobile.ui.theme.NewTheme.Success,
                 fontSize = 11.sp,
                 fontFamily = ConsoleMonoFamily,
                 fontWeight = FontWeight.SemiBold,
@@ -227,7 +227,7 @@ fun DiffSummaryBadge(
         if (showRemoved) {
             Text(
                 "-$removedCount",
-                color = Color(0xFFF87171),
+                color = com.console.mobile.ui.theme.NewTheme.Danger,
                 fontSize = 11.sp,
                 fontFamily = ConsoleMonoFamily,
                 fontWeight = FontWeight.SemiBold,

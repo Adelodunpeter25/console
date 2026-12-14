@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package com.console.mobile.ui.theme
 
 import androidx.compose.material3.Typography
@@ -22,6 +24,37 @@ val ConsoleSansFamily: FontFamily = Geist
  * so they work with any Material3 version.
  */
 object ConsoleEmphasized {
+    val displaySmall =
+        TextStyle(
+            fontFamily = ConsoleSansFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 32.sp,
+            lineHeight = 38.sp,
+            letterSpacing = (-0.5).sp,
+        )
+    val headlineMedium =
+        TextStyle(
+            fontFamily = ConsoleSansFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 26.sp,
+            lineHeight = 32.sp,
+            letterSpacing = (-0.3).sp,
+        )
+    val headlineSmall =
+        TextStyle(
+            fontFamily = ConsoleSansFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 22.sp,
+            lineHeight = 28.sp,
+            letterSpacing = (-0.2).sp,
+        )
+    val labelLarge =
+        TextStyle(
+            fontFamily = ConsoleSansFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+        )
     val titleLarge =
         TextStyle(
             fontFamily = ConsoleSansFamily,
@@ -144,6 +177,14 @@ val ConsoleTypography =
                 lineHeight = 14.sp,
                 letterSpacing = 0.2.sp,
             ),
+        displaySmallEmphasized = ConsoleEmphasized.displaySmall,
+        headlineMediumEmphasized = ConsoleEmphasized.headlineMedium,
+        headlineSmallEmphasized = ConsoleEmphasized.headlineSmall,
+        titleLargeEmphasized = ConsoleEmphasized.titleLarge,
+        titleMediumEmphasized = ConsoleEmphasized.titleMedium,
+        bodyLargeEmphasized = ConsoleEmphasized.bodyLarge,
+        bodyMediumEmphasized = ConsoleEmphasized.bodyMedium,
+        labelLargeEmphasized = ConsoleEmphasized.labelLarge,
     )
 
 object ConsoleDimens {
