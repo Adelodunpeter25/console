@@ -24,6 +24,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -50,6 +52,7 @@ fun TextInput(
     keyboardType: KeyboardType = KeyboardType.Text,
     /** Mask the text and ask the keyboard not to learn or suggest it (tokens, passwords). */
     secret: Boolean = false,
+    focusRequester: FocusRequester? = null,
 ) {
     // Masked fields get an eye to reveal what was pasted; hidden by default.
     var revealed by remember { mutableStateOf(false) }
@@ -96,7 +99,7 @@ fun TextInput(
                     disabledIndicatorColor = Color.Transparent,
                     cursorColor = NewTheme.Accent,
                 ),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
         )
     }
 }

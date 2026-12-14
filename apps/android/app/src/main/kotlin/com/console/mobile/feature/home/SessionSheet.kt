@@ -4,11 +4,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.unit.dp
 import com.console.mobile.AppContainer
 import com.console.mobile.data.model.SessionReadAction
@@ -150,10 +152,12 @@ internal fun SessionActionsSheet(
     }
     if (renameOpen) {
         var renameValue by remember(session.id) { mutableStateOf(session.title) }
+        val focusRequester = remember { FocusRequester() }
+        LaunchedEffect(Unit) { focusRequester.requestFocus() }
         // A sheet inside the sheet: renaming is a one-field form, so it gets the
         // same field + primary button as every other form instead of a system dialog.
         BaseSheet(onDismiss = { renameOpen = false }, title = "Rename chat") {
-            TextInput("Title", renameValue, { renameValue = it }, "Chat title")
+            TextInput("Title", renameValue, { renameValue = it }, "Chat title", focusRequester = focusRequester)
             ActionButton(
                 text = "Save",
                 onClick = {
