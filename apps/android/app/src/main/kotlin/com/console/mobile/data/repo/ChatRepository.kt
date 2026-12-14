@@ -362,13 +362,19 @@ class ChatRepository(
                 text = text,
                 mentions = if (held?.text == text) held.mentions else emptyList(),
                 comments = held?.comments ?: emptyList(),
-                updated_at = state.draftUpdatedAt ?: System.currentTimeMillis(),
+                // Always stamp the push time: a picks-only edit (model, project…) leaves
+                // draftUpdatedAt at the last keystroke, and the server would reject
+                // the equal/older stamp and keep the previous choices.
+                updated_at = System.currentTimeMillis(),
                 floating = if (isFloating) buildFloatingChoices(sessionId) else null,
             )
         try {
             val result = withContext(Dispatchers.IO) { apiFor(sessionId).putDraft(draft) }
             val stored = result.draft
             if (stored != null) serverDrafts[key] = stored
+            if (result.applied) {
+                chats.update(sessionId) { it.copy(draftUpdatedAt = draft.updated_at) }
+            }
             if (!result.applied && stored != null && chats.get(sessionId).input == text) {
                 chats.update(sessionId) {
                     it.copy(
@@ -380,7 +386,10 @@ class ChatRepository(
                     stored.floating?.let { applyFloatingChoices(sessionId, it) }
                 }
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            android.util.Log.w("ChatRepository", "Draft push failed", e)
+            // Retry on the next edit/flush rather than dropping the picks silently.
+            scheduleDraftPush(sessionId)
         }
     }
 
@@ -1218,7 +1227,7 @@ class ChatRepository(
     }
 
     private companion object {
-        const val DRAFT_PUSH_DEBOUNCE_MS = 800L
+        const val DRAFT_PUSH_DEBOUNCE_MS = 500L
         const val FLOATING_DRAFT_KEY = "__floating__"
     }
 }

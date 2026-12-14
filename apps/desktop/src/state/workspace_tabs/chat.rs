@@ -789,6 +789,7 @@ impl ConsoleDesktopApp {
     pub fn cycle_approval_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.floating_composer.open {
             self.floating_composer.approval_mode = self.floating_composer.approval_mode.toggled();
+            self.stash_floating_prompt(cx);
             cx.notify();
             return;
         }

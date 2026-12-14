@@ -19,18 +19,35 @@ use super::floating_composer::FLOATING_KEY;
 use super::types::{InMemoryDraft, InMemoryDraftMention};
 
 /// Trailing delay before a draft goes to the server; typing bursts coalesce.
-const DRAFT_PUSH_DEBOUNCE: Duration = Duration::from_millis(800);
+const DRAFT_PUSH_DEBOUNCE: Duration = Duration::from_millis(500);
 /// Upper bound on the quit flush. Quit handlers run on the UI thread, so a
 /// server that is slow or gone must not stall the exit.
 const SHUTDOWN_DRAFT_FLUSH_TIMEOUT: Duration = Duration::from_millis(1500);
 
 impl ConsoleDesktopApp {
+    fn draft_push_generation(&self, session_id: &str) -> u64 {
+        self.draft_push_generations.get(session_id).copied().unwrap_or(0)
+    }
+
     pub(crate) fn schedule_draft_push(&mut self, session_id: String, cx: &mut Context<Self>) {
-        if !self.drafts_push_pending.insert(session_id.clone()) {
-            return;
-        }
+        let generation = {
+            let next = self.draft_push_generation(session_id.as_str()).wrapping_add(1);
+            self.draft_push_generations.insert(session_id.clone(), next);
+            next
+        };
+        self.drafts_push_pending.insert(session_id.clone());
         cx.spawn(async move |entity, cx| {
             cx.background_executor().timer(DRAFT_PUSH_DEBOUNCE).await;
+            // Trailing debounce: a newer edit restarted the window (generation
+            // moved on), so this task stands down and the newest one pushes.
+            let superseded = cx.update(|cx| {
+                entity
+                    .upgrade()
+                    .is_some_and(|app| app.read(cx).draft_push_generation(session_id.as_str()) != generation)
+            });
+            if superseded {
+                return;
+            }
             let prepared = cx.update(|cx| {
                 let app = entity.upgrade()?;
                 app.update(cx, |this, _| {
@@ -43,9 +60,14 @@ impl ConsoleDesktopApp {
             let Some((client, draft)) = prepared else {
                 return;
             };
-            // Offline or server error: the next edit or open retries.
-            let Ok(response) = client.drafts.put(&draft).await else {
-                return;
+            // Offline or server error: log it and retry on the next edit/open
+            // rather than dropping the picks silently.
+            let response = match client.drafts.put(&draft).await {
+                Ok(response) => response,
+                Err(error) => {
+                    log::warn!("Draft push failed for {session_id}: {error:#}");
+                    return;
+                }
             };
             if response.applied {
                 return;

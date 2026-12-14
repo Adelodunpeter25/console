@@ -651,6 +651,7 @@ impl ConsoleDesktopApp {
             session_layouts_pending: std::cell::RefCell::new(std::collections::HashSet::new()),
             session_layouts_restoring: std::cell::RefCell::new(std::collections::HashSet::new()),
             drafts_push_pending: std::collections::HashSet::new(),
+            draft_push_generations: std::collections::HashMap::new(),
             pending_project_override: std::collections::HashMap::new(),
             active_pane_id: initial_active_pane_id,
             providers: Rc::from([]),

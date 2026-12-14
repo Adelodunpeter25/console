@@ -181,6 +181,8 @@ pub struct ConsoleDesktopApp {
         std::cell::RefCell<std::collections::HashSet<(String, String)>>,
     /// Sessions with a debounced server draft push in flight.
     pub(crate) drafts_push_pending: std::collections::HashSet<String>,
+    /// Bumped on every `schedule_draft_push` so a stale debounce task stands down (trailing debounce). Keyed by session/draft key.
+    pub(crate) draft_push_generations: std::collections::HashMap<String, u64>,
     /// User-picked folder per session awaiting server confirmation
     /// (`Some(pid)` = moved, `None` = cleared to No project). Reopens honor
     /// this over a possibly stale server header (see `sync_project_...`).

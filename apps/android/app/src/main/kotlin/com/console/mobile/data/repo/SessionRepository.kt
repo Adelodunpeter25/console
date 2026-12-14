@@ -553,6 +553,9 @@ class SessionRepository(
         mode: String,
     ) {
         sessions.updateApprovalMode(sessionId, mode)
+        if (com.console.mobile.core.chat.isNewChatId(sessionId)) {
+            chatRepo.scheduleDraftPush(sessionId)
+        }
     }
 
     suspend fun updateSession(

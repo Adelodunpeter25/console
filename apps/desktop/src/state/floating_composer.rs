@@ -197,8 +197,27 @@ impl ConsoleDesktopApp {
             approval_mode: card.approval_mode.value().to_string(),
             server_id: card.server_id.clone().unwrap_or_default(),
         };
-        if let Some(draft) = self.drafts.get_mut(FLOATING_KEY) {
-            draft.floating = Some(choices);
+        match self.drafts.get_mut(FLOATING_KEY) {
+            Some(draft) => {
+                draft.floating = Some(choices);
+                // A picks-only edit must move the stamp too.
+                draft.updated_at = chrono::Utc::now().timestamp_millis();
+            }
+            None => {
+                // No text yet: still record the picks so they reach the server.
+                self.drafts.insert(
+                    FLOATING_KEY.to_string(),
+                    super::types::InMemoryDraft {
+                        prompt: text.clone(),
+                        updated_at: chrono::Utc::now().timestamp_millis(),
+                        mentions: Vec::new(),
+                        context_files: Vec::new(),
+                        attachments: Vec::new(),
+                        annotations: Vec::new(),
+                        floating: Some(choices),
+                    },
+                );
+            }
         }
         self.schedule_draft_push(FLOATING_KEY.to_string(), cx);
     }
@@ -489,6 +508,9 @@ impl ConsoleDesktopApp {
     pub fn floating_project_changed(&mut self, project_id: String, cx: &mut Context<Self>) {
         self.floating_composer.choose_project(project_id.clone());
         self.refresh_branches_for_project(&project_id, cx);
+        if !self.floating_restoring {
+            self.stash_floating_prompt(cx);
+        }
         cx.notify();
     }
 
@@ -496,6 +518,9 @@ impl ConsoleDesktopApp {
     pub fn floating_no_project_chosen(&mut self, cx: &mut Context<Self>) {
         self.floating_composer.choose_no_project();
         self.branches = Rc::from([]);
+        if !self.floating_restoring {
+            self.stash_floating_prompt(cx);
+        }
         cx.notify();
     }
 
@@ -507,6 +532,9 @@ impl ConsoleDesktopApp {
         self.floating_composer.selected_model = Some(model);
         self.floating_composer
             .set_thinking_context(current, supported);
+        if !self.floating_restoring {
+            self.stash_floating_prompt(cx);
+        }
         cx.notify();
     }
 
@@ -780,6 +808,7 @@ impl ConsoleDesktopApp {
                     app.update(cx, |this, cx| {
                         this.floating_composer.branch_menu.close(window, cx);
                         this.floating_composer.branch = choice;
+                        this.stash_floating_prompt(cx);
                         cx.notify();
                     });
                 }
@@ -793,6 +822,7 @@ impl ConsoleDesktopApp {
                         // The menu stays open — picking a cut point is a
                         // two-step choice, unlike the mode rows.
                         this.floating_composer.worktree_base = base;
+                        this.stash_floating_prompt(cx);
                         cx.notify();
                     });
                 }
@@ -822,6 +852,7 @@ impl ConsoleDesktopApp {
                         this.floating_composer.thinking_menu.close(window, cx);
                         this.floating_composer.thinking_level = Some(level);
                         this.thinking_level = Some(level);
+                        this.stash_floating_prompt(cx);
                         cx.notify();
                         this.focus_composer_for(
                             crate::state::floating_composer::FLOATING_KEY,
