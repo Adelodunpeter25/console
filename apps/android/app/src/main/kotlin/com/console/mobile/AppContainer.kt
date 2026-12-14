@@ -107,7 +107,7 @@ object AppContainer {
         private set
 
     /** The server of the chat opened last, remembered so a new chat's dropdown can start on it. */
-    @Volatile private var lastChatServerId: String? = null
+    @Volatile var lastChatServerId: String? = null
 
     fun noteChatOpened(sessionId: String) {
         if (com.console.mobile.core.chat
@@ -116,6 +116,12 @@ object AppContainer {
             return
         }
         chatServerRouter.serverIdFor(sessionId)?.let { lastChatServerId = it }
+    }
+
+    /** The project of the last chat launched, if that project still exists. */
+    fun lastChatProject(): console.v1.ProjectInfo? {
+        val id = preferencesStore.lastChatProjectId ?: return null
+        return projectStateHolder.state.value.allProjects.firstOrNull { it.id == id }
     }
 
     /** Where a new chat's dropdown starts: Home's filter, else the last chat's server, else the first. */
@@ -146,9 +152,20 @@ object AppContainer {
         serverId: String? = null,
         projectId: String? = null,
     ): String {
-        val server = serverId ?: startingServerId()
+        val last = if (projectId == null) lastChatProject() else null
+        val server =
+            serverId
+                ?: last?.let { id ->
+                    projectStateHolder.state.value.projectsByServer.entries
+                        .firstOrNull { (_, list) -> list.any { it.id == id.id } }
+                        ?.key
+                }
+                ?: startingServerId()
         val projects = projectStateHolder.state.value.projectsOf(server)
-        val proj = projectId?.let { id -> projects.firstOrNull { it.id == id } } ?: projects.firstOrNull()
+        val proj =
+            projectId?.let { id -> projects.firstOrNull { it.id == id } }
+                ?: last?.let { id -> projects.firstOrNull { it.id == id.id } }
+                ?: projects.firstOrNull()
         return sessionRepository.startNewChat(server, proj?.id, proj?.path)
     }
 
@@ -408,6 +425,7 @@ object AppContainer {
                 environmentsState = environmentsStateHolder,
                 projectState = projectStateHolder,
                 appState = appStateHolder,
+                preferencesStore = preferencesStore,
             )
         settingsServers = SettingsServers(serverConnections, environmentsStateHolder)
         providerRepository =
@@ -476,6 +494,7 @@ object AppContainer {
                 appState = appStateHolder,
                 chats = chatStateHolder,
                 chatRepo = chatRepository,
+                preferencesStore = preferencesStore,
                 settingsServers = settingsServers,
                 environmentsState = environmentsStateHolder,
                 connections = serverConnections,

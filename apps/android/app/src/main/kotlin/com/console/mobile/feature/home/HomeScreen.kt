@@ -313,7 +313,7 @@ fun HomeScreen(
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             ActionButton(
                                                 text = "New chat",
-                                                onClick = { startChat(projectState.projectFilter) },
+                                                onClick = { startChat(projectState.projectFilter ?: AppContainer.lastChatProject()?.id) },
                                             )
                                         }
                                     },
@@ -341,7 +341,7 @@ fun HomeScreen(
                                     description = if (searchQuery.isNotBlank()) "No chats found matching \"$searchQuery\"." else "Start a new chat or select a project folder to get started.",
                                     icon = if (searchQuery.isNotBlank()) TablerIcons.Outline.Search else TablerIcons.Outline.Message,
                                     action = if (searchQuery.isBlank()) {
-                                        { ActionButton(text = "New chat", onClick = { startChat(null) }) }
+                                        { ActionButton(text = "New chat", onClick = { startChat(AppContainer.lastChatProject()?.id) }) }
                                     } else {
                                         null
                                     },

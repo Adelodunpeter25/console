@@ -63,6 +63,9 @@ impl ConsoleDesktopApp {
         let persisted_pr_server = persisted
             .as_ref()
             .and_then(|state| state.pull_requests_server_id.clone());
+        let persisted_last_project = persisted
+            .as_ref()
+            .and_then(|state| state.last_chat_project_id.clone());
         let persisted_sidebar_env = persisted
             .as_ref()
             .and_then(|state| state.sidebar_env_filter.clone());
@@ -112,6 +115,7 @@ impl ConsoleDesktopApp {
             saved_last_chat.filter(|id| self.environments.iter().any(|e| &e.id == id));
         self.pull_requests_server_id =
             persisted_pr_server.filter(|id| self.environments.iter().any(|e| &e.id == id));
+        self.last_chat_project_id = persisted_last_project;
         self.selected_server_id =
             persisted_selected_server.filter(|id| self.environments.iter().any(|e| &e.id == id));
         self.sidebar_env_filter =
@@ -202,6 +206,7 @@ impl ConsoleDesktopApp {
             environments,
             last_chat_server_id: self.last_chat_server_id.clone(),
             pull_requests_server_id: self.pull_requests_server_id.clone(),
+            last_chat_project_id: self.last_chat_project_id.clone(),
             sidebar_env_filter: self.sidebar_env_filter.clone(),
             sidebar_project_filter: self.sidebar_project_filter.clone(),
             selected_server_id: self.selected_server_id.clone(),

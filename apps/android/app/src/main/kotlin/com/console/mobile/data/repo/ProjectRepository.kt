@@ -2,6 +2,7 @@ package com.console.mobile.data.repo
 
 import com.console.mobile.data.api.ConsoleApi
 import com.console.mobile.data.api.ServerConnections
+import com.console.mobile.data.local.PreferencesStore
 import com.console.mobile.data.store.AppStateHolder
 import com.console.mobile.data.store.EnvironmentsStateHolder
 import com.console.mobile.data.store.ProjectStateHolder
@@ -23,6 +24,7 @@ class ProjectRepository(
     private val environmentsState: EnvironmentsStateHolder,
     private val projectState: ProjectStateHolder,
     private val appState: AppStateHolder,
+    private val preferencesStore: PreferencesStore,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
 ) {
     private fun apiOf(serverId: String): ConsoleApi = router.apiForServer(serverId) ?: error("That server is no longer saved.")
@@ -95,6 +97,9 @@ class ProjectRepository(
                 projectState.removeProject(projectId)
                 if (appState.state.value.selectedProjectId == projectId) {
                     appState.setSelectedProjectId(null)
+                }
+                if (preferencesStore.lastChatProjectId == projectId) {
+                    preferencesStore.lastChatProjectId = null
                 }
             }
         }

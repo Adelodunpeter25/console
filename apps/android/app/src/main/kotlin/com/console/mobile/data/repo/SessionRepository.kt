@@ -4,6 +4,7 @@ import com.console.mobile.AppContainer
 import com.console.mobile.core.notification.LocalNotificationPresenter
 import com.console.mobile.core.util.changeSummary
 import com.console.mobile.data.api.ServerConnections
+import com.console.mobile.data.local.PreferencesStore
 import com.console.mobile.data.model.ApprovalMode
 import com.console.mobile.data.model.CreateSessionDto
 import com.console.mobile.data.model.SessionDetailResponse
@@ -47,6 +48,7 @@ class SessionRepository(
     private val chats: ChatStateHolder,
     private val chatRepo: ChatRepository,
     private val router: ChatServerRouter,
+    private val preferencesStore: PreferencesStore,
     private val settingsServers: SettingsServers,
     private val environmentsState: EnvironmentsStateHolder? = null,
     private val connections: ServerConnections? = null,
@@ -348,6 +350,7 @@ class SessionRepository(
                     )
                 }
             withContext(Dispatchers.Main.immediate) {
+                noteLastChatProject(view.projectId, serverId)
                 projectState.prependSession(serverId, created.toList().copy(title_pending = true))
                 applyHeader(created.id, created)
                 if (created.thinking_level.isNullOrBlank() && view.thinkingLevel != null) {
@@ -428,6 +431,7 @@ class SessionRepository(
             }
         withContext(Dispatchers.Main.immediate) {
             // The prompt is about to be sent, so the row reads "Generating title…" like desktop.
+            noteLastChatProject(view.projectId, serverId)
             projectState.prependSession(serverId, created.toList().copy(title_pending = true))
             applyHeader(created.id, created)
             if (created.thinking_level.isNullOrBlank() && view.thinkingLevel != null) {
@@ -482,6 +486,14 @@ class SessionRepository(
                 }
             }
         }
+    }
+
+    /** Remember a launched chat's project so the next new chat starts there. */
+    private fun noteLastChatProject(projectId: String?, serverId: String) {
+        if (projectId.isNullOrBlank()) return
+        preferencesStore.lastChatProjectId = projectId
+        appState.setSelectedProjectId(projectId)
+        AppContainer.lastChatServerId = serverId
     }
 
     /** Retry a failed worktree launch from the server's stored payload; re-arms the watcher. */

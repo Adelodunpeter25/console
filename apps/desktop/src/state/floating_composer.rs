@@ -48,10 +48,17 @@ impl ConsoleDesktopApp {
             .active_pane_id
             .clone()
             .unwrap_or_else(|| "pane-main".to_string());
-        let project_id = self.pane_real_project_id(&pane_id).or_else(|| {
+        let context_project = self.pane_real_project_id(&pane_id).or_else(|| {
             self.selected_project_id
                 .as_deref()
                 .map(|key| console_core::project_id_of_workspace_key(key).to_owned())
+        });
+        // The project of the last launched chat fills in only when the focused
+        // pane and sidebar have no project of their own.
+        let project_id = context_project.clone().or_else(|| {
+            self.last_chat_project_id
+                .clone()
+                .filter(|id| self.projects_iter().any(|p| &p.id == id))
         });
 
         // The card is the only consumer of this state while it's open, so
@@ -72,6 +79,12 @@ impl ConsoleDesktopApp {
                     .find(|(_, list)| list.iter().any(|p| p.id == id))
                     .map(|(server, _)| server.clone())
             })
+            .or_else(|| context_project.as_deref().and_then(|id| {
+                self.projects_by_env
+                    .iter()
+                    .find(|(_, list)| list.iter().any(|p| p.id == id))
+                    .map(|(server, _)| server.clone())
+            }))
             .or_else(|| self.starting_server_id());
         let projects = server_id
             .as_ref()
@@ -475,6 +488,28 @@ impl ConsoleDesktopApp {
         if changed || mic_changed {
             cx.notify();
         }
+    }
+
+    /// Remember the project (and its server) of a chat that was actually
+    /// launched, so the next new-chat card can start there.
+    pub(crate) fn note_last_chat_project(
+        &mut self,
+        project_id: Option<String>,
+        server_id: Option<String>,
+    ) {
+        let Some(project_id) = project_id else {
+            return;
+        };
+        if self.last_chat_project_id.as_deref() == Some(project_id.as_str()) {
+            return;
+        }
+        self.last_chat_project_id = Some(project_id);
+        if let Some(server_id) = server_id
+            && self.environments.iter().any(|env| env.id == server_id)
+        {
+            self.note_last_chat_server(&server_id);
+        }
+        self.save_persisted_environments();
     }
 
     /// Pick a server in the card. Its projects replace the list and the
@@ -1004,6 +1039,7 @@ impl ConsoleDesktopApp {
         // The chat is created on the card's server, whichever server the focused
         // pane belongs to.
         let create_server = submit.server_id.clone();
+        let submitted_project_id = submit.project_id.clone();
         let client = match create_server.as_deref() {
             Some(id) => self.client_for_server(id),
             None => self.client_for_desk(),
@@ -1136,6 +1172,10 @@ impl ConsoleDesktopApp {
                 move |this: &mut Self, window: Option<&mut Window>, cx: &mut Context<Self>| {
                     match result {
                         Ok(new_session) => {
+                            this.note_last_chat_project(
+                                submitted_project_id.clone(),
+                                create_server.clone(),
+                            );
                             this.set_attachments_for_pane(FLOATING_KEY, Vec::new());
                             this.floating_composer.hide();
                             this.clear_floating_draft(cx);
@@ -1290,6 +1330,7 @@ impl ConsoleDesktopApp {
         cx: &mut Context<Self>,
     ) {
         let create_server = submit.server_id.clone();
+        let submitted_project_id = submit.project_id.clone();
         let client = match create_server.as_deref() {
             Some(id) => self.client_for_server(id),
             None => self.client_for_pane(&pane_id),
@@ -1337,6 +1378,10 @@ impl ConsoleDesktopApp {
                                cx: &mut Context<Self>| {
                 match result {
                     Ok(new_session) => {
+                        this.note_last_chat_project(
+                            submitted_project_id.clone(),
+                            create_server.clone(),
+                        );
                         this.set_attachments_for_pane(FLOATING_KEY, Vec::new());
                         this.floating_composer.hide();
                         this.clear_floating_draft(cx);
