@@ -7,6 +7,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,8 +51,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
@@ -101,6 +104,7 @@ fun Composer(
     onConnectGithub: () -> Unit = {},
     topBanner: (@Composable () -> Unit)? = null,
     onSend: () -> Unit,
+    onSteer: () -> Unit,
     onStop: () -> Unit,
 ) {
     val chatSessions by AppContainer.chatStateHolder.sessions.collectAsStateWithLifecycle()
@@ -496,6 +500,11 @@ fun Composer(
         focusManager.clearFocus()
         onSend()
     }
+    val steerAndCollapse = {
+        wantsOpen = false
+        focusManager.clearFocus()
+        onSteer()
+    }
 
     // ime minus nav bars: Scaffold already pads the nav bar, so only lift
     // by the keyboard itself — otherwise the gap doubles when typing.
@@ -685,6 +694,7 @@ fun Composer(
                     running = running,
                     canSend = canSend,
                     onSend = sendAndCollapse,
+                    onSteer = steerAndCollapse,
                     onStop = onStop,
                     expansion = expansion,
                     focusRequester = focusRequester,
@@ -800,6 +810,7 @@ private fun ComposerInput(
     running: Boolean,
     canSend: Boolean,
     onSend: () -> Unit,
+    onSteer: () -> Unit,
     onStop: () -> Unit,
     /** 0 = collapsed pill, 1 = fully expanded. */
     expansion: Float,
@@ -1059,6 +1070,7 @@ private fun ComposerInput(
             running = running,
             canSend = canSend,
             onSend = onSend,
+            onSteer = onSteer,
             onStop = onStop,
             modifier = Modifier.align(Alignment.BottomEnd),
         )
@@ -1216,11 +1228,17 @@ private fun DictationButton(
     }
 }
 
+/**
+ * While a run is active the button is dual-purpose: a tap queues the typed
+ * text for the next turn, a long-press steers it into the running turn now
+ * (halting the current turn). With an empty composer it is the red Stop.
+ */
 @Composable
 private fun SendStopButton(
     running: Boolean,
     canSend: Boolean,
     onSend: () -> Unit,
+    onSteer: () -> Unit,
     onStop: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1247,18 +1265,31 @@ private fun SendStopButton(
             )
         }
     } else {
+        val haptics = LocalHapticFeedback.current
         Box(
             modifier =
                 modifier
                     .size(SEND_SIZE)
                     .clip(CircleShape)
                     .background(if (canSend) NewTheme.Primary else NewTheme.PrimaryDisabled)
-                    .clickable(enabled = canSend, onClickLabel = "Send", onClick = onSend),
+                    .combinedClickable(
+                        enabled = canSend,
+                        onClickLabel = "Send",
+                        onLongClickLabel = if (running) "Steer run" else null,
+                        onClick = onSend,
+                        onLongClick = {
+                            if (running) {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onSteer()
+                            }
+                        },
+                    ),
             contentAlignment = Alignment.Center,
         ) {
             androidx.compose.material3.Icon(
                 TablerIcons.Outline.ArrowUp,
-                contentDescription = null,
+                contentDescription =
+                    if (running) "Send (queues for next turn); long-press to steer" else null,
                 tint = if (canSend) NewTheme.OnPrimary else NewTheme.TextMuted,
                 modifier = Modifier.size(15.dp),
             )

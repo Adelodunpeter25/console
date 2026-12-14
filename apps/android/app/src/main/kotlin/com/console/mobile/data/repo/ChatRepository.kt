@@ -960,6 +960,72 @@ class ChatRepository(
         }
     }
 
+    /**
+     * Steer the active turn with the freshly typed composer text (POST
+     * /api/sessions/:id/steer): the run halts and this prompt runs next. A
+     * prompt already queued stays staged behind it. If the run settles first
+     * the steer 404s, so the prompt is queued instead of lost.
+     */
+    fun steerComposerPrompt(sessionId: String) {
+        val session = chats.get(sessionId)
+        val prompt = session.input.trim()
+        if (prompt.isEmpty() || !session.running) return
+        val view = sessions.getView(sessionId)
+        val body =
+            RunPromptDto(
+                prompt = com.console.mobile.core.util.sentPromptText(prompt),
+                modelId = view.sessionModelId,
+                provider = view.sessionProvider,
+                approvalMode = view.approvalMode.takeIf { it.isNotBlank() },
+                thinkingLevel =
+                    providerRepo?.validThinkingLevel(serverOf(sessionId), view.sessionProvider, view.sessionModelId, view.thinkingLevel)
+                        ?: view.thinkingLevel.takeIf { providerRepo == null },
+                attachments = session.attachments,
+                contextFiles = mentionPaths(prompt),
+            )
+        // Snapshot the draft so only this text is cleared on success; any
+        // newer typing meanwhile is the user's newer draft and stays.
+        val typedInput = session.input
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { apiFor(sessionId).steerRun(sessionId, body) }
+                // Clear only the text that was steered; newer typing survives.
+                chats.update(sessionId) { current ->
+                    if (current.input == typedInput) {
+                        current.copy(input = "", draftUpdatedAt = null, attachments = emptyList())
+                    } else {
+                        current
+                    }
+                }
+                flushDraft(sessionId)
+                if (controllers[sessionId]?.isActive != true) {
+                    chats.update(sessionId) { it.copy(running = false) }
+                    attachServerRun(sessionId)
+                } else {
+                    chats.update(sessionId) { it.copy(running = true) }
+                    sessions.setStatus(sessionId, SessionStatus.Working)
+                }
+            } catch (e: Exception) {
+                // The run ended mid-flight (or the steer never landed): queue
+                // the prompt so it is not lost, then say so. The composer
+                // still holds it unless the user typed something newer.
+                try {
+                    withContext(Dispatchers.IO) { apiFor(sessionId).queuePrompt(sessionId, body) }
+                    chats.update(sessionId) { current ->
+                        if (current.input == typedInput) {
+                            current.copy(input = "", draftUpdatedAt = null, attachments = emptyList())
+                        } else {
+                            current
+                        }
+                    }
+                    flushDraft(sessionId)
+                } catch (_: Exception) {
+                }
+                markError(sessionId, "Couldn't steer the run, so the prompt was queued instead: " + (e.message ?: "steer failed"))
+            }
+        }
+    }
+
     /** Steer active turn immediately with the queued prompt (POST /api/sessions/:id/steer). */
     fun steerQueuedPrompt(sessionId: String) {
         val session = chats.get(sessionId)

@@ -659,6 +659,7 @@ fun ChatScreen(
                                         transcriptScroll.scrollToBottom(scope)
                                     }
                                 },
+                                onSteer = { AppContainer.chatRepository.steerComposerPrompt(sessionId) },
                                 onStop = { AppContainer.chatRepository.abort(sessionId) },
                             )
                         }
