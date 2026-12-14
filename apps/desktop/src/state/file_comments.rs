@@ -281,7 +281,7 @@ impl ConsoleDesktopApp {
     fn comment_snippet(&self, path: &str, old_side: bool, start: u32, end: u32) -> String {
         let take = (end.saturating_sub(start) + 1).min(3) as usize;
         let snippet = if old_side || !self.open_file_contents.contains_key(path) {
-            let Some((diff, _)) = self.open_diff_contents.get(path) else {
+            let Some(diff) = self.open_diff_contents.get(path) else {
                 return String::new();
             };
             diff.lines

@@ -378,10 +378,10 @@ pub struct ConsoleDesktopApp {
     /// per file on expand, so nothing is carried eagerly.
     pub(crate) changes_review_data:
         std::collections::HashMap<String, Rc<[console_core::types::ChangesRow]>>,
-    /// Raw patch per expanded row, keyed by `<tab id>|<path>`. Fetched on
+    /// Server-parsed patch per expanded row, keyed by `<tab id>|<path>`. Fetched on
     /// expand rather than with the file list, so opening the tab costs one
     /// request regardless of how many files changed.
-    pub(crate) changes_review_diffs: std::collections::HashMap<String, String>,
+    pub(crate) changes_review_diffs: std::collections::HashMap<String, console_core::ParsedDiff>,
     /// Patches whose fetch failed, keyed like `changes_review_diffs`. Without
     /// this a failure is indistinguishable from "still loading", and the row
     /// spins forever waiting for a patch that is never coming.
@@ -459,7 +459,7 @@ pub struct ConsoleDesktopApp {
     pub file_media_views:
         std::collections::HashMap<String, gpui::Entity<console_ui::FileMediaView>>,
     pub svg_preview_mode: std::collections::HashMap<String, console_ui::SvgViewMode>,
-    pub open_diff_contents: std::collections::HashMap<String, (console_core::DiffResult, String)>,
+    pub open_diff_contents: std::collections::HashMap<String, console_core::DiffResult>,
     pub viewer_list_states: std::collections::HashMap<String, ListState>,
     pub viewer_scrollbar_states:
         std::collections::HashMap<String, std::rc::Rc<console_ui::ScrollbarState>>,

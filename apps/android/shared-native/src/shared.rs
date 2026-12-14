@@ -25,12 +25,11 @@ use console_shared::change_summary::{self, ChangeSummary};
 use console_shared::composer::bubble;
 use console_shared::composer::mentions::{self, ComposerMention};
 use console_shared::composer::trigger::{self, ComposerTriggerKind};
-use console_shared::diff::{self, DiffLineKind, DiffResult};
 use console_shared::git_badges::{self, ChangedFile, GitBadge, GitBadgeRole};
 use console_shared::throughput;
 use console_shared::usage::UsageTone;
 use console_shared::{
-    cursors, format, host, icons, markdown, page_title, pairing, path, realtime, session_groups,
+    cursors, format, host, markdown, page_title, pairing, path, realtime, session_groups,
     time, tool, update, usage,
 };
 use jni::objects::{JBooleanArray, JClass, JIntArray, JLongArray, JObjectArray, JString};
@@ -43,7 +42,7 @@ const VERSION: u16 = 1;
 
 /// Bumped whenever a symbol is added, removed, or changes shape. Kotlin's
 /// `SharedNative.EXPECTED_ABI` must match.
-const ABI_VERSION: jint = 11;
+const ABI_VERSION: jint = 13;
 
 
 struct Frame(Vec<u8>);
@@ -70,22 +69,6 @@ impl Frame {
     fn str(&mut self, v: &str) -> &mut Self {
         self.u32(v.len() as u32);
         self.0.extend_from_slice(v.as_bytes());
-        self
-    }
-    fn diff(&mut self, result: &DiffResult) -> &mut Self {
-        self.u32(result.added as u32)
-            .u32(result.removed as u32)
-            .u32(result.lines.len() as u32);
-        for line in &result.lines {
-            self.u8(match line.kind {
-                DiffLineKind::Context => 0,
-                DiffLineKind::Added => 1,
-                DiffLineKind::Removed => 2,
-            });
-            self.i32(line.old_no.map_or(-1, |n| n as i32));
-            self.i32(line.new_no.map_or(-1, |n| n as i32));
-            self.str(&line.text);
-        }
         self
     }
     /// A badge as the pair Kotlin draws: the letter, then the role that says
@@ -160,35 +143,7 @@ pub extern "system" fn Java_com_console_mobile_SharedNative_closeHanging(
     })
 }
 
-/// `SharedNative.fileIconKey(pathOrName)`.
-#[no_mangle]
-pub extern "system" fn Java_com_console_mobile_SharedNative_fileIconKey(
-    mut env: JNIEnv,
-    _class: JClass,
-    path: JString,
-) -> jstring {
-    crate::init_logging();
-    crate::guard(std::ptr::null_mut(), || {
-        let key = read(&mut env, &path).map(|p| icons::file_icon_key(&p).to_owned());
-        text(&mut env, key)
-    })
-}
 
-/// `SharedNative.languageIconKey(tag)` — or `null` for an unknown tag.
-#[no_mangle]
-pub extern "system" fn Java_com_console_mobile_SharedNative_languageIconKey(
-    mut env: JNIEnv,
-    _class: JClass,
-    tag: JString,
-) -> jstring {
-    crate::init_logging();
-    crate::guard(std::ptr::null_mut(), || {
-        let key = read(&mut env, &tag)
-            .and_then(|t| icons::language_icon_key(&t))
-            .map(str::to_owned);
-        text(&mut env, key)
-    })
-}
 
 /// `SharedNative.formatContextWindow(tokens)`.
 #[no_mangle]
@@ -305,45 +260,6 @@ pub extern "system" fn Java_com_console_mobile_SharedNative_hostPort(
     crate::guard(std::ptr::null_mut(), || {
         let host = read(&mut env, &address).map(|a| pairing::host_port(&a));
         text(&mut env, host)
-    })
-}
-
-/// `SharedNative.diffLines(old, new, context)` — framed diff.
-#[no_mangle]
-pub extern "system" fn Java_com_console_mobile_SharedNative_diffLines(
-    mut env: JNIEnv,
-    _class: JClass,
-    old: JString,
-    new: JString,
-    context: jint,
-) -> jbyteArray {
-    crate::init_logging();
-    crate::guard(std::ptr::null_mut(), || {
-        let (Some(old), Some(new)) = (read(&mut env, &old), read(&mut env, &new)) else {
-            return std::ptr::null_mut();
-        };
-        let result = diff::diff_lines(&old, &new, context.max(0) as usize);
-        let mut out = Frame::new();
-        out.diff(&result);
-        frame(&mut env, out)
-    })
-}
-
-/// `SharedNative.parseUnifiedDiff(raw)` — framed diff.
-#[no_mangle]
-pub extern "system" fn Java_com_console_mobile_SharedNative_parseUnifiedDiff(
-    mut env: JNIEnv,
-    _class: JClass,
-    raw: JString,
-) -> jbyteArray {
-    crate::init_logging();
-    crate::guard(std::ptr::null_mut(), || {
-        let Some(raw) = read(&mut env, &raw) else {
-            return std::ptr::null_mut();
-        };
-        let mut out = Frame::new();
-        out.diff(&diff::parse_unified_diff(&raw));
-        frame(&mut env, out)
     })
 }
 

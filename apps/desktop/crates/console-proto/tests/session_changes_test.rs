@@ -21,7 +21,6 @@ fn decodes_golden_changes_fixture() {
     assert_eq!(change.turn_index, 3);
     assert_eq!(change.additions, 10);
     assert_eq!(change.deletions, 2);
-    assert_eq!(change.diff_text.as_deref(), Some("--- a\n"));
     assert!(change.parsed_diff.is_some());
     assert!(change.reviewed);
     assert_eq!(change.updated_at, 1700000000000);
@@ -32,7 +31,6 @@ fn decodes_golden_changes_fixture() {
 fn decodes_golden_diff_fixture() {
     let msg: SessionFileChangeDiff =
         serde_json::from_str(fixture("change_diff.json").trim()).expect("decode diff");
-    assert_eq!(msg.diff_text, "--- a\n");
     assert!(msg.parsed_diff.is_some());
 }
 

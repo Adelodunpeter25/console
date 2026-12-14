@@ -969,7 +969,9 @@ impl ConsoleDesktopApp {
         let project_id = known_project_id
             .clone()
             .unwrap_or_else(|| self.pane_workspace_key(pane_id));
-        let provider = self.provider_for_session(&session_id);
+        let provider = known_session
+            .and_then(|s| (!s.provider.is_empty()).then(|| s.provider.clone()))
+            .or_else(|| self.provider_for_session(&session_id));
         if known_project_id.is_some()
             && let Some(state) = self.workspace_pane_states.get_mut(pane_id)
         {

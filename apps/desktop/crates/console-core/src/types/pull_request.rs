@@ -6,6 +6,6 @@
 pub use console_proto::{
     LinkedPullRequest, LinkedSession, MergePullRequestResponse, PullRequestCheck,
     PullRequestComment, PullRequestDetail, PullRequestFile, PullRequestFileDiffResponse,
-    PullRequestFilesResponse, PullRequestListResponse, PullRequestReview,
-    PullRequestSummary, SessionPullRequestsResponse,
+    PullRequestFilesResponse, PullRequestListResponse, PullRequestReview, PullRequestSummary,
+    SessionPullRequestsResponse,
 };

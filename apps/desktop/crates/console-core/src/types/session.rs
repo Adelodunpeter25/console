@@ -39,6 +39,7 @@ pub fn session_list_item_from_header(h: &SessionHeader) -> SessionListItem {
         row_status: h.row_status.clone(),
         read_action: h.read_action.clone(),
         slug: h.slug.clone(),
+        provider: h.provider.clone(),
     }
 }
 

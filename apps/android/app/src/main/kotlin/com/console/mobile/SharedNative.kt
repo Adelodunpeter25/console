@@ -30,7 +30,7 @@ import java.nio.ByteOrder
  */
 object SharedNative {
     /** Must match `ABI_VERSION` in `shared-native/src/shared.rs`. */
-    const val EXPECTED_ABI = 11
+    const val EXPECTED_ABI = 13
 
     /** Framed payloads start with `"CSHR"` and this version. */
     private const val MAGIC = 0x4353_4852
@@ -51,10 +51,6 @@ object SharedNative {
 
     private external fun closeHanging(text: String): String?
 
-    private external fun fileIconKey(path: String): String?
-
-    private external fun languageIconKey(tag: String): String?
-
     private external fun formatContextWindow(tokens: Int): String?
 
     private external fun formatModelName(id: String): String?
@@ -72,14 +68,6 @@ object SharedNative {
     private external fun nativeIrohTunnel(nodeId: String): String?
 
     private external fun nativeResetIrohTunnel(nodeId: String)
-
-    private external fun diffLines(
-        old: String,
-        new: String,
-        context: Int,
-    ): ByteArray?
-
-    private external fun parseUnifiedDiff(raw: String): ByteArray?
 
     private external fun nativeParseReadFileOutput(raw: String): ByteArray?
 
@@ -330,14 +318,6 @@ object SharedNative {
         return badges
     }
 
-    // ── Icons ─────────────────────────────────────────────────────────────
-
-    /** Icon key (`rust`, `typescript`, ...) for a path or file name; `file` when unknown. */
-    fun fileIcon(pathOrName: String): String = (if (available) fileIconKey(pathOrName) else null) ?: "file"
-
-    /** Icon key for a code-fence language tag, or null when there is none. */
-    fun languageIcon(tag: String): String? = if (available) languageIconKey(tag) else null
-
     // ── Formatting ────────────────────────────────────────────────────────
 
     fun contextWindow(tokens: Int): String? = if (available) formatContextWindow(tokens) else null
@@ -411,16 +391,6 @@ object SharedNative {
         val diff: Diff,
     )
 
-    /** Diff of two texts with [context] unchanged lines around each change. */
-    fun diff(
-        old: String,
-        new: String,
-        context: Int = 3,
-    ): Diff = decodeDiff(if (available) diffLines(old, new, context) else null)
-
-    /** Parse the unified diff the server produced (Changes tab, review sheet). */
-    fun parseDiff(raw: String): Diff = decodeDiff(if (available) parseUnifiedDiff(raw) else null)
-
     /** Convert a server-parsed diff (console.v1.ParsedDiff) to the display model. */
     fun diffFromParsed(parsed: console.v1.ParsedDiff?): Diff {
         parsed ?: return Diff.EMPTY
@@ -440,11 +410,6 @@ object SharedNative {
             added = parsed.added,
             removed = parsed.removed,
         )
-    }
-
-    private fun decodeDiff(bytes: ByteArray?): Diff {
-        val reader = bytes?.let(::Reader)?.takeIf { it.valid } ?: return Diff.EMPTY
-        return reader.diff()
     }
 
     /** Host side of an http(s) or bare URL; null when there is no remote host. */
@@ -793,24 +758,6 @@ object SharedNative {
             val bytes = ByteArray(size)
             buffer.get(bytes)
             return String(bytes, Charsets.UTF_8)
-        }
-
-        fun diff(): Diff {
-            val added = u32()
-            val removed = u32()
-            val lines =
-                List(u32()) {
-                    val kind =
-                        when (u8()) {
-                            1 -> DiffKind.Added
-                            2 -> DiffKind.Removed
-                            else -> DiffKind.Context
-                        }
-                    val old = buffer.int
-                    val new = buffer.int
-                    DiffLine(kind, str(), old.takeIf { it >= 0 }, new.takeIf { it >= 0 })
-                }
-            return Diff(lines, added, removed)
         }
 
         fun badge(): GitBadgeInfo {

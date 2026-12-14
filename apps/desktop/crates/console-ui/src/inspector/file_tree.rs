@@ -198,8 +198,11 @@ impl FileTreeView {
                             }
                         } else {
                             match &node.icon_key {
-                                Some(k) if !k.is_empty() => file_type_icon_for_key(k, 14.0).into_any_element(),
-                                _ => file_icon(file_icon_for_name(&node.name), 14.0).into_any_element(),
+                                Some(k) if !k.is_empty() => {
+                                    file_type_icon_for_key(k, 14.0).into_any_element()
+                                }
+                                _ => file_icon(file_icon_for_name(&node.name), 14.0)
+                                    .into_any_element(),
                             }
                         },
                     ))

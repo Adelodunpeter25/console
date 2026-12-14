@@ -771,20 +771,18 @@ impl ConsoleDesktopApp {
 
         // A tab restored from disk has no diff loaded; fetch it once.
         if !self.open_diff_contents.contains_key(&path) {
-            self.open_diff_contents.insert(
-                path.clone(),
-                (console_core::DiffResult::default(), String::new()),
-            );
+            self.open_diff_contents
+                .insert(path.clone(), console_core::DiffResult::default());
             self.load_diff_for_tab(pane_id, path.clone(), cx);
         }
 
-        let (diff_result, raw_diff) = self
+        let diff_result = self
             .open_diff_contents
             .get(&path)
             .cloned()
-            .unwrap_or_else(|| (console_core::DiffResult::default(), String::new()));
+            .unwrap_or_default();
         let theme = Theme::current(cx);
-        let diff_view = self.get_or_build_diff_view(&path, &diff_result, &raw_diff, &theme, cx);
+        let diff_view = self.get_or_build_diff_view(&path, &diff_result, &theme, cx);
         self.sync_diff_comments(pane_id, &path, &diff_view, None, window, cx);
         // No composer here either — same as the file tab: the chat pane
         // beside this split is where prompts are sent from.
@@ -1150,11 +1148,7 @@ impl ConsoleDesktopApp {
                             commit.as_deref(),
                             &row.path,
                         );
-                        row.diff_text = self
-                            .changes_review_diffs
-                            .get(&key)
-                            .filter(|text| !text.trim().is_empty())
-                            .cloned();
+                        row.parsed_diff = self.changes_review_diffs.get(&key).cloned();
                         row.diff_failed = self.changes_review_diff_errors.contains(&key);
                         row
                     })

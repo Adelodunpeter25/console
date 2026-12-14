@@ -3,7 +3,6 @@
 //! and the tool-call edit rows all render diffs through this one component,
 //! so they look and behave the same.
 
-use console_core::utils::diff::parse_unified_diff;
 use console_core::utils::diff_result_from_proto;
 use editor_ui::{DiffLine, DiffLineKind, DiffResult, DiffState, FontConfig};
 use gpui::{
@@ -62,11 +61,6 @@ pub struct EditorDiff {
     pub commentable_lines: std::rc::Rc<std::collections::HashSet<(bool, u32)>>,
 }
 
-/// Convert a raw unified diff into the editor's diff model.
-pub fn editor_diff_result(raw: &str) -> DiffResult {
-    editor_diff_from_parsed(&parse_unified_diff(raw))
-}
-
 /// Convert an already-parsed diff into the editor's diff model.
 pub fn editor_diff_from_parsed(parsed: &console_core::DiffResult) -> DiffResult {
     let mut added = 0;
@@ -114,7 +108,14 @@ pub fn build_editor_diff_capped_from_parsed(
     let total = result.lines.len();
     result.lines.truncate(max_lines);
     (
-        build_from_result_sized(editor_diff_from_parsed(&result), path, theme, 12.0, DIFF_LINE_HEIGHT, cx),
+        build_from_result_sized(
+            editor_diff_from_parsed(&result),
+            path,
+            theme,
+            12.0,
+            DIFF_LINE_HEIGHT,
+            cx,
+        ),
         total,
     )
 }
@@ -126,61 +127,18 @@ pub fn build_editor_diff_from_proto_parsed(
     theme: &Theme,
     cx: &mut App,
 ) -> EditorDiff {
-    build_from_result(editor_diff_from_parsed(&diff_result_from_proto(parsed)), path, theme, cx)
-}
-
-/// Build an editor diff view for a raw unified diff with the same settings
-/// the Diff tab uses: the app's editor font, the theme's syntax preset, the
-/// file's language, no wrapping.
-pub fn build_editor_diff(raw: &str, path: &str, theme: &Theme, cx: &mut App) -> EditorDiff {
-    build_from_result(editor_diff_result(raw), path, theme, cx)
-}
-
-/// [`build_editor_diff`] keeping only the first `max_lines` diff lines, for
-/// previews. Returns the view and the diff's true line count, so the caller
-/// can say how much was left out. Truncating before the view is built keeps
-/// the widest-line scan and the first-open work bounded for huge diffs.
-pub fn build_editor_diff_capped(
-    raw: &str,
-    path: &str,
-    theme: &Theme,
-    max_lines: usize,
-    cx: &mut App,
-) -> (EditorDiff, usize) {
-    build_editor_diff_capped_sized(raw, path, theme, max_lines, 12.0, DIFF_LINE_HEIGHT, cx)
-}
-
-/// [`build_editor_diff_capped`] with its own text size and row height, for
-/// views that are not laid out at the default 12px / 20px.
-pub fn build_editor_diff_capped_sized(
-    raw: &str,
-    path: &str,
-    theme: &Theme,
-    max_lines: usize,
-    font_size: f32,
-    line_height: f32,
-    cx: &mut App,
-) -> (EditorDiff, usize) {
-    let mut parsed = parse_unified_diff(raw);
-    let total = parsed.lines.len();
-    parsed.lines.truncate(max_lines);
-    (
-        build_from_result_sized(
-            editor_diff_from_parsed(&parsed),
-            path,
-            theme,
-            font_size,
-            line_height,
-            cx,
-        ),
-        total,
+    build_from_result(
+        editor_diff_from_parsed(&diff_result_from_proto(parsed)),
+        path,
+        theme,
+        cx,
     )
 }
 
-/// [`build_editor_diff`] with its own text size and row height, without
-/// truncating lines.
-pub fn build_editor_diff_sized(
-    raw: &str,
+/// Build an editor diff view for a server-parsed diff with an explicit
+/// font size and row height (the review tab's density).
+pub fn build_editor_diff_sized_from_parsed(
+    parsed: &console_core::ParsedDiff,
     path: &str,
     theme: &Theme,
     font_size: f32,
@@ -188,7 +146,7 @@ pub fn build_editor_diff_sized(
     cx: &mut App,
 ) -> EditorDiff {
     build_from_result_sized(
-        editor_diff_result(raw),
+        editor_diff_from_parsed(&diff_result_from_proto(parsed)),
         path,
         theme,
         font_size,

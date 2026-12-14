@@ -11,6 +11,5 @@ workspace = true
 # via apps/android/shared-native). No runtime, no network, no UI.
 [dependencies]
 serde_json = { workspace = true }
-similar = { workspace = true }
 
 

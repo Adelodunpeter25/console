@@ -142,7 +142,7 @@ func RegisterGitRoutes(app *fiber.App, git *gitsvc.GitService, watch *fs.FsWatch
 				return fail(c, err)
 			}
 			return okProto(c, &consolev1.GitDiffResponse{
-				Path: filePath, Diff: diff, CommitSha: proto.String(commit),
+				Path: filePath, CommitSha: proto.String(commit),
 				ParsedDiff: diffsvc.DiffText(diff),
 			})
 		}
@@ -150,7 +150,7 @@ func RegisterGitRoutes(app *fiber.App, git *gitsvc.GitService, watch *fs.FsWatch
 		if err != nil {
 			return fail(c, err)
 		}
-		return okProto(c, &consolev1.GitDiffResponse{Path: filePath, Diff: diff, ParsedDiff: diffsvc.DiffText(diff)})
+		return okProto(c, &consolev1.GitDiffResponse{Path: filePath, ParsedDiff: diffsvc.DiffText(diff)})
 	})
 
 	// GET /api/git/log?path=&limit=&before=&q=

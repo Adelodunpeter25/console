@@ -41,9 +41,6 @@ pub struct ChangesRow {
     pub status: &'static str,
     pub additions: u32,
     pub deletions: u32,
-    /// The file's patch, filled in when its row expands. Empty until then:
-    /// expanded rows in the review tab are the only consumer.
-    pub diff_text: Option<String>,
     /// Server-parsed diff lines, filled in when the row expands.
     pub parsed_diff: Option<console_proto::ParsedDiff>,
     /// Server file-type icon key (see GitFileEntry.icon_key).
@@ -87,7 +84,6 @@ pub fn git_change_rows(files: &[GitFileEntry], repo_path: Option<&str>) -> Vec<C
                 status: git_status_letter(&f.status),
                 additions: f.additions.unwrap_or(0),
                 deletions: f.deletions.unwrap_or(0),
-                diff_text: None,
                 parsed_diff: None,
                 icon_key: f.icon_key.clone(),
                 diff_failed: false,

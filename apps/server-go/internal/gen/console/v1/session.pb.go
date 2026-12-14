@@ -342,7 +342,10 @@ type SessionListItem struct {
 	RowStatus    string                 `protobuf:"bytes,15,opt,name=row_status,json=rowStatus,proto3" json:"row_status,omitempty"`
 	ReadAction   *string                `protobuf:"bytes,16,opt,name=read_action,json=readAction,proto3,oneof" json:"read_action,omitempty"`
 	// Lowercase slug of title, for $chat-ref autocomplete (see SessionHeader.slug).
-	Slug          string `protobuf:"bytes,17,opt,name=slug,proto3" json:"slug,omitempty"`
+	Slug string `protobuf:"bytes,17,opt,name=slug,proto3" json:"slug,omitempty"`
+	// Provider id (see SessionHeader.provider), so list rows and the command
+	// palette can show the provider mark without opening the chat.
+	Provider      string `protobuf:"bytes,18,opt,name=provider,proto3" json:"provider,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -492,6 +495,13 @@ func (x *SessionListItem) GetReadAction() string {
 func (x *SessionListItem) GetSlug() string {
 	if x != nil {
 		return x.Slug
+	}
+	return ""
+}
+
+func (x *SessionListItem) GetProvider() string {
+	if x != nil {
+		return x.Provider
 	}
 	return ""
 }
@@ -716,14 +726,12 @@ type SessionFileChange struct {
 	Status    string                 `protobuf:"bytes,3,opt,name=status,proto3" json:"status,omitempty"`
 	Additions uint32                 `protobuf:"varint,4,opt,name=additions,proto3" json:"additions,omitempty"`
 	Deletions uint32                 `protobuf:"varint,5,opt,name=deletions,proto3" json:"deletions,omitempty"`
-	DiffText  *string                `protobuf:"bytes,6,opt,name=diff_text,json=diffText,proto3,oneof" json:"diff_text,omitempty"`
 	Reviewed  bool                   `protobuf:"varint,7,opt,name=reviewed,proto3" json:"reviewed,omitempty"`
 	UpdatedAt int64                  `protobuf:"varint,8,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
 	// Id of the user message that started the turn (empty for legacy rows).
 	UserMessageId string  `protobuf:"bytes,9,opt,name=user_message_id,json=userMessageId,proto3" json:"user_message_id,omitempty"`
 	ToolCallId    *string `protobuf:"bytes,10,opt,name=tool_call_id,json=toolCallId,proto3,oneof" json:"tool_call_id,omitempty"`
-	// Server-parsed diff for display. diff_text remains during the client
-	// migration and is dropped once every client renders parsed lines.
+	// Server-parsed diff for display.
 	ParsedDiff    *ParsedDiff `protobuf:"bytes,11,opt,name=parsed_diff,json=parsedDiff,proto3,oneof" json:"parsed_diff,omitempty"`
 	IconKey       *string     `protobuf:"bytes,12,opt,name=icon_key,json=iconKey,proto3,oneof" json:"icon_key,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -795,13 +803,6 @@ func (x *SessionFileChange) GetDeletions() uint32 {
 	return 0
 }
 
-func (x *SessionFileChange) GetDiffText() string {
-	if x != nil && x.DiffText != nil {
-		return *x.DiffText
-	}
-	return ""
-}
-
 func (x *SessionFileChange) GetReviewed() bool {
 	if x != nil {
 		return x.Reviewed
@@ -846,7 +847,6 @@ func (x *SessionFileChange) GetIconKey() string {
 
 type SessionFileChangeDiff struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	DiffText      string                 `protobuf:"bytes,1,opt,name=diff_text,json=diffText,proto3" json:"diff_text,omitempty"`
 	ParsedDiff    *ParsedDiff            `protobuf:"bytes,2,opt,name=parsed_diff,json=parsedDiff,proto3,oneof" json:"parsed_diff,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -880,13 +880,6 @@ func (x *SessionFileChangeDiff) ProtoReflect() protoreflect.Message {
 // Deprecated: Use SessionFileChangeDiff.ProtoReflect.Descriptor instead.
 func (*SessionFileChangeDiff) Descriptor() ([]byte, []int) {
 	return file_console_v1_session_proto_rawDescGZIP(), []int{8}
-}
-
-func (x *SessionFileChangeDiff) GetDiffText() string {
-	if x != nil {
-		return x.DiffText
-	}
-	return ""
 }
 
 func (x *SessionFileChangeDiff) GetParsedDiff() *ParsedDiff {
@@ -1972,7 +1965,7 @@ const file_console_v1_session_proto_rawDesc = "" +
 	"\v_settled_atB\x0f\n" +
 	"\r_launch_stateB\x0f\n" +
 	"\r_launch_errorB\x0e\n" +
-	"\f_read_action\"\x80\x05\n" +
+	"\f_read_action\"\x9c\x05\n" +
 	"\x0fSessionListItem\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x10\n" +
@@ -1998,7 +1991,8 @@ const file_console_v1_session_proto_rawDesc = "" +
 	"row_status\x18\x0f \x01(\tR\trowStatus\x12$\n" +
 	"\vread_action\x18\x10 \x01(\tH\x05R\n" +
 	"readAction\x88\x01\x01\x12\x12\n" +
-	"\x04slug\x18\x11 \x01(\tR\x04slugB\r\n" +
+	"\x04slug\x18\x11 \x01(\tR\x04slug\x12\x1a\n" +
+	"\bprovider\x18\x12 \x01(\tR\bproviderB\r\n" +
 	"\v_project_idB\r\n" +
 	"\v_deleted_atB\f\n" +
 	"\n" +
@@ -2017,35 +2011,31 @@ const file_console_v1_session_proto_rawDesc = "" +
 	"\asettled\x18\x02 \x01(\bR\asettled\"a\n" +
 	"\x1eSessionPermanentDeleteResponse\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12/\n" +
-	"\x13permanently_deleted\x18\x02 \x01(\bR\x12permanentlyDeleted\"\xe0\x03\n" +
+	"\x13permanently_deleted\x18\x02 \x01(\bR\x12permanentlyDeleted\"\xc1\x03\n" +
 	"\x11SessionFileChange\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1d\n" +
 	"\n" +
 	"turn_index\x18\x02 \x01(\rR\tturnIndex\x12\x16\n" +
 	"\x06status\x18\x03 \x01(\tR\x06status\x12\x1c\n" +
 	"\tadditions\x18\x04 \x01(\rR\tadditions\x12\x1c\n" +
-	"\tdeletions\x18\x05 \x01(\rR\tdeletions\x12 \n" +
-	"\tdiff_text\x18\x06 \x01(\tH\x00R\bdiffText\x88\x01\x01\x12\x1a\n" +
+	"\tdeletions\x18\x05 \x01(\rR\tdeletions\x12\x1a\n" +
 	"\breviewed\x18\a \x01(\bR\breviewed\x12\x1d\n" +
 	"\n" +
 	"updated_at\x18\b \x01(\x03R\tupdatedAt\x12&\n" +
 	"\x0fuser_message_id\x18\t \x01(\tR\ruserMessageId\x12%\n" +
 	"\ftool_call_id\x18\n" +
-	" \x01(\tH\x01R\n" +
+	" \x01(\tH\x00R\n" +
 	"toolCallId\x88\x01\x01\x12<\n" +
-	"\vparsed_diff\x18\v \x01(\v2\x16.console.v1.ParsedDiffH\x02R\n" +
+	"\vparsed_diff\x18\v \x01(\v2\x16.console.v1.ParsedDiffH\x01R\n" +
 	"parsedDiff\x88\x01\x01\x12\x1e\n" +
-	"\bicon_key\x18\f \x01(\tH\x03R\aiconKey\x88\x01\x01B\f\n" +
-	"\n" +
-	"_diff_textB\x0f\n" +
+	"\bicon_key\x18\f \x01(\tH\x02R\aiconKey\x88\x01\x01B\x0f\n" +
 	"\r_tool_call_idB\x0e\n" +
 	"\f_parsed_diffB\v\n" +
-	"\t_icon_key\"\x82\x01\n" +
-	"\x15SessionFileChangeDiff\x12\x1b\n" +
-	"\tdiff_text\x18\x01 \x01(\tR\bdiffText\x12<\n" +
+	"\t_icon_keyJ\x04\b\x06\x10\aR\tdiff_text\"v\n" +
+	"\x15SessionFileChangeDiff\x12<\n" +
 	"\vparsed_diff\x18\x02 \x01(\v2\x16.console.v1.ParsedDiffH\x00R\n" +
 	"parsedDiff\x88\x01\x01B\x0e\n" +
-	"\f_parsed_diff\"e\n" +
+	"\f_parsed_diffJ\x04\b\x01\x10\x02R\tdiff_text\"e\n" +
 	"\x11FileChangeSummary\x12\x14\n" +
 	"\x05files\x18\x01 \x01(\rR\x05files\x12\x1c\n" +
 	"\tadditions\x18\x02 \x01(\rR\tadditions\x12\x1c\n" +

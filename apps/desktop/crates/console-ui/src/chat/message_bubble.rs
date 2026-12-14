@@ -144,7 +144,11 @@ impl UserMessageBubble {
     }
 
     /// Server-resolved display text + mention chips (loaded turns).
-    pub fn resolved(mut self, display_text: Option<String>, mentions: Vec<console_core::MessageMention>) -> Self {
+    pub fn resolved(
+        mut self,
+        display_text: Option<String>,
+        mentions: Vec<console_core::MessageMention>,
+    ) -> Self {
         self.display_text = display_text;
         self.mentions = mentions;
         self
@@ -219,43 +223,46 @@ impl RenderOnce for UserMessageBubble {
         // Loaded turns carry server-resolved display text + mentions:
         // file-comment blocks are stripped into chips and chip ranges are
         // precomputed. Live/optimistic messages resolve locally.
-        let (message_text, mentions, file_comments): (String, Vec<InlineFileMention>, Vec<console_core::MessageMention>) =
-            match &self.display_text {
-                Some(display) => {
-                    let inline: Vec<InlineFileMention> = self
-                        .mentions
-                        .iter()
-                        .filter(|m| m.kind.as_deref() != Some("file_comment"))
-                        .map(|m| InlineFileMention {
-                            range: (m.start as usize)..(m.end as usize),
-                            path: m.path.clone(),
-                        })
-                        .collect();
-                    let comments: Vec<console_core::MessageMention> = self
-                        .mentions
-                        .iter()
-                        .filter(|m| m.kind.as_deref() == Some("file_comment"))
-                        .cloned()
-                        .collect();
-                    (display.clone(), inline, comments)
-                }
-                None => {
-                    let (body_text, comments) =
-                        console_shared::composer::file_comments::split_file_comments(&self.content);
-                    let (text, inline) = message_text_with_mentions(&body_text, &self.context_files);
-                    let comments = comments
-                        .into_iter()
-                        .map(|c| console_core::MessageMention {
-                            path: c.path,
-                            lines: Some(c.lines),
-                            comment: Some(c.text),
-                            kind: Some("file_comment".to_string()),
-                            ..Default::default()
-                        })
-                        .collect();
-                    (text, inline, comments)
-                }
-            };
+        let (message_text, mentions, file_comments): (
+            String,
+            Vec<InlineFileMention>,
+            Vec<console_core::MessageMention>,
+        ) = match &self.display_text {
+            Some(display) => {
+                let inline: Vec<InlineFileMention> = self
+                    .mentions
+                    .iter()
+                    .filter(|m| m.kind.as_deref() != Some("file_comment"))
+                    .map(|m| InlineFileMention {
+                        range: (m.start as usize)..(m.end as usize),
+                        path: m.path.clone(),
+                    })
+                    .collect();
+                let comments: Vec<console_core::MessageMention> = self
+                    .mentions
+                    .iter()
+                    .filter(|m| m.kind.as_deref() == Some("file_comment"))
+                    .cloned()
+                    .collect();
+                (display.clone(), inline, comments)
+            }
+            None => {
+                let (body_text, comments) =
+                    console_shared::composer::file_comments::split_file_comments(&self.content);
+                let (text, inline) = message_text_with_mentions(&body_text, &self.context_files);
+                let comments = comments
+                    .into_iter()
+                    .map(|c| console_core::MessageMention {
+                        path: c.path,
+                        lines: Some(c.lines),
+                        comment: Some(c.text),
+                        kind: Some("file_comment".to_string()),
+                        ..Default::default()
+                    })
+                    .collect();
+                (text, inline, comments)
+            }
+        };
         let has_text = !message_text.is_empty();
         let has_content = has_text || !file_comments.is_empty();
         let comment_chips = (!file_comments.is_empty()).then(|| {

@@ -10,7 +10,6 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use console_core::{ActivityEvent, FileDiff, ToolCall, ToolCallEntry, ToolResult};
-use console_shared::diff::parse_unified_diff;
 use console_shared::tool::argument_path as shared_argument_path;
 use console_shared::tool::parse_read_file_output as shared_parse_read_file_output;
 use console_shared::tool::result_text as shared_result_text;
@@ -48,7 +47,6 @@ pub struct ToolCallChange {
     pub turn_index: u32,
     pub additions: u32,
     pub deletions: u32,
-    pub diff_text: Option<String>,
 }
 
 /// Persistent disclosure state owned by a transcript entity.
@@ -348,11 +346,7 @@ impl ToolCalls {
             .map(|change| {
                 let mut diff = match &change.parsed_diff {
                     Some(parsed) => console_core::utils::diff_result_from_proto(parsed),
-                    None => change
-                        .diff_text
-                        .as_deref()
-                        .map(parse_unified_diff)
-                        .unwrap_or_default(),
+                    None => Default::default(),
                 };
                 diff.added = change.additions as usize;
                 diff.removed = change.deletions as usize;

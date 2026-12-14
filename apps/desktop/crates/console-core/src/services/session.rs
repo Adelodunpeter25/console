@@ -350,8 +350,7 @@ impl SessionService {
     /// Same as `get_changes` but rows carry no `diff_text`; fetch a file's
     /// diff on demand with `get_change_diff`.
     /// `GET /api/sessions/:id/changes/diff` — server-parsed diff for one
-    /// file change. Falls back to parsing diff_text locally when the
-    /// server sent no parsed lines.
+    /// file change, scoped to `(path, turn_index)`.
     pub async fn get_change_diff_parsed(
         &self,
         id: &str,
@@ -381,37 +380,10 @@ impl SessionService {
             .await
             .context("Failed to parse session change diff response")?;
         if body.success {
-            let data = body.data.ok_or_else(|| anyhow!("Session change diff data is missing"))?;
-            match data.parsed_diff {
-                Some(parsed) => Ok(parsed),
-                None => {
-                    let local = crate::utils::diff::parse_unified_diff(&data.diff_text);
-                    Ok(console_proto::ParsedDiff {
-                        lines: local
-                            .lines
-                            .iter()
-                            .map(|l| console_proto::DiffLine {
-                                kind: match l.kind {
-                                    crate::utils::DiffLineKind::Added => {
-                                        console_proto::DiffLineKind::Added as i32
-                                    }
-                                    crate::utils::DiffLineKind::Removed => {
-                                        console_proto::DiffLineKind::Removed as i32
-                                    }
-                                    crate::utils::DiffLineKind::Context => {
-                                        console_proto::DiffLineKind::Context as i32
-                                    }
-                                },
-                                text: l.text.clone(),
-                                old_no: l.old_no.unwrap_or(0) as u32,
-                                new_no: l.new_no.unwrap_or(0) as u32,
-                            })
-                            .collect(),
-                        added: local.added as u32,
-                        removed: local.removed as u32,
-                    })
-                }
-            }
+            let data = body
+                .data
+                .ok_or_else(|| anyhow!("Session change diff data is missing"))?;
+            Ok(data.parsed_diff.unwrap_or_default())
         } else {
             Err(anyhow!(body.error.unwrap_or_else(|| {
                 "Failed to load session change diff".into()
@@ -505,44 +477,6 @@ impl SessionService {
                 body.error
                     .unwrap_or_else(|| "Failed to load tool result".into())
             )),
-        }
-    }
-
-    /// `GET /api/sessions/:id/changes/diff` — cached unified diff text for a
-    /// single file change, scoped to `(path, turn_index)`. Avoids any git
-    /// subprocess call; the diff is served straight from the DB.
-    pub async fn get_change_diff(&self, id: &str, path: &str, turn_index: u64) -> Result<String> {
-        let url = self
-            .transport
-            .url(&format!(
-                "/api/sessions/{}/changes/diff?path={}&turnIndex={}",
-                id,
-                urlencoding::encode(path),
-                turn_index
-            ))
-            .await;
-        let resp = self
-            .transport
-            .client()
-            .get(&url)
-            .headers(self.transport.build_headers().await)
-            .send()
-            .await
-            .context("Failed to get session change diff")?;
-
-        let body: ApiResponse<SessionFileChangeDiff> = self
-            .transport
-            .decode_json(resp)
-            .await
-            .context("Failed to parse session change diff response")?;
-        if body.success {
-            body.data
-                .map(|d| d.diff_text)
-                .ok_or_else(|| anyhow!("Session change diff data is missing"))
-        } else {
-            Err(anyhow!(body.error.unwrap_or_else(|| {
-                "Failed to load session change diff".into()
-            })))
         }
     }
 

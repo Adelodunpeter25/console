@@ -211,11 +211,9 @@ type GitDiffResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Empty when the diff covers the whole repo rather than one file.
 	Path string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
-	Diff string `protobuf:"bytes,2,opt,name=diff,proto3" json:"diff,omitempty"`
 	// Echoes the commit the diff came from; absent for a working-tree diff.
 	CommitSha *string `protobuf:"bytes,3,opt,name=commit_sha,json=commitSha,proto3,oneof" json:"commit_sha,omitempty"`
-	// Server-parsed diff for display (see diff.proto). diff remains during
-	// the client migration and is dropped once clients render parsed lines.
+	// Server-parsed diff for display (see diff.proto).
 	ParsedDiff    *ParsedDiff `protobuf:"bytes,4,opt,name=parsed_diff,json=parsedDiff,proto3,oneof" json:"parsed_diff,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -254,13 +252,6 @@ func (*GitDiffResponse) Descriptor() ([]byte, []int) {
 func (x *GitDiffResponse) GetPath() string {
 	if x != nil {
 		return x.Path
-	}
-	return ""
-}
-
-func (x *GitDiffResponse) GetDiff() string {
-	if x != nil {
-		return x.Diff
 	}
 	return ""
 }
@@ -712,16 +703,15 @@ const file_console_v1_git_proto_rawDesc = "" +
 	"\x0ftotal_deletions\x18\a \x01(\rH\x02R\x0etotalDeletions\x88\x01\x01B\x0e\n" +
 	"\f_total_filesB\x12\n" +
 	"\x10_total_additionsB\x12\n" +
-	"\x10_total_deletions\"\xba\x01\n" +
+	"\x10_total_deletions\"\xb2\x01\n" +
 	"\x0fGitDiffResponse\x12\x12\n" +
-	"\x04path\x18\x01 \x01(\tR\x04path\x12\x12\n" +
-	"\x04diff\x18\x02 \x01(\tR\x04diff\x12\"\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\"\n" +
 	"\n" +
 	"commit_sha\x18\x03 \x01(\tH\x00R\tcommitSha\x88\x01\x01\x12<\n" +
 	"\vparsed_diff\x18\x04 \x01(\v2\x16.console.v1.ParsedDiffH\x01R\n" +
 	"parsedDiff\x88\x01\x01B\r\n" +
 	"\v_commit_shaB\x0e\n" +
-	"\f_parsed_diff\"\x80\x01\n" +
+	"\f_parsed_diffJ\x04\b\x02\x10\x03R\x04diff\"\x80\x01\n" +
 	"\tGitCommit\x12\x10\n" +
 	"\x03sha\x18\x01 \x01(\tR\x03sha\x12\x1b\n" +
 	"\tshort_sha\x18\x02 \x01(\tR\bshortSha\x12\x18\n" +

@@ -38,7 +38,6 @@ class SessionChangesFixtureTest {
         assertEquals(3, change.turn_index)
         assertEquals(10, change.additions)
         assertEquals(2, change.deletions)
-        assertEquals("--- a\n", change.diff_text)
         assertNotNull(change.parsed_diff)
         assertEquals("typescript", change.icon_key)
         assertTrue(change.reviewed)
@@ -47,7 +46,7 @@ class SessionChangesFixtureTest {
 
     @Test
     fun decodesGoldenDiffFixture() {
-        assertEquals("--- a\n", diffAdapter.fromJson(fixture("change_diff.json"))!!.diff_text)
+        assertNotNull(diffAdapter.fromJson(fixture("change_diff.json"))!!.parsed_diff)
     }
 
     @Test

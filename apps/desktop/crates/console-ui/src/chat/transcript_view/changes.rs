@@ -63,11 +63,6 @@ impl TranscriptView {
                     turn_index: change.turn_index,
                     additions: change.additions,
                     deletions: change.deletions,
-                    diff_text: change
-                        .diff_text
-                        .as_deref()
-                        .filter(|text| !text.trim().is_empty())
-                        .map(str::to_owned),
                     parsed_diff: change.parsed_diff.clone(),
                 });
         }
@@ -95,7 +90,7 @@ impl TranscriptView {
             }
             changes
                 .iter()
-                .find(|change| change.diff_text.is_none() && change.parsed_diff.is_none())
+                .find(|change| change.parsed_diff.is_none())
                 .cloned()
         };
         let Some(change) = change else {
@@ -116,12 +111,8 @@ impl TranscriptView {
                     for row in changes.iter_mut().filter(|row| {
                         row.path == change.path && row.turn_index == change.turn_index
                     }) {
-                        match &fetched {
-                            Some((text, parsed)) => {
-                                row.diff_text = Some(text.clone());
-                                row.parsed_diff = Some(parsed.clone());
-                            }
-                            None => row.diff_text = Some(String::new()),
+                        if let Some(parsed) = &fetched {
+                            row.parsed_diff = Some(parsed.clone());
                         }
                     }
                 }

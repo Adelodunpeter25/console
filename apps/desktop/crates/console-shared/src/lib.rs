@@ -8,11 +8,9 @@
 pub mod change_summary;
 pub mod composer;
 pub mod cursors;
-pub mod diff;
 pub mod format;
 pub mod git_badges;
 pub mod host;
-pub mod icons;
 pub mod markdown;
 pub mod page_title;
 pub mod pairing;

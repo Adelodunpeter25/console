@@ -190,8 +190,8 @@ internal fun GitDiffBody(
         loading = true
         error = null
         val d = AppContainer.gitRepository.getDiff(repoPath, row.path, sha, sessionId, serverId)
-        cache[key] = d?.diff.orEmpty()
-        text = d?.diff.orEmpty()
+        cache[key] = ""
+        text = ""
         parsed = d?.parsed_diff
         loading = false
     }
@@ -216,14 +216,14 @@ private fun DiffBodyShell(
         when {
             loading -> Text("Loading diff…", color = NewTheme.TextMuted, fontSize = 13.sp, modifier = Modifier.padding(16.dp))
             error != null -> Banner(error)
-            body.isNullOrEmpty() && parsed == null ->
+            parsed == null ->
                 InlineEmptyState(
                     title = "No diff for this file",
                     description = "Git reported no patch, which happens to binary and renamed files.",
                     icon = TablerIcons.Outline.FileDiff,
                 )
             else -> {
-                val diff = remember(body, parsed) { parsed?.let { SharedNative.diffFromParsed(it) } ?: SharedNative.parseDiff(body.orEmpty()) }
+                val diff = remember(parsed) { SharedNative.diffFromParsed(parsed) }
                 DiffView(
                     diff = diff,
                     filePath = path,

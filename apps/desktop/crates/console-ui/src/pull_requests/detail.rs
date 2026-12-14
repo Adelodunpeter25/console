@@ -169,7 +169,7 @@ impl PullRequestsView {
                         let _ = this.update(cx, |this, cx| {
                             let diff = match result {
                                 Ok(r) if r.too_large => FileDiff::TooLarge,
-                                Ok(r) => FileDiff::Ready(r.diff, r.parsed_diff),
+                                Ok(r) => FileDiff::Ready(r.parsed_diff),
                                 Err(_) => FileDiff::Failed,
                             };
                             if let Some(state) = this.detail.as_mut().filter(|s| s.key == key) {
@@ -684,12 +684,8 @@ fn changes_row(file: &PullRequestFile, diff: Option<&FileDiff>) -> ChangesRow {
         status,
         additions: file.additions.unwrap_or(0),
         deletions: file.deletions.unwrap_or(0),
-        diff_text: match diff {
-            Some(FileDiff::Ready(text, _)) => Some(text.clone()),
-            _ => None,
-        },
         parsed_diff: match diff {
-            Some(FileDiff::Ready(_, parsed)) => parsed.clone(),
+            Some(FileDiff::Ready(parsed)) => parsed.clone(),
             _ => None,
         },
         icon_key: file.icon_key.clone(),
@@ -1076,13 +1072,19 @@ fn summary_tab(
                             .flex()
                             .items_center()
                             .gap(px(8.0))
-                            .when(handler.is_some(), |el| el.cursor_pointer().hover(|s| s.bg(theme.overlay)))
+                            .when(handler.is_some(), |el| {
+                                el.cursor_pointer().hover(|s| s.bg(theme.overlay))
+                            })
                             .on_click(move |_, _window, cx| {
                                 if let Some(handler) = &handler {
                                     handler(id.clone(), _window, cx);
                                 }
                             })
-                            .child(app_icon(IconName::ChatRoundLine, 13.0, theme.text_secondary))
+                            .child(app_icon(
+                                IconName::ChatRoundLine,
+                                13.0,
+                                theme.text_secondary,
+                            ))
                             .child(
                                 div()
                                     .flex_1()

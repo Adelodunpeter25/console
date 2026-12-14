@@ -47,12 +47,12 @@ pub(super) enum DetailTab {
     Code,
 }
 
-/// A changed file's patch, as the server answered. The shared review row builds
-/// the editor from the text itself, so nothing is cut here: a long diff is
+/// A changed file's server-parsed diff, as the server answered. The shared
+/// review row builds the editor from the parsed lines; a long diff is
 /// scrolled like any other.
 pub(super) enum FileDiff {
     Loading,
-    Ready(String, Option<console_core::ParsedDiff>),
+    Ready(Option<console_core::ParsedDiff>),
     TooLarge,
     Failed,
 }
@@ -173,7 +173,8 @@ pub struct PullRequestsView {
     generation: u64,
     pub(super) menus: Menus,
     pub(super) detail: Option<DetailState>,
-    pub(super) on_open_session: Option<std::rc::Rc<dyn Fn(String, &mut Window, &mut gpui::App) + 'static>>,
+    pub(super) on_open_session:
+        Option<std::rc::Rc<dyn Fn(String, &mut Window, &mut gpui::App) + 'static>>,
     _subscriptions: Vec<Subscription>,
 }
 

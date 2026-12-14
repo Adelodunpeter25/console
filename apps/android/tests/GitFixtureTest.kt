@@ -59,7 +59,6 @@ class GitFixtureTest {
     fun decodesGoldenDiffAndCheckoutFixtures() {
         val diff = diffAdapter.fromJson(fixture("diff.json"))!!
         assertEquals("/r/a.go", diff.path)
-        assertTrue(diff.diff.contains("+++ b/a.go"))
         assertEquals(4, diff.parsed_diff?.lines?.size)
         assertEquals(1, diff.parsed_diff?.added)
         assertEquals("dev", checkoutAdapter.fromJson(fixture("checkout.json"))!!.branch)

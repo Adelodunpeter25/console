@@ -574,7 +574,6 @@ impl ConsoleDesktopApp {
         pane_id: &str,
         path: String,
         turn_index: Option<u32>,
-        diff_override: Option<String>,
         parsed_override: Option<console_core::ParsedDiff>,
         cx: &mut Context<Self>,
     ) {
@@ -612,8 +611,8 @@ impl ConsoleDesktopApp {
         // second, working-tree fetch whose empty result would replace this one.
         self.open_diff_contents
             .entry(path.clone())
-            .or_insert_with(|| (console_core::DiffResult::default(), String::new()));
-        self.fetch_diff_into_cache(&lookup_pane, path, turn_index, diff_override, parsed_override, cx);
+            .or_insert_with(console_core::DiffResult::default);
+        self.fetch_diff_into_cache(&lookup_pane, path, turn_index, parsed_override, cx);
         cx.notify();
     }
 
@@ -629,7 +628,7 @@ impl ConsoleDesktopApp {
             .workspace_chat()
             .map(|(pane, _)| pane.to_owned())
             .unwrap_or_else(|| pane_id.to_owned());
-        self.fetch_diff_into_cache(&lookup_pane, path, None, None, None, cx);
+        self.fetch_diff_into_cache(&lookup_pane, path, None, None, cx);
     }
 
     fn fetch_diff_into_cache(
@@ -637,13 +636,11 @@ impl ConsoleDesktopApp {
         pane_id: &str,
         path: String,
         turn_index: Option<u32>,
-        diff_override: Option<String>,
         parsed_override: Option<console_core::ParsedDiff>,
         cx: &mut Context<Self>,
     ) {
         let client = self.client_for_pane(pane_id);
         let file_path = path;
-        let session_change_diff = diff_override.filter(|d| !d.trim().is_empty());
         // Resolve against the pane's own chat checkout, not the globally
         // last-selected session. `selected_session_id` points at whichever
         // chat was touched last across every pane, so with a main-branch chat
@@ -660,7 +657,6 @@ impl ConsoleDesktopApp {
         let change_session = turn_index.zip(self.active_session_for_pane(pane_id));
 
         cx.spawn(async move |entity, cx| {
-            let mut diff_raw = session_change_diff.unwrap_or_default();
             let mut parsed = parsed_override.clone();
             if parsed.is_none()
                 && let Some((turn_index, session_id)) = change_session
@@ -671,30 +667,24 @@ impl ConsoleDesktopApp {
             {
                 parsed = Some(p);
             }
-            if diff_raw.trim().is_empty()
-                && parsed.is_none()
+            if parsed.is_none()
                 && let Ok(resp) = client
                     .git
                     .get_diff(cwd.as_deref(), Some(&file_path), None)
                     .await
             {
-                diff_raw = resp.diff.clone();
                 parsed = resp.parsed_diff;
             }
 
             let diff_result = match &parsed {
                 Some(p) => console_core::utils::diff_result_from_proto(p),
-                None if !diff_raw.trim().is_empty() => {
-                    console_core::utils::diff::parse_unified_diff(&diff_raw)
-                }
                 None => console_core::DiffResult::default(),
             };
 
             cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
-                        this.open_diff_contents
-                            .insert(file_path, (diff_result, diff_raw));
+                        this.open_diff_contents.insert(file_path, diff_result);
                         cx.notify();
                     });
                 }

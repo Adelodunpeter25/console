@@ -1328,7 +1328,6 @@ dependencies = [
  "reqwest 0.12.28",
  "serde",
  "serde_json",
- "similar 2.7.0",
  "termy_core",
  "tokio",
  "tokio-tungstenite",
@@ -1363,7 +1362,6 @@ name = "console-shared"
 version = "0.1.0"
 dependencies = [
  "serde_json",
- "similar 2.7.0",
 ]
 
 [[package]]

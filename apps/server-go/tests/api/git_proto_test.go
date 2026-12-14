@@ -66,7 +66,7 @@ func TestGitProtoMatchesFixtures(t *testing.T) {
 		IsGitRepository: true,
 	})
 	check("diff.json", &consolev1.GitDiffResponse{
-		Path: "/r/a.go", Diff: "--- a/a.go\n+++ b/a.go\n@@ -1,3 +1,3 @@\n package main\n-old line\n+new line\n context\n",
+		Path: "/r/a.go",
 		ParsedDiff: &consolev1.ParsedDiff{Added: 1, Removed: 1, Lines: []*consolev1.DiffLine{
 			{Kind: consolev1.DiffLineKind_DIFF_LINE_KIND_CONTEXT, Text: "package main", OldNo: 1, NewNo: 1},
 			{Kind: consolev1.DiffLineKind_DIFF_LINE_KIND_REMOVED, Text: "old line", OldNo: 2},
@@ -96,7 +96,7 @@ func TestGitProtoMatchesFixtures(t *testing.T) {
 		},
 	})
 	check("diff_with_commit.json", &consolev1.GitDiffResponse{
-		Path: "/r/a.go", Diff: "--- a/a.go\n+++ b/a.go\n", CommitSha: proto.String("1111111"),
+		Path: "/r/a.go", CommitSha: proto.String("1111111"),
 	})
 
 	// Fixtures stay parseable with unknown-field tolerance.

@@ -145,8 +145,8 @@ import "console/v1/diff.proto";
 
 message PullRequestFileDiffResponse {
   string filename = 1;
-  // Unified diff text ready for the existing diff viewers.
-  string diff = 2;
+  reserved 2;
+  reserved "diff";
   // True when GitHub omitted the patch (very large or binary file); the diff
   // is then empty and clients link to `url` instead.
   bool too_large = 3;

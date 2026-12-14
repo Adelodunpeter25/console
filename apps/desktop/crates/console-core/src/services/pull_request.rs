@@ -88,9 +88,15 @@ impl PullRequestService {
     }
 
     /// Live pull requests linked to a session.
-    pub async fn session_pull_requests(&self, session_id: &str) -> Result<SessionPullRequestsResponse> {
+    pub async fn session_pull_requests(
+        &self,
+        session_id: &str,
+    ) -> Result<SessionPullRequestsResponse> {
         self.get(
-            &format!("/api/sessions/{}/pull-requests", urlencoding::encode(session_id)),
+            &format!(
+                "/api/sessions/{}/pull-requests",
+                urlencoding::encode(session_id)
+            ),
             "session pull requests",
         )
         .await
@@ -106,7 +112,10 @@ impl PullRequestService {
     ) -> Result<LinkedPullRequest> {
         let url = self
             .transport
-            .url(&format!("/api/sessions/{}/pull-requests", urlencoding::encode(session_id)))
+            .url(&format!(
+                "/api/sessions/{}/pull-requests",
+                urlencoding::encode(session_id)
+            ))
             .await;
         let response = self
             .transport
@@ -132,13 +141,16 @@ impl PullRequestService {
         repo: &str,
         number: u32,
     ) -> Result<()> {
-        let url = self.transport.url(&format!(
-            "/api/sessions/{}/pull-requests/{}/{}/{}",
-            urlencoding::encode(session_id),
-            urlencoding::encode(owner),
-            urlencoding::encode(repo),
-            number
-        )).await;
+        let url = self
+            .transport
+            .url(&format!(
+                "/api/sessions/{}/pull-requests/{}/{}/{}",
+                urlencoding::encode(session_id),
+                urlencoding::encode(owner),
+                urlencoding::encode(repo),
+                number
+            ))
+            .await;
         let response = self
             .transport
             .client()

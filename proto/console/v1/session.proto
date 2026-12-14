@@ -82,6 +82,9 @@ message SessionListItem {
   optional string read_action = 16;
   // Lowercase slug of title, for $chat-ref autocomplete (see SessionHeader.slug).
   string slug = 17;
+  // Provider id (see SessionHeader.provider), so list rows and the command
+  // palette can show the provider mark without opening the chat.
+  string provider = 18;
 }
 
 message SessionDeleteResponse {
@@ -115,20 +118,21 @@ message SessionFileChange {
   string status = 3;
   uint32 additions = 4;
   uint32 deletions = 5;
-  optional string diff_text = 6;
+  reserved 6;
+  reserved "diff_text";
   bool reviewed = 7;
   int64 updated_at = 8;
   // Id of the user message that started the turn (empty for legacy rows).
   string user_message_id = 9;
   optional string tool_call_id = 10;
-  // Server-parsed diff for display. diff_text remains during the client
-  // migration and is dropped once every client renders parsed lines.
+  // Server-parsed diff for display.
   optional ParsedDiff parsed_diff = 11;
   optional string icon_key = 12;
 }
 
 message SessionFileChangeDiff {
-  string diff_text = 1;
+  reserved 1;
+  reserved "diff_text";
   optional ParsedDiff parsed_diff = 2;
 }
 

@@ -687,7 +687,10 @@ impl MarkdownView {
         let current = (*palette, *metrics);
         let titles = page_title_generation();
         let files = file_status::generation();
-        if self.style.get() != Some(current) || self.titles.get() != titles || self.files.get() != files {
+        if self.style.get() != Some(current)
+            || self.titles.get() != titles
+            || self.files.get() != files
+        {
             self.style.set(Some(current));
             self.titles.set(titles);
             self.files.set(files);

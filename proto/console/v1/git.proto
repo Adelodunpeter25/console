@@ -38,11 +38,11 @@ message GitStatusSummary {
 message GitDiffResponse {
   // Empty when the diff covers the whole repo rather than one file.
   string path = 1;
-  string diff = 2;
+  reserved 2;
+  reserved "diff";
   // Echoes the commit the diff came from; absent for a working-tree diff.
   optional string commit_sha = 3;
-  // Server-parsed diff for display (see diff.proto). diff remains during
-  // the client migration and is dropped once clients render parsed lines.
+  // Server-parsed diff for display (see diff.proto).
   optional ParsedDiff parsed_diff = 4;
 }
 

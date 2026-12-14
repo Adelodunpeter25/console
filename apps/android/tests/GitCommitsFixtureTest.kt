@@ -84,7 +84,7 @@ class GitCommitsFixtureTest {
     fun decodesDiffWithCommitAndWorkingTree() {
         val withCommit = diffAdapter.fromJson(fixture("diff_with_commit.json"))!!
         assertEquals("1111111", withCommit.commit_sha)
-        assertTrue(withCommit.diff.contains("+++ b/a.go"))
+        assertNull(withCommit.parsed_diff) // header-only diff: no hunks parsed
 
         // A working-tree diff omits the sha entirely.
         val worktree = diffAdapter.fromJson(fixture("diff.json"))!!

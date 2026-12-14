@@ -59,8 +59,8 @@ pub fn detect_trigger(text: &str, cursor: usize) -> Option<ComposerTrigger> {
         let boundary = previous.is_none()
             || previous.is_some_and(|c| c.is_whitespace() || "([{<\"'".contains(c));
         if boundary
-            && query.chars().all(valid_ref_character)
-            && !(query.chars().all(|c| c.is_ascii_digit()) && !query.is_empty())
+            && query.chars().all(valid_ref_search_character)
+            && !(query.trim().chars().all(|c| c.is_ascii_digit()) && !query.trim().is_empty())
         {
             return Some(ComposerTrigger {
                 kind: ComposerTriggerKind::Chat,
@@ -113,6 +113,12 @@ fn valid_command_character(character: char) -> bool {
 
 fn valid_ref_character(character: char) -> bool {
     character.is_ascii_alphanumeric() || matches!(character, '_' | '-')
+}
+
+/// `$` search text: ref characters plus spaces, so a multi-word title can
+/// be typed as-is (`$Agent Control`) and matched by slugifying the query.
+fn valid_ref_search_character(character: char) -> bool {
+    valid_ref_character(character) || character == ' '
 }
 
 fn valid_file_character(character: char) -> bool {

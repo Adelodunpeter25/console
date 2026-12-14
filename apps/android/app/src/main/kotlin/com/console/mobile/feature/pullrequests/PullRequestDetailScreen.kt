@@ -682,8 +682,7 @@ private fun FileDiffBody(
                 if (r.too_large) {
                     note = "This diff is too large to show here."
                 } else {
-                    diff = r.parsed_diff?.let { SharedNative.diffFromParsed(it) }
-                        ?: kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { SharedNative.parseDiff(r.diff) }
+                    diff = SharedNative.diffFromParsed(r.parsed_diff)
                 }
             }.onFailure { note = it.message ?: "Could not load the diff" }
     }

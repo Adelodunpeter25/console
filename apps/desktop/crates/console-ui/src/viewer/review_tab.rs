@@ -24,9 +24,7 @@ use crate::primitives::icons::{IconName, app_icon};
 use crate::primitives::{base_name, file_type_icon, file_type_icon_for_key};
 use crate::theme::Theme;
 use crate::utils::short_parent_dir;
-use crate::viewer::diff_viewer::{
-    DiffViewer, EditorDiff, build_editor_diff_sized, build_editor_diff_from_proto_parsed,
-};
+use crate::viewer::diff_viewer::{DiffViewer, EditorDiff, build_editor_diff_sized_from_parsed};
 
 /// Code size and row height of a file diff in this view.
 const REVIEW_FONT_SIZE: f32 = 11.0;
@@ -785,53 +783,39 @@ pub fn render_review_entry(
     let editor_diff: Option<EditorDiff> = if is_collapsed {
         None
     } else {
-        entry
-            .diff_text
-            .as_deref()
-            .filter(|text| !text.trim().is_empty())
-            .or(entry.parsed_diff.as_ref().map(|_| " "))
-            .map(|text| {
-                // The key carries the counts and the status, so a row whose
-                // diff changed builds a fresh view instead of reusing one.
-                let key = format!(
-                    "review-diff-{}-{}-{}-{}-{}",
-                    entry.path,
-                    entry.status,
-                    entry.additions,
-                    entry.deletions,
-                    text.len()
+        entry.parsed_diff.as_ref().map(|parsed| {
+            // The key carries the counts and the status, so a row whose
+            // diff changed builds a fresh view instead of reusing one.
+            let key = format!(
+                "review-diff-{}-{}-{}-{}-{}",
+                entry.path,
+                entry.status,
+                entry.additions,
+                entry.deletions,
+                parsed.lines.len()
+            );
+            let comment_path = entry.path.clone();
+            let comment_handler = on_comment_target.cloned();
+            let state = window.use_keyed_state(gpui::ElementId::Name(key.into()), cx, |_, cx| {
+                let diff = build_editor_diff_sized_from_parsed(
+                    parsed,
+                    &entry.path,
+                    &theme,
+                    REVIEW_FONT_SIZE,
+                    REVIEW_LINE_HEIGHT,
+                    cx,
                 );
-                let comment_path = entry.path.clone();
-                let comment_handler = on_comment_target.cloned();
-                let state =
-                    window.use_keyed_state(gpui::ElementId::Name(key.into()), cx, |_, cx| {
-                        let diff = match &entry.parsed_diff {
-                            Some(parsed) => build_editor_diff_from_proto_parsed(
-                                parsed,
-                                &entry.path,
-                                &theme,
-                                cx,
-                            ),
-                            None => build_editor_diff_sized(
-                                text,
-                                &entry.path,
-                                &theme,
-                                REVIEW_FONT_SIZE,
-                                REVIEW_LINE_HEIGHT,
-                                cx,
-                            ),
-                        };
-                        diff.view.update(cx, |view, _| {
-                            if let Some(comment_handler) = comment_handler {
-                                view.on_comment_target(move |target| {
-                                    comment_handler(comment_path.clone(), target);
-                                });
-                            }
+                diff.view.update(cx, |view, _| {
+                    if let Some(comment_handler) = comment_handler {
+                        view.on_comment_target(move |target| {
+                            comment_handler(comment_path.clone(), target);
                         });
-                        diff
-                    });
-                state.read(cx).clone()
-            })
+                    }
+                });
+                diff
+            });
+            state.read(cx).clone()
+        })
     };
 
     div()

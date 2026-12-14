@@ -605,7 +605,7 @@ impl ProviderIcon {
 
 impl FileTypeIcon {
     /// The icon named `key` (the file stem of its asset, as returned by
-    /// `console_shared::icons`), if this build ships it.
+    /// server `icon_key`), if this build ships it.
     pub fn from_key(key: &str) -> Option<Self> {
         match key {
             "pnpm" => Some(Self::Pnpm),

@@ -34,25 +34,21 @@ fun ChatDiffSheet(
 ) {
     if (change == null) return
 
-    var diffText by remember(change) { mutableStateOf<String?>(change.diff_text) }
     var parsed by remember(change) { mutableStateOf(change.parsed_diff) }
-    var loading by remember(change) { mutableStateOf(change.parsed_diff == null && change.diff_text.isNullOrEmpty()) }
+    var loading by remember(change) { mutableStateOf(change.parsed_diff == null) }
     var error by remember(change) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(change, sessionId) {
-        if (change.parsed_diff != null || !change.diff_text.isNullOrEmpty()) {
-            diffText = change.diff_text
+        if (change.parsed_diff != null) {
             parsed = change.parsed_diff
             loading = false
             error = null
             return@LaunchedEffect
         }
         loading = true
-        diffText = null
         error = null
         try {
             val d = AppContainer.sessionRepository.loadChangeDiff(sessionId, change.path, change.turn_index)
-            diffText = d?.diff_text
             parsed = d?.parsed_diff
         } catch (e: Exception) {
             error = e.message ?: "Failed to load diff."
@@ -71,9 +67,9 @@ fun ChatDiffSheet(
             error != null -> {
                 Text(error ?: "Failed to load diff", color = NewTheme.Danger, fontSize = 13.sp, modifier = Modifier.padding(16.dp))
             }
-            parsed != null || !diffText.isNullOrEmpty() -> {
+            parsed != null -> {
                 DiffView(
-                    diff = parsed?.let { SharedNative.diffFromParsed(it) } ?: SharedNative.parseDiff(diffText ?: ""),
+                    diff = SharedNative.diffFromParsed(parsed),
                     filePath = change.path,
                     maxCollapsedLines = DIFF_PREVIEW_LINES,
                     showFileHeader = false,

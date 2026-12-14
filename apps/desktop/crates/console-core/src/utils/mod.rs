@@ -1,7 +1,50 @@
 // The pure helpers live in `console-shared` (one implementation, shared with
 // the Android client); these modules keep the old paths working.
+/// Display model for a server-parsed diff. Parsing happens on the server
+/// (console.v1.ParsedDiff); these types only carry lines to the editor.
 pub mod diff {
-    pub use console_shared::diff::*;
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum DiffLineKind {
+        Context,
+        Added,
+        Removed,
+    }
+
+    #[derive(Clone, Debug)]
+    pub struct DiffLine {
+        pub kind: DiffLineKind,
+        pub text: String,
+        pub old_no: Option<usize>,
+        pub new_no: Option<usize>,
+    }
+
+    #[derive(Clone, Debug, Default)]
+    pub struct DiffResult {
+        pub lines: Vec<DiffLine>,
+        pub added: usize,
+        pub removed: usize,
+    }
+
+    impl DiffResult {
+        pub fn is_empty(&self) -> bool {
+            self.lines.is_empty()
+        }
+    }
+
+    #[derive(Clone, Debug, Default)]
+    pub struct FileDiff {
+        pub path: String,
+        pub diff: DiffResult,
+    }
+
+    impl FileDiff {
+        pub fn new(path: impl Into<String>, diff: DiffResult) -> Self {
+            Self {
+                path: path.into(),
+                diff,
+            }
+        }
+    }
 }
 pub mod pairing_url {
     pub use console_shared::pairing::*;
@@ -13,7 +56,7 @@ pub mod server_auth_store;
 pub mod sse_reader;
 
 pub use desktop_paths::{home_dir, log_directory, storage_directory, unix_folder_name};
-pub use diff::{DiffLine, DiffLineKind, DiffResult, FileDiff, diff_lines, parse_unified_diff};
+pub use diff::{DiffLine, DiffLineKind, DiffResult, FileDiff};
 
 /// Convert a server-parsed diff (console.v1.ParsedDiff) into the shared
 /// display model. Line numbers are 1-based on the wire; 0 means absent.

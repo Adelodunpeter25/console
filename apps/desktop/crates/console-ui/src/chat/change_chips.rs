@@ -67,7 +67,6 @@ pub struct TurnChange {
     pub status: String,
     pub additions: u32,
     pub deletions: u32,
-    pub diff_text: Option<String>,
 }
 
 impl TurnChange {
@@ -78,7 +77,6 @@ impl TurnChange {
             status: change.status.clone(),
             additions: change.additions,
             deletions: change.deletions,
-            diff_text: change.diff_text.clone(),
             parsed_diff: change.parsed_diff.clone(),
             icon_key: change.icon_key.clone(),
         }
@@ -92,15 +90,14 @@ pub struct TurnChanges {
     pub files: Vec<TurnChange>,
 }
 
-/// Opens the diff of one changed file: `(path, turn_index, diff_text)`. The
-/// diff text is `None` when the chip rows were loaded without diffs.
-pub type OpenChangeHandler = Rc<
-    dyn Fn(String, u32, Option<String>, Option<console_core::ParsedDiff>, &mut Window, &mut App) + 'static,
->;
+/// Opens the diff of one changed file: `(path, turn_index, parsed_diff)`.
+/// The parsed diff is `None` when the chip rows were loaded without diffs.
+pub type OpenChangeHandler =
+    Rc<dyn Fn(String, u32, Option<console_core::ParsedDiff>, &mut Window, &mut App) + 'static>;
 
-/// Fetches one changed file's diff text: `(path, turn_index)`.
+/// Fetches one changed file's server-parsed diff: `(path, turn_index)`.
 pub type LoadDiffHandler =
-    Rc<dyn Fn(&str, u32, &mut App) -> Task<Option<(String, console_core::ParsedDiff)>> + 'static>;
+    Rc<dyn Fn(&str, u32, &mut App) -> Task<Option<console_core::ParsedDiff>> + 'static>;
 
 /// Expands or collapses the chip row.
 pub type ToggleChangesHandler = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
@@ -228,7 +225,6 @@ fn file_change_chip(
                 (on_open)(
                     change.path.clone(),
                     change.turn_index,
-                    change.diff_text.clone(),
                     change.parsed_diff.clone(),
                     window,
                     cx,

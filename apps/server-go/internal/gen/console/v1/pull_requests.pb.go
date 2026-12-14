@@ -892,8 +892,6 @@ func (x *PullRequestFilesResponse) GetHasMore() bool {
 type PullRequestFileDiffResponse struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	Filename string                 `protobuf:"bytes,1,opt,name=filename,proto3" json:"filename,omitempty"`
-	// Unified diff text ready for the existing diff viewers.
-	Diff string `protobuf:"bytes,2,opt,name=diff,proto3" json:"diff,omitempty"`
 	// True when GitHub omitted the patch (very large or binary file); the diff
 	// is then empty and clients link to `url` instead.
 	TooLarge bool `protobuf:"varint,3,opt,name=too_large,json=tooLarge,proto3" json:"too_large,omitempty"`
@@ -937,13 +935,6 @@ func (*PullRequestFileDiffResponse) Descriptor() ([]byte, []int) {
 func (x *PullRequestFileDiffResponse) GetFilename() string {
 	if x != nil {
 		return x.Filename
-	}
-	return ""
-}
-
-func (x *PullRequestFileDiffResponse) GetDiff() string {
-	if x != nil {
-		return x.Diff
 	}
 	return ""
 }
@@ -2060,15 +2051,14 @@ const file_console_v1_pull_requests_proto_rawDesc = "" +
 	"\x18PullRequestFilesResponse\x121\n" +
 	"\x05files\x18\x01 \x03(\v2\x1b.console.v1.PullRequestFileR\x05files\x12\x16\n" +
 	"\x06cursor\x18\x02 \x01(\tR\x06cursor\x12\x19\n" +
-	"\bhas_more\x18\x03 \x01(\bR\ahasMore\"\xca\x01\n" +
+	"\bhas_more\x18\x03 \x01(\bR\ahasMore\"\xc2\x01\n" +
 	"\x1bPullRequestFileDiffResponse\x12\x1a\n" +
-	"\bfilename\x18\x01 \x01(\tR\bfilename\x12\x12\n" +
-	"\x04diff\x18\x02 \x01(\tR\x04diff\x12\x1b\n" +
+	"\bfilename\x18\x01 \x01(\tR\bfilename\x12\x1b\n" +
 	"\ttoo_large\x18\x03 \x01(\bR\btooLarge\x12\x10\n" +
 	"\x03url\x18\x04 \x01(\tR\x03url\x12<\n" +
 	"\vparsed_diff\x18\x05 \x01(\v2\x16.console.v1.ParsedDiffH\x00R\n" +
 	"parsedDiff\x88\x01\x01B\x0e\n" +
-	"\f_parsed_diff\"\xcb\x01\n" +
+	"\f_parsed_diffJ\x04\b\x02\x10\x03R\x04diff\"\xcb\x01\n" +
 	"\x11LinkedPullRequest\x12\x1d\n" +
 	"\n" +
 	"repo_owner\x18\x01 \x01(\tR\trepoOwner\x12\x1b\n" +

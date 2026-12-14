@@ -114,7 +114,8 @@ impl FsService {
             .await
             .context("Failed to parse file existence response")?;
         if body.success {
-            body.data.ok_or_else(|| anyhow!("File existence data is missing"))
+            body.data
+                .ok_or_else(|| anyhow!("File existence data is missing"))
         } else {
             Err(anyhow!(
                 body.error

@@ -285,7 +285,11 @@ fn command_palette_entries(
         .section("Chats")
         .keywords(server.clone())
         .detail(detail);
-        entry = entry.icon(IconName::ChatRoundLine);
+        entry = if session.provider.is_empty() {
+            entry.icon(IconName::ChatRoundLine)
+        } else {
+            entry.provider_icon(session.provider.clone())
+        };
         entries.push(entry);
     }
 

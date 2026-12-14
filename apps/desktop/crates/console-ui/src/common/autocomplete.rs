@@ -195,6 +195,9 @@ pub fn filter_items(
             out
         }
         AutocompleteKind::Chat => {
+            // `$` search accepts spaces: slugify the query so typing a
+            // multi-word title ("agent control") matches its slug.
+            let query = slugify_chat_title(&trigger.query);
             let mut scored: Vec<(u8, &SessionListItem)> = Vec::new();
             for session in chats {
                 let slug = if session.slug.is_empty() {
@@ -564,7 +567,9 @@ impl RenderOnce for AutocompleteView {
                         app_icon(IconName::Folder, 13.0, theme.text_tertiary).into_any_element()
                     } else {
                         match &file.icon_key {
-                            Some(k) if !k.is_empty() => file_type_icon_for_key(k, 13.0).into_any_element(),
+                            Some(k) if !k.is_empty() => {
+                                file_type_icon_for_key(k, 13.0).into_any_element()
+                            }
                             _ => file_type_icon(&file.relative_path, 13.0).into_any_element(),
                         }
                     })

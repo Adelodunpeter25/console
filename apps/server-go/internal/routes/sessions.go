@@ -67,7 +67,6 @@ func sessionFileChangeToProto(c types.SessionFileChange) *consolev1.SessionFileC
 		Reviewed: c.Reviewed, UpdatedAt: c.UpdatedAt,
 	}
 	if c.DiffText != nil {
-		out.DiffText = c.DiffText
 		out.ParsedDiff = diffsvc.DiffText(*c.DiffText)
 	}
 	if c.ToolCallID != nil {
@@ -134,7 +133,8 @@ func sessionListItemToProto(h types.SessionHeader, active bool) *consolev1.Sessi
 		Status: h.Status, Unread: h.Unread,
 		TitlePending: titles.IsGenericTitle(h.Title) && h.MessageCount > 0,
 		RowStatus:    rowStatus, ReadAction: readAction,
-		Slug: session.SlugifyTitle(h.Title),
+		Slug:     session.SlugifyTitle(h.Title),
+		Provider: h.Provider,
 	}
 	if h.ProjectID != nil {
 		out.ProjectId = h.ProjectID
@@ -891,7 +891,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 		if diffText == nil {
 			return sessionError(c, fiber.StatusNotFound, "file change not found")
 		}
-		raw, err := protoMarshal.Marshal(&consolev1.SessionFileChangeDiff{DiffText: *diffText, ParsedDiff: diffsvc.DiffText(*diffText)})
+		raw, err := protoMarshal.Marshal(&consolev1.SessionFileChangeDiff{ParsedDiff: diffsvc.DiffText(*diffText)})
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, "encode failed")
 		}

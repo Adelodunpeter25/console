@@ -4,7 +4,7 @@ impl TranscriptView {
     /// Wire clicks on a turn's changed-file chip (the app opens the diff tab).
     pub fn set_on_open_change(
         &mut self,
-        handler: impl Fn(String, u32, Option<String>, Option<console_core::ParsedDiff>, &mut Window, &mut App) + 'static,
+        handler: impl Fn(String, u32, Option<console_core::ParsedDiff>, &mut Window, &mut App) + 'static,
     ) {
         self.on_open_change = Some(Rc::new(handler));
     }
@@ -12,7 +12,7 @@ impl TranscriptView {
     /// Wire lazy diff loading for the chip hover preview.
     pub fn set_load_diff(
         &mut self,
-        handler: impl Fn(&str, u32, &mut App) -> gpui::Task<Option<(String, console_core::ParsedDiff)>> + 'static,
+        handler: impl Fn(&str, u32, &mut App) -> gpui::Task<Option<console_core::ParsedDiff>> + 'static,
     ) {
         self.load_diff = Some(Rc::new(handler));
     }

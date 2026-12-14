@@ -127,10 +127,27 @@ pub fn parse_chat_refs(text: &str) -> Vec<ChatRef> {
             continue;
         }
         let rest = &text[i + 1..];
-        let len = rest
+        let mut len = rest
             .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
             .unwrap_or(rest.len());
-        let slug = rest[..len].trim_matches(['-', '_']);
+        // Multi-word titles: `$Agent Control` -- keep consuming
+        // single-space-separated ref words, mirroring the server.
+        loop {
+            let tail = &rest[len..];
+            if tail.len() > 1
+                && tail.starts_with(' ')
+                && tail[1..]
+                    .starts_with(|c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+            {
+                let word_len = tail[1..]
+                    .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+                    .unwrap_or(tail.len() - 1);
+                len += 1 + word_len;
+                continue;
+            }
+            break;
+        }
+        let slug = rest[..len].trim_matches(['-', '_', ' ']);
         let digit_led = slug.starts_with(|c: char| c.is_ascii_digit());
         if slug.is_empty() || (digit_led && !(slug.contains('-') && slug.len() >= 8)) {
             continue;

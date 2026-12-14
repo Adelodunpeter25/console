@@ -245,7 +245,7 @@ func (s *Service) FileDiff(ctx context.Context, owner, repo string, number uint3
 				return &consolev1.PullRequestFileDiffResponse{Filename: path, TooLarge: true, Url: prURL}
 			}
 			text := unifiedDiff(fd.Filename, fd.Patch)
-			return &consolev1.PullRequestFileDiffResponse{Filename: path, Diff: text, Url: prURL, ParsedDiff: diffsvc.DiffText(text)}
+			return &consolev1.PullRequestFileDiffResponse{Filename: path, Url: prURL, ParsedDiff: diffsvc.DiffText(text)}
 		}
 		return nil
 	}

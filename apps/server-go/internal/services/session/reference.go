@@ -52,8 +52,23 @@ func ParseDollarRefs(text string) []string {
 		for j < len(text) && (isRefChar(text[j])) {
 			j++
 		}
-		token := strings.Trim(text[i+1:j], "-_")
-		i = j - 1
+		// Multi-word titles: `$Agent Control` -- keep consuming words
+		// (single-space separated ref words) so the whole title is one ref.
+		// A following word that is not a ref word ends the ref.
+		titleEnd := j
+		for {
+			if titleEnd+1 < len(text) && text[titleEnd] == ' ' && isRefChar(text[titleEnd+1]) {
+				k := titleEnd + 1
+				for k < len(text) && isRefChar(text[k]) {
+					k++
+				}
+				titleEnd = k
+				continue
+			}
+			break
+		}
+		token := strings.Trim(text[i+1:titleEnd], "-_ ")
+		i = titleEnd - 1
 		if !isRefToken(token) || seen[token] {
 			continue
 		}

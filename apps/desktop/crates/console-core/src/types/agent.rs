@@ -245,7 +245,11 @@ pub enum AgentMessage {
         source: Option<String>,
         /// Server-resolved display text (file-comment blocks stripped).
         /// Present on loaded turns; absent for live/optimistic messages.
-        #[serde(default, skip_serializing_if = "Option::is_none", rename = "displayText")]
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            rename = "displayText"
+        )]
         display_text: Option<String>,
         /// Server-resolved mention chips (ranges into display_text) plus
         /// file-comment chips (kind=file_comment, empty range).

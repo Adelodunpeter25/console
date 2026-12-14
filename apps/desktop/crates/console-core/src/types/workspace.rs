@@ -724,7 +724,7 @@ pub fn desk_rows(
                     .as_ref()
                     .map(|worktree| worktree.branch.clone())
                     .filter(|branch| !branch.is_empty()),
-                provider: String::new(),
+                provider: session.provider.clone(),
                 last_active_at_ms: *last_active,
             })
         })

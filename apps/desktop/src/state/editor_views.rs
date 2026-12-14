@@ -206,15 +206,22 @@ impl ConsoleDesktopApp {
         &mut self,
         path: &str,
         diff_result: &console_core::DiffResult,
-        raw_diff: &str,
         theme: &console_ui::Theme,
         cx: &mut App,
     ) -> Entity<editor_ui::DiffView> {
         let mut hasher = DefaultHasher::new();
-        raw_diff.hash(&mut hasher);
-        diff_result.lines.len().hash(&mut hasher);
+        for line in &diff_result.lines {
+            line.text.hash(&mut hasher);
+            line.old_no.hash(&mut hasher);
+            line.new_no.hash(&mut hasher);
+            match &line.kind {
+                console_core::DiffLineKind::Added => 1u8.hash(&mut hasher),
+                console_core::DiffLineKind::Removed => 2u8.hash(&mut hasher),
+                console_core::DiffLineKind::Context => 0u8.hash(&mut hasher),
+            }
+        }
         let hash = hasher.finish();
-        let len = raw_diff.len() + diff_result.lines.len();
+        let len = diff_result.lines.len();
 
         let theme_preset = Self::editor_theme_preset(theme);
         let font_config = Self::editor_font_config();

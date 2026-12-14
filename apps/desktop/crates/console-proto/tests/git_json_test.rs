@@ -44,7 +44,6 @@ fn decodes_golden_diff_and_checkout_fixtures() {
     let diff: GitDiffResponse =
         serde_json::from_str(fixture("diff.json").trim()).expect("decode diff");
     assert_eq!(diff.path, "/r/a.go");
-    assert!(diff.diff.contains("+++ b/a.go"));
     let parsed = diff.parsed_diff.as_ref().expect("parsed diff present");
     assert_eq!(parsed.lines.len(), 4);
     assert_eq!(parsed.added, 1);

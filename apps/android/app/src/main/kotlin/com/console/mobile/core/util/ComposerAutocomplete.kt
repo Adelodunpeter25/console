@@ -74,7 +74,8 @@ fun filterChatRefs(
     currentSessionId: String,
     query: String,
 ): List<console.v1.SessionListItem> {
-    val q = query.lowercase()
+    // `$` search accepts spaces: slugify so "agent control" matches its slug.
+    val q = slugifyChatTitle(query)
     return sessions
         .filter { it.id != currentSessionId }
         .filter { s ->
