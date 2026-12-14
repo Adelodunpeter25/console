@@ -73,7 +73,7 @@ var builtinCatalog = []builtinDoc{
 	{name: "listTools", group: "tools", signature: "listTools()", doc: "List all registered harness and MCP tools with summaries."},
 	{name: "searchTools", group: "tools", signature: "searchTools(query)", doc: "Find tools by keyword."},
 	{name: "describeTool", group: "tools", signature: "describeTool(name)", doc: "Inspect one tool's full schema."},
-	{name: "tools.loadTools", group: "tools", signature: "tools.loadTools({group:\"mcp:<id>\"})", doc: "Legacy way to add MCP tools to tools.X; mcp.* is preferred.", omitFromSummary: true},
+	{name: "tools.loadTools", group: "tools", signature: "tools.loadTools({group:\"mcp:<id>\"})", doc: "Load a configured MCP server's tools into tools.* (group \"mcp:<id>\"); fallback when mcp.* is unavailable."},
 
 	{name: "store", group: "session", signature: "store(key, value)", doc: "Persist a value in the session store across evaluations."},
 	{name: "load", group: "session", signature: "load(key)", doc: "Read a value from the session store."},

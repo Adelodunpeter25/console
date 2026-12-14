@@ -372,7 +372,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	}
 	cmManager := s.CodemodeManager()
 	if cmManager == nil {
-		cmManager = codemode.NewManager(mcpManager, executor.Mode)
+		cmManager = codemode.NewManager(s.mcpManager, executor.Mode)
 	}
 	rt, err := cmManager.Get(sessionID, executor)
 	if err == nil {

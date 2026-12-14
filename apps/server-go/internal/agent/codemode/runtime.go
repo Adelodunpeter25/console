@@ -46,8 +46,10 @@ type Runtime struct {
 
 // Options configures optional capabilities installed in the REPL.
 type Options struct {
-	// MCP installs the unified mcp.* namespace when a manager is configured.
-	MCP *mcp.Manager
+	// MCP supplies the manager backing the mcp.* namespace, resolved on
+	// every call so runtimes cached before the manager was attached
+	// still reach it.
+	MCP func() *mcp.Manager
 	// Mode supplies the run's current approval mode for MCP tier checks.
 	Mode func() permissions.Mode
 }
@@ -60,7 +62,7 @@ func NewRuntime(caller Caller, opts Options) (*Runtime, error) {
 		store:  make(map[string]any),
 	}
 
-	methods := (&mcpBridge{manager: opts.MCP, mode: opts.Mode}).methods()
+	methods := (&mcpBridge{manager: opts.MCP, mode: r.mcpMode}).methods()
 	methods = append(methods, []jskernel.Method{
 		{Name: "call",
 			Call: func(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
@@ -122,6 +124,23 @@ func NewRuntime(caller Caller, opts Options) (*Runtime, error) {
 	}
 
 	return r, nil
+}
+
+// mcpMode is the bridge's approval-mode supplier. It follows the current
+// caller (swapped per run by SetCaller), so a cached REPL runtime applies
+// the running turn's mode; opts.Mode is only a fallback for callers that
+// carry no mode of their own.
+func (r *Runtime) mcpMode() permissions.Mode {
+	r.mu.Lock()
+	caller, fallback := r.caller, r.opts.Mode
+	r.mu.Unlock()
+	if mc, ok := caller.(interface{ Mode() permissions.Mode }); ok && mc != nil {
+		return mc.Mode()
+	}
+	if fallback != nil {
+		return fallback()
+	}
+	return permissions.PlanMode
 }
 
 // SetCaller updates the caller used for tool execution.

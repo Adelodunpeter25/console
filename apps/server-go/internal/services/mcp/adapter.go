@@ -253,7 +253,10 @@ func LoadGroup(ctx context.Context, m *Manager, registry *tools.Registry, group 
 		return ServerConfig{}, nil, err
 	}
 	if !ok || !cfg.Enabled || !strings.HasPrefix(strings.TrimSpace(group), groupPrefix) {
-		return ServerConfig{}, nil, fmt.Errorf("unknown tool group %q", group)
+		if ok && !cfg.Enabled && strings.HasPrefix(strings.TrimSpace(group), groupPrefix) {
+			return ServerConfig{}, nil, fmt.Errorf("tool group %q is disabled; enable it in Settings → MCP; available groups: %s", group, availableGroups(m))
+		}
+		return ServerConfig{}, nil, fmt.Errorf("unknown tool group %q; available groups: %s (the group is \"mcp:<server-id>\"; ids come from mcp.servers())", group, availableGroups(m))
 	}
 	if err := m.Ensure(ctx, cfg.ID); err != nil {
 		return cfg, nil, fmt.Errorf("could not connect to %s: %w", cfg.Label, err)
@@ -326,6 +329,19 @@ func NewLoadToolsTool(m *Manager, registry *tools.Registry, opts ...LoadToolsOpt
 				"Loaded %d tools from %s. They are callable from your next step:\n%s",
 				len(adapters), cfg.Label, strings.Join(lines, "\n"))}}, nil
 		})
+}
+
+// availableGroups lists the loadable tool groups for error hints.
+func availableGroups(m *Manager) string {
+	enabled := EnabledServers(m)
+	if len(enabled) == 0 {
+		return "none configured"
+	}
+	ids := make([]string, 0, len(enabled))
+	for _, s := range enabled {
+		ids = append(ids, GroupID(s.ID))
+	}
+	return strings.Join(ids, ", ")
 }
 
 // EnabledServers lists enabled server configs (nil on error).

@@ -17,8 +17,18 @@ import (
 // writes, auth resets and disconnects change user-level state that outlives
 // every session and project, so they demand full-access.
 type mcpBridge struct {
-	manager *mcp.Manager
+	// manager resolves the MCP manager per call, so a manager attached
+	// after this bridge (and its cached REPL runtime) was built is picked
+	// up instead of a stale nil.
+	manager func() *mcp.Manager
 	mode    func() permissions.Mode
+}
+
+func (b *mcpBridge) mgr() *mcp.Manager {
+	if b == nil || b.manager == nil {
+		return nil
+	}
+	return b.manager()
 }
 
 const (
@@ -42,8 +52,8 @@ func (b *mcpBridge) methods() []jskernel.Method {
 }
 
 func (b *mcpBridge) guard() error {
-	if b == nil || b.manager == nil {
-		return fmt.Errorf("MCP service is unavailable")
+	if b.mgr() == nil {
+		return fmt.Errorf("MCP service is unavailable; configured MCP servers can still be loaded with tools.loadTools({group: \"mcp:<id>\"}) — the loadTools tool description lists the available groups")
 	}
 	return nil
 }
@@ -52,10 +62,11 @@ func (b *mcpBridge) config() (*mcp.ConfigStore, error) {
 	if err := b.guard(); err != nil {
 		return nil, err
 	}
-	if b.manager.Config == nil {
-		return nil, fmt.Errorf("MCP config store is unavailable")
+	mgr := b.mgr()
+	if mgr.Config == nil {
+		return nil, fmt.Errorf("MCP config store is unavailable; edit MCP servers in Settings → MCP")
 	}
-	return b.manager.Config, nil
+	return mgr.Config, nil
 }
 
 // requireFullAccess fails closed: an unknown or absent approval mode is
@@ -72,7 +83,10 @@ func (b *mcpBridge) requireFullAccess(action string) error {
 }
 
 func (b *mcpBridge) status(id string) (mcp.ServerStatus, error) {
-	statuses, err := b.manager.Status()
+	if err := b.guard(); err != nil {
+		return mcp.ServerStatus{}, err
+	}
+	statuses, err := b.mgr().Status()
 	if err != nil {
 		return mcp.ServerStatus{}, err
 	}
@@ -91,7 +105,7 @@ func (b *mcpBridge) servers(_ context.Context, args map[string]any) (*jskernel.R
 	if err := jskernel.OnlyArgs(args); err != nil {
 		return nil, err
 	}
-	statuses, err := b.manager.Status()
+	statuses, err := b.mgr().Status()
 	if err != nil {
 		return nil, err
 	}
@@ -123,10 +137,11 @@ func (b *mcpBridge) tools(ctx context.Context, args map[string]any) (*jskernel.R
 	if _, err := b.status(id); err != nil {
 		return nil, err
 	}
-	if err := b.manager.Ensure(ctx, id); err != nil {
+	mgr := b.mgr()
+	if err := mgr.Ensure(ctx, id); err != nil {
 		return nil, err
 	}
-	remote := b.manager.Tools(id)
+	remote := mgr.Tools(id)
 	items := make([]map[string]any, 0, len(remote))
 	for _, t := range remote {
 		items = append(items, map[string]any{
@@ -163,11 +178,12 @@ func (b *mcpBridge) call(ctx context.Context, args map[string]any) (*jskernel.Re
 		return nil, err
 	}
 	cfg := st.ServerConfig
-	if err := b.manager.Ensure(ctx, id); err != nil {
+	mgr := b.mgr()
+	if err := mgr.Ensure(ctx, id); err != nil {
 		return nil, err
 	}
 	var remote mcp.RemoteTool
-	for _, t := range b.manager.Tools(id) {
+	for _, t := range mgr.Tools(id) {
 		if t.Name == name {
 			remote = t
 			break
@@ -183,7 +199,7 @@ func (b *mcpBridge) call(ctx context.Context, args map[string]any) (*jskernel.Re
 	}
 	ctx, cancel := context.WithTimeout(ctx, mcp.CallTimeout)
 	defer cancel()
-	res, err := b.manager.Call(ctx, id, name, callArgs)
+	res, err := mgr.Call(ctx, id, name, callArgs)
 	if err != nil {
 		return nil, err
 	}
@@ -206,7 +222,7 @@ func (b *mcpBridge) connect(ctx context.Context, args map[string]any) (*jskernel
 	if err != nil {
 		return nil, err
 	}
-	if err := b.manager.Connect(id); err != nil {
+	if err := b.mgr().Connect(id); err != nil {
 		return nil, err
 	}
 	deadline := time.Now().Add(mcpConnectWait)
@@ -304,7 +320,7 @@ func (b *mcpBridge) update(_ context.Context, args map[string]any) (*jskernel.Re
 	// A server disabled through the kernel must not keep a live session; an
 	// enabled one connects on the next mcp.connect call.
 	if !saved.Enabled {
-		b.manager.Disconnect(id)
+		b.mgr().Disconnect(id)
 	}
 	return marshalResult(saved)
 }
@@ -329,7 +345,7 @@ func (b *mcpBridge) remove(_ context.Context, args map[string]any) (*jskernel.Re
 	} else if !exists {
 		return nil, fmt.Errorf("MCP server %q not found; see mcp.servers()", id)
 	}
-	b.manager.Disconnect(id)
+	b.mgr().Disconnect(id)
 	deleted, err := store.Delete(id)
 	if err != nil {
 		return nil, err
@@ -357,7 +373,7 @@ func (b *mcpBridge) disconnect(_ context.Context, args map[string]any) (*jskerne
 	if _, err := b.status(id); err != nil {
 		return nil, err
 	}
-	b.manager.Disconnect(id)
+	b.mgr().Disconnect(id)
 	return marshalResult(map[string]any{"disconnected": true})
 }
 
@@ -375,7 +391,7 @@ func (b *mcpBridge) resetAuth(_ context.Context, args map[string]any) (*jskernel
 	if err != nil {
 		return nil, err
 	}
-	if err := b.manager.ResetAuth(id); err != nil {
+	if err := b.mgr().ResetAuth(id); err != nil {
 		return nil, err
 	}
 	return marshalResult(map[string]any{"reset": true})

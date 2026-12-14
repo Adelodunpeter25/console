@@ -18,9 +18,11 @@ type Manager struct {
 // maxCodeRuntimes caps live codemode session kernels.
 const maxCodeRuntimes = 16
 
-// NewManager returns a manager for session codemode runtimes. The optional mcp
-// manager and mode supplier are installed as mcp.* methods in every runtime.
-func NewManager(mcpManager *mcp.Manager, mode func() permissions.Mode) *Manager {
+// NewManager returns a manager for session codemode runtimes. The mcp
+// manager supplier and mode supplier are installed as mcp.* methods in
+// every runtime; the supplier is resolved per call, so a manager attached
+// after construction still reaches already-cached runtimes.
+func NewManager(mcpManager func() *mcp.Manager, mode func() permissions.Mode) *Manager {
 	return &Manager{
 		cache: jskernel.NewCache[*Runtime](maxCodeRuntimes),
 		opts:  Options{MCP: mcpManager, Mode: mode},
