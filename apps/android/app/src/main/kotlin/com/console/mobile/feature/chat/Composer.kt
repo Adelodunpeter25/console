@@ -157,6 +157,26 @@ fun Composer(
     androidx.compose.runtime.DisposableEffect(sessionId) {
         onDispose { recorder.cancel() }
     }
+    // Keep the screen on while dictating (and while the take transcribes):
+    // a long take would otherwise hit the phone's idle screen timeout.
+    val keepScreenOn = dictationRecording || dictationTranscribing
+    androidx.compose.runtime.DisposableEffect(keepScreenOn) {
+        var candidate: android.content.Context? = context
+        var activity: android.app.Activity? = null
+        while (candidate != null && activity == null) {
+            if (candidate is android.app.Activity) {
+                activity = candidate
+            } else {
+                candidate = (candidate as? android.content.ContextWrapper)?.baseContext
+            }
+        }
+        if (keepScreenOn) {
+            activity?.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            activity?.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
 
     fun startDictation() {
         dictationError = null
