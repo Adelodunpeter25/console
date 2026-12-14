@@ -174,6 +174,7 @@ internal fun TreeRowEntry(
     onPressDir: () -> Unit,
     onPressFile: () -> Unit,
     onOpenHtmlEditor: () -> Unit = onPressFile,
+    subtitle: String? = null,
 ) {
     val isHtml = !entry.is_dir && isHtmlFileName(entry.name)
     var htmlMenuOpen by remember { mutableStateOf(false) }
@@ -225,8 +226,18 @@ internal fun TreeRowEntry(
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).padding(start = 12.dp),
+                modifier = Modifier.padding(start = 12.dp).weight(if (subtitle.isNullOrEmpty()) 1f else 0.45f, fill = subtitle.isNullOrEmpty()),
             )
+            if (!subtitle.isNullOrEmpty()) {
+                Text(
+                    subtitle,
+                    color = NewTheme.TextGhost,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.StartEllipsis,
+                    modifier = Modifier.padding(start = 8.dp).weight(0.55f),
+                )
+            }
             // The letter sits after the name, so a long name truncates instead of
             // pushing the badge off the row.
             if (badge != null) {

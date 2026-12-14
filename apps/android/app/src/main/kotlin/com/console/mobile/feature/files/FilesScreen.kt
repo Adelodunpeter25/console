@@ -154,9 +154,10 @@ fun FilesScreen(onBack: () -> Unit) {
                         res
                             .map {
                                 FsTreeEntry(
-                                    name = it.absolute_path.split("/").lastOrNull() ?: it.relative_path,
+                                    name = it.relative_path.substringAfterLast('/').ifBlank { it.absolute_path.split("/").lastOrNull().orEmpty() },
                                     path = it.absolute_path,
                                     is_dir = it.is_dir,
+                                    icon_key = it.icon_key,
                                 )
                             }
                 } catch (_: Exception) {
@@ -437,6 +438,7 @@ fun FilesScreen(onBack: () -> Unit) {
                                         onPressDir = { toggleDir(r.path) },
                                         onPressFile = { selectFile(r.path, null) },
                                         onOpenHtmlEditor = { selectFile(r.path, null, forceEditor = true) },
+                                        subtitle = searchSubtitle(context.relativePath(r.path)),
                                     )
                                 }
                             }
@@ -522,6 +524,10 @@ private fun HtmlOpenChoiceDialog(
         },
     )
 }
+
+/** Folder containing a search result, shown muted after its name; null at the project root. */
+internal fun searchSubtitle(relativePath: String): String? =
+    relativePath.substringBeforeLast('/', missingDelimiterValue = "").takeIf { it.isNotEmpty() }
 
 /** What system back does from a file preview. */
 enum class PreviewBack { ToPreviousScreen, ToFileTree }
