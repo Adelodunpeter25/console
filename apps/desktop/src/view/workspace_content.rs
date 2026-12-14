@@ -988,6 +988,7 @@ impl ConsoleDesktopApp {
                 ConsoleDesktopApp::changes_review_diff_lookup(&tab_id, commit.as_deref(), path);
             if !self.changes_review_diffs.contains_key(&key)
                 && !self.changes_review_diff_errors.contains(&key)
+                && !self.changes_review_diff_loading.contains(&key)
             {
                 self.fetch_changes_review_diff(
                     &tab_id,
@@ -1133,28 +1134,30 @@ impl ConsoleDesktopApp {
         };
 
         // Rows carry the file list only; a patch is attached once expanded and
-        // fetched, and an unfetched row keeps an empty patch so its header still
-        // renders (collapsed, or in-flight).
-        let rows: Rc<[console_core::types::ChangesRow]> =
-            if self.changes_review_diffs.is_empty() && self.changes_review_diff_errors.is_empty() {
-                base_rows
-            } else {
-                base_rows
-                    .iter()
-                    .map(|row| {
-                        let mut row = row.clone();
-                        let key = ConsoleDesktopApp::changes_review_diff_lookup(
-                            &tab_id,
-                            commit.as_deref(),
-                            &row.path,
-                        );
-                        row.parsed_diff = self.changes_review_diffs.get(&key).cloned();
-                        row.diff_failed = self.changes_review_diff_errors.contains(&key);
-                        row
-                    })
-                    .collect::<Vec<_>>()
-                    .into()
-            };
+        // fetched, and an in-flight row stays patchless so it renders its
+        // skeleton (an expanded row with no patch) under its header.
+        let rows: Rc<[console_core::types::ChangesRow]> = if self.changes_review_diffs.is_empty()
+            && self.changes_review_diff_errors.is_empty()
+            && self.changes_review_diff_loading.is_empty()
+        {
+            base_rows
+        } else {
+            base_rows
+                .iter()
+                .map(|row| {
+                    let mut row = row.clone();
+                    let key = ConsoleDesktopApp::changes_review_diff_lookup(
+                        &tab_id,
+                        commit.as_deref(),
+                        &row.path,
+                    );
+                    row.parsed_diff = self.changes_review_diffs.get(&key).cloned();
+                    row.diff_failed = self.changes_review_diff_errors.contains(&key);
+                    row
+                })
+                .collect::<Vec<_>>()
+                .into()
+        };
 
         let count = rows.len();
         let row_sigs: Vec<u64> = {

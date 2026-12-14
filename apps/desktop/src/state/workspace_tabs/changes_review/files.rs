@@ -265,6 +265,7 @@ impl ConsoleDesktopApp {
         };
         self.changes_review_diffs.retain(|key, _| !stale(key));
         self.changes_review_diff_errors.retain(|key| !stale(key));
+        self.changes_review_diff_loading.retain(|key| !stale(key));
     }
 
     /// The ids of every open review tab reading one checkout.
@@ -403,13 +404,17 @@ impl ConsoleDesktopApp {
         cx: &mut Context<Self>,
     ) {
         let key = Self::changes_review_diff_key(tab_id, commit.as_deref(), &path);
-        if self.changes_review_diffs.contains_key(&key) {
+        if self.changes_review_diffs.contains_key(&key)
+            || self.changes_review_diff_loading.contains(&key)
+        {
             return;
         }
         // Claimed before the fetch, so a re-render during the round-trip does
-        // not spawn a second call for the same file.
-        self.changes_review_diffs
-            .insert(key.clone(), console_core::ParsedDiff::default());
+        // not spawn a second call for the same file. The claim lives in the
+        // loading set, not the cache: a placeholder diff in the cache would
+        // read as "loaded" and the row would draw an empty viewer with no
+        // skeleton while the patch is still on its way.
+        self.changes_review_diff_loading.insert(key.clone());
         self.changes_review_diff_errors.remove(&key);
         let client = self.changes_review_client(server_id);
         cx.spawn(async move |entity, cx| {
@@ -421,6 +426,7 @@ impl ConsoleDesktopApp {
             cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
+                        this.changes_review_diff_loading.remove(&key);
                         match result {
                             Ok(diff) => {
                                 this.changes_review_diffs.insert(key, diff);

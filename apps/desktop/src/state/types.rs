@@ -386,6 +386,10 @@ pub struct ConsoleDesktopApp {
     /// this a failure is indistinguishable from "still loading", and the row
     /// spins forever waiting for a patch that is never coming.
     pub(crate) changes_review_diff_errors: std::collections::HashSet<String>,
+    /// Patches whose fetch is still in flight, keyed like `changes_review_diffs`.
+    /// Kept apart from the cache: an in-flight row must stay patchless so the
+    /// review row renders its skeleton instead of an empty diff viewer.
+    pub(crate) changes_review_diff_loading: std::collections::HashSet<String>,
     /// Commit history per repository, newest page first. Shared by every review
     /// tab reading that checkout.
     pub(crate) changes_review_commits:

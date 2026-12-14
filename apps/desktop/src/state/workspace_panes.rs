@@ -625,6 +625,8 @@ impl ConsoleDesktopApp {
                         .retain(|key, _| !key.starts_with(&prefix));
                     self.changes_review_diff_errors
                         .retain(|key| !key.starts_with(&prefix));
+                    self.changes_review_diff_loading
+                        .retain(|key| !key.starts_with(&prefix));
                     self.changes_review_expanded.remove(&tab_id);
                     // List state is keyed by tab id + selection too.
                     let list_prefix = format!("changes-review:{tab_id}:");
