@@ -206,14 +206,16 @@ impl ConsoleDesktopApp {
         });
         let entity = cx.entity().downgrade();
         {
+            // GPUI has not inserted this entity yet, so the wiring must not
+            // upgrade and read it while it is still under construction.
             let transcript_entity = entity.clone();
-            transcript_view.update(cx, |transcript, cx| {
+            transcript_view.update(cx, |transcript, _cx| {
                 super::transcript_wiring::wire_preview_image(transcript, transcript_entity.clone());
                 super::transcript_wiring::wire_view_subagent(transcript, transcript_entity.clone());
                 super::transcript_wiring::wire_open_file_for_active_pane(
                     transcript,
                     transcript_entity.clone(),
-                    cx,
+                    client.fs.clone(),
                 );
                 super::transcript_wiring::wire_open_change_for_active_pane(
                     transcript,

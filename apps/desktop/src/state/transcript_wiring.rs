@@ -173,11 +173,7 @@ pub(crate) fn wire_fork_for_active_pane(
 
 /// Install the server probe used by markdown file links. The most recently
 /// wired pane supplies the client, which is the transcript repainting now.
-fn wire_file_status_probe(entity: &WeakEntity<ConsoleDesktopApp>, pane_id: &str, cx: &gpui::App) {
-    let Some(app) = entity.upgrade() else {
-        return;
-    };
-    let fs = app.read(cx).client_for_pane(pane_id).fs;
+fn wire_file_status_probe(fs: console_core::services::FsService) {
     file_status::set_probe(Arc::new(move |path| {
         let fs = fs.clone();
         Box::pin(async move {
@@ -193,9 +189,9 @@ pub(crate) fn wire_open_file_for_pane(
     transcript: &mut TranscriptView,
     entity: WeakEntity<ConsoleDesktopApp>,
     pane_id: String,
-    cx: &gpui::App,
+    fs: console_core::services::FsService,
 ) {
-    wire_file_status_probe(&entity, &pane_id, cx);
+    wire_file_status_probe(fs);
     let file_entity = entity.clone();
     transcript.set_on_open_file(move |link, _window, cx| {
         if let Some(app) = file_entity.upgrade() {
@@ -210,18 +206,9 @@ pub(crate) fn wire_open_file_for_pane(
 pub(crate) fn wire_open_file_for_active_pane(
     transcript: &mut TranscriptView,
     entity: WeakEntity<ConsoleDesktopApp>,
-    cx: &gpui::App,
+    fs: console_core::services::FsService,
 ) {
-    let pane_id = entity.upgrade().map_or_else(
-        || "pane-main".to_owned(),
-        |app| {
-            app.read(cx)
-                .active_pane_id
-                .clone()
-                .unwrap_or_else(|| "pane-main".to_owned())
-        },
-    );
-    wire_file_status_probe(&entity, &pane_id, cx);
+    wire_file_status_probe(fs);
     let file_entity = entity.clone();
     transcript.set_on_open_file(move |link, _window, cx| {
         if let Some(app) = file_entity.upgrade() {
