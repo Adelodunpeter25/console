@@ -15,6 +15,8 @@ STATE_DIR="${HARNESS_STATE_DIR:-$WORK_DIR/desktop-state}"
 SERVER_BIN="${CONSOLE_SERVER_BIN:-$REPO_ROOT/console}"
 DESKTOP_BIN="${CONSOLE_DESKTOP_BIN:-}"
 MOBILE_PACKAGE="${MOBILE_PACKAGE:-com.console.mobile.dev}"
+MOBILE_ROUTE="${MOBILE_ROUTE:-}"
+MOBILE_DEMO="${MOBILE_DEMO:-0}"
 ADB="${ADB:-}"
 REMOTE="${CONSOLE_REMOTE:-off}"
 RELAY="${CONSOLE_RELAY:-}"
@@ -38,6 +40,8 @@ Options (start):
   --relay MODE      CONSOLE_RELAY value: iroh or 0 (off)
   --no-desktop      Only start the server
   --mobile          Install/launch the Android debug app pre-paired to the server
+  --mobile-route R  Android launch route (home, chat:<id>, pullrequests, usage, settings, files, terminal, changes)
+  --mobile-demo     Launch the Android app with demo extras
   --interactive     Stay in foreground; Ctrl+C stops the harness
 
 Iroh: pass --remote on --relay iroh to publish a node ID. The harness waits
@@ -124,9 +128,15 @@ launch_mobile() {
     # Harness launches are test profiles: clear only the app's own data so a
     # previous pairing cannot mask a failed grant redemption.
     "$ADB" shell pm clear "$MOBILE_PACKAGE" >"$LOG_DIR/mobile-clear.log" 2>&1 || true
+    local launch_args=(--es com.console.mobile.HARNESS_HOST "$host" --es com.console.mobile.HARNESS_GRANT "$grant")
+    if [[ -n "$MOBILE_ROUTE" ]]; then
+        launch_args+=(--es com.console.mobile.ROUTE "$MOBILE_ROUTE")
+    fi
+    if [[ "$MOBILE_DEMO" == 1 ]]; then
+        launch_args+=(--ez com.console.mobile.DEMO true)
+    fi
     "$ADB" shell am start -n "$MOBILE_PACKAGE/com.console.mobile.MainActivity" \
-        --es com.console.mobile.HARNESS_HOST "$host" \
-        --es com.console.mobile.HARNESS_GRANT "$grant" >"$LOG_DIR/mobile-launch.log" 2>&1 || \
+        "${launch_args[@]}" >"$LOG_DIR/mobile-launch.log" 2>&1 || \
         die "mobile launch failed; see $LOG_DIR/mobile-launch.log"
     echo started > "$RUN_DIR/mobile.started"
 }
@@ -196,6 +206,8 @@ cmd_start() {
             --relay) RELAY="${2:?--relay needs a value}"; shift 2 ;;
             --no-desktop) no_desktop=true; shift ;;
             --mobile) mobile=true; shift ;;
+            --mobile-route) MOBILE_ROUTE="${2:?--mobile-route needs a value}"; shift 2 ;;
+            --mobile-demo) MOBILE_DEMO=1; shift ;;
             --interactive) interactive=true; shift ;;
             *) die "unknown start option: $1" ;;
         esac

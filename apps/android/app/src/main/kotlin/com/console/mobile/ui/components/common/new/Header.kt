@@ -24,6 +24,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.console.mobile.ui.theme.ConsoleEmphasized
 import com.console.mobile.ui.theme.NewTheme
 import dev.chrisbanes.haze.HazeState
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
@@ -109,7 +110,7 @@ fun PageHeader(
                 Text(
                     text = title,
                     color = NewTheme.TextPrimary,
-                    style = MaterialTheme.typography.titleLarge,
+                    style = ConsoleEmphasized.titleLarge,
                     textAlign = TextAlign.Start,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

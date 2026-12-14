@@ -2,6 +2,7 @@ package com.console.mobile
 
 import android.content.Context
 import com.console.mobile.core.notification.LocalNotificationPresenter
+import com.console.mobile.core.util.LaunchOptions
 import com.console.mobile.core.notification.NotificationCoordinator
 import com.console.mobile.data.api.HttpTransport
 import com.console.mobile.data.api.OkHttpConsoleApi
@@ -58,6 +59,17 @@ import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
 object AppContainer {
+    // Launch-time adb extras (demo/route), consumed by the nav graph so a
+    // harness launch can jump straight to a screen without backend setup.
+    private val _launchOptions = MutableStateFlow(LaunchOptions())
+    val launchOptions: StateFlow<LaunchOptions> = _launchOptions.asStateFlow()
+
+    fun setLaunchOptions(options: LaunchOptions) {
+        _launchOptions.value = options
+    }
+
+    fun consumeLaunchOptions(): LaunchOptions = _launchOptions.getAndUpdate { LaunchOptions() }
+
     // Session a tapped notification wants opened. Observable (not a one-shot
     // read at startup) so a tap while the app is already running — delivered
     // via onNewIntent — is picked up by the nav graph, not just cold starts.

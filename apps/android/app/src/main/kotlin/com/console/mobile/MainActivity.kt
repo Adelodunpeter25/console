@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.console.mobile.core.notification.LocalNotificationPresenter
 import com.console.mobile.core.update.AppUpdateManager
 import com.console.mobile.core.update.UpdatePromptHost
+import com.console.mobile.core.util.LaunchOptions
 import com.console.mobile.core.util.urlHostPort
 import com.console.mobile.data.api.HttpTransport
 import com.console.mobile.data.api.OkHttpConsoleApi
@@ -45,6 +46,10 @@ class MainActivity : ComponentActivity() {
         handleHarnessPairingIntent(intent)
         AppUpdateManager.handleLaunchIntent(intent)
         AppUpdateManager.checkOnStartup()
+        // Demo/route extras are read once on a cold start; the nav graph consumes
+        // them. onNewIntent deliberately does not re-read them — a relaunch should
+        // not yank the user out of whatever screen they are on.
+        AppContainer.setLaunchOptions(LaunchOptions.from(intent))
         setContent {
             val context = LocalContext.current
             val configuration = LocalConfiguration.current

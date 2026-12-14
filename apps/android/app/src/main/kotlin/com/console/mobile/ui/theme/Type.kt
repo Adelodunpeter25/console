@@ -1,55 +1,57 @@
 package com.console.mobile.ui.theme
 
 import androidx.compose.material3.Typography
-import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
-import com.console.mobile.R
 import com.console.mobile.ui.code.JetBrainsMono
 
 /**
- * Typography. Mirrors theme.fonts.mono* from styles/theme.ts.
- * JetBrains Mono now ships in res/font (copied from the desktop), so Compose
- * text and the Sora code viewer render the same glyphs.
+ * Typography. UI text uses Geist (the desktop's face); code keeps JetBrains Mono
+ * so Compose text and the Sora code viewer render the same glyphs.
  */
 val ConsoleMonoFamily: FontFamily = JetBrainsMono
 
-/** Inter at 400 reads thinner than Roboto on dark; body text sits a touch heavier. */
-private const val NORMAL_AXIS_WEIGHT = 450
+val ConsoleSansFamily: FontFamily = Geist
 
-/** Inter, one variable file so every weight the UI asks for renders as designed. */
-@OptIn(ExperimentalTextApi::class)
-val ConsoleSansFamily: FontFamily =
-    FontFamily(
-        listOf(
-            FontWeight.Normal,
-            FontWeight.Medium,
-            FontWeight.SemiBold,
-            FontWeight.Bold,
-            FontWeight.ExtraBold,
-        ).map { w ->
-            Font(
-                R.font.inter_variable,
-                weight = w,
-                variationSettings =
-                    FontVariation.Settings(
-                        FontVariation.weight(
-                            if (w ==
-                                FontWeight.Normal
-                            ) {
-                                NORMAL_AXIS_WEIGHT
-                            } else {
-                                w.weight
-                            },
-                        ),
-                    ),
-            )
-        },
-    )
+/**
+ * Expressive emphasized counterparts to the base styles. Material 3 Expressive
+ * pairs these with the regular style; use them for selected labels, active nav
+ * items and headlines that need the extra weight. Kept as plain TextStyle values
+ * so they work with any Material3 version.
+ */
+object ConsoleEmphasized {
+    val titleLarge =
+        TextStyle(
+            fontFamily = ConsoleSansFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 20.sp,
+            lineHeight = 26.sp,
+            letterSpacing = (-0.15).sp,
+        )
+    val titleMedium =
+        TextStyle(
+            fontFamily = ConsoleSansFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 16.sp,
+            lineHeight = 22.sp,
+        )
+    val bodyMedium =
+        TextStyle(
+            fontFamily = ConsoleSansFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+        )
+    val bodyLarge =
+        TextStyle(
+            fontFamily = ConsoleSansFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 15.sp,
+            lineHeight = 22.sp,
+        )
+}
 
 val ConsoleTypography =
     Typography(

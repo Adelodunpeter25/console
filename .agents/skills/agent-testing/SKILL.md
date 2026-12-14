@@ -43,9 +43,15 @@ To include an Android device/emulator, add `--mobile` to `start`:
 ```sh
 scripts/harness start --port 3200 --mobile
 scripts/harness start --port 3200 --mobile --remote on --relay iroh
+
+# open straight onto a screen for a reproducible screenshot
+scripts/harness start --port 3200 --mobile --no-desktop --mobile-route 'chat:<session-id>'
+scripts/harness start --port 3200 --mobile --no-desktop --mobile-route usage --mobile-demo
 ```
 
 `--mobile` builds the debug APK if needed, installs `com.console.mobile.dev`, clears that app's data so the run starts fresh, and launches `MainActivity` with `com.console.mobile.HARNESS_HOST` and `com.console.mobile.HARNESS_GRANT` extras. The app pairs through its normal `AuthRepository` path, saves the server, and dismisses onboarding. For iroh, the host extra is `console-iroh://<node-id>`; for local, it is `127.0.0.1:<port>`. Use `--no-desktop --mobile` when only the phone should be launched.
+
+`--mobile-route R` passes `com.console.mobile.ROUTE` to `MainActivity`, which the nav graph consumes once to jump straight to a destination. Accepted values: `home`, `chat[:<session-id>]`, `pullrequests`, `usage`, `settings`, `files`, `terminal`, `changes`. `--mobile-demo` also sets `com.console.mobile.DEMO`. These extras are single-shot: they are removed from the intent after parsing so rotation cannot replay the jump. A chat id opens through the same state path a notification uses, so its transcript loads normally.
 
 Prerequisites: `adb` on PATH, an authorized device or emulator (`adb devices`), and `apps/android/key.properties` if the debug build requires the shared signing key. Verify with `logcat -s ConsoleHarness` for `Paired harness mobile with ...`, or call the server's `/api/auth/devices` with a server token. `stop` force-stops the mobile package when `adb` was used.
 

@@ -35,6 +35,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.console.mobile.AppContainer
 import com.console.mobile.core.notification.NotificationPermissionRequest
+import com.console.mobile.core.util.LaunchRoute
 import com.console.mobile.core.util.parseLineSuffix
 import com.console.mobile.feature.browser.BrowserScreen
 import com.console.mobile.feature.browser.BrowserUriHandler
@@ -136,6 +137,27 @@ fun AppNavGraph() {
         val id = AppContainer.consumePendingOpenFromNotification() ?: return@LaunchedEffect
         AppContainer.appStateHolder.openChatSession(id)
         navController.navigate(RouteChat) { launchSingleTop = true }
+    }
+
+    // Adb launch extras (--es route chat:<id> etc.), consumed once so a harness
+    // screenshot can open straight onto a screen. A chat id is opened through
+    // the same state path a notification uses, so the transcript loads normally.
+    LaunchedEffect(Unit) {
+        val options = AppContainer.consumeLaunchOptions()
+        val route = options.route ?: return@LaunchedEffect
+        when (route) {
+            is LaunchRoute.Home -> navController.navigate(RouteHome) { launchSingleTop = true }
+            is LaunchRoute.PullRequests -> navController.navigate(RoutePullRequests) { launchSingleTop = true }
+            is LaunchRoute.Usage -> navController.navigate(RouteUsage) { launchSingleTop = true }
+            is LaunchRoute.Settings -> navController.navigate(RouteSettings) { launchSingleTop = true }
+            is LaunchRoute.Files -> navController.navigate(RouteFiles) { launchSingleTop = true }
+            is LaunchRoute.Terminal -> navController.navigate(RouteTerminal) { launchSingleTop = true }
+            is LaunchRoute.Changes -> navController.navigate(RouteChanges) { launchSingleTop = true }
+            is LaunchRoute.Chat -> {
+                route.sessionId?.let { AppContainer.appStateHolder.openChatSession(it) }
+                navController.navigate(RouteChat) { launchSingleTop = true }
+            }
+        }
     }
 
     // Keep activeTab in sync with the visible destination (including system Back

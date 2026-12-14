@@ -50,6 +50,7 @@ import com.console.mobile.data.repo.mergeServerLists
 import com.console.mobile.data.store.ServerHealth
 import com.console.mobile.ui.components.common.new.BaseSheet
 import com.console.mobile.ui.components.common.new.EmptyView
+import com.console.mobile.ui.components.common.new.ExpressivePill
 import com.console.mobile.ui.components.common.new.ExpandingSearchHeader
 import com.console.mobile.ui.components.common.new.HeaderIconButton
 import com.console.mobile.ui.components.common.new.PageBottomPadding
@@ -563,36 +564,12 @@ private fun FilterDropdownChip(
     active: Boolean,
     onClick: () -> Unit,
 ) {
-    Row(
-        modifier =
-            Modifier
-                .clip(RoundedCornerShape(NewTheme.ChipRadius))
-                .background(if (active) NewTheme.Primary.copy(alpha = 0.16f) else NewTheme.Card)
-                .clickable(onClick = onClick)
-                .padding(horizontal = 12.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Icon(
-            icon,
-            contentDescription = null,
-            tint = if (active) NewTheme.Primary else NewTheme.TextSecondary,
-            modifier = Modifier.size(14.dp),
-        )
-        Text(
-            label,
-            color = if (active) NewTheme.Primary else NewTheme.TextPrimary,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-        )
-        Icon(
-            TablerIcons.Outline.ChevronDown,
-            contentDescription = null,
-            tint = NewTheme.TextMuted,
-            modifier = Modifier.size(14.dp),
-        )
-    }
+    ExpressivePill(
+        label = label,
+        selected = active,
+        onClick = onClick,
+        icon = icon,
+    )
 }
 
 @Composable
