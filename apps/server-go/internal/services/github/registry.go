@@ -22,6 +22,10 @@ func boolean(required bool, doc string) ArgSpec {
 	return ArgSpec{Type: "boolean", Required: required, Doc: doc}
 }
 
+func arrayArg(required bool, doc string) ArgSpec {
+	return ArgSpec{Type: "array", Required: required, Doc: doc}
+}
+
 func prTarget(withNumber bool, extra map[string]ArgSpec) map[string]ArgSpec {
 	out := map[string]ArgSpec{
 		"owner": str(false, "repository owner; resolved from the project when omitted"),
@@ -77,6 +81,37 @@ func githubCatalog() []methodDef {
 		{name: "pr.close", description: "Close a pull request without merging.", requiresFullAccess: true, args: prTarget(true, nil), handler: (*Runtime).PrClose},
 		{name: "pr.reopen", description: "Reopen a closed pull request.", requiresFullAccess: true, args: prTarget(true, nil), handler: (*Runtime).PrReopen},
 		{name: "pr.ready", description: "Mark a draft pull request ready for review.", requiresFullAccess: true, args: prTarget(true, nil), handler: (*Runtime).PrReady},
+		{name: "ci.runs", description: "GitHub Actions workflow runs (30 per page): id, conclusion, head SHA, URL. Use this for CI across branches; use pr.read's checks for a PR's head commit.", args: prTarget(false, map[string]ArgSpec{
+			"branch":   str(false, "only runs for this branch"),
+			"workflow": str(false, "workflow id or file name, e.g. ci.yml"),
+			"status":   str(false, "completed, in_progress or queued"),
+			"cursor":   str(false, "page number from a previous result's cursor"),
+		}), handler: (*Runtime).CiRuns},
+		{name: "ci.jobs", description: "Jobs of one workflow run, with each step's conclusion and the job URL. Pass filter: 'failed' to see only failures.", args: prTarget(false, map[string]ArgSpec{
+			"run_id": integer(true, "workflow run id from ci.runs"),
+			"filter": str(false, "latest or failed"),
+		}), handler: (*Runtime).CiJobs},
+		{name: "issues.list", description: "List repository issues, newest first (PRs are excluded). Pass the returned cursor for the next page.", args: prTarget(false, map[string]ArgSpec{
+			"state":  str(false, "open (default), closed or all"),
+			"labels": arrayArg(false, "only issues carrying all of these label names"),
+			"cursor": str(false, "page number from a previous result's cursor"),
+		}), handler: (*Runtime).IssuesList},
+		{name: "issues.read", description: "One issue's body, author, labels and URL; PR numbers are refused with a pointer to pr.read.", args: prTarget(true, nil), handler: (*Runtime).IssuesRead},
+		{name: "issues.create", description: "Open an issue.", requiresFullAccess: true, args: prTarget(false, map[string]ArgSpec{
+			"title":  str(true, "issue title"),
+			"body":   str(false, "issue body"),
+			"labels": arrayArg(false, "label names to apply"),
+		}), handler: (*Runtime).IssuesCreate},
+		{name: "issues.comment", description: "Add one comment to an issue.", requiresFullAccess: true, args: prTarget(true, map[string]ArgSpec{"body": str(true, "comment text")}), handler: (*Runtime).IssuesComment},
+		{name: "branch", description: "Look up one branch's head SHA and protection flag; use before pr.create to check a head branch exists.", args: prTarget(false, map[string]ArgSpec{
+			"branch": str(true, "branch name"),
+		}), handler: (*Runtime).Branch},
+		{name: "pr.files", description: "One page of a pull request's changed files, without patches. Pass the returned cursor for the next page.", args: prTarget(true, map[string]ArgSpec{
+			"cursor": str(false, "page number from a previous result's cursor"),
+		}), handler: (*Runtime).PrFiles},
+		{name: "pr.diff", description: "One changed file's diff as parsed lines (kind, text, old_no, new_no), or an empty diff when too_large.", args: prTarget(true, map[string]ArgSpec{
+			"path": str(true, "file path from pr.files"),
+		}), handler: (*Runtime).PrDiff},
 		{name: "help", description: "Search github methods by keyword, or list them all.", args: map[string]ArgSpec{
 			"query":     str(false, "keywords to search names and descriptions"),
 			"namespace": str(false, "limit results to one namespace, e.g. pr"),
@@ -100,7 +135,7 @@ func kernelMethods(r *Runtime) []jskernel.Method {
 					return nil, err
 				}
 				if def.requiresFullAccess && permissions.Normalize(r.ceiling) != permissions.FullAccess {
-					return nil, fmt.Errorf("github.%s requires full-access (plan mode is read-only); request full-access to change pull requests", def.name)
+					return nil, fmt.Errorf("github.%s requires full-access (plan mode is read-only); request full-access to make GitHub changes", def.name)
 				}
 				return def.handler(r, ctx, args)
 			},

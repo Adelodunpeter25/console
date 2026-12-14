@@ -110,7 +110,7 @@ var Capabilities = []Capability{
 	},
 	{
 		Name:           "github",
-		Description:    "Operate GitHub pull requests, comments and reviews through the github API",
+		Description:    "Operate GitHub pull requests, Actions CI, issues, branches and reviews through the github API",
 		Text:           github.SkillText,
 		AgentMayEnable: true,
 		AlwaysLoaded:   true,

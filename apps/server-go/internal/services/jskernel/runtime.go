@@ -77,10 +77,47 @@ func OnlyArgs(args map[string]any, allowed ...string) error {
 			}
 		}
 		if !known {
+			suggestion := closestArg(key, allowed)
+			if suggestion != "" {
+				return Errorf("unknown argument %q; did you mean %q? this method takes: %s", key, suggestion, strings.Join(allowed, ", "))
+			}
 			return Errorf("unknown argument %q; this method takes: %s", key, strings.Join(allowed, ", "))
 		}
 	}
 	return nil
+}
+
+// closestArg finds the accepted name nearest to a misspelled one. The
+// threshold is deliberately tight: a wrong hint is worse than no hint.
+func closestArg(got string, allowed []string) string {
+	best, bestDistance := "", 3
+	for _, name := range allowed {
+		d := editDistance(strings.ToLower(got), strings.ToLower(name))
+		if d < bestDistance {
+			best, bestDistance = name, d
+		}
+	}
+	return best
+}
+
+func editDistance(a, b string) int {
+	prev := make([]int, len(b)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(a); i++ {
+		cur := make([]int, len(b)+1)
+		cur[0] = i
+		for j := 1; j <= len(b); j++ {
+			cost := 1
+			if a[i-1] == b[j-1] {
+				cost = 0
+			}
+			cur[j] = min(cur[j-1]+1, prev[j]+1, prev[j-1]+cost)
+		}
+		prev = cur
+	}
+	return prev[len(b)]
 }
 
 // Options configures one runtime's limits and wording. Zero values select the

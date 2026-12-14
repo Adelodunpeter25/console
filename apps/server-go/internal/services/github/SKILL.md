@@ -24,9 +24,11 @@ Do not guess names or arguments:
 - `github.help({query: "merge"})` — search names, descriptions and argument docs
 - `github.describe({name: "pr.read"})` — full argument docs and an example call
 
-Read methods: `pr.list`, `pr.read`, `pr.comments`, `pr.threads`.
-Write methods (full-access only): `pr.create`, `pr.update`, `pr.comment`,
-`pr.merge`, `pr.close`, `pr.reopen`, `pr.ready`.
+Read methods: `pr.list`, `pr.read`, `pr.comments`, `pr.threads`,
+`pr.files`, `pr.diff`, `ci.runs`, `ci.jobs`, `issues.list`, `issues.read`,
+`branch`. Write methods (full-access only): `pr.create`, `pr.update`,
+`pr.comment`, `pr.merge`, `pr.close`, `pr.reopen`, `pr.ready`,
+`issues.create`, `issues.comment`.
 
 ## Rules
 
@@ -49,3 +51,13 @@ Write methods (full-access only): `pr.create`, `pr.update`, `pr.comment`,
   the head SHA. `pr.merge` is refused for a draft, a moved head, or a merge
   method the repository disallows. Re-read instead of retrying blindly; an
   omitted `expected_head` is filled from a fresh read.
+- `ci.runs` lists GitHub Actions workflow runs (id, status, conclusion, head
+  SHA, URL) across branches; `ci.jobs({run_id, filter: "failed"})` shows the
+  jobs and steps that failed. For a PR's own head-commit checks, use
+  `pr.read`'s `checks` array instead.
+- `issues.list`/`issues.read` exclude pull requests; use `pr.*` for those.
+  Issue creation and comments need full access.
+- `branch({branch})` answers "does this branch exist and what SHA is it at"
+  before `pr.create`, without dropping to `git ls-remote`.
+- `pr.files` lists changed file paths; `pr.diff({path})` returns that file's
+  diff as parsed lines with kind, text and line numbers.

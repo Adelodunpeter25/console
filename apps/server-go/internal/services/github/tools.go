@@ -24,7 +24,7 @@ type githubTool struct {
 
 func NewGitHubTool(manager *Manager, sessionID, projectID, mode string) tools.Tool {
 	inner := tools.NewTool("github",
-		"Run JavaScript against the github API (github.pr.list(), github.pr.read({number}), ...). One call can inspect pull requests, their comments and threads, or open, update and merge them. Methods return their data directly. Use github.help() and github.describe({name}) to discover methods and arguments. Variables persist until githubReset.",
+		"Run JavaScript against the github API (github.pr.list(), github.ci.runs(), github.issues.list(), ...). One call can inspect pull requests, CI runs, issues, branches and diffs, or open and update them. Methods return their data directly. Use github.help() and github.describe({name}) to discover methods and arguments. Variables persist until githubReset.",
 		tools.TierRead,
 		func(ctx context.Context, in githubInput) (any, error) {
 			return nil, tools.NewToolError("github requires call context")

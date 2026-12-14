@@ -55,7 +55,7 @@ var builtinCatalog = []builtinDoc{
 
 	{name: "browser", group: "browser", signature: "browser.open({url}) | browser.snapshot() | browser(code)", doc: "Drive the built-in browser: navigate, observe, extract, and clean up. Also browser.tabs(), browser.close({tabId})."},
 
-	{name: "github", group: "github", signature: "github.pr.<method>(args)", doc: "Operate GitHub pull requests through github.pr.list/read/comments/threads/create/update/comment/merge/close/reopen/ready. Use github.help({query}) and github.describe({name}) to discover methods and arguments."},
+	{name: "github", group: "github", signature: "github.<method>(args)", doc: "Operate GitHub pull requests, Actions CI (ci.runs/ci.jobs), issues (issues.list/read/create/comment), branches (branch) and PR files/diffs. Use github.help({query}) and github.describe({name}) to discover methods and arguments."},
 
 	{name: "console", group: "console", signature: "console.<method>(args)", doc: "Operate the app: ports (listening dev servers are forwarded to the user automatically; port.forward fixes a missed one), scripts, sessions, projects, MCP servers. Discover methods with console.help({query}) and console.describe({name}). console.log/print still work for narration."},
 
