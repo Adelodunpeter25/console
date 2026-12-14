@@ -48,6 +48,7 @@ import com.console.mobile.data.model.SessionRowStatus
 import com.console.mobile.data.model.SessionStatus
 import com.console.mobile.data.repo.mergeServerLists
 import com.console.mobile.data.store.ServerHealth
+import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.BaseSheet
 import com.console.mobile.ui.components.common.new.EmptyView
 import com.console.mobile.ui.components.common.new.ExpressivePill
@@ -284,6 +285,51 @@ fun HomeScreen(
                                 )
                             }
                         }
+                    } else if (allSections.isEmpty() && (projectState.projectFilter != null || projectState.envFilter != null) && searchQuery.isBlank()) {
+                        val filteredProject = projectState.projectFilter?.let { id -> allAvailableProjects.firstOrNull { it.id == id } }
+                        val filteredEnv = projectState.envFilter?.let { id -> environmentsState.environments.firstOrNull { it.id == id } }
+                        LazyColumn(
+                            contentPadding = PaddingValues(top = PageHeaderHeight + 8.dp, bottom = PageBottomPadding),
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                        ) {
+                            item(key = "multihost-filters") {
+                                HomeFilterChipsRow(
+                                    multiEnv = multiEnv,
+                                    envLabel = filteredEnv?.name ?: "All environments",
+                                    envActive = projectState.envFilter != null,
+                                    onEnvClick = { envPickerOpen = true },
+                                    showProjects = allAvailableProjects.isNotEmpty(),
+                                    projectLabel = filteredProject?.name ?: "All projects",
+                                    projectActive = projectState.projectFilter != null,
+                                    onProjectClick = { projectPickerOpen = true },
+                                )
+                            }
+                            item {
+                                EmptyView(
+                                    title = "No chats in ${filteredProject?.name ?: filteredEnv?.name ?: "this filter"}",
+                                    description = "No sessions here yet. Start a new chat in this project, or clear the filter to see every chat.",
+                                    icon = TablerIcons.Outline.Folder,
+                                    action = {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            ActionButton(
+                                                text = "New chat",
+                                                onClick = { startChat(projectState.projectFilter) },
+                                            )
+                                        }
+                                    },
+                                )
+                            }
+                            item {
+                                ActionButton(
+                                    text = "Clear filters",
+                                    onClick = {
+                                        AppContainer.projectStateHolder.setProjectFilter(null)
+                                        AppContainer.projectStateHolder.setEnvFilter(null)
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
                     } else if (allSections.isEmpty()) {
                         LazyColumn(
                             contentPadding = PaddingValues(top = PageHeaderHeight + 8.dp, bottom = PageBottomPadding),
@@ -294,6 +340,11 @@ fun HomeScreen(
                                     title = if (searchQuery.isNotBlank()) "No matching sessions" else "No chat sessions",
                                     description = if (searchQuery.isNotBlank()) "No chats found matching \"$searchQuery\"." else "Start a new chat or select a project folder to get started.",
                                     icon = if (searchQuery.isNotBlank()) TablerIcons.Outline.Search else TablerIcons.Outline.Message,
+                                    action = if (searchQuery.isBlank()) {
+                                        { ActionButton(text = "New chat", onClick = { startChat(null) }) }
+                                    } else {
+                                        null
+                                    },
                                 )
                             }
                         }
@@ -332,39 +383,16 @@ fun HomeScreen(
                             ) {
                                 if (multiEnv || allAvailableProjects.isNotEmpty()) {
                                     item(key = "multihost-filters") {
-                                        Row(
-                                            modifier =
-                                                Modifier
-                                                    .fillMaxWidth()
-                                                    .horizontalScroll(rememberScrollState())
-                                                    .padding(top = 6.dp, bottom = 8.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        ) {
-                                            if (multiEnv) {
-                                                val envLabel =
-                                                    projectState.envFilter?.let { id ->
-                                                        environmentsState.environments.firstOrNull { it.id == id }?.name
-                                                    } ?: "All environments"
-                                                FilterDropdownChip(
-                                                    icon = ServerIconVector,
-                                                    label = envLabel,
-                                                    active = projectState.envFilter != null,
-                                                    onClick = { envPickerOpen = true },
-                                                )
-                                            }
-                                            if (allAvailableProjects.isNotEmpty()) {
-                                                val projLabel =
-                                                    projectState.projectFilter?.let { id ->
-                                                        allAvailableProjects.firstOrNull { it.id == id }?.name
-                                                    } ?: "All projects"
-                                                FilterDropdownChip(
-                                                    icon = TablerIcons.Outline.Folder,
-                                                    label = projLabel,
-                                                    active = projectState.projectFilter != null,
-                                                    onClick = { projectPickerOpen = true },
-                                                )
-                                            }
-                                        }
+                                        HomeFilterChipsRow(
+                                            multiEnv = multiEnv,
+                                            envLabel = projectState.envFilter?.let { id -> environmentsState.environments.firstOrNull { it.id == id }?.name } ?: "All environments",
+                                            envActive = projectState.envFilter != null,
+                                            onEnvClick = { envPickerOpen = true },
+                                            showProjects = allAvailableProjects.isNotEmpty(),
+                                            projectLabel = projectState.projectFilter?.let { id -> allAvailableProjects.firstOrNull { it.id == id }?.name } ?: "All projects",
+                                            projectActive = projectState.projectFilter != null,
+                                            onProjectClick = { projectPickerOpen = true },
+                                        )
                                     }
                                 }
                                 val offline =
@@ -553,6 +581,44 @@ fun HomeScreen(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun HomeFilterChipsRow(
+    multiEnv: Boolean,
+    envLabel: String,
+    envActive: Boolean,
+    onEnvClick: () -> Unit,
+    showProjects: Boolean,
+    projectLabel: String,
+    projectActive: Boolean,
+    onProjectClick: () -> Unit,
+) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(top = 6.dp, bottom = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (multiEnv) {
+            FilterDropdownChip(
+                icon = ServerIconVector,
+                label = envLabel,
+                active = envActive,
+                onClick = onEnvClick,
+            )
+        }
+        if (showProjects) {
+            FilterDropdownChip(
+                icon = TablerIcons.Outline.Folder,
+                label = projectLabel,
+                active = projectActive,
+                onClick = onProjectClick,
+            )
         }
     }
 }
