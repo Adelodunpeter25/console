@@ -12,7 +12,7 @@ import (
 )
 
 type editFileInput struct {
-	Path       string `json:"path" jsonschema:"required,description=Absolute path to the file to edit"`
+	Path       string `json:"path" jsonschema:"required,description=Path to the file to edit (relative to the session project directory)"`
 	OldContent string `json:"oldContent" jsonschema:"required,description=The exact string to find in the file (including whitespace and newlines). Must match exactly once."`
 	NewContent string `json:"newContent" jsonschema:"required,description=The replacement string to insert in place of oldContent"`
 }
@@ -20,48 +20,62 @@ type editFileInput struct {
 // EditFile replaces one exact occurrence of oldContent with newContent.
 // Errors (not found / ambiguous) surface as tool errors so the model can
 // re-read the file and retry with a unique anchor.
-var EditFile = NewTool("editFile", "Replace one exact occurrence of oldContent in a file. Read the file first. Whole-file rewrites: use write_file.", TierWrite,
-	func(ctx context.Context, in editFileInput) (any, error) {
-		if in.Path == "" {
-			return nil, NewToolError("path is required")
-		}
-		data, err := os.ReadFile(in.Path)
-		if err != nil {
-			if os.IsNotExist(err) {
-				return nil, NewToolError("File not found: %s", in.Path)
+// NewEditFileTool builds editFile bound to a session cwd: relative paths
+// resolve against it instead of the server's launch directory. The per-run
+// guard confines writes to the same root, so this covers guarded and
+// unguarded callers alike.
+func NewEditFileTool(cwd string) Tool {
+	return NewTool("editFile", "Replace one exact occurrence of oldContent in a file. Read the file first. Whole-file rewrites: use write_file.", TierWrite,
+		func(ctx context.Context, in editFileInput) (any, error) {
+			if in.Path == "" {
+				return nil, NewToolError("path is required")
 			}
-			return nil, NewToolError("Cannot read %s: %v", in.Path, err)
-		}
-		original := string(data)
-
-		occurrences := strings.Count(original, in.OldContent)
-		if occurrences == 0 {
-			return nil, NewToolError("%s", editNotFoundMessage(in.Path, original, in.OldContent))
-		}
-		if occurrences > 1 {
-			msg := fmt.Sprintf("The oldContent appears %d times in %q. Include more surrounding context in oldContent to make it unique.", occurrences, in.Path)
-			if lines := lineNumbersOf(original, in.OldContent); len(lines) > 0 {
-				msg += fmt.Sprintf("\nOccurrences at lines: %s.", joinLineNumbers(lines, 8))
+			path := in.Path
+			if !filepath.IsAbs(path) && cwd != "" {
+				path = filepath.Join(cwd, path)
 			}
-			return nil, NewToolError("%s", msg)
-		}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				if os.IsNotExist(err) {
+					return nil, NewToolError("File not found: %s", path)
+				}
+				return nil, NewToolError("Cannot read %s: %v", path, err)
+			}
+			original := string(data)
 
-		updated := strings.Replace(original, in.OldContent, in.NewContent, 1)
-		if err := os.WriteFile(in.Path, []byte(updated), 0o644); err != nil {
-			return nil, NewToolError("Cannot write %s: %v", in.Path, err)
-		}
+			occurrences := strings.Count(original, in.OldContent)
+			if occurrences == 0 {
+				return nil, NewToolError("%s", editNotFoundMessage(in.Path, original, in.OldContent))
+			}
+			if occurrences > 1 {
+				msg := fmt.Sprintf("The oldContent appears %d times in %q. Include more surrounding context in oldContent to make it unique.", occurrences, in.Path)
+				if lines := lineNumbersOf(original, in.OldContent); len(lines) > 0 {
+					msg += fmt.Sprintf("\nOccurrences at lines: %s.", joinLineNumbers(lines, 8))
+				}
+				return nil, NewToolError("%s", msg)
+			}
 
-		oldLines := strings.Count(in.OldContent, "\n") + 1
-		newLines := strings.Count(in.NewContent, "\n") + 1
-		lineDelta := newLines - oldLines
-		deltaStr := "no line count change"
-		if lineDelta > 0 {
-			deltaStr = fmt.Sprintf("+%d lines", lineDelta)
-		} else if lineDelta < 0 {
-			deltaStr = fmt.Sprintf("%d lines", lineDelta)
-		}
-		return textResult(fmt.Sprintf("Edited: %s\n  Replaced %d line(s) with %d line(s) (%s)", in.Path, oldLines, newLines, deltaStr)), nil
-	})
+			updated := strings.Replace(original, in.OldContent, in.NewContent, 1)
+			if err := os.WriteFile(path, []byte(updated), 0o644); err != nil {
+				return nil, NewToolError("Cannot write %s: %v", path, err)
+			}
+
+			oldLines := strings.Count(in.OldContent, "\n") + 1
+			newLines := strings.Count(in.NewContent, "\n") + 1
+			lineDelta := newLines - oldLines
+			deltaStr := "no line count change"
+			if lineDelta > 0 {
+				deltaStr = fmt.Sprintf("+%d lines", lineDelta)
+			} else if lineDelta < 0 {
+				deltaStr = fmt.Sprintf("%d lines", lineDelta)
+			}
+			return textResult(fmt.Sprintf("Edited: %s\n  Replaced %d line(s) with %d line(s) (%s)", path, oldLines, newLines, deltaStr)), nil
+		})
+}
+
+// EditFile is the unbound default (relative paths resolve against the
+// process working directory); runs bind it with NewEditFileTool(header.Cwd).
+var EditFile = NewEditFileTool("")
 
 // editNotFoundMessage builds the not-found error with recovery hints: a
 // whitespace-insensitive match check (the most common real cause) and the
@@ -280,52 +294,65 @@ func formatBatchWriteResults(results []batchWriteResult) string {
 
 // BatchWrite writes multiple files in one call, useful for scaffolding or
 // multi-file creation. Duplicate paths are rejected up front.
-var BatchWrite = NewTool("batchWrite", "Write multiple files at once. Useful for project scaffolding or multi-file creation.", TierWrite,
-	func(ctx context.Context, in batchWriteInput) (any, error) {
-		if len(in.Files) == 0 {
-			return nil, NewToolError("files must contain at least one entry")
-		}
-		seen := map[string]bool{}
-		for _, f := range in.Files {
-			if seen[f.Path] {
-				return nil, NewToolError("Duplicate path detected in batchWrite: %s — each path must be unique.", f.Path)
+// NewBatchWriteTool builds batchWrite bound to a session cwd: relative
+// paths resolve against it instead of the server's launch directory.
+func NewBatchWriteTool(cwd string) Tool {
+	return NewTool("batchWrite", "Write multiple files at once. Useful for project scaffolding or multi-file creation.", TierWrite,
+		func(ctx context.Context, in batchWriteInput) (any, error) {
+			if len(in.Files) == 0 {
+				return nil, NewToolError("files must contain at least one entry")
 			}
-			seen[f.Path] = true
-		}
-
-		results := make([]batchWriteResult, 0, len(in.Files))
-		anyFailed := false
-		if in.StopOnError {
-			// Sequential — stop at the first failure, mark the rest skipped.
+			for i := range in.Files {
+				if p := in.Files[i].Path; p != "" && !filepath.IsAbs(p) && cwd != "" {
+					in.Files[i].Path = filepath.Join(cwd, p)
+				}
+			}
+			seen := map[string]bool{}
 			for _, f := range in.Files {
-				result := writeOneFile(f.Path, f.Content)
-				results = append(results, result)
-				if result.Status == "failed" {
-					anyFailed = true
-					for _, remaining := range in.Files[len(results):] {
-						results = append(results, batchWriteResult{Path: remaining.Path, Status: "failed", Error: "Skipped due to stopOnError"})
-					}
-					break
+				if seen[f.Path] {
+					return nil, NewToolError("Duplicate path detected in batchWrite: %s — each path must be unique.", f.Path)
 				}
+				seen[f.Path] = true
 			}
-		} else {
-			// Concurrent — attempt every write regardless of earlier failures.
-			results = make([]batchWriteResult, len(in.Files))
-			var wg sync.WaitGroup
-			for i, f := range in.Files {
-				wg.Add(1)
-				go func(i int, f batchWriteFile) {
-					defer wg.Done()
-					results[i] = writeOneFile(f.Path, f.Content)
-				}(i, f)
-			}
-			wg.Wait()
-			for _, r := range results {
-				if r.Status == "failed" {
-					anyFailed = true
-				}
-			}
-		}
 
-		return Envelope{Content: textResult(formatBatchWriteResults(results)), IsError: anyFailed}, nil
-	})
+			results := make([]batchWriteResult, 0, len(in.Files))
+			anyFailed := false
+			if in.StopOnError {
+				// Sequential — stop at the first failure, mark the rest skipped.
+				for _, f := range in.Files {
+					result := writeOneFile(f.Path, f.Content)
+					results = append(results, result)
+					if result.Status == "failed" {
+						anyFailed = true
+						for _, remaining := range in.Files[len(results):] {
+							results = append(results, batchWriteResult{Path: remaining.Path, Status: "failed", Error: "Skipped due to stopOnError"})
+						}
+						break
+					}
+				}
+			} else {
+				// Concurrent — attempt every write regardless of earlier failures.
+				results = make([]batchWriteResult, len(in.Files))
+				var wg sync.WaitGroup
+				for i, f := range in.Files {
+					wg.Add(1)
+					go func(i int, f batchWriteFile) {
+						defer wg.Done()
+						results[i] = writeOneFile(f.Path, f.Content)
+					}(i, f)
+				}
+				wg.Wait()
+				for _, r := range results {
+					if r.Status == "failed" {
+						anyFailed = true
+					}
+				}
+			}
+
+			return Envelope{Content: textResult(formatBatchWriteResults(results)), IsError: anyFailed}, nil
+		})
+}
+
+// BatchWrite is the unbound default (relative paths resolve against the
+// process working directory); runs bind it with NewBatchWriteTool(header.Cwd).
+var BatchWrite = NewBatchWriteTool("")

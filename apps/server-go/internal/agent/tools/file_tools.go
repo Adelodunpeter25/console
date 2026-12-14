@@ -255,26 +255,40 @@ func readFileExecute(ctx context.Context, in readFileInput, opts ReadFileOptions
 }
 
 type writeFileInput struct {
-	Path    string `json:"path" jsonschema:"required,description=Absolute file path to write"`
+	Path    string `json:"path" jsonschema:"required,description=File path to write (relative to the session project directory)"`
 	Content string `json:"content" jsonschema:"required,description=Full file content to write (overwrites)"`
 }
 
-var WriteFile = NewTool("writeFile", "Create or overwrite a file with the given content. Parent directories are created automatically.", TierWrite,
-	func(ctx context.Context, in writeFileInput) (any, error) {
-		if in.Path == "" {
-			return nil, NewToolError("path is required")
-		}
-		if dir := filepath.Dir(in.Path); dir != "" {
-			if err := os.MkdirAll(dir, 0o755); err != nil {
-				return nil, NewToolError("Cannot create parent dir for %s: %v", in.Path, err)
+// NewWriteFileTool builds writeFile bound to a session cwd: relative paths
+// resolve against it instead of the server's launch directory. The per-run
+// guard confines writes to the same root, so this covers guarded and
+// unguarded callers alike.
+func NewWriteFileTool(cwd string) Tool {
+	return NewTool("writeFile", "Create or overwrite a file with the given content. Parent directories are created automatically.", TierWrite,
+		func(ctx context.Context, in writeFileInput) (any, error) {
+			if in.Path == "" {
+				return nil, NewToolError("path is required")
 			}
-		}
-		if err := os.WriteFile(in.Path, []byte(in.Content), 0o644); err != nil {
-			return nil, NewToolError("Cannot write %s: %v", in.Path, err)
-		}
-		lineCount := strings.Count(in.Content, "\n") + 1
-		return textResult(fmt.Sprintf("Written: %s\n  Bytes: %d\n  Lines: %d", in.Path, len(in.Content), lineCount)), nil
-	})
+			path := in.Path
+			if !filepath.IsAbs(path) && cwd != "" {
+				path = filepath.Join(cwd, path)
+			}
+			if dir := filepath.Dir(path); dir != "" {
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					return nil, NewToolError("Cannot create parent dir for %s: %v", in.Path, err)
+				}
+			}
+			if err := os.WriteFile(path, []byte(in.Content), 0o644); err != nil {
+				return nil, NewToolError("Cannot write %s: %v", in.Path, err)
+			}
+			lineCount := strings.Count(in.Content, "\n") + 1
+			return textResult(fmt.Sprintf("Written: %s\n  Bytes: %d\n  Lines: %d", path, len(in.Content), lineCount)), nil
+		})
+}
+
+// WriteFile is the unbound default (relative paths resolve against the
+// process working directory); runs bind it with NewWriteFileTool(header.Cwd).
+var WriteFile = NewWriteFileTool("")
 
 type listDirInput struct {
 	Path       string `json:"path" jsonschema:"required,description=Directory to list (relative to the session project directory)"`
@@ -380,55 +394,68 @@ var ListDir = NewListDirTool("")
 
 type globInput struct {
 	Pattern    string `json:"pattern" jsonschema:"required,description=Glob pattern relative to root, e.g. src/**/*.ts"`
-	Root       string `json:"root,omitempty" jsonschema:"description=Directory the pattern is relative to (default: current dir)"`
+	Root       string `json:"root,omitempty" jsonschema:"description=Directory the pattern is relative to (default: the session project directory)"`
 	MaxResults int    `json:"maxResults,omitempty" jsonschema:"description=Maximum number of results to return (default 200)"`
 }
 
-var Glob = NewTool("glob", "Find files matching a glob pattern (e.g. 'src/**/*.ts', '**/*.json').", TierRead,
-	func(ctx context.Context, in globInput) (any, error) {
-		if in.Pattern == "" {
-			return nil, NewToolError("pattern is required")
-		}
-		root := in.Root
-		if root == "" {
-			root = "."
-		}
-		maxResults := in.MaxResults
-		if maxResults <= 0 {
-			maxResults = 200
-		}
-		if fffManager != nil && fffManager.Enabled() {
-			if resolvedRoot, err := filepath.Abs(root); err == nil {
-				if lease, err := fffManager.GetOrCreate(resolvedRoot); err == nil {
-					defer lease.Release()
-					items, err := lease.Glob(in.Pattern, maxResults)
-					if err == nil {
-						matches := make([]string, 0, len(items))
-						for _, item := range items {
-							matches = append(matches, item.RelPath)
+// NewGlobTool builds glob bound to a session cwd: an omitted or relative
+// root resolves against it instead of the server's launch directory.
+func NewGlobTool(cwd string) Tool {
+	return NewTool("glob", "Find files matching a glob pattern (e.g. 'src/**/*.ts', '**/*.json').", TierRead,
+		func(ctx context.Context, in globInput) (any, error) {
+			if in.Pattern == "" {
+				return nil, NewToolError("pattern is required")
+			}
+			root := in.Root
+			if root == "" {
+				root = cwd
+			}
+			if root == "" {
+				root = "."
+			} else if !filepath.IsAbs(root) && cwd != "" {
+				root = filepath.Join(cwd, root)
+			}
+			maxResults := in.MaxResults
+			if maxResults <= 0 {
+				maxResults = 200
+			}
+			if fffManager != nil && fffManager.Enabled() {
+				if resolvedRoot, err := filepath.Abs(root); err == nil {
+					if lease, err := fffManager.GetOrCreate(resolvedRoot); err == nil {
+						defer lease.Release()
+						items, err := lease.Glob(in.Pattern, maxResults)
+						if err == nil {
+							matches := make([]string, 0, len(items))
+							for _, item := range items {
+								matches = append(matches, item.RelPath)
+							}
+							sort.Strings(matches)
+							return textResult(formatGlobMatches(matches, in.Pattern, resolvedRoot)), nil
 						}
-						sort.Strings(matches)
-						return textResult(formatGlobMatches(matches, in.Pattern, resolvedRoot)), nil
 					}
 				}
 			}
-		}
-		// Fallback: plain filesystem glob when fff is unavailable or errors.
-		pattern := in.Pattern
-		if in.Root != "" {
-			pattern = filepath.Join(in.Root, in.Pattern)
-		}
-		matches, err := filepath.Glob(pattern)
-		if err != nil {
-			return nil, NewToolError("Invalid glob pattern %s: %v", in.Pattern, err)
-		}
-		sort.Strings(matches)
-		if len(matches) > maxResults {
-			matches = matches[:maxResults]
-		}
-		resolvedRoot, _ := filepath.Abs(root)
-		return textResult(formatGlobMatches(matches, in.Pattern, resolvedRoot)), nil
-	})
+			// Fallback: plain filesystem glob when fff is unavailable or errors.
+			pattern := in.Pattern
+			if root != "." {
+				pattern = filepath.Join(root, in.Pattern)
+			}
+			matches, err := filepath.Glob(pattern)
+			if err != nil {
+				return nil, NewToolError("Invalid glob pattern %s: %v", in.Pattern, err)
+			}
+			sort.Strings(matches)
+			if len(matches) > maxResults {
+				matches = matches[:maxResults]
+			}
+			resolvedRoot, _ := filepath.Abs(root)
+			return textResult(formatGlobMatches(matches, in.Pattern, resolvedRoot)), nil
+		})
+}
+
+// Glob is the unbound default (roots resolve against the process working
+// directory); runs bind it with NewGlobTool(header.Cwd).
+var Glob = NewGlobTool("")
 
 // formatGlobMatches renders the glob tool's result text.
 func formatGlobMatches(matches []string, pattern, searchRoot string) string {
@@ -441,7 +468,7 @@ func formatGlobMatches(matches []string, pattern, searchRoot string) string {
 
 type grepInput struct {
 	Pattern         string `json:"pattern" jsonschema:"required,description=Regular expression to search for"`
-	Root            string `json:"root,omitempty" jsonschema:"description=Directory to search recursively (default: current dir)"`
+	Root            string `json:"root,omitempty" jsonschema:"description=Directory to search recursively (default: the session project directory)"`
 	Include         string `json:"include,omitempty" jsonschema:"description=File name glob filter, e.g. *.go"`
 	MaxResults      int    `json:"maxResults,omitempty" jsonschema:"description=Maximum matches to return (default 50)"`
 	Mode            string `json:"mode,omitempty" jsonschema:"description=\"regex\" (default)\\, \"plain\"\\, or \"fuzzy\""`
@@ -457,115 +484,128 @@ type grepMatch struct {
 	Text string `json:"text"`
 }
 
-var Grep = NewTool("grep", "Search file contents by pattern. Use for finding definitions, usages, or references.", TierRead,
-	func(ctx context.Context, in grepInput) (any, error) {
-		if in.Pattern == "" {
-			return nil, NewToolError("pattern is required")
-		}
-		root := in.Root
-		if root == "" {
-			root = "."
-		}
-		max := in.MaxResults
-		if max <= 0 {
-			max = 50
-		}
-		if fffManager != nil && fffManager.Enabled() {
-			if resolvedRoot, err := filepath.Abs(root); err == nil {
-				if lease, err := fffManager.GetOrCreate(resolvedRoot); err == nil {
-					defer lease.Release()
-					mode := fff.GrepModeRegex
-					switch in.Mode {
-					case "plain":
-						mode = fff.GrepModePlain
-					case "fuzzy":
-						mode = fff.GrepModeFuzzy
-					}
-					caseMode, cmErr := fff.ParseCaseMode(in.CaseMode)
-					if cmErr != nil {
-						return nil, NewToolError("%v", cmErr)
-					}
-					if in.CaseInsensitive && caseMode == fff.CaseSmart {
-						caseMode = fff.CaseInsensitive
-					}
-					contextLines := in.ContextLines
-					if contextLines <= 0 {
-						contextLines = 2
-					}
-					result, err := lease.GrepWithOptions(in.Pattern, fff.GrepOptions{
-						Mode:         mode,
-						Case:         caseMode,
-						WholeWord:    in.WholeWord,
-						ContextLines: contextLines,
-						MaxMatches:   max,
-					})
-					if err == nil {
-						matches := make([]grepMatch, 0, len(result.Matches))
-						for _, m := range result.Matches {
-							matches = append(matches, grepMatch{
-								Path: m.RelPath, Line: int(m.LineNumber), Text: m.LineContent,
-							})
+// NewGrepTool builds grep bound to a session cwd: an omitted or relative
+// root resolves against it instead of the server's launch directory.
+func NewGrepTool(cwd string) Tool {
+	return NewTool("grep", "Search file contents by pattern. Use for finding definitions, usages, or references.", TierRead,
+		func(ctx context.Context, in grepInput) (any, error) {
+			if in.Pattern == "" {
+				return nil, NewToolError("pattern is required")
+			}
+			root := in.Root
+			if root == "" {
+				root = cwd
+			}
+			if root == "" {
+				root = "."
+			} else if !filepath.IsAbs(root) && cwd != "" {
+				root = filepath.Join(cwd, root)
+			}
+			max := in.MaxResults
+			if max <= 0 {
+				max = 50
+			}
+			if fffManager != nil && fffManager.Enabled() {
+				if resolvedRoot, err := filepath.Abs(root); err == nil {
+					if lease, err := fffManager.GetOrCreate(resolvedRoot); err == nil {
+						defer lease.Release()
+						mode := fff.GrepModeRegex
+						switch in.Mode {
+						case "plain":
+							mode = fff.GrepModePlain
+						case "fuzzy":
+							mode = fff.GrepModeFuzzy
 						}
-						text := formatGrepMatches(matches, result.FilesSearched, max, in.Pattern, root)
-						if result.RegexError != nil {
-							text += fmt.Sprintf("\nNote: regex was invalid (%s); results are from a literal fallback.", result.RegexError.Message)
+						caseMode, cmErr := fff.ParseCaseMode(in.CaseMode)
+						if cmErr != nil {
+							return nil, NewToolError("%v", cmErr)
 						}
-						return textResult(text), nil
+						if in.CaseInsensitive && caseMode == fff.CaseSmart {
+							caseMode = fff.CaseInsensitive
+						}
+						contextLines := in.ContextLines
+						if contextLines <= 0 {
+							contextLines = 2
+						}
+						result, err := lease.GrepWithOptions(in.Pattern, fff.GrepOptions{
+							Mode:         mode,
+							Case:         caseMode,
+							WholeWord:    in.WholeWord,
+							ContextLines: contextLines,
+							MaxMatches:   max,
+						})
+						if err == nil {
+							matches := make([]grepMatch, 0, len(result.Matches))
+							for _, m := range result.Matches {
+								matches = append(matches, grepMatch{
+									Path: m.RelPath, Line: int(m.LineNumber), Text: m.LineContent,
+								})
+							}
+							text := formatGrepMatches(matches, result.FilesSearched, max, in.Pattern, root)
+							if result.RegexError != nil {
+								text += fmt.Sprintf("\nNote: regex was invalid (%s); results are from a literal fallback.", result.RegexError.Message)
+							}
+							return textResult(text), nil
+						}
 					}
 				}
 			}
-		}
-		// Fallback: plain filesystem walk with Go regexp when fff is
-		// unavailable or errors. Only regex mode is meaningful here.
-		re, err := regexp.Compile(in.Pattern)
-		if err != nil {
-			return nil, NewToolError("Invalid regex %s: %v", in.Pattern, err)
-		}
-		var includeRe *regexp.Regexp
-		if in.Include != "" {
-			if includeRe, err = regexp.Compile(globToRegex(in.Include)); err != nil {
-				return nil, NewToolError("Invalid include filter %s: %v", in.Include, err)
-			}
-		}
-		matches := make([]grepMatch, 0)
-		filesSearched := 0
-		_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+			// Fallback: plain filesystem walk with Go regexp when fff is
+			// unavailable or errors. Only regex mode is meaningful here.
+			re, err := regexp.Compile(in.Pattern)
 			if err != nil {
-				return nil
+				return nil, NewToolError("Invalid regex %s: %v", in.Pattern, err)
 			}
-			if len(matches) >= max {
-				return filepath.SkipAll
+			var includeRe *regexp.Regexp
+			if in.Include != "" {
+				if includeRe, err = regexp.Compile(globToRegex(in.Include)); err != nil {
+					return nil, NewToolError("Invalid include filter %s: %v", in.Include, err)
+				}
 			}
-			if d.IsDir() {
-				if strings.HasPrefix(d.Name(), ".") || utils.IsPathIgnored(d.Name()) {
-					if path != root {
-						return filepath.SkipDir
+			matches := make([]grepMatch, 0)
+			filesSearched := 0
+			_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+				if err != nil {
+					return nil
+				}
+				if len(matches) >= max {
+					return filepath.SkipAll
+				}
+				if d.IsDir() {
+					if strings.HasPrefix(d.Name(), ".") || utils.IsPathIgnored(d.Name()) {
+						if path != root {
+							return filepath.SkipDir
+						}
 					}
+					return nil
 				}
-				return nil
-			}
-			if includeRe != nil && !includeRe.MatchString(d.Name()) {
-				return nil
-			}
-			if d.Type().IsRegular() {
-				data, rerr := os.ReadFile(path)
-				if rerr != nil || strings.ContainsRune(string(data[:min(len(data), 4096)]), 0) {
-					return nil // binary or unreadable
+				if includeRe != nil && !includeRe.MatchString(d.Name()) {
+					return nil
 				}
-				filesSearched++
-				for i, line := range strings.Split(string(data), "\n") {
-					if re.MatchString(line) {
-						matches = append(matches, grepMatch{Path: path, Line: i + 1, Text: line})
-						if len(matches) >= max {
-							return filepath.SkipAll
+				if d.Type().IsRegular() {
+					data, rerr := os.ReadFile(path)
+					if rerr != nil || strings.ContainsRune(string(data[:min(len(data), 4096)]), 0) {
+						return nil // binary or unreadable
+					}
+					filesSearched++
+					for i, line := range strings.Split(string(data), "\n") {
+						if re.MatchString(line) {
+							matches = append(matches, grepMatch{Path: path, Line: i + 1, Text: line})
+							if len(matches) >= max {
+								return filepath.SkipAll
+							}
 						}
 					}
 				}
-			}
-			return nil
+				return nil
+			})
+			return textResult(formatGrepMatches(matches, filesSearched, max, in.Pattern, root)), nil
 		})
-		return textResult(formatGrepMatches(matches, filesSearched, max, in.Pattern, root)), nil
-	})
+}
+
+// Grep is the unbound default (roots resolve against the process working
+// directory); runs bind it with NewGrepTool(header.Cwd).
+var Grep = NewGrepTool("")
 
 // formatGrepMatches renders the grep tool's result text: a header line,
 // then matches grouped by file under "── path ──" with "→ line: text" rows.

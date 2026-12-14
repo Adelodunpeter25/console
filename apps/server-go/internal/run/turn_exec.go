@@ -209,6 +209,16 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 			toolList = append(toolList, tools.NewRenderImageTool(header.Cwd))
 		case "listDir":
 			toolList = append(toolList, tools.NewListDirTool(header.Cwd))
+		case "writeFile":
+			toolList = append(toolList, tools.NewWriteFileTool(header.Cwd))
+		case "editFile":
+			toolList = append(toolList, tools.NewEditFileTool(header.Cwd))
+		case "batchWrite":
+			toolList = append(toolList, tools.NewBatchWriteTool(header.Cwd))
+		case "glob":
+			toolList = append(toolList, tools.NewGlobTool(header.Cwd))
+		case "grep":
+			toolList = append(toolList, tools.NewGrepTool(header.Cwd))
 		default:
 			toolList = append(toolList, t)
 		}
