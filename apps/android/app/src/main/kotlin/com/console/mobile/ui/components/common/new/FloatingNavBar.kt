@@ -144,7 +144,8 @@ fun FloatingNavBar(
                         scaleY = fabScale
                     }.shadow(12.dp, fabShape, ambientColor = Color.Black, spotColor = Color.Black)
                     .clip(fabShape)
-                    .background(NewTheme.Accent)
+                    .background(NewTheme.Field)
+                    .border(1.dp, NewTheme.CardBorder, fabShape)
                     .clickable(
                         interactionSource = fabInteraction,
                         indication = null,
@@ -156,7 +157,7 @@ fun FloatingNavBar(
             Icon(
                 imageVector = TablerIcons.Outline.Edit,
                 contentDescription = "New chat",
-                tint = NewTheme.OnPrimary,
+                tint = NewTheme.TextPrimary,
                 modifier = Modifier.size(22.dp),
             )
         }
