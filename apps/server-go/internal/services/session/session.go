@@ -204,7 +204,7 @@ const sessionColumns = `id, title, cwd, project_id, model_id, provider, approval
 // need. Header reads use sessionColumns, which also carries model settings.
 const sessionListColumns = `id, title, cwd, project_id, pinned_at, settled_at,
 	last_activity_at, last_read_at, created_at, updated_at, message_count, status, deleted_at,
-	worktree_path, worktree_branch, worktree_repo`
+	worktree_path, worktree_branch, worktree_repo, provider`
 
 const sessionListOrder = `ORDER BY pinned_at IS NULL, pinned_at DESC, updated_at DESC`
 
@@ -309,7 +309,7 @@ func scanSessionListRows(rows *sql.Rows) ([]types.SessionHeader, error) {
 		var wtPath, wtBranch, wtRepo sql.NullString
 		if err := rows.Scan(&h.ID, &h.Title, &h.Cwd, &projectID, &pinnedAt, &settledAt,
 			&lastActivityAt, &lastReadAt, &h.CreatedAt, &h.UpdatedAt, &h.MessageCount, &h.Status, &deletedAt,
-			&wtPath, &wtBranch, &wtRepo); err != nil {
+			&wtPath, &wtBranch, &wtRepo, &h.Provider); err != nil {
 			return nil, err
 		}
 		fillSessionHeader(&h, projectID, pinnedAt, settledAt, deletedAt, lastActivityAt, lastReadAt, wtPath, wtBranch, wtRepo)
