@@ -20,8 +20,12 @@ type Options struct {
 	// windows a percentage fires too late (the model degrades well before the
 	// window fills, and every turn re-reads the whole prompt); the trigger is
 	// whichever of the ratio and this cap is lower.
-	MaxPromptTokens    int
-	KeepRecentTokens   int
+	MaxPromptTokens  int
+	KeepRecentTokens int
+	// MaxCompactedTokens, when >0, caps the estimated size of the compacted
+	// history. The kept tail shrinks until the plan fits. 0 uses a default
+	// derived from keepRecent.
+	MaxCompactedTokens int
 	TokenThreshold     int
 	MinimumRecentTurns int
 	MaxToolResultChars int
@@ -48,6 +52,13 @@ func (o Options) keepRecent() int {
 		return o.KeepRecentTokens
 	}
 	return 40000
+}
+
+func (o Options) maxCompacted() int {
+	if o.MaxCompactedTokens > 0 {
+		return o.MaxCompactedTokens
+	}
+	return 200_000
 }
 
 func (o Options) minRecentTurns() int {
@@ -119,7 +130,49 @@ func partition(history []any, options Options) (shaken []any, cut CutPointResult
 	} else {
 		shaken = ShakeConversation(history, maxToolChars, ProtectedRecentStart(history, minRecent), false)
 	}
-	return shaken, FindCutPoint(shaken, keepRecent, minRecent)
+	cut = FindCutPoint(shaken, keepRecent, minRecent)
+	// The soft keep-recent budget can still leave a huge tail (a marathon
+	// tool turn, or several large protected turns). Advance the cut to the
+	// next safe boundary until the plan fits the compacted-size target.
+	for cut.FirstKeptIndex > 0 {
+		if _, _, retained := retainedEstimate(shaken, cut); retained <= options.maxCompacted() {
+			break
+		}
+		next, ok := nextSafeCut(shaken, cut.FirstKeptIndex)
+		if !ok {
+			break
+		}
+		cut = next
+	}
+	return shaken, cut
+}
+
+// retainedEstimate builds the compacted history for a cut with its structural
+// summary and returns its estimated size.
+func retainedEstimate(shaken []any, cut CutPointResult) ([]any, string, int) {
+	older := shaken[:cut.FirstKeptIndex]
+	recent := shaken[cut.FirstKeptIndex:]
+	return buildCompacted(older, recent, cut.IsUserBoundary)
+}
+
+// buildCompacted assembles summary + retained tail for a structural summary.
+func buildCompacted(older, recent []any, isUserBoundary bool) ([]any, string, int) {
+	summary := BuildStructuralSummary(older)
+	summaryUser := loop.UserMessage{Role: loop.RoleUser, Content: summary}
+	var compacted []any
+	if isUserBoundary && len(recent) > 0 {
+		if first, ok := withSummaryPrefix(recent[0], summary); ok {
+			compacted = append(compacted, first)
+			compacted = append(compacted, recent[1:]...)
+		} else {
+			compacted = append(compacted, summaryUser)
+			compacted = append(compacted, recent...)
+		}
+	} else {
+		compacted = append(compacted, summaryUser)
+		compacted = append(compacted, recent...)
+	}
+	return compacted, summary, EstimateMessageTokens(compacted)
 }
 
 // OlderThanCut returns the messages a compaction would replace with a
@@ -136,7 +189,7 @@ func OlderThanCut(history []any, options Options) []any {
 // SummaryHeader opens a compaction summary message. A later compaction
 // recognises it and carries the earlier summary forward in full instead of
 // cutting it to one transcript line.
-const SummaryHeader = "[Summary of the earlier conversation, from a previous compaction]\n"
+var SummaryHeader = "[Summary of the earlier conversation, from a previous compaction]\n"
 
 // CompactHistory summarizes older turns into a checkpoint, keeping the
 // recent tail intact.
@@ -162,24 +215,7 @@ func CompactHistory(history []any, options Options) Result {
 			TokensAfter:       tokensAfter,
 		}
 	}
-	older := shaken[:cut.FirstKeptIndex]
-	recent := shaken[cut.FirstKeptIndex:]
-	summary := BuildStructuralSummary(older)
-	summaryUser := loop.UserMessage{Role: loop.RoleUser, Content: summary}
-	var compacted []any
-	if cut.IsUserBoundary && len(recent) > 0 {
-		if first, ok := withSummaryPrefix(recent[0], summary); ok {
-			compacted = append(compacted, first)
-			compacted = append(compacted, recent[1:]...)
-		} else {
-			compacted = append(compacted, summaryUser)
-			compacted = append(compacted, recent...)
-		}
-	} else {
-		compacted = append(compacted, summaryUser)
-		compacted = append(compacted, recent...)
-	}
-	tokensAfter := EstimateMessageTokens(compacted)
+	compacted, summary, tokensAfter := buildCompacted(shaken[:cut.FirstKeptIndex], shaken[cut.FirstKeptIndex:], cut.IsUserBoundary)
 	if tokensAfter >= tokensBefore {
 		shakenTokens := EstimateMessageTokens(shaken)
 		if shakenTokens >= tokensBefore {

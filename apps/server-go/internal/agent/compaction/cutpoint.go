@@ -106,6 +106,23 @@ func FindCutPoint(history []any, keepRecentTokens, minimumRecentTurns int) CutPo
 	return CutPointResult{FirstKeptIndex: 0, IsUserBoundary: true}
 }
 
+// nextSafeCut returns the next boundary after current: the next user turn
+// when one is tool-call safe, otherwise the next safe assistant message
+// inside a long turn. False when no later safe boundary exists.
+func nextSafeCut(history []any, current int) (CutPointResult, bool) {
+	for i := current + 1; i < len(history)-1; i++ {
+		if isUserMessage(history[i]) && IsToolCallSafe(history, i) {
+			return CutPointResult{FirstKeptIndex: i, IsUserBoundary: true}, true
+		}
+	}
+	for i := current + 1; i < len(history)-1; i++ {
+		if isAssistantMessage(history[i]) && IsToolCallSafe(history, i) {
+			return CutPointResult{FirstKeptIndex: i, IsUserBoundary: false}, true
+		}
+	}
+	return CutPointResult{}, false
+}
+
 func isToolResultMessage(m any) bool {
 	switch msg := m.(type) {
 	case loop.ToolResultMessage:
