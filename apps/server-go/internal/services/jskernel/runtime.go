@@ -646,13 +646,16 @@ func (r *Runtime) renderCompletion(completion moejs.Value) ([]map[string]any, er
 // model reads structured observations back.
 func (r *Runtime) stringifyCompletion(completion moejs.Value) string {
 	exported, err := r.rt.ToGo(completion)
-	if err != nil || exported == nil {
+	if err != nil {
+		return fmt.Sprintf("[result not shown: could not convert the final value: %v]", err)
+	}
+	if exported == nil {
 		return ""
 	}
 	exported = stripImageData(exported)
 	raw, err := json.Marshal(exported)
 	if err != nil {
-		return ""
+		return fmt.Sprintf("[result not shown: could not encode the final value as JSON: %v]", err)
 	}
 	text := string(raw)
 	if text == "null" || text == "{}" || text == "[]" {
