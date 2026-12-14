@@ -513,13 +513,26 @@ func contentParts(value any) []map[string]any {
 		if value == nil {
 			return nil
 		}
-		return []map[string]any{{"type": "text", "text": fmt.Sprint(value)}}
+		return []map[string]any{{"type": "text", "text": unwrapResultText(fmt.Sprint(value))}}
 	}
 	out := make([]map[string]any, 0, len(parts))
 	for _, part := range parts {
-		out = append(out, part)
+		copied := make(map[string]any, len(part))
+		for key, value := range part {
+			copied[key] = value
+		}
+		if text, ok := copied["text"].(string); ok {
+			copied["text"] = unwrapResultText(text)
+		}
+		out = append(out, copied)
 	}
 	return out
+}
+
+// unwrapResultText removes the JavaScript kernel's text wrapper and any
+// JSON.stringify the script added on top of a tool's own JSON text.
+func unwrapResultText(text string) string {
+	return tools.UnwrapJSONString(tools.UnwrapJSONString(text))
 }
 
 func innerCalls(traces []CallTrace) []tools.InnerCall {

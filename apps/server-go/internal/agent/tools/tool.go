@@ -61,6 +61,17 @@ type ToolResult struct {
 	Calls      []InnerCall     `json:"calls,omitempty"`
 }
 
+// UnwrapJSONString turns a JSON-encoded string back into its text. Scripts
+// sometimes return JSON.stringify(text), which would otherwise display the
+// quotes and escaped newlines instead of the text itself.
+func UnwrapJSONString(text string) string {
+	var decoded string
+	if err := json.Unmarshal([]byte(text), &decoded); err != nil {
+		return text
+	}
+	return decoded
+}
+
 // ToolResultDisplayText flattens serialized tool content for display: nested
 // `content` envelopes are unwrapped, strings and `text` entries are joined,
 // and anything else is pretty-printed. The serialized bytes are untouched.
@@ -82,21 +93,21 @@ func ToolResultDisplayText(content []byte) string {
 	}
 	switch v := node.(type) {
 	case string:
-		return v
+		return UnwrapJSONString(v)
 	case map[string]any:
 		if text, ok := v["text"].(string); ok {
-			return text
+			return UnwrapJSONString(text)
 		}
 	case []any:
 		parts := make([]string, 0, len(v))
 		for _, item := range v {
 			if text, ok := item.(string); ok {
-				parts = append(parts, text)
+				parts = append(parts, UnwrapJSONString(text))
 				continue
 			}
 			if object, ok := item.(map[string]any); ok {
 				if text, ok := object["text"].(string); ok {
-					parts = append(parts, text)
+					parts = append(parts, UnwrapJSONString(text))
 				}
 			}
 		}

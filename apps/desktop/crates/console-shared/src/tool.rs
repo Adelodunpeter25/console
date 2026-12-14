@@ -4,6 +4,12 @@ use serde_json::Value;
 
 const PATH_KEYS: [&str; 4] = ["path", "filePath", "targetFile", "absolutePath"];
 
+// Scripts sometimes return JSON.stringify(text), so a display string can
+// still carry quotes and escaped newlines. Decode one layer before showing it.
+fn unwrap_json_string(text: &str) -> String {
+    serde_json::from_str::<String>(text).unwrap_or_else(|_| text.to_owned())
+}
+
 /// Unwrap nested content envelopes and join the text payloads.
 pub fn result_text(content: &Value) -> String {
     let mut content = content;
@@ -11,22 +17,22 @@ pub fn result_text(content: &Value) -> String {
         content = inner;
     }
     if let Some(text) = content.as_str() {
-        text.to_owned()
+        unwrap_json_string(text)
     } else if let Some(text) = content
         .as_object()
         .and_then(|object| object.get("text"))
         .and_then(Value::as_str)
     {
-        text.to_owned()
+        unwrap_json_string(text)
     } else if let Some(items) = content.as_array() {
         items
             .iter()
             .filter_map(|item| {
-                item.as_str().map(str::to_owned).or_else(|| {
+                item.as_str().map(unwrap_json_string).or_else(|| {
                     item.as_object()
                         .and_then(|object| object.get("text"))
                         .and_then(Value::as_str)
-                        .map(str::to_owned)
+                        .map(unwrap_json_string)
                 })
             })
             .collect::<Vec<_>>()
