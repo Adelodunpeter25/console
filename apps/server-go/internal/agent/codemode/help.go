@@ -51,7 +51,7 @@ var builtinCatalog = []builtinDoc{
 	{name: "readChat", group: "artifacts", signature: "readChat(ref, [limit]) | readChat(ref, {limit, before})", doc: "Read a previous chat transcript, most recent first; pass the returned cursor as before to read older messages."},
 	{name: "readSkill", group: "skills", signature: "readSkill([name], [{cwd}])", doc: "Read a skill's full instructions before first use; cwd sets where project-level skills are discovered (default: the session project directory)."},
 	{name: "writePlan", group: "plan", signature: "writePlan(name, content)", doc: "Save a Markdown design plan to docs/plan/<name>.md (plan mode)."},
-	{name: "requestFullAccess", group: "plan", signature: "requestFullAccess(reason)", doc: "Request user approval to escalate from plan mode to Full Access. Call before any write attempt in plan mode."},
+	{name: "requestFullAccess", group: "plan", signature: "requestFullAccess(reason)", doc: "Request user approval to escalate from plan mode to Full Access. Call only after the user explicitly asks you to implement."},
 
 	{name: "browser", group: "browser", signature: "browser.open({url}) | browser.snapshot() | browser(code)", doc: "Drive the built-in browser: navigate, observe, extract, and clean up. Also browser.tabs(), browser.close({tabId})."},
 

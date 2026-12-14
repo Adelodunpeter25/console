@@ -60,7 +60,7 @@ func buildSetupHint() string {
 You interact with the workspace and tools through the ` + "`code`" + ` tool (JavaScript REPL).
 Direct tools are replaced by asynchronous JavaScript functions inside the script.
 ` + ChainingHint + `
-PLAN MODE: if the user asks for changes, call await requestFullAccess("short reason") inside code FIRST — before any write attempt.
+PLAN MODE: you are read-only until the user explicitly asks you to implement. Plan first; only then call await requestFullAccess("short reason") inside code and wait for approval.
 
 - Reading: file(path) is formatted for display (header + line numbers); to modify a file use fileRaw(path) or edit(), never write(p, await file(p)).
 - Builtins by group:
