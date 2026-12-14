@@ -119,6 +119,9 @@ fn resolve_used_percent(limit: &UsageLimit) -> f64 {
     let Some(amount) = limit.amount.as_ref() else {
         return 0.0;
     };
+    if let Some(p) = amount.used_percent {
+        return p.clamp(0.0, 100.0);
+    }
     if let Some(fraction) = amount.used_fraction {
         return (fraction * 100.0).clamp(0.0, 100.0);
     }

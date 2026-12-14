@@ -30,6 +30,8 @@ fun MessageBubbleItem(
                 attachments = item.attachments,
                 annotations = item.annotations,
                 contextFiles = item.contextFiles,
+                displayText = item.displayText,
+                resolvedMentions = item.mentions,
                 planMode = item.approvalMode == com.console.mobile.data.model.ApprovalMode.PlanMode.value,
                 source = item.source,
             )

@@ -416,7 +416,11 @@ impl ConsoleDesktopApp {
                     input.insert_model_mention(range, &provider, &model.id, cx);
                 }
                 AutocompleteItem::Chat(session) => {
-                    let slug = console_ui::slugify_chat_title(&session.title);
+                    let slug = if session.slug.is_empty() {
+                        console_ui::slugify_chat_title(&session.title)
+                    } else {
+                        session.slug.clone()
+                    };
                     let slug = if slug.is_empty() {
                         session.id.as_str()
                     } else {

@@ -172,6 +172,8 @@ impl AgentMessage {
                 created_at: msg.created_at,
                 approval_mode: u.approval_mode,
                 source: u.source,
+                display_text: u.display_text,
+                mentions: u.mentions,
             }),
             ProtoMessageEvent::Assistant(a) => Some(AgentMessage::Assistant {
                 id: opt_string(a.id.clone()),
@@ -241,6 +243,14 @@ pub enum AgentMessage {
         approval_mode: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         source: Option<String>,
+        /// Server-resolved display text (file-comment blocks stripped).
+        /// Present on loaded turns; absent for live/optimistic messages.
+        #[serde(default, skip_serializing_if = "Option::is_none", rename = "displayText")]
+        display_text: Option<String>,
+        /// Server-resolved mention chips (ranges into display_text) plus
+        /// file-comment chips (kind=file_comment, empty range).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        mentions: Vec<console_proto::MessageMention>,
     },
     #[serde(rename = "assistant")]
     Assistant {
@@ -398,6 +408,7 @@ impl ToolCall {
 /// Canonical wire type from the shared protobuf schema
 /// (proto/console/v1/event.proto): the id+name preview inside stream parts.
 /// Args arrive separately with the toolExecutionStart frame.
+pub use console_proto::MessageMention;
 pub use console_proto::ToolCallPreview;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

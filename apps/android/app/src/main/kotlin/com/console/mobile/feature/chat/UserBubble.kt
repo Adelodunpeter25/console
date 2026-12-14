@@ -61,6 +61,8 @@ fun UserBubble(
     attachments: List<ImagePart> = emptyList(),
     annotations: List<BrowserAnnotation> = emptyList(),
     contextFiles: List<String> = emptyList(),
+    displayText: String? = null,
+    resolvedMentions: List<com.console.mobile.data.model.ResolvedMention> = emptyList(),
     planMode: Boolean = false,
     source: String? = null,
 ) {
@@ -196,26 +198,29 @@ fun UserBubble(
                         }
                     }
                 }
-                if (content.isNotEmpty()) {
+                if (content.isNotEmpty() || displayText != null) {
                     val bubble =
-                        remember(content, contextFiles) {
-                            com.console.mobile.core.util
-                                .resolveBubbleMentions(content, contextFiles)
+                        remember(content, contextFiles, displayText, resolvedMentions) {
+                            if (displayText != null) {
+                                com.console.mobile.core.util.bubbleMentionsFromResolved(displayText, resolvedMentions).first
+                            } else {
+                                com.console.mobile.core.util.resolveBubbleMentions(content, contextFiles)
+                            }
                         }
                     val displayContent = bubble.text
                     val fileMentions = bubble.fileMentions
                     val skillMentions =
-                        remember(displayContent, contextFiles) {
-                            val parsed =
-                                com.console.mobile.core.util
-                                    .parseSkillMentions(displayContent)
-                            if (contextFiles.isEmpty()) parsed else parsed.filter { "skill:${it.name}" in contextFiles }
+                        if (displayText != null) {
+                            bubble.skillMentions
+                        } else {
+                            remember(displayContent, contextFiles) {
+                                val parsed =
+                                    com.console.mobile.core.util.parseSkillMentions(displayContent)
+                                if (contextFiles.isEmpty()) parsed else parsed.filter { "skill:${it.name}" in contextFiles }
+                            }
                         }
                     val chatMentions =
-                        remember(displayContent) {
-                            com.console.mobile.core.util
-                                .parseChatMentions(displayContent)
-                        }
+                        if (displayText != null) bubble.chatMentions else remember(displayContent) { com.console.mobile.core.util.parseChatMentions(displayContent) }
                     val maxLines = if (expanded) Int.MAX_VALUE else 4
                     val modelMentions = bubble.modelMentions
                     if (fileMentions.isEmpty() && skillMentions.isEmpty() && chatMentions.isEmpty() && modelMentions.isEmpty()) {

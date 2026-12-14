@@ -68,6 +68,7 @@ impl TranscriptView {
                         .as_deref()
                         .filter(|text| !text.trim().is_empty())
                         .map(str::to_owned),
+                    parsed_diff: change.parsed_diff.clone(),
                 });
         }
         let mut state = self.tool_calls_state.borrow_mut();
@@ -94,7 +95,7 @@ impl TranscriptView {
             }
             changes
                 .iter()
-                .find(|change| change.diff_text.is_none())
+                .find(|change| change.diff_text.is_none() && change.parsed_diff.is_none())
                 .cloned()
         };
         let Some(change) = change else {
@@ -107,7 +108,7 @@ impl TranscriptView {
 
         let task = load(&change.path, change.turn_index, cx);
         cx.spawn(async move |this, cx| {
-            let text = task.await;
+            let fetched = task.await;
             let _ = this.update(cx, |this, cx| {
                 let mut state = this.tool_calls_state.borrow_mut();
                 state.loading_diffs.remove(&call_id);
@@ -115,7 +116,13 @@ impl TranscriptView {
                     for row in changes.iter_mut().filter(|row| {
                         row.path == change.path && row.turn_index == change.turn_index
                     }) {
-                        row.diff_text = Some(text.clone().unwrap_or_default());
+                        match &fetched {
+                            Some((text, parsed)) => {
+                                row.diff_text = Some(text.clone());
+                                row.parsed_diff = Some(parsed.clone());
+                            }
+                            None => row.diff_text = Some(String::new()),
+                        }
                     }
                 }
                 cx.notify();

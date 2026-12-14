@@ -110,6 +110,7 @@ class OkHttpConsoleApi(
     private val providerCatalogAdapter by lazy { wireMoshi.adapter(ProviderCatalogEntry::class.java) }
     private val providerModelsAdapter by lazy { wireMoshi.adapter(ProviderModelsResponse::class.java) }
     private val sessionChangeAdapter by lazy { wireMoshi.adapter(SessionFileChange::class.java) }
+    private val sessionChangeDiffAdapter by lazy { wireMoshi.adapter(console.v1.SessionFileChangeDiff::class.java) }
     private val queuedPromptAdapter by lazy { wireMoshi.adapter(QueuedPrompt::class.java) }
     private val subagentAdapter by lazy { wireMoshi.adapter(SubagentInfo::class.java) }
     private val turnMoshi by lazy { wireMoshi.adapter(console.v1.TranscriptTurn::class.java) }
@@ -517,14 +518,14 @@ class OkHttpConsoleApi(
         id: String,
         path: String,
         turnIndex: Int,
-    ): String? {
+    ): console.v1.SessionFileChangeDiff? {
         val raw =
             http.get(
                 "/api/sessions/${enc(id)}/changes/diff",
                 mapOf("path" to path, "turnIndex" to turnIndex.toString()),
             )
         val element = http.unwrap(raw, JsonElement.serializer(), "load change diff")
-        return (element as? JsonObject)?.get("diffText")?.jsonPrimitive?.contentOrNull
+        return sessionChangeDiffAdapter.fromJson(element.toString())
     }
 
     override suspend fun markChangeReviewed(

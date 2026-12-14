@@ -42,6 +42,7 @@ class SessionHeadersFixtureTest {
         assertEquals(1700000000001L, msg.updated_at)
         assertEquals(3, msg.message_count)
         assertEquals("done", msg.status)
+        assertEquals("demo", msg.slug)
         assertEquals("feat", msg.worktree?.branch)
     }
 

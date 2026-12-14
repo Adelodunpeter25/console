@@ -23,6 +23,10 @@ fn decodes_golden_status_fixture() {
     assert!(msg.files[0].staged);
     assert_eq!(msg.files[0].additions, Some(12));
     assert_eq!(msg.files[1].additions, Some(0));
+    assert_eq!(msg.files[0].icon_key.as_deref(), Some("go"));
+    assert_eq!(msg.total_files, Some(2));
+    assert_eq!(msg.total_additions, Some(12));
+    assert_eq!(msg.total_deletions, Some(4));
 }
 
 #[test]
@@ -41,6 +45,10 @@ fn decodes_golden_diff_and_checkout_fixtures() {
         serde_json::from_str(fixture("diff.json").trim()).expect("decode diff");
     assert_eq!(diff.path, "/r/a.go");
     assert!(diff.diff.contains("+++ b/a.go"));
+    let parsed = diff.parsed_diff.as_ref().expect("parsed diff present");
+    assert_eq!(parsed.lines.len(), 4);
+    assert_eq!(parsed.added, 1);
+    assert_eq!(parsed.removed, 1);
     let checkout: GitCheckoutResponse =
         serde_json::from_str(fixture("checkout.json").trim()).expect("decode checkout");
     assert_eq!(checkout.branch, "dev");

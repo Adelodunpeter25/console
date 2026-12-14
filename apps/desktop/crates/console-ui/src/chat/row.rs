@@ -108,6 +108,8 @@ pub fn transcript_row(
         created_at,
         approval_mode,
         source,
+        display_text,
+        mentions,
     }) = turn.user.as_ref()
     {
         let expand_key = id.clone().unwrap_or_else(|| format!("turn-{index}"));
@@ -139,6 +141,7 @@ pub fn transcript_row(
         if let Some(files) = context_files {
             bubble = bubble.context_files(files.clone());
         }
+        bubble = bubble.resolved(display_text.clone(), mentions.clone());
         if let Some(handler) = &preview_handler {
             bubble = bubble.on_preview_image(handler.clone());
         }

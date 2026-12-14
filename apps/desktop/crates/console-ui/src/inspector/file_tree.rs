@@ -13,6 +13,7 @@ use gpui::{
 
 use crate::primitives::file_icon;
 use crate::primitives::file_icons::file_icon_for_name;
+use crate::primitives::file_type_icon_for_key;
 use crate::primitives::icons::{IconName, app_icon};
 use crate::theme::Theme;
 
@@ -55,6 +56,7 @@ pub struct FileTreeNode {
     pub is_dir: bool,
     /// The server's preview classification, when it sent one.
     pub preview_kind: Option<String>,
+    pub icon_key: Option<String>,
     /// A dotfile or git-ignored path, revealed by the Files tab eye toggle.
     pub is_hidden: bool,
     pub children: Vec<FileTreeNode>,
@@ -195,7 +197,10 @@ impl FileTreeView {
                                 .into_any_element()
                             }
                         } else {
-                            file_icon(file_icon_for_name(&node.name), 14.0).into_any_element()
+                            match &node.icon_key {
+                                Some(k) if !k.is_empty() => file_type_icon_for_key(k, 14.0).into_any_element(),
+                                _ => file_icon(file_icon_for_name(&node.name), 14.0).into_any_element(),
+                            }
                         },
                     ))
                     .child(
@@ -344,6 +349,7 @@ pub fn build_tree_from_entries(entries: &[FsTreeEntry]) -> Vec<FileTreeNode> {
             path: entry.path,
             is_dir: entry.is_dir,
             preview_kind: entry.preview_kind,
+            icon_key: entry.icon_key,
             is_hidden: entry.is_hidden,
             children,
         }

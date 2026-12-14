@@ -103,6 +103,18 @@ fun WireMessage.toUi(): AgentMessage? =
                 contextFiles = event.value.context_files,
                 approvalMode = event.value.approval_mode,
                 source = event.value.source,
+                displayText = event.value.display_text,
+                mentions = event.value.mentions.map { m ->
+                    ResolvedMention(
+                        start = m.start,
+                        end = m.end,
+                        path = m.path,
+                        label = m.label,
+                        kind = m.kind,
+                        lines = m.lines,
+                        comment = m.comment,
+                    )
+                },
             )
         is console.v1.AgentMessage.Message.Assistant ->
             AssistantMessage(

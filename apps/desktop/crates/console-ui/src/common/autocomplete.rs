@@ -15,7 +15,7 @@ use gpui::{
 };
 
 use crate::common::model_picker::format_model_name;
-use crate::primitives::{IconName, app_icon, file_type_icon};
+use crate::primitives::{IconName, app_icon, file_type_icon, file_type_icon_for_key};
 use crate::theme::Theme;
 
 actions!(
@@ -110,7 +110,11 @@ impl AutocompleteItem {
             }
             Self::Model { model, .. } => format!("#{} ", model.id),
             Self::Chat(session) => {
-                let slug = slugify_chat_title(&session.title);
+                let slug = if session.slug.is_empty() {
+                    slugify_chat_title(&session.title)
+                } else {
+                    session.slug.clone()
+                };
                 let slug = if slug.is_empty() {
                     session.id.as_str()
                 } else {
@@ -193,7 +197,11 @@ pub fn filter_items(
         AutocompleteKind::Chat => {
             let mut scored: Vec<(u8, &SessionListItem)> = Vec::new();
             for session in chats {
-                let slug = slugify_chat_title(&session.title);
+                let slug = if session.slug.is_empty() {
+                    slugify_chat_title(&session.title)
+                } else {
+                    session.slug.clone()
+                };
                 let title = session.title.to_lowercase();
                 let id = session.id.to_lowercase();
                 let score = if query.is_empty() {
@@ -555,7 +563,10 @@ impl RenderOnce for AutocompleteView {
                     .child(if file.is_dir {
                         app_icon(IconName::Folder, 13.0, theme.text_tertiary).into_any_element()
                     } else {
-                        file_type_icon(&file.relative_path, 13.0).into_any_element()
+                        match &file.icon_key {
+                            Some(k) if !k.is_empty() => file_type_icon_for_key(k, 13.0).into_any_element(),
+                            _ => file_type_icon(&file.relative_path, 13.0).into_any_element(),
+                        }
                     })
                     .child(
                         div()

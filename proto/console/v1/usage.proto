@@ -40,6 +40,9 @@ message UsageAmount {
   // clients render a bar without re-deriving it. Null only when the amount
   // carries no usage data at all.
   optional double used_percent = 7;
+  // Server-derived display value ("3.2h/5.0h", "812 used", "42%").
+  // Clients render verbatim; tone lives on UsageLimit.
+  optional string value_label = 8;
   // Known values: percent, tokens, requests, usd, minutes, bytes.
   // Readers must tolerate anything else.
   string unit = 6;
@@ -61,6 +64,9 @@ message UsageLimit {
   // server-side in ToProtoReport (never left empty); readers must
   // tolerate anything else.
   optional string status = 6;
+  // Server-derived severity: normal | warning | danger. Clients map the
+  // tone to their own colours and never re-threshold status/percent.
+  string tone = 7;
 }
 
 message UsageReport {

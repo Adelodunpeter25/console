@@ -213,7 +213,7 @@ internal fun TreeRowEntry(
                         modifier = Modifier.size(20.dp),
                     )
                 } else {
-                    FileIcon(filename = entry.name, sizeDp = 20)
+                    FileIcon(filename = entry.name, iconKey = entry.icon_key, sizeDp = 20)
                 }
             }
             Text(

@@ -44,6 +44,10 @@ message ContextSnapshot {
   string model_id = 5;
   string provider = 6;
   string source = 7;
+  // Server-derived severity vs the compaction threshold: normal |
+  // warning | danger (see UsageLimit.tone). Ring tone is derived
+  // client-side from percent_used (a pure 80/95 step with no server state).
+  string tone = 8;
 }
 
 // Interactive requests (Phase 4, fourth slice). Args cross as raw JSON bytes

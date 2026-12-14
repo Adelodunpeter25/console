@@ -1,0 +1,32 @@
+syntax = "proto3";
+
+package console.v1;
+
+option go_package = "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1;consolev1";
+
+// Server-parsed diffs: the server owns diff generation (session file
+// changes, git, pull requests), so it also owns parsing unified diff text
+// into display lines. Clients render lines verbatim and never diff or
+// re-parse patch text.
+
+enum DiffLineKind {
+  DIFF_LINE_KIND_UNSPECIFIED = 0;
+  DIFF_LINE_KIND_CONTEXT = 1;
+  DIFF_LINE_KIND_ADDED = 2;
+  DIFF_LINE_KIND_REMOVED = 3;
+}
+
+message DiffLine {
+  DiffLineKind kind = 1;
+  string text = 2;
+  // 1-based line numbers; 0 when the line has none on that side
+  // (added lines have no old_no, removed lines no new_no).
+  uint32 old_no = 3;
+  uint32 new_no = 4;
+}
+
+message ParsedDiff {
+  repeated DiffLine lines = 1;
+  uint32 added = 2;
+  uint32 removed = 3;
+}

@@ -164,18 +164,31 @@ impl RenderOnce for UsagePanel {
 
 fn render_context_bar(snapshot: &ContextSnapshot, theme: &Theme) -> impl IntoElement {
     let percent = snapshot.percent_used.clamp(0.0, 100.0);
-    meter_bar(
-        theme,
-        percent,
-        tone_color(context_tone(percent, snapshot.threshold_ratio), theme),
-    )
+    let tone = if snapshot.tone.is_empty() {
+        context_tone(percent, snapshot.threshold_ratio)
+    } else {
+        usage_tone_from_str(&snapshot.tone)
+    };
+    meter_bar(theme, percent, tone_color(tone, theme))
+}
+
+fn usage_tone_from_str(tone: &str) -> UsageTone {
+    match tone {
+        "warning" => UsageTone::Warning,
+        "danger" => UsageTone::Danger,
+        _ => UsageTone::Normal,
+    }
 }
 
 fn render_limit_row(limit: &UsageLimit, theme: &Theme) -> impl IntoElement {
     let percent = resolve_used_percent(limit);
 
     let status_color = tone_color(
-        limit_tone(limit.status.as_deref().unwrap_or(""), percent),
+        if limit.tone.is_empty() {
+            limit_tone(limit.status.as_deref().unwrap_or(""), percent)
+        } else {
+            usage_tone_from_str(&limit.tone)
+        },
         theme,
     );
 
@@ -186,12 +199,15 @@ fn render_limit_row(limit: &UsageLimit, theme: &Theme) -> impl IntoElement {
         .cloned();
 
     let value_label = match limit.amount.as_ref() {
-        Some(amount) => console_shared::usage::format_usage_value(
-            amount.used,
-            amount.limit,
-            &amount.unit,
-            percent,
-        ),
+        Some(amount) => match &amount.value_label {
+            Some(label) if !label.trim().is_empty() => label.clone(),
+            _ => console_shared::usage::format_usage_value(
+                amount.used,
+                amount.limit,
+                &amount.unit,
+                percent,
+            ),
+        },
         None => format!("{percent:.0}%"),
     };
 
@@ -258,6 +274,9 @@ fn resolve_used_percent(limit: &UsageLimit) -> f64 {
     let Some(amount) = limit.amount.as_ref() else {
         return 0.0;
     };
+    if let Some(p) = amount.used_percent {
+        return p.clamp(0.0, 100.0);
+    }
     if let Some(fraction) = amount.used_fraction {
         return (fraction * 100.0).clamp(0.0, 100.0);
     }

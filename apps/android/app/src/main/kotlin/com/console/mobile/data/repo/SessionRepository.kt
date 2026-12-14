@@ -921,7 +921,7 @@ class SessionRepository(
         sessionId: String,
         path: String,
         turnIndex: Int,
-    ): String? =
+    ): console.v1.SessionFileChangeDiff? =
         withContext(Dispatchers.IO) {
             try {
                 router.apiFor(sessionId).getChangeDiff(sessionId, path, turnIndex)

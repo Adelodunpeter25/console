@@ -8,24 +8,37 @@ import (
 	"os"
 
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
+	fssvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/fs"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 )
 
 func gitFileEntryToProto(f types.GitFileEntry) *consolev1.GitFileEntry {
 	additions := uint32(f.Additions)
 	deletions := uint32(f.Deletions)
+	icon := fssvc.FileIconKey(f.Path)
 	return &consolev1.GitFileEntry{
 		Path: f.Path, Status: string(f.Status), Staged: f.Staged,
-		Additions: &additions, Deletions: &deletions,
+		Additions: &additions, Deletions: &deletions, IconKey: &icon,
 	}
 }
 
 // GitSummaryToProto converts a git status summary to the canonical wire type.
 func GitSummaryToProto(s types.GitStatusSummary) *consolev1.GitStatusSummary {
 	out := &consolev1.GitStatusSummary{Branch: s.Branch, Clean: s.Clean, IsGitRepository: s.IsGitRepository}
+	paths := make(map[string]struct{}, len(s.Files))
+	var totalAdditions, totalDeletions int64
 	for _, f := range s.Files {
 		out.Files = append(out.Files, gitFileEntryToProto(f))
+		paths[f.Path] = struct{}{}
+		totalAdditions += f.Additions
+		totalDeletions += f.Deletions
 	}
+	totalFiles := uint32(len(paths))
+	out.TotalFiles = &totalFiles
+	additions := uint32(totalAdditions)
+	deletions := uint32(totalDeletions)
+	out.TotalAdditions = &additions
+	out.TotalDeletions = &deletions
 	return out
 }
 

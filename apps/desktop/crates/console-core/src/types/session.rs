@@ -38,6 +38,7 @@ pub fn session_list_item_from_header(h: &SessionHeader) -> SessionListItem {
         title_pending: h.title_pending,
         row_status: h.row_status.clone(),
         read_action: h.read_action.clone(),
+        slug: h.slug.clone(),
     }
 }
 
@@ -306,4 +307,4 @@ pub struct ForkSessionDto {
 /// Canonical wire type from the shared protobuf schema
 /// (proto/console/v1/session.proto). Counts narrow to u32 and stay JSON
 /// numbers; updated_at encodes as a protojson string.
-pub use console_proto::{SessionFileChange, SessionFileChangeDiff};
+pub use console_proto::{ParsedDiff, SessionFileChange, SessionFileChangeDiff};

@@ -24,6 +24,7 @@ fn decodes_golden_header_fixture() {
     assert_eq!(msg.updated_at, 1700000000001);
     assert_eq!(msg.message_count, Some(3));
     assert_eq!(msg.status, "done");
+    assert_eq!(msg.slug, "demo");
     let worktree = msg.worktree.as_ref().expect("worktree present");
     assert_eq!(worktree.branch, "feat");
 }

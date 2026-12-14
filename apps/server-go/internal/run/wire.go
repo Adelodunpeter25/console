@@ -154,6 +154,38 @@ func SnapshotToProto(snap loop.ContextSnapshot) *consolev1.ContextSnapshot {
 		UsedTokens: int32(snap.UsedTokens), ContextWindow: int32(snap.ContextWindow),
 		PercentUsed: snap.PercentUsed, ThresholdRatio: snap.ThresholdRatio,
 		ModelId: snap.ModelID, Provider: snap.Provider, Source: snap.Source,
+		Tone: ContextTone(snap.PercentUsed, snap.ThresholdRatio),
+	}
+}
+
+// ContextTone maps context occupancy to a display severity against the
+// compaction threshold (danger at/over it, warning from halfway there).
+// Ported from the clients' context_tone; an unset threshold must not read
+// as "always over".
+func ContextTone(percent, thresholdRatio float64) string {
+	if percent < 0 {
+		percent = 0
+	}
+	if percent > 100 {
+		percent = 100
+	}
+	threshold := 90.0
+	if thresholdRatio > 0 {
+		threshold = thresholdRatio * 100
+		if threshold < 0 {
+			threshold = 0
+		}
+		if threshold > 100 {
+			threshold = 100
+		}
+	}
+	switch {
+	case percent >= threshold:
+		return "danger"
+	case percent >= 50:
+		return "warning"
+	default:
+		return "normal"
 	}
 }
 

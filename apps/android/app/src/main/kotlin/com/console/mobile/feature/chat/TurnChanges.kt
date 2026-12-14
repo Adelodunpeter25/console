@@ -48,7 +48,7 @@ fun TurnChangeChip(
                 .padding(horizontal = 8.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        FileIcon(filename = name, sizeDp = 13, modifier = Modifier.padding(end = 6.dp))
+        FileIcon(filename = name, iconKey = change.icon_key, sizeDp = 13, modifier = Modifier.padding(end = 6.dp))
         Text(
             text = name,
             color = if (isDeleted) NewTheme.TextMuted else NewTheme.TextPrimary,

@@ -682,8 +682,8 @@ private fun FileDiffBody(
                 if (r.too_large) {
                     note = "This diff is too large to show here."
                 } else {
-                    // Parsing a large patch is native work proportional to its size; keep it off the main thread.
-                    diff = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { SharedNative.parseDiff(r.diff) }
+                    diff = r.parsed_diff?.let { SharedNative.diffFromParsed(it) }
+                        ?: kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { SharedNative.parseDiff(r.diff) }
                 }
             }.onFailure { note = it.message ?: "Could not load the diff" }
     }

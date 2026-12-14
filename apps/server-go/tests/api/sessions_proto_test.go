@@ -42,6 +42,7 @@ func canonicalHeader() *consolev1.SessionHeader {
 		MessageCount: func() *int32 { v := int32(3); return &v }(),
 		Status:       "done",
 		Worktree:     &consolev1.SessionWorktree{Path: "/tmp/wt", Branch: "feat", Repo: "/tmp"},
+		Slug:         "demo",
 	}
 }
 

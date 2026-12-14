@@ -15,9 +15,12 @@ message GitFileEntry {
   string path = 1;
   string status = 2;
   bool staged = 3;
+  optional string icon_key = 6;
   optional uint32 additions = 4;
   optional uint32 deletions = 5;
 }
+
+import "console/v1/diff.proto";
 
 message GitStatusSummary {
   string branch = 1;
@@ -25,6 +28,11 @@ message GitStatusSummary {
   repeated GitFileEntry files = 3;
   // False when the path is not a git repository or git could not read it.
   bool is_git_repository = 4;
+  // Distinct-file totals over files (same rule as session change totals):
+  // one entry per unique path, churn summed over every row.
+  optional uint32 total_files = 5;
+  optional uint32 total_additions = 6;
+  optional uint32 total_deletions = 7;
 }
 
 message GitDiffResponse {
@@ -33,6 +41,9 @@ message GitDiffResponse {
   string diff = 2;
   // Echoes the commit the diff came from; absent for a working-tree diff.
   optional string commit_sha = 3;
+  // Server-parsed diff for display (see diff.proto). diff remains during
+  // the client migration and is dropped once clients render parsed lines.
+  optional ParsedDiff parsed_diff = 4;
 }
 
 // One row of the commit picker. Dates are git's ISO 8601 %ad, not millis.

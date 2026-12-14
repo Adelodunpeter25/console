@@ -5,6 +5,7 @@ import com.squareup.wire.WireJsonAdapterFactory
 import console.v1.LinkedPullRequest
 import console.v1.LinkedSession
 import console.v1.PullRequestDetail
+import console.v1.PullRequestFileDiffResponse
 import console.v1.PullRequestFilesResponse
 import console.v1.PullRequestListResponse
 import console.v1.PullRequestSummary
@@ -49,8 +50,18 @@ class PullRequestFixtureTest {
         val files = moshi.adapter(PullRequestFilesResponse::class.java).fromJson(fixture("files.json"))!!
         assertEquals(2, files.files.size)
         assertEquals("src/retry.go", files.files[0].filename)
+        assertEquals("go", files.files[0].icon_key)
+        assertEquals("image", files.files[1].icon_key)
         assertFalse(files.has_more)
         assertEquals("", files.cursor)
+    }
+
+    @Test
+    fun decodesGoldenFileDiffFixture() {
+        val diff = moshi.adapter(PullRequestFileDiffResponse::class.java).fromJson(fixture("file_diff.json"))!!
+        assertEquals("src/retry.go", diff.filename)
+        assertEquals(3, diff.parsed_diff?.lines?.size)
+        assertEquals(1, diff.parsed_diff?.added)
     }
 
     @Test

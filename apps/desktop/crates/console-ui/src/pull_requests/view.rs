@@ -52,7 +52,7 @@ pub(super) enum DetailTab {
 /// scrolled like any other.
 pub(super) enum FileDiff {
     Loading,
-    Ready(String),
+    Ready(String, Option<console_core::ParsedDiff>),
     TooLarge,
     Failed,
 }

@@ -24,6 +24,7 @@ use crate::theme::Theme;
 use crate::utils::FilePreviewKind;
 use crate::viewer::diff_viewer::{
     DIFF_LINE_HEIGHT, DiffViewer, EditorDiff, build_editor_diff_capped,
+    build_editor_diff_capped_from_parsed,
 };
 
 const SHOW_DELAY: Duration = Duration::from_millis(300);
@@ -54,7 +55,8 @@ struct PopoverHover {
     diff: Option<(EditorDiff, usize)>,
     /// Lazily fetched diff text: `None` until requested, `Some(None)` when
     /// the fetch came back empty or failed.
-    fetched: Option<Option<String>>,
+    fetched: Option<Option<(String, console_core::ParsedDiff)>>,
+    fetched_text_only: Option<String>,
     fetching: bool,
 }
 
@@ -68,6 +70,7 @@ impl PopoverHover {
             bounds: Rc::new(Cell::new(None)),
             diff: None,
             fetched: None,
+            fetched_text_only: None,
             fetching: false,
         }
     }
@@ -83,15 +86,17 @@ enum Body {
 /// `None` means the chip gets no popover at all.
 fn body_for(
     change: &TurnChange,
-    fetched: Option<&Option<String>>,
+    fetched: Option<&Option<(String, console_core::ParsedDiff)>>,
     can_fetch: bool,
 ) -> Option<Body> {
     let has_text = |t: &str| !t.trim().is_empty();
-    if change.diff_text.as_deref().is_some_and(has_text) {
+    if change.parsed_diff.as_ref().is_some_and(|p| !p.lines.is_empty())
+        || change.diff_text.as_deref().is_some_and(has_text)
+    {
         return Some(Body::Diff);
     }
     match fetched {
-        Some(Some(text)) if has_text(text) => return Some(Body::Diff),
+        Some(Some((text, _))) if has_text(text) => return Some(Body::Diff),
         Some(_) => return binary_note(change),
         None => {}
     }
@@ -228,19 +233,37 @@ pub fn with_diff_popover(
                 let (diff, total_lines) = match existing {
                     Some(built) => built,
                     None => {
-                        let text = change
-                            .diff_text
-                            .clone()
-                            .filter(|t| !t.trim().is_empty())
-                            .or_else(|| state.read(cx).fetched.clone().flatten())
-                            .unwrap_or_default();
-                        let built = build_editor_diff_capped(
-                            &text,
-                            &change.path,
-                            theme,
-                            PREVIEW_MAX_LINES,
-                            cx,
-                        );
+                        let fetched = state.read(cx).fetched.clone().flatten();
+                        let built = match (&change.parsed_diff, &fetched) {
+                            (Some(parsed), _) => build_editor_diff_capped_from_parsed(
+                                parsed,
+                                &change.path,
+                                theme,
+                                PREVIEW_MAX_LINES,
+                                cx,
+                            ),
+                            (None, Some((_, parsed))) => build_editor_diff_capped_from_parsed(
+                                parsed,
+                                &change.path,
+                                theme,
+                                PREVIEW_MAX_LINES,
+                                cx,
+                            ),
+                            (None, None) => {
+                                let text = change
+                                    .diff_text
+                                    .clone()
+                                    .filter(|t| !t.trim().is_empty())
+                                    .unwrap_or_default();
+                                build_editor_diff_capped(
+                                    &text,
+                                    &change.path,
+                                    theme,
+                                    PREVIEW_MAX_LINES,
+                                    cx,
+                                )
+                            }
+                        };
                         state.update(cx, |s, _| s.diff = Some(built.clone()));
                         built
                     }

@@ -349,6 +349,76 @@ impl SessionService {
 
     /// Same as `get_changes` but rows carry no `diff_text`; fetch a file's
     /// diff on demand with `get_change_diff`.
+    /// `GET /api/sessions/:id/changes/diff` — server-parsed diff for one
+    /// file change. Falls back to parsing diff_text locally when the
+    /// server sent no parsed lines.
+    pub async fn get_change_diff_parsed(
+        &self,
+        id: &str,
+        path: &str,
+        turn_index: u64,
+    ) -> Result<console_proto::ParsedDiff> {
+        let url = self
+            .transport
+            .url(&format!(
+                "/api/sessions/{}/changes/diff?path={}&turnIndex={}",
+                id,
+                urlencoding::encode(path),
+                turn_index
+            ))
+            .await;
+        let resp = self
+            .transport
+            .client()
+            .get(&url)
+            .headers(self.transport.build_headers().await)
+            .send()
+            .await
+            .context("Failed to get session change diff")?;
+        let body: ApiResponse<SessionFileChangeDiff> = self
+            .transport
+            .decode_json(resp)
+            .await
+            .context("Failed to parse session change diff response")?;
+        if body.success {
+            let data = body.data.ok_or_else(|| anyhow!("Session change diff data is missing"))?;
+            match data.parsed_diff {
+                Some(parsed) => Ok(parsed),
+                None => {
+                    let local = crate::utils::diff::parse_unified_diff(&data.diff_text);
+                    Ok(console_proto::ParsedDiff {
+                        lines: local
+                            .lines
+                            .iter()
+                            .map(|l| console_proto::DiffLine {
+                                kind: match l.kind {
+                                    crate::utils::DiffLineKind::Added => {
+                                        console_proto::DiffLineKind::Added as i32
+                                    }
+                                    crate::utils::DiffLineKind::Removed => {
+                                        console_proto::DiffLineKind::Removed as i32
+                                    }
+                                    crate::utils::DiffLineKind::Context => {
+                                        console_proto::DiffLineKind::Context as i32
+                                    }
+                                },
+                                text: l.text.clone(),
+                                old_no: l.old_no.unwrap_or(0) as u32,
+                                new_no: l.new_no.unwrap_or(0) as u32,
+                            })
+                            .collect(),
+                        added: local.added as u32,
+                        removed: local.removed as u32,
+                    })
+                }
+            }
+        } else {
+            Err(anyhow!(body.error.unwrap_or_else(|| {
+                "Failed to load session change diff".into()
+            })))
+        }
+    }
+
     pub async fn get_changes_without_diff(&self, id: &str) -> Result<Vec<SessionFileChange>> {
         self.fetch_changes(id, None, false).await
     }

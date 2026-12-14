@@ -169,7 +169,7 @@ impl PullRequestsView {
                         let _ = this.update(cx, |this, cx| {
                             let diff = match result {
                                 Ok(r) if r.too_large => FileDiff::TooLarge,
-                                Ok(r) => FileDiff::Ready(r.diff),
+                                Ok(r) => FileDiff::Ready(r.diff, r.parsed_diff),
                                 Err(_) => FileDiff::Failed,
                             };
                             if let Some(state) = this.detail.as_mut().filter(|s| s.key == key) {
@@ -685,9 +685,14 @@ fn changes_row(file: &PullRequestFile, diff: Option<&FileDiff>) -> ChangesRow {
         additions: file.additions.unwrap_or(0),
         deletions: file.deletions.unwrap_or(0),
         diff_text: match diff {
-            Some(FileDiff::Ready(text)) => Some(text.clone()),
+            Some(FileDiff::Ready(text, _)) => Some(text.clone()),
             _ => None,
         },
+        parsed_diff: match diff {
+            Some(FileDiff::Ready(_, parsed)) => parsed.clone(),
+            _ => None,
+        },
+        icon_key: file.icon_key.clone(),
         diff_failed: matches!(diff, Some(FileDiff::Failed)),
         diff_note: matches!(diff, Some(FileDiff::TooLarge))
             .then(|| "This diff is too large to show here. Open it on GitHub.".to_string()),

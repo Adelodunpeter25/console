@@ -10,7 +10,7 @@ use gpui::{
     Window, div, prelude::*, px,
 };
 
-use crate::primitives::{IconName, app_icon, base_name, file_type_icon};
+use crate::primitives::{IconName, app_icon, base_name, file_type_icon, file_type_icon_for_key};
 use crate::theme::Theme;
 
 use super::diff_popover::with_diff_popover;
@@ -61,6 +61,8 @@ impl ChangesSummary {
 /// turn's chips each frame never copies a diff body.
 pub struct TurnChange {
     pub path: String,
+    pub parsed_diff: Option<console_core::ParsedDiff>,
+    pub icon_key: Option<String>,
     pub turn_index: u32,
     pub status: String,
     pub additions: u32,
@@ -77,6 +79,8 @@ impl TurnChange {
             additions: change.additions,
             deletions: change.deletions,
             diff_text: change.diff_text.clone(),
+            parsed_diff: change.parsed_diff.clone(),
+            icon_key: change.icon_key.clone(),
         }
     }
 }
@@ -90,11 +94,13 @@ pub struct TurnChanges {
 
 /// Opens the diff of one changed file: `(path, turn_index, diff_text)`. The
 /// diff text is `None` when the chip rows were loaded without diffs.
-pub type OpenChangeHandler =
-    Rc<dyn Fn(String, u32, Option<String>, &mut Window, &mut App) + 'static>;
+pub type OpenChangeHandler = Rc<
+    dyn Fn(String, u32, Option<String>, Option<console_core::ParsedDiff>, &mut Window, &mut App) + 'static,
+>;
 
 /// Fetches one changed file's diff text: `(path, turn_index)`.
-pub type LoadDiffHandler = Rc<dyn Fn(&str, u32, &mut App) -> Task<Option<String>> + 'static>;
+pub type LoadDiffHandler =
+    Rc<dyn Fn(&str, u32, &mut App) -> Task<Option<(String, console_core::ParsedDiff)>> + 'static>;
 
 /// Expands or collapses the chip row.
 pub type ToggleChangesHandler = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
@@ -182,7 +188,10 @@ fn file_change_chip(
         .border_color(theme.border_strong)
         .cursor_pointer()
         .hover(|style| style.bg(theme.overlay))
-        .child(file_type_icon(&change.path, 14.0))
+        .child(match &change.icon_key {
+            Some(k) if !k.is_empty() => file_type_icon_for_key(k, 14.0),
+            _ => file_type_icon(&change.path, 14.0),
+        })
         .child(
             div()
                 .text_size(px(12.0))
@@ -220,6 +229,7 @@ fn file_change_chip(
                     change.path.clone(),
                     change.turn_index,
                     change.diff_text.clone(),
+                    change.parsed_diff.clone(),
                     window,
                     cx,
                 );

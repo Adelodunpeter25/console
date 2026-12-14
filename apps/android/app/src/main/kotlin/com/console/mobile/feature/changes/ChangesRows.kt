@@ -114,7 +114,7 @@ internal fun FileChangeRow(
             fontWeight = FontWeight.Bold,
             modifier = Modifier.width(14.dp),
         )
-        Box(modifier = Modifier.padding(start = 6.dp)) { FileIcon(filename = row.name, sizeDp = 18) }
+        Box(modifier = Modifier.padding(start = 6.dp)) { FileIcon(filename = row.name, iconKey = row.iconKey, sizeDp = 18) }
         // The name keeps priority; the folder hint gives way first.
         Row(modifier = Modifier.weight(1f).padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -176,6 +176,7 @@ internal fun GitDiffBody(
     // the one fetched before the update, and only leaving the screen cleared it.
     val key = "${sha ?: "-"}|${row.path}|$version"
     var text by remember(key) { mutableStateOf(cache[key]) }
+    var parsed by remember(key) { mutableStateOf<console.v1.ParsedDiff?>(null) }
     // Still in flight, tracked apart from the text so a fetch that comes back
     // empty is not mistaken for one that never finished.
     var loading by remember(key) { mutableStateOf(text == null) }
@@ -189,12 +190,13 @@ internal fun GitDiffBody(
         loading = true
         error = null
         val d = AppContainer.gitRepository.getDiff(repoPath, row.path, sha, sessionId, serverId)
-        cache[key] = d.orEmpty()
-        text = d.orEmpty()
+        cache[key] = d?.diff.orEmpty()
+        text = d?.diff.orEmpty()
+        parsed = d?.parsed_diff
         loading = false
     }
 
-    DiffBodyShell(loading = loading, error = error, body = text, path = row.path)
+    DiffBodyShell(loading = loading, error = error, body = text, parsed = parsed, path = row.path)
 }
 
 /**
@@ -208,19 +210,20 @@ private fun DiffBodyShell(
     error: String?,
     body: String?,
     path: String,
+    parsed: console.v1.ParsedDiff? = null,
 ) {
     Column(modifier = Modifier.fillMaxWidth().background(NewTheme.Black)) {
         when {
             loading -> Text("Loading diff…", color = NewTheme.TextMuted, fontSize = 13.sp, modifier = Modifier.padding(16.dp))
             error != null -> Banner(error)
-            body.isNullOrEmpty() ->
+            body.isNullOrEmpty() && parsed == null ->
                 InlineEmptyState(
                     title = "No diff for this file",
                     description = "Git reported no patch, which happens to binary and renamed files.",
                     icon = TablerIcons.Outline.FileDiff,
                 )
             else -> {
-                val diff = remember(body) { SharedNative.parseDiff(body) }
+                val diff = remember(body, parsed) { parsed?.let { SharedNative.diffFromParsed(it) } ?: SharedNative.parseDiff(body.orEmpty()) }
                 DiffView(
                     diff = diff,
                     filePath = path,

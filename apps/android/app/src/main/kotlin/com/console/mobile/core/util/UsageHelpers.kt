@@ -41,23 +41,44 @@ fun formatContextUsage(
 /** Percent used for a limit, 0..100, computed by the server. */
 fun usedPercent(limit: UsageLimit): Double = getBarPercent(limit)
 
-/** The right-hand value on a limit row: "3.2h/5.0h", "812 used", or just "42%". */
+/** The right-hand value on a limit row: "3.2h/5.0h", "812 used", or just "42%".
+ * Server-derived (value_label); local formatting only when absent. */
 fun formatUsageValue(
     limit: UsageLimit,
     percent: Double,
 ): String =
-    SharedNative.usageValue(
-        limit.amount?.used,
-        limit.amount?.limit,
-        limit.amount?.unit.orEmpty(),
-        percent,
-    )
+    limit.amount?.value_label?.takeIf { it.isNotBlank() }
+        ?: SharedNative.usageValue(
+            limit.amount?.used,
+            limit.amount?.limit,
+            limit.amount?.unit.orEmpty(),
+            percent,
+        )
 
-/** Limit severity: driven by the server's status, with the bar percent as backup. */
+/** Limit severity: server-derived tone; status/percent rule only when absent. */
 fun limitTone(
     limit: UsageLimit,
     percent: Double,
-): UsageTone = tone(SharedNative.usageLimitTone(limit.status, percent))
+): UsageTone =
+    when (limit.tone) {
+        "warning" -> UsageTone.Warning
+        "danger" -> UsageTone.Danger
+        "normal" -> UsageTone.Normal
+        else -> tone(SharedNative.usageLimitTone(limit.status, percent))
+    }
+
+/** Context severity from a server snapshot tone; local rule when absent. */
+fun contextToneFromSnapshot(
+    toneValue: String,
+    percent: Double,
+    thresholdRatio: Double,
+): UsageTone =
+    when (toneValue) {
+        "warning" -> UsageTone.Warning
+        "danger" -> UsageTone.Danger
+        "normal" -> UsageTone.Normal
+        else -> contextTone(percent, thresholdRatio)
+    }
 
 /** Context severity: danger at the server's compaction threshold, warning from 50%. */
 fun contextTone(

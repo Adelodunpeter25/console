@@ -622,6 +622,8 @@ impl ConsoleDesktopApp {
             created_at: Some(chrono::Utc::now().timestamp()),
             approval_mode: approval_mode.clone(),
             source: None,
+            display_text: None,
+            mentions: Vec::new(),
         };
         self.transcript_for_pane(&run_pane_id).update(cx, |t, cx| {
             t.push_message(user_msg.clone(), cx);
@@ -1205,6 +1207,8 @@ impl ConsoleDesktopApp {
                             created_at: Some(chrono::Utc::now().timestamp()),
                             approval_mode: None,
                             source,
+                            display_text: None,
+                            mentions: Vec::new(),
                         };
                         self.transcript_for_pane(run_pane_id).update(cx, |t, cx| {
                             t.push_message(user_msg, cx);
@@ -1337,6 +1341,8 @@ impl ConsoleDesktopApp {
                                 Some(self.pane_approval_mode(run_pane_id).value().to_string())
                             }),
                             source: None,
+                            display_text: None,
+                            mentions: Vec::new(),
                         };
                         if pane_shows_run {
                             self.transcript_for_pane(run_pane_id).update(cx, |t, cx| {

@@ -52,9 +52,10 @@ func TestGitProtoMatchesFixtures(t *testing.T) {
 	check("status.json", &consolev1.GitStatusSummary{
 		Branch:          "main",
 		IsGitRepository: true,
+		TotalFiles:      &two, TotalAdditions: &twelve, TotalDeletions: &four,
 		Files: []*consolev1.GitFileEntry{
-			{Path: "/r/a.go", Status: "M", Staged: true, Additions: &twelve, Deletions: &four},
-			{Path: "/r/b.go", Status: "?", Additions: &zero, Deletions: &zero},
+			{Path: "/r/a.go", Status: "M", Staged: true, Additions: &twelve, Deletions: &four, IconKey: strptr("go")},
+			{Path: "/r/b.go", Status: "?", Additions: &zero, Deletions: &zero, IconKey: strptr("go")},
 		},
 	})
 	check("branches.json", &consolev1.GitBranchesResponse{
@@ -65,7 +66,13 @@ func TestGitProtoMatchesFixtures(t *testing.T) {
 		IsGitRepository: true,
 	})
 	check("diff.json", &consolev1.GitDiffResponse{
-		Path: "/r/a.go", Diff: "--- a/a.go\n+++ b/a.go\n",
+		Path: "/r/a.go", Diff: "--- a/a.go\n+++ b/a.go\n@@ -1,3 +1,3 @@\n package main\n-old line\n+new line\n context\n",
+		ParsedDiff: &consolev1.ParsedDiff{Added: 1, Removed: 1, Lines: []*consolev1.DiffLine{
+			{Kind: consolev1.DiffLineKind_DIFF_LINE_KIND_CONTEXT, Text: "package main", OldNo: 1, NewNo: 1},
+			{Kind: consolev1.DiffLineKind_DIFF_LINE_KIND_REMOVED, Text: "old line", OldNo: 2},
+			{Kind: consolev1.DiffLineKind_DIFF_LINE_KIND_ADDED, Text: "new line", NewNo: 2},
+			{Kind: consolev1.DiffLineKind_DIFF_LINE_KIND_CONTEXT, Text: "context", OldNo: 3, NewNo: 3},
+		}},
 	})
 	check("checkout.json", &consolev1.GitCheckoutResponse{Branch: "dev"})
 	check("log.json", &consolev1.GitCommitsResponse{
@@ -84,8 +91,8 @@ func TestGitProtoMatchesFixtures(t *testing.T) {
 	check("log_empty.json", &consolev1.GitCommitsResponse{IsGitRepository: true})
 	check("commit_files.json", &consolev1.GitCommitFilesResponse{
 		Files: []*consolev1.GitFileEntry{
-			{Path: "/r/a.go", Status: "M", Additions: &two, Deletions: &zero},
-			{Path: "/r/b.go", Status: "R", Additions: &zero, Deletions: &zero},
+			{Path: "/r/a.go", Status: "M", Additions: &two, Deletions: &zero, IconKey: strptr("go")},
+			{Path: "/r/b.go", Status: "R", Additions: &zero, Deletions: &zero, IconKey: strptr("go")},
 		},
 	})
 	check("diff_with_commit.json", &consolev1.GitDiffResponse{

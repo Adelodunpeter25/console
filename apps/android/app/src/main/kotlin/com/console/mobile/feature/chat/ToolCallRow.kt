@@ -85,7 +85,7 @@ fun ToolCallRow(
     val diffs =
         remember(matchedChanges) {
             matchedChanges.map { change ->
-                SharedNative.FileDiff(change.path, SharedNative.parseDiff(change.diff_text ?: ""))
+                SharedNative.FileDiff(change.path, change.parsed_diff?.let { SharedNative.diffFromParsed(it) } ?: SharedNative.parseDiff(change.diff_text ?: ""))
             }
         }
     val added = matchedChanges.sumOf { it.additions }

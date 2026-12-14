@@ -20,7 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.console.mobile.AppContainer
-import com.console.mobile.core.util.contextTone
+import com.console.mobile.core.util.contextToneFromSnapshot
 import com.console.mobile.core.util.formatContextUsage
 import com.console.mobile.core.util.formatUsageValue
 import com.console.mobile.core.util.limitTone
@@ -80,7 +80,7 @@ fun UsageSheet(
             val percent = snapshot.percent_used.coerceIn(0.0, 100.0)
             MeterBar(
                 percent,
-                contextTone(percent, snapshot.threshold_ratio).color(),
+                contextToneFromSnapshot(snapshot.tone, percent, snapshot.threshold_ratio).color(),
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 12.dp),
             )
         } else {

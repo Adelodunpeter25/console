@@ -16,7 +16,7 @@ use crate::IconName;
 use crate::Theme;
 use crate::input::{ComposerEvent, ComposerInput};
 use crate::markdown::render::MONO_FAMILY;
-use crate::primitives::{app_icon, base_name, file_type_icon};
+use crate::primitives::{app_icon, base_name, file_type_icon, file_type_icon_for_key};
 use crate::tooltip::Tooltip;
 use console_core::{ConsoleClient, GrepCaseMode, GrepMatch, GrepMode, GrepOptions};
 use gpui::{
@@ -53,6 +53,7 @@ pub(crate) fn init(cx: &mut App) {
 /// One file's matches, grouped for rendering.
 struct FileGroup {
     rel_path: String,
+    icon_key: Option<String>,
     file_name: String,
     matches: Vec<GrepMatch>,
 }
@@ -66,7 +67,9 @@ fn group_matches(matches: Vec<GrepMatch>) -> Vec<FileGroup> {
             last.matches.push(m);
             continue;
         }
+        let icon_key = m.icon_key.clone();
         groups.push(FileGroup {
+            icon_key,
             rel_path: m.rel_path.clone(),
             file_name: base_name(&m.rel_path).to_string(),
             matches: vec![m],
@@ -698,7 +701,10 @@ fn render_search_row(
                 .gap(px(6.0))
                 .px(px(10.0))
                 .bg(theme.raised.opacity(0.5))
-                .child(file_type_icon(&group.rel_path, 13.0))
+                .child(match &group.icon_key {
+                    Some(k) if !k.is_empty() => file_type_icon_for_key(k, 13.0),
+                    _ => file_type_icon(&group.rel_path, 13.0),
+                })
                 .child(
                     div()
                         .flex_none()

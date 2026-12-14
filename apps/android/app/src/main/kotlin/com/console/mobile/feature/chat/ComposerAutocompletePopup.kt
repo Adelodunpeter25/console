@@ -197,7 +197,7 @@ fun FileMentionSuggestionRow(
                     modifier = Modifier.size(12.dp),
                 )
             } else {
-                FileIcon(filename = filename, sizeDp = 12)
+                FileIcon(filename = filename, iconKey = file.icon_key, sizeDp = 12)
             }
             Text(
                 filename,

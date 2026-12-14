@@ -20,6 +20,8 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/db"
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/github"
+	diffsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/diff"
+	fssvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/fs"
 	projectssvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/projects"
 )
 
@@ -218,9 +220,10 @@ func (s *Service) Files(ctx context.Context, owner, repo string, number uint32, 
 	}
 	for _, f := range pageData.files {
 		additions, deletions := f.Additions, f.Deletions
+		icon := fssvc.FileIconKey(f.Filename)
 		out.Files = append(out.Files, &consolev1.PullRequestFile{
 			Filename: f.Filename, Status: f.Status,
-			Additions: &additions, Deletions: &deletions,
+			Additions: &additions, Deletions: &deletions, IconKey: &icon,
 		})
 	}
 	return out, nil
@@ -241,7 +244,8 @@ func (s *Service) FileDiff(ctx context.Context, owner, repo string, number uint3
 				// GitHub omits patches for very large or binary files.
 				return &consolev1.PullRequestFileDiffResponse{Filename: path, TooLarge: true, Url: prURL}
 			}
-			return &consolev1.PullRequestFileDiffResponse{Filename: path, Diff: unifiedDiff(fd.Filename, fd.Patch), Url: prURL}
+			text := unifiedDiff(fd.Filename, fd.Patch)
+			return &consolev1.PullRequestFileDiffResponse{Filename: path, Diff: text, Url: prURL, ParsedDiff: diffsvc.DiffText(text)}
 		}
 		return nil
 	}

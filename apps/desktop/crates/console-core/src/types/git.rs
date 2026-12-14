@@ -33,7 +33,7 @@ pub fn git_status_letter(status: &str) -> &'static str {
 /// Git reports absolute paths; `rel` is the same path made repo-relative, which
 /// is what the row shows and sorts by. Shared by the review tab and anything
 /// else that lists changes, so the display rules live in one place.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ChangesRow {
     pub path: String,
     pub rel: String,
@@ -44,6 +44,10 @@ pub struct ChangesRow {
     /// The file's patch, filled in when its row expands. Empty until then:
     /// expanded rows in the review tab are the only consumer.
     pub diff_text: Option<String>,
+    /// Server-parsed diff lines, filled in when the row expands.
+    pub parsed_diff: Option<console_proto::ParsedDiff>,
+    /// Server file-type icon key (see GitFileEntry.icon_key).
+    pub icon_key: Option<String>,
     /// The patch was asked for and did not arrive. Distinguishes a failed
     /// fetch from one still in flight, which an empty patch cannot.
     pub diff_failed: bool,
@@ -84,6 +88,8 @@ pub fn git_change_rows(files: &[GitFileEntry], repo_path: Option<&str>) -> Vec<C
                 additions: f.additions.unwrap_or(0),
                 deletions: f.deletions.unwrap_or(0),
                 diff_text: None,
+                parsed_diff: None,
+                icon_key: f.icon_key.clone(),
                 diff_failed: false,
                 diff_note: None,
             }

@@ -1,6 +1,6 @@
 use console_proto::{
-    LinkedPullRequest, LinkedSession, PullRequestDetail, PullRequestFilesResponse,
-    PullRequestListResponse, PullRequestSummary,
+    LinkedPullRequest, LinkedSession, PullRequestDetail, PullRequestFileDiffResponse,
+    PullRequestFilesResponse, PullRequestListResponse, PullRequestSummary,
 };
 use std::path::PathBuf;
 
@@ -36,8 +36,21 @@ fn decodes_golden_files_fixture() {
         serde_json::from_str(fixture("files.json").trim()).expect("decode files fixture");
     assert_eq!(msg.files.len(), 2);
     assert_eq!(msg.files[0].filename, "src/retry.go");
+    assert_eq!(msg.files[0].icon_key.as_deref(), Some("go"));
+    assert_eq!(msg.files[1].icon_key.as_deref(), Some("image"));
     assert!(!msg.has_more);
     assert!(msg.cursor.is_empty());
+}
+
+#[test]
+fn decodes_golden_file_diff_fixture() {
+    let msg: PullRequestFileDiffResponse =
+        serde_json::from_str(fixture("file_diff.json").trim()).expect("decode file diff fixture");
+    assert_eq!(msg.filename, "src/retry.go");
+    let parsed = msg.parsed_diff.as_ref().expect("parsed diff present");
+    assert_eq!(parsed.lines.len(), 3);
+    assert_eq!(parsed.added, 1);
+    assert_eq!(parsed.removed, 1);
 }
 
 #[test]

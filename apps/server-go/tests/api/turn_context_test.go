@@ -70,7 +70,7 @@ func TestTurnEndProtoMatchesFixture(t *testing.T) {
 func TestContextSnapshotProtoMatchesFixture(t *testing.T) {
 	snap := &consolev1.ContextSnapshot{
 		UsedTokens: 25000, ContextWindow: 200000, PercentUsed: 12.5,
-		ThresholdRatio: 0.8, ModelId: "m", Provider: "p", Source: "live",
+		ThresholdRatio: 0.8, ModelId: "m", Provider: "p", Source: "live", Tone: "normal",
 	}
 	raw, err := protojson.Marshal(snap)
 	if err != nil {

@@ -35,6 +35,10 @@ pub struct ContextSnapshot {
     pub provider: String,
     #[serde(default)]
     pub source: String,
+    /// Server-derived severity (normal | warning | danger) vs the
+    /// compaction threshold. Empty on hand-built snapshots.
+    #[serde(default)]
+    pub tone: String,
 }
 
 impl ContextSnapshot {

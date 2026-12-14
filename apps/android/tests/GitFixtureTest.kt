@@ -40,6 +40,10 @@ class GitFixtureTest {
         assertTrue(msg.files[0].staged)
         assertEquals(12, msg.files[0].additions)
         assertEquals(0, msg.files[1].additions)
+        assertEquals("go", msg.files[0].icon_key)
+        assertEquals(2, msg.total_files)
+        assertEquals(12, msg.total_additions)
+        assertEquals(4, msg.total_deletions)
     }
 
     @Test
@@ -56,6 +60,8 @@ class GitFixtureTest {
         val diff = diffAdapter.fromJson(fixture("diff.json"))!!
         assertEquals("/r/a.go", diff.path)
         assertTrue(diff.diff.contains("+++ b/a.go"))
+        assertEquals(4, diff.parsed_diff?.lines?.size)
+        assertEquals(1, diff.parsed_diff?.added)
         assertEquals("dev", checkoutAdapter.fromJson(fixture("checkout.json"))!!.branch)
     }
 

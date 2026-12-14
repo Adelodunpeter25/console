@@ -83,6 +83,9 @@ pub struct UserMessageBubble {
     pub attachments: Vec<ImageAttachment>,
     pub annotations: Vec<console_core::BrowserElementAnnotation>,
     pub context_files: Vec<String>,
+    /// Server-resolved display text + mentions (loaded turns).
+    pub display_text: Option<String>,
+    pub mentions: Vec<console_core::MessageMention>,
     pub created_at: Option<i64>,
     plan_mode: bool,
     source: Option<String>,
@@ -101,6 +104,8 @@ impl UserMessageBubble {
             attachments: Vec::new(),
             annotations: Vec::new(),
             context_files: Vec::new(),
+            display_text: None,
+            mentions: Vec::new(),
             created_at: None,
             plan_mode: false,
             source: None,
@@ -135,6 +140,13 @@ impl UserMessageBubble {
 
     pub fn context_files(mut self, files: Vec<String>) -> Self {
         self.context_files = files;
+        self
+    }
+
+    /// Server-resolved display text + mention chips (loaded turns).
+    pub fn resolved(mut self, display_text: Option<String>, mentions: Vec<console_core::MessageMention>) -> Self {
+        self.display_text = display_text;
+        self.mentions = mentions;
         self
     }
 
@@ -204,11 +216,46 @@ impl RenderOnce for UserMessageBubble {
             other => Some((IconName::Bell, other)),
         });
 
-        // Staged file comments ride the prompt as tagged blocks; show them as
-        // chips like mentions instead of dumping the raw markup in the bubble.
-        let (body_text, file_comments) =
-            console_shared::composer::file_comments::split_file_comments(&self.content);
-        let (message_text, mentions) = message_text_with_mentions(&body_text, &self.context_files);
+        // Loaded turns carry server-resolved display text + mentions:
+        // file-comment blocks are stripped into chips and chip ranges are
+        // precomputed. Live/optimistic messages resolve locally.
+        let (message_text, mentions, file_comments): (String, Vec<InlineFileMention>, Vec<console_core::MessageMention>) =
+            match &self.display_text {
+                Some(display) => {
+                    let inline: Vec<InlineFileMention> = self
+                        .mentions
+                        .iter()
+                        .filter(|m| m.kind.as_deref() != Some("file_comment"))
+                        .map(|m| InlineFileMention {
+                            range: (m.start as usize)..(m.end as usize),
+                            path: m.path.clone(),
+                        })
+                        .collect();
+                    let comments: Vec<console_core::MessageMention> = self
+                        .mentions
+                        .iter()
+                        .filter(|m| m.kind.as_deref() == Some("file_comment"))
+                        .cloned()
+                        .collect();
+                    (display.clone(), inline, comments)
+                }
+                None => {
+                    let (body_text, comments) =
+                        console_shared::composer::file_comments::split_file_comments(&self.content);
+                    let (text, inline) = message_text_with_mentions(&body_text, &self.context_files);
+                    let comments = comments
+                        .into_iter()
+                        .map(|c| console_core::MessageMention {
+                            path: c.path,
+                            lines: Some(c.lines),
+                            comment: Some(c.text),
+                            kind: Some("file_comment".to_string()),
+                            ..Default::default()
+                        })
+                        .collect();
+                    (text, inline, comments)
+                }
+            };
         let has_text = !message_text.is_empty();
         let has_content = has_text || !file_comments.is_empty();
         let comment_chips = (!file_comments.is_empty()).then(|| {
@@ -224,7 +271,7 @@ impl RenderOnce for UserMessageBubble {
                         .file_name()
                         .and_then(|n| n.to_str())
                         .unwrap_or(&comment.path);
-                    let lines = comment.lines.replace('–', "-");
+                    let lines = comment.lines.as_deref().unwrap_or("").replace('–', "-");
                     crate::common::file_mention_chip(
                         &comment.path,
                         format!("{name} +{lines}"),

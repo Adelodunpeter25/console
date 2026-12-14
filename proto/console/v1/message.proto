@@ -48,6 +48,25 @@ message BrowserAnnotation {
   optional string screenshot_base64 = 14;
 }
 
+// One display chip in a user message: a file/skill/chat/model/image mention
+// or a staged file-line comment. Ranges are byte offsets into display_text.
+// The server resolves these once (see session.AssembleTurns) so clients
+// paint chips verbatim instead of re-matching labels against paths.
+message MessageMention {
+  uint32 start = 1;
+  uint32 end = 2;
+  // Full path sent to the agent; skill:/chat:/image:/model: prefixes ride
+  // in path exactly as in context_files. Empty for file comments.
+  string path = 3;
+  // Chip label as displayed.
+  string label = 4;
+  // skill | chat | model | image | file_comment; empty for plain files.
+  optional string kind = 5;
+  // file_comment only: line range text ("12-18") and the comment body.
+  optional string lines = 6;
+  optional string comment = 7;
+}
+
 message AgentUserMessage {
   string content = 1;
   repeated string context_files = 2;
@@ -66,6 +85,11 @@ message AgentUserMessage {
   // skills, model...). The model sees it ahead of the message text; clients
   // never render it. Sent as an addition so the cached prefix is untouched.
   optional string prompt_update = 9;
+  // Server-resolved display text (file-comment blocks stripped, chip
+  // padding collapsed) with mention ranges into it. Populated on load
+  // for transcript turns; absent in stored rows and live submit payloads.
+  optional string display_text = 10;
+  repeated MessageMention mentions = 11;
 }
 
 message TextPart {

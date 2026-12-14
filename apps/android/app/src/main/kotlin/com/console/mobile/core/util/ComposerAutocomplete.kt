@@ -60,6 +60,10 @@ fun detectComposerTrigger(
  */
 fun slugifyChatTitle(title: String): String = SharedNative.composerTriggerSlug(title)
 
+/** Server slug when present; local slugify only for hand-built rows. */
+fun sessionSlug(session: console.v1.SessionListItem): String =
+    session.slug.takeIf { it.isNotBlank() } ?: slugifyChatTitle(session.title)
+
 /**
  * `$` chat-ref suggestions from the same-project session list: the current
  * chat is excluded (the server refuses self-references too), and the query
@@ -75,12 +79,12 @@ fun filterChatRefs(
         .filter { it.id != currentSessionId }
         .filter { s ->
             q.isEmpty() ||
-                slugifyChatTitle(s.title).contains(q) ||
+                sessionSlug(s).contains(q) ||
                 s.title.lowercase().contains(q) ||
                 s.id.lowercase().startsWith(q)
         }.sortedWith(
             compareByDescending<console.v1.SessionListItem> { s ->
-                val slug = slugifyChatTitle(s.title)
+                val slug = sessionSlug(s)
                 when {
                     q.isEmpty() -> 0
                     slug.startsWith(q) -> 3

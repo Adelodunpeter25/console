@@ -259,10 +259,10 @@ class GitRepository(
         commit: String?,
         sessionId: String? = null,
         serverId: String? = null,
-    ): String? =
+    ): console.v1.GitDiffResponse? =
         withContext(Dispatchers.IO) {
             try {
-                connectionFor(sessionId, serverId).api.getGitDiff(repoPath, path, commit)?.diff
+                connectionFor(sessionId, serverId).api.getGitDiff(repoPath, path, commit)
             } catch (_: Exception) {
                 null
             }

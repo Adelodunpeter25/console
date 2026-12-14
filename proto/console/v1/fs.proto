@@ -34,6 +34,9 @@ message FsTreeEntry {
   optional string preview_kind = 6;
   // Whether this entry is hidden: a dotfile or git-ignored by the checkout.
   bool is_hidden = 7;
+  // Server file-type icon key (see FileIconKey server-side); clients map
+  // the key to their own SVG/glyph set. Absent for directories.
+  optional string icon_key = 8;
 }
 
 message FsBrowseResult {
@@ -61,6 +64,7 @@ message FileSearchResult {
   string absolute_path = 2;
   bool is_dir = 3;
   double score = 4;
+  optional string icon_key = 5;
 }
 
 message FsFileContent {
@@ -120,6 +124,7 @@ message GrepMatchRange {
 
 message GrepMatch {
   string rel_path = 1;
+  optional string icon_key = 5;
   uint32 line_number = 2;
   string line_content = 3;
   repeated GrepMatchRange match_ranges = 4;

@@ -1272,6 +1272,8 @@ impl ConsoleDesktopApp {
             created_at: Some(chrono::Utc::now().timestamp()),
             approval_mode: Some(approval_mode.value().to_string()),
             source: None,
+            display_text: None,
+            mentions: Vec::new(),
         };
         let restore_prompt = prompt.clone();
         let restore_mentions = submit.mentions.clone();

@@ -158,7 +158,7 @@ interface ConsoleApi {
         id: String,
         path: String,
         turnIndex: Int,
-    ): String?
+    ): console.v1.SessionFileChangeDiff?
 
     suspend fun markChangeReviewed(
         id: String,

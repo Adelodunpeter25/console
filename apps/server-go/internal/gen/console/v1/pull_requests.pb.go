@@ -755,6 +755,7 @@ type PullRequestFile struct {
 	Status        string  `protobuf:"bytes,2,opt,name=status,proto3" json:"status,omitempty"`
 	Additions     *uint32 `protobuf:"varint,3,opt,name=additions,proto3,oneof" json:"additions,omitempty"`
 	Deletions     *uint32 `protobuf:"varint,4,opt,name=deletions,proto3,oneof" json:"deletions,omitempty"`
+	IconKey       *string `protobuf:"bytes,5,opt,name=icon_key,json=iconKey,proto3,oneof" json:"icon_key,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -815,6 +816,13 @@ func (x *PullRequestFile) GetDeletions() uint32 {
 		return *x.Deletions
 	}
 	return 0
+}
+
+func (x *PullRequestFile) GetIconKey() string {
+	if x != nil && x.IconKey != nil {
+		return *x.IconKey
+	}
+	return ""
 }
 
 // One page of changed files. A PR can change thousands, so they load a page at
@@ -890,7 +898,8 @@ type PullRequestFileDiffResponse struct {
 	// is then empty and clients link to `url` instead.
 	TooLarge bool `protobuf:"varint,3,opt,name=too_large,json=tooLarge,proto3" json:"too_large,omitempty"`
 	// The PR's GitHub URL for the "view on GitHub" fallback.
-	Url           string `protobuf:"bytes,4,opt,name=url,proto3" json:"url,omitempty"`
+	Url           string      `protobuf:"bytes,4,opt,name=url,proto3" json:"url,omitempty"`
+	ParsedDiff    *ParsedDiff `protobuf:"bytes,5,opt,name=parsed_diff,json=parsedDiff,proto3,oneof" json:"parsed_diff,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -951,6 +960,13 @@ func (x *PullRequestFileDiffResponse) GetUrl() string {
 		return x.Url
 	}
 	return ""
+}
+
+func (x *PullRequestFileDiffResponse) GetParsedDiff() *ParsedDiff {
+	if x != nil {
+		return x.ParsedDiff
+	}
+	return nil
 }
 
 // One PR linked to a session. Live presentation fields ride on summary;
@@ -1958,7 +1974,7 @@ var File_console_v1_pull_requests_proto protoreflect.FileDescriptor
 const file_console_v1_pull_requests_proto_rawDesc = "" +
 	"\n" +
 	"\x1econsole/v1/pull_requests.proto\x12\n" +
-	"console.v1\"\xb6\x04\n" +
+	"console.v1\x1a\x15console/v1/diff.proto\"\xb6\x04\n" +
 	"\x12PullRequestSummary\x12\x16\n" +
 	"\x06number\x18\x01 \x01(\rR\x06number\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x14\n" +
@@ -2029,25 +2045,30 @@ const file_console_v1_pull_requests_proto_rawDesc = "" +
 	"\x05_lineB\r\n" +
 	"\v_start_line\"U\n" +
 	"\x1aPullRequestThreadsResponse\x127\n" +
-	"\athreads\x18\x01 \x03(\v2\x1d.console.v1.PullRequestThreadR\athreads\"\xa7\x01\n" +
+	"\athreads\x18\x01 \x03(\v2\x1d.console.v1.PullRequestThreadR\athreads\"\xd4\x01\n" +
 	"\x0fPullRequestFile\x12\x1a\n" +
 	"\bfilename\x18\x01 \x01(\tR\bfilename\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\x12!\n" +
 	"\tadditions\x18\x03 \x01(\rH\x00R\tadditions\x88\x01\x01\x12!\n" +
-	"\tdeletions\x18\x04 \x01(\rH\x01R\tdeletions\x88\x01\x01B\f\n" +
+	"\tdeletions\x18\x04 \x01(\rH\x01R\tdeletions\x88\x01\x01\x12\x1e\n" +
+	"\bicon_key\x18\x05 \x01(\tH\x02R\aiconKey\x88\x01\x01B\f\n" +
 	"\n" +
 	"_additionsB\f\n" +
 	"\n" +
-	"_deletions\"\x80\x01\n" +
+	"_deletionsB\v\n" +
+	"\t_icon_key\"\x80\x01\n" +
 	"\x18PullRequestFilesResponse\x121\n" +
 	"\x05files\x18\x01 \x03(\v2\x1b.console.v1.PullRequestFileR\x05files\x12\x16\n" +
 	"\x06cursor\x18\x02 \x01(\tR\x06cursor\x12\x19\n" +
-	"\bhas_more\x18\x03 \x01(\bR\ahasMore\"|\n" +
+	"\bhas_more\x18\x03 \x01(\bR\ahasMore\"\xca\x01\n" +
 	"\x1bPullRequestFileDiffResponse\x12\x1a\n" +
 	"\bfilename\x18\x01 \x01(\tR\bfilename\x12\x12\n" +
 	"\x04diff\x18\x02 \x01(\tR\x04diff\x12\x1b\n" +
 	"\ttoo_large\x18\x03 \x01(\bR\btooLarge\x12\x10\n" +
-	"\x03url\x18\x04 \x01(\tR\x03url\"\xcb\x01\n" +
+	"\x03url\x18\x04 \x01(\tR\x03url\x12<\n" +
+	"\vparsed_diff\x18\x05 \x01(\v2\x16.console.v1.ParsedDiffH\x00R\n" +
+	"parsedDiff\x88\x01\x01B\x0e\n" +
+	"\f_parsed_diff\"\xcb\x01\n" +
 	"\x11LinkedPullRequest\x12\x1d\n" +
 	"\n" +
 	"repo_owner\x18\x01 \x01(\tR\trepoOwner\x12\x1b\n" +
@@ -2176,6 +2197,7 @@ var file_console_v1_pull_requests_proto_goTypes = []any{
 	(*MergePullRequestResponse)(nil),    // 23: console.v1.MergePullRequestResponse
 	(*CreateCommentRequest)(nil),        // 24: console.v1.CreateCommentRequest
 	(*CreateCommentResponse)(nil),       // 25: console.v1.CreateCommentResponse
+	(*ParsedDiff)(nil),                  // 26: console.v1.ParsedDiff
 }
 var file_console_v1_pull_requests_proto_depIdxs = []int32{
 	0,  // 0: console.v1.PullRequestListResponse.pull_requests:type_name -> console.v1.PullRequestSummary
@@ -2183,20 +2205,21 @@ var file_console_v1_pull_requests_proto_depIdxs = []int32{
 	6,  // 2: console.v1.PullRequestThread.comments:type_name -> console.v1.PullRequestThreadComment
 	7,  // 3: console.v1.PullRequestThreadsResponse.threads:type_name -> console.v1.PullRequestThread
 	9,  // 4: console.v1.PullRequestFilesResponse.files:type_name -> console.v1.PullRequestFile
-	0,  // 5: console.v1.LinkedPullRequest.summary:type_name -> console.v1.PullRequestSummary
-	12, // 6: console.v1.SessionPullRequestsResponse.pull_requests:type_name -> console.v1.LinkedPullRequest
-	0,  // 7: console.v1.PullRequestDetail.summary:type_name -> console.v1.PullRequestSummary
-	2,  // 8: console.v1.PullRequestDetail.checks:type_name -> console.v1.PullRequestCheck
-	3,  // 9: console.v1.PullRequestDetail.reviews:type_name -> console.v1.PullRequestReview
-	4,  // 10: console.v1.PullRequestDetail.comments:type_name -> console.v1.PullRequestComment
-	16, // 11: console.v1.PullRequestDetail.linked_sessions:type_name -> console.v1.LinkedSession
-	17, // 12: console.v1.UpdatePullRequestResponse.detail:type_name -> console.v1.PullRequestDetail
-	4,  // 13: console.v1.CreateCommentResponse.comment:type_name -> console.v1.PullRequestComment
-	14, // [14:14] is the sub-list for method output_type
-	14, // [14:14] is the sub-list for method input_type
-	14, // [14:14] is the sub-list for extension type_name
-	14, // [14:14] is the sub-list for extension extendee
-	0,  // [0:14] is the sub-list for field type_name
+	26, // 5: console.v1.PullRequestFileDiffResponse.parsed_diff:type_name -> console.v1.ParsedDiff
+	0,  // 6: console.v1.LinkedPullRequest.summary:type_name -> console.v1.PullRequestSummary
+	12, // 7: console.v1.SessionPullRequestsResponse.pull_requests:type_name -> console.v1.LinkedPullRequest
+	0,  // 8: console.v1.PullRequestDetail.summary:type_name -> console.v1.PullRequestSummary
+	2,  // 9: console.v1.PullRequestDetail.checks:type_name -> console.v1.PullRequestCheck
+	3,  // 10: console.v1.PullRequestDetail.reviews:type_name -> console.v1.PullRequestReview
+	4,  // 11: console.v1.PullRequestDetail.comments:type_name -> console.v1.PullRequestComment
+	16, // 12: console.v1.PullRequestDetail.linked_sessions:type_name -> console.v1.LinkedSession
+	17, // 13: console.v1.UpdatePullRequestResponse.detail:type_name -> console.v1.PullRequestDetail
+	4,  // 14: console.v1.CreateCommentResponse.comment:type_name -> console.v1.PullRequestComment
+	15, // [15:15] is the sub-list for method output_type
+	15, // [15:15] is the sub-list for method input_type
+	15, // [15:15] is the sub-list for extension type_name
+	15, // [15:15] is the sub-list for extension extendee
+	0,  // [0:15] is the sub-list for field type_name
 }
 
 func init() { file_console_v1_pull_requests_proto_init() }
@@ -2204,9 +2227,11 @@ func file_console_v1_pull_requests_proto_init() {
 	if File_console_v1_pull_requests_proto != nil {
 		return
 	}
+	file_console_v1_diff_proto_init()
 	file_console_v1_pull_requests_proto_msgTypes[0].OneofWrappers = []any{}
 	file_console_v1_pull_requests_proto_msgTypes[7].OneofWrappers = []any{}
 	file_console_v1_pull_requests_proto_msgTypes[9].OneofWrappers = []any{}
+	file_console_v1_pull_requests_proto_msgTypes[11].OneofWrappers = []any{}
 	file_console_v1_pull_requests_proto_msgTypes[16].OneofWrappers = []any{}
 	file_console_v1_pull_requests_proto_msgTypes[18].OneofWrappers = []any{}
 	file_console_v1_pull_requests_proto_msgTypes[20].OneofWrappers = []any{}

@@ -64,7 +64,7 @@ import com.console.mobile.core.util.SEARCH_DEBOUNCE_MS
 import com.console.mobile.core.util.detectComposerTrigger
 import com.console.mobile.core.util.filterChatRefs
 import com.console.mobile.core.util.parseFileMentions
-import com.console.mobile.core.util.slugifyChatTitle
+import com.console.mobile.core.util.sessionSlug
 import com.console.mobile.data.store.collectFor
 import com.console.mobile.ui.components.FileIcon
 import com.console.mobile.ui.components.common.new.BlurredBottomBar
@@ -357,7 +357,7 @@ fun Composer(
         session: SessionListItem,
         replaceFrom: Int,
     ) {
-        val slug = slugifyChatTitle(session.title).ifBlank { session.id }
+        val slug = sessionSlug(session).ifBlank { session.id }
         confirmedChatRefs = confirmedChatRefs + slug
         applySuggestion("\$$slug ", replaceFrom)
     }

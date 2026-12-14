@@ -123,6 +123,12 @@ pub fn file_icon_for_path(path: &str) -> &'static str {
     file_icon_for_name(name)
 }
 
+/// Render the file-type icon for a server-supplied icon key (see
+/// FsTreeEntry.icon_key). Unknown keys fall back to the generic file icon.
+pub fn file_type_icon_for_key(key: &str, size: f32) -> Img {
+    file_icon(asset_for_key(key), size)
+}
+
 /// Render the multicolor file-type icon for a filename or path.
 pub fn file_type_icon(path_or_name: &str, size: f32) -> Img {
     file_icon(file_icon_for_path(path_or_name), size)

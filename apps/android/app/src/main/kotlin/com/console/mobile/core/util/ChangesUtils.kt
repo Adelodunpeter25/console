@@ -2,6 +2,7 @@ package com.console.mobile.core.util
 
 import com.console.mobile.SharedNative
 import console.v1.GitFileEntry
+import console.v1.GitStatusSummary
 import console.v1.SessionFileChange
 
 /** One changed file in the flat changes list. */
@@ -14,6 +15,7 @@ data class ChangesRow(
     val additions: Int,
     val deletions: Int,
     val turnIndex: Int = 0,
+    val iconKey: String? = null,
 )
 
 fun dirOf(path: String): String = SharedNative.parentDir(path)
@@ -64,6 +66,13 @@ fun changeSummary(changes: List<SessionFileChange>): ChangeTotals {
  * churn summed. The composer pill and the Changes screen read the same list, so
  * this is the only place the numbers are derived.
  */
+fun fileChangeTotals(summary: GitStatusSummary?): ChangeTotals =
+    ChangeTotals(
+        files = summary?.total_files ?: 0,
+        additions = summary?.total_additions ?: 0,
+        deletions = summary?.total_deletions ?: 0,
+    )
+
 fun fileChangeTotals(files: List<GitFileEntry>): ChangeTotals {
     val totals =
         SharedNative.changeTotals(
@@ -137,6 +146,7 @@ fun gitChangeRows(
             status = f.status,
             additions = f.additions ?: 0,
             deletions = f.deletions ?: 0,
+            iconKey = f.icon_key,
         )
     }
 

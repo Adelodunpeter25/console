@@ -1,6 +1,7 @@
 package com.console.mobile.core.util
 
 import com.console.mobile.SharedNative
+import com.console.mobile.data.model.ResolvedMention
 
 /**
  * `@`-mention ranges in composer/bubble text. Desktop parity
@@ -119,6 +120,8 @@ data class BubbleMentions(
     val text: String,
     val fileMentions: List<FileMention>,
     val modelMentions: List<ModelMention> = emptyList(),
+    val skillMentions: List<SkillMention> = emptyList(),
+    val chatMentions: List<ChatMention> = emptyList(),
 )
 
 /**
@@ -144,6 +147,69 @@ fun sentPromptText(text: String): String {
     }
     out.append(text, cursor, text.length)
     return out.toString()
+}
+
+/** Convert a UTF-8 byte range into a Char index range, or null when the
+ * range is out of bounds or splits a code point. */
+fun byteRangeToIndexRange(text: String, startByte: Int, endByte: Int): IntRange? {
+    fun toIndex(byte: Int): Int? {
+        if (byte < 0) return null
+        var bytes = 0
+        var i = 0
+        while (i < text.length) {
+            if (bytes == byte) return i
+            val cp = text.codePointAt(i)
+            val w = Character.charCount(cp)
+            val blen = when {
+                cp < 0x80 -> 1
+                cp < 0x800 -> 2
+                cp < 0x10000 -> 3
+                else -> 4
+            }
+            if (byte in (bytes + 1) until (bytes + blen)) return null
+            bytes += blen
+            i += w
+        }
+        return if (bytes == byte) text.length else null
+    }
+    val s = toIndex(startByte) ?: return null
+    val e = toIndex(endByte) ?: return null
+    if (e < s) return null
+    return s until e
+}
+
+/** Server-resolved mentions -> bubble chips. Ranges are UTF-8 byte offsets
+ * into display_text (see MessageMention); converted to Char ranges here.
+ * File-comment chips are returned separately. */
+fun bubbleMentionsFromResolved(
+    displayText: String,
+    mentions: List<ResolvedMention>,
+): Pair<BubbleMentions, List<ResolvedMention>> {
+    val comments = mentions.filter { it.kind == "file_comment" }
+    val files = mutableListOf<FileMention>()
+    val models = mutableListOf<ModelMention>()
+    var skills: List<SkillMention> = emptyList()
+    var chats: List<ChatMention> = emptyList()
+    for (m in mentions) {
+        if (m.kind == "file_comment") continue
+        val range = byteRangeToIndexRange(displayText, m.start, m.end) ?: continue
+        when {
+            m.kind == "model" || m.path.startsWith("model:") -> {
+                val ref = m.path.removePrefix("model:")
+                val provider = ref.substringBefore(':', "").ifEmpty { null }
+                models += ModelMention(range, provider, ref.substringAfter(':'))
+            }
+            m.kind == "skill" || m.path.startsWith("skill:") -> {
+                skills = skills + SkillMention(range, m.path.removePrefix("skill:"))
+            }
+            m.kind == "chat" || m.path.startsWith("chat:") -> {
+                chats = chats + ChatMention(range, m.path.removePrefix("chat:"))
+            }
+            m.kind == "image" || m.path.startsWith("image:") -> Unit
+            else -> files += FileMention(range, m.path)
+        }
+    }
+    return BubbleMentions(displayText, files, models, skills, chats) to comments
 }
 
 fun resolveBubbleMentions(

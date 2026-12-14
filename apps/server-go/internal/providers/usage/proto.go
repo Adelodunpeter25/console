@@ -69,9 +69,12 @@ func ToProtoReport(r *Report) *consolev1.UsageReport {
 		if l.Amount.RemainingFraction != nil {
 			amount.RemainingFraction = l.Amount.RemainingFraction
 		}
-		if usedPercent, ok := l.Amount.UsedPercent(); ok {
+		usedPercent, hasPercent := l.Amount.UsedPercent()
+		if hasPercent {
 			amount.UsedPercent = &usedPercent
 		}
+		label := FormatUsageValue(l.Amount, usedPercent)
+		amount.ValueLabel = &label
 		status := l.Status
 		if status == "" {
 			status = StatusForFraction(l.Amount.UsedFraction, nil, nil)
@@ -79,6 +82,7 @@ func ToProtoReport(r *Report) *consolev1.UsageReport {
 		out.Limits = append(out.Limits, &consolev1.UsageLimit{
 			Id: l.ID, Label: l.Label, Scope: scope,
 			Window: window, Amount: amount, Status: &status,
+			Tone: LimitTone(status, usedPercent),
 		})
 	}
 	return out
@@ -122,4 +126,59 @@ func EncodeReportValue(v any) (json.RawMessage, error) {
 		return json.RawMessage("null"), nil
 	}
 	return protojson.Marshal(ToProtoReport(r))
+}
+
+// LimitTone maps a limit status + bar percent to a display severity.
+// Ported from the clients' limit_tone so both render identically.
+func LimitTone(status string, percent float64) string {
+	switch {
+	case percent >= 95 || status == "exhausted":
+		return "danger"
+	case percent >= 80 || status == "warning":
+		return "warning"
+	default:
+		return "normal"
+	}
+}
+
+// FormatUsageValue renders the right-hand value of a limit row:
+// "3.2h/5.0h", "812 used", or just "42%". Ported from the clients'
+// format_usage_value.
+func FormatUsageValue(a Amount, percent float64) string {
+	switch {
+	case a.Used != nil && a.Limit != nil && a.Unit != "percent":
+		return FormatAmount(*a.Used, a.Unit) + "/" + FormatAmount(*a.Limit, a.Unit)
+	case a.Used != nil && a.Unit != "percent":
+		return FormatAmount(*a.Used, a.Unit) + " used"
+	default:
+		return fmt.Sprintf("%.0f%%", percent)
+	}
+}
+
+// FormatAmount renders one usage quantity in its unit. Ported from the
+// clients' format_amount.
+func FormatAmount(value float64, unit string) string {
+	switch unit {
+	case "minutes":
+		hours := value / 60
+		if hours >= 1 {
+			return fmt.Sprintf("%.1fh", hours)
+		}
+		return fmt.Sprintf("%.0fm", value)
+	case "tokens":
+		switch {
+		case value >= 1_000_000:
+			return fmt.Sprintf("%.1fM", value/1_000_000)
+		case value >= 1_000:
+			return fmt.Sprintf("%.1fK", value/1_000)
+		default:
+			return fmt.Sprintf("%.0f", value)
+		}
+	case "percent":
+		return fmt.Sprintf("%.0f%%", value)
+	case "usd":
+		return fmt.Sprintf("$%.2f", value)
+	default:
+		return fmt.Sprintf("%.0f", value)
+	}
 }

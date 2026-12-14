@@ -31,6 +31,8 @@ fn decodes_golden_report_fixture() {
     assert_eq!(amount.unit, "percent");
     assert_eq!(amount.used_percent, Some(12.5));
     assert_eq!(limit.status.as_deref(), Some("ok"));
+    assert_eq!(limit.tone, "normal");
+    assert_eq!(amount.value_label.as_deref(), Some("12%"));
 }
 
 #[test]

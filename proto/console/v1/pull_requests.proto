@@ -128,6 +128,7 @@ message PullRequestFile {
   string status = 2;
   optional uint32 additions = 3;
   optional uint32 deletions = 4;
+  optional string icon_key = 5;
 }
 
 // One page of changed files. A PR can change thousands, so they load a page at
@@ -140,6 +141,8 @@ message PullRequestFilesResponse {
   bool has_more = 3;
 }
 
+import "console/v1/diff.proto";
+
 message PullRequestFileDiffResponse {
   string filename = 1;
   // Unified diff text ready for the existing diff viewers.
@@ -149,6 +152,7 @@ message PullRequestFileDiffResponse {
   bool too_large = 3;
   // The PR's GitHub URL for the "view on GitHub" fallback.
   string url = 4;
+  optional ParsedDiff parsed_diff = 5;
 }
 
 // One PR linked to a session. Live presentation fields ride on summary;

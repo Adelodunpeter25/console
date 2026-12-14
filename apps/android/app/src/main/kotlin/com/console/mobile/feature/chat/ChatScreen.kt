@@ -315,7 +315,10 @@ fun ChatScreen(
     var selectedFiles by remember(cwd, selectedCommit) {
         mutableStateOf<List<GitFileEntry>>(emptyList())
     }
-    val changeTotals = remember(selectedFiles) { fileChangeTotals(selectedFiles) }
+    var changeSummary by remember(cwd, selectedCommit) { mutableStateOf<console.v1.GitStatusSummary?>(null) }
+    val changeTotals = remember(selectedFiles, changeSummary) {
+        if (selectedCommit == null && changeSummary != null) fileChangeTotals(changeSummary) else fileChangeTotals(selectedFiles)
+    }
 
     // Track the selected list. The working tree is watched (the server pushes a
     // snapshot on subscribe and on every change); a commit is fixed, so it is
@@ -334,8 +337,10 @@ fun ChatScreen(
         if (selectedCommit == null) {
             AppContainer.gitRepository.watchStatus(repo, sessionId, serverId).collect { status ->
                 selectedFiles = status.files
+                changeSummary = status
             }
         } else {
+            changeSummary = null
             selectedFiles =
                 AppContainer.gitRepository
                     .getCommitFiles(repo, selectedCommit, sessionId, serverId)

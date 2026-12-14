@@ -6,6 +6,7 @@ import com.squareup.wire.WireJsonAdapterFactory
 import console.v1.SessionFileChange
 import console.v1.SessionFileChangeDiff
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -38,6 +39,8 @@ class SessionChangesFixtureTest {
         assertEquals(10, change.additions)
         assertEquals(2, change.deletions)
         assertEquals("--- a\n", change.diff_text)
+        assertNotNull(change.parsed_diff)
+        assertEquals("typescript", change.icon_key)
         assertTrue(change.reviewed)
         assertEquals(1700000000000L, change.updated_at)
     }

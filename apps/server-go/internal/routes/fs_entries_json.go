@@ -78,6 +78,8 @@ func appendFsEntryJSON(buf []byte, e *types.FsTreeEntry) []byte {
 		}
 		buf = append(buf, `"previewKind":`...)
 		buf = appendJSONString(buf, string(fssvc.PreviewKindForPath(e.Path)))
+		buf = append(buf, `,"iconKey":`...)
+		buf = appendJSONString(buf, fssvc.FileIconKey(e.Path))
 	}
 	return append(buf, '}')
 }

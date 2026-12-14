@@ -16,6 +16,8 @@ import (
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/run"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services"
+	diffsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/diff"
+	fssvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/fs"
 	gitsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/git"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/session"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
@@ -66,10 +68,13 @@ func sessionFileChangeToProto(c types.SessionFileChange) *consolev1.SessionFileC
 	}
 	if c.DiffText != nil {
 		out.DiffText = c.DiffText
+		out.ParsedDiff = diffsvc.DiffText(*c.DiffText)
 	}
 	if c.ToolCallID != nil {
 		out.ToolCallId = c.ToolCallID
 	}
+	icon := fssvc.FileIconKey(c.Path)
+	out.IconKey = &icon
 	return out
 }
 
@@ -129,6 +134,7 @@ func sessionListItemToProto(h types.SessionHeader, active bool) *consolev1.Sessi
 		Status: h.Status, Unread: h.Unread,
 		TitlePending: titles.IsGenericTitle(h.Title) && h.MessageCount > 0,
 		RowStatus:    rowStatus, ReadAction: readAction,
+		Slug: session.SlugifyTitle(h.Title),
 	}
 	if h.ProjectID != nil {
 		out.ProjectId = h.ProjectID
@@ -168,6 +174,7 @@ func sessionHeaderToProto(h types.SessionHeader, active bool) *consolev1.Session
 		Status:       h.Status,
 		TitlePending: titles.IsGenericTitle(h.Title) && h.MessageCount > 0,
 		RowStatus:    rowStatus, ReadAction: readAction,
+		Slug: session.SlugifyTitle(h.Title),
 	}
 	if h.ProjectID != nil {
 		out.ProjectId = h.ProjectID
@@ -884,7 +891,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 		if diffText == nil {
 			return sessionError(c, fiber.StatusNotFound, "file change not found")
 		}
-		raw, err := protoMarshal.Marshal(&consolev1.SessionFileChangeDiff{DiffText: *diffText})
+		raw, err := protoMarshal.Marshal(&consolev1.SessionFileChangeDiff{DiffText: *diffText, ParsedDiff: diffsvc.DiffText(*diffText)})
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, "encode failed")
 		}

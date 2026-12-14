@@ -32,6 +32,8 @@ func fsTreeEntryToProto(e types.FsTreeEntry) *consolev1.FsTreeEntry {
 	if !e.IsDir {
 		kind := string(fssvc.PreviewKindForPath(e.Path))
 		out.PreviewKind = &kind
+		icon := fssvc.FileIconKey(e.Path)
+		out.IconKey = &icon
 	}
 	if e.Size != nil {
 		out.Size = func() *uint64 { v := uint64(*e.Size); return &v }()
@@ -59,8 +61,9 @@ func grepResultToProto(r types.GrepResult) *consolev1.GrepResult {
 		out.RegexError = &r.RegexError
 	}
 	for _, m := range r.Matches {
+		icon := fssvc.FileIconKey(m.RelPath)
 		match := &consolev1.GrepMatch{
-			RelPath: m.RelPath, LineNumber: uint32(m.LineNumber), LineContent: m.LineContent,
+			RelPath: m.RelPath, LineNumber: uint32(m.LineNumber), LineContent: m.LineContent, IconKey: &icon,
 		}
 		for _, rng := range m.MatchRanges {
 			match.MatchRanges = append(match.MatchRanges, &consolev1.GrepMatchRange{
@@ -161,10 +164,15 @@ func RegisterFsRoutes(app *fiber.App, fs *fssvc.FsService, watch *fssvc.FsWatchS
 		}
 		out := make([]*consolev1.FileSearchResult, 0, len(items))
 		for _, item := range items {
-			out = append(out, &consolev1.FileSearchResult{
+			result := &consolev1.FileSearchResult{
 				RelativePath: item.RelativePath, AbsolutePath: item.AbsolutePath,
 				IsDir: item.IsDir, Score: item.Score,
-			})
+			}
+			if !item.IsDir {
+				icon := fssvc.FileIconKey(item.AbsolutePath)
+				result.IconKey = &icon
+			}
+			out = append(out, result)
 		}
 		data, err := marshalProtoList(out)
 		if err != nil {

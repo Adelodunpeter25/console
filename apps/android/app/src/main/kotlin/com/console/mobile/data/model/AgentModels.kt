@@ -65,7 +65,23 @@ data class UserMessage(
     val approvalMode: String? = null,
     /** Server-initiated turn source ("automation", "webhook"); null for user-typed prompts. */
     val source: String? = null,
+    /** Server-resolved display text (file-comment blocks stripped); null for live messages. */
+    val displayText: String? = null,
+    /** Server-resolved mention chips; empty for live messages. */
+    val mentions: List<ResolvedMention> = emptyList(),
 ) : AgentMessage
+
+/** One server-resolved display chip in a user message. */
+@Serializable
+data class ResolvedMention(
+    val start: Int = 0,
+    val end: Int = 0,
+    val path: String = "",
+    val label: String = "",
+    val kind: String? = null,
+    val lines: String? = null,
+    val comment: String? = null,
+)
 
 @Serializable
 @SerialName("assistant")

@@ -73,34 +73,34 @@ func TestFsProtoMatchesFixtures(t *testing.T) {
 		CurrentPath: "/tmp/proj", ParentPath: strptr("/tmp"),
 		Entries: []*consolev1.FsTreeEntry{
 			{Name: "src", Path: "/tmp/proj/src", IsDir: true, PreviewKind: &kind},
-			{Name: "main.go", Path: "/tmp/proj/main.go", Size: &size1234, PreviewKind: &kind},
-			{Name: ".env", Path: "/tmp/proj/.env", Size: &size256, PreviewKind: &kind, IsHidden: true},
+			{Name: "main.go", Path: "/tmp/proj/main.go", Size: &size1234, PreviewKind: &kind, IconKey: strptr("go")},
+			{Name: ".env", Path: "/tmp/proj/.env", Size: &size256, PreviewKind: &kind, IsHidden: true, IconKey: strptr("settings")},
 		},
 	})
 	checkFsArrayFixture(t, "entries.json", []proto.Message{
 		&consolev1.FsTreeEntry{
 			Name: "src", Path: "/p/src", IsDir: true, PreviewKind: &kind,
 			Children: []*consolev1.FsTreeEntry{
-				{Name: "a.go", Path: "/p/src/a.go", PreviewKind: &kind},
+				{Name: "a.go", Path: "/p/src/a.go", PreviewKind: &kind, IconKey: strptr("go")},
 			},
 		},
-		&consolev1.FsTreeEntry{Name: "README.md", Path: "/p/README.md", Size: &size42, PreviewKind: &kind},
-		&consolev1.FsTreeEntry{Name: "secret.txt", Path: "/p/secret.txt", Size: &size256, PreviewKind: &kind, IsHidden: true},
+		&consolev1.FsTreeEntry{Name: "README.md", Path: "/p/README.md", Size: &size42, PreviewKind: &kind, IconKey: strptr("readme")},
+		&consolev1.FsTreeEntry{Name: "secret.txt", Path: "/p/secret.txt", Size: &size256, PreviewKind: &kind, IsHidden: true, IconKey: strptr("file")},
 	})
 	checkFsArrayFixture(t, "search.json", []proto.Message{
 		&consolev1.FileSearchResult{
-			RelativePath: "src/a.go", AbsolutePath: "/p/src/a.go", Score: 0.95,
+			RelativePath: "src/a.go", AbsolutePath: "/p/src/a.go", Score: 0.95, IconKey: strptr("go"),
 		},
 		&consolev1.FileSearchResult{
 			RelativePath: "src", AbsolutePath: "/p/src", IsDir: true, Score: 97,
 		},
 		&consolev1.FileSearchResult{
-			RelativePath: "src/b.go", AbsolutePath: "/p/src/b.go", Score: 44,
+			RelativePath: "src/b.go", AbsolutePath: "/p/src/b.go", Score: 44, IconKey: strptr("go"),
 		},
 	})
 	checkFsFixture(t, "grep.json", &consolev1.GrepResult{
 		Matches: []*consolev1.GrepMatch{{
-			RelPath: "src/a.go", LineNumber: 12, LineContent: "foo bar",
+			RelPath: "src/a.go", LineNumber: 12, LineContent: "foo bar", IconKey: strptr("go"),
 			MatchRanges: []*consolev1.GrepMatchRange{{Start: 4, End: 7}},
 		}},
 		TotalMatched: 3, FilteredFiles: 1, NextCursor: 200, HasMore: true,

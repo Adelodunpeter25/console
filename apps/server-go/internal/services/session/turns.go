@@ -273,6 +273,7 @@ func AssembleTurns(rows []RowMessage, active bool) []*consolev1.TranscriptTurn {
 				}
 				cur.WakeLabel = &label
 			} else {
+				resolveUserDisplay(m)
 				cur.UserMessage = m
 			}
 			cur.Run = &consolev1.RunActivity{RunId: cur.Id, StartedAt: at, Status: consolev1.RunStatus_RUN_STATUS_COMPLETED}
@@ -413,4 +414,26 @@ func summarizeResult(res *consolev1.ToolResult) (*consolev1.ToolResult, uint32) 
 		}
 	}
 	return out, size
+}
+
+// resolveUserDisplay attaches server-resolved display text and mention
+// ranges to a user message: file-comment blocks are stripped into chips
+// and context-file labels are matched once here, so clients render the
+// result verbatim. Settled history always includes @-needles (mobile-sent
+// prompts keep @path in their text).
+func resolveUserDisplay(m *consolev1.AgentMessage) {
+	u := m.GetUser()
+	if u == nil || u.GetSynthetic() {
+		return
+	}
+	body, comments := splitFileComments(u.GetContent())
+	display, mentions := ResolveMentions(body, u.GetContextFiles(), true)
+	u.DisplayText = &display
+	for _, c := range comments {
+		c.Start = 0
+		c.End = 0
+		c.Label = ""
+		mentions = append(mentions, c)
+	}
+	u.Mentions = mentions
 }

@@ -4,6 +4,7 @@
 //! so they look and behave the same.
 
 use console_core::utils::diff::parse_unified_diff;
+use console_core::utils::diff_result_from_proto;
 use editor_ui::{DiffLine, DiffLineKind, DiffResult, DiffState, FontConfig};
 use gpui::{
     App, AppContext, Entity, FontWeight, IntoElement, RenderOnce, Window, div, prelude::*, px,
@@ -98,6 +99,34 @@ pub fn editor_diff_from_parsed(parsed: &console_core::DiffResult) -> DiffResult 
         added,
         removed,
     }
+}
+
+/// Build an editor diff view for a server-parsed diff, capped at
+/// `max_lines` lines (true total returned as the second value).
+pub fn build_editor_diff_capped_from_parsed(
+    parsed: &console_core::ParsedDiff,
+    path: &str,
+    theme: &Theme,
+    max_lines: usize,
+    cx: &mut App,
+) -> (EditorDiff, usize) {
+    let mut result = diff_result_from_proto(parsed);
+    let total = result.lines.len();
+    result.lines.truncate(max_lines);
+    (
+        build_from_result_sized(editor_diff_from_parsed(&result), path, theme, 12.0, DIFF_LINE_HEIGHT, cx),
+        total,
+    )
+}
+
+/// Build an editor diff view for a server-parsed diff (uncapped).
+pub fn build_editor_diff_from_proto_parsed(
+    parsed: &console_core::ParsedDiff,
+    path: &str,
+    theme: &Theme,
+    cx: &mut App,
+) -> EditorDiff {
+    build_from_result(editor_diff_from_parsed(&diff_result_from_proto(parsed)), path, theme, cx)
 }
 
 /// Build an editor diff view for a raw unified diff with the same settings

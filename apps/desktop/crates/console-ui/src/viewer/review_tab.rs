@@ -21,10 +21,12 @@ use crate::primitives::{ContextMenuHandle, MenuAlign};
 use crate::common::ComposerInput;
 use crate::markdown::render::MONO_FAMILY;
 use crate::primitives::icons::{IconName, app_icon};
-use crate::primitives::{base_name, file_type_icon};
+use crate::primitives::{base_name, file_type_icon, file_type_icon_for_key};
 use crate::theme::Theme;
 use crate::utils::short_parent_dir;
-use crate::viewer::diff_viewer::{DiffViewer, EditorDiff, build_editor_diff_sized};
+use crate::viewer::diff_viewer::{
+    DiffViewer, EditorDiff, build_editor_diff_sized, build_editor_diff_from_proto_parsed,
+};
 
 /// Code size and row height of a file diff in this view.
 const REVIEW_FONT_SIZE: f32 = 11.0;
@@ -787,6 +789,7 @@ pub fn render_review_entry(
             .diff_text
             .as_deref()
             .filter(|text| !text.trim().is_empty())
+            .or(entry.parsed_diff.as_ref().map(|_| " "))
             .map(|text| {
                 // The key carries the counts and the status, so a row whose
                 // diff changed builds a fresh view instead of reusing one.
@@ -802,14 +805,22 @@ pub fn render_review_entry(
                 let comment_handler = on_comment_target.cloned();
                 let state =
                     window.use_keyed_state(gpui::ElementId::Name(key.into()), cx, |_, cx| {
-                        let diff = build_editor_diff_sized(
-                            text,
-                            &entry.path,
-                            &theme,
-                            REVIEW_FONT_SIZE,
-                            REVIEW_LINE_HEIGHT,
-                            cx,
-                        );
+                        let diff = match &entry.parsed_diff {
+                            Some(parsed) => build_editor_diff_from_proto_parsed(
+                                parsed,
+                                &entry.path,
+                                &theme,
+                                cx,
+                            ),
+                            None => build_editor_diff_sized(
+                                text,
+                                &entry.path,
+                                &theme,
+                                REVIEW_FONT_SIZE,
+                                REVIEW_LINE_HEIGHT,
+                                cx,
+                            ),
+                        };
                         diff.view.update(cx, |view, _| {
                             if let Some(comment_handler) = comment_handler {
                                 view.on_comment_target(move |target| {
@@ -860,7 +871,10 @@ pub fn render_review_entry(
                             11.0,
                             theme.text_tertiary,
                         ))
-                        .child(file_type_icon(&entry.path, 14.0))
+                        .child(match &entry.icon_key {
+                            Some(k) if !k.is_empty() => file_type_icon_for_key(k, 14.0),
+                            _ => file_type_icon(&entry.path, 14.0),
+                        })
                         .child(
                             // The name truncates and the folder gives up its
                             // space first: an absolute path is mostly directory,

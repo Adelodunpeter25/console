@@ -24,6 +24,8 @@ fn decodes_golden_browse_fixture() {
     assert!(msg.entries[0].is_dir);
     // Sizes arrive as protojson strings, not numbers.
     assert_eq!(msg.entries[1].size, Some(1234));
+    assert_eq!(msg.entries[1].icon_key.as_deref(), Some("go"));
+    assert_eq!(msg.entries[2].icon_key.as_deref(), Some("settings"));
     assert!(msg.entries[2].is_hidden);
 }
 
@@ -34,6 +36,7 @@ fn decodes_golden_entries_fixture() {
     assert_eq!(items.len(), 3);
     assert_eq!(items[0].children.len(), 1);
     assert_eq!(items[0].children[0].name, "a.go");
+    assert_eq!(items[0].children[0].icon_key.as_deref(), Some("go"));
     assert!(items[2].is_hidden);
 }
 

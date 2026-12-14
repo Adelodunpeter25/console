@@ -41,9 +41,10 @@ const EDIT_DIFF_MAX_HEIGHT: f32 = 240.0;
 /// One recorded file change of a tool call, as the server stored it. The
 /// counts and diff text are authoritative; the call's arguments are never
 /// re-diffed on the client.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ToolCallChange {
     pub path: String,
+    pub parsed_diff: Option<console_core::ParsedDiff>,
     pub turn_index: u32,
     pub additions: u32,
     pub deletions: u32,
@@ -345,11 +346,14 @@ impl ToolCalls {
         let diffs: Vec<FileDiff> = changes
             .iter()
             .map(|change| {
-                let mut diff = change
-                    .diff_text
-                    .as_deref()
-                    .map(parse_unified_diff)
-                    .unwrap_or_default();
+                let mut diff = match &change.parsed_diff {
+                    Some(parsed) => console_core::utils::diff_result_from_proto(parsed),
+                    None => change
+                        .diff_text
+                        .as_deref()
+                        .map(parse_unified_diff)
+                        .unwrap_or_default(),
+                };
                 diff.added = change.additions as usize;
                 diff.removed = change.deletions as usize;
                 FileDiff::new(change.path.clone(), diff)

@@ -19,6 +19,7 @@ import (
 
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services"
+	diffsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/diff"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/fs"
 	gitsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/git"
 )
@@ -142,13 +143,14 @@ func RegisterGitRoutes(app *fiber.App, git *gitsvc.GitService, watch *fs.FsWatch
 			}
 			return okProto(c, &consolev1.GitDiffResponse{
 				Path: filePath, Diff: diff, CommitSha: proto.String(commit),
+				ParsedDiff: diffsvc.DiffText(diff),
 			})
 		}
 		diff, err := git.GetDiff(repoPath, filePath)
 		if err != nil {
 			return fail(c, err)
 		}
-		return okProto(c, &consolev1.GitDiffResponse{Path: filePath, Diff: diff})
+		return okProto(c, &consolev1.GitDiffResponse{Path: filePath, Diff: diff, ParsedDiff: diffsvc.DiffText(diff)})
 	})
 
 	// GET /api/git/log?path=&limit=&before=&q=
