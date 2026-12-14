@@ -1,13 +1,11 @@
 github.com/Adelodunpeter25/iroh-go v0.0.0-20261107173249-9605c02ec0fb h1:irLhikTVKKOcQv485C2TDmju2WiZE5jyynCFI2pnw2w=
 github.com/Adelodunpeter25/iroh-go v0.0.0-20261107173249-9605c02ec0fb/go.mod h1:+ul6B3sMRtSAgZrjqHXg6ZLdNWwhYstLT2MUF7Kh8Bc=
-github.com/Adelodunpeter25/sim-go v0.0.0-20261113115339-d943d8632ca3 h1:vkfV1M0bc3qA7LQNbOvHEb9BVM4mM2OtUhAbwepdzbA=
-github.com/Adelodunpeter25/sim-go v0.0.0-20261113115339-d943d8632ca3/go.mod h1:FDOXO4efJHkjCcl+arWTrk7DxTfXc3qNd6hSTPXeCf0=
+github.com/Adelodunpeter25/sim-go v0.0.0-20261214173318-c1a65d8f9f1b h1:pND3H4zXxUT4XbWZV364Pvt7hFGU5zGZIq9QbEqABaE=
+github.com/Adelodunpeter25/sim-go v0.0.0-20261214173318-c1a65d8f9f1b/go.mod h1:FDOXO4efJHkjCcl+arWTrk7DxTfXc3qNd6hSTPXeCf0=
 github.com/BurntSushi/toml v1.6.0 h1:dRaEfpa2VI55EwlIW72hMRHdWouJeRF7TPYhI+AUQjk=
 github.com/BurntSushi/toml v1.6.0/go.mod h1:ukJfTF/6rtPPRCnwkur4qwRxa8vTRFBF0uk2lLoLwho=
 github.com/MoeForge/moego v0.1.0-alpha.5 h1:/pFyEhm0GYdOGfwawNjzLx+DoDQVoCI0dLsu8Sbpac8=
 github.com/MoeForge/moego v0.1.0-alpha.5/go.mod h1:SBNiQjCpWC3IEBMKFBOwOyhhQ3jywMrISqCwJTdr4aA=
-github.com/MoeForge/moejs v0.1.0 h1:w5/bM4wVRrnMdLbQG32BM+yVcoA9wjQqdGlX3XekzG4=
-github.com/MoeForge/moejs v0.1.0/go.mod h1:GDaH0vQSxKDN7FCyBaLEZgqsGKRyIYBfje/p74aZQ3k=
 github.com/MoeForge/moejs v0.1.1 h1:JwZrwHU9kOzUguJiQ9xJULfDnMXxxarhgb3ADyjfkoQ=
 github.com/MoeForge/moejs v0.1.1/go.mod h1:pSDJ4TPDgzTiTYIe9qXRPdUceGZ0vdwgQwSvGl7fJD0=
 github.com/andybalholm/brotli v1.1.1 h1:PR2pgnyFznKEugtsUo0xLdDop5SKXd5Qf5ysW+7XdTA=

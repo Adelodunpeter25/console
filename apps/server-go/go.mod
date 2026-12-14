@@ -4,10 +4,12 @@ go 1.26.1
 
 require (
 	github.com/Adelodunpeter25/iroh-go v0.0.0-20261107173249-9605c02ec0fb
-	github.com/Adelodunpeter25/sim-go v0.0.0-20261113115339-d943d8632ca3
+	github.com/Adelodunpeter25/sim-go v0.0.0-20261214173318-c1a65d8f9f1b
 	github.com/BurntSushi/toml v1.6.0
 	github.com/MoeForge/moego v0.1.0-alpha.5
 	github.com/MoeForge/moejs v0.1.1
+	github.com/chromedp/cdproto v0.160.12
+	github.com/chromedp/chromedp v0.24.1
 	github.com/creack/pty v1.1.24
 	github.com/fasthttp/websocket v1.5.12
 	github.com/fsnotify/fsnotify v1.10.1
@@ -26,8 +28,6 @@ require (
 )
 
 require (
-	github.com/chromedp/cdproto v0.160.12 // indirect
-	github.com/chromedp/chromedp v0.24.1 // indirect
 	github.com/go-json-experiment/json v0.0.0-20260213210345-44df1a37e875 // indirect
 	github.com/google/jsonschema-go v0.4.3 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
