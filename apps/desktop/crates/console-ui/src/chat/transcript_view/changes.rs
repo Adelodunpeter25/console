@@ -47,7 +47,7 @@ impl TranscriptView {
     }
 
     /// Match recorded changes to their tool call ids so inline diffs use the
-    /// server's path, counts and diff text instead of the call's arguments.
+    /// server's path and counts instead of the call's arguments.
     fn index_tool_call_changes(&mut self) {
         let mut by_call: HashMap<String, Vec<ToolCallChange>> = HashMap::new();
         for change in self.session_changes.iter() {
@@ -63,7 +63,7 @@ impl TranscriptView {
                     turn_index: change.turn_index,
                     additions: change.additions,
                     deletions: change.deletions,
-                    parsed_diff: change.parsed_diff.clone(),
+                    parsed_diff: None, // list rows carry no diff body; fetched on expand
                 });
         }
         let mut state = self.tool_calls_state.borrow_mut();
@@ -73,14 +73,14 @@ impl TranscriptView {
         state.loading_diffs.clear();
     }
 
-    /// Fetch the cached diff body for a change the bootstrap/refresh list
-    /// carried without one. The call's data stays authoritative: only the
-    /// missing body is filled in.
+    /// Fetch every missing diff body for an expanded tool call. The change
+    /// list carries no diff bodies, so an expanded row loads its files'
+    /// parsed diffs here; the rows' path and counts stay authoritative.
     pub(crate) fn fetch_tool_call_diff(&mut self, call_id: String, cx: &mut Context<Self>) {
         let Some(load) = self.load_diff.clone() else {
             return;
         };
-        let change = {
+        let missing: Vec<ToolCallChange> = {
             let state = self.tool_calls_state.borrow();
             let Some(changes) = state.tool_call_changes.get(&call_id) else {
                 return;
@@ -90,34 +90,44 @@ impl TranscriptView {
             }
             changes
                 .iter()
-                .find(|change| change.parsed_diff.is_none())
+                .filter(|change| change.parsed_diff.is_none())
                 .cloned()
+                .collect()
         };
-        let Some(change) = change else {
+        if missing.is_empty() {
             return;
-        };
+        }
         self.tool_calls_state
             .borrow_mut()
             .loading_diffs
             .insert(call_id.clone());
 
-        let task = load(&change.path, change.turn_index, cx);
+        let tasks: Vec<_> = missing
+            .iter()
+            .map(|change| load(&change.path, change.turn_index, cx))
+            .collect();
         cx.spawn(async move |this, cx| {
-            let fetched = task.await;
-            let _ = this.update(cx, |this, cx| {
-                let mut state = this.tool_calls_state.borrow_mut();
-                state.loading_diffs.remove(&call_id);
-                if let Some(changes) = state.tool_call_changes.get_mut(&call_id) {
-                    for row in changes.iter_mut().filter(|row| {
-                        row.path == change.path && row.turn_index == change.turn_index
-                    }) {
-                        if let Some(parsed) = &fetched {
-                            row.parsed_diff = Some(parsed.clone());
+            let total = missing.len();
+            for (index, (change, task)) in missing.iter().zip(tasks).enumerate() {
+                let fetched = task.await;
+                let last = index + 1 == total;
+                let _ = this.update(cx, |this, cx| {
+                    let mut state = this.tool_calls_state.borrow_mut();
+                    if last {
+                        state.loading_diffs.remove(&call_id);
+                    }
+                    if let Some(changes) = state.tool_call_changes.get_mut(&call_id) {
+                        for row in changes.iter_mut().filter(|row| {
+                            row.path == change.path && row.turn_index == change.turn_index
+                        }) {
+                            if let Some(parsed) = &fetched {
+                                row.parsed_diff = Some(parsed.clone());
+                            }
                         }
                     }
-                }
-                cx.notify();
-            });
+                    cx.notify();
+                });
+            }
         })
         .detach();
     }

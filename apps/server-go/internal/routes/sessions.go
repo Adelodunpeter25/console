@@ -66,9 +66,6 @@ func sessionFileChangeToProto(c types.SessionFileChange) *consolev1.SessionFileC
 		Additions: uint32(c.Additions), Deletions: uint32(c.Deletions),
 		Reviewed: c.Reviewed, UpdatedAt: c.UpdatedAt,
 	}
-	if c.DiffText != nil {
-		out.ParsedDiff = diffsvc.DiffText(*c.DiffText)
-	}
 	if c.ToolCallID != nil {
 		out.ToolCallId = c.ToolCallID
 	}
@@ -825,7 +822,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 	})
 
 	// GET /api/sessions/:id/changes — session file changes with optional turn filter.
-	// includeDiff=false omits each row's diff text; fetch it from /changes/diff.
+	// Rows are metadata only; one file's diff comes from /changes/diff.
 	h.Get("/:id/changes", func(c *fiber.Ctx) error {
 		sessionID := c.Params("id")
 		turnIndex := -1 // -1 means all turns
@@ -834,11 +831,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 		}
 		var changes []types.SessionFileChange
 		var err error
-		if c.Query("includeDiff") == "false" {
-			changes, err = sessions.GetSessionFileChangesWithoutDiff(sessionID, turnIndex)
-		} else {
-			changes, err = sessions.GetSessionFileChanges(sessionID, turnIndex)
-		}
+		changes, err = sessions.GetSessionFileChangesWithoutDiff(sessionID, turnIndex)
 		if err != nil {
 			return sessionError(c, fiber.StatusInternalServerError, err.Error())
 		}

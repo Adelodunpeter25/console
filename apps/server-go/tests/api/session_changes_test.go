@@ -42,7 +42,6 @@ func TestFileChangeProtoMatchesFixtures(t *testing.T) {
 		Additions: 10, Deletions: 2,
 		Reviewed: true, UpdatedAt: 1700000000000, UserMessageId: "msg_1",
 		ToolCallId: strptr("call_1"),
-		ParsedDiff: &consolev1.ParsedDiff{},
 		IconKey:    strptr("typescript"),
 	}
 	elements := []json.RawMessage{json.RawMessage(compactJSON(t, mustProtoBytes(t, row)))}

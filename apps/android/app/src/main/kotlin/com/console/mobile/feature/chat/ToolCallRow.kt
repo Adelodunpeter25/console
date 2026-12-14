@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -29,6 +30,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.console.mobile.AppContainer
 import com.console.mobile.SharedNative
 import com.console.mobile.core.util.argumentPath
 import com.console.mobile.core.util.resultText
@@ -39,6 +41,7 @@ import com.console.mobile.ui.code.CodeViewer
 import com.console.mobile.ui.code.languageForPath
 import com.console.mobile.ui.components.FileIcon
 import com.console.mobile.ui.components.ToolIcon
+import com.console.mobile.ui.components.common.new.LoadingState
 import com.console.mobile.ui.theme.ConsoleDimens
 import com.console.mobile.ui.theme.ConsoleMonoFamily
 import com.console.mobile.ui.theme.NewTheme
@@ -76,21 +79,35 @@ fun ToolCallRow(
     // Display text is flattened into content by the server; resultText also
     // reads nested envelopes in rows from older servers.
     val detail = result?.let { resultText(it) }?.take(2000)
-    // The server's file-change rows carry the diff and counts for the call, so
-    // the UI never re-derives them from tool arguments.
+    // The server's file-change rows carry the counts for the call; the diff
+    // body is fetched per file only when the row expands.
     val matchedChanges =
         remember(sessionId, call.id, fileChanges) {
             if (call.isEdit || call.isWrite) fileChanges.filter { it.tool_call_id == call.id } else emptyList()
         }
-    val diffs =
-        remember(matchedChanges) {
-            matchedChanges.map { change ->
-                SharedNative.FileDiff(change.path, SharedNative.diffFromParsed(change.parsed_diff))
-            }
+    var diffs by remember(call.id, matchedChanges) {
+        mutableStateOf<List<SharedNative.FileDiff>>(emptyList())
+    }
+    var diffsLoading by remember(call.id, matchedChanges) { mutableStateOf(false) }
+    LaunchedEffect(open, matchedChanges, sessionId) {
+        if (!open || matchedChanges.isEmpty() || diffs.isNotEmpty() || diffsLoading) {
+            return@LaunchedEffect
         }
+        diffsLoading = true
+        try {
+            diffs = matchedChanges.map { change ->
+                val d = AppContainer.sessionRepository.loadChangeDiff(sessionId, change.path, change.turn_index)
+                SharedNative.FileDiff(change.path, SharedNative.diffFromParsed(d?.parsed_diff))
+            }
+        } catch (_: Exception) {
+            // Keep the row counts; the diff area stays empty on failure.
+        } finally {
+            diffsLoading = false
+        }
+    }
     val added = matchedChanges.sumOf { it.additions }
     val removed = matchedChanges.sumOf { it.deletions }
-    val filePath = remember(sessionId, call.id, call.arguments) { argumentPath(call) ?: diffs.firstOrNull()?.path }
+    val filePath = remember(sessionId, call.id, call.arguments) { argumentPath(call) ?: matchedChanges.firstOrNull()?.path }
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier =
@@ -133,7 +150,7 @@ fun ToolCallRow(
                     modifier = Modifier.weight(1f).padding(start = 8.dp),
                 )
             }
-            if (diffs.isNotEmpty()) {
+            if (matchedChanges.isNotEmpty()) {
                 DiffSummaryBadge(addedCount = added, removedCount = removed)
                 Spacer(Modifier.width(6.dp))
             }
@@ -171,7 +188,10 @@ fun ToolCallRow(
             ) {
                 // A diff replaces the raw arguments — the diff already shows the
                 // new content, which is what the arguments were for.
-                if (diffs.isNotEmpty()) {
+                if (matchedChanges.isNotEmpty()) {
+                    if (diffsLoading && diffs.isEmpty()) {
+                        LoadingState("Loading diff…")
+                    }
                     diffs.forEach { fileDiff ->
                         DiffView(diff = fileDiff.diff, filePath = fileDiff.path)
                     }

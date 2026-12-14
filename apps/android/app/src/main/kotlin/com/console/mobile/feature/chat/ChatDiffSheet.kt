@@ -34,17 +34,12 @@ fun ChatDiffSheet(
 ) {
     if (change == null) return
 
-    var parsed by remember(change) { mutableStateOf(change.parsed_diff) }
-    var loading by remember(change) { mutableStateOf(change.parsed_diff == null) }
+    // The change list carries no diff body; fetch this one file's diff on open.
+    var parsed by remember(change) { mutableStateOf<console.v1.ParsedDiff?>(null) }
+    var loading by remember(change) { mutableStateOf(true) }
     var error by remember(change) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(change, sessionId) {
-        if (change.parsed_diff != null) {
-            parsed = change.parsed_diff
-            loading = false
-            error = null
-            return@LaunchedEffect
-        }
         loading = true
         error = null
         try {

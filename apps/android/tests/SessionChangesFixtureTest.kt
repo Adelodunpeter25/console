@@ -38,7 +38,6 @@ class SessionChangesFixtureTest {
         assertEquals(3, change.turn_index)
         assertEquals(10, change.additions)
         assertEquals(2, change.deletions)
-        assertNotNull(change.parsed_diff)
         assertEquals("typescript", change.icon_key)
         assertTrue(change.reviewed)
         assertEquals(1700000000000L, change.updated_at)

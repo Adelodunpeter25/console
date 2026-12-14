@@ -207,11 +207,8 @@ pub struct TranscriptView {
     /// Whole-session totals from the bootstrap response, used by the pinned
     /// summary pill. Not re-derived from the partial change list.
     file_change_summary: Option<FileChangeSummary>,
-    /// Opens the diff of one changed file of one turn:
-    /// `(path, turn_index, parsed_diff)`.
-    pub(crate) on_open_change: Option<
-        Rc<dyn Fn(String, u32, Option<console_core::ParsedDiff>, &mut Window, &mut App) + 'static>,
-    >,
+    /// Opens the diff of one changed file of one turn: `(path, turn_index)`.
+    pub(crate) on_open_change: Option<Rc<dyn Fn(String, u32, &mut Window, &mut App) + 'static>>,
     /// Fetches a changed file's diff when its chip row came without diffs.
     pub(crate) load_diff: Option<crate::chat::change_chips::LoadDiffHandler>,
     /// Forks the session through one assistant message: `(message_id)`.

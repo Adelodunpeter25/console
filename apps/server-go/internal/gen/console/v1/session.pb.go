@@ -714,8 +714,10 @@ func (x *SessionPermanentDeleteResponse) GetPermanentlyDeleted() bool {
 	return false
 }
 
-// Session file changes (Phase 3, fourth slice): review/inspector rows plus
-// the cached diff text. Counts narrow to uint32 so they stay JSON numbers;
+// Session file changes (Phase 3, fourth slice): review/inspector rows.
+// The list carries no diff body — clients fetch one file's parsed diff
+// from SessionFileChangeDiff on hover/open. Counts narrow to uint32 so
+// they stay JSON numbers;
 // updated_at encodes as a protojson string. Statuses stay plain strings.
 // The reviewed POST takes hand-built JSON and returns 204, so it needs no
 // messages; the diff payload is just the cached text.
@@ -731,9 +733,7 @@ type SessionFileChange struct {
 	// Id of the user message that started the turn (empty for legacy rows).
 	UserMessageId string  `protobuf:"bytes,9,opt,name=user_message_id,json=userMessageId,proto3" json:"user_message_id,omitempty"`
 	ToolCallId    *string `protobuf:"bytes,10,opt,name=tool_call_id,json=toolCallId,proto3,oneof" json:"tool_call_id,omitempty"`
-	// Server-parsed diff for display.
-	ParsedDiff    *ParsedDiff `protobuf:"bytes,11,opt,name=parsed_diff,json=parsedDiff,proto3,oneof" json:"parsed_diff,omitempty"`
-	IconKey       *string     `protobuf:"bytes,12,opt,name=icon_key,json=iconKey,proto3,oneof" json:"icon_key,omitempty"`
+	IconKey       *string `protobuf:"bytes,12,opt,name=icon_key,json=iconKey,proto3,oneof" json:"icon_key,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -829,13 +829,6 @@ func (x *SessionFileChange) GetToolCallId() string {
 		return *x.ToolCallId
 	}
 	return ""
-}
-
-func (x *SessionFileChange) GetParsedDiff() *ParsedDiff {
-	if x != nil {
-		return x.ParsedDiff
-	}
-	return nil
 }
 
 func (x *SessionFileChange) GetIconKey() string {
@@ -2011,7 +2004,7 @@ const file_console_v1_session_proto_rawDesc = "" +
 	"\asettled\x18\x02 \x01(\bR\asettled\"a\n" +
 	"\x1eSessionPermanentDeleteResponse\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12/\n" +
-	"\x13permanently_deleted\x18\x02 \x01(\bR\x12permanentlyDeleted\"\xc1\x03\n" +
+	"\x13permanently_deleted\x18\x02 \x01(\bR\x12permanentlyDeleted\"\x86\x03\n" +
 	"\x11SessionFileChange\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1d\n" +
 	"\n" +
@@ -2025,13 +2018,10 @@ const file_console_v1_session_proto_rawDesc = "" +
 	"\x0fuser_message_id\x18\t \x01(\tR\ruserMessageId\x12%\n" +
 	"\ftool_call_id\x18\n" +
 	" \x01(\tH\x00R\n" +
-	"toolCallId\x88\x01\x01\x12<\n" +
-	"\vparsed_diff\x18\v \x01(\v2\x16.console.v1.ParsedDiffH\x01R\n" +
-	"parsedDiff\x88\x01\x01\x12\x1e\n" +
-	"\bicon_key\x18\f \x01(\tH\x02R\aiconKey\x88\x01\x01B\x0f\n" +
-	"\r_tool_call_idB\x0e\n" +
-	"\f_parsed_diffB\v\n" +
-	"\t_icon_keyJ\x04\b\x06\x10\aR\tdiff_text\"v\n" +
+	"toolCallId\x88\x01\x01\x12\x1e\n" +
+	"\bicon_key\x18\f \x01(\tH\x01R\aiconKey\x88\x01\x01B\x0f\n" +
+	"\r_tool_call_idB\v\n" +
+	"\t_icon_keyJ\x04\b\x06\x10\aJ\x04\b\v\x10\fR\tdiff_textR\vparsed_diff\"v\n" +
 	"\x15SessionFileChangeDiff\x12<\n" +
 	"\vparsed_diff\x18\x02 \x01(\v2\x16.console.v1.ParsedDiffH\x00R\n" +
 	"parsedDiff\x88\x01\x01B\x0e\n" +
@@ -2227,27 +2217,26 @@ var file_console_v1_session_proto_goTypes = []any{
 var file_console_v1_session_proto_depIdxs = []int32{
 	0,  // 0: console.v1.SessionHeader.worktree:type_name -> console.v1.SessionWorktree
 	0,  // 1: console.v1.SessionListItem.worktree:type_name -> console.v1.SessionWorktree
-	20, // 2: console.v1.SessionFileChange.parsed_diff:type_name -> console.v1.ParsedDiff
-	20, // 3: console.v1.SessionFileChangeDiff.parsed_diff:type_name -> console.v1.ParsedDiff
-	10, // 4: console.v1.SubagentInfo.activities:type_name -> console.v1.SubagentActivityItem
-	21, // 5: console.v1.QueuedPrompt.attachments:type_name -> console.v1.ImageAttachment
-	22, // 6: console.v1.QueuedPrompt.annotations:type_name -> console.v1.BrowserAnnotation
-	1,  // 7: console.v1.SessionMessagesPage.header:type_name -> console.v1.SessionHeader
-	23, // 8: console.v1.SessionMessagesPage.turns:type_name -> console.v1.TranscriptTurn
-	19, // 9: console.v1.BackgroundWork.metadata:type_name -> console.v1.BackgroundWork.MetadataEntry
-	1,  // 10: console.v1.SessionBootstrapResponse.header:type_name -> console.v1.SessionHeader
-	7,  // 11: console.v1.SessionBootstrapResponse.changes:type_name -> console.v1.SessionFileChange
-	12, // 12: console.v1.SessionBootstrapResponse.queued_prompts:type_name -> console.v1.QueuedPrompt
-	17, // 13: console.v1.SessionBootstrapResponse.background_work:type_name -> console.v1.BackgroundWork
-	24, // 14: console.v1.SessionBootstrapResponse.draft:type_name -> console.v1.ChatDraft
-	25, // 15: console.v1.SessionBootstrapResponse.pending_questions:type_name -> console.v1.AskQuestionRequest
-	23, // 16: console.v1.SessionBootstrapResponse.turns:type_name -> console.v1.TranscriptTurn
-	9,  // 17: console.v1.SessionBootstrapResponse.file_change_summary:type_name -> console.v1.FileChangeSummary
-	18, // [18:18] is the sub-list for method output_type
-	18, // [18:18] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	20, // 2: console.v1.SessionFileChangeDiff.parsed_diff:type_name -> console.v1.ParsedDiff
+	10, // 3: console.v1.SubagentInfo.activities:type_name -> console.v1.SubagentActivityItem
+	21, // 4: console.v1.QueuedPrompt.attachments:type_name -> console.v1.ImageAttachment
+	22, // 5: console.v1.QueuedPrompt.annotations:type_name -> console.v1.BrowserAnnotation
+	1,  // 6: console.v1.SessionMessagesPage.header:type_name -> console.v1.SessionHeader
+	23, // 7: console.v1.SessionMessagesPage.turns:type_name -> console.v1.TranscriptTurn
+	19, // 8: console.v1.BackgroundWork.metadata:type_name -> console.v1.BackgroundWork.MetadataEntry
+	1,  // 9: console.v1.SessionBootstrapResponse.header:type_name -> console.v1.SessionHeader
+	7,  // 10: console.v1.SessionBootstrapResponse.changes:type_name -> console.v1.SessionFileChange
+	12, // 11: console.v1.SessionBootstrapResponse.queued_prompts:type_name -> console.v1.QueuedPrompt
+	17, // 12: console.v1.SessionBootstrapResponse.background_work:type_name -> console.v1.BackgroundWork
+	24, // 13: console.v1.SessionBootstrapResponse.draft:type_name -> console.v1.ChatDraft
+	25, // 14: console.v1.SessionBootstrapResponse.pending_questions:type_name -> console.v1.AskQuestionRequest
+	23, // 15: console.v1.SessionBootstrapResponse.turns:type_name -> console.v1.TranscriptTurn
+	9,  // 16: console.v1.SessionBootstrapResponse.file_change_summary:type_name -> console.v1.FileChangeSummary
+	17, // [17:17] is the sub-list for method output_type
+	17, // [17:17] is the sub-list for method input_type
+	17, // [17:17] is the sub-list for extension type_name
+	17, // [17:17] is the sub-list for extension extendee
+	0,  // [0:17] is the sub-list for field type_name
 }
 
 func init() { file_console_v1_session_proto_init() }

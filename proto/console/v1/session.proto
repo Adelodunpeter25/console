@@ -107,8 +107,10 @@ message SessionPermanentDeleteResponse {
   bool permanently_deleted = 2;
 }
 
-// Session file changes (Phase 3, fourth slice): review/inspector rows plus
-// the cached diff text. Counts narrow to uint32 so they stay JSON numbers;
+// Session file changes (Phase 3, fourth slice): review/inspector rows.
+// The list carries no diff body — clients fetch one file's parsed diff
+// from SessionFileChangeDiff on hover/open. Counts narrow to uint32 so
+// they stay JSON numbers;
 // updated_at encodes as a protojson string. Statuses stay plain strings.
 // The reviewed POST takes hand-built JSON and returns 204, so it needs no
 // messages; the diff payload is just the cached text.
@@ -125,8 +127,8 @@ message SessionFileChange {
   // Id of the user message that started the turn (empty for legacy rows).
   string user_message_id = 9;
   optional string tool_call_id = 10;
-  // Server-parsed diff for display.
-  optional ParsedDiff parsed_diff = 11;
+  reserved 11;
+  reserved "parsed_diff";
   optional string icon_key = 12;
 }
 

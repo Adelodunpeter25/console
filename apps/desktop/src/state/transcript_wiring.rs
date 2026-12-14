@@ -45,14 +45,15 @@ pub(crate) fn wire_open_change_for_pane(
     transcript.set_load_diff(move |path, turn_index, cx| {
         load_change_diff(&load_entity, &load_pane_id, path, turn_index, cx)
     });
-    transcript.set_on_open_change(move |path, turn_index, parsed_diff, _window, cx| {
+    transcript.set_on_open_change(move |path, turn_index, _window, cx| {
         if let Some(app) = entity.upgrade() {
             app.update(cx, |this, cx| {
                 // The diff belongs beside the chat, like every other open, not
                 // in the chat's own pane. The chat's session is still resolved
-                // from `pane_id`.
+                // from `pane_id`. No diff body rides along: the tab fetches
+                // the one file's parsed diff itself.
                 let target = this.target_subtab_pane_id();
-                this.open_diff_tab_with_text(&target, path, Some(turn_index), parsed_diff, cx);
+                this.open_diff_tab_with_text(&target, path, Some(turn_index), None, cx);
             });
         }
     });
@@ -70,13 +71,13 @@ pub(crate) fn wire_open_change_for_active_pane(
             .unwrap_or_else(|| "pane-main".to_string());
         load_change_diff(&load_entity, &pane_id, path, turn_index, cx)
     });
-    transcript.set_on_open_change(move |path, turn_index, parsed_diff, _window, cx| {
+    transcript.set_on_open_change(move |path, turn_index, _window, cx| {
         if let Some(app) = entity.upgrade() {
             app.update(cx, |this, cx| {
                 // Route beside the pinned chat like every other open, not
                 // into whichever pane happens to be active.
                 let pane_id = this.target_subtab_pane_id();
-                this.open_diff_tab_with_text(&pane_id, path, Some(turn_index), parsed_diff, cx);
+                this.open_diff_tab_with_text(&pane_id, path, Some(turn_index), None, cx);
             });
         }
     });

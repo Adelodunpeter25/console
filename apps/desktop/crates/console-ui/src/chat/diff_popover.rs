@@ -86,13 +86,6 @@ fn body_for(
     fetched: Option<&Option<console_core::ParsedDiff>>,
     can_fetch: bool,
 ) -> Option<Body> {
-    if change
-        .parsed_diff
-        .as_ref()
-        .is_some_and(|p| !p.lines.is_empty())
-    {
-        return Some(Body::Diff);
-    }
     match fetched {
         Some(Some(parsed)) if !parsed.lines.is_empty() => return Some(Body::Diff),
         Some(_) => return binary_note(change),
@@ -232,7 +225,7 @@ pub fn with_diff_popover(
                     Some(built) => built,
                     None => {
                         let fetched = state.read(cx).fetched.clone();
-                        let parsed = change.parsed_diff.clone().or_else(|| fetched.clone().flatten());
+                        let parsed = fetched.clone().flatten();
                         let built = match &parsed {
                             Some(p) => build_editor_diff_capped_from_parsed(
                                 p,

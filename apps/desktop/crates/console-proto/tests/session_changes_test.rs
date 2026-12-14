@@ -21,7 +21,6 @@ fn decodes_golden_changes_fixture() {
     assert_eq!(change.turn_index, 3);
     assert_eq!(change.additions, 10);
     assert_eq!(change.deletions, 2);
-    assert!(change.parsed_diff.is_some());
     assert!(change.reviewed);
     assert_eq!(change.updated_at, 1700000000000);
     assert_eq!(change.user_message_id, "msg_1");

@@ -61,7 +61,6 @@ impl ChangesSummary {
 /// turn's chips each frame never copies a diff body.
 pub struct TurnChange {
     pub path: String,
-    pub parsed_diff: Option<console_core::ParsedDiff>,
     pub icon_key: Option<String>,
     pub turn_index: u32,
     pub status: String,
@@ -77,7 +76,6 @@ impl TurnChange {
             status: change.status.clone(),
             additions: change.additions,
             deletions: change.deletions,
-            parsed_diff: change.parsed_diff.clone(),
             icon_key: change.icon_key.clone(),
         }
     }
@@ -90,10 +88,9 @@ pub struct TurnChanges {
     pub files: Vec<TurnChange>,
 }
 
-/// Opens the diff of one changed file: `(path, turn_index, parsed_diff)`.
-/// The parsed diff is `None` when the chip rows were loaded without diffs.
-pub type OpenChangeHandler =
-    Rc<dyn Fn(String, u32, Option<console_core::ParsedDiff>, &mut Window, &mut App) + 'static>;
+/// Opens the diff of one changed file: `(path, turn_index)`. The diff tab
+/// fetches the file's parsed diff itself; chip rows carry no diff body.
+pub type OpenChangeHandler = Rc<dyn Fn(String, u32, &mut Window, &mut App) + 'static>;
 
 /// Fetches one changed file's server-parsed diff: `(path, turn_index)`.
 pub type LoadDiffHandler =
@@ -222,13 +219,7 @@ fn file_change_chip(
             element.on_click(move |_, window, cx| {
                 cx.stop_propagation();
                 let change = &turn.files[index];
-                (on_open)(
-                    change.path.clone(),
-                    change.turn_index,
-                    change.parsed_diff.clone(),
-                    window,
-                    cx,
-                );
+                (on_open)(change.path.clone(), change.turn_index, window, cx);
             })
         })
 }
