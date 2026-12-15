@@ -31,7 +31,9 @@ import (
 
 // uploadMaxBytes bounds one uploaded file. 50 MiB matches the in-app cap the
 // clients enforce before sending; the server still streams with a hard limit
-// because clients cannot be trusted to police themselves.
+// because clients cannot be trusted to police themselves. The global read
+// timeout is disabled (see routes.go) so a slow uplink cannot abort a
+// near-limit upload mid-body.
 const uploadMaxBytes = int64(50 << 20)
 
 const uploadFileStaleAfter = 7 * 24 * time.Hour
