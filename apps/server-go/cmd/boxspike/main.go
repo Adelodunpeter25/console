@@ -43,9 +43,15 @@ func main() {
 }
 
 func probe(repo string) error {
-	sourceHead, err := gitsvc.RunGit(repo, "rev-parse", "HEAD")
-	if err != nil {
-		return err
+	_, gitEntryErr := os.Lstat(filepath.Join(repo, ".git"))
+	isGit := gitEntryErr == nil
+	sourceHead := ""
+	if isGit {
+		var err error
+		sourceHead, err = gitsvc.RunGit(repo, "rev-parse", "HEAD")
+		if err != nil {
+			return err
+		}
 	}
 	info, err := box.Create(repo)
 	if err != nil {
@@ -76,23 +82,33 @@ func probe(repo string) error {
 	}
 	fmt.Printf("PASS outside write refused (%v)\n", err)
 
-	spikeFile := filepath.Join(info.Path, "spike.txt")
-	commitCmd := fmt.Sprintf("git -C %s config user.name spike && git -C %s config user.email spike@example.com && printf box > %s && git -C %s add spike.txt && git -C %s commit -q -m spike && git -C %s rev-parse HEAD",
-		quote(info.Path), quote(info.Path), quote(spikeFile), quote(info.Path), quote(info.Path), quote(info.Path))
+	marker := "box-" + filepath.Base(info.Path) + ".txt"
+	spikeFile := filepath.Join(info.Path, marker)
+	if _, err := confined(info.Path, fmt.Sprintf("printf box > %s", quote(spikeFile))); err != nil {
+		return fmt.Errorf("write inside box: %w", err)
+	}
+	if _, err := os.Stat(filepath.Join(info.Repo, marker)); err == nil {
+		return fmt.Errorf("box file %s leaked into source", marker)
+	}
+	if !isGit {
+		fmt.Println("PASS box file writes do not appear in the source folder")
+		passed = true
+		return nil
+	}
+
+	commitCmd := fmt.Sprintf("git -C %s config user.name spike && git -C %s config user.email spike@example.com && git -C %s add %s && git -C %s commit -q -m spike && git -C %s rev-parse HEAD",
+		quote(info.Path), quote(info.Path), quote(info.Path), quote(marker), quote(info.Path), quote(info.Path))
 	out, err := confined(info.Path, commitCmd)
 	if err != nil {
 		return fmt.Errorf("commit inside box: %v: %s", err, out)
 	}
 	boxHead := strings.TrimSpace(out)
-	if _, err := gitsvc.RunGit(repo, "cat-file", "-e", boxHead+"^{commit}"); err == nil {
+	if _, err := gitsvc.RunGit(info.Repo, "cat-file", "-e", boxHead+"^{commit}"); err == nil {
 		return fmt.Errorf("box commit %s leaked into source", boxHead)
 	}
-	sourceAfter, err := gitsvc.RunGit(repo, "rev-parse", "HEAD")
+	sourceAfter, err := gitsvc.RunGit(info.Repo, "rev-parse", "HEAD")
 	if err != nil || strings.TrimSpace(sourceHead) != strings.TrimSpace(sourceAfter) {
 		return fmt.Errorf("source moved: %s -> %s (%v)", sourceHead, sourceAfter, err)
-	}
-	if _, err := gitsvc.RunGit(info.Path, "cat-file", "-e", boxHead+"^{commit}"); err != nil {
-		return fmt.Errorf("box commit missing: %v", err)
 	}
 	fmt.Println("PASS box has its own history; source repo unchanged")
 	passed = true
