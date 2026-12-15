@@ -38,9 +38,9 @@ import com.console.mobile.AppContainer
 import com.console.mobile.core.chat.isSessionTitlePending
 import com.console.mobile.core.util.formatRelativeTime
 import com.console.mobile.data.model.SessionRowStatus
+import com.console.mobile.ui.components.common.new.BoxIconVector
 import com.console.mobile.ui.components.common.new.RollingDotSpinner
 import com.console.mobile.ui.components.common.new.ServerIconVector
-import com.console.mobile.ui.components.common.new.TintPill
 import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.theme.ConsoleMonoFamily
 import com.console.mobile.ui.theme.NewTheme
@@ -76,6 +76,7 @@ internal fun SessionRow(
     val titlePending = isSessionTitlePending(session)
     val currentSession by rememberUpdatedState(session)
     val scope = rememberCoroutineScope()
+    val boxName = session.box?.name?.takeIf { it.isNotBlank() }
     val swipeState =
         rememberSwipeToDismissBoxState(
             confirmValueChange = { value ->
@@ -174,15 +175,6 @@ internal fun SessionRow(
                         modifier = Modifier.weight(1f, fill = false),
                     )
                 }
-                if (session.box != null) {
-                    TintPill(
-                        text = "Box",
-                        tint = NewTheme.Accent,
-                        horizontalPadding = 5.dp,
-                        verticalPadding = 2.dp,
-                        modifier = Modifier.padding(start = 6.dp),
-                    )
-                }
                 if (hasAutomation) {
                     Icon(
                         TablerIcons.Outline.Calendar,
@@ -209,8 +201,8 @@ internal fun SessionRow(
                 }
             }
             when (session.launch_state) {
-                "provisioning" -> SubLine("Creating worktree…", NewTheme.Accent)
-                "failed" -> SubLine("Worktree failed", NewTheme.Danger)
+                "provisioning" -> SubLine(if (session.launch_kind == "box") "Creating box…" else "Creating worktree…", NewTheme.Accent)
+                "failed" -> SubLine(if (session.launch_kind == "box") "Box failed" else "Worktree failed", NewTheme.Danger)
                 else ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -236,9 +228,27 @@ internal fun SessionRow(
                                 )
                             }
                         }
-                        val meta = listOfNotNull(projectName.ifBlank { null }, branch).joinToString(" · ")
-                        if (meta.isNotBlank()) {
-                            SubLine(meta, NewTheme.TextMuted)
+                        if (boxName != null) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    BoxIconVector,
+                                    contentDescription = "Box",
+                                    tint = NewTheme.TextMuted,
+                                    modifier = Modifier.size(12.dp),
+                                )
+                                SubLine(
+                                    listOfNotNull(projectName.ifBlank { null }, boxName).joinToString(" · "),
+                                    NewTheme.TextMuted,
+                                )
+                            }
+                        } else {
+                            val meta = listOfNotNull(projectName.ifBlank { null }, branch).joinToString(" · ")
+                            if (meta.isNotBlank()) {
+                                SubLine(meta, NewTheme.TextMuted)
+                            }
                         }
                     }
             }

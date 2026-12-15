@@ -1,12 +1,8 @@
-// Random worktree branch codenames, Conductor/Docker-style: "adjective-city"
-// (e.g. "quiet-austin"). Generated once at worktree creation time and never
-// renamed — decoupled from the session title so branch/worktree naming
-// never races auto-titling and never needs a risky git-branch rename.
-package git
+// Random "adjective-city" names, e.g. "quiet-austin". Both git worktrees and
+// session boxes use these names for the directories they create.
+package utils
 
-import (
-	"math/rand"
-)
+import "math/rand"
 
 var codenameAdjectives = []string{
 	"quiet", "bright", "swift", "calm", "bold", "lucky", "sharp", "cozy",
@@ -23,10 +19,9 @@ var codenameCities = []string{
 	"raleigh", "tulsa", "wichita",
 }
 
-// RandomCodename returns a random "adjective-city" branch name, e.g.
-// "bright-denver". The same value doubles as the worktree directory name
-// (<root>/<codename>), so callers retry on collision — the word-pair space
-// is small and concurrent sessions can roll the same pair.
+// RandomCodename returns a random adjective-city pair. Callers retry on
+// collision since the word-pair space is small and sessions can roll the same
+// name concurrently.
 func RandomCodename() string {
 	adj := codenameAdjectives[rand.Intn(len(codenameAdjectives))]
 	city := codenameCities[rand.Intn(len(codenameCities))]

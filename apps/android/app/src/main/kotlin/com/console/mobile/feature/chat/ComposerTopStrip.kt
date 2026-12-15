@@ -17,6 +17,7 @@ import com.console.mobile.AppContainer
 import com.console.mobile.core.chat.projectForSession
 import com.console.mobile.data.model.UpdateSessionDto
 import com.console.mobile.data.model.toList
+import com.console.mobile.ui.components.common.new.BoxIconVector
 import com.console.mobile.ui.components.common.new.ServerIconVector
 import com.console.mobile.ui.components.picker.BranchPickerSheet
 import com.console.mobile.ui.components.picker.PickerChip
@@ -133,7 +134,7 @@ fun ComposerTopStrip(
         if (isNewChat && selectedProject != null && !projectLocked) {
             item {
                 PickerChip(
-                    icon = TablerIcons.Outline.Folder,
+                    icon = BoxIconVector,
                     label = if (boxPending) "✓ Box on" else "Own box",
                     modifier = Modifier.padding(end = 8.dp),
                 ) {

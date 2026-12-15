@@ -225,7 +225,7 @@ func (s *SessionService) provisionWorktree(repoDir, root, wantBranch, wantBase s
 		return wtPath, wantBranch, nil
 	}
 	for range 20 {
-		branch := gitsvc.RandomCodename()
+		branch := utils.RandomCodename()
 		wtPath := filepath.Join(root, branch)
 		if _, err := os.Stat(wtPath); err == nil {
 			continue

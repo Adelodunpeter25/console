@@ -453,7 +453,7 @@ impl FloatingComposerView {
         let box_enabled = data.box_enabled;
         let box_control = MenuChip::new("floating-box-chip")
             .height(px(28.0))
-            .icon(IconName::Package.path(), theme.text_tertiary)
+            .icon(IconName::Box.path(), theme.text_tertiary)
             .label("Own box")
             .caret(false)
             .selected(box_enabled)

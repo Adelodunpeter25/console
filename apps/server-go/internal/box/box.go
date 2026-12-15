@@ -61,7 +61,7 @@ func Create(source string) (Info, error) {
 		return Info{}, err
 	}
 	for range 20 {
-		path := filepath.Join(root, "box-"+utils.RandomID()[:12])
+		path := filepath.Join(root, utils.RandomCodename())
 		if _, err := os.Stat(path); err == nil {
 			continue
 		}

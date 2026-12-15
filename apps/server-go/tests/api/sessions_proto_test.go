@@ -309,8 +309,8 @@ func TestSessionBoxFixture(t *testing.T) {
 	if err := unmarshal.Unmarshal([]byte(sessionFixture(t, "header_box.json")), &header); err != nil {
 		t.Fatal(err)
 	}
-	if header.Box == nil || header.Box.Path != "/home/me/console/boxes/box-abc123" ||
-		header.Box.Source != "/projects/demo" || header.Box.Name != "box-abc123" {
+	if header.Box == nil || header.Box.Path != "/home/me/console/boxes/quiet-austin" ||
+		header.Box.Source != "/projects/demo" || header.Box.Name != "quiet-austin" {
 		t.Fatalf("box decoded wrong: %#v", header.Box)
 	}
 	if header.LaunchKind == nil || *header.LaunchKind != "box" {

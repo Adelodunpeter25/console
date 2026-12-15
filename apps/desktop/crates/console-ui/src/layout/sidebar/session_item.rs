@@ -83,8 +83,8 @@ pub fn settle_tooltip_label(settled: bool) -> String {
 }
 
 /// The row's second line: the server the chat lives on, always shown in full,
-/// followed by the worktree branch, which is the part that truncates.
-fn server_line(host: Option<&str>, branch: Option<&str>, theme: Theme) -> gpui::Div {
+/// followed by the checkout (worktree branch or box name), which truncates.
+fn server_line(host: Option<&str>, checkout: Option<(&str, IconName)>, theme: Theme) -> gpui::Div {
     div()
         .ml(px(STATUS_SLOT + ROW_GAP))
         .min_w_0()
@@ -106,14 +106,14 @@ fn server_line(host: Option<&str>, branch: Option<&str>, theme: Theme) -> gpui::
                     .child(host.to_string()),
             )
         })
-        .when_some(branch, |line, branch| {
+        .when_some(checkout, |line, (label, icon)| {
             line.when(host.is_some(), |line| {
                 line.child(div().flex_none().child("·"))
             })
             .child(
                 div()
                     .flex_none()
-                    .child(app_icon(IconName::GitBranch, 11.0, theme.text_ghost)),
+                    .child(app_icon(icon, 11.0, theme.text_ghost)),
             )
             .child(
                 div()
@@ -122,7 +122,7 @@ fn server_line(host: Option<&str>, branch: Option<&str>, theme: Theme) -> gpui::
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_ellipsis()
-                    .child(branch.to_string()),
+                    .child(label.to_string()),
             )
         })
 }
@@ -340,18 +340,17 @@ impl RenderOnce for SidebarSessionItem {
             .clone();
 
         let host_label = self.host_badge.as_ref().and_then(|m| m.host.as_deref());
-        let checkout_label = session
+        let checkout = session
             .worktree
             .as_ref()
-            .map(|wt| wt.branch.clone())
-            .filter(|branch| !branch.is_empty())
+            .filter(|wt| !wt.branch.is_empty())
+            .map(|wt| (wt.branch.as_str(), IconName::GitBranch))
             .or_else(|| {
                 session
                     .r#box
                     .as_ref()
-                    .map(|b| b.name.clone())
-                    .filter(|name| !name.is_empty())
-                    .map(|name| format!("{name} (box)"))
+                    .filter(|b| !b.name.is_empty())
+                    .map(|b| (b.name.as_str(), IconName::Box))
             });
 
         let mut row = row_container(ElementId::Name(session.id.clone().into()), is_active, theme)
@@ -417,8 +416,8 @@ impl RenderOnce for SidebarSessionItem {
                                 ))
                             }),
                     )
-                    .when(host_label.is_some() || checkout_label.is_some(), |col| {
-                        col.child(server_line(host_label, checkout_label.as_deref(), theme))
+                    .when(host_label.is_some() || checkout.is_some(), |col| {
+                        col.child(server_line(host_label, checkout, theme))
                     }),
             );
 
@@ -429,8 +428,11 @@ impl RenderOnce for SidebarSessionItem {
             let hover_mgr_card = hover_mgr;
             let model_name: Option<gpui::SharedString> = None;
 
-            let branch = checkout_label.as_deref();
-            let is_worktree = branch.is_some() && session.worktree.is_some();
+            let branch = checkout.map(|(label, _)| label);
+            let checkout_icon = checkout
+                .map(|(_, icon)| icon)
+                .unwrap_or(IconName::GitBranch);
+            let is_worktree = checkout.is_some_and(|(_, icon)| icon == IconName::GitBranch);
 
             let (status_label, status_color, status_mark) = match row_status {
                 sidebar::RowStatus::Running => ("Running", theme.accent, CardStatusMark::Spinner),
@@ -469,6 +471,7 @@ impl RenderOnce for SidebarSessionItem {
                     &self.project_name,
                     self.host_badge.as_ref().and_then(|m| m.host.as_deref()),
                     branch,
+                    checkout_icon,
                     is_worktree,
                     status_label,
                     status_color,

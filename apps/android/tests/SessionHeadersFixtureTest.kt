@@ -94,8 +94,8 @@ class SessionHeadersFixtureTest {
     fun decodesBoxHeaderFixture() {
         val msg = headerAdapter.fromJson(fixture("header_box.json"))!!
         assertEquals("box", msg.launch_kind)
-        assertEquals("/home/me/console/boxes/box-abc123", msg.box?.path)
+        assertEquals("/home/me/console/boxes/quiet-austin", msg.box?.path)
         assertEquals("/projects/demo", msg.box?.source)
-        assertEquals("box-abc123", msg.box?.name)
+        assertEquals("quiet-austin", msg.box?.name)
     }
 }
