@@ -24,6 +24,14 @@ message SessionWorktree {
   string repo = 3;
 }
 
+// A session box is a private copy of a project folder. It is not a worktree
+// and keeps no link back to the source folder.
+message SessionBox {
+  string path = 1;
+  string source = 2;
+  string name = 3;
+}
+
 message SessionHeader {
   string id = 1;
   string title = 2;
@@ -44,8 +52,8 @@ message SessionHeader {
   // A run finished or needs the user after any client last showed this chat.
   // Computed on the server from two timestamps, so no client re-derives it.
   bool unread = 17;
-  // Worktree launch in progress or failed (with-worktree endpoint).
-  // "provisioning" | "failed"; absent once ready.
+  // Box or worktree launch in progress or failed. "provisioning" | "failed";
+  // absent once ready. launch_kind names the launch being retried.
   optional string launch_state = 18;
   optional string launch_error = 19;
   // Server-computed placeholder-title state: a generic title with at least one
@@ -59,6 +67,8 @@ message SessionHeader {
   // Lowercase slug of title (see SlugifyTitle server-side), for $chat-ref
   // autocomplete. Computed on read; clients never re-slugify titles.
   string slug = 23;
+  SessionBox box = 24;
+  optional string launch_kind = 25;
 }
 
 // Lightweight row returned by GET /api/sessions. The detail/bootstrap
@@ -85,6 +95,8 @@ message SessionListItem {
   // Provider id (see SessionHeader.provider), so list rows and the command
   // palette can show the provider mark without opening the chat.
   string provider = 18;
+  SessionBox box = 19;
+  optional string launch_kind = 20;
 }
 
 message SessionDeleteResponse {

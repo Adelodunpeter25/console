@@ -61,7 +61,10 @@ func InitGlobalDB(db *sql.DB) error {
 			deleted_at INTEGER,
 			worktree_path TEXT,
 			worktree_branch TEXT,
-			worktree_repo TEXT
+			worktree_repo TEXT,
+			box_path TEXT,
+			box_source TEXT,
+			box_name TEXT
 		);
 
 		CREATE INDEX IF NOT EXISTS idx_sessions_cwd ON sessions(cwd);
@@ -281,6 +284,7 @@ func InitGlobalDB(db *sql.DB) error {
 	// ownership columns when missing.
 	for _, col := range []string{
 		"worktree_path TEXT", "worktree_branch TEXT", "worktree_repo TEXT",
+		"box_path TEXT", "box_source TEXT", "box_name TEXT",
 		"thinking_level TEXT",
 		"capabilities TEXT",
 		"pinned_at INTEGER",

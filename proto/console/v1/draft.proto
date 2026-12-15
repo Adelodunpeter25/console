@@ -44,6 +44,9 @@ message FloatingDraftChoices {
   // Server the project belongs to; absent on older drafts, so restore falls
   // back to the derived default server when it is empty or unknown.
   string server_id = 9;
+  // Boxes and worktrees are mutually exclusive; when box is true the branch
+  // choice is ignored and the client creates a private copy of the project.
+  bool box = 10;
 }
 
 message ChatDraft {

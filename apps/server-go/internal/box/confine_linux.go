@@ -12,7 +12,12 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+func Supported() bool { return landlockVersion() > 0 }
+
 func wrap(argv []string, root string) ([]string, error) {
+	if !Supported() {
+		return nil, ErrUnsupported
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		return nil, err

@@ -302,3 +302,18 @@ func TestSessionListQueryFilter(t *testing.T) {
 		t.Fatalf("expected 0 hits, got %v", emptyHits)
 	}
 }
+
+func TestSessionBoxFixture(t *testing.T) {
+	var header consolev1.SessionHeader
+	unmarshal := protojson.UnmarshalOptions{DiscardUnknown: true}
+	if err := unmarshal.Unmarshal([]byte(sessionFixture(t, "header_box.json")), &header); err != nil {
+		t.Fatal(err)
+	}
+	if header.Box == nil || header.Box.Path != "/home/me/console/boxes/box-abc123" ||
+		header.Box.Source != "/projects/demo" || header.Box.Name != "box-abc123" {
+		t.Fatalf("box decoded wrong: %#v", header.Box)
+	}
+	if header.LaunchKind == nil || *header.LaunchKind != "box" {
+		t.Fatalf("launch kind decoded wrong: %#v", header.LaunchKind)
+	}
+}

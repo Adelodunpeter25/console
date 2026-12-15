@@ -10,8 +10,10 @@
 package main
 
 import (
+	"fmt"
 	"os"
 
+	boxsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/box"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/cli"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/gitconfig"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/github"
@@ -19,7 +21,17 @@ import (
 )
 
 func main() {
-	// Credential-helper mode is checked FIRST, before the serve branch, and
+	// The hidden box helper is a process replacement, so it must win before
+	// the serve and credential branches see the daemon's inherited env.
+	if handled, err := boxsvc.HandleExecFlag(os.Args[1:]); handled {
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+
+	// Credential-helper mode is checked next, before the serve branch, and
 	// this ordering is load-bearing.
 	//
 	// git invokes the helper as a child of whatever process ran git. When

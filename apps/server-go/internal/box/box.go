@@ -1,7 +1,6 @@
-// Session boxes: a full, independent copy of a project folder for one session.
-// A box never shares git metadata with its source, so experiments in it cannot
-// move branches or history in the original checkout. The source only has to
-// exist on disk: it need not be a git repo or have a remote.
+// Session boxes: independent copies of a project folder for one session.
+// A box copies whatever is on disk, git repository or not, and never links
+// back to the source folder after it is created.
 package box
 
 import (
@@ -13,14 +12,15 @@ import (
 	"strings"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
-
-	gitsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/git"
 )
 
 // Root is where boxes live. CONSOLE_BOXES_DIR wins so tests and alternate
 // installs can keep their boxes separate from the normal dev/prod root.
 func Root() string {
 	if override := os.Getenv("CONSOLE_BOXES_DIR"); override != "" {
+		if abs, err := filepath.Abs(override); err == nil {
+			return abs
+		}
 		return override
 	}
 	home, _ := os.UserHomeDir()
@@ -34,14 +34,17 @@ func Root() string {
 // Info describes a provisioned box.
 type Info struct {
 	Path   string
-	Repo   string
-	Branch string
+	Source string
 }
 
-// Create copies the source folder into a fresh box under Root. Git history,
-// ignored files, and uncommitted work all travel with the copy; no remote or
-// network access is involved.
+func (i Info) Name() string { return filepath.Base(i.Path) }
+
+// Create copies source into a fresh box under Root. Hidden files, ignored
+// config, dependencies and uncommitted work all travel with the copy.
 func Create(source string) (Info, error) {
+	if !Supported() {
+		return Info{}, ErrUnsupported
+	}
 	if source == "" {
 		return Info{}, errors.New("box needs a source directory")
 	}
@@ -58,65 +61,33 @@ func Create(source string) (Info, error) {
 		return Info{}, err
 	}
 	for range 20 {
-		path := filepath.Join(root, gitsvc.RandomCodename())
+		path := filepath.Join(root, "box-"+utils.RandomID()[:12])
 		if _, err := os.Stat(path); err == nil {
 			continue
 		}
-		if err := copyIntoBox(src, path); err != nil {
+		if err := copyTree(src, path); err != nil {
 			_ = os.RemoveAll(path)
 			return Info{}, err
 		}
-		branch := ""
-		if _, err := os.Lstat(filepath.Join(path, ".git")); err == nil {
-			if out, err := gitsvc.RunGit(path, "rev-parse", "--abbrev-ref", "HEAD"); err == nil {
-				branch = strings.TrimSpace(out)
-			}
-		}
-		_ = ignoreBoxTmp(path)
-		return Info{Path: path, Repo: src, Branch: branch}, nil
+		return Info{Path: path, Source: src}, nil
 	}
 	return Info{}, errors.New("could not pick a unique box name; please retry")
 }
 
-// copyIntoBox copies ordinary projects as-is. A linked worktree's .git is a
-// pointer file, so its metadata is cloned locally first: that keeps the box
-// independent of the source repository without needing a remote.
-func copyIntoBox(src, dst string) error {
-	gitEntry := filepath.Join(src, ".git")
-	if st, err := os.Lstat(gitEntry); err == nil && !st.IsDir() {
-		return copyFromWorktree(src, dst)
-	}
-	return copyTree(src, dst, "")
-}
-
-func copyFromWorktree(src, dst string) error {
-	if err := copyTree(src, dst, ".git"); err != nil {
-		return err
-	}
-	meta, err := os.MkdirTemp(Root(), ".box-meta-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(meta)
-	if _, err := gitsvc.RunGit("", "clone", "--quiet", "--no-hardlinks", src, meta); err != nil {
-		return err
-	}
-	return os.Rename(filepath.Join(meta, ".git"), filepath.Join(dst, ".git"))
-}
-
-// copyTree copies files, directories, modes and symlinks. skip is one root
-// entry to leave out (the linked worktree's .git pointer).
-func copyTree(src, dst, skip string) error {
+func copyTree(src, dst string) error {
 	return filepath.WalkDir(src, func(path string, entry os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		rel, err := filepath.Rel(src, path)
-		if err != nil || rel == "." || rel == skip || rel == ".box-tmp" {
-			if rel == "." && err == nil {
-				return os.MkdirAll(dst, 0o755)
-			}
+		if err != nil {
 			return err
+		}
+		if rel == "." {
+			return os.MkdirAll(dst, 0o755)
+		}
+		if rel == ".box-tmp" {
+			return nil
 		}
 		target := filepath.Join(dst, rel)
 		mode := entry.Type().Perm()
@@ -155,25 +126,6 @@ func copyFile(src, dst string, mode os.FileMode) error {
 		return err
 	}
 	return out.Close()
-}
-
-// ignoreBoxTmp keeps the private temp folder out of the box's git status.
-func ignoreBoxTmp(path string) error {
-	gitDir := filepath.Join(path, ".git")
-	if st, err := os.Stat(gitDir); err != nil || !st.IsDir() {
-		return nil
-	}
-	infoDir := filepath.Join(gitDir, "info")
-	if err := os.MkdirAll(infoDir, 0o755); err != nil {
-		return err
-	}
-	f, err := os.OpenFile(filepath.Join(infoDir, "exclude"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	_, err = f.WriteString("\n.box-tmp/\n")
-	return err
 }
 
 // Remove deletes a box only when it lives under Root, so a bad session row

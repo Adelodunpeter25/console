@@ -5,6 +5,7 @@
 package box
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -13,6 +14,37 @@ import (
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
+
+// ErrUnsupported is returned instead of creating an unconfined box when the
+// platform has no write boundary.
+var ErrUnsupported = errors.New("session boxes are not supported on this platform")
+
+// CommandFor confines argv when cwd is inside a box, and leaves other commands
+// alone. Deriving the boundary from cwd means every process path that runs in
+// a box gets the same confinement without each caller carrying box metadata.
+func CommandFor(argv []string, cwd string) (*exec.Cmd, error) {
+	root, ok := RootFor(cwd)
+	if !ok {
+		return exec.Command(argv[0], argv[1:]...), nil
+	}
+	return Command(argv, root)
+}
+
+// RootFor resolves the box that owns cwd, or reports that cwd is not in one.
+func RootFor(cwd string) (string, bool) {
+	if cwd == "" {
+		return "", false
+	}
+	abs, err := filepath.Abs(cwd)
+	if err != nil {
+		return "", false
+	}
+	rel, err := filepath.Rel(Root(), abs)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", false
+	}
+	return filepath.Join(Root(), strings.Split(rel, string(filepath.Separator))[0]), true
+}
 
 // Command wraps argv so it runs with boxRoot as its only writable tree.
 func Command(argv []string, boxRoot string) (*exec.Cmd, error) {
@@ -69,8 +101,25 @@ func Available(root string) bool {
 	return true
 }
 
+// HandleExecFlag runs the hidden --box-exec mode used by Linux wrappers.
+// The server and spike binaries both call it before their normal startup,
+// because the helper inherits the daemon's environment.
+func HandleExecFlag(args []string) (bool, error) {
+	if len(args) == 0 || args[0] != "--box-exec" {
+		return false, nil
+	}
+	if len(args) < 3 {
+		return true, fmt.Errorf("usage: --box-exec <root> -- <command...>")
+	}
+	argv := args[2:]
+	if argv[0] == "--" {
+		argv = argv[1:]
+	}
+	return true, ExecChild(args[1], argv)
+}
+
 // ExecChild replaces this process with argv under the confinement configured
-// by Command. The spike binary exposes it as --box-exec.
+// by Command.
 func ExecChild(root string, argv []string) error {
 	if len(argv) == 0 {
 		return fmt.Errorf("box exec needs a command")

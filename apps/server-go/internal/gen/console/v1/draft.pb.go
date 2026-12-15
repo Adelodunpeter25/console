@@ -197,7 +197,10 @@ type FloatingDraftChoices struct {
 	ApprovalMode  string `protobuf:"bytes,8,opt,name=approval_mode,json=approvalMode,proto3" json:"approval_mode,omitempty"`
 	// Server the project belongs to; absent on older drafts, so restore falls
 	// back to the derived default server when it is empty or unknown.
-	ServerId      string `protobuf:"bytes,9,opt,name=server_id,json=serverId,proto3" json:"server_id,omitempty"`
+	ServerId string `protobuf:"bytes,9,opt,name=server_id,json=serverId,proto3" json:"server_id,omitempty"`
+	// Boxes and worktrees are mutually exclusive; when box is true the branch
+	// choice is ignored and the client creates a private copy of the project.
+	Box           bool `protobuf:"varint,10,opt,name=box,proto3" json:"box,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -293,6 +296,13 @@ func (x *FloatingDraftChoices) GetServerId() string {
 		return x.ServerId
 	}
 	return ""
+}
+
+func (x *FloatingDraftChoices) GetBox() bool {
+	if x != nil {
+		return x.Box
+	}
+	return false
 }
 
 type ChatDraft struct {
@@ -494,7 +504,7 @@ const file_console_v1_draft_proto_rawDesc = "" +
 	"start_line\x18\x03 \x01(\rR\tstartLine\x12\x19\n" +
 	"\bend_line\x18\x04 \x01(\rR\aendLine\x12\x12\n" +
 	"\x04text\x18\x05 \x01(\tR\x04text\x12\x18\n" +
-	"\asnippet\x18\x06 \x01(\tR\asnippet\"\xbc\x02\n" +
+	"\asnippet\x18\x06 \x01(\tR\asnippet\"\xce\x02\n" +
 	"\x14FloatingDraftChoices\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x1f\n" +
@@ -507,7 +517,9 @@ const file_console_v1_draft_proto_rawDesc = "" +
 	"\bmodel_id\x18\x06 \x01(\tR\amodelId\x12%\n" +
 	"\x0ethinking_level\x18\a \x01(\tR\rthinkingLevel\x12#\n" +
 	"\rapproval_mode\x18\b \x01(\tR\fapprovalMode\x12\x1b\n" +
-	"\tserver_id\x18\t \x01(\tR\bserverId\"\x8b\x02\n" +
+	"\tserver_id\x18\t \x01(\tR\bserverId\x12\x10\n" +
+	"\x03box\x18\n" +
+	" \x01(\bR\x03box\"\x8b\x02\n" +
 	"\tChatDraft\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x12\n" +

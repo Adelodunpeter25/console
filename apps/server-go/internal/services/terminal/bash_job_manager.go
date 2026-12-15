@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	boxsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/box"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/background"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/sysproc"
@@ -178,7 +179,10 @@ func (m *BashJobManager) Start(opts StartBashJobOptions) (BashJobSnapshot, error
 	}
 
 	jobID := "job_" + utils.RandomID()[:16]
-	cmd := exec.Command(shellArgvFor(opts.Command)[0], shellArgvFor(opts.Command)[1:]...)
+	cmd, err := boxsvc.CommandFor(shellArgvFor(opts.Command), opts.Cwd)
+	if err != nil {
+		return BashJobSnapshot{}, fmt.Errorf("Failed to start background job: %v", err)
+	}
 	cmd.Dir = opts.Cwd
 	cmd.Env = append(append([]string{}, opts.Env...), "CONSOLE_BASH_JOB_ID="+jobID)
 	sysproc.OwnGroup(cmd)

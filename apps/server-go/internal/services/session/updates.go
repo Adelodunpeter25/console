@@ -230,6 +230,25 @@ func (s *Service) WorktreeOf(sessionID string) (*types.SessionWorktree, error) {
 	return &types.SessionWorktree{Path: wtPath.String, Branch: wtBranch.String, Repo: wtRepo.String}, nil
 }
 
+// BoxOf returns the box a session owns, including soft-deleted rows.
+func (s *Service) BoxOf(sessionID string) (*types.SessionBox, error) {
+	var path, source, name sql.NullString
+	err := s.manager.Global().QueryRow(
+		`SELECT box_path, box_source, box_name FROM sessions WHERE id = ?`,
+		sessionID,
+	).Scan(&path, &source, &name)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !path.Valid || path.String == "" {
+		return nil, nil
+	}
+	return &types.SessionBox{Path: path.String, Source: source.String, Name: name.String}, nil
+}
+
 // Header returns the indexed header, or nil for unknown/deleted sessions.
 func (s *Service) Header(sessionID string) (*types.SessionHeader, error) {
 	h, err := s.HeaderIncludingDeleted(sessionID)
@@ -245,7 +264,7 @@ func (s *Service) HeaderIncludingDeleted(sessionID string) (*types.SessionHeader
 	rows, err := s.manager.Global().Query(`
 		SELECT id, title, cwd, project_id, model_id, provider, approval_mode,
 			thinking_level, pinned_at, settled_at, created_at, updated_at, message_count, status, deleted_at,
-			worktree_path, worktree_branch, worktree_repo, last_activity_at, last_read_at
+			worktree_path, worktree_branch, worktree_repo, box_path, box_source, box_name, last_activity_at, last_read_at
 		FROM sessions WHERE id = ?`, sessionID)
 	if err != nil {
 		return nil, err
@@ -466,6 +485,35 @@ func (s *Service) UpdateWorktree(sessionID, cwd, branch, repo string) error {
 	_, err = s.manager.Global().Exec(
 		`UPDATE sessions SET cwd = ?, worktree_path = ?, worktree_branch = ?, worktree_repo = ?, updated_at = ? WHERE id = ?`,
 		trimmed, trimmed, branch, repo, now, sessionID)
+	if err != nil {
+		return err
+	}
+	s.publishUpdated(sessionID)
+	return nil
+}
+
+// UpdateBox re-points a session at its box after provisioning. The session
+// keeps its project link; only its working directory and box columns change.
+func (s *Service) UpdateBox(sessionID string, b types.SessionBox) error {
+	projectID, _, err := s.projectIDBySession(sessionID)
+	if err != nil {
+		return err
+	}
+	now := utils.NowMillis()
+	if s.sessionDBExists(sessionID, projectID) {
+		conn, err := s.manager.Session(sessionID, projectID)
+		if err != nil {
+			return err
+		}
+		if _, err := conn.Exec(
+			`UPDATE session_meta SET cwd = ?, updated_at = ? WHERE id = 1`,
+			b.Path, now); err != nil {
+			return err
+		}
+	}
+	_, err = s.manager.Global().Exec(
+		`UPDATE sessions SET cwd = ?, box_path = ?, box_source = ?, box_name = ?, updated_at = ? WHERE id = ?`,
+		b.Path, b.Path, b.Source, b.Name, now, sessionID)
 	if err != nil {
 		return err
 	}

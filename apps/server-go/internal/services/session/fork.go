@@ -161,14 +161,17 @@ func (s *Service) Fork(sourceID, messageID string) (types.SessionHeader, error) 
 	if _, err := s.manager.Global().Exec(`
 		INSERT INTO sessions
 			(id, title, cwd, project_id, model_id, provider, message_count, status, approval_mode, thinking_level, created_at, updated_at,
-				worktree_path, worktree_branch, worktree_repo)
+				worktree_path, worktree_branch, worktree_repo, box_path, box_source, box_name)
 		VALUES (?, ?, ?, ?, ?, ?, ?, 'idle', ?, ?, ?, ?,
-			?, ?, ?)`,
+			?, ?, ?, ?, ?, ?)`,
 		newID, title, src.Cwd, src.ProjectID, src.ModelID, src.Provider,
 		len(copied), src.ApprovalMode, src.ThinkingLevel, now, now,
 		worktreeCol(src.Worktree, func(w *types.SessionWorktree) string { return w.Path }),
 		worktreeCol(src.Worktree, func(w *types.SessionWorktree) string { return w.Branch }),
 		worktreeCol(src.Worktree, func(w *types.SessionWorktree) string { return w.Repo }),
+		boxCol(src.Box, func(b *types.SessionBox) string { return b.Path }),
+		boxCol(src.Box, func(b *types.SessionBox) string { return b.Source }),
+		boxCol(src.Box, func(b *types.SessionBox) string { return b.Name }),
 	); err != nil {
 		return types.SessionHeader{}, err
 	}
@@ -238,6 +241,7 @@ func (s *Service) Fork(sourceID, messageID string) (types.SessionHeader, error) 
 		CreatedAt: now, UpdatedAt: now, MessageCount: len(copied),
 		Status:   "idle",
 		Worktree: src.Worktree,
+		Box:      src.Box,
 	}, nil
 }
 

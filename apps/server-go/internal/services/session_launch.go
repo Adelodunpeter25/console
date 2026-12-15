@@ -1,8 +1,7 @@
-// In-memory registry of in-flight or failed worktree launches
-// (POST /api/sessions/with-worktree). The route creates the session row
-// immediately and provisions the worktree in the background; this registry
-// holds the launch's prompt payload and state so the session header can
-// report launchState/launchError and a failed launch can retry.
+// In-memory registry of in-flight or failed box and worktree launches. The
+// route creates the session row immediately and provisions in the background;
+// this registry holds the launch kind, prompt payload and state so a header
+// can report launchState/launchError and a failed launch can retry.
 //
 // Known limitation: registry state is process-local. A server restart
 // mid-launch leaves a plain, worktree-less session — degraded but
@@ -20,6 +19,8 @@ import (
 const (
 	LaunchProvisioning = "provisioning"
 	LaunchFailed       = "failed"
+	LaunchWorktree     = "worktree"
+	LaunchBox          = "box"
 )
 
 // LaunchAttachment mirrors one inline base64 image from the run prompt body.
@@ -41,9 +42,11 @@ type LaunchPrompt struct {
 	Attachments  []LaunchAttachment
 }
 
-// SessionLaunch is one pending or failed worktree launch.
+// SessionLaunch is one pending or failed launch.
 type SessionLaunch struct {
 	SessionID string
+	Kind      string
+	Source    string
 	Worktree  types.CreateWorktreeSpec
 	Prompt    LaunchPrompt
 	State     string
@@ -66,11 +69,11 @@ func NewWorktreeLaunchRegistry() *WorktreeLaunchRegistry {
 
 // Start registers a provisioning launch, replacing any prior entry for the
 // session (a retry re-registers with the stored payload).
-func (r *WorktreeLaunchRegistry) Start(sessionID string, spec types.CreateWorktreeSpec, prompt LaunchPrompt) {
+func (r *WorktreeLaunchRegistry) Start(sessionID, kind, source string, spec types.CreateWorktreeSpec, prompt LaunchPrompt) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.launches[sessionID] = &SessionLaunch{
-		SessionID: sessionID, Worktree: spec, Prompt: prompt,
+		SessionID: sessionID, Kind: kind, Source: source, Worktree: spec, Prompt: prompt,
 		State: LaunchProvisioning,
 	}
 }
@@ -108,14 +111,13 @@ func (r *WorktreeLaunchRegistry) Clear(sessionID string) {
 	delete(r.launches, sessionID)
 }
 
-// TakeFailed returns the stored payload for a failed launch and resets it
-// to provisioning, so a retry re-uses exactly what the client sent. The
-// second return is false when no failed launch exists for the session.
-func (r *WorktreeLaunchRegistry) TakeFailed(sessionID string) (*SessionLaunch, bool) {
+// TakeFailedOf returns a failed launch of the given kind and resets it to
+// provisioning, so a retry re-uses exactly what the client sent.
+func (r *WorktreeLaunchRegistry) TakeFailedOf(sessionID, kind string) (*SessionLaunch, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	launch, ok := r.launches[sessionID]
-	if !ok || launch.State != LaunchFailed {
+	if !ok || launch.State != LaunchFailed || launch.Kind != kind {
 		return nil, false
 	}
 	copy := *launch

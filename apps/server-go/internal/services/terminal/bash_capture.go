@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	boxsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/box"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/sysproc"
 )
@@ -72,7 +73,10 @@ func SpawnCapture(ctx context.Context, argv []string, opts SpawnCaptureOptions) 
 	if maxBytes <= 0 {
 		maxBytes = bashCaptureDefaultMaxBytes
 	}
-	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd, err := boxsvc.CommandFor(argv, opts.Cwd)
+	if err != nil {
+		return SpawnCaptureResult{Stderr: "[Process error: " + err.Error() + "]", ExitCode: 1}
+	}
 	cmd.Dir = opts.Cwd
 	cmd.Env = opts.Env
 	sysproc.OwnGroup(cmd)

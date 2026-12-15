@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	boxsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/box"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/github"
 	gitsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/git"
@@ -273,7 +274,10 @@ func (s *ProjectScriptsService) RunIn(projectID, scriptID, cwd string) (types.Sc
 		}
 	}
 
-	cmd := exec.Command(shellArgvFor(script.Command)[0], shellArgvFor(script.Command)[1:]...)
+	cmd, err := boxsvc.CommandFor(shellArgvFor(script.Command), root)
+	if err != nil {
+		return types.ScriptRun{}, err
+	}
 	cmd.Dir = root
 	cmd.Env = BuildScriptEnv()
 	cmd.Stdin = nil

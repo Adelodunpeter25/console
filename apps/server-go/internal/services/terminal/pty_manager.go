@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	boxsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/box"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/github"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/ptyx"
@@ -516,7 +517,11 @@ func (m *PtyManager) Spawn(params types.TerminalSpawnParams) (*PtySession, error
 	env = github.AppendToEnv(integrationssvc.EnsureUserBinDir(env))
 	args, env := configureShell(shell, env)
 
-	cmd := exec.Command(shell, args...)
+	cmd, err := boxsvc.CommandFor(append([]string{shell}, args...), params.Cwd)
+	if err != nil {
+		m.unchargeSpawn(now)
+		return nil, err
+	}
 	cmd.Dir = params.Cwd
 	cmd.Env = env
 

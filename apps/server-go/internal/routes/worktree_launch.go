@@ -130,11 +130,11 @@ func RegisterWorktreeLaunchRoutes(app *fiber.App, sessions *services.SessionServ
 			prompt.Attachments = append(prompt.Attachments, services.LaunchAttachment{Data: a.Data, MimeType: a.MimeType})
 		}
 		spec := types.CreateWorktreeSpec{Branch: body.Worktree.Branch, BaseBranch: body.Worktree.BaseBranch}
-		services.WorktreeLaunches.Start(header.ID, spec, prompt)
+		services.WorktreeLaunches.Start(header.ID, services.LaunchWorktree, "", spec, prompt)
 		go func() {
 			defer crashreport.Recover()
 			runWorktreeLaunch(sessions, runs, services.SessionLaunch{
-				SessionID: header.ID, Worktree: spec, Prompt: prompt,
+				SessionID: header.ID, Kind: services.LaunchWorktree, Worktree: spec, Prompt: prompt,
 				State: services.LaunchProvisioning,
 			})
 		}()
@@ -151,7 +151,7 @@ func RegisterWorktreeLaunchRoutes(app *fiber.App, sessions *services.SessionServ
 	// still provisioning.
 	app.Post("/api/sessions/:id/with-worktree/retry", func(c fiber.Ctx) error {
 		id := c.Params("id")
-		launch, ok := services.WorktreeLaunches.TakeFailed(id)
+		launch, ok := services.WorktreeLaunches.TakeFailedOf(id, services.LaunchWorktree)
 		if !ok {
 			if existing := services.WorktreeLaunches.Get(id); existing != nil {
 				return sessionError(c, fiber.StatusConflict, "Worktree launch is already in progress.")

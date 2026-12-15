@@ -11,10 +11,15 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+func Supported() bool {
+	_, err := exec.LookPath("sandbox-exec")
+	return err == nil
+}
+
 func wrap(argv []string, root string) ([]string, error) {
 	path, err := exec.LookPath("sandbox-exec")
 	if err != nil {
-		return nil, fmt.Errorf("box isolation needs sandbox-exec: %w", err)
+		return nil, ErrUnsupported
 	}
 	escaped := strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(root)
 	profile := fmt.Sprintf(`(version 1)

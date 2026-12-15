@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	boxsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/box"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/db"
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 	fssvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/fs"
@@ -60,11 +61,21 @@ var ErrWorktreeSessionHasMessages = errors.New("cannot attach a worktree to a se
 // already owns one (v1 scope: convert once, no re-rooting).
 var ErrWorktreeAlreadyOwned = errors.New("session already owns a worktree")
 
+// ErrBoxWorktreeConflict rejects a session that asks for both a box and a
+// worktree: the two provisioning paths produce different checkouts.
+var ErrBoxWorktreeConflict = errors.New("a session cannot use both a box and a worktree")
+
+// ErrBoxAlreadyOwned rejects attaching a second box to one session.
+var ErrBoxAlreadyOwned = errors.New("session already owns a box")
+
 // ErrSessionNotFound is returned by session operations that need to load a
 // header first (e.g. AttachWorktree) when the id is unknown or deleted.
 var ErrSessionNotFound = errors.New("session not found")
 
 func (s *SessionService) Create(opts types.CreateSessionOptions) (types.SessionHeader, error) {
+	if opts.Box && opts.Worktree != nil {
+		return types.SessionHeader{}, ErrBoxWorktreeConflict
+	}
 	provisioned := false
 	var wtRepo, wtPath, wtBranch string
 	if opts.Worktree != nil {
@@ -154,6 +165,41 @@ func (s *SessionService) AttachWorktree(sessionID string, spec *types.CreateWork
 		return types.SessionHeader{}, err
 	}
 	fssvc.PrewarmFff(wtPath)
+	updated, err := s.inner.Header(sessionID)
+	if err != nil {
+		return types.SessionHeader{}, err
+	}
+	if updated == nil {
+		return types.SessionHeader{}, ErrSessionNotFound
+	}
+	return *updated, nil
+}
+
+// AttachBox points a newly created session at an already provisioned box.
+// The folder is copied before this call, so a failure here removes the copy.
+func (s *SessionService) AttachBox(sessionID string, info boxsvc.Info) (types.SessionHeader, error) {
+	header, err := s.inner.Header(sessionID)
+	if err != nil {
+		return types.SessionHeader{}, err
+	}
+	if header == nil {
+		return types.SessionHeader{}, ErrSessionNotFound
+	}
+	if header.MessageCount > 0 {
+		return types.SessionHeader{}, ErrWorktreeSessionHasMessages
+	}
+	if header.Box != nil {
+		return types.SessionHeader{}, ErrBoxAlreadyOwned
+	}
+	if header.Worktree != nil {
+		return types.SessionHeader{}, ErrBoxWorktreeConflict
+	}
+	b := types.SessionBox{Path: info.Path, Source: info.Source, Name: info.Name()}
+	if err := s.inner.UpdateBox(sessionID, b); err != nil {
+		_ = boxsvc.Remove(info.Path)
+		return types.SessionHeader{}, err
+	}
+	fssvc.PrewarmFff(info.Path)
 	updated, err := s.inner.Header(sessionID)
 	if err != nil {
 		return types.SessionHeader{}, err
@@ -359,6 +405,15 @@ func (s *SessionService) PermanentDelete(sessionID string) (bool, error) {
 			return false, err
 		}
 	}
+	bx, err := s.inner.BoxOf(sessionID)
+	if err != nil {
+		return false, err
+	}
+	if bx != nil {
+		if err := boxsvc.Remove(bx.Path); err != nil {
+			return false, err
+		}
+	}
 	return s.inner.PermanentDelete(sessionID)
 }
 
@@ -369,12 +424,34 @@ func (s *SessionService) OwnedWorktreePaths() ([]string, error) {
 }
 
 // Fork duplicates a session's history through messageID (inclusive) into a
-// new idle session sharing the same cwd/worktree. See session.Fork for the
-// copy scope.
+// new idle session. A fork of a box session copies its box too, so the two
+// experiments never share files. See session.Fork for the history copy scope.
 func (s *SessionService) Fork(sourceID, messageID string) (types.SessionHeader, error) {
+	source, err := s.inner.HeaderIncludingDeleted(sourceID)
+	if err != nil {
+		return types.SessionHeader{}, err
+	}
+	if source != nil && source.Box != nil && !boxsvc.Supported() {
+		return types.SessionHeader{}, boxsvc.ErrUnsupported
+	}
 	header, err := s.inner.Fork(sourceID, messageID)
 	if err != nil {
 		return types.SessionHeader{}, err
+	}
+	if header.Box != nil {
+		info, boxErr := boxsvc.Create(header.Box.Path)
+		if boxErr != nil {
+			_, _ = s.inner.PermanentDelete(header.ID)
+			return types.SessionHeader{}, boxErr
+		}
+		b := types.SessionBox{Path: info.Path, Source: header.Box.Source, Name: info.Name()}
+		if boxErr := s.inner.UpdateBox(header.ID, b); boxErr != nil {
+			_ = boxsvc.Remove(info.Path)
+			_, _ = s.inner.PermanentDelete(header.ID)
+			return types.SessionHeader{}, boxErr
+		}
+		header.Cwd = info.Path
+		header.Box = &b
 	}
 	if header.Cwd != "" {
 		fssvc.PrewarmFff(header.Cwd)

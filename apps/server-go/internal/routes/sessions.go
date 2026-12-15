@@ -12,6 +12,7 @@ import (
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/titles"
+	boxsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/box"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/events"
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/run"
@@ -56,6 +57,13 @@ func subagentToProto(s types.SubagentInfo) *consolev1.SubagentInfo {
 		out.Activities = append(out.Activities, item)
 	}
 	return out
+}
+
+func sessionBoxToProto(b *types.SessionBox) *consolev1.SessionBox {
+	if b == nil {
+		return nil
+	}
+	return &consolev1.SessionBox{Path: b.Path, Source: b.Source, Name: b.Name}
 }
 
 // sessionFileChangeToProto converts a file-change row to the canonical
@@ -150,10 +158,13 @@ func sessionListItemToProto(h types.SessionHeader, active bool) *consolev1.Sessi
 			Path: h.Worktree.Path, Branch: h.Worktree.Branch, Repo: h.Worktree.Repo,
 		}
 	}
+	out.Box = sessionBoxToProto(h.Box)
 	if launch := services.WorktreeLaunches.Get(h.ID); launch != nil &&
-		(h.Worktree == nil || launch.State != services.LaunchProvisioning) {
+		((h.Worktree == nil && h.Box == nil) || launch.State != services.LaunchProvisioning) {
 		state := launch.State
 		out.LaunchState = &state
+		kind := launch.Kind
+		out.LaunchKind = &kind
 	}
 	return out
 }
@@ -189,15 +200,16 @@ func sessionHeaderToProto(h types.SessionHeader, active bool) *consolev1.Session
 		out.SettledAt = h.SettledAt
 	}
 	out.Unread = h.Unread
-	// Worktree launch state lives in the in-memory registry, not the session
-	// row, so it rides along on every header serialization. A session that
-	// already owns a worktree is past provisioning regardless of what the
-	// registry says: a crash between attach and clear (or a restart) must
-	// never leave a "Creating worktree…" banner on a ready chat.
+	// Provisioning state lives in the in-memory registry, not the session
+	// row. A session that already owns its box or worktree is past
+	// provisioning regardless of what the registry says, so a crash between
+	// attach and clear never leaves a stale "creating…" banner.
 	if launch := services.WorktreeLaunches.Get(h.ID); launch != nil &&
-		(h.Worktree == nil || launch.State != services.LaunchProvisioning) {
+		((h.Worktree == nil && h.Box == nil) || launch.State != services.LaunchProvisioning) {
 		state := launch.State
 		out.LaunchState = &state
+		kind := launch.Kind
+		out.LaunchKind = &kind
 		if launch.Error != "" {
 			out.LaunchError = &launch.Error
 		}
@@ -207,6 +219,7 @@ func sessionHeaderToProto(h types.SessionHeader, active bool) *consolev1.Session
 			Path: h.Worktree.Path, Branch: h.Worktree.Branch, Repo: h.Worktree.Repo,
 		}
 	}
+	out.Box = sessionBoxToProto(h.Box)
 	return out
 }
 
@@ -320,6 +333,16 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 			return sessionError(c, fiber.StatusBadRequest, "Invalid request body.")
 		}
 		req.ProjectNull = bodyFieldIsNull(c.Body(), "projectId")
+		if req.Box && req.Worktree != nil {
+			return sessionError(c, fiber.StatusBadRequest, services.ErrBoxWorktreeConflict.Error())
+		}
+		if req.Box && !boxsvc.Supported() {
+			return sessionError(c, fiber.StatusBadRequest, boxsvc.ErrUnsupported.Error())
+		}
+		if req.Box && req.Cwd == "" {
+			return sessionError(c, fiber.StatusBadRequest, "Box sessions need a source directory.")
+		}
+		boxSource := req.Cwd
 		header, err := sessionWriter(c).Create(req)
 		if err != nil {
 			// Worktree request errors are client errors, not 500s.
@@ -332,6 +355,9 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 				return sessionError(c, fiber.StatusBadRequest, err.Error())
 			}
 			return sessionError(c, fiber.StatusInternalServerError, err.Error())
+		}
+		if req.Box {
+			startBoxProvision(sessions, runs, header.ID, boxSource, services.LaunchPrompt{})
 		}
 		return sendSessionHeader(c, header)
 	})
@@ -490,6 +516,9 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 		}
 		if header == nil {
 			return sessionError(c, fiber.StatusNotFound, "Session '"+id+"' not found.")
+		}
+		if header.Box != nil && (present["cwd"] || present["projectId"]) {
+			return sessionError(c, fiber.StatusBadRequest, "A box session's working directory stays in its box.")
 		}
 
 		if req.Title != nil && *req.Title != "" {
