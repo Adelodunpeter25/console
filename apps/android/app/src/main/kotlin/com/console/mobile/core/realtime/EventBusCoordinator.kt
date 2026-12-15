@@ -320,6 +320,10 @@ class EventBusCoordinator(
                 if (!acceptVersion(serverId, "session_pull_requests", id, event.version)) return
                 pullRequestRepository.refreshSessionPullRequests(serverId, id)
             }
+            "session_file_changes" -> {
+                if (!acceptVersion(serverId, "session_file_changes", id, event.version)) return
+                sessionRepository.loadSessionChanges(id)
+            }
             "notification" -> {
                 event.data_?.let { data ->
                     notificationAdapter.fromJson(data)?.let { notificationCoordinator.handle(serverId, it) }

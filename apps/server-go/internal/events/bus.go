@@ -36,6 +36,7 @@ const (
 	EntityWebhook             = "webhook"
 	EntityPrompt              = "prompt"
 	EntitySessionPullRequests = "session_pull_requests"
+	EntitySessionFileChanges  = "session_file_changes"
 )
 
 const (

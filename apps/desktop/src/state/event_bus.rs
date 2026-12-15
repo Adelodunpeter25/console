@@ -259,6 +259,11 @@ impl ConsoleDesktopApp {
                 // composer chips show the new PRs without reopening the chat.
                 self.load_session_pull_requests(id.to_string(), cx);
             }
+            "session_file_changes" => {
+                if self.accept_bus_version(env_id, "session_file_changes", &id, event.version) {
+                    self.refresh_session_file_changes(&id, cx);
+                }
+            }
             "message" => {
                 // The id is the message's; the chat to refresh rides in the
                 // payload. Only an open chat is reloaded, and only while this
@@ -389,6 +394,58 @@ impl ConsoleDesktopApp {
                                 .insert(server_id.clone(), Rc::from(mapped));
                         }
                         cx.notify();
+                    });
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Refetch one session's recorded file changes into whichever pane shows
+    /// it, so turn chips and the pill totals land while the run is still going.
+    /// A pane that is not showing the chat has nothing on screen to update.
+    fn refresh_session_file_changes(&mut self, session_id: &str, cx: &mut Context<Self>) {
+        if self.pane_showing_session(session_id).is_none() {
+            return;
+        }
+        if !self.file_changes_refresh_inflight.insert(session_id.to_string()) {
+            self.file_changes_refresh_queued.insert(session_id.to_string());
+            return;
+        }
+        let client = self.client_for_session(session_id);
+        let session_id = session_id.to_string();
+        cx.spawn(async move |entity, cx| {
+            let changes = client.sessions.get_changes_without_diff(&session_id).await;
+            let _ = cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        this.file_changes_refresh_inflight.remove(&session_id);
+                        if this.file_changes_refresh_queued.remove(&session_id) {
+                            this.refresh_session_file_changes(&session_id, cx);
+                        }
+                        if let Ok(changes) = changes {
+                            if let Some(pane_id) = this.pane_showing_session(&session_id) {
+                                let mut paths = HashSet::new();
+                                let mut additions: u32 = 0;
+                                let mut deletions: u32 = 0;
+                                for change in &changes {
+                                    paths.insert(change.path.as_str());
+                                    additions += change.additions;
+                                    deletions += change.deletions;
+                                }
+                                let summary = console_core::FileChangeSummary {
+                                    files: paths.len() as u32,
+                                    additions,
+                                    deletions,
+                                };
+                                let changes = Rc::from(changes);
+                                this.transcript_for_pane(&pane_id).update(cx, |t, cx| {
+                                    t.set_session_changes(changes, cx);
+                                    t.set_file_change_summary(Some(summary), cx);
+                                });
+                                cx.notify();
+                            }
+                        }
                     });
                 }
             });

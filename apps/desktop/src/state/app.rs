@@ -863,6 +863,8 @@ impl ConsoleDesktopApp {
             session_reload_queued: std::collections::HashSet::new(),
             transcript_refresh_inflight: std::collections::HashSet::new(),
             transcript_refresh_queued: std::collections::HashSet::new(),
+            file_changes_refresh_inflight: std::collections::HashSet::new(),
+            file_changes_refresh_queued: std::collections::HashSet::new(),
             sidebar_filter_menu,
             settings_server_menu: console_ui::primitives::ContextMenuHandle::new(cx),
             session_layouts_cache: std::collections::HashMap::new(),

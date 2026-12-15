@@ -24,6 +24,13 @@ func (s *Service) publishDeleted(sessionID string) {
 	s.publishSession(events.OpDeleted, sessionID)
 }
 
+// publishFileChanges reports a session's recorded file changes changed, so
+// open chats on other devices can refresh their chips at once. The id is the
+// session's; clients refetch the rows.
+func (s *Service) publishFileChanges(sessionID string) {
+	events.PublishFrom(s.origin, events.EntitySessionFileChanges, sessionID, events.OpUpdated, "")
+}
+
 // storedMessage is an inserted row waiting to be published after commit.
 type storedMessage struct {
 	id   string

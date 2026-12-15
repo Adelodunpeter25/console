@@ -26,6 +26,18 @@ func (s *Service) RecordFileChange(sessionID string, change types.SessionFileCha
 	if change.ToolCallID != nil {
 		toolCallID = *change.ToolCallID
 	}
+	// A rewrite is only worth a bus event when what clients render actually
+	// changed; the same tool call can record the same net diff twice.
+	var priorStatus, priorUserMessageID, priorToolCallID string
+	var priorAdditions, priorDeletions int
+	var priorDiffText sql.NullString
+	priorErr := conn.QueryRow(`
+		SELECT status, additions, deletions, diff_text, user_message_id, tool_call_id
+		FROM session_file_changes WHERE path = ? AND turn_index = ?`,
+		change.Path, change.TurnIndex).Scan(&priorStatus, &priorAdditions, &priorDeletions, &priorDiffText, &priorUserMessageID, &priorToolCallID)
+	if priorErr != nil && priorErr != sql.ErrNoRows {
+		return priorErr
+	}
 	_, err = conn.Exec(`
 		INSERT INTO session_file_changes (path, turn_index, user_message_id, tool_call_id, status, additions, deletions, diff_text, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -39,7 +51,23 @@ func (s *Service) RecordFileChange(sessionID string, change types.SessionFileCha
 			updated_at = excluded.updated_at`,
 		change.Path, change.TurnIndex, change.UserMessageID, toolCallID, change.Status, change.Additions, change.Deletions,
 		change.DiffText, now)
-	return err
+	if err != nil {
+		return err
+	}
+	priorDiff := ""
+	if priorDiffText.Valid {
+		priorDiff = priorDiffText.String
+	}
+	newDiff := ""
+	if change.DiffText != nil {
+		newDiff = *change.DiffText
+	}
+	if priorErr == sql.ErrNoRows || priorStatus != change.Status || priorAdditions != change.Additions ||
+		priorDeletions != change.Deletions || priorDiff != newDiff ||
+		priorUserMessageID != change.UserMessageID || priorToolCallID != toolCallID {
+		s.publishFileChanges(sessionID)
+	}
+	return nil
 }
 
 // GetSessionFileChanges retrieves file changes for a session.
@@ -204,10 +232,16 @@ func (s *Service) SetFileChangeReviewed(sessionID, path string, turnIndex int, r
 	if reviewed {
 		reviewedInt = 1
 	}
-	_, err = conn.Exec(
+	res, err := conn.Exec(
 		`UPDATE session_file_changes SET reviewed = ? WHERE path = ? AND turn_index = ?`,
 		reviewedInt, path, turnIndex)
-	return err
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err == nil && n > 0 {
+		s.publishFileChanges(sessionID)
+	}
+	return nil
 }
 
 // ClearSessionFileChanges removes all file changes for a session.
@@ -223,6 +257,12 @@ func (s *Service) ClearSessionFileChanges(sessionID string) error {
 	if err != nil {
 		return err
 	}
-	_, err = conn.Exec(`DELETE FROM session_file_changes`)
-	return err
+	res, err := conn.Exec(`DELETE FROM session_file_changes`)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err == nil && n > 0 {
+		s.publishFileChanges(sessionID)
+	}
+	return nil
 }

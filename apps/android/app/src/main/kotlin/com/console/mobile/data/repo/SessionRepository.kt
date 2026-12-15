@@ -899,16 +899,25 @@ class SessionRepository(
         )
     }
 
+    /** One file-change refetch at a time per chat; a burst adds one more. */
+    private val fileChangesInFlight = mutableSetOf<String>()
+    private val fileChangesQueued = mutableSetOf<String>()
+
     /** Load a session's file changes into state. Empty when none. */
     fun loadSessionChanges(sessionId: String) {
+        if (!fileChangesInFlight.add(sessionId)) {
+            fileChangesQueued.add(sessionId)
+            return
+        }
         scope.launch {
             try {
                 val changes = withContext(Dispatchers.IO) { router.apiFor(sessionId).getChanges(sessionId) }
                 sessions.setSessionChanges(sessionId, changes)
-                if (sessions.changeSummaries.value[sessionId] == null) {
-                    sessions.setChangeSummary(sessionId, fallbackSummary(changes))
-                }
+                sessions.setChangeSummary(sessionId, fallbackSummary(changes))
             } catch (_: Exception) {
+            } finally {
+                fileChangesInFlight.remove(sessionId)
+                if (fileChangesQueued.remove(sessionId)) loadSessionChanges(sessionId)
             }
         }
     }
