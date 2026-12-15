@@ -69,9 +69,11 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 		// get overwritten by later requests; run goroutines outlive their
 		// handler, so a mutated session id silently dropped persistence.
 		Immutable: true,
-		// Speech-to-text uploads are multipart. Fiber's 4 MB default leaves
-		// no room for framing around a near-limit 4 MB audio file.
-		BodyLimit: 8 << 20,
+		// Speech-to-text and generic file uploads are multipart. Fiber's 4 MB
+		// default leaves no room for framing around a near-limit file; the
+		// upload route streams with its own 50 MB cap, so the body limit only
+		// needs framing headroom above that.
+		BodyLimit: 52 << 20,
 	})
 	app.Use(recover.New())
 
@@ -202,6 +204,7 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	tools.SetFffManager(fffManager)
 	RegisterRunRoutes(app, runSvc)
 	RegisterPasteRoutes(app, runSvc)
+	RegisterUploadRoutes(app, runSvc)
 	registerMiscRoutes(app)
 	deviceSvc := device.NewService()
 	registerDeviceRoutes(app, deviceSvc)

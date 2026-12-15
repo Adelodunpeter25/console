@@ -1,0 +1,208 @@
+// Composer generic file uploads: the client sends one file here; the server
+// stores it under ~/.console/uploads/<sessionID>/<uploadID>/<name> and
+// returns the absolute path, which the composer inserts as a file-mention
+// chip. The agent then reads the file with read_file/grep/bash as needed —
+// the bytes never enter the prompt, so this works for any file type and any
+// model, including ones without document support.
+//
+// The file must live on the server, not the client machine: the desktop can
+// point at a remote daemon, and only a server-side path is visible to the
+// model's tools. Same rule as pastes.go.
+package routes
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"log/slog"
+	"mime/multipart"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/gofiber/fiber/v2"
+
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/run"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
+)
+
+// uploadMaxBytes bounds one uploaded file. 50 MiB matches the in-app cap the
+// clients enforce before sending; the server still streams with a hard limit
+// because clients cannot be trusted to police themselves.
+const uploadMaxBytes = int64(50 << 20)
+
+const uploadFileStaleAfter = 7 * 24 * time.Hour
+
+type uploadResult struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+	Size int64  `json:"size"`
+}
+
+var errUploadTooLarge = fmt.Errorf("upload exceeds size limit")
+
+// RegisterUploadRoutes wires POST /api/sessions/:id/uploads (multipart field
+// "file") and its hourly sweeper: dead-session dirs go at once, live-session
+// uploads after 7 days unused.
+func RegisterUploadRoutes(app *fiber.App, runs *run.Service) {
+	app.Post("/api/sessions/:id/uploads", func(c *fiber.Ctx) error {
+		sessionID := c.Params("id")
+		if !runs.SessionExists(sessionID) {
+			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": "No session '" + sessionID + "'."})
+		}
+		file, err := c.FormFile("file")
+		if err != nil {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": "A file is required in the 'file' field."})
+		}
+		if file.Size > uploadMaxBytes {
+			return c.Status(fiber.StatusRequestEntityTooLarge).JSON(fiber.Map{"success": false, "error": "File is too large (50 MB limit)."})
+		}
+		result, err := writeUpload(sessionID, file)
+		if err != nil {
+			if err == errUploadTooLarge {
+				return c.Status(fiber.StatusRequestEntityTooLarge).JSON(fiber.Map{"success": false, "error": "File is too large (50 MB limit)."})
+			}
+			slog.Warn("file upload failed", "session", sessionID, "error", err)
+			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": "Failed to store uploaded file."})
+		}
+		return c.JSON(fiber.Map{"success": true, "data": result})
+	})
+
+	go sweepUploads(utils.UploadsDir(), runs.SessionRecordExists)
+}
+
+func writeUpload(sessionID string, file *multipart.FileHeader) (uploadResult, error) {
+	src, err := file.Open()
+	if err != nil {
+		return uploadResult{}, fmt.Errorf("open upload: %w", err)
+	}
+	defer src.Close()
+
+	name := sanitizeUploadName(file.Filename)
+	idBytes := make([]byte, 8)
+	if _, err := rand.Read(idBytes); err != nil {
+		return uploadResult{}, err
+	}
+	uploadID := "upload_" + hex.EncodeToString(idBytes)
+	uploadDir := filepath.Join(utils.UploadsSessionDir(sessionID), uploadID)
+	if err := os.MkdirAll(uploadDir, 0o700); err != nil {
+		return uploadResult{}, fmt.Errorf("create upload dir: %w", err)
+	}
+	path := filepath.Join(uploadDir, name)
+
+	dst, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		_ = os.RemoveAll(uploadDir)
+		return uploadResult{}, fmt.Errorf("create upload file: %w", err)
+	}
+	written, copyErr := io.Copy(dst, io.LimitReader(src, uploadMaxBytes+1))
+	closeErr := dst.Close()
+	if copyErr != nil {
+		_ = os.RemoveAll(uploadDir)
+		return uploadResult{}, fmt.Errorf("write upload: %w", copyErr)
+	}
+	if closeErr != nil {
+		_ = os.RemoveAll(uploadDir)
+		return uploadResult{}, fmt.Errorf("close upload: %w", closeErr)
+	}
+	if written > uploadMaxBytes {
+		_ = os.RemoveAll(uploadDir)
+		return uploadResult{}, errUploadTooLarge
+	}
+	return uploadResult{Name: name, Path: path, Size: written}, nil
+}
+
+// sanitizeUploadName keeps a single safe path segment: basename only, control
+// characters and path separators replaced, trailing dots/spaces trimmed
+// (Windows), capped at 255 bytes without splitting a rune or losing the
+// extension.
+func sanitizeUploadName(value string) string {
+	name := filepath.Base(strings.ReplaceAll(value, "\\", "/"))
+	var b strings.Builder
+	for _, r := range name {
+		if r < 0x20 || r == 0x7f || strings.ContainsRune("/\\:*?\"<>|", r) {
+			b.WriteRune('_')
+		} else {
+			b.WriteRune(r)
+		}
+	}
+	name = strings.TrimRight(strings.Trim(b.String(), " "), ".")
+	if name == "" || name == "." || name == ".." {
+		return "upload"
+	}
+	const maxNameBytes = 255
+	if len(name) <= maxNameBytes {
+		return name
+	}
+	ext := filepath.Ext(name)
+	if len(ext) >= maxNameBytes {
+		ext = ""
+	}
+	cut := maxNameBytes - len(ext)
+	stem := name[:cut]
+	for len(stem) > 0 && !utf8.ValidString(stem) {
+		stem = stem[:len(stem)-1]
+	}
+	return stem + ext
+}
+
+func sweepUploads(dir string, sessionExists func(string) bool) {
+	ticker := time.NewTicker(time.Hour)
+	defer ticker.Stop()
+	for range ticker.C {
+		sweepUploadsOnce(dir, sessionExists)
+	}
+}
+
+// SweepUploadsOnce exposes one sweeper pass for tests.
+func SweepUploadsOnce(dir string, sessionExists func(string) bool) {
+	sweepUploadsOnce(dir, sessionExists)
+}
+
+func sweepUploadsOnce(dir string, sessionExists func(string) bool) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	now := time.Now()
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		sessionID := entry.Name()
+		path := filepath.Join(dir, sessionID)
+		// A session that no longer exists has nothing left that can reference
+		// its uploads — drop the whole directory regardless of age.
+		if sessionExists != nil && !sessionExists(sessionID) {
+			_ = os.RemoveAll(path)
+			continue
+		}
+		uploads, err := os.ReadDir(path)
+		if err != nil {
+			continue
+		}
+		staleOnly := len(uploads) > 0
+		for _, up := range uploads {
+			if !up.IsDir() {
+				staleOnly = false
+				continue
+			}
+			info, statErr := up.Info()
+			if statErr != nil {
+				staleOnly = false
+				continue
+			}
+			if now.Sub(info.ModTime()) > uploadFileStaleAfter {
+				_ = os.RemoveAll(filepath.Join(path, up.Name()))
+				continue
+			}
+			staleOnly = false
+		}
+		if staleOnly || len(uploads) == 0 {
+			_ = os.Remove(path)
+		}
+	}
+}

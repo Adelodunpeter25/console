@@ -89,6 +89,20 @@ data class RunPromptDto(
  * same one the user tapped. `thumbnailBytes` is a small decode used only by
  * the strip; the serializer ignores it because the wire form needs full bytes.
  */
+class StagedFile(
+    val id: String,
+    val fileName: String,
+    val bytes: ByteArray,
+    val mimeType: String,
+)
+
+@Serializable
+data class UploadResult(
+    val name: String,
+    val path: String,
+    val size: Long = 0,
+)
+
 @Serializable(with = ImageAttachmentSerializer::class)
 class ImageAttachment(
     val id: String,

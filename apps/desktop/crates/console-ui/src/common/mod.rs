@@ -55,7 +55,8 @@ pub(crate) use file_mention_chip::{InlineFileMention, InlineFileMentionText};
 pub use floating_composer::init as init_floating_composer_keybindings;
 pub use floating_composer::{
     BranchChoice, FloatingComposerData, FloatingComposerState, FloatingComposerView,
-    FloatingSnapshot, FloatingSubmit, PendingPaste, resolve_pending_pastes,
+    FloatingSnapshot, FloatingSubmit, PendingFile, PendingPaste, resolve_pending_files,
+    resolve_pending_pastes,
 };
 pub use github_menu::github_menu_section;
 pub use global_search_panel::GlobalSearchPanel;

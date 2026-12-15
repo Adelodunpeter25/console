@@ -20,6 +20,7 @@ import com.console.mobile.data.model.BackgroundWorkOutputFrame
 import com.console.mobile.data.model.ImageAttachment
 import com.console.mobile.data.model.RunPromptDto
 import com.console.mobile.data.model.SessionStatus
+import com.console.mobile.data.model.StagedFile
 import com.console.mobile.data.model.TextPart
 import com.console.mobile.data.model.UserMessage
 import com.console.mobile.data.model.encodeBase64
@@ -409,6 +410,54 @@ class ChatRepository(
         }
     }
 
+    fun addPendingFiles(
+        sessionId: String,
+        files: List<StagedFile>,
+    ) {
+        if (files.isEmpty()) return
+        chats.update(sessionId) { current ->
+            current.copy(
+                pendingFiles = current.pendingFiles + files,
+                draftUpdatedAt = System.currentTimeMillis(),
+            )
+        }
+    }
+
+    fun removePendingFile(
+        sessionId: String,
+        index: Int,
+    ) {
+        chats.update(sessionId) { current ->
+            val next = current.pendingFiles.filterIndexed { i, _ -> i != index }
+            current.copy(
+                pendingFiles = next,
+                draftUpdatedAt = if (current.input.trim().isNotEmpty() || current.attachments.isNotEmpty() || next.isNotEmpty()) System.currentTimeMillis() else null,
+            )
+        }
+    }
+
+    /**
+     * Upload each staged generic file to [sessionId] and return their server
+     * paths plus any failure. Runs on IO; a failed file yields no path — the
+     * caller surfaces the failures and still sends the rest of the prompt.
+     */
+    suspend fun resolvePendingFiles(
+        sessionId: String,
+        files: List<StagedFile>,
+    ): Pair<List<String>, List<String>> = withContext(Dispatchers.IO) {
+        val api = apiFor(sessionId)
+        val paths = mutableListOf<String>()
+        val errors = mutableListOf<String>()
+        for (file in files) {
+            try {
+                paths += api.uploadFile(sessionId, file.fileName, file.bytes, file.mimeType).path
+            } catch (e: Exception) {
+                errors += "${file.fileName}: ${e.message ?: "upload failed"}"
+            }
+        }
+        paths to errors
+    }
+
     fun removeAttachment(
         sessionId: String,
         index: Int,
@@ -716,19 +765,52 @@ class ChatRepository(
         }
     }
 
+    /**
+     * Upload the draft's staged generic files to [sessionId] and fold their
+     * server paths into the composer text as `@path` mentions, so the paths
+     * ride `contextFiles` like any other mention. Uploads run while the draft
+     * stays staged: failures surface as an error bubble and their files are
+     * dropped, but the rest of the prompt still sends. Returns false when
+     * nothing remains worth sending (empty text, no images, no uploads).
+     */
+    suspend fun uploadDraftFiles(sessionId: String): Boolean {
+        val files = chats.get(sessionId).pendingFiles
+        if (files.isEmpty()) return true
+        val (paths, errors) = resolvePendingFiles(sessionId, files)
+        chats.update(sessionId) { current ->
+            val remaining = current.pendingFiles.filter { it !in files }
+            var input = current.input
+            if (paths.isNotEmpty()) {
+                val sb = StringBuilder(current.input)
+                if (sb.isNotEmpty() && !sb.endsWith(" ") && !sb.endsWith("\n")) sb.append(" ")
+                for (p in paths) sb.append("@").append(p).append(" ")
+                input = sb.toString()
+            }
+            current.copy(input = input, pendingFiles = remaining)
+        }
+        if (errors.isNotEmpty()) {
+            markError(sessionId, "File upload failed: " + errors.joinToString("; "))
+        }
+        val now = chats.get(sessionId)
+        return now.input.trim().isNotEmpty() || now.attachments.isNotEmpty()
+    }
+
     /** Send a prompt — appends the user bubble then opens POST /run SSE (or queues if running). */
     fun sendMessage(
         sessionId: String,
         promptOverride: String? = null,
     ) {
-        val session = chats.get(sessionId)
-        val prompt = (promptOverride ?: session.input).trim()
-        if (prompt.isEmpty()) return
-        if (session.running) {
-            queuePrompt(sessionId, prompt)
-            return
+        scope.launch {
+            if (!uploadDraftFiles(sessionId)) return@launch
+            val session = chats.get(sessionId)
+            val prompt = (promptOverride ?: session.input).trim()
+            if (prompt.isEmpty()) return@launch
+            if (session.running) {
+                queuePrompt(sessionId, prompt)
+                return@launch
+            }
+            startRun(sessionId, prompt, session.attachments, contextFiles = mentionPathsFor(prompt), clearComposer = true)
         }
-        startRun(sessionId, prompt, session.attachments, contextFiles = mentionPathsFor(prompt), clearComposer = true)
     }
 
     /**
@@ -877,6 +959,19 @@ class ChatRepository(
         promptText: String? = null,
         clearComposer: Boolean = true,
     ) {
+        scope.launch {
+            // Only the composer path (clearComposer) owns staged files; a
+            // send-now chip must not consume the draft's uploads.
+            if (clearComposer && !uploadDraftFiles(sessionId)) return@launch
+            queuePromptUploaded(sessionId, promptText, clearComposer)
+        }
+    }
+
+    private fun queuePromptUploaded(
+        sessionId: String,
+        promptText: String?,
+        clearComposer: Boolean,
+    ) {
         val session = chats.get(sessionId)
         val prompt = (promptText ?: session.input).trim()
         if (prompt.isEmpty()) return
@@ -982,6 +1077,14 @@ class ChatRepository(
      * stays in the composer untouched.
      */
     fun steerComposerPrompt(sessionId: String) {
+        if (!chats.get(sessionId).running) return
+        scope.launch {
+            if (!uploadDraftFiles(sessionId)) return@launch
+            steerComposerPromptUploaded(sessionId)
+        }
+    }
+
+    private fun steerComposerPromptUploaded(sessionId: String) {
         val session = chats.get(sessionId)
         val prompt = session.input.trim()
         if ((prompt.isEmpty() && session.attachments.isEmpty()) || !session.running) return

@@ -87,6 +87,46 @@ impl RunService {
         }
     }
 
+    /// Upload one generic composer file (any type, up to the server's
+    /// 50 MB cap); the server stores it under the session's uploads dir and
+    /// returns the path the composer inserts as a mention.
+    pub async fn create_upload(
+        &self,
+        session_id: &str,
+        file_name: &str,
+        bytes: Vec<u8>,
+    ) -> Result<UploadResult> {
+        let url = self
+            .transport
+            .url(&format!("/api/sessions/{}/uploads", session_id))
+            .await;
+        let part = reqwest::multipart::Part::bytes(bytes).file_name(file_name.to_string());
+        let form = reqwest::multipart::Form::new().part("file", part);
+        let resp = self
+            .transport
+            .client()
+            .post(&url)
+            .headers(self.transport.build_headers().await)
+            .multipart(form)
+            .send()
+            .await
+            .context("Failed to upload file")?;
+
+        let body: ApiResponse<UploadResult> = self
+            .transport
+            .decode_json(resp)
+            .await
+            .context("Failed to parse upload response")?;
+        if body.success {
+            body.data.ok_or_else(|| anyhow!("Upload data is missing"))
+        } else {
+            Err(anyhow!(
+                body.error
+                    .unwrap_or_else(|| "Failed to store uploaded file".into())
+            ))
+        }
+    }
+
     pub async fn answer_question(
         &self,
         session_id: &str,
@@ -284,7 +324,8 @@ impl RunService {
             Ok(())
         } else {
             Err(anyhow!(
-                body.error.unwrap_or_else(|| "Failed to steer queued prompt".into())
+                body.error
+                    .unwrap_or_else(|| "Failed to steer queued prompt".into())
             ))
         }
     }

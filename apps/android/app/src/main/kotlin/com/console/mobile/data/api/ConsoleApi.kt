@@ -12,6 +12,7 @@ import com.console.mobile.data.model.OAuthCallbackDto
 import com.console.mobile.data.model.OAuthLoginUrlDto
 import com.console.mobile.data.model.PromptUpdate
 import com.console.mobile.data.model.RunPromptDto
+import com.console.mobile.data.model.UploadResult
 import com.console.mobile.data.model.SessionDetailResponse
 import com.console.mobile.data.model.WebhookSubscription
 import console.v1.ChatDraft
@@ -191,6 +192,14 @@ interface ConsoleApi {
         id: String,
         payload: RunPromptDto,
     )
+
+    /** POST /api/sessions/:id/uploads — store one generic file on the server. */
+    suspend fun uploadFile(
+        id: String,
+        fileName: String,
+        bytes: ByteArray,
+        contentType: String,
+    ): UploadResult
 
     /** Steer a staged prompt by id; the server pops it itself. */
     suspend fun steerQueued(

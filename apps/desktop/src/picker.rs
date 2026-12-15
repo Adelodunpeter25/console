@@ -1,6 +1,6 @@
 //! Native file picker, delegated to GPUI's platform prompt.
 //!
-//! IMAGES ONLY. A folder chooser deliberately does not live here: the New
+//! LOCAL FILES (images and generic uploads). A folder chooser deliberately does not live here: the New
 //! Project dialog needs a path on the *server's* filesystem, and a macOS
 //! panel browses the Mac — useless whenever the backend is a remote host. That
 //! flow uses an in-app browser over `/api/fs/browse` instead (see
@@ -48,6 +48,18 @@ use gpui::{App, PathPromptOptions};
 /// arrives as `Ok(None)`.
 pub type PathReply = oneshot::Receiver<AnyResult<Option<Vec<PathBuf>>>>;
 
+/// Open the native file picker (any file, multiple selection). Returns once
+/// the panel is *shown* — not once it is dismissed. Await the result with
+/// [`resolve_paths`].
+pub fn pick_files(cx: &mut App) -> PathReply {
+    cx.prompt_for_paths(PathPromptOptions {
+        files: true,
+        directories: false,
+        multiple: true,
+        prompt: Some("Select files".into()),
+    })
+}
+
 /// Open the native image picker. Returns once the panel is *shown* — not once
 /// it is dismissed. Await the result with [`resolve_single_path`].
 ///
@@ -62,6 +74,21 @@ pub fn pick_image_file(cx: &mut App) -> PathReply {
         multiple: false,
         prompt: Some("Select an image".into()),
     })
+}
+
+/// The async half for [`pick_files`]: every chosen path, or an empty vec on
+/// cancel / panel error.
+pub async fn resolve_paths(receiver: PathReply) -> Vec<std::path::PathBuf> {
+    let Ok(result) = receiver.await else {
+        return Vec::new();
+    };
+    match result {
+        Ok(paths) => paths.into_iter().flatten().collect(),
+        Err(error) => {
+            log::warn!("native path prompt failed: {error}");
+            Vec::new()
+        }
+    }
 }
 
 /// Collapse a panel reply to one optional path.

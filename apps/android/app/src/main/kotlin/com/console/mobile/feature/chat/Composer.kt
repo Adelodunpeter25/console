@@ -109,7 +109,8 @@ fun Composer(
 ) {
     val chatSessions by AppContainer.chatStateHolder.sessions.collectAsStateWithLifecycle()
     val attachments = chatSessions[sessionId]?.attachments ?: emptyList()
-    val canSend = value.trim().isNotEmpty() || attachments.isNotEmpty()
+    val pendingFilesForSend = chatSessions[sessionId]?.pendingFiles ?: emptyList()
+    val canSend = value.trim().isNotEmpty() || attachments.isNotEmpty() || pendingFilesForSend.isNotEmpty()
     val sessionViews by AppContainer.sessionStateHolder.views.collectAsStateWithLifecycle()
     val projectState by AppContainer.projectStateHolder.state.collectAsStateWithLifecycle()
     val providerState by AppContainer.providerStateHolder
@@ -559,6 +560,10 @@ fun Composer(
                 // Attachments are content, not configuration, so they stay visible collapsed.
                 if (attachments.isNotEmpty()) {
                     AttachmentStrip(sessionId = sessionId, attachments = attachments)
+                }
+                val pendingFiles = chatSessions[sessionId]?.pendingFiles ?: emptyList()
+                if (pendingFiles.isNotEmpty()) {
+                    PendingFileStrip(sessionId = sessionId, files = pendingFiles)
                 }
                 ComposerInput(
                     value = value,

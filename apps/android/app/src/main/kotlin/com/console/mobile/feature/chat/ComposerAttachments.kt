@@ -37,12 +37,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.request.ImageRequest
+import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
 import com.console.mobile.AppContainer
 import com.console.mobile.data.model.ImageAttachment
+import com.console.mobile.data.model.StagedFile
 import com.console.mobile.data.model.newAttachmentId
 import com.console.mobile.ui.components.ImagePreviewDialog
 import com.console.mobile.ui.theme.NewTheme
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
+import io.github.lyxnx.compose.ui.tablericons.outline.FileText
 import io.github.lyxnx.compose.ui.tablericons.outline.Photo
 import io.github.lyxnx.compose.ui.tablericons.outline.X
 import kotlinx.coroutines.Dispatchers
@@ -58,9 +62,10 @@ private const val THUMBNAIL_MAX_PX = 256
 private const val VISIBLE_ATTACHMENTS = 4
 
 /**
- * Picks images from the gallery and hands them to the session as raw bytes.
- * There is no count cap — the strip paginates instead. A file too large to hold
- * is dropped rather than failing the whole pick; everything else is kept.
+ * Picks any file: images hand their bytes to the session as image attachments,
+ * everything else is staged as a generic file for upload at send time. There
+ * is no count cap — the strips paginate instead. A file too large to hold is
+ * dropped rather than failing the whole pick; everything else is kept.
  */
 @Composable
 fun rememberAttachmentPicker(
@@ -76,16 +81,73 @@ fun rememberAttachmentPicker(
             hold?.release()
             if (uris.isEmpty()) return@rememberLauncherForActivityResult
             scope.launch {
-                val list = withContext(Dispatchers.IO) { uris.mapNotNull { readAttachment(context, it) } }
-                if (list.isNotEmpty()) AppContainer.chatRepository.addAttachments(sessionId, list)
+                val split =
+                    withContext(Dispatchers.IO) {
+                        val images = mutableListOf<ImageAttachment>()
+                        val files = mutableListOf<StagedFile>()
+                        for (uri in uris) {
+                            val image = readAttachment(context, uri)
+                            if (image != null) {
+                                images += image
+                            } else {
+                                readGenericFile(context, uri)?.let { files += it }
+                            }
+                        }
+                        images to files
+                    }
+                if (split.first.isNotEmpty()) AppContainer.chatRepository.addAttachments(sessionId, split.first)
+                if (split.second.isNotEmpty()) AppContainer.chatRepository.addPendingFiles(sessionId, split.second)
             }
         }
     return {
         // The picker is a separate screen: keep the composer open behind it.
         hold?.acquire()
-        launcher.launch("image/*")
+        launcher.launch("*/*")
     }
 }
+
+/** Generic staging cap, mirroring the server's 50 MB upload limit. */
+private const val MAX_GENERIC_BYTES = 50 * 1024 * 1024
+
+private fun readGenericFile(
+    context: Context,
+    uri: Uri,
+): StagedFile? =
+    try {
+        val bytes =
+            context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
+        if (bytes.isEmpty() || bytes.size > MAX_GENERIC_BYTES) {
+            null
+        } else {
+            val fileName = displayName(context, uri) ?: "upload"
+            val mimeType =
+                context.contentResolver.getType(uri)?.lowercase()
+                    ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(
+                        fileName.substringAfterLast('.', "").lowercase(),
+                    )
+                    ?: "application/octet-stream"
+            StagedFile(id = newAttachmentId(), fileName = fileName, bytes = bytes, mimeType = mimeType)
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+private fun displayName(
+    context: Context,
+    uri: Uri,
+): String? =
+    try {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0) cursor.getString(idx) else null
+            } else {
+                null
+            }
+        } ?: uri.lastPathSegment?.substringAfterLast('/')
+    } catch (_: Exception) {
+        null
+    }
 
 private val supportedImageMimes = setOf("image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp")
 
@@ -205,6 +267,46 @@ fun AttachmentStrip(
     val current = preview
     if (current != null && attachments.contains(current)) {
         ImagePreviewDialog(image = current.bytes, onDismiss = { preview = null })
+    }
+}
+
+/** Filename chips for staged generic files, under the image strip. */
+@Composable
+fun PendingFileStrip(
+    sessionId: String,
+    files: List<StagedFile>,
+) {
+    if (files.isEmpty()) return
+    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 8.dp, start = 4.dp)) {
+        files.forEachIndexed { idx, file ->
+            Row(
+                modifier =
+                    Modifier
+                        .padding(end = 8.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(NewTheme.Card)
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(TablerIcons.Outline.FileText, contentDescription = null, tint = NewTheme.TextMuted, modifier = Modifier.size(16.dp))
+                Text(
+                    file.fileName,
+                    color = NewTheme.TextSecondary,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 6.dp),
+                )
+                Icon(
+                    TablerIcons.Outline.X,
+                    contentDescription = "Remove",
+                    tint = NewTheme.TextMuted,
+                    modifier =
+                        Modifier
+                            .size(16.dp)
+                            .clickable { AppContainer.chatRepository.removePendingFile(sessionId, idx) },
+                )
+            }
+        }
     }
 }
 
