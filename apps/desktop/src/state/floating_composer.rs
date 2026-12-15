@@ -211,6 +211,7 @@ impl ConsoleDesktopApp {
                 .unwrap_or_default(),
             approval_mode: card.approval_mode.value().to_string(),
             server_id: card.server_id.clone().unwrap_or_default(),
+            r#box: false,
         };
         match self.drafts.get_mut(FLOATING_KEY) {
             Some(draft) => {
