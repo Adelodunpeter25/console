@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Applies notification frames from the server-wide event bus: suggestions,
@@ -51,7 +52,7 @@ class NotificationCoordinator(
             // lists so the dot follows without waiting for the next poll,
             // and drop the banner a read chat no longer warrants.
             LocalNotificationPresenter.clear(context, event.session_id)
-            refreshLists(serverId)
+            refreshHeader(serverId, event.session_id)
             return
         }
         if (event.kind == "session_deleted") {
@@ -92,5 +93,22 @@ class NotificationCoordinator(
 
     private fun refreshLists(serverId: String) {
         sessionRepository.loadServer(serverId)
+    }
+
+    /** One chat's header, not the whole list: a read only changes that chat. */
+    private fun refreshHeader(
+        serverId: String,
+        sessionId: String,
+    ) {
+        scope.launch {
+            val api = router.apiForServer(serverId) ?: return@launch
+            try {
+                val header = withContext(Dispatchers.IO) { api.getSessionHeader(sessionId) }
+                sessionRepository.applyRemoteSessionHeader(header)
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                refreshLists(serverId)
+            }
+        }
     }
 }

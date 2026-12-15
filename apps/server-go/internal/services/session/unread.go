@@ -40,25 +40,25 @@ func (s *Service) FinishRun(sessionID, status string) error {
 // settle-on-read deliberately waits for. Reports whether the id is known.
 func (s *Service) MarkRead(sessionID string) (bool, error) {
 	now := utils.NowMillis()
+	clearAttention := 1
+	if s.isBusy != nil && s.isBusy(sessionID) {
+		clearAttention = 0
+	}
 	// last_read_at must not fall behind last_activity_at set in the same
 	// millisecond, or a just-finished chat would read as unread right after
-	// being read.
+	// being read. One statement, so the read and the attention clear land together.
 	res, err := s.manager.Global().Exec(
-		`UPDATE sessions SET last_read_at = MAX(?, COALESCE(last_activity_at, 0)) WHERE id = ?`,
-		now, sessionID)
+		`UPDATE sessions SET
+			last_read_at = MAX(?, COALESCE(last_activity_at, 0)),
+			status = CASE WHEN ? = 1 AND status = 'needs_attention' THEN 'done' ELSE status END
+		 WHERE id = ?`,
+		now, clearAttention, sessionID)
 	if err != nil {
 		return false, err
 	}
 	n, _ := res.RowsAffected()
 	if n == 0 {
 		return false, nil
-	}
-	if s.isBusy == nil || !s.isBusy(sessionID) {
-		if _, err := s.manager.Global().Exec(
-			`UPDATE sessions SET status = 'done' WHERE id = ? AND status = 'needs_attention'`,
-			sessionID); err != nil {
-			return true, err
-		}
 	}
 	s.publishUpdated(sessionID)
 	return true, nil
