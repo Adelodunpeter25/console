@@ -3,6 +3,7 @@ pub mod group_header;
 mod item_row;
 pub mod session_card;
 pub mod session_item;
+pub mod skeleton;
 
 pub use filter::SidebarFilter;
 pub use group_header::{
@@ -313,6 +314,9 @@ pub struct SidebarView {
     pub on_start_search: Option<Rc<dyn Fn(&mut Window, &mut App) + 'static>>,
     pub on_clear_search: Option<Rc<dyn Fn(&mut Window, &mut App) + 'static>>,
     pub on_close_search: Option<Rc<dyn Fn(&mut Window, &mut App) + 'static>>,
+    /// True until the first server answer lands; the list shows a
+    /// skeleton instead of the empty state.
+    pub loading: bool,
     pub pull_requests_active: bool,
     pub on_pull_requests: Option<Rc<dyn Fn(&mut Window, &mut App) + 'static>>,
 }
@@ -403,6 +407,7 @@ impl SidebarView {
             on_start_search: None,
             on_clear_search: None,
             on_close_search: None,
+            loading: false,
             pull_requests_active: false,
             on_pull_requests: None,
         }
@@ -454,6 +459,12 @@ impl SidebarView {
     ) -> Self {
         self.host_badges = host_badges;
         self.filter = Some(filter);
+        self
+    }
+
+    /// Show the first-load skeleton in the session list.
+    pub fn loading(mut self, loading: bool) -> Self {
+        self.loading = loading;
         self
     }
 
@@ -1126,8 +1137,17 @@ impl RenderOnce for SidebarView {
                     .flex_1()
                     .min_h(px(0.0))
                     .relative()
-                    .child(grouped_rows)
-                    .when(!has_sessions, |el| {
+                    .when(self.loading, |el| {
+                        el.child(
+                            div()
+                                .absolute()
+                                .inset_0()
+                                .overflow_hidden()
+                                .child(skeleton::sidebar_loading_skeleton(theme)),
+                        )
+                    })
+                    .when(!self.loading, |el| el.child(grouped_rows))
+                    .when(!has_sessions && !self.loading, |el| {
                         el.child(
                             div()
                                 .absolute()

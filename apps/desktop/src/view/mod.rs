@@ -741,6 +741,7 @@ impl Render for ConsoleDesktopApp {
                                 }
                             },
                         )
+                        .loading(self.sidebar_initial_loading())
                         .scheduled_sessions(automation_sessions, webhook_sessions)
                         .pull_requests(self.pull_requests_open, {
                             let entity = entity.clone();

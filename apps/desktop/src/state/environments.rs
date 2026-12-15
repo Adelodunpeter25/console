@@ -682,6 +682,21 @@ impl ConsoleDesktopApp {
             .any(|env| !self.answered_servers.contains(&env.id))
     }
 
+    /// Whether the sidebar should show its first-load skeleton: it has no
+    /// chats to show yet and some server has not answered its first list.
+    /// A server confirmed unreachable stops holding the skeleton up — the
+    /// offline strip already explains that case, and an empty account whose
+    /// servers all answered shows the empty state instead.
+    pub(crate) fn sidebar_initial_loading(&self) -> bool {
+        if self.sessions_iter().next().is_some() {
+            return false;
+        }
+        self.environments.iter().any(|env| {
+            !self.answered_servers.contains(&env.id)
+                && self.env_probes.get(&env.id).copied() != Some(ProbeState::Failed)
+        })
+    }
+
     /// Open a chat from any server. Nothing is switched, parked or reloaded: the
     /// chat's server comes from the chat, and its desk opens as for any chat.
     pub fn open_session_across_environments(&mut self, session_id: String, cx: &mut Context<Self>) {
