@@ -83,6 +83,27 @@ pub fn pull_request_visible(root: &WorkspaceNode, owner: &str, repo: &str, numbe
     })
 }
 
+/// Focus a tab wherever it lives in the workspace. Returns its pane id when
+/// found, so callers can activate that pane instead of opening a duplicate.
+pub fn focus_tab(
+    root: &mut WorkspaceNode,
+    tab_id: &str,
+    last_active_at_ms: Option<i64>,
+) -> Option<String> {
+    let pane_id = root
+        .leaves()
+        .into_iter()
+        .find(|leaf| leaf.tabs.iter().any(|tab| tab.id() == tab_id))?
+        .id
+        .clone();
+    let leaf = root.leaf_mut(&pane_id)?;
+    if let Some(tab) = leaf.tabs.iter_mut().find(|tab| tab.id() == tab_id) {
+        tab.set_last_active_at_ms(last_active_at_ms);
+    }
+    leaf.active_tab_id = Some(tab_id.to_string());
+    Some(pane_id)
+}
+
 /// Open a tab in the given pane (creating the pane when needed). If the tab
 /// is already open there, it is only activated.
 pub fn open_tab(root: &mut WorkspaceNode, pane_id: &str, tab: console_core::WorkspaceTabConfig) {

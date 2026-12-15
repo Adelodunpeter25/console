@@ -159,8 +159,7 @@ impl ConsoleDesktopApp {
             .map(|s| s.state.clone())
             .unwrap_or_else(|| "open".into());
         let is_draft = summary.is_some_and(|s| s.is_draft);
-        let pane_id = self.target_subtab_pane_id();
-        let tab = WorkspaceTabConfig::PullRequest {
+        let mut tab = WorkspaceTabConfig::PullRequest {
             server_id,
             owner,
             repo,
@@ -168,11 +167,21 @@ impl ConsoleDesktopApp {
             title,
             state,
             is_draft,
-            project_id: self.pane_workspace_key(&pane_id),
+            project_id: None,
             last_active_at_ms: Some(chrono::Utc::now().timestamp_millis()),
         };
-        workspace_ops::open_tab(&mut self.workspace_root, &pane_id, tab);
-        self.active_pane_id = Some(pane_id);
+        let tab_id = tab.id();
+        let last_active_at_ms = tab.last_active_at_ms();
+        if let Some(existing_pane_id) =
+            workspace_ops::focus_tab(&mut self.workspace_root, &tab_id, last_active_at_ms)
+        {
+            self.active_pane_id = Some(existing_pane_id);
+        } else {
+            let pane_id = self.target_subtab_pane_id();
+            tab.set_project_id(self.pane_workspace_key(&pane_id));
+            workspace_ops::open_tab(&mut self.workspace_root, &pane_id, tab);
+            self.active_pane_id = Some(pane_id);
+        }
         self.sync_workspace_webviews(cx);
         self.persist_workspaces();
         cx.notify();
