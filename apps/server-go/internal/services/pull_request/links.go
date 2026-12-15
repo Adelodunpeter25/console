@@ -120,9 +120,10 @@ func (s *Service) LinkedSessions(owner, repo string, number uint32) ([]*consolev
 	return s.linkedSessions(owner, repo, number)
 }
 
-// SessionPullRequests returns a session's linked PRs with live summaries. A PR
-// whose GitHub read fails still comes back with its stored key, so the user can
-// see and unlink it rather than having it silently disappear.
+// SessionPullRequests returns a session's active linked PRs with live summaries.
+// Merged and closed PRs are omitted by the server: once work is done, the chat
+// chip row should not keep showing it. A PR whose GitHub read fails is omitted
+// too, since clients cannot render its state.
 func (s *Service) SessionPullRequests(ctx context.Context, sessionID string) (*consolev1.SessionPullRequestsResponse, error) {
 	links, err := s.storedLinks(sessionID)
 	if err != nil {
@@ -140,9 +141,14 @@ func (s *Service) SessionPullRequests(ctx context.Context, sessionID string) (*c
 			RepoOwner: link.Owner, RepoName: link.Repo,
 			Number: link.Number, Url: link.URL, Source: link.Source,
 		}
-		if detail, err := s.Detail(ctx, link.Owner, link.Repo, link.Number); err == nil {
-			item.Summary = detail.Summary
+		detail, err := s.Detail(ctx, link.Owner, link.Repo, link.Number)
+		if err != nil || detail.Summary == nil {
+			continue
 		}
+		if detail.Summary.State != "open" && !detail.Summary.IsDraft {
+			continue
+		}
+		item.Summary = detail.Summary
 		out.PullRequests = append(out.PullRequests, item)
 	}
 	return out, nil

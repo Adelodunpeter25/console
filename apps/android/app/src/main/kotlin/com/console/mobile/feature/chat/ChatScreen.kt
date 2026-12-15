@@ -167,10 +167,7 @@ fun ChatScreen(
         val serverId = AppContainer.chatServerRouter.serverOrDefault(sessionId) ?: return@LaunchedEffect
         AppContainer.pullRequestRepository.sessionPullRequests(serverId, sessionId)
             .onSuccess { result ->
-                linkedPullRequests = result.pull_requests.filter { pr ->
-                    val state = pr.summary?.state
-                    state == "open" || state == "draft" || pr.summary?.is_draft == true
-                }
+                linkedPullRequests = result.pull_requests
             }
     }
     // Leaving the chat pushes the draft right away instead of waiting out the debounce.
@@ -203,10 +200,7 @@ fun ChatScreen(
             if (serverId != null) {
                 AppContainer.pullRequestRepository.sessionPullRequests(serverId, sessionId)
                     .onSuccess { result ->
-                        linkedPullRequests = result.pull_requests.filter { pr ->
-                            val state = pr.summary?.state
-                            state == "open" || state == "draft" || pr.summary?.is_draft == true
-                        }
+                        linkedPullRequests = result.pull_requests
                     }
             }
         }

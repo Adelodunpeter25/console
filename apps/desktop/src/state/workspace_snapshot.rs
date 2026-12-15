@@ -102,11 +102,6 @@ impl ConsoleDesktopApp {
                 .into_iter()
                 .flatten()
                 .flat_map(|rows| rows.iter())
-                .filter(|pr| {
-                    pr.summary
-                        .as_ref()
-                        .is_some_and(|s| s.state == "open" || s.state == "draft" || s.is_draft)
-                })
                 .map(|pr| {
                     let summary = pr.summary.as_ref();
                     PullRequestChip {
