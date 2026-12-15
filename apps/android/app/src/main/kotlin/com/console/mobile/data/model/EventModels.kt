@@ -106,6 +106,7 @@ data class AgentSessionEvent(
     val type: String,
     val prompt: String? = null,
     val source: String? = null,
+    val sourceProvider: String? = null,
     // sessionStart carries the server's run clock so the badge does not
     // depend on this device's clock or on when it attached to the stream.
     val startedAt: String? = null,

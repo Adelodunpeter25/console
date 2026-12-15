@@ -158,6 +158,9 @@ type Event struct {
 	StartedAt    time.Time `json:"startedAt,omitempty"`
 	ApprovalMode string    `json:"approvalMode,omitempty"`
 	Source       string    `json:"source,omitempty"`
+	// SourceProvider accompanies Source on EventTurnStart for
+	// inter-session prompts (the sending session's provider).
+	SourceProvider string `json:"sourceProvider,omitempty"`
 	Subagent     any       `json:"subagent,omitempty"`
 	// Part carries a rendered model-stream part ({text}|{thinking}|{toolCall})
 	// for EventModelStreamPart. Calls/Results accumulate a tool phase for

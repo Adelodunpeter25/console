@@ -39,11 +39,21 @@ import com.console.mobile.data.model.BrowserAnnotation
 import com.console.mobile.data.model.ImagePart
 import com.console.mobile.data.repo.ChatImageLoader
 import com.console.mobile.ui.components.ImagePreviewDialog
+import com.console.mobile.ui.components.ProviderIcon
 import com.console.mobile.ui.theme.NewTheme
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.Bell
 import io.github.lyxnx.compose.ui.tablericons.outline.Bolt
 import io.github.lyxnx.compose.ui.tablericons.outline.Calendar
+
+/** Brand tint for a provider mark, mirroring desktop's provider_color; null keeps the full-color asset. */
+private fun providerBrandTint(provider: String): androidx.compose.ui.graphics.Color? =
+    when (provider.lowercase()) {
+        "claude", "anthropic" -> androidx.compose.ui.graphics.Color(0xFFD97757)
+        "deepseek" -> androidx.compose.ui.graphics.Color(0xFF4D6BFE)
+        "antigravity", "google" -> null
+        else -> NewTheme.TextPrimary
+    }
 
 private const val SEND_ANIMATION_MS = 180
 private val SendRise = 10.dp
@@ -65,6 +75,7 @@ fun UserBubble(
     resolvedMentions: List<com.console.mobile.data.model.ResolvedMention> = emptyList(),
     planMode: Boolean = false,
     source: String? = null,
+    sourceProvider: String? = null,
 ) {
     val context = LocalContext.current
     var preview by remember { mutableStateOf<ByteArray?>(null) }
@@ -99,12 +110,23 @@ fun UserBubble(
                     color = NewTheme.TextMuted,
                     fontSize = 12.sp,
                 )
-                Icon(
-                    TablerIcons.Outline.Bolt,
-                    contentDescription = null,
-                    tint = NewTheme.Accent,
-                    modifier = Modifier.size(13.dp).padding(start = 5.dp),
-                )
+                if (!sourceProvider.isNullOrBlank() &&
+                    com.console.mobile.core.icons.getProviderIconKey(sourceProvider) != null
+                ) {
+                    ProviderIcon(
+                        provider = sourceProvider,
+                        sizeDp = 14,
+                        tint = providerBrandTint(sourceProvider),
+                        modifier = Modifier.padding(start = 5.dp),
+                    )
+                } else {
+                    Icon(
+                        TablerIcons.Outline.Bolt,
+                        contentDescription = null,
+                        tint = NewTheme.Accent,
+                        modifier = Modifier.size(13.dp).padding(start = 5.dp),
+                    )
+                }
                 Text(
                     messageFromTitle,
                     color = NewTheme.TextPrimary,

@@ -65,7 +65,7 @@ func (s *Service) DeliverWebhook(topic, subID string, headers map[string]string,
 	for _, sub := range matched {
 		prompt := formatWebhookPrompt(sub, headers, body)
 		var fireErr error
-		if _, err := s.promptSessionWithSource(sub.SessionID, prompt, "webhook", "", "", "", ""); err != nil {
+		if _, err := s.promptSessionWithSource(sub.SessionID, prompt, "webhook", "", "", "", "", ""); err != nil {
 			if errors.Is(err, ErrNoSession) {
 				fireErr = err
 			} else {

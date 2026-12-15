@@ -42,5 +42,6 @@ type QueuedPrompt struct {
 	Provider     string              `json:"provider,omitempty"`
 	ApprovalMode string              `json:"approvalMode,omitempty"`
 	Source       string              `json:"source,omitempty"`
+	SourceProvider string            `json:"sourceProvider,omitempty"`
 	CreatedAt    string              `json:"createdAt"`
 }

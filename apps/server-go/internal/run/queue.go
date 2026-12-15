@@ -36,7 +36,7 @@ func (s *Service) stage(sessionID string, dto Prompt, front bool) (*types.Queued
 		ID: utils.RandomID(), SessionID: sessionID, Prompt: dto.Text, ContextFiles: dto.ContextFiles,
 		Annotations: dto.Annotations,
 		ModelID:     dto.ModelID, Provider: dto.Provider, ApprovalMode: dto.ApprovalMode,
-		Source: dto.Source, CreatedAt: time.Now().UTC().Format(time.RFC3339),
+		Source: dto.Source, SourceProvider: dto.SourceProvider, CreatedAt: time.Now().UTC().Format(time.RFC3339),
 	}
 	for _, a := range dto.Attachments {
 		qp.Attachments = append(qp.Attachments, types.QueuedAttachment{Data: a.Data, MimeType: a.MimeType})
@@ -112,6 +112,7 @@ func (s *Service) EditQueuedPrompt(sessionID string, dto Prompt) (*types.QueuedP
 	existing.Provider = dto.Provider
 	existing.ApprovalMode = dto.ApprovalMode
 	existing.Source = dto.Source
+	existing.SourceProvider = dto.SourceProvider
 	existing.Attachments = nil
 	for _, a := range dto.Attachments {
 		existing.Attachments = append(existing.Attachments, types.QueuedAttachment{Data: a.Data, MimeType: a.MimeType})
@@ -281,7 +282,7 @@ func storedToPrompt(qp *types.QueuedPrompt) Prompt {
 	out := Prompt{
 		Text: qp.Prompt, ContextFiles: qp.ContextFiles, Annotations: qp.Annotations,
 		ModelID: qp.ModelID, Provider: qp.Provider,
-		ApprovalMode: qp.ApprovalMode, Source: qp.Source,
+		ApprovalMode: qp.ApprovalMode, Source: qp.Source, SourceProvider: qp.SourceProvider,
 	}
 	for _, a := range qp.Attachments {
 		out.Attachments = append(out.Attachments, Attachment{Data: a.Data, MimeType: a.MimeType})

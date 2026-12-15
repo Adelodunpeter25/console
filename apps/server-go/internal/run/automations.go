@@ -86,7 +86,7 @@ func (s *Service) fireDueAutomations(now time.Time, failures map[string]int) {
 			continue
 		}
 		var fireErr error
-		if _, err := s.promptSessionWithSource(current.SessionID, current.Prompt, "automation", "", "", "", ""); err != nil {
+		if _, err := s.promptSessionWithSource(current.SessionID, current.Prompt, "automation", "", "", "", "", ""); err != nil {
 			if errors.Is(err, ErrNoSession) {
 				fireErr = err
 			} else {

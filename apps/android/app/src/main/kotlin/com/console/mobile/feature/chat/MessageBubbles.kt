@@ -34,6 +34,7 @@ fun MessageBubbleItem(
                 resolvedMentions = item.mentions,
                 planMode = item.approvalMode == com.console.mobile.data.model.ApprovalMode.PlanMode.value,
                 source = item.source,
+                sourceProvider = item.sourceProvider,
             )
         is ToolResultMessage -> {}
         is AssistantMessage -> {

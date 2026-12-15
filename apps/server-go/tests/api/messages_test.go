@@ -31,6 +31,7 @@ func TestMessageProtoMatchesFixtures(t *testing.T) {
 		Role: loop.RoleUser, Content: "Hello",
 		ContextFiles: []string{"/a.ts"},
 		Attachments:  []loop.ImageAttachment{{Data: "QUJD", MimeType: "image/png"}},
+		Source: "Message from PR plan overview", SourceProvider: "claude",
 		PromptUpdate: "Updated system prompt section \"repo-rules\"",
 	}
 	rs := 3
@@ -75,7 +76,7 @@ func TestMessageProtoMatchesFixtures(t *testing.T) {
 		}
 		switch v := back.(type) {
 		case loop.UserMessage:
-			if v.Content != "Hello" || len(v.Attachments) != 1 {
+			if v.Content != "Hello" || len(v.Attachments) != 1 || v.SourceProvider != "claude" {
 				t.Fatalf("user round trip: %+v", v)
 			}
 		case loop.AssistantMessage:

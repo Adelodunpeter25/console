@@ -3,7 +3,10 @@ package com.console.mobile.ui.components
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -162,29 +165,34 @@ fun FileLanguageIcon(
 /**
  * Provider logo (antigravity, openai/codex, opencode). Null box when unknown —
  * mirrors ProviderIcon returning null for unknown providers.
+ *
+ * [tint] colors the single-color mark; null loads the provider's
+ * "<key>-color" asset untinted when one ships, else the flat mark untinted.
  */
 @Composable
 fun ProviderIcon(
     provider: String,
     sizeDp: Int = 14,
     modifier: Modifier = Modifier,
+    tint: androidx.compose.ui.graphics.Color? = com.console.mobile.ui.theme.NewTheme.TextSecondary,
 ) {
     val key = getProviderIconKey(provider) ?: return
     val context = LocalContext.current
+    var useColor by remember(provider) { mutableStateOf(tint == null) }
+    val assetKey = if (useColor) "$key-color" else key
     val request =
-        remember(context, key) {
+        remember(context, assetKey) {
             ImageRequest
                 .Builder(context)
-                .data(assetUri("providers", key))
+                .data(assetUri("providers", assetKey))
                 .decoderFactory(SvgDecoder.Factory())
                 .build()
         }
     AsyncImage(
         model = request,
         contentDescription = provider,
-        colorFilter =
-            androidx.compose.ui.graphics.ColorFilter
-                .tint(com.console.mobile.ui.theme.NewTheme.TextSecondary),
+        onError = { if (useColor) useColor = false },
+        colorFilter = tint?.let { androidx.compose.ui.graphics.ColorFilter.tint(it) },
         contentScale = ContentScale.Fit,
         modifier = modifier.size(sizeDp.dp),
     )

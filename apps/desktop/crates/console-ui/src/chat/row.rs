@@ -108,6 +108,7 @@ pub fn transcript_row(
         created_at,
         approval_mode,
         source,
+        source_provider,
         display_text,
         mentions,
     }) = turn.user.as_ref()
@@ -119,6 +120,7 @@ pub fn transcript_row(
             .created_at(*created_at)
             .plan_mode(approval_mode.as_deref() == Some(ApprovalMode::PlanMode.value()))
             .source(source.clone())
+            .source_provider(source_provider.clone())
             .selection(view_ref.selection.clone(), format!("user-{index}"))
             .expanded(user_expanded)
             .on_toggle_expand(move |_window, cx| {

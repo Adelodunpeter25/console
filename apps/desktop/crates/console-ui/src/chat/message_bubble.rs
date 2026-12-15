@@ -89,6 +89,7 @@ pub struct UserMessageBubble {
     pub created_at: Option<i64>,
     plan_mode: bool,
     source: Option<String>,
+    source_provider: Option<String>,
     selection: Option<TranscriptSelection>,
     selection_row: String,
     on_preview_image: Option<PreviewImageHandler>,
@@ -109,6 +110,7 @@ impl UserMessageBubble {
             created_at: None,
             plan_mode: false,
             source: None,
+            source_provider: None,
             selection: None,
             selection_row: "user-message".to_owned(),
             on_preview_image: None,
@@ -173,6 +175,12 @@ impl UserMessageBubble {
     /// Server-initiated turn source ("automation", "webhook").
     pub fn source(mut self, source: Option<String>) -> Self {
         self.source = source;
+        self
+    }
+
+    /// Provider of the session that sent an inter-session prompt.
+    pub fn source_provider(mut self, provider: Option<String>) -> Self {
+        self.source_provider = provider;
         self
     }
 
@@ -361,7 +369,21 @@ impl RenderOnce for UserMessageBubble {
                                 .text_color(theme.text_ghost)
                                 .child("Message from"),
                         )
-                        .child(app_icon(IconName::Sparkle, 14.0, theme.text_secondary))
+                        .child(match self.source_provider.as_deref() {
+                            Some(provider) if !provider.is_empty() => {
+                                match crate::primitives::provider_color_icon(provider, 14.0) {
+                                    Some(logo) => logo.into_any_element(),
+                                    None => crate::primitives::provider_app_icon(
+                                        provider,
+                                        14.0,
+                                        crate::primitives::provider_color(&theme, provider),
+                                    )
+                                    .into_any_element(),
+                                }
+                            }
+                            _ => app_icon(IconName::Sparkle, 14.0, theme.text_secondary)
+                                .into_any_element(),
+                        })
                         .child(
                             div()
                                 .min_w_0()

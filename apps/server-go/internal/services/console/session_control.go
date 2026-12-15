@@ -192,7 +192,11 @@ func (r *Runtime) sessionsFork(_ context.Context, args map[string]any) (*jskerne
 // run when the session is idle, or stages the prompt to run when the current
 // run settles (queued=true). It lives behind a callback because the run
 // service imports this package.
-type PromptFunc func(sessionID, text, source, model, provider, approval, thinking string) (queued bool, err error)
+type PromptFunc func(sessionID, text, source, sourceProvider, model, provider, approval, thinking string) (queued bool, err error)
+
+// StartFunc starts a run on a freshly created session, tagging it with the
+// caller identity below.
+type StartFunc func(sessionID, text, source, sourceProvider, model, provider, approval, thinking string) error
 
 // sessionsPrompt sends a follow-up prompt to an existing session.
 //
@@ -229,7 +233,7 @@ func (r *Runtime) sessionsPrompt(ctx context.Context, args map[string]any) (*jsk
 	provider, _ := args["provider"].(string)
 	thinking, _ := args["thinking_level"].(string)
 	requested, _ := args["approval_mode"].(string)
-	source := r.callerSource()
+	source, sourceProvider := r.callerIdentity()
 
 	if thinking != "" {
 		checkModel, checkProvider := model, provider
@@ -254,7 +258,7 @@ func (r *Runtime) sessionsPrompt(ctx context.Context, args map[string]any) (*jsk
 		return nil, err
 	}
 
-	queued, err := r.prompt(id, text, source, model, provider, approval, thinking)
+	queued, err := r.prompt(id, text, source, sourceProvider, model, provider, approval, thinking)
 	if err != nil {
 		return nil, err
 	}
@@ -317,20 +321,20 @@ func (r *Runtime) sessionsClearQueue(_ context.Context, args map[string]any) (*j
 	return marshalResult(map[string]any{"session_id": id, "cleared": cleared})
 }
 
-// callerSource tags a prompt with the calling session's title so the receiving
-// chat shows who sent it. The model never supplies this — it is a fact about
-// the caller, not a claim the caller makes.
-func (r *Runtime) callerSource() string {
+// callerIdentity tags a prompt with the calling session's title and provider
+// so the receiving chat shows who sent it. The model never supplies this —
+// it is a fact about the caller, not a claim the caller makes.
+func (r *Runtime) callerIdentity() (string, string) {
 	if r.sessionID == "" {
-		return ""
+		return "", ""
 	}
 	caller, err := r.sessions.Header(r.sessionID)
 	if err != nil || caller == nil {
-		return ""
+		return "", ""
 	}
 	title := caller.Title
 	if title == "" {
 		title = "Untitled session"
 	}
-	return "Message from " + title
+	return "Message from " + title, caller.Provider
 }

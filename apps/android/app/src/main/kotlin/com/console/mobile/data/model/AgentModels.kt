@@ -65,6 +65,8 @@ data class UserMessage(
     val approvalMode: String? = null,
     /** Server-initiated turn source ("automation", "webhook"); null for user-typed prompts. */
     val source: String? = null,
+    /** Provider of the session that sent an inter-session prompt, alongside a "Message from <title>" source. */
+    val sourceProvider: String? = null,
     /** Server-resolved display text (file-comment blocks stripped); null for live messages. */
     val displayText: String? = null,
     /** Server-resolved mention chips; empty for live messages. */

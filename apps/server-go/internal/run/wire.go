@@ -74,6 +74,9 @@ func QueuedPromptToProto(qp *types.QueuedPrompt) *consolev1.QueuedPrompt {
 	if qp.ApprovalMode != "" {
 		out.ApprovalMode = &qp.ApprovalMode
 	}
+	if qp.SourceProvider != "" {
+		out.SourceProvider = &qp.SourceProvider
+	}
 	return out
 }
 
@@ -277,6 +280,9 @@ func WireFrame(e loop.Event) (string, any, bool) {
 		frame := map[string]any{"type": "turnStart", "prompt": e.Text}
 		if e.Source != "" {
 			frame["source"] = e.Source
+		}
+		if e.SourceProvider != "" {
+			frame["sourceProvider"] = e.SourceProvider
 		}
 		// The full user message rides along so clients that did not send
 		// this turn locally (a drain, a steer, a replay after reconnect)

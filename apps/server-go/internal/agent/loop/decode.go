@@ -37,6 +37,7 @@ type rawUserMessage struct {
 	Content      string               `json:"content"`
 	Synthetic    bool                 `json:"synthetic"`
 	Source       string               `json:"source"`
+	SourceProvider string           `json:"sourceProvider"`
 	ApprovalMode string               `json:"approvalMode"`
 	WakeLabel    string               `json:"wakeLabel"`
 	PromptUpdate string               `json:"promptUpdate"`
@@ -272,6 +273,7 @@ func MessageFromSplit(skeleton []byte, parts []msgparts.Part) (any, error) {
 			Content:      root.User.Content,
 			Synthetic:    root.User.Synthetic,
 			Source:       root.User.Source,
+			SourceProvider: root.User.SourceProvider,
 			ApprovalMode: root.User.ApprovalMode,
 			WakeLabel:    root.User.WakeLabel,
 			PromptUpdate: root.User.PromptUpdate,

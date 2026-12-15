@@ -175,6 +175,7 @@ impl AgentMessage {
             created_at,
             approval_mode: u.approval_mode.clone(),
             source: u.source.clone(),
+            source_provider: u.source_provider.clone(),
             display_text: None,
             mentions: Vec::new(),
         }
@@ -240,6 +241,7 @@ impl AgentMessage {
                 created_at: msg.created_at,
                 approval_mode: u.approval_mode,
                 source: u.source,
+                source_provider: u.source_provider,
                 display_text: u.display_text,
                 mentions: u.mentions,
             }),
@@ -311,6 +313,14 @@ pub enum AgentMessage {
         approval_mode: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         source: Option<String>,
+        /// Provider of the session that sent an inter-session prompt,
+        /// alongside a "Message from <title>" source.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            rename = "sourceProvider"
+        )]
+        source_provider: Option<String>,
         /// Server-resolved display text (file-comment blocks stripped).
         /// Present on loaded turns; absent for live/optimistic messages.
         #[serde(

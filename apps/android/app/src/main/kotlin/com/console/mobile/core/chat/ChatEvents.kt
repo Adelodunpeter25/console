@@ -270,7 +270,7 @@ fun applyChatEvent(
                         createdAt = now,
                         userMessage =
                             wireUser?.toUiUserMessage(newMessageId(), now)
-                                ?: UserMessage(id = newMessageId(), createdAt = now, content = prompt, source = event.source),
+                                ?: UserMessage(id = newMessageId(), createdAt = now, content = prompt, source = event.source, sourceProvider = event.sourceProvider),
                         run = RunActivityState(runId = newMessageId(), startedAt = now, status = RunStatus.Working),
                     )
                 return closed.copy(

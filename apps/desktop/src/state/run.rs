@@ -158,6 +158,7 @@ impl ConsoleDesktopApp {
             attachments: console_core::queued_attachments_to_proto(dq.attachments.clone()),
             annotations: console_core::queued_annotations_to_proto(dq.annotations.clone()),
             created_at: chrono::Utc::now().to_rfc3339(),
+            source_provider: None,
         };
         self.add_queued_prompt_for_session(&session_id, queued_item);
         self.update_sessions(|sessions| {
@@ -550,6 +551,7 @@ impl ConsoleDesktopApp {
             created_at: Some(chrono::Utc::now().timestamp()),
             approval_mode: approval_mode.clone(),
             source: None,
+            source_provider: None,
             display_text: None,
             mentions: Vec::new(),
         };
@@ -1121,6 +1123,7 @@ impl ConsoleDesktopApp {
             AgentSessionEvent::TurnStart {
                 prompt,
                 source: event_source,
+                source_provider: event_source_provider,
                 user_message,
             } => {
                 self.set_agent_notice_for_session(run_session_id, None);
@@ -1148,6 +1151,7 @@ impl ConsoleDesktopApp {
                                 created_at: Some(now),
                                 approval_mode: None,
                                 source: event_source.clone(),
+                                source_provider: event_source_provider.clone(),
                                 display_text: None,
                                 mentions: Vec::new(),
                             },

@@ -1344,6 +1344,7 @@ impl ConsoleDesktopApp {
             created_at: Some(chrono::Utc::now().timestamp()),
             approval_mode: Some(approval_mode.value().to_string()),
             source: None,
+            source_provider: None,
             display_text: None,
             mentions: Vec::new(),
         };

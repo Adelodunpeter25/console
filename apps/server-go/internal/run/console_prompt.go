@@ -7,8 +7,8 @@ import (
 
 // PromptSession is promptSession for callers outside the package (tests and
 // any other service that needs the same start-or-queue behaviour).
-func (s *Service) PromptSession(sessionID, text, source, modelID, provider, approval, thinking string) (bool, error) {
-	return s.promptSession(sessionID, text, source, modelID, provider, approval, thinking)
+func (s *Service) PromptSession(sessionID, text, source, sourceProvider, modelID, provider, approval, thinking string) (bool, error) {
+	return s.promptSession(sessionID, text, source, sourceProvider, modelID, provider, approval, thinking)
 }
 
 // promptSession delivers a follow-up prompt to an existing session on behalf
@@ -16,12 +16,12 @@ func (s *Service) PromptSession(sessionID, text, source, modelID, provider, appr
 // the prompt staged so it runs when the current run settles.
 //
 // A busy session queues the prompt behind any the user already staged.
-func (s *Service) promptSession(sessionID, text, source, modelID, provider, approval, thinking string) (queued bool, err error) {
-	return s.promptSessionWithSource(sessionID, text, source, modelID, provider, approval, thinking)
+func (s *Service) promptSession(sessionID, text, source, sourceProvider, modelID, provider, approval, thinking string) (queued bool, err error) {
+	return s.promptSessionWithSource(sessionID, text, source, sourceProvider, modelID, provider, approval, thinking)
 }
 
-func (s *Service) promptSessionWithSource(sessionID, text, source, modelID, provider, approval, thinking string) (queued bool, err error) {
-	dto := Prompt{Text: text, Source: source, ModelID: modelID, Provider: provider, ApprovalMode: approval, Thinking: thinking}
+func (s *Service) promptSessionWithSource(sessionID, text, source, sourceProvider, modelID, provider, approval, thinking string) (queued bool, err error) {
+	dto := Prompt{Text: text, Source: source, SourceProvider: sourceProvider, ModelID: modelID, Provider: provider, ApprovalMode: approval, Thinking: thinking}
 
 	if !s.IsActive(sessionID) {
 		_, err := s.StartRun(sessionID, dto)

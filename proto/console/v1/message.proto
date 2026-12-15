@@ -90,6 +90,10 @@ message AgentUserMessage {
   // for transcript turns; absent in stored rows and live submit payloads.
   optional string display_text = 10;
   repeated MessageMention mentions = 11;
+  // Provider of the session that sent this prompt (inter-session messages
+  // only, alongside a "Message from <title>" source), so clients can show
+  // the sender's provider mark next to that title. Absent on older rows.
+  optional string source_provider = 12;
 }
 
 message TextPart {

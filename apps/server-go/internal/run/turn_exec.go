@@ -117,6 +117,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		Annotations:  dto.Annotations,
 		Synthetic:    dto.Synthetic,
 		Source:       dto.Source,
+		SourceProvider: dto.SourceProvider,
 		ApprovalMode: string(mode),
 		WakeLabel:    wakeLabel,
 	}
@@ -434,7 +435,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		hub.Broadcast(loop.Event{Kind: loop.EventTurnStart})
 		s.notifyResumed(sessionID, wakeMessage(dto.woken))
 	} else {
-		hub.Broadcast(loop.Event{Kind: loop.EventTurnStart, Text: dto.Text, Source: dto.Source, User: &user})
+		hub.Broadcast(loop.Event{Kind: loop.EventTurnStart, Text: dto.Text, Source: dto.Source, SourceProvider: dto.SourceProvider, User: &user})
 		if dto.Source != "" && turn.Index == 0 {
 			label := "Scheduled automation running"
 			if dto.Source == "webhook" {

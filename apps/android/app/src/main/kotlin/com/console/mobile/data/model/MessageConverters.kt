@@ -37,6 +37,7 @@ internal fun console.v1.AgentUserMessage.toUiUserMessage(
         contextFiles = context_files,
         approvalMode = approval_mode,
         source = source,
+        sourceProvider = source_provider,
     )
 
 private fun console.v1.BrowserAnnotation.toUi(): BrowserAnnotation =
@@ -122,6 +123,7 @@ fun WireMessage.toUi(): AgentMessage? =
                 contextFiles = event.value.context_files,
                 approvalMode = event.value.approval_mode,
                 source = event.value.source,
+                sourceProvider = event.value.source_provider,
                 displayText = event.value.display_text,
                 mentions = event.value.mentions.map { m ->
                     ResolvedMention(

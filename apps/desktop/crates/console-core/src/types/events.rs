@@ -217,6 +217,8 @@ pub enum AgentSessionEvent {
         prompt: String,
         #[serde(default)]
         source: Option<String>,
+        #[serde(default, rename = "sourceProvider")]
+        source_provider: Option<String>,
         /// Full user message (attachments, annotations, context files,
         /// approval mode) so turns this client did not send locally —
         /// drained queued prompts, steers, replays — paint completely.

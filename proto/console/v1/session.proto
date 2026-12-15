@@ -207,6 +207,9 @@ message QueuedPrompt {
   optional string approval_mode = 9;
   optional string thinking_level = 10;
   string created_at = 11;
+  // Provider of the session that sent this prompt; mirrors
+  // AgentUserMessage.source_provider so a drained queue row keeps it.
+  optional string source_provider = 12;
 }
 
 // Subagent lifecycle EVENT frames (Phase 4, fifth slice). Fields are

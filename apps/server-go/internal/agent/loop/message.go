@@ -92,6 +92,10 @@ type UserMessage struct {
 	// Source tags server-initiated turns (e.g. "automation", "webhook") so
 	// transcripts distinguish them from user-typed prompts.
 	Source string `json:"source,omitempty"`
+	// SourceProvider is the provider of the session that sent an
+	// inter-session prompt ("Message from <title>"), so clients can show
+	// the sender's mark. Display only; never sent to a model.
+	SourceProvider string `json:"sourceProvider,omitempty"`
 	// ApprovalMode is the mode the turn ran under, kept for display only.
 	ApprovalMode string `json:"approvalMode,omitempty"`
 	// WakeLabel is the human label for a synthetic wake turn.

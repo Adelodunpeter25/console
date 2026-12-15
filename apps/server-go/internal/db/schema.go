@@ -472,6 +472,7 @@ func InitSessionDB(db *sql.DB, path string) error {
 			provider TEXT,
 			approval_mode TEXT,
 			source TEXT,
+			source_provider TEXT,
 			created_at INTEGER NOT NULL
 		);
 		INSERT OR IGNORE INTO session_queue
@@ -534,6 +535,19 @@ func InitSessionDB(db *sql.DB, path string) error {
 	}
 	if queueSourceCount == 0 {
 		if _, err := db.Exec(`ALTER TABLE session_queue ADD COLUMN source TEXT`); err != nil {
+			return err
+		}
+	}
+
+	// Additive migration: source_provider rides along with source.
+	var queueSourceProviderCount int
+	if err := db.QueryRow(
+		`SELECT COUNT(*) FROM pragma_table_info('session_queue') WHERE name = 'source_provider'`,
+	).Scan(&queueSourceProviderCount); err != nil {
+		return err
+	}
+	if queueSourceProviderCount == 0 {
+		if _, err := db.Exec(`ALTER TABLE session_queue ADD COLUMN source_provider TEXT`); err != nil {
 			return err
 		}
 	}

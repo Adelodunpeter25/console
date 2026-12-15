@@ -116,6 +116,9 @@ func userToProto(m UserMessage) *consolev1.AgentUserMessage {
 	if m.Source != "" {
 		out.Source = &m.Source
 	}
+	if m.SourceProvider != "" {
+		out.SourceProvider = &m.SourceProvider
+	}
 	if m.WakeLabel != "" {
 		out.WakeLabel = &m.WakeLabel
 	}
@@ -305,7 +308,7 @@ func protoToInnerCalls(calls []*consolev1.InnerCall) []tools.InnerCall {
 }
 
 func protoToUser(m *consolev1.AgentUserMessage) UserMessage {
-	out := UserMessage{Role: RoleUser, Content: m.GetContent(), Synthetic: m.GetSynthetic(), Source: m.GetSource(), ApprovalMode: m.GetApprovalMode(), WakeLabel: m.GetWakeLabel(), PromptUpdate: m.GetPromptUpdate()}
+	out := UserMessage{Role: RoleUser, Content: m.GetContent(), Synthetic: m.GetSynthetic(), Source: m.GetSource(), SourceProvider: m.GetSourceProvider(), ApprovalMode: m.GetApprovalMode(), WakeLabel: m.GetWakeLabel(), PromptUpdate: m.GetPromptUpdate()}
 	out.ContextFiles = append(out.ContextFiles, m.GetContextFiles()...)
 	for _, a := range m.GetAttachments() {
 		out.Attachments = append(out.Attachments, ImageAttachment{

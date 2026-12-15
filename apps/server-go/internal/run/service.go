@@ -69,6 +69,9 @@ type Prompt struct {
 	// Source tags server-initiated turns (e.g. "automation", "webhook") so
 	// transcripts distinguish them from user-typed prompts.
 	Source string
+	// SourceProvider is the sending session's provider for inter-session
+	// prompts; rides along with Source, display only.
+	SourceProvider string
 	// woken lists the work that triggered a synthetic turn (wire event only).
 	woken []background.Work
 }
@@ -294,8 +297,8 @@ func (s *Service) SetConsoleServices(projects *projectssvc.ProjectService) {
 	}
 }
 
-func (s *Service) startConsoleSession(sessionID, text, source, modelID, provider, approval, thinking string) error {
-	_, err := s.StartRun(sessionID, Prompt{Text: text, Source: source, ModelID: modelID, Provider: provider, ApprovalMode: approval, Thinking: thinking})
+func (s *Service) startConsoleSession(sessionID, text, source, sourceProvider, modelID, provider, approval, thinking string) error {
+	_, err := s.StartRun(sessionID, Prompt{Text: text, Source: source, SourceProvider: sourceProvider, ModelID: modelID, Provider: provider, ApprovalMode: approval, Thinking: thinking})
 	return err
 }
 
