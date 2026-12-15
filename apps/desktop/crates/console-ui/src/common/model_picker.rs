@@ -435,10 +435,6 @@ impl RenderOnce for ModelDropdownMenu {
                                     .flex_col()
                                     .items_center()
                                     .justify_center()
-                                    .gap_y(px(4.0))
-                                    .when(!is_favorites, |el| {
-                                        el.child(app_icon(IconName::Star, 18.0, theme.text_ghost))
-                                    })
                                     .child(
                                         div()
                                             .text_size(px(11.5))
