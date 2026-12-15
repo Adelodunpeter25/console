@@ -451,6 +451,9 @@ pub struct ChatImage {
     cwd: Option<String>,
     preview: Option<ImagePreviewHandler>,
     centered: bool,
+    // Rendered-image bytes in the session store; preferred over the workspace
+    // path, which may have been moved or deleted since the card was made.
+    session_ref: Option<(String, String, String)>,
 }
 
 impl ChatImage {
@@ -468,6 +471,7 @@ impl ChatImage {
             cwd,
             preview: None,
             centered: false,
+            session_ref: None,
         }
     }
 
@@ -483,6 +487,11 @@ impl ChatImage {
 
     /// Center the image and its caption in the available width. Visual cards
     /// and assistant markdown images use this; composer bubbles stay left-aligned.
+    pub fn session_ref(mut self, session_id: String, ref_id: String, mime_type: &str) -> Self {
+        self.session_ref = Some((session_id, ref_id, mime_type.to_owned()));
+        self
+    }
+
     pub fn centered(mut self) -> Self {
         self.centered = true;
         self
@@ -650,7 +659,20 @@ impl RenderOnce for ChatImage {
         let is_remote = is_remote_url(path);
         let is_data = is_data_uri(path);
 
-        let (display_key, state) = if is_remote {
+        let ref_state = self.session_ref.as_ref().and_then(|(session, ref_id, mime)| {
+            session_image_state(session, ref_id, mime, cx)
+        });
+        let use_ref = matches!(
+            ref_state,
+            Some(WorkspaceImageState::Ready { .. } | WorkspaceImageState::Loading)
+        );
+        let (display_key, state) = if use_ref {
+            let (session, ref_id, _) = self.session_ref.as_ref().expect("ref state");
+            (
+                Arc::from(session_image_key(session, ref_id)),
+                ref_state,
+            )
+        } else if is_remote {
             (Arc::<str>::from(path), None)
         } else if is_data {
             let (key, st) = cached_data_uri_state(path);

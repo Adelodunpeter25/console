@@ -207,7 +207,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		case "readFile", "read_file":
 			toolList = append(toolList, tools.NewReadFileTool(s.ReadFileToolOptions(model, providerID, modelID, header.Cwd, pins)))
 		case "renderImage":
-			toolList = append(toolList, tools.NewRenderImageTool(header.Cwd))
+			toolList = append(toolList, tools.NewRenderImageTool(header.Cwd, sessionID, s.sessions.StoreImage))
 		case "listDir":
 			toolList = append(toolList, tools.NewListDirTool(header.Cwd))
 		case "writeFile":

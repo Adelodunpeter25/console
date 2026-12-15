@@ -4,18 +4,18 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"io"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/MoeForge/moego/base64"
 	"github.com/MoeForge/moego/json"
 
 	imageutil "github.com/Adelodunpeter25/console/apps/server-go/internal/utils/image"
 )
 
-const maxTitleRunes = 200
+var maxTitleRunes = 200
 
 type renderImageInput struct {
 	Path  string `json:"path" jsonschema:"required,description=Workspace image path, file:// path, http(s):// URL, or data:image/... URI."`
@@ -23,22 +23,24 @@ type renderImageInput struct {
 }
 
 // RenderImage is the unbound default instance used by DefaultTools().
-var RenderImage = NewRenderImageTool("")
+var RenderImage = NewRenderImageTool("", "", nil)
 
-// NewRenderImageTool returns the renderImage tool bound to cwd.
-func NewRenderImageTool(cwd string) Tool {
+// NewRenderImageTool returns the renderImage tool bound to cwd. When store is
+// set, local images are copied into the session's image store so the card
+// keeps working after the workspace file is moved or deleted.
+func NewRenderImageTool(cwd, sessionID string, store func(sessionID string, body []byte) (string, error)) Tool {
 	return NewTool(
 		"renderImage",
 		"Render an image inline in the chat for the user. Accepts a workspace image path, file:// path, http(s):// URL, or data:image/... URI, with an optional title.",
 		TierRead,
 		func(_ context.Context, in renderImageInput) (any, error) {
-			return executeRenderImage(cwd, in)
+			return executeRenderImage(cwd, sessionID, store, in)
 		},
 	)
 }
 
-func executeRenderImage(cwd string, in renderImageInput) (any, error) {
-	target, label, err := resolveRenderImageTarget(cwd, in.Path)
+func executeRenderImage(cwd, sessionID string, store func(sessionID string, body []byte) (string, error), in renderImageInput) (any, error) {
+	target, label, body, mime, err := resolveRenderImageTarget(cwd, in.Path)
 	if err != nil {
 		return nil, err
 	}
@@ -50,6 +52,14 @@ func executeRenderImage(cwd string, in renderImageInput) (any, error) {
 	block := map[string]any{
 		"type": "image",
 		"path": target,
+	}
+	if store != nil && len(body) > 0 {
+		if ref, storeErr := store(sessionID, body); storeErr == nil && ref != "" {
+			block["ref"] = ref
+			if mime != "" {
+				block["mimeType"] = mime
+			}
+		}
 	}
 
 	spec := map[string]any{
@@ -76,67 +86,85 @@ func executeRenderImage(cwd string, in renderImageInput) (any, error) {
 	}, nil
 }
 
-func resolveRenderImageTarget(cwd, rawPath string) (target string, label string, err error) {
+func resolveRenderImageTarget(cwd, rawPath string) (target string, label string, body []byte, mime string, err error) {
 	p := strings.TrimSpace(rawPath)
 	if p == "" {
-		return "", "", NewToolError("path is required")
+		return "", "", nil, "", NewToolError("path is required")
 	}
 
 	lower := strings.ToLower(p)
 	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
 		u, parseErr := url.Parse(p)
 		if parseErr != nil || u.Host == "" {
-			return "", "", NewToolError("invalid image URL %q", p)
+			return "", "", nil, "", NewToolError("invalid image URL %q", p)
 		}
 		name := filepath.Base(u.Path)
 		if name == "" || name == "." || name == "/" {
 			name = u.Host
 		}
-		return p, name, nil
+		return p, name, nil, "", nil
 	}
 
 	if strings.HasPrefix(lower, "data:") {
 		if !strings.HasPrefix(lower, "data:image/") {
-			return "", "", NewToolError("data URI must have an image/* media type")
+			return "", "", nil, "", NewToolError("data URI must have an image/* media type")
 		}
 		if len(p) > readMaxImageBytes {
-			return "", "", NewToolError("data URI exceeds %d byte limit", readMaxImageBytes)
+			return "", "", nil, "", NewToolError("data URI exceeds %d byte limit", readMaxImageBytes)
 		}
-		return p, "inline image", nil
+		decoded := dataURIBody(p)
+		return p, "inline image", decoded.body, decoded.mime, nil
 	}
 
 	abs := resolveImagePath(p, cwd)
 	if abs == "" {
-		return "", "", NewToolError("cannot resolve image path %q", p)
+		return "", "", nil, "", NewToolError("cannot resolve image path %q", p)
 	}
 	info, statErr := os.Stat(abs)
 	if statErr != nil {
-		return "", "", NewToolError("cannot read %s: %v", p, statErr)
+		return "", "", nil, "", NewToolError("cannot read %s: %v", p, statErr)
 	}
 	if info.IsDir() {
-		return "", "", NewToolError("%s is a directory, not an image", p)
+		return "", "", nil, "", NewToolError("%s is a directory, not an image", p)
 	}
 	if info.Size() > readMaxImageBytes {
-		return "", "", NewToolError("%s is %d bytes, over the %d byte limit", p, info.Size(), readMaxImageBytes)
+		return "", "", nil, "", NewToolError("%s is %d bytes, over the %d byte limit", p, info.Size(), readMaxImageBytes)
 	}
+	data, readErr := os.ReadFile(abs)
+	if readErr != nil {
+		return "", "", nil, "", NewToolError("cannot read %s: %v", p, readErr)
+	}
+	n := len(data)
+	if n > 512 {
+		n = 512
+	}
+	head := data[:n]
+	mime = imageutil.SniffMime(head)
+	if mime == "" && looksLikeSVG(abs, head) {
+		mime = "image/svg+xml"
+	}
+	if mime == "" {
+		return "", "", nil, "", NewToolError("%s is not a supported image (png, jpeg, gif, webp, svg)", p)
+	}
+	return abs, filepath.Base(abs), data, mime, nil
+}
 
-	f, openErr := os.Open(abs)
-	if openErr != nil {
-		return "", "", NewToolError("cannot open %s: %v", p, openErr)
-	}
-	defer f.Close()
+type dataURIParts struct {
+	body []byte
+	mime string
+}
 
-	var prefix [512]byte
-	n, readErr := io.ReadFull(f, prefix[:])
-	if readErr != nil && readErr != io.EOF && readErr != io.ErrUnexpectedEOF {
-		return "", "", NewToolError("cannot read %s: %v", p, readErr)
+func dataURIBody(p string) dataURIParts {
+	comma := strings.Index(p, ",")
+	if comma < 0 {
+		return dataURIParts{}
 	}
-	head := prefix[:n]
-	if imageutil.SniffMime(head) == "" && !looksLikeSVG(abs, head) {
-		return "", "", NewToolError("%s is not a supported image (png, jpeg, gif, webp, svg)", p)
+	mime := strings.TrimSpace(strings.SplitN(p[len("data:"):comma], ";", 2)[0])
+	body, err := base64.StdEncoding.DecodeString(p[comma+1:])
+	if err != nil {
+		return dataURIParts{mime: mime}
 	}
-
-	return abs, filepath.Base(abs), nil
+	return dataURIParts{body: body, mime: mime}
 }
 
 func looksLikeSVG(path string, head []byte) bool {

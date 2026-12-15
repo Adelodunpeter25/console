@@ -22,6 +22,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -52,6 +53,7 @@ private val FAILED_HEIGHT_DP = 72.dp
 private fun ImageNotice(
     text: String,
     height: androidx.compose.ui.unit.Dp,
+    onClick: (() -> Unit)? = null,
 ) {
     Box(
         modifier =
@@ -60,10 +62,11 @@ private fun ImageNotice(
                 .widthIn(max = MAX_WIDTH_DP.dp)
                 .height(height)
                 .clip(RoundedCornerShape(8.dp))
-                .background(NewTheme.Raised),
+                .background(NewTheme.Raised)
+                .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = NewTheme.TextMuted, fontSize = 12.sp)
+        Text(text, color = NewTheme.TextMuted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -81,7 +84,7 @@ fun InlineChatImage(
         value = ChatImageLoader.loadInline(data)?.let { ImageLoad.Ready(it) } ?: ImageLoad.Failed
     }
     var preview by remember { mutableStateOf<Any?>(null) }
-    ChatImageSlot(load, key, contentDescription, onClick = { preview = it })
+    ChatImageSlot(load, key, contentDescription, onClick = { preview = it }, failedLabel = "Image unavailable")
     preview?.let { ImagePreviewDialog(image = it, onDismiss = { preview = null }) }
 }
 
@@ -99,16 +102,19 @@ internal fun ChatImageSlot(
     key: String,
     contentDescription: String?,
     onClick: (Any) -> Unit,
+    failedLabel: String = "Image unavailable",
+    onRetry: (() -> Unit)? = null,
 ) {
     when (load) {
-        ImageLoad.Failed -> ImageNotice("Image unavailable", FAILED_HEIGHT_DP)
+        ImageLoad.Failed -> ImageNotice(failedLabel, FAILED_HEIGHT_DP, onClick = onRetry)
         ImageLoad.Loading -> ImageNotice("Loading image…", UNKNOWN_HEIGHT_DP)
         is ImageLoad.Ready -> {
             val density = LocalDensity.current
             var size by remember(key) { mutableStateOf(ChatImageLoader.sizeOf(key)) }
-            var failed by remember(key) { mutableStateOf(false) }
+            // Keyed on the model too, so a refetched image (retry) gets a fresh decode attempt.
+            var failed by remember(key, load.model) { mutableStateOf(false) }
             if (failed) {
-                ImageNotice("Image unavailable", FAILED_HEIGHT_DP)
+                ImageNotice(failedLabel, FAILED_HEIGHT_DP, onClick = onRetry)
                 return
             }
             AsyncImage(
@@ -121,7 +127,10 @@ internal fun ChatImageSlot(
                         .build(),
                 contentDescription = contentDescription,
                 contentScale = ContentScale.Fit,
-                onError = { failed = true },
+                onError = { result ->
+                    android.util.Log.w("ChatImageLoader", "decode image $key failed", result.result.throwable)
+                    failed = true
+                },
                 onSuccess = { state ->
                     val image = state.result.image
                     ChatImageLoader.rememberSize(key, image.width, image.height)

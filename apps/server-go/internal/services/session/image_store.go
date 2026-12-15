@@ -18,12 +18,14 @@ package session
 import (
 	"crypto/sha256"
 	"database/sql"
+	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"github.com/MoeForge/moego/json"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -35,6 +37,10 @@ import (
 // delete it. A write puts the file down before its row commits, so a younger
 // file may belong to a message still being saved.
 var ImageSweepGrace = time.Hour
+
+// visualRefPattern finds session-store refs carried by visual cards, which
+// live in the message skeleton, not in message_parts meta.
+var visualRefPattern = regexp.MustCompile("\"ref\"\\s*:\\s*\"([0-9a-f]{64})\"")
 
 type imageStore struct{ dir string }
 
@@ -200,6 +206,60 @@ func (st *imageStore) sweep(used map[string]bool, grace time.Duration) (removed 
 	return removed, nil
 }
 
+// addVisualRefsInUse marks every ref a visual card in the skeleton points
+// at as still in use, so the sweep never deletes bytes a card needs.
+func addVisualRefsInUse(conn *sql.DB, used map[string]bool) {
+	rows, err := conn.Query(`SELECT skeleton FROM messages WHERE skeleton LIKE '%"visual"%'`)
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var sk sql.NullString
+		if err := rows.Scan(&sk); err != nil || !sk.Valid {
+			continue
+		}
+		// Embedded-JSON specs carry the ref in plain sight; base64-wrapped
+		// specs (the protojson form) need decoding first.
+		for _, m := range visualRefPattern.FindAllStringSubmatch(sk.String, -1) {
+			used[m[1]] = true
+		}
+		addVisualSpecRefs(sk.String, used)
+	}
+}
+
+// addVisualSpecRefs extracts refs from base64-wrapped visual specs.
+func addVisualSpecRefs(skeleton string, used map[string]bool) {
+	var root struct {
+		ToolResult *struct {
+			Results []struct {
+				Visual *struct {
+					Spec json.RawMessage `json:"spec"`
+				} `json:"visual"`
+			} `json:"results"`
+		} `json:"toolResult"`
+	}
+	if err := json.Unmarshal([]byte(skeleton), &root); err != nil || root.ToolResult == nil {
+		return
+	}
+	for _, res := range root.ToolResult.Results {
+		if res.Visual == nil || len(res.Visual.Spec) == 0 {
+			continue
+		}
+		var b64 string
+		if err := json.Unmarshal(res.Visual.Spec, &b64); err != nil {
+			continue // embedded JSON object: covered by the regex scan above
+		}
+		decoded, err := base64.StdEncoding.DecodeString(b64)
+		if err != nil {
+			continue
+		}
+		for _, m := range visualRefPattern.FindAllStringSubmatch(string(decoded), -1) {
+			used[m[1]] = true
+		}
+	}
+}
+
 // sweepImages deletes this session's image files that no part refers to any
 // more. It is best effort: a failure only leaves files behind for the next sweep.
 func (s *Service) sweepImages(sessionID, projectID string, conn *sql.DB) {
@@ -227,6 +287,7 @@ func (s *Service) sweepImages(sessionID, projectID string, conn *sql.DB) {
 		slog.Warn("image sweep skipped", "session", sessionID, "error", err)
 		return
 	}
+	addVisualRefsInUse(conn, used)
 	if n, err := st.sweep(used, ImageSweepGrace); err != nil {
 		slog.Warn("image sweep failed", "session", sessionID, "error", err)
 	} else if n > 0 {

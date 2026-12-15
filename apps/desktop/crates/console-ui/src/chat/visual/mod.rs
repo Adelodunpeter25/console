@@ -11,6 +11,7 @@ use crate::theme::Theme;
 #[derive(IntoElement)]
 pub struct VisualCard {
     artifact: VisualArtifact,
+    session_id: Option<String>,
     #[allow(dead_code)]
     row: String,
     #[allow(dead_code)]
@@ -18,6 +19,12 @@ pub struct VisualCard {
 }
 
 impl VisualCard {
+    /// The chat the card belongs to, so ref-backed images fetch from its server.
+    pub fn session_id(mut self, session_id: Option<String>) -> Self {
+        self.session_id = session_id;
+        self
+    }
+
     pub fn new(
         row: impl Into<String>,
         artifact: VisualArtifact,
@@ -25,6 +32,7 @@ impl VisualCard {
     ) -> Self {
         Self {
             artifact,
+            session_id: None,
             row: row.into(),
             selection,
         }
@@ -60,12 +68,26 @@ impl RenderOnce for VisualCard {
                 }
                 for block in spec.blocks {
                     match block {
-                        VisualBlock::Image { path, alt } => {
-                            col = col.child(
+                        VisualBlock::Image {
+                            path,
+                            alt,
+                            ref_id,
+                            mime_type,
+                        } => {
+                            let mut image =
                                 crate::chat::image::ChatImage::new(path, None)
                                     .alt(alt.as_deref().map(str::to_owned))
-                                    .centered(),
-                            );
+                                    .centered();
+                            if let (Some(session), Some(ref_id)) =
+                                (self.session_id.as_deref(), ref_id.as_deref())
+                            {
+                                image = image.session_ref(
+                                    session.to_owned(),
+                                    ref_id.to_owned(),
+                                    mime_type.as_deref().unwrap_or("image/png"),
+                                );
+                            }
+                            col = col.child(image);
                         }
                     }
                 }

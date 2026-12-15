@@ -541,3 +541,13 @@ func (s *SessionService) GetQueuedPrompt(sessionID string) (*types.QueuedPrompt,
 func (s *SessionService) ClearQueuedPrompt(sessionID string) error {
 	return s.inner.ClearQueuedPrompt(sessionID)
 }
+
+// StoreImage copies rendered-image bytes into the session's image store.
+func (s *SessionService) StoreImage(sessionID string, body []byte) (string, error) {
+	return s.inner.StoreImage(sessionID, body)
+}
+
+// CopyImagesInto re-stores a session's images in another session's store (fork).
+func (s *SessionService) CopyImagesInto(srcID, dstID string) error {
+	return s.inner.CopyImagesInto(srcID, dstID)
+}

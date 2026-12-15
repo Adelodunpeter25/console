@@ -21,6 +21,9 @@ pub enum VisualBlock {
     Image {
         path: Arc<str>,
         alt: Option<Arc<str>>,
+        // Session-store ref for rendered images; path remains the fallback.
+        ref_id: Option<Arc<str>>,
+        mime_type: Option<Arc<str>>,
     },
 }
 
@@ -47,9 +50,14 @@ struct WireVisualSpec {
 #[serde(tag = "type", rename_all = "camelCase")]
 enum WireVisualBlock {
     Image {
+        #[serde(default)]
         path: String,
         #[serde(default)]
         alt: Option<String>,
+        #[serde(default, rename = "ref")]
+        ref_id: Option<String>,
+        #[serde(default)]
+        mime_type: Option<String>,
     },
 }
 
@@ -70,9 +78,16 @@ pub fn parse_visual(artifact: &VisualArtifact) -> VisualParse {
                             .blocks
                             .into_iter()
                             .map(|block| match block {
-                                WireVisualBlock::Image { path, alt } => VisualBlock::Image {
+                                WireVisualBlock::Image {
+                                    path,
+                                    alt,
+                                    ref_id,
+                                    mime_type,
+                                } => VisualBlock::Image {
                                     path: Arc::from(path.as_str()),
                                     alt: alt.map(|value| Arc::from(value.as_str())),
+                                    ref_id: ref_id.map(|value| Arc::from(value.as_str())),
+                                    mime_type: mime_type.map(|value| Arc::from(value.as_str())),
                                 },
                             })
                             .collect(),

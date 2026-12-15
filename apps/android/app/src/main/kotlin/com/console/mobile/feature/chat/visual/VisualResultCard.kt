@@ -63,7 +63,7 @@ fun VisualResultCard(
                     }
                     parsed.spec.blocks.forEach { block ->
                         when (block) {
-                            is VisualBlock.Image -> WorkspaceImage(path = block.path, alt = block.alt)
+                            is VisualBlock.Image -> WorkspaceImage(path = block.path, alt = block.alt, ref = block.ref)
                         }
                     }
                 }

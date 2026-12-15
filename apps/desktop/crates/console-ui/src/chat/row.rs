@@ -374,6 +374,7 @@ fn render_run_block(
         })
         .collect();
     let visual_selection = view_ref.selection.clone();
+    let visual_session_id = view_ref.session_id.clone();
     let on_open_browser = view_ref.on_open_html_browser.clone();
     let on_open_editor = view_ref.on_open_html_editor.clone();
     let wheel_list = view_ref.list_state.clone();
@@ -412,6 +413,7 @@ fn render_run_block(
         .child(segment)
         .children(visuals.into_iter().map(|(call_id, visual)| {
             crate::chat::visual::VisualCard::new(call_id, visual, visual_selection.clone())
+                .session_id(visual_session_id.clone())
         }))
         .children(htmls.into_iter().map(|(call_id, html)| {
             crate::chat::html::HtmlCard::new(

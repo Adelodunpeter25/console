@@ -240,6 +240,12 @@ class ChatServerRouter(
 
     fun apiFor(sessionId: String): ConsoleApi = (connectionFor(sessionId) ?: throw ApiException("No server is saved.")).api
 
+    /** The chat's api, waiting while no server lists it yet (see awaitServerId). */
+    suspend fun awaitApiFor(sessionId: String): ConsoleApi? {
+        awaitServerId(sessionId)?.let { return apiForServer(it) }
+        return connectionFor(sessionId)?.api
+    }
+
     fun baseUrl(sessionId: String): String = (connectionFor(sessionId) ?: throw ApiException("No server is saved.")).baseUrl()
 
     fun authToken(sessionId: String): String? = connectionFor(sessionId)?.authToken()

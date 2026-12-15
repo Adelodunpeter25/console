@@ -5,7 +5,9 @@
     {
       "type": "image",
       "path": "/workspace/assets/chart.png",
-      "alt": "Quarterly revenue chart"
+      "alt": "Quarterly revenue chart",
+      "ref": "9e8d2bd90c6bbf343b276756aaec3a9d6bc34b73e469b643c608059b8e4ef63f",
+      "mimeType": "image/png"
     },
     { "type": "text", "text": "Captured from the run." }
   ]

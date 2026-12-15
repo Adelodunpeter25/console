@@ -76,13 +76,18 @@ class FsRepository(
             servers.requireApi(serverId).readFileRaw(path)
         }
 
-    /** The same, naming the chat; null when no server lists the chat yet. */
+    /**
+     * The same, naming the chat. Waits briefly for the owning server to be
+     * listed first: a chat restored before its server list arrives must not
+     * fail its images outright.
+     */
     suspend fun readFileRawForChat(
         sessionId: String,
         path: String,
     ): ByteArray =
         withContext(Dispatchers.IO) {
-            router.apiFor(sessionId).readFileRaw(path)
+            val api = router.awaitApiFor(sessionId) ?: throw com.console.mobile.data.api.ApiException("No server is saved for this chat yet.")
+            api.readFileRaw(path)
         }
 
     suspend fun deleteFile(

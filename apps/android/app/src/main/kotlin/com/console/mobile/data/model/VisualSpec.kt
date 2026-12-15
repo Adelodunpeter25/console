@@ -22,8 +22,10 @@ sealed interface VisualBlock {
     @Serializable
     @SerialName("image")
     data class Image(
-        val path: String,
+        val path: String = "",
         val alt: String? = null,
+        val ref: String? = null,
+        val mimeType: String? = null,
     ) : VisualBlock
 }
 

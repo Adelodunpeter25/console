@@ -3,12 +3,15 @@ package com.console.mobile.data.repo
 import android.graphics.BitmapFactory
 import android.util.Base64
 import com.console.mobile.AppContainer
+import com.console.mobile.data.api.ApiException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 
 private const val REF_PREFIX = "ref:"
 private const val MAX_CACHED_IMAGES = 32
@@ -24,6 +27,11 @@ private const val SAMPLES = 8
  */
 object ChatImageLoader {
     private val mutex = Mutex()
+
+    // Loads run here, never in a caller's scope: a chat row scrolling away
+    // cancels the row's produceState, and that must not cancel the fetch or
+    // the row comes back as a permanent failure.
+    private val loaderScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     // Evicted only in `cached`, so `cachedBytes` stays in step with the map.
     private val cache = LinkedHashMap<String, ByteArray>(MAX_CACHED_IMAGES, 0.75f, true)
@@ -66,8 +74,10 @@ object ChatImageLoader {
         data: String,
     ): String {
         val ref = refOf(data)
-        return if (ref != null) "session-ref:$ref" else inlineKey(data)
+        return if (ref != null) sessionRefKey(ref) else inlineKey(data)
     }
+
+    fun sessionRefKey(ref: String): String = "session-ref:$ref"
 
     fun workspaceKey(
         sessionId: String?,
@@ -82,13 +92,23 @@ object ChatImageLoader {
     ): ByteArray? {
         val ref = refOf(data)
         return if (ref != null) {
-            cached("session-ref:$ref") {
-                AppContainer.chatServerRouter.apiFor(sessionId).getSessionImage(sessionId, ref)
-            }
+            loadSessionRef(sessionId, ref)
         } else {
             loadInline(data)
         }
     }
+
+    suspend fun loadSessionRef(
+        sessionId: String,
+        ref: String,
+        forceRefresh: Boolean = false,
+    ): ByteArray? =
+        cached(sessionRefKey(ref), forceRefresh) {
+            val api =
+                AppContainer.chatServerRouter.awaitApiFor(sessionId)
+                    ?: throw ApiException("No server is saved for this chat yet.")
+            api.getSessionImage(sessionId, ref)
+        }
 
     suspend fun loadInline(data: String): ByteArray? =
         cached(inlineKey(data)) {
@@ -110,8 +130,9 @@ object ChatImageLoader {
     suspend fun loadWorkspace(
         sessionId: String?,
         path: String,
+        forceRefresh: Boolean = false,
     ): ByteArray? =
-        cached(workspaceKey(sessionId, path)) {
+        cached(workspaceKey(sessionId, path), forceRefresh) {
             if (sessionId != null) {
                 AppContainer.fsRepository.readFileRawForChat(sessionId, path)
             } else {
@@ -121,6 +142,7 @@ object ChatImageLoader {
 
     private suspend fun cached(
         key: String,
+        forceRefresh: Boolean = false,
         load: suspend () -> ByteArray?,
     ): ByteArray? {
         val mine = CompletableDeferred<ByteArray?>()
@@ -128,7 +150,7 @@ object ChatImageLoader {
         var waiter: CompletableDeferred<ByteArray?>? = null
         mutex.withLock {
             val cachedHit = cache[key]
-            if (cachedHit != null) {
+            if (cachedHit != null && !forceRefresh) {
                 hit = cachedHit
             } else {
                 val existing = inFlight[key]
@@ -138,27 +160,35 @@ object ChatImageLoader {
         hit?.let { return it }
         waiter?.let { return it.await() }
 
-        val bytes =
-            try {
-                withContext(Dispatchers.IO + NonCancellable) { load()?.also { recordSize(key, it) } }
-            } catch (e: Exception) {
-                android.util.Log.w("ChatImageLoader", "load image $key failed", e)
-                null
-            }
-        mutex.withLock {
-            if (inFlight[key] === mine) inFlight.remove(key)
-            if (bytes != null && !cache.containsKey(key)) {
-                cache[key] = bytes
-                cachedBytes += bytes.size
-                while ((cachedBytes > MAX_CACHED_BYTES || cache.size > MAX_CACHED_IMAGES) && cache.size > 1) {
-                    val eldest = cache.entries.first()
-                    cachedBytes -= eldest.value.size
-                    cache.remove(eldest.key)
+        // Runs in loaderScope even when the caller launched this from a
+        // produceState that a scroll just cancelled: awaiting the deferred
+        // below then only abandons this wait, never the fetch itself.
+        loaderScope.launch {
+            val bytes =
+                try {
+                    load()?.also { recordSize(key, it) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    android.util.Log.w("ChatImageLoader", "load image $key failed", e)
+                    null
+                }
+            mutex.withLock {
+                if (inFlight[key] === mine) inFlight.remove(key)
+                if (bytes != null) {
+                    val evicted = cache.put(key, bytes)
+                    cachedBytes += bytes.size - (evicted?.size ?: 0)
+                    while ((cachedBytes > MAX_CACHED_BYTES || cache.size > MAX_CACHED_IMAGES) && cache.size > 1) {
+                        val eldest = cache.entries.first()
+                        if (eldest.key == key) break
+                        cachedBytes -= eldest.value.size
+                        cache.remove(eldest.key)
+                    }
                 }
             }
+            mine.complete(bytes)
         }
-        mine.complete(bytes)
-        return bytes
+        return mine.await()
     }
 
     /** A fixed number of samples keeps cache keys cheap for large base64 strings. */

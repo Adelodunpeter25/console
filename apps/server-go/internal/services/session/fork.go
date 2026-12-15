@@ -228,6 +228,9 @@ func (s *Service) Fork(sourceID, messageID string) (types.SessionHeader, error) 
 		return types.SessionHeader{}, err
 	}
 
+	// Visual-card and attachment refs must resolve in the copy's own store.
+	_ = s.CopyImagesInto(sourceID, newID)
+
 	return types.SessionHeader{
 		ID: newID, Title: title, Cwd: src.Cwd, ProjectID: src.ProjectID,
 		ModelID: src.ModelID, Provider: src.Provider,

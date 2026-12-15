@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -24,15 +25,17 @@ import com.console.mobile.ui.theme.NewTheme
 val LocalChatSessionId = androidx.compose.runtime.compositionLocalOf<String?> { null }
 
 /**
- * A workspace image for chat: `path` is resolved against the session cwd and
- * fetched through the authenticated fs raw endpoint, then decoded by Coil.
- * Bounded height, alt caption, and a quiet fallback when the fetch fails.
+ * A workspace image for chat. When the card carries a session-store ref the
+ * bytes are fetched by ref, so they survive the workspace file being moved or
+ * deleted; otherwise the path is resolved against the session cwd and fetched
+ * through the authenticated fs raw endpoint, then decoded by Coil.
  */
 @Composable
 fun WorkspaceImage(
     path: String,
     alt: String?,
     modifier: Modifier = Modifier,
+    ref: String? = null,
 ) {
     val trimmed = path.trim()
     val isData = trimmed.startsWith("data:", ignoreCase = true)
@@ -44,23 +47,38 @@ fun WorkspaceImage(
     val chatId = LocalChatSessionId.current
     val key =
         when {
+            ref != null && chatId != null -> ChatImageLoader.sessionRefKey(ref)
             !isDirectModel -> ChatImageLoader.workspaceKey(chatId, absPath)
             isData -> ChatImageLoader.dataUriKey(trimmed)
             else -> trimmed
         }
-    val load by produceState<ImageLoad>(ImageLoad.Loading, absPath, chatId, isDirectModel) {
+    var attempt by remember(absPath, chatId, ref) { mutableIntStateOf(0) }
+    val load by produceState<ImageLoad>(ImageLoad.Loading, absPath, chatId, isDirectModel, ref, attempt) {
         value =
-            if (isDirectModel) {
-                ImageLoad.Ready(trimmed)
-            } else {
-                ChatImageLoader.loadWorkspace(chatId, absPath)?.let { ImageLoad.Ready(it) } ?: ImageLoad.Failed
+            when {
+                isDirectModel -> ImageLoad.Ready(trimmed)
+                ref != null && chatId != null ->
+                    ChatImageLoader.loadSessionRef(chatId, ref, forceRefresh = attempt > 0)?.let { ImageLoad.Ready(it) }
+                        ?: ImageLoad.Failed
+                else ->
+                    ChatImageLoader.loadWorkspace(chatId, absPath, forceRefresh = attempt > 0)?.let { ImageLoad.Ready(it) }
+                        ?: ImageLoad.Failed
             }
     }
     val caption = alt?.takeIf { it.isNotBlank() }.orEmpty()
     var preview by remember { mutableStateOf<Any?>(null) }
+    val fileName = absPath.substringAfterLast('/').takeIf { it.isNotBlank() } ?: "Image"
+    val failedLabel = "$fileName couldn't load — tap to retry"
 
     Column(modifier = modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        ChatImageSlot(load, key, caption, onClick = { preview = it })
+        ChatImageSlot(
+            load,
+            key,
+            caption,
+            onClick = { preview = it },
+            failedLabel = failedLabel,
+            onRetry = { attempt++ },
+        )
         if (caption.isNotBlank()) {
             Text(
                 caption,
