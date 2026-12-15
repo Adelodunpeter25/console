@@ -11,6 +11,7 @@ use std::rc::Rc;
 use console_core::types::agent::AskQuestionRequest;
 use console_core::types::{ContextSnapshot, UsageReport};
 use console_core::{Automation, BackgroundWork, QueuedPrompt, SubagentInfo, WebhookSubscription};
+use console_ui::PullRequestChip;
 use gpui::{Context, Window};
 
 use super::ConsoleDesktopApp;
@@ -38,6 +39,7 @@ pub(crate) struct PaneChatSnapshot {
     pub shells: Vec<BackgroundWork>,
     pub automations: Rc<[Automation]>,
     pub webhooks: Rc<[WebhookSubscription]>,
+    pub pull_requests: Rc<[PullRequestChip]>,
     pub queued_prompts: Vec<QueuedPrompt>,
     pub suggestions: Vec<String>,
     pub pending_question: Option<AskQuestionRequest>,
@@ -93,6 +95,28 @@ impl ConsoleDesktopApp {
                 .unwrap_or_default(),
         );
 
+        let pull_requests: Rc<[PullRequestChip]> = Rc::from(
+            session_id
+                .as_deref()
+                .map(|sid| self.session_pull_requests.get(sid))
+                .into_iter()
+                .flatten()
+                .flat_map(|rows| rows.iter())
+                .map(|pr| PullRequestChip {
+                    owner: pr.repo_owner.clone(),
+                    repo: pr.repo_name.clone(),
+                    number: pr.number,
+                    state: pr
+                        .summary
+                        .as_ref()
+                        .map(|s| s.state.clone())
+                        .unwrap_or_default(),
+                    is_draft: pr.summary.as_ref().is_some_and(|s| s.is_draft),
+                    on_click: None,
+                })
+                .collect::<Vec<_>>(),
+        );
+
         let usage_report = self
             .usage_reports
             .as_ref()
@@ -111,6 +135,7 @@ impl ConsoleDesktopApp {
             shells,
             automations,
             webhooks,
+            pull_requests,
             queued_prompts: self.queued_prompts_for_pane(pane_id),
             suggestions: self.suggestions_for_pane(pane_id),
             pending_question: self.pending_question_for_pane(pane_id),

@@ -2,6 +2,7 @@
 
 use std::rc::Rc;
 
+use console_core::types::LinkedPullRequest;
 use console_ui::PullRequestServer;
 use gpui::{AppContext, Context, Window};
 
@@ -95,6 +96,59 @@ impl ConsoleDesktopApp {
         }
         self.pull_requests_open = false;
         self.sync_workspace_webviews(cx);
+        cx.notify();
+    }
+    /// Load the PRs linked to one session for its composer chips.
+    pub fn load_session_pull_requests(&mut self, session_id: String, cx: &mut Context<Self>) {
+        if session_id.is_empty() {
+            return;
+        }
+        let client = self.client_for_session(&session_id);
+        cx.spawn(async move |entity, cx| {
+            let result = client
+                .pull_requests
+                .session_pull_requests(&session_id)
+                .await;
+            let _ = cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        match result {
+                            Ok(list) => {
+                                let rows: Rc<[LinkedPullRequest]> = Rc::from(list.pull_requests);
+                                this.session_pull_requests.insert(session_id, rows);
+                            }
+                            Err(err) => {
+                                log::debug!("Failed to load session pull requests: {err:#}")
+                            }
+                        }
+                        cx.notify();
+                    });
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Open a linked PR from a chat, switching the PR page to the server that
+    /// owns the session when needed.
+    pub fn open_linked_pull_request(
+        &mut self,
+        session_id: &str,
+        owner: String,
+        repo: String,
+        number: u32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let server_id = self
+            .env_id_for_session(session_id)
+            .or_else(|| self.pull_requests_default_server());
+        self.open_pull_requests(window, cx);
+        if let Some(view) = self.pull_requests_view.clone() {
+            view.update(cx, |view, cx| {
+                view.open_pull_request(server_id, owner, repo, number, cx);
+            });
+        }
         cx.notify();
     }
 }

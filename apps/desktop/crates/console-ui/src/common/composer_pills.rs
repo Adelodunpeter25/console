@@ -76,6 +76,28 @@ pub struct ShellsPill {
     pub on_stop: StopHandler,
 }
 
+/// One linked pull request shown as a compact status chip.
+#[derive(Clone)]
+pub struct PullRequestChip {
+    pub owner: String,
+    pub repo: String,
+    pub number: u32,
+    pub state: String,
+    pub is_draft: bool,
+    pub on_click: Option<Rc<dyn Fn(&mut Window, &mut App) + 'static>>,
+}
+
+impl PullRequestChip {
+    fn tint(&self, theme: Theme) -> gpui::Hsla {
+        match self.state.as_str() {
+            "merged" => gpui::rgb(0xB583E8).into(),
+            "closed" => theme.danger,
+            _ if self.is_draft => theme.text_tertiary,
+            _ => theme.success,
+        }
+    }
+}
+
 /// The session's active automations and webhook subscriptions.
 pub struct AutomationsPill {
     pub menu: ContextMenuHandle,
@@ -98,6 +120,7 @@ pub fn composer_pills(
     subagents: Option<SubagentsPill>,
     shells: Option<ShellsPill>,
     automations: Option<AutomationsPill>,
+    pull_requests: &[PullRequestChip],
     changes: Option<(ChangesSummary, ClickHandler)>,
     suggestions: Option<SuggestionsPill>,
     scroll: &ScrollHandle,
@@ -108,6 +131,7 @@ pub fn composer_pills(
     if subagents.is_none()
         && shells.is_none()
         && automations.is_none()
+        && pull_requests.is_empty()
         && changes.is_none()
         && suggestions.is_none()
     {
@@ -135,6 +159,40 @@ pub fn composer_pills(
             Some(on_changes),
             theme,
         ));
+    }
+
+    for pr in pull_requests {
+        let tint = pr.tint(theme);
+        let on_click = pr.on_click.clone();
+        let id = format!("{key}-pr-{}-{}", pr.repo, pr.number);
+        let label = format!("#{}", pr.number);
+        row = row.child(
+            div()
+                .id(ElementId::Name(id.into()))
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .h(px(PILL_HEIGHT))
+                .px(px(10.0))
+                .rounded_full()
+                .bg(theme.raised)
+                .cursor_pointer()
+                .hover(|style| style.bg(theme.raised.blend(theme.overlay_strong)))
+                .on_click(move |_, window, cx| {
+                    if let Some(handler) = &on_click {
+                        handler(window, cx);
+                    }
+                })
+                .child(app_icon(IconName::GitPullRequest, 13.0, tint))
+                .child(
+                    div()
+                        .text_size(px(12.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme.text_secondary)
+                        .child(label),
+                ),
+        );
     }
 
     if let Some(subagents) = subagents {

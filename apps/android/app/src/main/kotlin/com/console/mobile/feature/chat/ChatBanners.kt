@@ -70,6 +70,7 @@ import com.console.mobile.ui.components.common.new.SectionCard
 import com.console.mobile.ui.components.common.new.SectionDivider
 import com.console.mobile.ui.theme.ConsoleMonoFamily
 import com.console.mobile.ui.theme.NewTheme
+import console.v1.LinkedPullRequest
 import console.v1.SubagentInfo
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.ArrowLeft
@@ -177,8 +178,8 @@ fun ComposerPills(
     webhookCount: Int = 0,
     hasActiveAutomationOrWebhook: Boolean = false,
     changes: ChangeTotals,
-    pullRequests: Int = 0,
-    onPullRequests: () -> Unit = {},
+    pullRequests: List<LinkedPullRequest> = emptyList(),
+    onOpenPullRequest: (LinkedPullRequest) -> Unit = {},
     onSubagents: () -> Unit,
     onShells: () -> Unit,
     onAutomations: () -> Unit = {},
@@ -193,7 +194,7 @@ fun ComposerPills(
         automationCount == 0 &&
         webhookCount == 0 &&
         !changes.isDrawable &&
-        pullRequests == 0 &&
+        pullRequests.isEmpty() &&
         suggestions.isEmpty() &&
         trailing == null
     ) {
@@ -213,13 +214,8 @@ fun ComposerPills(
             if (changes.isDrawable) {
                 ChangesPill(changes = changes, onClick = onChanges)
             }
-            if (pullRequests > 0) {
-                ContextPill(
-                    icon = TablerIcons.Outline.GitPullRequest,
-                    text = "$pullRequests ${if (pullRequests == 1) "pull request" else "pull requests"}",
-                    running = false,
-                    onClick = onPullRequests,
-                )
+            pullRequests.forEach { pr ->
+                PullRequestPill(pr = pr, onClick = { onOpenPullRequest(pr) })
             }
             if (subagents.isNotEmpty()) {
                 ContextPill(
@@ -421,6 +417,47 @@ private fun SuggestionPill(
 }
 
 /** A small floating pill: an icon and a count, the way context above the composer is summarised. */
+@Composable
+private fun PullRequestPill(
+    pr: LinkedPullRequest,
+    onClick: () -> Unit,
+) {
+    val summary = pr.summary
+    val tint =
+        when {
+            summary == null -> NewTheme.TextMuted
+            summary.state == "merged" -> NewTheme.VisualSeries[4]
+            summary.state == "closed" -> NewTheme.Danger
+            summary.is_draft -> NewTheme.TextMuted
+            else -> NewTheme.Success
+        }
+    Row(
+        modifier =
+            Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .background(NewTheme.Raised)
+                .clickable(onClick = onClick)
+                .height(PillHeight)
+                .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            TablerIcons.Outline.GitPullRequest,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(15.dp),
+        )
+        Text(
+            "#" + pr.number,
+            color = NewTheme.TextSecondary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            modifier = Modifier.padding(start = 7.dp),
+        )
+    }
+}
+
 @Composable
 private fun ContextPill(
     icon: ImageVector,

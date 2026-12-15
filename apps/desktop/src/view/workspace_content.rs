@@ -2,9 +2,10 @@ use console_core::{SelectedModel, SessionHeaderExt, UpdateSessionDto};
 use console_ui::utils::FilePreviewKind;
 use console_ui::workspace::EmptyChatState;
 use console_ui::{
-    AutomationsPill, ComposerView, ModelDropdownMenu, PickerTab, QuestionInteractionCard,
-    ShellEntry, ShellsPill, SubagentsPill, SuggestionItem, SuggestionsPill, Theme, WorkspaceFooter,
-    centered_stripe, composer_pills, error_banner, notice_banner, queued_prompts_stack,
+    AutomationsPill, ComposerView, ModelDropdownMenu, PickerTab, PullRequestChip,
+    QuestionInteractionCard, ShellEntry, ShellsPill, SubagentsPill, SuggestionItem,
+    SuggestionsPill, Theme, WorkspaceFooter, centered_stripe, composer_pills, error_banner,
+    notice_banner, queued_prompts_stack,
 };
 use gpui::{
     App, AppContext, Context, InteractiveElement, IntoElement, ParentElement,
@@ -1483,12 +1484,45 @@ impl ConsoleDesktopApp {
                     }),
                 }
             });
+        let pull_request_chips: Vec<PullRequestChip> = snapshot
+            .pull_requests
+            .iter()
+            .map(|pr| {
+                let entity_pr = entity.clone();
+                let session_id = pane_session_id.clone().unwrap_or_default();
+                let owner = pr.owner.clone();
+                let repo = pr.repo.clone();
+                let number = pr.number;
+                PullRequestChip {
+                    owner: owner.clone(),
+                    repo: repo.clone(),
+                    number,
+                    state: pr.state.clone(),
+                    is_draft: pr.is_draft,
+                    on_click: Some(Rc::new(move |window, cx| {
+                        if let Some(app) = entity_pr.upgrade() {
+                            app.update(cx, |this, cx| {
+                                this.open_linked_pull_request(
+                                    &session_id,
+                                    owner.clone(),
+                                    repo.clone(),
+                                    number,
+                                    window,
+                                    cx,
+                                );
+                            });
+                        }
+                    })),
+                }
+            })
+            .collect();
         let pills_key = format!("composer-pills-{pane_id}");
         let composer_pills_row = composer_pills(
             &pills_key,
             subagents_pill,
             shells_pill,
             automations_pill,
+            &pull_request_chips,
             changes_summary.zip(on_open_changes),
             suggestions_pill,
             &pills_scroll,

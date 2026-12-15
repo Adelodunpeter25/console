@@ -268,6 +268,31 @@ impl PullRequestsView {
         }
     }
 
+    /// Open a specific pull request on the current (or named) server.
+    pub fn open_pull_request(
+        &mut self,
+        server_id: Option<String>,
+        owner: String,
+        repo: String,
+        number: u32,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(id) = server_id
+            && self.servers.iter().any(|server| server.id == id)
+            && self.server_id.as_deref() != Some(id.as_str())
+        {
+            self.set_server(id, cx);
+        }
+        self.open_detail(
+            PrKey {
+                owner,
+                repo,
+                number,
+            },
+            cx,
+        );
+    }
+
     /// Opens one of the sessions linked to the PR being shown.
     pub fn set_on_open_session(
         &mut self,

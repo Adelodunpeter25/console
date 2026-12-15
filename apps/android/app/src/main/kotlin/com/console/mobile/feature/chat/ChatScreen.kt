@@ -564,11 +564,9 @@ fun ChatScreen(
                             hasActiveAutomationOrWebhook =
                                 sessionAutomations.any { it.status == "active" } || sessionWebhooks.any { it.status == "active" },
                             changes = changeTotals,
-                            pullRequests = linkedPullRequests.size,
-                            onPullRequests = {
-                                linkedPullRequests.firstOrNull()?.let {
-                                    onOpenPullRequest(AppContainer.chatServerRouter.serverOrDefault(sessionId).orEmpty(), it.repo_owner, it.repo_name, it.number)
-                                }
+                            pullRequests = linkedPullRequests,
+                            onOpenPullRequest = { pr ->
+                                onOpenPullRequest(AppContainer.chatServerRouter.serverOrDefault(sessionId).orEmpty(), pr.repo_owner, pr.repo_name, pr.number)
                             },
                             onSubagents = { subagentPanelOpen = !subagentPanelOpen },
                             onShells = { shellSheet = true },

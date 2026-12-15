@@ -448,6 +448,9 @@ pub struct ConsoleDesktopApp {
     pub file_tree_selected_path: Option<String>,
     pub session_subagents:
         std::collections::HashMap<String, Rc<[console_core::types::SubagentInfo]>>,
+    /// Pull requests linked to each session, used by the composer PR chips.
+    pub session_pull_requests:
+        std::collections::HashMap<String, Rc<[console_core::types::LinkedPullRequest]>>,
     /// Background work per session id (detached shells, subagents), fed by the
     /// run stream and hydrated from the work list endpoint.
     pub session_background_work:
