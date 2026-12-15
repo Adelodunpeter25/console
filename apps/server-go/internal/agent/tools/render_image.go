@@ -15,7 +15,7 @@ import (
 	imageutil "github.com/Adelodunpeter25/console/apps/server-go/internal/utils/image"
 )
 
-var maxTitleRunes = 200
+const maxTitleRunes = 200
 
 type renderImageInput struct {
 	Path  string `json:"path" jsonschema:"required,description=Workspace image path, file:// path, http(s):// URL, or data:image/... URI."`

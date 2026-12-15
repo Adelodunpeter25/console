@@ -321,7 +321,8 @@ private fun LazyImageThumbnail(
 ) {
     var bytes by remember(data) { mutableStateOf<ByteArray?>(null) }
     var failed by remember(data) { mutableStateOf(false) }
-    LaunchedEffect(sessionId, data) {
+    var attempt by remember(data) { androidx.compose.runtime.mutableIntStateOf(0) }
+    LaunchedEffect(sessionId, data, attempt) {
         val loaded = ChatImageLoader.loadAttachment(sessionId, data)
         bytes = loaded
         failed = loaded == null
@@ -330,8 +331,9 @@ private fun LazyImageThumbnail(
         bytes = bytes,
         cacheKey = ChatImageLoader.attachmentKey(sessionId, data),
         contentDescription = contentDescription,
-        label = if (failed) "Image unavailable" else "Loading…",
+        label = if (failed) "Image unavailable — tap to retry" else "Loading…",
         onLoaded = onLoaded,
+        onRetry = if (failed) ({ attempt++ }) else null,
     )
 }
 
@@ -344,7 +346,8 @@ private fun LazyInlineThumbnail(
 ) {
     var bytes by remember(data) { mutableStateOf<ByteArray?>(null) }
     var failed by remember(data) { mutableStateOf(false) }
-    LaunchedEffect(data) {
+    var attempt by remember(data) { androidx.compose.runtime.mutableIntStateOf(0) }
+    LaunchedEffect(data, attempt) {
         val loaded = ChatImageLoader.loadInline(data)
         bytes = loaded
         failed = loaded == null
@@ -353,8 +356,9 @@ private fun LazyInlineThumbnail(
         bytes = bytes,
         cacheKey = ChatImageLoader.inlineKey(data),
         contentDescription = contentDescription,
-        label = if (failed) "Image unavailable" else "Loading…",
+        label = if (failed) "Image unavailable — tap to retry" else "Loading…",
         onLoaded = onLoaded,
+        onRetry = if (failed) ({ attempt++ }) else null,
     )
 }
 
@@ -365,6 +369,7 @@ private fun Thumbnail(
     contentDescription: String,
     label: String,
     onLoaded: (ByteArray) -> Unit,
+    onRetry: (() -> Unit)? = null,
 ) {
     val loaded = bytes
     if (loaded != null) {
@@ -385,18 +390,22 @@ private fun Thumbnail(
             contentScale = ContentScale.Crop,
         )
     } else {
-        ThumbnailPlaceholder(label)
+        ThumbnailPlaceholder(label, onClick = onRetry)
     }
 }
 
 @Composable
-private fun ThumbnailPlaceholder(label: String) {
+private fun ThumbnailPlaceholder(
+    label: String,
+    onClick: (() -> Unit)? = null,
+) {
     androidx.compose.foundation.layout.Box(
         modifier =
             Modifier
                 .size(80.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .background(NewTheme.Raised)
+                .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
                 .padding(6.dp),
         contentAlignment = Alignment.Center,
     ) {

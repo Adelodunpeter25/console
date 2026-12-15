@@ -168,7 +168,11 @@ object ChatImageLoader {
                 try {
                     load()?.also { recordSize(key, it) }
                 } catch (e: CancellationException) {
-                    throw e
+                    // loaderScope is never cancelled, so this is a load that
+                    // reported cancellation itself; complete as failed rather
+                    // than leaking the in-flight entry forever.
+                    android.util.Log.w("ChatImageLoader", "load image $key cancelled", e)
+                    null
                 } catch (e: Exception) {
                     android.util.Log.w("ChatImageLoader", "load image $key failed", e)
                     null

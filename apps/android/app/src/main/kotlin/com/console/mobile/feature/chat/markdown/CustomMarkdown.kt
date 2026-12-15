@@ -359,7 +359,8 @@ private fun MarkdownImage(
     }
     val isData = url.startsWith("data:", ignoreCase = true)
     val key = if (isData) ChatImageLoader.dataUriKey(url) else url
-    val load by produceState<ImageLoad>(ImageLoad.Loading, url) {
+    var attempt by remember(url) { androidx.compose.runtime.mutableIntStateOf(0) }
+    val load by produceState<ImageLoad>(ImageLoad.Loading, url, attempt) {
         value =
             if (isData) {
                 ChatImageLoader.loadDataUri(url)?.let { ImageLoad.Ready(it) } ?: ImageLoad.Failed
@@ -369,7 +370,7 @@ private fun MarkdownImage(
     }
     var preview by remember { mutableStateOf<Any?>(null) }
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        ChatImageSlot(load, key, alt.ifBlank { null }, onClick = { preview = it })
+        ChatImageSlot(load, key, alt.ifBlank { null }, onClick = { preview = it }, onRetry = { attempt++ })
         if (alt.isNotBlank()) {
             Text(
                 alt,

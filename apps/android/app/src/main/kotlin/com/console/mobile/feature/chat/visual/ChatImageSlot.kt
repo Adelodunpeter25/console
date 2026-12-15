@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -80,11 +81,19 @@ fun InlineChatImage(
     contentDescription: String? = null,
 ) {
     val key = ChatImageLoader.inlineKey(data)
-    val load by produceState<ImageLoad>(ImageLoad.Loading, data) {
+    var attempt by remember(data) { mutableIntStateOf(0) }
+    val load by produceState<ImageLoad>(ImageLoad.Loading, data, attempt) {
         value = ChatImageLoader.loadInline(data)?.let { ImageLoad.Ready(it) } ?: ImageLoad.Failed
     }
     var preview by remember { mutableStateOf<Any?>(null) }
-    ChatImageSlot(load, key, contentDescription, onClick = { preview = it }, failedLabel = "Image unavailable")
+    ChatImageSlot(
+        load,
+        key,
+        contentDescription,
+        onClick = { preview = it },
+        failedLabel = "Image unavailable — tap to retry",
+        onRetry = { attempt++ },
+    )
     preview?.let { ImagePreviewDialog(image = it, onDismiss = { preview = null }) }
 }
 
