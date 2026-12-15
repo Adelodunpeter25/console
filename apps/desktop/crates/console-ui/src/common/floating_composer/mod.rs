@@ -102,6 +102,47 @@ pub struct PendingPaste {
 
 const PENDING_PASTE_PREFIX: &str = "pending-paste:";
 
+/// A generic file held in the card until launch — same placeholder scheme as
+/// [`PendingPaste`], but the payload is local bytes under a file name. A
+/// failed upload drops the mention (there is no inline fallback for bytes).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PendingFile {
+    pub path: String,
+    pub label: String,
+    pub file_name: String,
+    pub bytes: Vec<u8>,
+}
+
+const PENDING_FILE_PREFIX: &str = "pending-file:";
+
+/// Swap each pending file's placeholder for its upload result; a failed
+/// upload contributes no path (the chip is dropped from the prompt).
+pub fn resolve_pending_files(
+    mut prompt: String,
+    context_files: &[String],
+    resolved: &[(PendingFile, Option<String>)],
+) -> (String, Vec<String>) {
+    let mut files = Vec::with_capacity(context_files.len());
+    for path in context_files {
+        if !path.starts_with(PENDING_FILE_PREFIX) {
+            files.push(path.clone());
+            continue;
+        }
+        let Some((file, uploaded)) = resolved.iter().find(|(file, _)| &file.path == path) else {
+            continue;
+        };
+        match uploaded {
+            Some(real) => files.push(real.clone()),
+            None => {
+                if let Some(at) = prompt.find(&file.label) {
+                    prompt.replace_range(at..at + file.label.len(), "");
+                }
+            }
+        }
+    }
+    (prompt, files)
+}
+
 /// Swap each pending paste's placeholder for its upload result: an uploaded
 /// paste keeps its label in the prompt and contributes the server path; a
 /// failed one has its label replaced by the raw text. Labels are matched in
@@ -156,6 +197,7 @@ pub struct FloatingSubmit {
     /// silently drop a pasted screenshot.
     pub attachments: Rc<[ImageAttachment]>,
     pub pending_pastes: Vec<PendingPaste>,
+    pub pending_files: Vec<PendingFile>,
     pub project_id: Option<String>,
     pub cwd: Option<String>,
     pub branch: BranchChoice,
@@ -257,6 +299,7 @@ pub struct FloatingComposerState {
     /// Staged images, mirrored from the app so the card can paint chips.
     pub attachments: Rc<[ImageAttachment]>,
     pub pending_pastes: Vec<PendingPaste>,
+    pub pending_files: Vec<PendingFile>,
     /// Dictation state, mirrored from the app's STT flow each frame: enabled
     /// (credentials configured), live take (with elapsed secs), transcribing
     /// spinner, and the failure text shown like the docked composers'.
@@ -267,6 +310,7 @@ pub struct FloatingComposerState {
     pub mic_levels: std::rc::Rc<[f32]>,
     pub mic_error: Option<String>,
     next_paste_id: usize,
+    next_file_id: usize,
     /// The @-file / slash-command popup for the prompt field, if any.
     pub autocomplete: Option<AutocompleteView>,
     /// Content identity of `autocomplete`, so a per-frame rebuild that yields
@@ -331,6 +375,7 @@ impl FloatingComposerState {
             approval_mode: ApprovalMode::default(),
             attachments: Rc::from([]),
             pending_pastes: Vec::new(),
+            pending_files: Vec::new(),
             mic_enabled: false,
             mic_recording: false,
             mic_elapsed_secs: 0,
@@ -338,6 +383,7 @@ impl FloatingComposerState {
             mic_levels: std::rc::Rc::from([]),
             mic_error: None,
             next_paste_id: 0,
+            next_file_id: 0,
             autocomplete: None,
             autocomplete_key: None,
         }
@@ -356,6 +402,23 @@ impl FloatingComposerState {
         let hover = self.input.read(cx).text_hover.clone();
         hover.update(cx, |hover, _| hover.preload(&path, &text));
         self.pending_pastes.push(PendingPaste { path, label, text });
+    }
+
+    /// Stage a picked/dropped generic file into the card: a mention chip at
+    /// the caret, bytes held for upload at launch.
+    pub fn stage_pending_file(&mut self, file_name: String, bytes: Vec<u8>, cx: &mut App) {
+        self.next_file_id += 1;
+        let path = format!("{PENDING_FILE_PREFIX}{}", self.next_file_id);
+        let label = file_name.clone();
+        self.input.update(cx, |input, cx| {
+            input.insert_paste_mention(0..0, &path, label.clone(), cx);
+        });
+        self.pending_files.push(PendingFile {
+            path,
+            label,
+            file_name,
+            bytes,
+        });
     }
 
     /// Push an app-state snapshot in and show the card. Called fresh on every
@@ -402,6 +465,7 @@ impl FloatingComposerState {
         self.autocomplete_key = None;
         self.attachments = Rc::from([]);
         self.pending_pastes.clear();
+        self.pending_files.clear();
         self.open = true;
 
         self.input.update(cx, |input, cx| {
@@ -540,6 +604,7 @@ impl FloatingComposerState {
             mentions,
             attachments: self.attachments.clone(),
             pending_pastes: self.pending_pastes.clone(),
+            pending_files: self.pending_files.clone(),
             project_id,
             cwd,
             branch: self.branch.clone(),

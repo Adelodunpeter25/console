@@ -79,12 +79,14 @@ impl ConsoleDesktopApp {
                     .find(|(_, list)| list.iter().any(|p| p.id == id))
                     .map(|(server, _)| server.clone())
             })
-            .or_else(|| context_project.as_deref().and_then(|id| {
-                self.projects_by_env
-                    .iter()
-                    .find(|(_, list)| list.iter().any(|p| p.id == id))
-                    .map(|(server, _)| server.clone())
-            }))
+            .or_else(|| {
+                context_project.as_deref().and_then(|id| {
+                    self.projects_by_env
+                        .iter()
+                        .find(|(_, list)| list.iter().any(|p| p.id == id))
+                        .map(|(server, _)| server.clone())
+                })
+            })
             .or_else(|| self.starting_server_id());
         let projects = server_id
             .as_ref()
@@ -616,9 +618,9 @@ impl ConsoleDesktopApp {
         cx.notify();
     }
 
-    /// Open the native image picker for the card.
+    /// Open the native file picker (any file) for the card.
     pub fn floating_pick_image(&mut self, cx: &mut Context<Self>) {
-        self.pick_image(FLOATING_KEY, cx);
+        self.pick_files(FLOATING_KEY, cx);
         cx.notify();
     }
 
@@ -1061,6 +1063,13 @@ impl ConsoleDesktopApp {
             .filter(|paste| context_files.contains(&paste.path))
             .cloned()
             .collect();
+        // Same rule for generic files: only chips still in the prompt upload.
+        let live_files: Vec<_> = submit
+            .pending_files
+            .iter()
+            .filter(|file| context_files.contains(&file.path))
+            .cloned()
+            .collect();
         let mentions = submit.mentions.clone();
         let _ = &mentions;
         // The card's choices, not the pane's: `submit_prompt_with_context`
@@ -1076,7 +1085,7 @@ impl ConsoleDesktopApp {
         // pastes must reach the per-session paste endpoint before the prompt
         // runs, which the instant launch can't wait for — those fall back to
         // the synchronous path below.
-        if submit.branch.creates_worktree() && live_pastes.is_empty() {
+        if submit.branch.creates_worktree() && live_pastes.is_empty() && live_files.is_empty() {
             self.launch_worktree_instant(
                 pane_id,
                 submit,
@@ -1166,6 +1175,30 @@ impl ConsoleDesktopApp {
                 }
                 (prompt, context_files) =
                     console_ui::common::resolve_pending_pastes(&prompt, &context_files, &resolved);
+            }
+            if let Ok(session) = &result
+                && !live_files.is_empty()
+            {
+                let mut resolved_files = Vec::with_capacity(live_files.len());
+                for file in live_files {
+                    let path = match client
+                        .runs
+                        .create_upload(&session.id, &file.file_name, file.bytes.clone())
+                        .await
+                    {
+                        Ok(uploaded) => Some(uploaded.path),
+                        Err(error) => {
+                            paste_error = Some(error.to_string());
+                            None
+                        }
+                    };
+                    resolved_files.push((file, path));
+                }
+                (prompt, context_files) = console_ui::common::resolve_pending_files(
+                    prompt,
+                    &context_files,
+                    &resolved_files,
+                );
             }
 
             let finish =

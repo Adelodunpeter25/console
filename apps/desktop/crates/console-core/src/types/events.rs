@@ -39,6 +39,16 @@ pub struct CreatePasteDto {
 
 /// Server-side response: the file stored for the paste. `path` becomes the
 /// mention the composer inserts; `name` is the chip tooltip.
+/// Server-side response: the file stored for a generic composer upload.
+/// `path` becomes the mention the composer inserts; `name` is the chip label.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UploadResult {
+    pub name: String,
+    pub path: String,
+    pub size: usize,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PasteResult {

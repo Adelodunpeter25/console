@@ -1,5 +1,6 @@
-//! Composer image attachments: staging pasted/dropped/picked images as chips,
-//! removing them, and opening the preview modal.
+//! Composer attachments: staging pasted/dropped/picked images as chips and
+//! generic files as upload-backed mentions, removing them, and opening the
+//! preview modal.
 
 use std::path::Path;
 
@@ -42,6 +43,31 @@ fn read_image_attachment(path: &Path) -> Option<ImageAttachment> {
     })
 }
 
+/// Read one generic (non-image) file for upload. Returns `None` silently for
+/// directories / unreadable paths (a drop can contain either); an oversized
+/// file is also `None` here and reported by name by [`stage_generic_files`]
+/// via the size check below.
+fn read_generic_file(path: &Path) -> Option<(String, Vec<u8>)> {
+    if !path.is_file() {
+        return None;
+    }
+    if std::fs::metadata(path)
+        .map(|m| m.len() > MAX_UPLOAD_BYTES)
+        .unwrap_or(true)
+    {
+        return None;
+    }
+    let bytes = std::fs::read(path).ok()?;
+    if bytes.is_empty() || bytes.len() as u64 > MAX_UPLOAD_BYTES {
+        return None;
+    }
+    let file_name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "upload".to_string());
+    Some((file_name, bytes))
+}
+
 /// Stage a pasted clipboard image (raw bytes + format) as an attachment.
 fn image_attachment_from_clipboard(image: &gpui::Image) -> ImageAttachment {
     ImageAttachment {
@@ -51,6 +77,11 @@ fn image_attachment_from_clipboard(image: &gpui::Image) -> ImageAttachment {
 }
 
 /// Normalize a client MIME label once, before the image becomes a chip.
+/// Local generic uploads are capped before reading so an oversized pick
+/// fails loudly instead of loading unbounded bytes into memory. Mirrors the
+/// server's 50 MB upload limit.
+const MAX_UPLOAD_BYTES: u64 = 50 << 20;
+
 fn normalize_client_image_mime(mime: &str) -> Option<&'static str> {
     match mime.to_ascii_lowercase().as_str() {
         "image/png" => Some("image/png"),
@@ -94,19 +125,26 @@ impl ConsoleDesktopApp {
             let entity = cx.entity().downgrade();
             let pane_id = pane_id.to_string();
             cx.spawn(async move |_entity, cx| {
-                let attachments = cx
+                let split = cx
                     .background_executor()
                     .spawn(async move {
-                        paths
-                            .iter()
-                            .filter_map(|path| read_image_attachment(path))
-                            .collect::<Vec<_>>()
+                        let mut images: Vec<ImageAttachment> = Vec::new();
+                        let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+                        for path in &paths {
+                            if let Some(image) = read_image_attachment(path) {
+                                images.push(image);
+                            } else if let Some(file) = read_generic_file(path) {
+                                files.push(file);
+                            }
+                        }
+                        (images, files)
                     })
                     .await;
                 cx.update(|cx| {
                     if let Some(app) = entity.upgrade() {
                         app.update(cx, |this, cx| {
-                            this.stage_images(&pane_id, attachments, cx);
+                            this.stage_images(&pane_id, split.0, cx);
+                            this.stage_generic_files(&pane_id, split.1, cx);
                         });
                     }
                 });
@@ -134,19 +172,26 @@ impl ConsoleDesktopApp {
         let focus_pane_id = drop_pane_id.clone();
         let pane_id = drop_pane_id;
         cx.spawn(async move |_entity, cx| {
-            let attachments = cx
+            let split = cx
                 .background_executor()
                 .spawn(async move {
-                    paths
-                        .iter()
-                        .filter_map(|path| read_image_attachment(path))
-                        .collect::<Vec<_>>()
+                    let mut images: Vec<ImageAttachment> = Vec::new();
+                    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+                    for path in &paths {
+                        if let Some(image) = read_image_attachment(path) {
+                            images.push(image);
+                        } else if let Some(file) = read_generic_file(path) {
+                            files.push(file);
+                        }
+                    }
+                    (images, files)
                 })
                 .await;
             cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
-                        this.stage_images(&pane_id, attachments, cx);
+                        this.stage_images(&pane_id, split.0, cx);
+                        this.stage_generic_files(&pane_id, split.1, cx);
                     });
                 }
             });
@@ -196,6 +241,124 @@ impl ConsoleDesktopApp {
             });
         })
         .detach();
+    }
+
+    /// Open the native file picker (any file type, multiple) and stage the
+    /// picks: images become image chips, everything else uploads as a
+    /// generic file mention. Dismissing the dialog is a silent no-op.
+    pub fn pick_files(&mut self, pane_id: &str, cx: &mut Context<Self>) {
+        let pane_id = pane_id.to_string();
+        let entity = cx.entity().downgrade();
+        let window_handle = self.main_window_handle;
+        let focus = self.composer_focus_handle(&pane_id, cx);
+        cx.spawn(async move |_entity, cx| {
+            // Same async-panel discipline as pick_image (see picker.rs).
+            let picked = cx.update(crate::picker::pick_files);
+            let paths = crate::picker::resolve_paths(picked).await;
+            if paths.is_empty() {
+                return;
+            }
+            let split = cx
+                .background_executor()
+                .spawn(async move {
+                    let mut images: Vec<ImageAttachment> = Vec::new();
+                    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+                    for path in &paths {
+                        if let Some(image) = read_image_attachment(path) {
+                            images.push(image);
+                        } else if let Some(file) = read_generic_file(path) {
+                            files.push(file);
+                        }
+                    }
+                    (images, files)
+                })
+                .await;
+            cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        this.stage_images(&pane_id, split.0, cx);
+                        this.stage_generic_files(&pane_id, split.1, cx);
+                    });
+                }
+                if let Some(handle) = window_handle {
+                    let _ = cx.update_window(handle, |_, window, cx| window.focus(&focus, cx));
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Stage generic (non-image) files for a pane: upload each to the
+    /// session and land a mention chip on success. In the floating card
+    /// there is no session yet, so the bytes are held for upload at launch.
+    /// Without any session (docked pane, no active chat) the file is
+    /// reported and skipped — a server path cannot exist before a session.
+    pub(crate) fn stage_generic_files(
+        &mut self,
+        key: &str,
+        files: Vec<(String, Vec<u8>)>,
+        cx: &mut Context<Self>,
+    ) {
+        if files.is_empty() {
+            return;
+        }
+        if key == super::floating_composer::FLOATING_KEY {
+            for (file_name, bytes) in files {
+                self.floating_composer
+                    .stage_pending_file(file_name, bytes, cx);
+            }
+            cx.notify();
+            return;
+        }
+        let Some(session_id) = self.active_session_for_pane(key) else {
+            self.set_error(
+                "Attach this file after opening a chat — uploads need a session.",
+                cx,
+            );
+            return;
+        };
+        let client = self.client_for_pane(key);
+        let pane_id = key.to_string();
+        for (file_name, bytes) in files {
+            let client = client.clone();
+            let session_id = session_id.clone();
+            let entity = cx.entity().downgrade();
+            let upload_name = file_name.clone();
+            let pane_for_upload = pane_id.clone();
+            cx.spawn(async move |_entity, cx| {
+                let uploaded = client
+                    .runs
+                    .create_upload(&session_id, &upload_name, bytes)
+                    .await;
+                cx.update(|cx| {
+                    if let Some(app) = entity.upgrade() {
+                        app.update(cx, |this, cx| {
+                            match uploaded {
+                                Ok(result) => {
+                                    let input = this.composer_for_pane(&pane_for_upload);
+                                    input.update(cx, |input, cx| {
+                                        input.insert_paste_mention(
+                                            0..0,
+                                            &result.path,
+                                            result.name.clone(),
+                                            cx,
+                                        );
+                                    });
+                                }
+                                Err(error) => {
+                                    this.set_error(
+                                        format!("File upload failed ({upload_name}): {error}"),
+                                        cx,
+                                    );
+                                }
+                            }
+                            cx.notify();
+                        });
+                    }
+                });
+            })
+            .detach();
+        }
     }
 
     /// Stage a device screenshot capture as a composer attachment chip.

@@ -2162,7 +2162,7 @@ impl ConsoleDesktopApp {
                 move |_w, cx| {
                     if let Some(app) = entity.upgrade() {
                         app.update(cx, |this, cx| {
-                            this.pick_image(&pane_id, cx);
+                            this.pick_files(&pane_id, cx);
                         });
                     }
                 }

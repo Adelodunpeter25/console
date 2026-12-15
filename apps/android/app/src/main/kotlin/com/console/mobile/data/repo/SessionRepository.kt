@@ -315,9 +315,16 @@ class SessionRepository(
                 sessions.setView(draftId, view)
             }
         }
-        val draft = chats.get(draftId)
-        val prompt = draft.input.trim()
-        if (view.worktreePending && prompt.isNotEmpty()) {
+        // Generic staged files upload to the REAL session, which does not
+        // exist until creation below — so the worktree instant launch (which
+        // runs the prompt server-side at creation) cannot carry them yet.
+        // Force the plain path when files are staged: create first, upload,
+        // then send via the normal run. The worktree fields are still passed
+        // to createSession, which provisions the same way.
+        val hasPendingFiles = chats.get(draftId).pendingFiles.isNotEmpty()
+        val draftNow = chats.get(draftId)
+        val prompt = draftNow.input.trim()
+        if (view.worktreePending && prompt.isNotEmpty() && !hasPendingFiles) {
             val created =
                 withContext(Dispatchers.IO) {
                     api.launchWorktreeSession(
@@ -341,7 +348,7 @@ class SessionRepository(
                                     thinkingLevel = view.thinkingLevel,
                                     // The serializer base64-encodes raw bytes at the
                                     // request boundary.
-                                    attachments = draft.attachments,
+                                    attachments = draftNow.attachments,
                                     contextFiles =
                                         chatRepo.mentionPathsFor(prompt),
                                 ),
@@ -368,7 +375,7 @@ class SessionRepository(
                         createdAt = System.currentTimeMillis(),
                         content = prompt,
                         attachments =
-                            draft.attachments.map {
+                            draftNow.attachments.map {
                                 com.console.mobile.data.model.ImagePart(
                                     data =
                                         com.console.mobile.data.model
@@ -437,7 +444,12 @@ class SessionRepository(
             }
             val draft = chats.get(draftId)
             chats.update(created.id) {
-                it.copy(input = draft.input, attachments = draft.attachments, draftUpdatedAt = draft.draftUpdatedAt)
+                it.copy(
+                    input = draft.input,
+                    attachments = draftNow.attachments,
+                    pendingFiles = draft.pendingFiles,
+                    draftUpdatedAt = draft.draftUpdatedAt,
+                )
             }
             discardNewChat(draftId)
             chats.remove(draftId)

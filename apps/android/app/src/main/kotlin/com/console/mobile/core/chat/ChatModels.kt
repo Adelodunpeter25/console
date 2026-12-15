@@ -4,6 +4,7 @@ import com.console.mobile.data.model.AskQuestionRequest
 import com.console.mobile.data.model.AssistantMessage
 import com.console.mobile.data.model.BackgroundWork
 import com.console.mobile.data.model.ImageAttachment
+import com.console.mobile.data.model.StagedFile
 import com.console.mobile.data.model.ToolCall
 import com.console.mobile.data.model.ToolResult
 import com.console.mobile.data.model.UserMessage
@@ -81,6 +82,7 @@ data class ChatSessionState(
     val suggestions: List<String> = emptyList(),
     val context: ContextSnapshot? = null,
     val attachments: List<ImageAttachment> = emptyList(),
+    val pendingFiles: List<StagedFile> = emptyList(),
     val draftUpdatedAt: Long? = null,
     val focusRequest: Int = 0,
     val hasMoreMessages: Boolean = false,

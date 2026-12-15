@@ -135,6 +135,22 @@ func ProjectsDir() string {
 	return filepath.Join(home, folder, "projects")
 }
 
+// UploadsDir is the root for generic file uploads from the composer
+// (<storage>/uploads/<sessionID>/<uploadID>/<name>). Each upload is a 0600
+// file in its own 0700 directory; the absolute path rides in the prompt as a
+// context file so the agent can read it with its tools. CONSOLE_UPLOADS_DIR
+// wins outright (tests, unusual deployments).
+func UploadsDir() string {
+	if override := os.Getenv("CONSOLE_UPLOADS_DIR"); override != "" {
+		return override
+	}
+	return filepath.Join(ConsoleStorageDir(), "uploads")
+}
+
+func UploadsSessionDir(sessionID string) string {
+	return filepath.Join(UploadsDir(), sessionID)
+}
+
 // PastesDir is the root for large pasted-text attachments
 // (<storage>/pastes/<sessionID>/*.log|txt). Each paste is a 0600 file in a
 // 0700 per-session directory; the path is handed to the agent as a context

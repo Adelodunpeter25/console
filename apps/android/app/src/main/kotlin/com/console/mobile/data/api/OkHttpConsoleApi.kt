@@ -19,6 +19,7 @@ import com.console.mobile.data.model.PairingRequest
 import com.console.mobile.data.model.PromptUpdate
 import com.console.mobile.data.model.ProviderCredentialRequest
 import com.console.mobile.data.model.RunPromptDto
+import com.console.mobile.data.model.UploadResult
 import com.console.mobile.data.model.SessionBootstrapResponse
 import com.console.mobile.data.model.SessionDetailResponse
 import com.console.mobile.data.model.UpdateSessionDto
@@ -583,6 +584,16 @@ class OkHttpConsoleApi(
         val raw = http.delete("/api/sessions/${enc(id)}/queue/${enc(queueId)}")
         val element = http.unwrap(raw, JsonElement.serializer(), "delete queued prompt")
         return (element as? JsonObject)?.get("deleted")?.jsonPrimitive?.booleanOrNull ?: false
+    }
+
+    override suspend fun uploadFile(
+        id: String,
+        fileName: String,
+        bytes: ByteArray,
+        contentType: String,
+    ): UploadResult {
+        val raw = http.postMultipart("/api/sessions/${enc(id)}/uploads", "file", fileName, bytes, contentType)
+        return http.unwrap(raw, UploadResult.serializer(), "upload file")
     }
 
     override suspend fun steerRun(
