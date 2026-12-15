@@ -523,7 +523,7 @@ func (m *PtyManager) Spawn(params types.TerminalSpawnParams) (*PtySession, error
 		return nil, err
 	}
 	cmd.Dir = params.Cwd
-	cmd.Env = env
+	cmd.Env = boxsvc.WithBoxEnv(env, params.Cwd)
 
 	term, err := ptyx.StartWithSize(cmd, &ptyx.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
 	if err != nil {

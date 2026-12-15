@@ -46,6 +46,43 @@ func RootFor(cwd string) (string, bool) {
 	return filepath.Join(Root(), strings.Split(rel, string(filepath.Separator))[0]), true
 }
 
+// WithBoxEnv points package caches and temp files inside the box so installs
+// and builds work without writing to the user's real home directory.
+func WithBoxEnv(env []string, cwd string) []string {
+	root, ok := RootFor(cwd)
+	if !ok {
+		return env
+	}
+	cache := filepath.Join(root, ".box-cache")
+	return setEnv(env, map[string]string{
+		"TMPDIR":               filepath.Join(root, ".box-tmp"),
+		"TMP":                  filepath.Join(root, ".box-tmp"),
+		"TEMP":                 filepath.Join(root, ".box-tmp"),
+		"CARGO_HOME":           filepath.Join(cache, "cargo"),
+		"GOCACHE":              filepath.Join(cache, "go-build"),
+		"GOMODCACHE":           filepath.Join(cache, "go-mod"),
+		"NPM_CONFIG_CACHE":     filepath.Join(cache, "npm"),
+		"npm_config_store_dir": filepath.Join(cache, "pnpm"),
+		"YARN_CACHE_FOLDER":    filepath.Join(cache, "yarn"),
+		"XDG_CACHE_HOME":       filepath.Join(cache, "xdg"),
+		"GRADLE_USER_HOME":     filepath.Join(cache, "gradle"),
+	})
+}
+
+func setEnv(env []string, overrides map[string]string) []string {
+	out := make([]string, 0, len(env)+len(overrides))
+	for _, entry := range env {
+		name, _, _ := strings.Cut(entry, "=")
+		if _, replaced := overrides[name]; !replaced {
+			out = append(out, entry)
+		}
+	}
+	for name, value := range overrides {
+		out = append(out, name+"="+value)
+	}
+	return out
+}
+
 // Command wraps argv so it runs with boxRoot as its only writable tree.
 func Command(argv []string, boxRoot string) (*exec.Cmd, error) {
 	abs, err := filepath.Abs(boxRoot)
@@ -65,7 +102,7 @@ func Command(argv []string, boxRoot string) (*exec.Cmd, error) {
 		return nil, err
 	}
 	cmd := exec.Command(wrapped[0], wrapped[1:]...)
-	cmd.Env = append(os.Environ(), "TMPDIR="+tmp, "TMP="+tmp, "TEMP="+tmp)
+	cmd.Env = WithBoxEnv(os.Environ(), root)
 	return cmd, nil
 }
 

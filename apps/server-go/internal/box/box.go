@@ -1,6 +1,6 @@
 // Session boxes: independent copies of a project folder for one session.
-// A box copies whatever is on disk, git repository or not, and never links
-// back to the source folder after it is created.
+// A box uses the project's .gitignore to leave generated folders behind, keeps
+// local .env files, and never links back to the source folder.
 package box
 
 import (
@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
@@ -39,8 +41,8 @@ type Info struct {
 
 func (i Info) Name() string { return filepath.Base(i.Path) }
 
-// Create copies source into a fresh box under Root. Hidden files, ignored
-// config, dependencies and uncommitted work all travel with the copy.
+// Create copies source into a fresh box under Root. Gitignored build output is
+// left behind; source, uncommitted work and local .env files travel.
 func Create(source string) (Info, error) {
 	if !Supported() {
 		return Info{}, ErrUnsupported
@@ -65,7 +67,7 @@ func Create(source string) (Info, error) {
 		if _, err := os.Stat(path); err == nil {
 			continue
 		}
-		if err := copyTree(src, path); err != nil {
+		if err := copyProject(src, path); err != nil {
 			_ = os.RemoveAll(path)
 			return Info{}, err
 		}
@@ -74,58 +76,183 @@ func Create(source string) (Info, error) {
 	return Info{}, errors.New("could not pick a unique box name; please retry")
 }
 
+func copyProject(src, dst string) error {
+	if err := os.MkdirAll(dst, 0o755); err != nil {
+		return err
+	}
+	files, isGit := gitCopyList(src)
+	if !isGit {
+		return copyTree(src, dst)
+	}
+	for _, rel := range files {
+		if skipBoxPath(rel) || rel == ".git" || strings.HasPrefix(rel, ".git"+string(filepath.Separator)) {
+			continue
+		}
+		if err := copyPath(src, dst, rel, nil); err != nil {
+			return err
+		}
+	}
+	if isDirectGitDir(src) {
+		return copyPath(src, dst, ".git", nil)
+	}
+	return nil
+}
+
+// gitCopyList returns tracked and untracked non-ignored files, plus ignored
+// .env files. Every nested .gitignore is honoured by git itself.
+func gitCopyList(src string) ([]string, bool) {
+	if out, err := gitIn(src, "rev-parse", "--show-toplevel"); err != nil || strings.TrimSpace(string(out)) == "" {
+		return nil, false
+	}
+	included, err := gitIn(src, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+	if err != nil {
+		return nil, false
+	}
+	ignored, err := gitIn(src, "ls-files", "-z", "--others", "--ignored", "--exclude-standard")
+	if err != nil {
+		return nil, false
+	}
+	files := make([]string, 0)
+	for _, raw := range [][]byte{included, ignored} {
+		for _, name := range splitNull(raw) {
+			if name == "" {
+				continue
+			}
+			rel := filepath.FromSlash(name)
+			if rel == ".git" || strings.HasPrefix(rel, ".git"+string(filepath.Separator)) {
+				continue
+			}
+			if isLocalEnv(rel) || isIncluded(rel, included) {
+				files = append(files, rel)
+			}
+		}
+	}
+	slices.Sort(files)
+	return slices.Compact(files), true
+}
+
+func gitIn(dir string, args ...string) ([]byte, error) {
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	return cmd.Output()
+}
+
+func splitNull(raw []byte) []string {
+	return strings.Split(strings.TrimSuffix(string(raw), "\x00"), "\x00")
+}
+
+func isIncluded(rel string, included []byte) bool {
+	for _, name := range splitNull(included) {
+		if name == rel {
+			return true
+		}
+	}
+	return false
+}
+
+func isLocalEnv(rel string) bool {
+	return strings.HasPrefix(filepath.Base(rel), ".env")
+}
+
+func isDirectGitDir(src string) bool {
+	st, err := os.Lstat(filepath.Join(src, ".git"))
+	return err == nil && st.IsDir()
+}
+
+func skipBoxPath(rel string) bool {
+	if rel == ".box-tmp" || rel == ".box-cache" {
+		return true
+	}
+	return strings.HasPrefix(rel, ".box-cache"+string(filepath.Separator)) ||
+		strings.HasPrefix(rel, ".box-tmp"+string(filepath.Separator))
+}
+
+func copyPath(src, dst, rel string, skip func(string) bool) error {
+	source := filepath.Join(src, rel)
+	target := filepath.Join(dst, rel)
+	info, err := os.Lstat(source)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	if skip != nil && skip(rel) {
+		return nil
+	}
+	switch {
+	case info.IsDir():
+		if err := os.MkdirAll(target, info.Mode().Perm()|0o700); err != nil {
+			return err
+		}
+		entries, err := os.ReadDir(source)
+		if err != nil {
+			return err
+		}
+		for _, entry := range entries {
+			child := filepath.Join(rel, entry.Name())
+			if err := copyPath(src, dst, child, skip); err != nil {
+				return err
+			}
+		}
+		return os.Chmod(target, info.Mode().Perm()|0o700)
+	case info.Mode()&os.ModeSymlink != 0:
+		link, err := os.Readlink(source)
+		if err != nil {
+			return err
+		}
+		return os.Symlink(link, target)
+	case info.Mode().IsRegular():
+		return copyFile(source, target, info.Mode().Perm())
+	default:
+		return nil
+	}
+}
+
 func copyTree(src, dst string) error {
-	return filepath.WalkDir(src, func(path string, entry os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(src, path)
-		if err != nil {
-			return err
-		}
-		if rel == "." {
-			return os.MkdirAll(dst, 0o755)
-		}
-		if rel == ".box-tmp" {
-			return nil
-		}
-		target := filepath.Join(dst, rel)
-		mode := entry.Type().Perm()
-		switch {
-		case entry.IsDir():
-			if err := os.MkdirAll(target, mode|0o700); err != nil {
-				return err
-			}
-			return os.Chmod(target, mode|0o700)
-		case entry.Type()&os.ModeSymlink != 0:
-			link, err := os.Readlink(path)
-			if err != nil {
-				return err
-			}
-			return os.Symlink(link, target)
-		case entry.Type().IsRegular():
-			return copyFile(path, target, mode)
-		default:
-			return nil
-		}
+	if err := os.MkdirAll(dst, 0o755); err != nil {
+		return err
+	}
+	return copyPath(src, dst, ".", func(rel string) bool {
+		return skipBoxPath(rel) || rel != "." && defaultSkipped(rel)
 	})
 }
 
+func defaultSkipped(rel string) bool {
+	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+		switch part {
+		case "node_modules", "target", ".build", "DerivedData", ".gradle", ".next", "dist", "build", "Pods", ".venv", "__pycache__", ".cache", "coverage":
+			return true
+		}
+	}
+	return false
+}
+
 func copyFile(src, dst string, mode os.FileMode) error {
-	in, err := os.Open(src)
-	if err != nil {
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return err
 	}
-	defer in.Close()
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode|0o600)
-	if err != nil {
+	if cloned, err := cloneFile(src, dst); err != nil {
 		return err
+	} else if !cloned {
+		in, err := os.Open(src)
+		if err != nil {
+			return err
+		}
+		defer in.Close()
+		out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode|0o600)
+		if err != nil {
+			return err
+		}
+		if _, err := io.Copy(out, in); err != nil {
+			out.Close()
+			return err
+		}
+		if err := out.Close(); err != nil {
+			return err
+		}
 	}
-	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
-		return err
-	}
-	return out.Close()
+	return os.Chmod(dst, mode|0o600)
 }
 
 // Remove deletes a box only when it lives under Root, so a bad session row

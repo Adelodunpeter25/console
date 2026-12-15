@@ -184,7 +184,7 @@ func (m *BashJobManager) Start(opts StartBashJobOptions) (BashJobSnapshot, error
 		return BashJobSnapshot{}, fmt.Errorf("Failed to start background job: %v", err)
 	}
 	cmd.Dir = opts.Cwd
-	cmd.Env = append(append([]string{}, opts.Env...), "CONSOLE_BASH_JOB_ID="+jobID)
+	cmd.Env = boxsvc.WithBoxEnv(append(append([]string{}, opts.Env...), "CONSOLE_BASH_JOB_ID="+jobID), opts.Cwd)
 	sysproc.OwnGroup(cmd)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {

@@ -78,7 +78,7 @@ func SpawnCapture(ctx context.Context, argv []string, opts SpawnCaptureOptions) 
 		return SpawnCaptureResult{Stderr: "[Process error: " + err.Error() + "]", ExitCode: 1}
 	}
 	cmd.Dir = opts.Cwd
-	cmd.Env = opts.Env
+	cmd.Env = boxsvc.WithBoxEnv(opts.Env, opts.Cwd)
 	sysproc.OwnGroup(cmd)
 
 	stdout, err := cmd.StdoutPipe()
