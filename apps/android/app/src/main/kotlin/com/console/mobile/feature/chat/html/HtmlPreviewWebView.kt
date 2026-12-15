@@ -121,6 +121,12 @@ fun HtmlPreviewWebView(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                         )
                     setBackgroundColor(Color.TRANSPARENT)
+                    // The page backgrounds itself; a transparent WebView in a list
+                    // draws through a hardware functor layer, and the first draw of a
+                    // freshly expanded card crashes libhwui on this device
+                    // (SkSurface::getCanvas null deref). Software layer keeps the
+                    // same appearance and takes that path out.
+                    setLayerType(View.LAYER_TYPE_SOFTWARE, null)
                     if (nestedInList) {
                         // The card is sized to the page, so the page itself never scrolls
                         // and every drag belongs to the chat list.
@@ -215,12 +221,14 @@ fun HtmlPreviewWebView(
                 // Detach callbacks and stop any in-flight load before destroy:
                 // a page still loading when its card collapses or scrolls away
                 // must not keep posting height/link events into a dead owner.
+                // No loadUrl here: navigating a view that is leaving the window
+                // races its first draw on the RenderThread and crashes it inside
+                // libhwui drawing the stale functor (SkSurface::getCanvas).
                 runCatching {
                     view.webViewClient = WebViewClient()
                     view.stopLoading()
-                    view.loadUrl("about:blank")
                     view.clearHistory()
-                    (view.parent as? ViewGroup)?.removeView(view)
+                    view.removeJavascriptInterface("ConsoleHost")
                     view.destroy()
                 }
             },
