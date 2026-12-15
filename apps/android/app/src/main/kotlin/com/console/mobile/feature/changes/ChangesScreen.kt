@@ -95,7 +95,7 @@ fun ChangesScreen(onBack: () -> Unit) {
     // is refreshed, so an open row cannot keep showing a patch that describes an
     // older version of the file. Keyed apart from the row so a refresh does not
     // need to know which rows are open.
-    val diffCache = remember(sessionId, selectedSha) { mutableMapOf<String, String>() }
+    val diffCache = remember(sessionId, selectedSha) { mutableMapOf<String, console.v1.ParsedDiff?>() }
     // Bumped on every refresh of the list. It is part of a row's patch key, so a
     // new file list re-runs the fetch for whatever is still expanded.
     var listVersion by remember(sessionId, selectedSha) { mutableIntStateOf(0) }

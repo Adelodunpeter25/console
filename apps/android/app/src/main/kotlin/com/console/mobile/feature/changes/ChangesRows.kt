@@ -168,47 +168,48 @@ internal fun GitDiffBody(
     serverId: String?,
     row: ChangesRow,
     sha: String?,
-    cache: MutableMap<String, String>,
+    cache: MutableMap<String, console.v1.ParsedDiff?>,
     version: Int,
 ) {
     // The list version is part of the key so a refreshed file list re-runs the
     // fetch for a row that is still open. Without it the patch on screen was
     // the one fetched before the update, and only leaving the screen cleared it.
     val key = "${sha ?: "-"}|${row.path}|$version"
-    var text by remember(key) { mutableStateOf(cache[key]) }
-    var parsed by remember(key) { mutableStateOf<console.v1.ParsedDiff?>(null) }
-    // Still in flight, tracked apart from the text so a fetch that comes back
-    // empty is not mistaken for one that never finished.
-    var loading by remember(key) { mutableStateOf(text == null) }
+    var parsed by remember(key) { mutableStateOf(cache[key]) }
+    // Still in flight, tracked apart from the patch so a fetch that comes back
+    // with no patch is not mistaken for one that never finished. Presence of
+    // the key, not a non-null value, marks a fetch as done: a binary or
+    // renamed file legitimately has no patch to cache.
+    var loading by remember(key) { mutableStateOf(key !in cache) }
     var error by remember(key) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(key) {
-        if (text != null || repoPath == null) {
+        if (key in cache || repoPath == null) {
             loading = false
             return@LaunchedEffect
         }
         loading = true
         error = null
         val d = AppContainer.gitRepository.getDiff(repoPath, row.path, sha, sessionId, serverId)
-        cache[key] = ""
-        text = ""
+        // A failed fetch (no response) stays uncached so reopening the row
+        // retries instead of settling on the empty state. A successful fetch
+        // caches its patch — null when git reported none — so collapsing and
+        // reopening the row restores it instead of losing it.
+        if (d != null) {
+            cache[key] = d.parsed_diff
+        }
         parsed = d?.parsed_diff
         loading = false
     }
 
-    DiffBodyShell(loading = loading, error = error, body = text, parsed = parsed, path = row.path)
+    DiffBodyShell(loading = loading, error = error, parsed = parsed, path = row.path)
 }
 
-/**
- * The loading/error/empty/patch frame both diff bodies share. The two sources
- * differ only in where the text comes from, so they must not drift apart in how
- * they render it.
- */
+/** The loading/error/empty/patch frame the diff body renders through. */
 @Composable
 private fun DiffBodyShell(
     loading: Boolean,
     error: String?,
-    body: String?,
     path: String,
     parsed: console.v1.ParsedDiff? = null,
 ) {
