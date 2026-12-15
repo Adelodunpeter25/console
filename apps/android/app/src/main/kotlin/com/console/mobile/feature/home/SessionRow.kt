@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,17 +23,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.console.mobile.AppContainer
 import com.console.mobile.core.chat.isSessionTitlePending
 import com.console.mobile.core.util.formatRelativeTime
 import com.console.mobile.data.model.SessionRowStatus
 import com.console.mobile.ui.components.common.new.RollingDotSpinner
 import com.console.mobile.ui.components.common.new.ServerIconVector
+import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.theme.ConsoleMonoFamily
 import com.console.mobile.ui.theme.NewTheme
 import console.v1.SessionListItem
@@ -41,8 +49,14 @@ import io.github.lyxnx.compose.ui.tablericons.outline.AlertTriangle
 import io.github.lyxnx.compose.ui.tablericons.outline.Bolt
 import io.github.lyxnx.compose.ui.tablericons.outline.Calendar
 import io.github.lyxnx.compose.ui.tablericons.outline.Check
+import io.github.lyxnx.compose.ui.tablericons.outline.Mail
+import io.github.lyxnx.compose.ui.tablericons.outline.MailOpened
+import io.github.lyxnx.compose.ui.tablericons.outline.Refresh
 import io.github.lyxnx.compose.ui.tablericons.outline.Pencil
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -59,11 +73,37 @@ internal fun SessionRow(
     onLongPress: () -> Unit,
 ) {
     val titlePending = isSessionTitlePending(session)
+    val currentSession by rememberUpdatedState(session)
+    val scope = rememberCoroutineScope()
+    val swipeState =
+        rememberSwipeToDismissBoxState(
+            confirmValueChange = { value ->
+                val target = currentSession
+                when (value) {
+                    SwipeToDismissBoxValue.StartToEnd -> if (readAction(target) != null) toggleRead(target, scope)
+                    SwipeToDismissBoxValue.EndToStart -> settle(target, scope)
+                    SwipeToDismissBoxValue.Settled -> Unit
+                }
+                false
+            },
+        )
+    SwipeToDismissBox(
+        state = swipeState,
+        enableDismissFromStartToEnd = readAction(session) != null,
+        enableDismissFromEndToStart = true,
+        backgroundContent = {
+            SwipeBackground(
+                direction = swipeState.dismissDirection,
+                readAction = readAction(session),
+                isSettled = (session.settled_at ?: 0L) > 0,
+            )
+        },
+    ) {
     Row(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(NewTheme.FieldRadius))
+                .background(NewTheme.Background)
                 .combinedClickable(onClick = onClick, onLongClick = onLongPress)
                 .padding(horizontal = 4.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -196,6 +236,79 @@ internal fun SessionRow(
 
         val ts = if (session.updated_at > 0) session.updated_at else session.created_at
         Text(shortRelative(ts), color = NewTheme.TextMuted, fontSize = 12.sp)
+    }
+    }
+}
+
+private fun toggleRead(
+    session: SessionListItem,
+    scope: kotlinx.coroutines.CoroutineScope,
+) {
+    scope.launch {
+        try {
+            when (readAction(session)) {
+                ReadAction.MarkRead -> AppContainer.sessionRepository.markSessionRead(session.id)
+                ReadAction.MarkUnread -> AppContainer.sessionRepository.markSessionUnread(session.id)
+                null -> Unit
+            }
+        } catch (e: Exception) {
+            confirmAlert("Failed", e.message ?: "Unable to update read state.")
+        }
+    }
+}
+
+private fun settle(
+    session: SessionListItem,
+    scope: kotlinx.coroutines.CoroutineScope,
+) {
+    val settled = (session.settled_at ?: 0L) <= 0
+    scope.launch {
+        try {
+            withContext(Dispatchers.IO) {
+                AppContainer.sessionRepository.settleSession(session.id, settled)
+            }
+        } catch (e: Exception) {
+            confirmAlert("Failed", e.message ?: "Unable to settle chat.")
+        }
+    }
+}
+
+@Composable
+private fun SwipeBackground(
+    direction: SwipeToDismissBoxValue,
+    readAction: ReadAction?,
+    isSettled: Boolean,
+) {
+    val fromStart = direction == SwipeToDismissBoxValue.StartToEnd
+    val color = if (fromStart) NewTheme.Accent else NewTheme.TextMuted
+    val icon =
+        when {
+            fromStart && readAction == ReadAction.MarkUnread -> TablerIcons.Outline.Mail
+            fromStart -> TablerIcons.Outline.MailOpened
+            isSettled -> TablerIcons.Outline.Refresh
+            else -> TablerIcons.Outline.Check
+        }
+    val label =
+        when {
+            fromStart && readAction == ReadAction.MarkUnread -> "Unread"
+            fromStart -> "Read"
+            isSettled -> "Active"
+            else -> "Settle"
+        }
+    Box(
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(NewTheme.FieldRadius))
+                .background(color)
+                .padding(horizontal = 20.dp),
+        contentAlignment = if (fromStart) Alignment.CenterStart else Alignment.CenterEnd,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (!fromStart) Text(label, color = NewTheme.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Icon(icon, contentDescription = label, tint = NewTheme.TextPrimary, modifier = Modifier.size(20.dp))
+            if (fromStart) Text(label, color = NewTheme.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        }
     }
 }
 
