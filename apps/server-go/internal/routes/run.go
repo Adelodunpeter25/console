@@ -351,14 +351,15 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 	})
 
 	// POST /api/sessions/:id/steer — halt the run and stage body to start
-	// as the next turn as soon as the aborted run settles.
+	// as the next turn as soon as the aborted run settles. When idle the
+	// prompt starts as a fresh run instead: one call, steered either way.
 	app.Post("/api/sessions/:id/steer", func(c *fiber.Ctx) error {
 		sessionID := c.Params("id")
 		var body runPromptBody
 		if err := c.BodyParser(&body); err != nil {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": "Invalid request body."})
 		}
-		if strings.TrimSpace(body.Prompt) == "" {
+		if strings.TrimSpace(body.Prompt) == "" && len(body.Attachments) == 0 && len(body.Annotations) == 0 {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": "Field 'prompt' is required."})
 		}
 		steered, err := runs.Steer(sessionID, bodyToPrompt(body))
@@ -367,6 +368,26 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 		}
 		if !steered {
 			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": "No active run found for session '" + sessionID + "'."})
+		}
+		return c.JSON(fiber.Map{"success": true, "data": fiber.Map{"steered": true}})
+	})
+
+	// POST /api/sessions/:id/steer/:queueId — steer a staged prompt by id.
+	// The server pops it itself: no delete-then-steer, no body to rebuild.
+	// Idle starts it as a fresh run (send-now); running pivots the turn.
+	// A missing id is a 404 the client resolves by dropping its card.
+	app.Post("/api/sessions/:id/steer/:queueId", func(c *fiber.Ctx) error {
+		sessionID := c.Params("id")
+		queueID := c.Params("queueId")
+		steered, err := runs.SteerQueued(sessionID, queueID)
+		if err != nil {
+			if errors.Is(err, run.ErrQueuedNotFound) {
+				return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": "Queued prompt not found for session '" + sessionID + "'."})
+			}
+			return queueError(c, sessionID, err)
+		}
+		if !steered {
+			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": "Queued prompt not found for session '" + sessionID + "'."})
 		}
 		return c.JSON(fiber.Map{"success": true, "data": fiber.Map{"steered": true}})
 	})

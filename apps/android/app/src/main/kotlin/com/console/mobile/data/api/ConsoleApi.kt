@@ -192,6 +192,12 @@ interface ConsoleApi {
         payload: RunPromptDto,
     )
 
+    /** Steer a staged prompt by id; the server pops it itself. */
+    suspend fun steerQueued(
+        id: String,
+        queueId: String,
+    )
+
     suspend fun abortRun(sessionId: String)
 
     suspend fun answerQuestion(

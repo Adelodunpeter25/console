@@ -118,6 +118,10 @@ data class AgentSessionEvent(
     // Turn-close snapshot: raw until consumed below; the payload is
     // console.v1.AgentAssistantMessage, decoded with Moshi in ChatEvents.
     val turn: JsonElement? = null,
+    // turnStart payload: raw until consumed below; the full user message
+    // (console.v1.AgentUserMessage) so drained/steered turns paint their
+    // attachments live instead of only after a history reload.
+    val userMessage: JsonElement? = null,
     // Live tool payloads: raw until consumed below; the payloads are
     // console.v1.ToolCall/ToolResult (args/content as JSON bytes),
     // decoded with Moshi in ChatEvents.

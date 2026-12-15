@@ -142,6 +142,11 @@ type Event struct {
 	Usage      *TurnUsage                `json:"usage,omitempty"`
 	Ask        *tools.AskQuestionRequest `json:"ask,omitempty"`
 	Queued     *types.QueuedPrompt       `json:"queuedPrompt,omitempty"`
+	// User carries the full user message on EventTurnStart (content plus
+	// attachments, annotations, context files, approval mode), so clients
+	// can paint the bubble for turns they did not send locally — drained
+	// queued prompts and steers chief among them.
+	User *UserMessage `json:"-"`
 	// Drained marks an EventQueueUpdated with no Queued as "the staged prompt
 	// just started running", as opposed to it being cleared.
 	Drained bool `json:"drained,omitempty"`

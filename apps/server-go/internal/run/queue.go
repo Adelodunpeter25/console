@@ -174,55 +174,142 @@ func (s *Service) ClearQueuedPrompt(sessionID string) (bool, error) {
 }
 
 // Steer halts the active run and queues dto at the front, so it starts as the
-// next turn as soon as the aborted run settles. Returns false when no run is
-// active.
+// next turn as soon as the aborted run settles. When no run is active the
+// prompt starts as a fresh run instead, so the caller never has to race the
+// settle itself: steered is true either way.
 func (s *Service) Steer(sessionID string, dto Prompt) (bool, error) {
-	if !s.IsActive(sessionID) {
-		return false, nil
-	}
-	qp, err := s.stage(sessionID, dto, true)
+	return s.steerPrompt(sessionID, dto)
+}
+
+// SteerQueued steers by queue id: the server pops that prompt itself, so the
+// caller sends just an id — no delete-then-steer dance, no body to rebuild.
+// A missing id returns ErrQueuedNotFound. When idle the prompt starts as a
+// fresh run (send-now); while running it pivots the active turn.
+func (s *Service) SteerQueued(sessionID, queueID string) (bool, error) {
+	queued, err := s.sessions.GetQueuedPrompt(sessionID)
 	if err != nil {
 		return false, err
 	}
+	if queued == nil || queued.ID != queueID {
+		return false, ErrQueuedNotFound
+	}
+	if !s.IsActive(sessionID) {
+		// Send-now: pop the staged row, then start it as a fresh run. The
+		// in-memory pending copy carries the fields the row does not keep
+		// (thinking); fall back to rebuilding from the row after a restart.
+		if _, err := s.sessions.DeleteQueuedPrompt(sessionID, queueID); err != nil {
+			return false, err
+		}
+		dto, ok := s.takePending(queueID)
+		if !ok {
+			dto = storedToPrompt(queued)
+		}
+		if _, err := s.StartRun(sessionID, dto); err != nil {
+			if errors.Is(err, ErrActive) {
+				// A run started meanwhile; put the prompt back at the front
+				// and pivot it instead.
+				s.mu.Lock()
+				s.pending[queueID] = dto
+				s.mu.Unlock()
+				if err := s.sessions.SaveQueuedPromptFirst(sessionID, *queued); err != nil {
+					return false, err
+				}
+				return s.pivotStaged(sessionID)
+			}
+			return false, err
+		}
+		return true, nil
+	}
+	// Running: the prompt is already staged, so just cancel the active turn
+	// and let it drain next. Its row stays put until the drain pops it.
+	return s.pivotStaged(sessionID)
+}
+
+// pivotStaged cancels the active run with the steer cause, leaving the
+// front staged prompt to drain as the next turn. Returns true when a run
+// was pivoted; when the run already settled, the staged prompt starts as
+// its own run so it is never dropped.
+func (s *Service) pivotStaged(sessionID string) (bool, error) {
 	// Abort without clearing: the staged prompt must survive to drain.
 	// cancelActive cancels under the service lock — reading ar.cancel after
 	// unlocking would race execute()'s turn-boundary swap (turns.go) and
 	// could cancel the wrong (not-yet-started) turn's context instead.
 	if s.cancelActive(sessionID, errRunSteered) == nil {
-		// The run ended first: drop the prompt just staged, since the caller
-		// is told no run was steered and would otherwise send it again.
-		_, err := s.RemoveQueuedPrompt(sessionID, qp.ID)
-		return false, err
+		if _, err := s.startStagedIfIdle(sessionID); err != nil {
+			return false, err
+		}
+		return true, nil
 	}
 	s.decisions.RejectAllForSession(sessionID, "Run steered")
 	slog.Info("run steered", "session", sessionID)
 	return true, nil
 }
 
-// takeStaged takes the prompt that runs next, if any. The stored row is the
-// source of truth, so a prompt queued before a restart still drains; the
-// in-memory copy only restores fields the row does not keep.
+// steerPrompt stages dto at the front and pivots it into the active run, or
+// starts it fresh when idle. The staging here always mints a new id.
+func (s *Service) steerPrompt(sessionID string, dto Prompt) (bool, error) {
+	if !s.IsActive(sessionID) {
+		if _, err := s.StartRun(sessionID, dto); err != nil {
+			if errors.Is(err, ErrActive) {
+				// A run started meanwhile; fall through to the pivot below.
+			} else {
+				return false, err
+			}
+		} else {
+			return true, nil
+		}
+	}
+	if _, err := s.stage(sessionID, dto, true); err != nil {
+		return false, err
+	}
+	return s.pivotStaged(sessionID)
+}
+
+// takePending removes and returns the in-memory prompt staged under id, if
+// any. Backs SteerQueued's send-now fast path.
+func (s *Service) takePending(id string) (Prompt, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	dto, ok := s.pending[id]
+	delete(s.pending, id)
+	return dto, ok
+}
+
+// storedToPrompt rebuilds a Prompt from its stored queue row (the restart
+// path, where the in-memory pending copy is gone).
+func storedToPrompt(qp *types.QueuedPrompt) Prompt {
+	out := Prompt{
+		Text: qp.Prompt, ContextFiles: qp.ContextFiles, Annotations: qp.Annotations,
+		ModelID: qp.ModelID, Provider: qp.Provider,
+		ApprovalMode: qp.ApprovalMode, Source: qp.Source,
+	}
+	for _, a := range qp.Attachments {
+		out.Attachments = append(out.Attachments, Attachment{Data: a.Data, MimeType: a.MimeType})
+	}
+	return out
+}
+
 func (s *Service) takeStaged(sessionID string) (Prompt, bool) {
+	dto, _, ok := s.takeStagedRow(sessionID)
+	return dto, ok
+}
+
+// takeStagedRow is takeStaged plus the stored row, for callers that must
+// broadcast what drained. The in-memory copy restores thinking; the row is
+// the source of truth for everything else.
+func (s *Service) takeStagedRow(sessionID string) (Prompt, *types.QueuedPrompt, bool) {
 	stored, err := s.sessions.PopQueuedPrompt(sessionID)
 	if err != nil || stored == nil {
-		return Prompt{}, false
+		return Prompt{}, nil, false
 	}
 	s.mu.Lock()
 	dto, ok := s.pending[stored.ID]
 	delete(s.pending, stored.ID)
 	s.mu.Unlock()
 	if ok {
-		return dto, true
+		return dto, stored, true
 	}
-	out := Prompt{
-		Text: stored.Prompt, ContextFiles: stored.ContextFiles, Annotations: stored.Annotations,
-		ModelID: stored.ModelID, Provider: stored.Provider,
-		ApprovalMode: stored.ApprovalMode, Source: stored.Source,
-	}
-	for _, a := range stored.Attachments {
-		out.Attachments = append(out.Attachments, Attachment{Data: a.Data, MimeType: a.MimeType})
-	}
-	return out, true
+	return storedToPrompt(stored), stored, true
 }
 
 func activeHubLocked(active map[string]*activeRun, sessionID string) *Hub {

@@ -966,13 +966,15 @@ class ChatRepository(
     /**
      * Steer the active turn with the freshly typed composer text (POST
      * /api/sessions/:id/steer): the run halts and this prompt runs next. A
-     * prompt already queued stays staged behind it. If the run settles first
-     * the steer 404s, so the prompt is queued instead of lost.
+     * prompt already queued stays staged behind it. The server owns the
+     * settle race now — a steer that lands after the run ended starts fresh
+     * instead of 404ing — so failure here is a real error and the draft
+     * stays in the composer untouched.
      */
     fun steerComposerPrompt(sessionId: String) {
         val session = chats.get(sessionId)
         val prompt = session.input.trim()
-        if (prompt.isEmpty() || !session.running) return
+        if ((prompt.isEmpty() && session.attachments.isEmpty()) || !session.running) return
         val view = sessions.getView(sessionId)
         val body =
             RunPromptDto(
@@ -1001,112 +1003,38 @@ class ChatRepository(
                     }
                 }
                 flushDraft(sessionId)
-                if (controllers[sessionId]?.isActive != true) {
-                    chats.update(sessionId) { it.copy(running = false) }
-                    attachServerRun(sessionId)
-                } else {
-                    chats.update(sessionId) { it.copy(running = true) }
-                    sessions.setStatus(sessionId, SessionStatus.Working)
-                }
+                // The steered turn opens on the run hub with a full
+                // turnStart payload; just keep this chat marked working
+                // until it paints the bubble.
+                chats.update(sessionId) { it.copy(running = true) }
+                sessions.setStatus(sessionId, SessionStatus.Working)
             } catch (e: Exception) {
-                // The run ended mid-flight (or the steer never landed): queue
-                // the prompt so it is not lost, then say so. The composer
-                // still holds it unless the user typed something newer.
-                try {
-                    withContext(Dispatchers.IO) { apiFor(sessionId).queuePrompt(sessionId, body) }
-                    chats.update(sessionId) { current ->
-                        if (current.input == typedInput) {
-                            current.copy(input = "", draftUpdatedAt = null, attachments = emptyList())
-                        } else {
-                            current
-                        }
-                    }
-                    flushDraft(sessionId)
-                } catch (_: Exception) {
-                }
-                markError(sessionId, "Couldn't steer the run, so the prompt was queued instead: " + (e.message ?: "steer failed"))
+                markError(sessionId, "Couldn't steer the run: " + (e.message ?: "steer failed"))
             }
         }
     }
 
-    /** Steer active turn immediately with the queued prompt (POST /api/sessions/:id/steer). */
+    /** Steer active turn immediately with the queued prompt (POST /api/sessions/:id/steer/:queueId). */
     fun steerQueuedPrompt(sessionId: String) {
-        val session = chats.get(sessionId)
-        val q = session.queuedPrompt ?: return
-        if (!session.running && controllers[sessionId]?.isActive != true) {
-            // Idle: there is no run to pivot, so the send button is send-now —
-            // start a fresh run with the staged prompt. The server's staged
-            // copy is cleared first, or the new run would fire it again after
-            // settling; the composer's fresh note survives (clearComposer =
-            // false).
-            chats.update(sessionId) { it.copy(queuedPrompt = null) }
-            val attachments =
-                q.attachments.map {
-                    ImageAttachment(
-                        id = UUID.randomUUID().toString(),
-                        bytes = android.util.Base64.decode(it.data_, android.util.Base64.DEFAULT),
-                        mimeType = it.mime_type,
-                    )
-                }
-            scope.launch {
-                try {
-                    withContext(Dispatchers.IO) { apiFor(sessionId).deleteQueuedPrompt(sessionId, q.id) }
-                } catch (_: Exception) {
-                }
-                startRun(sessionId, q.prompt, attachments, contextFiles = q.context_files, clearComposer = false)
-            }
-            return
-        }
-        val view = sessions.getView(sessionId)
-        val attachments =
-            q.attachments.map {
-                ImageAttachment(
-                    id = UUID.randomUUID().toString(),
-                    bytes = android.util.Base64.decode(it.data_, android.util.Base64.DEFAULT),
-                    mimeType = it.mime_type,
-                )
-            }
-        val body =
-            RunPromptDto(
-                prompt = q.prompt,
-                modelId = q.model_id ?: view.sessionModelId,
-                provider = q.provider ?: view.sessionProvider,
-                approvalMode = q.approval_mode ?: view.approvalMode.takeIf { it.isNotBlank() },
-                thinkingLevel = q.thinking_level ?: view.thinkingLevel.takeIf { providerRepo == null },
-                attachments = attachments,
-                contextFiles = q.context_files,
-            )
+        val q = chats.get(sessionId).queuedPrompt ?: return
         scope.launch {
             try {
-                // The server still holds this card; take it out first, or it
-                // would run again after the steered prompt.
-                withContext(Dispatchers.IO) { apiFor(sessionId).deleteQueuedPrompt(sessionId, q.id) }
-                try {
-                    withContext(Dispatchers.IO) { apiFor(sessionId).steerRun(sessionId, body) }
-                } catch (e: Exception) {
-                    // The run may have ended mid-flight: put the card back.
-                    withContext(Dispatchers.IO) { apiFor(sessionId).queuePrompt(sessionId, body) }
-                    throw e
-                }
-                // Do not re-read the queue here: the steered prompt is the staged
-                // head until its turn drains it, so the fetch would put the card
-                // straight back.
-                chats.update(sessionId) { it.copy(queuedPrompt = null) }
+                withContext(Dispatchers.IO) { apiFor(sessionId).steerQueued(sessionId, q.id) }
+                // The server popped the card; its queueUpdated follow and
+                // the full turnStart payload paint the rest.
+                chats.update(sessionId) { it.copy(queuedPrompt = null, running = true) }
+                sessions.setStatus(sessionId, SessionStatus.Working)
                 if (controllers[sessionId]?.isActive != true) {
-                    // The old run's stream is already gone, so the aborted turn's
-                    // end was the last frame this device received. Re-subscribe
-                    // from the start of the run buffer: the replay carries the
-                    // steered turnStart, so its bubble paints now instead of only
-                    // after the chat is reopened.
+                    // No local stream (a fresh send-now run, or the old
+                    // stream ended): attach so the replay paints the bubble.
                     chats.update(sessionId) { it.copy(running = false) }
                     attachServerRun(sessionId)
-                } else {
-                    // Still streaming: the server opens the steered turn on this
-                    // same hub, so keep the chat working until it arrives.
-                    chats.update(sessionId) { it.copy(running = true) }
-                    sessions.setStatus(sessionId, SessionStatus.Working)
                 }
             } catch (_: Exception) {
+                // Gone server-side (another device drained or deleted it):
+                // drop the stale card and let the queue refetch settle it.
+                chats.update(sessionId) { it.copy(queuedPrompt = null) }
+                loadQueuedPrompt(sessionId)
             }
         }
     }

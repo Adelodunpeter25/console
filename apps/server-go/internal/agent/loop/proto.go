@@ -102,6 +102,12 @@ func MessageFromProtoBytes(raw []byte) (any, error) {
 	}
 }
 
+// ToProtoMessageUserForWire exposes the user-message conversion to the run
+// wire layer, which ships it as the turnStart payload.
+func ToProtoMessageUserForWire(m UserMessage) *consolev1.AgentUserMessage {
+	return userToProto(m)
+}
+
 func userToProto(m UserMessage) *consolev1.AgentUserMessage {
 	out := &consolev1.AgentUserMessage{Content: m.Content, Synthetic: m.Synthetic}
 	if m.ApprovalMode != "" {

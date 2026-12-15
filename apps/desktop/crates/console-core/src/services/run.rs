@@ -260,6 +260,35 @@ impl RunService {
         }
     }
 
+    /// Steer a staged prompt by id; the server pops it itself.
+    pub async fn steer_queued(&self, session_id: &str, queue_id: &str) -> Result<()> {
+        let url = self
+            .transport
+            .url(&format!("/api/sessions/{}/steer/{}", session_id, queue_id))
+            .await;
+        let resp = self
+            .transport
+            .client()
+            .post(&url)
+            .headers(self.transport.build_headers().await)
+            .send()
+            .await
+            .context("Failed to steer queued prompt")?;
+
+        let body: ApiResponse<serde_json::Value> = self
+            .transport
+            .decode_json(resp)
+            .await
+            .context("Failed to parse steer queued response")?;
+        if body.success {
+            Ok(())
+        } else {
+            Err(anyhow!(
+                body.error.unwrap_or_else(|| "Failed to steer queued prompt".into())
+            ))
+        }
+    }
+
     pub async fn steer(&self, session_id: &str, payload: RunPromptDto) -> Result<()> {
         let url = self
             .transport

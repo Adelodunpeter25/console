@@ -279,47 +279,12 @@ impl ConsoleDesktopApp {
         .detach();
     }
 
-    /// Send a queued prompt immediately as a fresh run (the send path for an
-    /// idle session). The server's staged copy is cleared first so the new
-    /// run does not drain it again after settling; the composer's fresh
-    /// draft survives, the same rule steering follows.
-    fn send_queued_prompt_for_pane(
-        &mut self,
-        pane_id: String,
-        prompt_id: String,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(session_id) = self.active_session_for_pane(&pane_id) else {
-            return;
-        };
-        let Some(queued) = self.remove_queued_prompt_for_session(&session_id, &prompt_id) else {
-            return;
-        };
-        cx.notify();
-        self.delete_server_queued_prompt(&session_id, &prompt_id, cx);
-        self.active_pane_id = Some(pane_id);
-        self.selected_session_id = Some(session_id.clone());
-        self.start_prompt_run(
-            PromptStart {
-                prompt: queued.prompt,
-                attachments: console_core::queued_attachments_from_proto(&queued.attachments)
-                    .unwrap_or_default(),
-                annotations: console_core::queued_annotations_from_proto(&queued.annotations)
-                    .unwrap_or_default(),
-                context_files: console_core::queued_strings_from_proto(&queued.context_files)
-                    .unwrap_or_default(),
-                model_id: queued.model_id,
-                provider: queued.provider,
-                approval_mode: queued.approval_mode,
-                thinking_level: console_core::queued_thinking_from_proto(
-                    queued.thinking_level.as_deref(),
-                ),
-                keep_draft: true,
-            },
-            cx,
-        );
-    }
-
+    /// Send-now / steer a queued prompt by id (POST /steer/:queueId): the
+    /// server pops it itself — pivoting the active turn, or starting it
+    /// fresh when idle — so there is no delete-then-steer dance and no
+    /// body to rebuild. The card pops optimistically; the server's
+    /// queueUpdated follow and the full turnStart payload paint the rest.
+    /// A 404 (another device drained or deleted it) just drops the card.
     pub fn steer_queued_prompt_for_pane(
         &mut self,
         pane_id: String,
@@ -329,61 +294,27 @@ impl ConsoleDesktopApp {
         let Some(session_id) = self.active_session_for_pane(&pane_id) else {
             return;
         };
-        // Idle: there is no run to pivot, so the card's button is send-now —
-        // start the queued prompt as a fresh run.
-        if !self.is_session_running(&session_id) {
-            self.send_queued_prompt_for_pane(pane_id, prompt_id, cx);
-            return;
-        }
         let Some(queued) = self.remove_queued_prompt_for_session(&session_id, &prompt_id) else {
             return;
         };
         let restore = queued.clone();
-        let dto = RunPromptDto {
-            prompt: queued.prompt.clone(),
-            context_files: console_core::queued_strings_from_proto(&queued.context_files),
-            model_id: queued.model_id.clone().or_else(|| {
-                self.pane_selected_model(&pane_id)
-                    .as_ref()
-                    .map(|m| m.model_id.clone())
-            }),
-            provider: queued.provider.clone().or_else(|| {
-                self.pane_selected_model(&pane_id)
-                    .as_ref()
-                    .map(|m| m.provider.clone())
-            }),
-            approval_mode: queued
-                .approval_mode
-                .clone()
-                .or_else(|| Some(self.pane_approval_mode(&pane_id).value().to_string())),
-            thinking_level: console_core::queued_thinking_from_proto(
-                queued.thinking_level.as_deref(),
-            )
-            .or_else(|| self.pane_thinking_level(&pane_id)),
-            attachments: console_core::queued_attachments_from_proto(&queued.attachments),
-            annotations: console_core::queued_annotations_from_proto(&queued.annotations),
-        };
+        cx.notify();
         let client = self.client_for_pane(&pane_id);
         let entity = cx.entity().downgrade();
         let queued_id = queued.id;
         cx.spawn(async move |_, cx| {
-            // The server still holds this card; take it out first, or it would
-            // run again after the steered prompt.
-            let _ = client
-                .runs
-                .delete_queued_prompt(&session_id, &queued_id)
-                .await;
-            let requeue = dto.clone();
-            if let Err(err) = client.runs.steer(&session_id, dto).await {
-                let _ = client.runs.queue_prompt(&session_id, requeue).await;
+            if let Err(err) = client.runs.steer_queued(&session_id, &queued_id).await {
                 let msg = format!("Unable to steer run: {err}");
                 let _ = cx.update(|cx| {
                     if let Some(app) = entity.upgrade() {
                         app.update(cx, |this, cx| {
-                            // The run may have settled mid-flight; put the
-                            // card back so the prompt is not silently lost.
-                            this.add_queued_prompt_for_session(&session_id, restore);
+                            // The prompt may already have drained elsewhere;
+                            // restoring the stale card would double-run it,
+                            // so only the error sticks.
                             this.set_error_for_session(&session_id, msg, cx);
+                            if this.is_session_running(&session_id) {
+                                this.add_queued_prompt_for_session(&session_id, restore);
+                            }
                         });
                     }
                 });
@@ -392,6 +323,7 @@ impl ConsoleDesktopApp {
         .detach();
     }
 
+    ///
     /// Cmd/Ctrl+Enter, and the queued card's "steer / send now". While a
     /// turn is running it steers — the staged queued prompt if one exists,
     /// otherwise the freshly typed composer text. When the session is
@@ -406,13 +338,10 @@ impl ConsoleDesktopApp {
     ) {
         let running = self.is_active_session_running_for_pane(&pane_id);
         if let Some(queued) = self.queued_prompt_for_pane(&pane_id) {
-            // Steer with the staged prompt; any freshly typed text stays in the
-            // composer so it is not lost. Idle: send it now instead.
-            if running {
-                self.steer_queued_prompt_for_pane(pane_id, queued.id, cx);
-            } else {
-                self.send_queued_prompt_for_pane(pane_id, queued.id, cx);
-            }
+            // Steer with the staged prompt; any freshly typed text stays in
+            // the composer so it is not lost. The server decides pivot vs
+            // fresh start by id, idle or not.
+            self.steer_queued_prompt_for_pane(pane_id, queued.id, cx);
             return;
         }
         if prompt.trim().is_empty() {
@@ -443,7 +372,6 @@ impl ConsoleDesktopApp {
             cx,
         );
     }
-
     /// Steer freshly typed composer text into the running turn. If the run
     /// settles before the steer lands, queue the prompt instead so it is
     /// not silently lost.
@@ -1190,25 +1118,39 @@ impl ConsoleDesktopApp {
                     });
                 }
             }
-            AgentSessionEvent::TurnStart { prompt, source } => {
+            AgentSessionEvent::TurnStart {
+                prompt,
+                source: event_source,
+                user_message,
+            } => {
                 self.set_agent_notice_for_session(run_session_id, None);
-                if source.is_some() && pane_shows_run {
+                // Paint the bubble when the server says this turn is not a
+                // local optimistic send — a source-tagged wake, or a drained
+                // queued prompt / steer whose full message rode along. A
+                // plain local send already painted its bubble and only the
+                // trailing check remains to skip the duplicate.
+                let is_server_turn = event_source.is_some() || user_message.is_some();
+                if is_server_turn && pane_shows_run {
                     let already_present = self
                         .transcript_for_pane(run_pane_id)
                         .read(cx)
-                        .has_trailing_user_message(&prompt, source.as_deref());
+                        .has_trailing_user_message(&prompt, event_source.as_deref());
                     if !already_present {
-                        let user_msg = console_core::AgentMessage::User {
-                            id: None,
-                            content: prompt,
-                            attachments: None,
-                            context_files: None,
-                            annotations: None,
-                            created_at: Some(chrono::Utc::now().timestamp()),
-                            approval_mode: None,
-                            source,
-                            display_text: None,
-                            mentions: Vec::new(),
+                        let now = chrono::Utc::now().timestamp();
+                        let user_msg = match &user_message {
+                            Some(u) => console_core::AgentMessage::user_from_proto(u, Some(now)),
+                            None => console_core::AgentMessage::User {
+                                id: None,
+                                content: prompt.clone(),
+                                attachments: None,
+                                context_files: None,
+                                annotations: None,
+                                created_at: Some(now),
+                                approval_mode: None,
+                                source: event_source.clone(),
+                                display_text: None,
+                                mentions: Vec::new(),
+                            },
                         };
                         self.transcript_for_pane(run_pane_id).update(cx, |t, cx| {
                             t.push_message(user_msg, cx);
@@ -1317,91 +1259,21 @@ impl ConsoleDesktopApp {
                     // a stop: the server's list is the queue, and no turn began.
                     self.set_queue_from_server(run_session_id, remote);
                 } else {
-                    let list = self.queued_prompts_for_session(run_session_id);
-                    if !list.is_empty() {
-                        // Optimistic fast path: pop the card, paint the user
-                        // bubble, and re-engage streaming for the next turn.
-                        let popped = list[0].clone();
-                        self.remove_queued_prompt_for_session(run_session_id, &popped.id);
-                        self.set_queue_from_server(run_session_id, remote);
-                        let user_msg = console_core::AgentMessage::User {
-                            id: None,
-                            content: popped.prompt,
-                            attachments: console_core::queued_attachments_from_proto(
-                                &popped.attachments,
-                            ),
-                            context_files: console_core::queued_strings_from_proto(
-                                &popped.context_files,
-                            ),
-                            annotations: console_core::queued_annotations_from_proto(
-                                &popped.annotations,
-                            ),
-                            created_at: Some(chrono::Utc::now().timestamp()),
-                            approval_mode: popped.approval_mode.clone().or_else(|| {
-                                Some(self.pane_approval_mode(run_pane_id).value().to_string())
-                            }),
-                            source: None,
-                            display_text: None,
-                            mentions: Vec::new(),
-                        };
-                        if pane_shows_run {
-                            self.transcript_for_pane(run_pane_id).update(cx, |t, cx| {
-                                t.push_message(user_msg, cx);
-                                t.begin_streaming(cx);
-                            });
-                        }
-                    } else {
-                        self.set_queue_from_server(run_session_id, remote);
-                        // The server auto-sent a queued turn we hold no local
-                        // record of (e.g. the optimistic entry was replaced by
-                        // id). Stay marked running and refresh from canonical
-                        // state so the new turn paints live instead of only
-                        // after a tab reload. A drained prompt is a new turn
-                        // (e.g. a steer), so its timer starts from zero rather
-                        // than inheriting the previous prompt's start.
-                        let started_at = chrono::Utc::now().timestamp();
-                        self.set_session_running(run_session_id, Some(started_at));
-                        if pane_shows_run {
-                            self.transcript_for_pane(run_pane_id).update(cx, |t, cx| {
-                                t.resume_streaming(started_at, cx);
-                            });
-                        }
-                        let client = self.client_for_session(run_session_id);
-                        let sid = run_session_id.to_string();
-                        let pane = run_pane_id.to_string();
-                        let current_token = self.current_run_token_for_session(run_session_id);
-                        cx.spawn(async move |entity, cx| {
-                            if let Ok(detail) = client.sessions.get(&sid, None).await {
-                                let _ = cx.update(|cx| {
-                                    if let Some(app) = entity.upgrade() {
-                                        app.update(cx, |this, cx| {
-                                            if this.current_run_token_for_session(&sid)
-                                                != current_token
-                                            {
-                                                return;
-                                            }
-                                            if this.active_session_for_pane(&pane).as_deref()
-                                                == Some(sid.as_str())
-                                            {
-                                                this.transcript_for_pane(&pane).update(
-                                                    cx,
-                                                    |t, cx| {
-                                                        if detail.turns.len() >= t.turn_count() {
-                                                            t.set_turns(detail.turns, cx);
-                                                            t.resume_streaming(started_at, cx);
-                                                        }
-                                                    },
-                                                );
-                                            }
-                                        });
-                                    }
-                                });
-                            }
-                        })
-                        .detach();
+                    // A staged prompt just started running. The full turnStart
+                    // payload paints its bubble with attachments, so here we
+                    // only drop the card and restart the turn timer — the
+                    // drained prompt is a new turn, not a continuation.
+                    self.set_queue_from_server(run_session_id, remote);
+                    let started_at = chrono::Utc::now().timestamp();
+                    self.set_session_running(run_session_id, Some(started_at));
+                    if pane_shows_run {
+                        self.transcript_for_pane(run_pane_id).update(cx, |t, cx| {
+                            t.resume_streaming(started_at, cx);
+                        });
                     }
                 }
             }
+            
             AgentSessionEvent::Error { error } => {
                 self.set_session_running(run_session_id, None);
                 if pane_shows_run {

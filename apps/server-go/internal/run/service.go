@@ -38,6 +38,9 @@ var (
 	ErrActive = errors.New("session already has an active run")
 	// ErrNoSession is returned when the session does not exist.
 	ErrNoSession = errors.New("session not found")
+	// ErrQueuedNotFound is returned when a steer-by-id names a prompt that
+	// is no longer queued (deleted, edited away, or already drained).
+	ErrQueuedNotFound = errors.New("queued prompt not found")
 	// Cancel causes distinguish a user Stop (queued prompts are discarded)
 	// from a steer (the staged prompt intentionally drains as the next turn).
 	errRunAborted = errors.New("run aborted")

@@ -1,4 +1,4 @@
-use super::agent::{ImageAttachment, QueuedPrompt};
+use super::agent::{ImageAttachment, ProtoAgentUserMessage, QueuedPrompt};
 use super::model::ThinkingLevel;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -217,6 +217,12 @@ pub enum AgentSessionEvent {
         prompt: String,
         #[serde(default)]
         source: Option<String>,
+        /// Full user message (attachments, annotations, context files,
+        /// approval mode) so turns this client did not send locally —
+        /// drained queued prompts, steers, replays — paint completely.
+        /// Absent on synthetic wake turns.
+        #[serde(default, rename = "userMessage")]
+        user_message: Option<ProtoAgentUserMessage>,
     },
     ModelStreamStart {
         #[serde(rename = "turnId")]

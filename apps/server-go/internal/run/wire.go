@@ -278,6 +278,16 @@ func WireFrame(e loop.Event) (string, any, bool) {
 		if e.Source != "" {
 			frame["source"] = e.Source
 		}
+		// The full user message rides along so clients that did not send
+		// this turn locally (a drain, a steer, a replay after reconnect)
+		// paint the bubble with its attachments instead of text only.
+		if e.User != nil {
+			raw, err := wireProtoMarshal.Marshal(loop.ToProtoMessageUserForWire(*e.User))
+			if err != nil {
+				return "", nil, true
+			}
+			frame["userMessage"] = json.RawMessage(raw)
+		}
 		return "turnStart", frame, false
 	case loop.EventModelStreamStart:
 		return "modelStreamStart", map[string]any{"type": "modelStreamStart", "turnId": e.Text}, false

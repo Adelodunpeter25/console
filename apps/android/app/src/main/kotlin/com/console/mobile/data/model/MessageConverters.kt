@@ -20,6 +20,25 @@ private fun bytesToJson(bytes: okio.ByteString): JsonElement? =
 
 private fun console.v1.ImageAttachment.toUi(): ImagePart = ImagePart(data = data_, mimeType = mime_type)
 
+/**
+ * Live turnStart payload to a render message: the wire carries no id or
+ * timestamp (the server persists those), so the caller stamps a local one.
+ */
+internal fun console.v1.AgentUserMessage.toUiUserMessage(
+    id: String,
+    createdAt: Long,
+): UserMessage =
+    UserMessage(
+        id = id,
+        createdAt = createdAt,
+        content = content,
+        attachments = attachments.map { it.toUi() },
+        annotations = annotations.map { it.toUi() },
+        contextFiles = context_files,
+        approvalMode = approval_mode,
+        source = source,
+    )
+
 private fun console.v1.BrowserAnnotation.toUi(): BrowserAnnotation =
     BrowserAnnotation(
         id = id,

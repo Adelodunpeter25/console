@@ -15,6 +15,7 @@ pub use console_proto::agent_message::Message as ProtoMessageEvent;
 pub use console_proto::assistant_content_part::Part as ProtoPartEvent;
 pub use console_proto::{
     AgentAssistantMessage as ProtoAssistantMessage, AgentMessage as ProtoAgentMessage,
+    AgentUserMessage as ProtoAgentUserMessage,
     AskQuestionRequest as ProtoAskQuestionRequest, AssistantContentPart as ProtoContentPart,
     BrowserAnnotation as ProtoBrowserAnnotation,
     BrowserAnnotationRect as ProtoBrowserAnnotationRect, ErrorPayload as ProtoErrorPayload,
@@ -112,6 +113,73 @@ impl AssistantMessage {
 }
 
 impl AgentMessage {
+    /// Render message from a bare wire user message (the turnStart payload):
+    /// the wire carries no id or timestamp, so the caller stamps those.
+    /// Mirrors the user arm of `from_proto`.
+    pub fn user_from_proto(u: &ProtoAgentUserMessage, created_at: Option<i64>) -> Self {
+        AgentMessage::User {
+            id: None,
+            content: u.content.clone(),
+            attachments: if u.attachments.is_empty() {
+                None
+            } else {
+                Some(
+                    u.attachments
+                        .iter()
+                        .map(|a| ImageAttachment {
+                            data: a.data.clone(),
+                            mime_type: a.mime_type.clone(),
+                        })
+                        .collect(),
+                )
+            },
+            context_files: if u.context_files.is_empty() {
+                None
+            } else {
+                Some(u.context_files.clone())
+            },
+            annotations: if u.annotations.is_empty() {
+                None
+            } else {
+                Some(
+                    u.annotations
+                        .iter()
+                        .map(|a| BrowserElementAnnotation {
+                            id: a.id.clone(),
+                            session_id: a.session_id.clone(),
+                            url: a.url.clone(),
+                            title: a.title.clone(),
+                            component_name: a.component_name.clone(),
+                            source_location: a.source_location.clone(),
+                            selector: a.selector.clone(),
+                            html_snippet: a.html_snippet.clone(),
+                            dimensions: a.dimensions.as_ref().map(|d| RectDimensions {
+                                x: d.x,
+                                y: d.y,
+                                width: d.width,
+                                height: d.height,
+                            }),
+                            role: a.role.clone(),
+                            accessible_name: a.accessible_name.clone(),
+                            computed_styles: a
+                                .computed_styles
+                                .iter()
+                                .map(|(k, v)| (k.clone(), v.clone()))
+                                .collect(),
+                            user_comment: a.user_comment.clone(),
+                            screenshot_base64: a.screenshot_base64.clone(),
+                        })
+                        .collect(),
+                )
+            },
+            created_at,
+            approval_mode: u.approval_mode.clone(),
+            source: u.source.clone(),
+            display_text: None,
+            mentions: Vec::new(),
+        }
+    }
+
     pub fn from_proto(msg: ProtoAgentMessage) -> Option<Self> {
         match msg.message? {
             ProtoMessageEvent::User(u) => Some(AgentMessage::User {

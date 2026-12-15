@@ -593,6 +593,14 @@ class OkHttpConsoleApi(
         ensureOk(raw, "steer run")
     }
 
+    override suspend fun steerQueued(
+        id: String,
+        queueId: String,
+    ) {
+        val raw = http.post("/api/sessions/${enc(id)}/steer/${enc(queueId)}")
+        ensureOk(raw, "steer queued prompt")
+    }
+
     override suspend fun abortRun(sessionId: String) {
         val raw = http.post("/api/sessions/${enc(sessionId)}/abort")
         ensureOk(raw, "abort run")

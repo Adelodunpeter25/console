@@ -9,6 +9,7 @@ import com.console.mobile.data.model.ToolCallPart
 import com.console.mobile.data.model.ToolResult
 import com.console.mobile.data.model.UserMessage
 import com.console.mobile.data.model.toUi
+import com.console.mobile.data.model.toUiUserMessage
 import com.squareup.moshi.Moshi
 import com.squareup.wire.WireJsonAdapterFactory
 import console.v1.ContextSnapshot
@@ -18,6 +19,7 @@ import console.v1.SubagentInfo
 import okio.ByteString.Companion.encodeUtf8
 import java.util.UUID
 import console.v1.AgentAssistantMessage as WireAssistantMessage
+import console.v1.AgentUserMessage as WireUserMessage
 import console.v1.ToolCall as WireToolCall
 import console.v1.ToolResult as WireToolResult
 
@@ -32,6 +34,7 @@ private val toolCallJson = wireMoshi.adapter(WireToolCall::class.java)
 private val toolResultJson = wireMoshi.adapter(WireToolResult::class.java)
 private val contextJson = wireMoshi.adapter(ContextSnapshot::class.java)
 private val turnJson = wireMoshi.adapter(WireAssistantMessage::class.java)
+private val userMessageJson = wireMoshi.adapter(WireUserMessage::class.java)
 private val queuedPromptJson = wireMoshi.adapter(console.v1.QueuedPrompt::class.java)
 
 private fun decodeToolCall(raw: kotlinx.serialization.json.JsonElement): com.console.mobile.data.model.ToolCall? = runCatching { toolCallJson.fromJson(raw.toString()) }.getOrNull()?.toUi()
@@ -237,7 +240,14 @@ fun applyChatEvent(
             }.copy(running = true)
         }
         "turnStart" -> {
-            val prompt = event.prompt
+            // The server ships the full user message so turns this device did
+            // not send locally (drained queue, steer, replay) paint with their
+            // attachments; the plain prompt text stays the fallback.
+            val wireUser =
+                event.userMessage?.let {
+                    runCatching { userMessageJson.fromJson(it.toString()) }.getOrNull()
+                }
+            val prompt = wireUser?.content ?: event.prompt
             val lastUser = session.turns.lastOrNull { it.userMessage != null }?.userMessage
             if (!prompt.isNullOrBlank() && (lastUser?.content != prompt || lastUser.source != event.source)) {
                 val now = System.currentTimeMillis()
@@ -258,7 +268,9 @@ fun applyChatEvent(
                     TranscriptTurn(
                         id = newMessageId(),
                         createdAt = now,
-                        userMessage = UserMessage(id = newMessageId(), createdAt = now, content = prompt, source = event.source),
+                        userMessage =
+                            wireUser?.toUiUserMessage(newMessageId(), now)
+                                ?: UserMessage(id = newMessageId(), createdAt = now, content = prompt, source = event.source),
                         run = RunActivityState(runId = newMessageId(), startedAt = now, status = RunStatus.Working),
                     )
                 return closed.copy(
