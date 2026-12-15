@@ -340,11 +340,19 @@ impl RenderOnce for SidebarSessionItem {
             .clone();
 
         let host_label = self.host_badge.as_ref().and_then(|m| m.host.as_deref());
-        let worktree_branch = session
+        let checkout_label = session
             .worktree
             .as_ref()
-            .map(|wt| wt.branch.as_str())
-            .filter(|branch| !branch.is_empty());
+            .map(|wt| wt.branch.clone())
+            .filter(|branch| !branch.is_empty())
+            .or_else(|| {
+                session
+                    .r#box
+                    .as_ref()
+                    .map(|b| b.name.clone())
+                    .filter(|name| !name.is_empty())
+                    .map(|name| format!("{name} (box)"))
+            });
 
         let mut row = row_container(ElementId::Name(session.id.clone().into()), is_active, theme)
             .relative()
@@ -409,8 +417,8 @@ impl RenderOnce for SidebarSessionItem {
                                 ))
                             }),
                     )
-                    .when(host_label.is_some() || worktree_branch.is_some(), |col| {
-                        col.child(server_line(host_label, worktree_branch, theme))
+                    .when(host_label.is_some() || checkout_label.is_some(), |col| {
+                        col.child(server_line(host_label, checkout_label.as_deref(), theme))
                     }),
             );
 
@@ -421,13 +429,8 @@ impl RenderOnce for SidebarSessionItem {
             let hover_mgr_card = hover_mgr;
             let model_name: Option<gpui::SharedString> = None;
 
-            let (branch, is_worktree) = if let Some(ref wt) = session.worktree
-                && !wt.branch.is_empty()
-            {
-                (Some(wt.branch.as_str()), true)
-            } else {
-                (None, false)
-            };
+            let branch = checkout_label.as_deref();
+            let is_worktree = branch.is_some() && session.worktree.is_some();
 
             let (status_label, status_color, status_mark) = match row_status {
                 sidebar::RowStatus::Running => ("Running", theme.accent, CardStatusMark::Spinner),

@@ -205,6 +205,9 @@ pub struct FloatingSubmit {
     /// None lets the server pick the repo default; remote branches
     /// (origin/…) are valid here.
     pub worktree_base: Option<String>,
+    /// A private copy of the project folder backs this launch instead of a
+    /// worktree; the branch choices above are ignored when true.
+    pub r#box: bool,
     pub model: Option<SelectedModel>,
     pub thinking_level: Option<ThinkingLevel>,
     /// How much the agent may do unattended. The card seeds this from the
@@ -286,6 +289,9 @@ pub struct FloatingComposerState {
     pub branches: Rc<[GitBranchInfo]>,
     pub branch: BranchChoice,
     pub worktree_base: Option<String>,
+    /// Box and worktree are exclusive: while on, the branch/base controls are
+    /// hidden and the launch uses a private copy of the project instead.
+    pub box_enabled: bool,
     pub providers: Rc<[ProviderCatalogEntry]>,
     pub models_by_provider: Rc<HashMap<String, Vec<Model>>>,
     pub favorites: Rc<HashSet<String>>,
@@ -366,6 +372,7 @@ impl FloatingComposerState {
             branches: Rc::from([]),
             branch: BranchChoice::default(),
             worktree_base: None,
+            box_enabled: false,
             providers: Rc::from([]),
             models_by_provider: Rc::new(HashMap::new()),
             favorites: Rc::new(HashSet::new()),
@@ -459,6 +466,7 @@ impl FloatingComposerState {
         // preference — reset it rather than inheriting the last one.
         self.branch = BranchChoice::default();
         self.worktree_base = None;
+        self.box_enabled = false;
         self.submitting = false;
         self.error = None;
         self.autocomplete = None;
@@ -552,6 +560,7 @@ impl FloatingComposerState {
             branches: self.branches.clone(),
             branch: self.branch.clone(),
             worktree_base: self.worktree_base.clone(),
+            box_enabled: self.box_enabled,
             providers: self.providers.clone(),
             models_by_provider: self.models_by_provider.clone(),
             favorites: self.favorites.clone(),
@@ -609,6 +618,7 @@ impl FloatingComposerState {
             cwd,
             branch: self.branch.clone(),
             worktree_base: self.worktree_base.clone(),
+            r#box: self.box_enabled,
             model: self.selected_model.clone(),
             thinking_level: self.thinking_level,
             approval_mode: self.approval_mode,
@@ -654,6 +664,17 @@ impl FloatingComposerState {
         self.branches = Rc::from([]);
         self.branch = BranchChoice::default();
         self.worktree_base = None;
+        self.box_enabled = false;
+    }
+
+    /// Flip the box toggle. Turning it on drops the worktree choice: the two
+    /// checkouts cannot coexist on one launch.
+    pub fn set_box(&mut self, enabled: bool) {
+        self.box_enabled = enabled;
+        if enabled {
+            self.branch = BranchChoice::default();
+            self.worktree_base = None;
+        }
     }
 
     /// Hand the card a freshly fetched branch list, for after a project switch.

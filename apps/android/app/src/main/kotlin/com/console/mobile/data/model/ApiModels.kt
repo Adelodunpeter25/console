@@ -21,6 +21,7 @@ data class CreateSessionDto(
     val title: String? = null,
     val approvalMode: String? = null,
     val thinkingLevel: String? = null,
+    val box: Boolean = false,
     val worktree: CreateWorktreeDto? = null,
 )
 
@@ -46,6 +47,23 @@ data class LaunchWorktreeDto(
     val approvalMode: String? = null,
     val thinkingLevel: String? = null,
     val worktree: CreateWorktreeDto,
+    val prompt: RunPromptDto,
+)
+
+/**
+ * POST /api/sessions/with-box — the box mirror of [LaunchWorktreeDto]. The
+ * server copies the project folder and runs [prompt] in the background; no
+ * worktree key is sent because a box and a worktree cannot coexist.
+ */
+@Serializable
+data class LaunchBoxDto(
+    val cwd: String? = null,
+    val projectId: String? = null,
+    val title: String? = null,
+    val modelId: String? = null,
+    val provider: String? = null,
+    val approvalMode: String? = null,
+    val thinkingLevel: String? = null,
     val prompt: RunPromptDto,
 )
 

@@ -180,7 +180,8 @@ class ChatRepository(
         choices: console.v1.FloatingDraftChoices,
     ) {
         val current = sessions.getView(sessionId)
-        val worktreePending = choices.branch_mode == "new_worktree"
+        val boxPending = choices.box
+        val worktreePending = !boxPending && choices.branch_mode == "new_worktree"
 
         // The draft names the server it was composed on. It must still be
         // saved; blank (an older draft) or a since-removed server falls back to
@@ -231,8 +232,16 @@ class ChatRepository(
                 thinkingLevel = choices.thinking_level.takeIf { it.isNotBlank() } ?: current.thinkingLevel,
                 approvalMode = choices.approval_mode.takeIf { it.isNotBlank() } ?: current.approvalMode,
                 worktreePending = worktreePending,
-                worktreeBase = choices.worktree_base.takeIf { it.isNotBlank() },
-                worktreeBranch = if (worktreePending) "New worktree" else choices.branch_name.takeIf { it.isNotBlank() },
+                boxPending = boxPending,
+                worktreeBase = if (boxPending) null else choices.worktree_base.takeIf { it.isNotBlank() },
+                worktreeBranch =
+                    if (boxPending) {
+                        null
+                    } else if (worktreePending) {
+                        "New worktree"
+                    } else {
+                        choices.branch_name.takeIf { it.isNotBlank() }
+                    },
             ),
         )
         // The restored picks become the next new chat's starting point here too.
@@ -257,6 +266,7 @@ class ChatRepository(
         val view = sessions.getView(sessionId)
         val (branchMode, branchName) =
             when {
+                view.boxPending -> "project" to ""
                 view.worktreePending -> "new_worktree" to ""
                 !view.worktreeBranch.isNullOrBlank() -> "from_branch" to view.worktreeBranch
                 else -> "project" to ""
@@ -271,6 +281,7 @@ class ChatRepository(
             thinking_level = view.thinkingLevel.orEmpty(),
             approval_mode = view.approvalMode,
             server_id = view.serverId.orEmpty(),
+            box = view.boxPending,
         )
     }
 

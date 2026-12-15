@@ -40,6 +40,7 @@ import com.console.mobile.core.util.formatRelativeTime
 import com.console.mobile.data.model.SessionRowStatus
 import com.console.mobile.ui.components.common.new.RollingDotSpinner
 import com.console.mobile.ui.components.common.new.ServerIconVector
+import com.console.mobile.ui.components.common.new.TintPill
 import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.theme.ConsoleMonoFamily
 import com.console.mobile.ui.theme.NewTheme
@@ -171,6 +172,15 @@ internal fun SessionRow(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
+                    )
+                }
+                if (session.box != null) {
+                    TintPill(
+                        text = "Box",
+                        tint = NewTheme.Accent,
+                        horizontalPadding = 5.dp,
+                        verticalPadding = 2.dp,
+                        modifier = Modifier.padding(start = 6.dp),
                     )
                 }
                 if (hasAutomation) {

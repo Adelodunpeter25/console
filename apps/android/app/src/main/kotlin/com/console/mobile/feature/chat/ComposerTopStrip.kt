@@ -104,6 +104,7 @@ fun ComposerTopStrip(
     val currentBranch = worktreeBranch ?: branches?.firstOrNull { it.current }?.name
     val hasMessages = projectLocked
     val worktreePending = view?.worktreePending == true
+    val boxPending = view?.boxPending == true
 
     LazyRow(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
         // The server comes first: the project list below is that server's. It is only
@@ -129,7 +130,18 @@ fun ComposerTopStrip(
                 }
             }
         }
-        if (isRepo == true && currentBranch != null) {
+        if (isNewChat && selectedProject != null && !projectLocked) {
+            item {
+                PickerChip(
+                    icon = TablerIcons.Outline.Folder,
+                    label = if (boxPending) "✓ Box on" else "Own box",
+                    modifier = Modifier.padding(end = 8.dp),
+                ) {
+                    AppContainer.sessionRepository.setNewChatBox(sessionId, !boxPending)
+                }
+            }
+        }
+        if (isRepo == true && currentBranch != null && !boxPending) {
             item {
                 PickerChip(icon = TablerIcons.Outline.GitBranch, label = currentBranch, modifier = Modifier.padding(end = 8.dp)) {
                     reloadTick++
@@ -241,7 +253,7 @@ fun ComposerTopStrip(
             loading = loadingBranches,
             locked = reason != null,
             lockedReason = reason,
-            canStartWorktree = !hasMessages,
+            canStartWorktree = !hasMessages && !boxPending,
             worktreeBranch = if (worktreePending) null else worktreeBranch,
             selectedName = if (worktreePending) "" else null,
             switchingTo = switchingTo,

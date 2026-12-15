@@ -319,17 +319,17 @@ class SessionRepository(
     /** The result of committing a new chat to the server. */
     data class CommitResult(
         val sessionId: String,
-        val worktreeLaunched: Boolean,
+        val serverLaunched: Boolean,
     )
 
     /**
      * Create the real session from a new chat's picks, move its composer over,
      * and return the new id.
      *
-     * A pending worktree takes the instant-launch endpoint: the session header
-     * returns immediately and the server provisions the worktree and runs the
-     * draft's prompt in the background, so nothing is sent client-side
-     * afterwards — [watchWorktreeLaunch] attaches to the run when it starts.
+     * A pending box or worktree takes its instant-launch endpoint: the session
+     * header returns immediately and the server provisions the folder and runs
+     * the draft's prompt in the background, so nothing is sent client-side
+     * afterwards — [watchLaunch] attaches to the run when it starts.
      */
     suspend fun commitNewChat(draftId: String): CommitResult {
         var view = sessions.getView(draftId)
@@ -356,44 +356,57 @@ class SessionRepository(
             }
         }
         // Generic staged files upload to the REAL session, which does not
-        // exist until creation below — so the worktree instant launch (which
-        // runs the prompt server-side at creation) cannot carry them yet.
-        // Force the plain path when files are staged: create first, upload,
-        // then send via the normal run. The worktree fields are still passed
-        // to createSession, which provisions the same way.
+        // exist until creation below — so an instant launch (which runs the
+        // prompt server-side at creation) cannot carry them yet. Force the
+        // plain path when files are staged: create first, upload, then send
+        // via the normal run. The box/worktree fields still ride on createSession.
         val hasPendingFiles = chats.get(draftId).pendingFiles.isNotEmpty()
         val draftNow = chats.get(draftId)
         val prompt = draftNow.input.trim()
-        if (view.worktreePending && prompt.isNotEmpty() && !hasPendingFiles) {
+        if ((view.boxPending || view.worktreePending) && prompt.isNotEmpty() && !hasPendingFiles) {
+            // The serializer base64-encodes raw bytes at the request boundary.
+            val launchPrompt =
+                com.console.mobile.data.model.RunPromptDto(
+                    prompt = prompt,
+                    modelId = view.sessionModelId,
+                    provider = view.sessionProvider,
+                    approvalMode = view.approvalMode,
+                    thinkingLevel = view.thinkingLevel,
+                    attachments = draftNow.attachments,
+                    contextFiles = chatRepo.mentionPathsFor(prompt),
+                )
             val created =
                 withContext(Dispatchers.IO) {
-                    api.launchWorktreeSession(
-                        com.console.mobile.data.model.LaunchWorktreeDto(
-                            cwd = view.sessionCwd,
-                            projectId = view.projectId,
-                            title = null,
-                            modelId = view.sessionModelId,
-                            provider = view.sessionProvider,
-                            approvalMode = view.approvalMode,
-                            thinkingLevel = view.thinkingLevel,
-                            worktree =
-                                com.console.mobile.data.model
-                                    .CreateWorktreeDto(baseBranch = view.worktreeBase),
-                            prompt =
-                                com.console.mobile.data.model.RunPromptDto(
-                                    prompt = prompt,
-                                    modelId = view.sessionModelId,
-                                    provider = view.sessionProvider,
-                                    approvalMode = view.approvalMode,
-                                    thinkingLevel = view.thinkingLevel,
-                                    // The serializer base64-encodes raw bytes at the
-                                    // request boundary.
-                                    attachments = draftNow.attachments,
-                                    contextFiles =
-                                        chatRepo.mentionPathsFor(prompt),
-                                ),
-                        ),
-                    )
+                    if (view.boxPending) {
+                        api.launchBoxSession(
+                            com.console.mobile.data.model.LaunchBoxDto(
+                                cwd = view.sessionCwd,
+                                projectId = view.projectId,
+                                title = null,
+                                modelId = view.sessionModelId,
+                                provider = view.sessionProvider,
+                                approvalMode = view.approvalMode,
+                                thinkingLevel = view.thinkingLevel,
+                                prompt = launchPrompt,
+                            ),
+                        )
+                    } else {
+                        api.launchWorktreeSession(
+                            com.console.mobile.data.model.LaunchWorktreeDto(
+                                cwd = view.sessionCwd,
+                                projectId = view.projectId,
+                                title = null,
+                                modelId = view.sessionModelId,
+                                provider = view.sessionProvider,
+                                approvalMode = view.approvalMode,
+                                thinkingLevel = view.thinkingLevel,
+                                worktree =
+                                    com.console.mobile.data.model
+                                        .CreateWorktreeDto(baseBranch = view.worktreeBase),
+                                prompt = launchPrompt,
+                            ),
+                        )
+                    }
                 }
             withContext(Dispatchers.Main.immediate) {
                 noteLastChatProject(view.projectId, serverId)
@@ -403,8 +416,8 @@ class SessionRepository(
                     sessions.setView(created.id, sessions.getView(created.id).copy(thinkingLevel = view.thinkingLevel))
                 }
                 // The prompt lives on the server now; show it optimistically
-                // above the "Creating worktree…" banner while the worktree
-                // provisions, and start the new chat's composer clean.
+                // above the provisioning banner, and start the new chat's
+                // composer clean.
                 val contextFiles =
                     chatRepo.mentionPathsFor(prompt)
                 val optimisticUserMessage =
@@ -444,13 +457,13 @@ class SessionRepository(
                 }
                 discardNewChat(draftId)
                 chats.remove(draftId)
-                // The worktree prompt runs server-side, so no local startRun
-                // will clear the cached draft. Drop it here or the image comes
-                // back in the next new chat's composer.
+                // The prompt runs server-side, so no local startRun will clear
+                // the cached draft. Drop it here or the image comes back in
+                // the next new chat's composer.
                 chatRepo.clearFloatingDraft()
             }
-            watchWorktreeLaunch(created.id)
-            return CommitResult(created.id, worktreeLaunched = true)
+            watchLaunch(created.id)
+            return CommitResult(created.id, serverLaunched = true)
         }
         val created =
             withContext(Dispatchers.IO) {
@@ -464,8 +477,9 @@ class SessionRepository(
                         title = null,
                         approvalMode = view.approvalMode,
                         thinkingLevel = view.thinkingLevel,
+                        box = view.boxPending && !view.worktreePending,
                         worktree =
-                            if (view.worktreePending) {
+                            if (view.worktreePending && !view.boxPending) {
                                 com.console.mobile.data.model.CreateWorktreeDto(
                                     baseBranch = view.worktreeBase,
                                 )
@@ -496,20 +510,22 @@ class SessionRepository(
             chats.remove(draftId)
             chatRepo.clearFloatingDraft()
         }
-        return CommitResult(created.id, worktreeLaunched = false)
+        if (view.boxPending) watchLaunch(created.id)
+        return CommitResult(created.id, serverLaunched = false)
     }
 
     /**
-     * Poll a pending worktree launch until it leaves provisioning. Ready →
-     * [loadDetail] refreshes the header (the worktree re-pointed the cwd) and
-     * the chat screen attaches to the auto-started run through its existing
-     * working-status watcher. Failed → the error lands on the header
+     * Poll a pending box or worktree launch until it leaves provisioning.
+     * Ready → [loadDetail] refreshes the header (the launch re-pointed the
+     * cwd) and the chat screen attaches to the auto-started run through its
+     * existing working-status watcher. Failed → the error lands on the header
      * (`launch_state`/`launch_error`) and the chat's banner offers Retry and
      * Discard.
      */
-    fun watchWorktreeLaunch(sessionId: String) {
+    fun watchLaunch(sessionId: String) {
         scope.launch {
-            // One `git worktree add` is seconds; five minutes is a generous ceiling.
+            // A folder copy or `git worktree add` is seconds; five minutes is
+            // a generous ceiling.
             repeat(300) {
                 delay(1000)
                 val detail =
@@ -518,10 +534,10 @@ class SessionRepository(
                     } catch (_: Exception) {
                         return@repeat
                     }
-                // A worktree on the header means provisioning is done even if
-                // the server's in-memory launch flag was never cleared (crash
+                // An attached folder means provisioning is done even if the
+                // server's in-memory launch flag was never cleared (crash
                 // between attach and clear, or a restart).
-                if (detail.header.worktree != null && detail.header.launch_state != "failed") {
+                if ((detail.header.box != null || detail.header.worktree != null) && detail.header.launch_state != "failed") {
                     loadDetail(sessionId)
                     return@launch
                 }
@@ -553,14 +569,29 @@ class SessionRepository(
     }
 
     /** Retry a failed worktree launch from the server's stored payload; re-arms the watcher. */
-    fun retryWorktreeLaunch(sessionId: String) {
+    fun retryWorktreeLaunch(sessionId: String) = retryLaunch(sessionId, box = false)
+
+    /** Retry a failed box launch from the server's stored payload; re-arms the watcher. */
+    fun retryBoxLaunch(sessionId: String) = retryLaunch(sessionId, box = true)
+
+    private fun retryLaunch(
+        sessionId: String,
+        box: Boolean,
+    ) {
         scope.launch {
             try {
-                withContext(Dispatchers.IO) { router.apiFor(sessionId).retryWorktreeLaunch(sessionId) }
-                watchWorktreeLaunch(sessionId)
+                withContext(Dispatchers.IO) {
+                    if (box) {
+                        router.apiFor(sessionId).retryBoxLaunch(sessionId)
+                    } else {
+                        router.apiFor(sessionId).retryWorktreeLaunch(sessionId)
+                    }
+                }
+                watchLaunch(sessionId)
             } catch (e: Exception) {
                 // Keep the failed header; the banner stays and can retry again.
-                android.util.Log.w("SessionRepository", "retryWorktreeLaunch($sessionId) failed", e)
+                val kind = if (box) "Box" else "Worktree"
+                android.util.Log.w("SessionRepository", "retry${kind}Launch($sessionId) failed", e)
             }
         }
     }
@@ -613,7 +644,33 @@ class SessionRepository(
     }
 
     fun requestNewChatWorktree(id: String) {
-        val next = sessions.getView(id).copy(worktreePending = true, worktreeBranch = "New worktree")
+        val next =
+            sessions.getView(id).copy(
+                worktreePending = true,
+                worktreeBranch = "New worktree",
+                boxPending = false,
+            )
+        sessions.setView(id, next)
+        chatRepo.scheduleDraftPush(id)
+    }
+
+    /** Own box and worktree are exclusive: turning one on drops the other's picks. */
+    fun setNewChatBox(
+        id: String,
+        enabled: Boolean,
+    ) {
+        val view = sessions.getView(id)
+        val next =
+            if (enabled) {
+                view.copy(
+                    boxPending = true,
+                    worktreePending = false,
+                    worktreeBase = null,
+                    worktreeBranch = null,
+                )
+            } else {
+                view.copy(boxPending = false)
+            }
         sessions.setView(id, next)
         newChatPicks.saveFromView(next)
         chatRepo.scheduleDraftPush(id)
@@ -1116,6 +1173,7 @@ class SessionRepository(
                 approvalMode = header.approval_mode.ifBlank { ApprovalMode.PlanMode.value },
                 thinkingLevel = header.thinking_level?.takeIf { it.isNotBlank() },
                 worktreeBranch = header.worktree?.branch?.takeIf { it.isNotBlank() },
+                boxName = header.box?.name?.takeIf { it.isNotBlank() },
                 projectId = header.project_id?.takeIf { it.isNotBlank() },
                 launchError = header.launch_error?.takeIf { it.isNotBlank() },
             ),

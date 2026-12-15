@@ -1652,10 +1652,14 @@ impl ConsoleDesktopApp {
                             }
                         })),
                         // Retry/Discard only make sense on a persistent error
-                        // (the failed worktree launch), not on every
+                        // (the failed box or worktree launch), not on every
                         // transient one.
                         if error_persistent {
-                            Self::worktree_launch_actions(pane_session_id.clone(), cx)
+                            Self::provisioned_launch_actions(
+                                pane_session_id.clone(),
+                                snapshot.launch_kind.as_deref() == Some("box"),
+                                cx,
+                            )
                         } else {
                             Vec::new()
                         },
@@ -1666,8 +1670,13 @@ impl ConsoleDesktopApp {
             .when(
                 snapshot.launch_state.as_deref() == Some("provisioning"),
                 |el| {
-                    // The server is cutting the worktree for this brand-new chat;
+                    // The server is provisioning this brand-new chat's folder;
                     // the prompt auto-runs the moment it exists.
+                    let label = if snapshot.launch_kind.as_deref() == Some("box") {
+                        "Creating box…"
+                    } else {
+                        "Creating worktree…"
+                    };
                     el.child(centered_stripe(
                         div()
                             .w_full()
@@ -1680,7 +1689,7 @@ impl ConsoleDesktopApp {
                             .border_color(theme.border)
                             .text_size(px(11.5))
                             .text_color(theme.text_secondary)
-                            .child("Creating worktree…"),
+                            .child(label),
                         6.0,
                     ))
                 },
@@ -1947,10 +1956,11 @@ impl ConsoleDesktopApp {
         })
     }
 
-    /// The Retry/Discard pair a persistent (failed worktree launch) banner
-    /// carries; empty for transient errors.
-    fn worktree_launch_actions(
+    /// The Retry/Discard pair a persistent (failed box or worktree launch)
+    /// banner carries; empty for transient errors.
+    fn provisioned_launch_actions(
         session_id: Option<String>,
+        box_launch: bool,
         cx: &Context<Self>,
     ) -> Vec<console_ui::common::BannerAction> {
         let session_id = session_id.unwrap_or_default();
@@ -1965,7 +1975,7 @@ impl ConsoleDesktopApp {
                 on_click: Rc::new(move |cx: &mut App| {
                     if let Some(app) = retry_entity.upgrade() {
                         app.update(cx, |this, cx| {
-                            this.retry_worktree_launch(retry_session.clone(), cx);
+                            this.retry_provisioned_launch(retry_session.clone(), box_launch, cx);
                         });
                     }
                 }),
@@ -1975,7 +1985,7 @@ impl ConsoleDesktopApp {
                 on_click: Rc::new(move |cx: &mut App| {
                     if let Some(app) = discard_entity.upgrade() {
                         app.update(cx, |this, cx| {
-                            this.discard_worktree_launch(discard_session.clone(), cx);
+                            this.discard_provisioned_launch(discard_session.clone(), cx);
                         });
                     }
                 }),

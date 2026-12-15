@@ -131,14 +131,15 @@ fun ChatScreen(
     }
 
     val chat: ChatSessionState = chatSessions[sessionId] ?: createChatSessionState()
-    // The instant worktree launch's live state rides on the header.
+    // The instant box/worktree launch's live state rides on the header.
     val launchHeader =
         com.console.mobile.data.repo
             .findSessionHeader(sessionId, projectState.sessionsByServer)
-    val worktreeLaunchState = launchHeader?.launch_state
+    val launchState = launchHeader?.launch_state
+    val launchKind = launchHeader?.launch_kind
     // The chat's launch error only lives on the full detail header; the list
     // row carries launch_state alone.
-    val worktreeLaunchError = sessionViews[sessionId]?.launchError
+    val launchError = sessionViews[sessionId]?.launchError
     // The session-detail request owns the initial transcript load. Auxiliary
     // requests may update the surrounding UI, but must not decide when the
     // initial skeleton is replaced.
@@ -368,7 +369,12 @@ fun ChatScreen(
     val chatServer =
         com.console.mobile.ui.components.common.new
             .rememberChatServer()
-    val headerSubtitle = listOfNotNull(scriptProject?.name, chatServer.name).filter { it.isNotBlank() }.joinToString(" · ").ifEmpty { null }
+    val boxName = view?.boxName ?: launchHeader?.box?.name
+    val headerSubtitle =
+        listOfNotNull(boxName?.takeIf { it.isNotBlank() }?.let { "Box · $it" }, scriptProject?.name, chatServer.name)
+            .filter { it.isNotBlank() }
+            .joinToString(" · ")
+            .ifEmpty { null }
 
     // Prompt list for the pill's sheet: the server's full list, cached per chat
     // and refetched only when a new prompt changes the newest user message.
@@ -622,12 +628,19 @@ fun ChatScreen(
                                 onAddProject = onAddProject,
                                 onConnectGithub = onConnectGithub,
                                 topBanner =
-                                    worktreeLaunchState?.let { state ->
+                                    launchState?.let { state ->
                                         {
-                                            WorktreeLaunchBanner(
+                                            SessionLaunchBanner(
                                                 state = state,
-                                                error = worktreeLaunchError,
-                                                onRetry = { AppContainer.sessionRepository.retryWorktreeLaunch(sessionId) },
+                                                kind = launchKind,
+                                                error = launchError,
+                                                onRetry = {
+                                                    if (launchKind == "box") {
+                                                        AppContainer.sessionRepository.retryBoxLaunch(sessionId)
+                                                    } else {
+                                                        AppContainer.sessionRepository.retryWorktreeLaunch(sessionId)
+                                                    }
+                                                },
                                                 onDiscard = {
                                                     scope.launch {
                                                         AppContainer.sessionRepository.deleteSession(sessionId)
@@ -647,10 +660,10 @@ fun ChatScreen(
                                                 try {
                                                     val result = AppContainer.sessionRepository.commitNewChat(sessionId)
                                                     AppContainer.appStateHolder.setSelectedSessionId(result.sessionId)
-                                                    // A worktree launch runs the prompt server-side
-                                                    // once the worktree exists; only a plain chat
-                                                    // sends its message from here.
-                                                    if (!result.worktreeLaunched) {
+                                                    // A box/worktree launch runs the prompt
+                                                    // server-side once its folder exists; only
+                                                    // a plain chat sends its message from here.
+                                                    if (!result.serverLaunched) {
                                                         AppContainer.chatRepository.sendMessage(result.sessionId)
                                                     }
                                                 } catch (_: Exception) {

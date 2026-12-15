@@ -400,6 +400,21 @@ class OkHttpConsoleApi(
         ensureOk(raw, "retry worktree launch")
     }
 
+    override suspend fun launchBoxSession(payload: com.console.mobile.data.model.LaunchBoxDto): SessionHeader {
+        val raw =
+            http.post(
+                "/api/sessions/with-box",
+                http.encodeBody(com.console.mobile.data.model.LaunchBoxDto.serializer(), payload),
+            )
+        val element = http.unwrap(raw, JsonElement.serializer(), "launch box session")
+        return sessionAdapter.fromJson(element.toString()) ?: throw ApiException("Failed to launch box session")
+    }
+
+    override suspend fun retryBoxLaunch(id: String) {
+        val raw = http.post("/api/sessions/${enc(id)}/with-box/retry")
+        ensureOk(raw, "retry box launch")
+    }
+
     override suspend fun updateSession(
         id: String,
         payload: UpdateSessionDto,

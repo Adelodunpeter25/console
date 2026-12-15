@@ -105,6 +105,15 @@ interface ConsoleApi {
     /** POST /api/sessions/:id/with-worktree/retry — re-run a failed launch. */
     suspend fun retryWorktreeLaunch(id: String)
 
+    /**
+     * POST /api/sessions/with-box — instant launch into a private copy of the
+     * project folder. The header carries the box and launch state.
+     */
+    suspend fun launchBoxSession(payload: com.console.mobile.data.model.LaunchBoxDto): SessionHeader
+
+    /** POST /api/sessions/:id/with-box/retry — re-run a failed box launch. */
+    suspend fun retryBoxLaunch(id: String)
+
     suspend fun updateSession(
         id: String,
         payload: com.console.mobile.data.model.UpdateSessionDto,

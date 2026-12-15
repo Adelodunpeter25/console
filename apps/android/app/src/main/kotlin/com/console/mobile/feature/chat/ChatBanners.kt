@@ -90,18 +90,20 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 /**
- * The instant worktree launch's state banner, above the composer:
- * "Creating worktree…" while the server cuts the worktree (the prompt
- * auto-runs the moment it exists), and a persistent error with Retry and
- * Discard once the launch has failed.
+ * The instant box/worktree launch's state banner, above the composer:
+ * "Creating box…" / "Creating worktree…" while the server provisions the
+ * folder (the prompt auto-runs the moment it exists), and a persistent error
+ * with Retry and Discard once the launch has failed.
  */
 @Composable
-fun WorktreeLaunchBanner(
+fun SessionLaunchBanner(
     state: String?,
+    kind: String?,
     error: String?,
     onRetry: () -> Unit,
     onDiscard: () -> Unit,
 ) {
+    val isBox = kind == "box"
     when (state) {
         "provisioning" ->
             Row(
@@ -116,7 +118,11 @@ fun WorktreeLaunchBanner(
             ) {
                 Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(NewTheme.Accent))
                 Spacer(modifier = Modifier.size(8.dp))
-                Text("Creating worktree…", color = NewTheme.TextSecondary, fontSize = 12.sp)
+                Text(
+                    if (isBox) "Creating box…" else "Creating worktree…",
+                    color = NewTheme.TextSecondary,
+                    fontSize = 12.sp,
+                )
             }
         "failed" ->
             Row(
@@ -131,7 +137,8 @@ fun WorktreeLaunchBanner(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    error?.takeIf { it.isNotBlank() } ?: "Worktree launch failed",
+                    error?.takeIf { it.isNotBlank() }
+                        ?: if (isBox) "Box launch failed" else "Worktree launch failed",
                     color = NewTheme.Danger,
                     fontSize = 12.sp,
                     maxLines = 2,

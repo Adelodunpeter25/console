@@ -18,7 +18,7 @@ use console_proto::FloatingDraftChoices;
 
 use console_core::{
     AgentMessage, ApprovalMode, CreateSessionDto, CreateWorktreeSpec, ImageAttachment,
-    LaunchPromptDto, LaunchWorktreeDto, SelectedModel, SessionHeader, ThinkingLevel,
+    LaunchBoxDto, LaunchPromptDto, LaunchWorktreeDto, SelectedModel, SessionHeader, ThinkingLevel,
 };
 use console_ui::common::{
     BranchChoice, FloatingComposerView, FloatingSnapshot, FloatingSubmit, ModelDropdownMenu,
@@ -211,7 +211,7 @@ impl ConsoleDesktopApp {
                 .unwrap_or_default(),
             approval_mode: card.approval_mode.value().to_string(),
             server_id: card.server_id.clone().unwrap_or_default(),
-            r#box: false,
+            r#box: card.box_enabled,
         };
         match self.drafts.get_mut(FLOATING_KEY) {
             Some(draft) => {
@@ -301,15 +301,18 @@ impl ConsoleDesktopApp {
         });
         if project_exists && let Some(id) = project_id {
             self.floating_project_changed(id, cx);
-            self.floating_composer.branch = match choices.branch_mode.as_str() {
-                "new_worktree" => BranchChoice::NewWorktree,
-                "from_branch" if !choices.branch_name.is_empty() => {
-                    BranchChoice::FromBranch(choices.branch_name)
-                }
-                _ => BranchChoice::Project,
-            };
-            self.floating_composer.worktree_base =
-                (!choices.worktree_base.is_empty()).then_some(choices.worktree_base);
+            self.floating_composer.set_box(choices.r#box);
+            if !choices.r#box {
+                self.floating_composer.branch = match choices.branch_mode.as_str() {
+                    "new_worktree" => BranchChoice::NewWorktree,
+                    "from_branch" if !choices.branch_name.is_empty() => {
+                        BranchChoice::FromBranch(choices.branch_name)
+                    }
+                    _ => BranchChoice::Project,
+                };
+                self.floating_composer.worktree_base =
+                    (!choices.worktree_base.is_empty()).then_some(choices.worktree_base);
+            }
         } else if project_id.is_none() {
             self.floating_no_project_chosen(cx);
         }
@@ -852,6 +855,19 @@ impl ConsoleDesktopApp {
                 }
             }
         })
+        .on_toggle_box({
+            let entity = entity.clone();
+            move |_window: &mut Window, cx: &mut App| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        let enabled = !this.floating_composer.box_enabled;
+                        this.floating_composer.set_box(enabled);
+                        this.stash_floating_prompt(cx);
+                        cx.notify();
+                    });
+                }
+            }
+        })
         .on_choose_worktree_base({
             let entity = entity.clone();
             move |base: Option<String>, _window: &mut Window, cx: &mut App| {
@@ -1090,8 +1106,11 @@ impl ConsoleDesktopApp {
         // pastes must reach the per-session paste endpoint before the prompt
         // runs, which the instant launch can't wait for — those fall back to
         // the synchronous path below.
-        if submit.branch.creates_worktree() && live_pastes.is_empty() && live_files.is_empty() {
-            self.launch_worktree_instant(
+        if (submit.r#box || submit.branch.creates_worktree())
+            && live_pastes.is_empty()
+            && live_files.is_empty()
+        {
+            self.launch_provisioned_instant(
                 pane_id,
                 submit,
                 prompt,
@@ -1111,10 +1130,8 @@ impl ConsoleDesktopApp {
         // the project folder on that branch (checked out first below). The
         // optional base is the branch the new worktree branch is cut from;
         // None lets the server resolve the repo default.
-        let worktree = submit
-            .branch
-            .creates_worktree()
-            .then(|| CreateWorktreeSpec {
+        let worktree =
+            (!submit.r#box && submit.branch.creates_worktree()).then(|| CreateWorktreeSpec {
                 branch: None,
                 base_branch: submit.worktree_base.clone(),
             });
@@ -1156,6 +1173,7 @@ impl ConsoleDesktopApp {
                     approval_mode: Some(approval_mode.value().to_string()),
                     thinking_level: submit.thinking_level,
                     worktree,
+                    r#box: submit.r#box,
                 })
                 .await;
 
@@ -1350,11 +1368,11 @@ impl ConsoleDesktopApp {
         self.selected_session_id = self.active_session_for_pane(&target_pane);
     }
 
-    /// Instant worktree launch: `POST /api/sessions/with-worktree` creates
-    /// the session immediately; the server provisions the worktree and runs
-    /// the prompt in the background. The card closes this frame and the pane
-    /// opens on the new chat; the run attaches once the launch reports ready.
-    fn launch_worktree_instant(
+    /// Instant box or worktree launch: the server creates the session
+    /// immediately, provisions the folder copy or worktree, and runs the
+    /// prompt in the background. The card closes this frame; the pane attaches
+    /// to the run once the launch reports ready.
+    fn launch_provisioned_instant(
         &mut self,
         pane_id: String,
         submit: FloatingSubmit,
@@ -1367,6 +1385,7 @@ impl ConsoleDesktopApp {
         window_handle: Option<gpui::AnyWindowHandle>,
         cx: &mut Context<Self>,
     ) {
+        let box_launch = submit.r#box;
         let create_server = submit.server_id.clone();
         let submitted_project_id = submit.project_id.clone();
         let client = match create_server.as_deref() {
@@ -1388,7 +1407,26 @@ impl ConsoleDesktopApp {
         };
         let restore_prompt = prompt.clone();
         let restore_mentions = submit.mentions.clone();
-        let launch = LaunchWorktreeDto {
+        let launch_prompt = LaunchPromptDto {
+            prompt,
+            context_files,
+            attachments: staged_attachments,
+            model_id: submit.model.as_ref().map(|m| m.model_id.clone()),
+            provider: submit.model.as_ref().map(|m| m.provider.clone()),
+            approval_mode: Some(approval_mode.value().to_string()),
+            thinking_level: submit.thinking_level,
+        };
+        let box_launch_dto = LaunchBoxDto {
+            cwd: submit.cwd.clone(),
+            project_id: submit.project_id.clone(),
+            title: None,
+            model_id: submit.model.as_ref().map(|m| m.model_id.clone()),
+            provider: submit.model.as_ref().map(|m| m.provider.clone()),
+            approval_mode: Some(approval_mode.value().to_string()),
+            thinking_level: submit.thinking_level,
+            prompt: launch_prompt.clone(),
+        };
+        let worktree_launch_dto = LaunchWorktreeDto {
             cwd: submit.cwd.clone(),
             project_id: submit.project_id.clone(),
             title: None,
@@ -1400,18 +1438,17 @@ impl ConsoleDesktopApp {
                 branch: None,
                 base_branch: submit.worktree_base.clone(),
             },
-            prompt: LaunchPromptDto {
-                prompt,
-                context_files,
-                attachments: staged_attachments,
-                model_id: submit.model.as_ref().map(|m| m.model_id.clone()),
-                provider: submit.model.as_ref().map(|m| m.provider.clone()),
-                approval_mode: Some(approval_mode.value().to_string()),
-                thinking_level: submit.thinking_level,
-            },
+            prompt: launch_prompt,
         };
         cx.spawn(async move |entity, cx| {
-            let result = client.sessions.launch_with_worktree(launch).await;
+            let result = if box_launch {
+                client.sessions.launch_with_box(box_launch_dto).await
+            } else {
+                client
+                    .sessions
+                    .launch_with_worktree(worktree_launch_dto)
+                    .await
+            };
             let finish = move |this: &mut Self,
                                window: Option<&mut Window>,
                                cx: &mut Context<Self>| {
@@ -1447,9 +1484,14 @@ impl ConsoleDesktopApp {
                         this.transcript_for_pane(&target_pane).update(cx, |t, cx| {
                             t.push_message(optimistic_user_msg, cx);
                         });
-                        // The server starts the run once the worktree exists;
-                        // watch the launch state and attach when it lands.
-                        this.watch_worktree_launch(&target_pane, new_session.id.clone(), cx);
+                        // The server starts the run once the box/worktree
+                        // exists; watch the launch state and attach on ready.
+                        this.watch_provisioned_launch(
+                            &target_pane,
+                            new_session.id.clone(),
+                            box_launch,
+                            cx,
+                        );
                         cx.notify();
                     }
                     Err(error) => {
@@ -1477,9 +1519,14 @@ impl ConsoleDesktopApp {
         .detach();
     }
 
-    /// Retry a failed worktree launch from the pane's banner. The server
-    /// re-runs the stored payload; this re-arms the launch watcher.
-    pub(crate) fn retry_worktree_launch(&mut self, session_id: String, cx: &mut Context<Self>) {
+    /// Retry a failed box or worktree launch from the pane's banner. The
+    /// server re-runs its stored payload; this re-arms the launch watcher.
+    pub(crate) fn retry_provisioned_launch(
+        &mut self,
+        session_id: String,
+        box_launch: bool,
+        cx: &mut Context<Self>,
+    ) {
         let client = self.client_for_session(&session_id);
         self.clear_error_for_session(&session_id, cx);
         let pane_id = self
@@ -1493,17 +1540,22 @@ impl ConsoleDesktopApp {
             })
             .map(|leaf| leaf.id.clone());
         cx.spawn(async move |entity, cx| {
-            let result = client.sessions.retry_worktree_launch(&session_id).await;
+            let result = if box_launch {
+                client.sessions.retry_box_launch(&session_id).await
+            } else {
+                client.sessions.retry_worktree_launch(&session_id).await
+            };
             cx.update(|cx| {
                 let Some(app) = entity.upgrade() else { return };
                 app.update(cx, |this, cx| match (&result, pane_id) {
                     (Ok(()), Some(pane_id)) => {
-                        this.watch_worktree_launch(&pane_id, session_id, cx);
+                        this.watch_provisioned_launch(&pane_id, session_id, box_launch, cx);
                     }
                     (Err(error), _) => {
+                        let kind = if box_launch { "Box" } else { "Worktree" };
                         this.set_persistent_error_for_session(
                             &session_id,
-                            format!("Worktree launch failed: {error}"),
+                            format!("{kind} launch failed: {error}"),
                             cx,
                         );
                     }
@@ -1514,24 +1566,34 @@ impl ConsoleDesktopApp {
         .detach();
     }
 
-    /// Discard a failed worktree launch: delete the dead session (which
+    /// Discard a failed box or worktree launch: delete the dead session (which
     /// closes its tab, drops its state, and removes it server-side).
-    pub(crate) fn discard_worktree_launch(&mut self, session_id: String, cx: &mut Context<Self>) {
+    pub(crate) fn discard_provisioned_launch(
+        &mut self,
+        session_id: String,
+        cx: &mut Context<Self>,
+    ) {
         self.clear_error_for_session(&session_id, cx);
         self.delete_session(session_id, cx);
     }
 
-    /// Poll a pending worktree launch until it leaves provisioning. Ready →
-    /// reopen the chat in its worktree desk and attach to the auto-started run
-    /// through the normal transcript load. Failed → persistent error in the
-    /// pane; its Retry and Discard render from the banner.
-    fn watch_worktree_launch(&mut self, pane_id: &str, session_id: String, cx: &mut Context<Self>) {
+    /// Poll a pending box or worktree launch until it leaves provisioning.
+    /// Ready → reopen the chat in its own desk and attach to the auto-started
+    /// run. Failed → persistent error in the pane; its Retry and Discard render
+    /// from the banner.
+    fn watch_provisioned_launch(
+        &mut self,
+        pane_id: &str,
+        session_id: String,
+        box_launch: bool,
+        cx: &mut Context<Self>,
+    ) {
         let client = self.client_for_session(&session_id);
         let pane_id = pane_id.to_string();
         cx.spawn(async move |entity, cx| {
-            // The launch rarely outlives a few seconds (one `git worktree
-            // add`); five minutes is a generous ceiling before giving up on
-            // the attach — the session itself stays usable via refresh.
+            // Provisioning rarely outlives a few seconds; five minutes is a
+            // generous ceiling before giving up on the attach — the session
+            // itself stays usable via refresh.
             for _ in 0..300 {
                 tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
                 let Ok(mut detail) = client.sessions.get(&session_id, None).await else {
@@ -1539,11 +1601,15 @@ impl ConsoleDesktopApp {
                 };
                 let mut state = detail.header.launch_state.clone();
                 let launch_error = detail.header.launch_error.clone();
-                // A worktree on the header means provisioning is done even if
-                // the server's in-memory launch flag was never cleared (crash
+                // An attached folder means provisioning is done even if the
+                // server's in-memory launch flag was never cleared (crash
                 // between attach and clear, or a restart). Drop the stale flag
                 // so the header applied below cannot re-show the banner.
-                let ready = detail.header.worktree.is_some() && state.as_deref() != Some("failed");
+                let ready = (if box_launch {
+                    detail.header.r#box.is_some()
+                } else {
+                    detail.header.worktree.is_some()
+                }) && state.as_deref() != Some("failed");
                 if ready {
                     detail.header.launch_state = None;
                     state = None;
@@ -1555,10 +1621,11 @@ impl ConsoleDesktopApp {
 
                     app.update(cx, |this, cx| match state.as_deref() {
                         Some("failed") => {
+                            let kind = if box_launch { "Box" } else { "Worktree" };
                             this.set_persistent_error_for_session(
                                 &session_id,
                                 format!(
-                                    "Worktree launch failed: {}",
+                                    "{kind} launch failed: {}",
                                     launch_error.unwrap_or_default()
                                 ),
                                 cx,

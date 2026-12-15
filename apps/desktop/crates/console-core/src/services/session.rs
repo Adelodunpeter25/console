@@ -617,6 +617,68 @@ impl SessionService {
         }
     }
 
+    /// `POST /api/sessions/with-box` — instant box launch: the server creates
+    /// the session immediately, copies the source folder into a private box
+    /// and runs the prompt in the background. No worktree spec is sent.
+    pub async fn launch_with_box(&self, payload: LaunchBoxDto) -> Result<SessionHeader> {
+        let url = self.transport.url("/api/sessions/with-box").await;
+        let resp = self
+            .transport
+            .client()
+            .post(&url)
+            .headers(self.transport.build_headers().await)
+            .json(&payload)
+            .send()
+            .await
+            .context("Failed to launch box session")?;
+
+        let body: ApiResponse<SessionHeader> = self
+            .transport
+            .decode_json(resp)
+            .await
+            .context("Failed to parse box launch response")?;
+        if body.success {
+            body.data
+                .ok_or_else(|| anyhow!("Launched box session data is missing"))
+        } else {
+            Err(anyhow!(
+                body.error
+                    .unwrap_or_else(|| "Failed to launch box session".into())
+            ))
+        }
+    }
+
+    /// `POST /api/sessions/:id/with-box/retry` — re-run a failed box launch
+    /// from the payload the server stored.
+    pub async fn retry_box_launch(&self, id: &str) -> Result<()> {
+        let url = self
+            .transport
+            .url(&format!("/api/sessions/{}/with-box/retry", id))
+            .await;
+        let resp = self
+            .transport
+            .client()
+            .post(&url)
+            .headers(self.transport.build_headers().await)
+            .send()
+            .await
+            .context("Failed to retry box launch")?;
+
+        let body: ApiResponse<Option<serde_json::Value>> =
+            self.transport
+                .decode_json(resp)
+                .await
+                .context("Failed to parse box retry response")?;
+        if body.success {
+            Ok(())
+        } else {
+            Err(anyhow!(
+                body.error
+                    .unwrap_or_else(|| "Failed to retry box launch".into())
+            ))
+        }
+    }
+
     /// `POST /api/sessions/:id/worktree` — convert an existing, message-less
     /// session in place into a worktree session (branch off its current cwd,
     /// re-point cwd at the new worktree). The session id never changes;

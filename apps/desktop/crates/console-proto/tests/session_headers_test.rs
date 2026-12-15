@@ -58,6 +58,17 @@ fn ignores_unknown_fields() {
 }
 
 #[test]
+fn decodes_box_header_fixture() {
+    let msg: SessionHeader =
+        serde_json::from_str(fixture("header_box.json").trim()).expect("decode box header");
+    assert_eq!(msg.launch_kind.as_deref(), Some("box"));
+    let b = msg.r#box.as_ref().expect("box present");
+    assert_eq!(b.path, "/home/me/console/boxes/box-abc123");
+    assert_eq!(b.source, "/projects/demo");
+    assert_eq!(b.name, "box-abc123");
+}
+
+#[test]
 fn serializes_camel_case_strings() {
     let raw = serde_json::to_string(&SessionHeader {
         id: "s1".into(),
