@@ -2,8 +2,10 @@
 
 use std::rc::Rc;
 
+use console_core::WorkspaceTabConfig;
 use console_core::types::LinkedPullRequest;
 use console_ui::PullRequestServer;
+use console_ui::workspace::ops as workspace_ops;
 use gpui::{AppContext, Context, Window};
 
 use super::ConsoleDesktopApp;
@@ -129,26 +131,50 @@ impl ConsoleDesktopApp {
         .detach();
     }
 
-    /// Open a linked PR from a chat, switching the PR page to the server that
-    /// owns the session when needed.
+    /// Open a linked PR as a normal workspace tab beside the chat.
     pub fn open_linked_pull_request(
         &mut self,
         session_id: &str,
         owner: String,
         repo: String,
         number: u32,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let server_id = self
             .env_id_for_session(session_id)
-            .or_else(|| self.pull_requests_default_server());
-        self.open_pull_requests(window, cx);
-        if let Some(view) = self.pull_requests_view.clone() {
-            view.update(cx, |view, cx| {
-                view.open_pull_request(server_id, owner, repo, number, cx);
-            });
-        }
+            .or_else(|| self.pull_requests_default_server())
+            .unwrap_or_default();
+        let linked = self.session_pull_requests.get(session_id).and_then(|rows| {
+            rows.iter().find(|pr| {
+                pr.repo_owner.eq_ignore_ascii_case(&owner)
+                    && pr.repo_name.eq_ignore_ascii_case(&repo)
+                    && pr.number == number
+            })
+        });
+        let summary = linked.and_then(|pr| pr.summary.as_ref());
+        let title = summary
+            .map(|s| s.title.clone())
+            .unwrap_or_else(|| format!("#{} · {}/{}", number, owner, repo));
+        let state = summary
+            .map(|s| s.state.clone())
+            .unwrap_or_else(|| "open".into());
+        let is_draft = summary.is_some_and(|s| s.is_draft);
+        let pane_id = self.target_subtab_pane_id();
+        let tab = WorkspaceTabConfig::PullRequest {
+            server_id,
+            owner,
+            repo,
+            number,
+            title,
+            state,
+            is_draft,
+            project_id: self.pane_workspace_key(&pane_id),
+            last_active_at_ms: Some(chrono::Utc::now().timestamp_millis()),
+        };
+        workspace_ops::open_tab(&mut self.workspace_root, &pane_id, tab);
+        self.active_pane_id = Some(pane_id);
+        self.sync_workspace_webviews(cx);
+        self.persist_workspaces();
         cx.notify();
     }
 }

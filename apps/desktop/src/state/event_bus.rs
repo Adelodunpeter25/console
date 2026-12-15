@@ -477,6 +477,7 @@ impl ConsoleDesktopApp {
             t.set_pagination(has_more, next_cursor);
         });
         self.refresh_turn_changes_for_pane(&pane_id, session_id, cx);
+        self.load_session_pull_requests(session_id.to_string(), cx);
         if working {
             self.attach_session_run_for_pane(pane_id, session_id.to_string(), None, cx);
         }

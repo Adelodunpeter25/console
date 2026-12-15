@@ -166,7 +166,12 @@ fun ChatScreen(
         if (sessionId == null || com.console.mobile.core.chat.isNewChatId(sessionId)) return@LaunchedEffect
         val serverId = AppContainer.chatServerRouter.serverOrDefault(sessionId) ?: return@LaunchedEffect
         AppContainer.pullRequestRepository.sessionPullRequests(serverId, sessionId)
-            .onSuccess { linkedPullRequests = it.pull_requests }
+            .onSuccess { result ->
+                linkedPullRequests = result.pull_requests.filter { pr ->
+                    val state = pr.summary?.state
+                    state == "open" || state == "draft" || pr.summary?.is_draft == true
+                }
+            }
     }
     // Leaving the chat pushes the draft right away instead of waiting out the debounce.
     DisposableEffect(sessionId) {
@@ -194,6 +199,16 @@ fun ChatScreen(
             wasRunning = false
             delay(600)
             AppContainer.sessionRepository.markSessionRead(sessionId, force = true)
+            val serverId = AppContainer.chatServerRouter.serverOrDefault(sessionId)
+            if (serverId != null) {
+                AppContainer.pullRequestRepository.sessionPullRequests(serverId, sessionId)
+                    .onSuccess { result ->
+                        linkedPullRequests = result.pull_requests.filter { pr ->
+                            val state = pr.summary?.state
+                            state == "open" || state == "draft" || pr.summary?.is_draft == true
+                        }
+                    }
+            }
         }
     }
 

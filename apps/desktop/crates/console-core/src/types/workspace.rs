@@ -125,6 +125,24 @@ pub enum WorkspaceTabConfig {
         #[serde(rename = "lastActiveAtMs")]
         last_active_at_ms: Option<i64>,
     },
+
+    #[serde(rename = "pullRequest")]
+    PullRequest {
+        #[serde(rename = "serverId")]
+        server_id: String,
+        owner: String,
+        repo: String,
+        number: u32,
+        title: String,
+        state: String,
+        #[serde(rename = "isDraft")]
+        is_draft: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        project_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(rename = "lastActiveAtMs")]
+        last_active_at_ms: Option<i64>,
+    },
     #[serde(rename = "settings")]
     Settings {
         #[serde(default = "default_settings_title")]
@@ -164,6 +182,13 @@ impl WorkspaceTabConfig {
             Self::FileTree { .. } => "files".to_string(),
             Self::Device { .. } => "device".to_string(),
             Self::Computer { .. } => "computer".to_string(),
+            Self::PullRequest {
+                server_id,
+                owner,
+                repo,
+                number,
+                ..
+            } => format!("pr:{}:{}:{}:{}", server_id, owner, repo, number),
             Self::Settings { .. } => "settings".to_string(),
         }
     }
@@ -179,6 +204,7 @@ impl WorkspaceTabConfig {
             | Self::FileTree { title, .. }
             | Self::Device { title, .. }
             | Self::Computer { title, .. }
+            | Self::PullRequest { title, .. }
             | Self::Settings { title, .. } => title,
         }
     }
@@ -195,6 +221,7 @@ impl WorkspaceTabConfig {
             | Self::FileTree { title: t, .. }
             | Self::Device { title: t, .. }
             | Self::Computer { title: t, .. }
+            | Self::PullRequest { title: t, .. }
             | Self::Settings { title: t, .. } => *t = title,
         }
     }
@@ -210,6 +237,7 @@ impl WorkspaceTabConfig {
             | Self::FileTree { project_id, .. }
             | Self::Device { project_id, .. }
             | Self::Computer { project_id, .. } => project_id.as_deref(),
+            Self::PullRequest { project_id, .. } => project_id.as_deref(),
             Self::Settings { .. } => None,
         }
     }
@@ -225,6 +253,7 @@ impl WorkspaceTabConfig {
             | Self::FileTree { project_id: p, .. }
             | Self::Device { project_id: p, .. }
             | Self::Computer { project_id: p, .. } => *p = project_id,
+            Self::PullRequest { project_id: p, .. } => *p = project_id,
             Self::Settings { .. } => {}
         }
     }
@@ -256,6 +285,9 @@ impl WorkspaceTabConfig {
                 last_active_at_ms, ..
             }
             | Self::Computer {
+                last_active_at_ms, ..
+            }
+            | Self::PullRequest {
                 last_active_at_ms, ..
             }
             | Self::Settings {
@@ -291,6 +323,9 @@ impl WorkspaceTabConfig {
                 last_active_at_ms, ..
             }
             | Self::Computer {
+                last_active_at_ms, ..
+            }
+            | Self::PullRequest {
                 last_active_at_ms, ..
             }
             | Self::Settings {
@@ -348,6 +383,7 @@ fn is_known_tab_type(kind: &str) -> bool {
             | "fileTree"
             | "device"
             | "computer"
+            | "pullRequest"
             | "settings"
     )
 }

@@ -384,6 +384,7 @@ pub fn open_file_paths(root: &WorkspaceNode) -> Vec<String> {
                 | WorkspaceTabConfig::FileTree { .. }
                 | WorkspaceTabConfig::Device { .. }
                 | WorkspaceTabConfig::Computer { .. }
+                | WorkspaceTabConfig::PullRequest { .. }
                 | WorkspaceTabConfig::Settings { .. } => {}
             }
         }

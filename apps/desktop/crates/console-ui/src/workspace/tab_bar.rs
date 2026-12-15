@@ -441,6 +441,20 @@ impl RenderOnce for WorkspaceTabBar {
                                     },
                                 )
                                 .into_any_element(),
+                                console_core::WorkspaceTabConfig::PullRequest {
+                                    state,
+                                    is_draft,
+                                    ..
+                                } => {
+                                    let color = match state.as_str() {
+                                        "merged" => gpui::rgb(0xB583E8).into(),
+                                        "closed" => theme.danger,
+                                        _ if *is_draft => theme.text_tertiary,
+                                        _ => theme.success,
+                                    };
+                                    app_icon(IconName::GitPullRequest, 11.0, color)
+                                        .into_any_element()
+                                }
                                 console_core::WorkspaceTabConfig::Settings { .. } => app_icon(
                                     IconName::Settings,
                                     11.0,

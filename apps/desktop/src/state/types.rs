@@ -729,6 +729,9 @@ pub struct ConsoleDesktopApp {
     /// The pull requests page. Created on first open and kept, so the filters
     /// and the open pull request survive switching back to a chat.
     pub(crate) pull_requests_view: Option<gpui::Entity<console_ui::PullRequestsView>>,
+    /// Per-tab PR detail views, keyed by the workspace tab id.
+    pub(crate) pull_request_views:
+        std::collections::HashMap<String, gpui::Entity<console_ui::PullRequestsView>>,
     /// True while the page replaces the workspace. The sidebar stays.
     pub(crate) pull_requests_open: bool,
     /// New Project dialog window (File ▸ New Project…). Tracked like the

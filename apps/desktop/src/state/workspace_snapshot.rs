@@ -102,17 +102,24 @@ impl ConsoleDesktopApp {
                 .into_iter()
                 .flatten()
                 .flat_map(|rows| rows.iter())
-                .map(|pr| PullRequestChip {
-                    owner: pr.repo_owner.clone(),
-                    repo: pr.repo_name.clone(),
-                    number: pr.number,
-                    state: pr
-                        .summary
+                .filter(|pr| {
+                    pr.summary
                         .as_ref()
-                        .map(|s| s.state.clone())
-                        .unwrap_or_default(),
-                    is_draft: pr.summary.as_ref().is_some_and(|s| s.is_draft),
-                    on_click: None,
+                        .is_some_and(|s| s.state == "open" || s.state == "draft" || s.is_draft)
+                })
+                .map(|pr| {
+                    let summary = pr.summary.as_ref();
+                    PullRequestChip {
+                        owner: pr.repo_owner.clone(),
+                        repo: pr.repo_name.clone(),
+                        number: pr.number,
+                        state: summary.map(|s| s.state.clone()).unwrap_or_default(),
+                        title: summary
+                            .map(|s| s.title.clone())
+                            .unwrap_or_else(|| format!("#{}", pr.number)),
+                        is_draft: summary.is_some_and(|s| s.is_draft),
+                        on_click: None,
+                    }
                 })
                 .collect::<Vec<_>>(),
         );

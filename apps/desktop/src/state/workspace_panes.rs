@@ -586,6 +586,18 @@ impl ConsoleDesktopApp {
                 }
             }
             WorkspaceTabConfig::Chat { .. } => {}
+            WorkspaceTabConfig::PullRequest { .. } => {
+                let tab_id = tab.id();
+                let still_referenced = self
+                    .workspace_root
+                    .leaves()
+                    .iter()
+                    .flat_map(|leaf| leaf.tabs.iter())
+                    .any(|open_tab| open_tab.id() == tab_id);
+                if !still_referenced {
+                    self.pull_request_views.remove(&tab_id);
+                }
+            }
             WorkspaceTabConfig::Settings { .. } => {}
             WorkspaceTabConfig::Device { .. } => {
                 self.close_unused_server_views(cx);

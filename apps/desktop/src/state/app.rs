@@ -870,6 +870,7 @@ impl ConsoleDesktopApp {
             settings_view: None,
             settings_open: false,
             pull_requests_view: None,
+            pull_request_views: std::collections::HashMap::new(),
             pull_requests_open: false,
             new_project_dialog_handle: None,
             file_browser_window_handle: None,

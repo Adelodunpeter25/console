@@ -167,6 +167,45 @@ impl ConsoleDesktopApp {
             return div().size_full().child(computer).into_any_element();
         }
 
+        if let Some(console_core::WorkspaceTabConfig::PullRequest {
+            server_id,
+            owner,
+            repo,
+            number,
+            ..
+        }) = active_tab
+        {
+            let tab_id = active_tab.map(|tab| tab.id()).unwrap_or_default();
+            let client = self.client_for_server(server_id);
+            let app_entity = cx.entity().downgrade();
+            let view = match self.pull_request_views.get(&tab_id) {
+                Some(view) => view.clone(),
+                None => {
+                    let view = cx.new(|cx| {
+                        console_ui::PullRequestsView::new_for_detail(
+                            client,
+                            server_id.clone(),
+                            owner.clone(),
+                            repo.clone(),
+                            *number,
+                            window,
+                            cx,
+                        )
+                    });
+                    self.pull_request_views.insert(tab_id, view.clone());
+                    view
+                }
+            };
+            view.update(cx, |view, _cx| {
+                view.set_on_open_session(std::rc::Rc::new(move |session_id, _window, cx| {
+                    if let Some(app) = app_entity.upgrade() {
+                        app.update(cx, |this, cx| this.select_and_open_session(session_id, cx));
+                    }
+                }));
+            });
+            return div().size_full().child(view).into_any_element();
+        }
+
         if let Some(console_core::WorkspaceTabConfig::FileTree { .. }) = active_tab {
             let tab_id = active_tab.map(|tab| tab.id()).unwrap_or_default();
             return self.render_file_tree_tab(tab_id, cx);
@@ -1498,8 +1537,9 @@ impl ConsoleDesktopApp {
                     repo: repo.clone(),
                     number,
                     state: pr.state.clone(),
+                    title: pr.title.clone(),
                     is_draft: pr.is_draft,
-                    on_click: Some(Rc::new(move |window, cx| {
+                    on_click: Some(Rc::new(move |_window, cx| {
                         if let Some(app) = entity_pr.upgrade() {
                             app.update(cx, |this, cx| {
                                 this.open_linked_pull_request(
@@ -1507,7 +1547,6 @@ impl ConsoleDesktopApp {
                                     owner.clone(),
                                     repo.clone(),
                                     number,
-                                    window,
                                     cx,
                                 );
                             });

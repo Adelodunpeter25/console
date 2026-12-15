@@ -175,6 +175,7 @@ pub struct PullRequestsView {
     pub(super) detail: Option<DetailState>,
     pub(super) on_open_session:
         Option<std::rc::Rc<dyn Fn(String, &mut Window, &mut gpui::App) + 'static>>,
+    pub(super) detail_only: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -223,10 +224,40 @@ impl PullRequestsView {
             menus,
             detail: None,
             on_open_session: None,
+            detail_only: false,
             _subscriptions: subscriptions,
         };
         view.watch_scroll(cx);
-        view.reload(cx);
+        view
+    }
+
+    /// One PR tab: no list, server picker, or back button — just the detail.
+    pub fn new_for_detail(
+        client: ConsoleClient,
+        server_id: String,
+        owner: String,
+        repo: String,
+        number: u32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut view = Self::new(window, cx);
+        view.servers = vec![PullRequestServer {
+            id: server_id.clone(),
+            name: server_id.clone(),
+            client,
+            projects: Vec::new(),
+        }];
+        view.server_id = Some(server_id);
+        view.detail_only = true;
+        view.open_detail(
+            PrKey {
+                owner,
+                repo,
+                number,
+            },
+            cx,
+        );
         view
     }
 
@@ -618,6 +649,16 @@ impl Render for PullRequestsView {
         let theme = Theme::current(cx);
         let body: AnyElement = if self.detail.is_some() {
             self.render_detail(&theme, window, cx)
+        } else if self.detail_only {
+            div()
+                .flex_1()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(px(13.0))
+                .text_color(theme.text_tertiary)
+                .child("Loading pull request…")
+                .into_any_element()
         } else {
             self.render_list(&theme, cx)
         };

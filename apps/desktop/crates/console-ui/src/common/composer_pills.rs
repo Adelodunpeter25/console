@@ -83,6 +83,7 @@ pub struct PullRequestChip {
     pub repo: String,
     pub number: u32,
     pub state: String,
+    pub title: String,
     pub is_draft: bool,
     pub on_click: Option<Rc<dyn Fn(&mut Window, &mut App) + 'static>>,
 }
@@ -166,6 +167,13 @@ pub fn composer_pills(
         let on_click = pr.on_click.clone();
         let id = format!("{key}-pr-{}-{}", pr.repo, pr.number);
         let label = format!("#{}", pr.number);
+        let state_label = match pr.state.as_str() {
+            "merged" => "Merged",
+            "closed" => "Closed",
+            _ if pr.is_draft => "Draft",
+            _ => "Open",
+        };
+        let tooltip = format!("{} · {}", pr.title, state_label);
         row = row.child(
             div()
                 .id(ElementId::Name(id.into()))
@@ -179,6 +187,7 @@ pub fn composer_pills(
                 .bg(theme.raised)
                 .cursor_pointer()
                 .hover(|style| style.bg(theme.raised.blend(theme.overlay_strong)))
+                .tooltip(Tooltip::text(tooltip))
                 .on_click(move |_, window, cx| {
                     if let Some(handler) = &on_click {
                         handler(window, cx);

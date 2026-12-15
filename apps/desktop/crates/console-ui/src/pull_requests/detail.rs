@@ -280,28 +280,34 @@ impl PullRequestsView {
     ) -> AnyElement {
         let theme = *theme;
         let entity = cx.entity().downgrade();
+        let detail_only = self.detail_only;
         let Some(state) = &self.detail else {
             return div().into_any_element();
         };
         let key = state.key.clone();
         let tab = state.tab;
 
-        let back = div()
-            .id("pull-request-back")
-            .h(px(28.0))
-            .pl(px(6.0))
-            .pr(px(10.0))
-            .rounded(px(7.0))
-            .flex()
-            .items_center()
-            .gap(px(4.0))
-            .cursor_pointer()
-            .hover(|s| s.bg(theme.overlay))
-            .text_size(px(12.5))
-            .text_color(theme.text_secondary)
-            .on_click(cx.listener(|this, _, _w, cx| this.close_detail(cx)))
-            .child(app_icon(IconName::ChevronLeft, 14.0, theme.text_secondary))
-            .child("Pull requests");
+        let back: AnyElement = if detail_only {
+            div().into_any_element()
+        } else {
+            div()
+                .id("pull-request-back")
+                .h(px(28.0))
+                .pl(px(6.0))
+                .pr(px(10.0))
+                .rounded(px(7.0))
+                .flex()
+                .items_center()
+                .gap(px(4.0))
+                .cursor_pointer()
+                .hover(|s| s.bg(theme.overlay))
+                .text_size(px(12.5))
+                .text_color(theme.text_secondary)
+                .on_click(cx.listener(|this, _, _w, cx| this.close_detail(cx)))
+                .child(app_icon(IconName::ChevronLeft, 14.0, theme.text_secondary))
+                .child("Pull requests")
+                .into_any_element()
+        };
 
         let tabs = div().flex().gap(px(4.0)).children(
             [
