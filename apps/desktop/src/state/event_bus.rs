@@ -608,8 +608,67 @@ impl ConsoleDesktopApp {
         // (re)attach to the run stream, not wait for a reopen.
         if header.status == "working" {
             self.refresh_open_session_transcript(&header.id, cx);
+        } else if self.is_session_running(&header.id) {
+            self.reconcile_stale_running(&header.id, cx);
         }
         cx.notify();
+    }
+
+    /// The server says this chat is no longer working but the local run state
+    /// still is: its run stream never delivered the end (a quiet connection
+    /// drop), and nothing else clears it. Confirm with the server, then settle
+    /// the chat the way the run loop would have.
+    fn reconcile_stale_running(&mut self, session_id: &str, cx: &mut Context<Self>) {
+        // A run started moments ago may not have reached the server yet, so a
+        // "not working" header can be the previous run's late end event.
+        const MIN_RUN_AGE_SECS: i64 = 10;
+        let Some(started_at) = self.running_sessions.get(session_id).copied() else {
+            return;
+        };
+        if chrono::Utc::now().timestamp() - started_at < MIN_RUN_AGE_SECS
+            || !self.queued_prompts_for_session(session_id).is_empty()
+            || !self
+                .transcript_refresh_inflight
+                .insert(session_id.to_string())
+        {
+            return;
+        }
+        let run_token = self.current_run_token_for_session(session_id);
+        let client = self.client_for_session(session_id);
+        let session_id = session_id.to_string();
+        cx.spawn(async move |entity, cx| {
+            let detail = client
+                .sessions
+                .get(
+                    &session_id,
+                    Some(SessionPageOptions {
+                        limit: Some(20),
+                        before: None,
+                    }),
+                )
+                .await;
+            let _ = cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        this.transcript_refresh_inflight.remove(&session_id);
+                        let Ok(detail) = detail else {
+                            return;
+                        };
+                        if detail.header.status == "working"
+                            || !this.is_session_running(&session_id)
+                            || this.current_run_token_for_session(&session_id) != run_token
+                        {
+                            return;
+                        }
+                        this.set_session_running(&session_id, None);
+                        this.run_last_seq.remove(&session_id);
+                        this.apply_refreshed_session(&session_id, detail, cx);
+                        cx.notify();
+                    });
+                }
+            });
+        })
+        .detach();
     }
 
     fn remove_session_from_server(
