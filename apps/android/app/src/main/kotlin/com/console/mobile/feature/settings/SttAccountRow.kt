@@ -43,11 +43,13 @@ import kotlinx.coroutines.launch
 
 private const val STT_CLOUDFLARE = "cloudflare"
 private const val STT_GROQ = "groq"
+private const val STT_OPENAI = "openai"
 
 private fun sttProviderLabel(provider: String): String =
     when (provider) {
         STT_CLOUDFLARE -> "Cloudflare"
         STT_GROQ -> "Groq"
+        STT_OPENAI -> "OpenAI"
         else -> provider.ifBlank { "Speech-to-text" }
     }
 
@@ -148,13 +150,18 @@ fun SttAccountSection(serverId: String?) {
         }
     }
     Note(
-        "Cloudflare uses an account ID and API token; Groq uses an API key. Keys stay on the server and dictation uses the active account.",
+        "Cloudflare uses an account ID and API token; Groq and OpenAI use an API key. Keys stay on the server and dictation uses the active account.",
     )
 
     if (sheetOpen) {
         SttConfigSheet(
             serverId,
-            initialProvider = if (active?.provider == STT_GROQ) STT_GROQ else STT_CLOUDFLARE,
+            initialProvider =
+                when (active?.provider) {
+                    STT_GROQ -> STT_GROQ
+                    STT_OPENAI -> STT_OPENAI
+                    else -> STT_CLOUDFLARE
+                },
             onDismiss = { sheetOpen = false },
         )
     }
@@ -256,6 +263,11 @@ private fun SttConfigSheet(
                 selected = provider == STT_GROQ,
                 onClick = { selectProvider(STT_GROQ) },
             )
+            TabPill(
+                "OpenAI",
+                selected = provider == STT_OPENAI,
+                onClick = { selectProvider(STT_OPENAI) },
+            )
         }
         if (provider == STT_CLOUDFLARE) {
             TextInput(
@@ -281,13 +293,13 @@ private fun SttConfigSheet(
             )
         } else {
             TextInput(
-                label = "Groq API key",
+                label = if (provider == STT_OPENAI) "OpenAI API key" else "Groq API key",
                 value = apiKey,
                 onValueChange = {
                     apiKey = it
                     error = null
                 },
-                placeholder = "gsk_…",
+                placeholder = if (provider == STT_OPENAI) "sk-…" else "gsk_…",
                 monospace = true,
                 secret = true,
             )

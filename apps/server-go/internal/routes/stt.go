@@ -109,7 +109,7 @@ func RegisterSttRoutes(app *fiber.App, client *stt.Client) {
 			return sttAudioTooLarge(c)
 		}
 
-		text, err := client.Transcribe(c.Context(), audio, file.Header.Get("Content-Type"))
+		text, err := client.TranscribeFile(c.Context(), audio, file.Header.Get("Content-Type"), file.Filename)
 		if err != nil {
 			switch {
 			case errors.Is(err, stt.ErrEmptyAudio), errors.Is(err, stt.ErrNotConfigured):

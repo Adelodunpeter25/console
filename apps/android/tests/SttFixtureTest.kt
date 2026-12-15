@@ -61,13 +61,16 @@ class SttFixtureTest {
     @Test
     fun decodesMultiProviderFixture() {
         val msg = statusAdapter.fromJson(fixture("status_multi.json"))!!
-        assertEquals("whisper-large-v3", msg.model)
-        assertEquals(2, msg.accounts.size)
+        assertEquals("gpt-transcribe", msg.model)
+        assertEquals(3, msg.accounts.size)
         assertEquals("cloudflare", msg.accounts[0].provider)
         assertEquals(false, msg.accounts[0].active)
         assertEquals("groq", msg.accounts[1].provider)
-        assertEquals(true, msg.accounts[1].active)
+        assertEquals(false, msg.accounts[1].active)
         assertNull(msg.accounts[1].account_id)
+        assertEquals("openai", msg.accounts[2].provider)
+        assertEquals(true, msg.accounts[2].active)
+        assertNull(msg.accounts[2].account_id)
     }
 
     @Test

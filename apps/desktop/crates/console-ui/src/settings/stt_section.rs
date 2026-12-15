@@ -2,7 +2,7 @@
 //!
 //! Deliberately separate from the LLM provider rows above it. Those
 //! authenticate through a browser OAuth flow; speech-to-text stores a
-//! Cloudflare or Groq key on the server for transcription. The two flows have
+//! Cloudflare, Groq or OpenAI key on the server for transcription. The flows have
 //! nothing else in common, and merging them would imply a browser round-trip
 //! that a pasted key does not need.
 //!
@@ -26,10 +26,10 @@ use gpui::{
 use std::rc::Rc;
 
 pub fn stt_provider_name(provider: &str) -> &'static str {
-    if provider == "groq" {
-        "Groq"
-    } else {
-        "Cloudflare"
+    match provider {
+        "groq" => "Groq",
+        "openai" => "OpenAI",
+        _ => "Cloudflare",
     }
 }
 
@@ -99,7 +99,7 @@ impl RenderOnce for SttSection {
                 .unwrap_or("a provider");
             format!("Active: {name} — transcribes recordings with {model}.")
         } else {
-            "Add a Cloudflare or Groq credential to dictate recordings into text.".to_string()
+            "Add a Cloudflare, Groq or OpenAI credential to dictate recordings into text.".to_string()
         };
 
         let status_color = if busy || configured {
@@ -221,7 +221,7 @@ impl RenderOnce for SttSection {
                             .text_size(px(12.5))
                             .text_color(theme.text_secondary)
                             .child(
-                                "Transcribes recordings with a server-side Whisper model from Cloudflare or Groq.",
+                                "Transcribes recordings with a server-side model from Cloudflare, Groq or OpenAI.",
                             ),
                     ),
             )
@@ -432,13 +432,16 @@ impl RenderOnce for SttConfigModal {
                     .flex()
                     .gap(px(8.0))
                     .child(tab("cloudflare", "Cloudflare", provider == "cloudflare"))
-                    .child(tab("groq", "Groq", provider == "groq")),
+                    .child(tab("groq", "Groq", provider == "groq"))
+                    .child(tab("openai", "OpenAI", provider == "openai")),
             )
             .children((provider == "cloudflare").then(|| {
                 field("Cloudflare account ID", self.account_input.clone())
             }))
             .child(if provider == "cloudflare" {
                 field("Cloudflare API token", self.key_input.clone())
+            } else if provider == "openai" {
+                field("OpenAI API key", self.key_input.clone())
             } else {
                 field("Groq API key", self.key_input.clone())
             })

@@ -30,6 +30,7 @@ var serviceKeys = []serviceKey{
 	{service: "firecrawl", envVar: "FIRECRAWL_API_KEY"},
 	{service: "brave search", envVar: "BRAVE_SEARCH_API_KEY"},
 	{service: "groq (speech to text)", envVar: "GROQ_API_KEY"},
+	{service: "openai (speech to text)", envVar: "OPENAI_API_KEY"},
 	{service: "opencode", envVar: "OPENCODE_API_KEY"},
 }
 

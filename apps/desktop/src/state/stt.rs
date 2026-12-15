@@ -2,7 +2,7 @@
 //! composer dictation flow that records and transcribes.
 //!
 //! Separate from state/provider_credentials.rs, which is the pasted key for
-//! LLM providers. Speech-to-text stores Cloudflare or Groq credentials on the
+//! LLM providers. Speech-to-text stores Cloudflare, Groq or OpenAI credentials on the
 //! server for transcription — not chat credentials — so it gets its own
 //! section and state, modeled on GitHub's section (state/github.rs).
 //!
@@ -18,7 +18,7 @@ use std::time::Duration;
 /// credential save repaints the settings page instead of the whole app.
 pub struct SttSettings {
     pub status: Option<console_core::types::SttStatus>,
-    /// Provider selected in the connect sheet: "cloudflare" or "groq".
+    /// Provider selected in the connect sheet: "cloudflare", "groq" or "openai".
     pub provider: String,
     /// True while a credential is being saved, switched or removed, so the row
     /// can disable its buttons rather than firing duplicate requests.
@@ -78,7 +78,7 @@ impl ConsoleDesktopApp {
     }
 
     /// Store one provider's credential on the server and make it active.
-    /// Both fields are required for Cloudflare; Groq needs only an API key.
+    /// Both fields are required for Cloudflare; Groq and OpenAI need only a key.
     /// The key is written into the request body and never retained.
     pub fn save_stt_config(
         &mut self,
@@ -91,7 +91,7 @@ impl ConsoleDesktopApp {
         let mut account_id = account_id.trim().to_string();
         let api_key = api_key.trim().to_string();
         let started = self.stt.update(cx, |stt, cx| {
-            if provider != "cloudflare" && provider != "groq" {
+            if provider != "cloudflare" && provider != "groq" && provider != "openai" {
                 stt.error = Some("Unknown speech-to-text provider.".to_string());
                 cx.notify();
                 return false;
@@ -107,7 +107,7 @@ impl ConsoleDesktopApp {
                 cx.notify();
                 return false;
             }
-            if provider == "groq" {
+            if provider == "groq" || provider == "openai" {
                 account_id.clear();
             }
             if stt.busy {

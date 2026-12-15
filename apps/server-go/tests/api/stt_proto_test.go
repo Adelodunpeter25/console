@@ -49,13 +49,16 @@ func TestSttProtoMatchesFixture(t *testing.T) {
 	}
 
 	multi := decodeSttStatus(t, "status_multi.json")
-	if len(multi.GetAccounts()) != 2 || multi.GetModel() != "whisper-large-v3" {
+	if len(multi.GetAccounts()) != 3 || multi.GetModel() != "gpt-transcribe" {
 		t.Fatalf("multi-provider status: %s", multi)
 	}
 	if multi.GetAccounts()[0].GetProvider() != "cloudflare" || multi.GetAccounts()[0].GetActive() {
 		t.Fatalf("inactive account: %s", multi.GetAccounts()[0])
 	}
-	if multi.GetAccounts()[1].GetProvider() != "groq" || !multi.GetAccounts()[1].GetActive() || multi.GetAccounts()[1].GetAccountId() != "" {
-		t.Fatalf("active groq account: %s", multi.GetAccounts()[1])
+	if multi.GetAccounts()[1].GetProvider() != "groq" || multi.GetAccounts()[1].GetActive() || multi.GetAccounts()[1].GetAccountId() != "" {
+		t.Fatalf("inactive groq account: %s", multi.GetAccounts()[1])
+	}
+	if multi.GetAccounts()[2].GetProvider() != "openai" || !multi.GetAccounts()[2].GetActive() || multi.GetAccounts()[2].GetAccountId() != "" {
+		t.Fatalf("active openai account: %s", multi.GetAccounts()[2])
 	}
 }

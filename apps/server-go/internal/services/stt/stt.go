@@ -1,4 +1,4 @@
-// Speech-to-text credentials for Cloudflare and Groq: the machine's store
+// Speech-to-text credentials for Cloudflare, Groq and OpenAI: the machine's store
 // behind /api/stt.
 //
 // Credentials belong to the machine, not to a paired client: a token pasted
@@ -22,12 +22,16 @@ import (
 const (
 	ProviderCloudflare = "cloudflare"
 	ProviderGroq       = "groq"
+	ProviderOpenAI     = "openai"
 
 	// CloudflareModel stays the turbo Whisper variant already used here.
 	CloudflareModel = "@cf/openai/whisper-large-v3-turbo"
 	// GroqModel is the full large-v3 model: better accuracy on dictation and
 	// still free within Groq's published free-plan limits.
 	GroqModel = "whisper-large-v3"
+	// OpenAIModel is OpenAI's recommended transcription model; the older
+	// whisper-1 / gpt-4o transcription models are deprecated.
+	OpenAIModel = "gpt-transcribe"
 	// MaxAudioBytes matches Cloudflare's audio input cap for CPU models. The
 	// HTTP route allows a little more than this so multipart overhead does not
 	// reject a payload that is itself within the limit.
@@ -40,7 +44,7 @@ const (
 var (
 	// ErrNotConfigured is returned before any network call so an unconfigured
 	// server reports the fixable problem instead of an opaque upstream 401.
-	ErrNotConfigured         = errors.New("speech-to-text is not configured; add a Cloudflare or Groq account")
+	ErrNotConfigured         = errors.New("speech-to-text is not configured; add a Cloudflare, Groq or OpenAI account")
 	ErrEmptyAccountID        = errors.New("a Cloudflare account ID is required")
 	ErrEmptyAPIKey           = errors.New("an API key is required")
 	ErrUnknownProvider       = errors.New("unknown speech-to-text provider")
@@ -51,7 +55,7 @@ var (
 )
 
 // StoredAccount is one provider's credential. APIKey is the Cloudflare API
-// token or the Groq API key; the field name keeps the file provider-neutral.
+// token, the Groq API key or the OpenAI API key; the field name keeps it neutral.
 type StoredAccount struct {
 	Provider  string    `json:"provider"`
 	AccountID string    `json:"accountId,omitempty"`
@@ -131,7 +135,7 @@ func Load() (Stored, error) {
 func normalize(stored Stored) Stored {
 	accounts := make([]StoredAccount, 0, len(stored.Accounts)+1)
 	for _, account := range stored.Accounts {
-		if account.Provider == ProviderCloudflare || account.Provider == ProviderGroq {
+		if account.Provider == ProviderCloudflare || account.Provider == ProviderGroq || account.Provider == ProviderOpenAI {
 			accounts = append(accounts, account)
 		}
 	}
@@ -171,14 +175,19 @@ func normalizeProvider(provider string) (string, error) {
 		return ProviderCloudflare, nil
 	case ProviderGroq:
 		return ProviderGroq, nil
+	case ProviderOpenAI:
+		return ProviderOpenAI, nil
 	default:
 		return "", fmt.Errorf("%w: %q", ErrUnknownProvider, provider)
 	}
 }
 
 func ProviderModel(provider string) string {
-	if provider == ProviderGroq {
+	switch provider {
+	case ProviderGroq:
 		return GroqModel
+	case ProviderOpenAI:
+		return OpenAIModel
 	}
 	return CloudflareModel
 }
@@ -277,6 +286,12 @@ func envCredentials(provider string) (Credentials, bool) {
 			return Credentials{}, false
 		}
 		return Credentials{Provider: provider, APIKey: apiKey, Source: SourceEnv}, true
+	case ProviderOpenAI:
+		apiKey := strings.TrimSpace(os.Getenv("OPENAI_API_KEY"))
+		if apiKey == "" {
+			return Credentials{}, false
+		}
+		return Credentials{Provider: provider, APIKey: apiKey, Source: SourceEnv}, true
 	default:
 		return Credentials{}, false
 	}
@@ -319,9 +334,9 @@ func Resolve() (Credentials, error) {
 }
 
 func accountStatuses(stored Stored) []AccountStatus {
-	accounts := make([]AccountStatus, 0, len(stored.Accounts)+2)
+	accounts := make([]AccountStatus, 0, len(stored.Accounts)+3)
 	shadowed := map[string]bool{}
-	for _, provider := range []string{ProviderCloudflare, ProviderGroq} {
+	for _, provider := range []string{ProviderCloudflare, ProviderGroq, ProviderOpenAI} {
 		if creds, ok := envCredentials(provider); ok {
 			accounts = append(accounts, AccountStatus{
 				Provider:  provider,
@@ -350,7 +365,7 @@ func accountStatuses(stored Stored) []AccountStatus {
 }
 
 func activeProvider(preferred string, accounts []AccountStatus) string {
-	for _, provider := range []string{preferred, ProviderCloudflare, ProviderGroq} {
+	for _, provider := range []string{preferred, ProviderCloudflare, ProviderGroq, ProviderOpenAI} {
 		for _, account := range accounts {
 			if account.Provider == provider {
 				return provider

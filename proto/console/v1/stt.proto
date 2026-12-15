@@ -13,7 +13,7 @@ option go_package = "github.com/Adelodunpeter25/console/apps/server-go/internal/
 // The top-level source/accountId/updatedAt fields describe the active account
 // for older clients; `accounts` is the full, ordered set.
 message SttAccountStatus {
-  // "cloudflare" or "groq".
+  // "cloudflare", "groq" or "openai".
   string provider = 1;
   // Cloudflare only; not a secret.
   optional string account_id = 2;

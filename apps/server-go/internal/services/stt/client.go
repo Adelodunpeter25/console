@@ -1,4 +1,4 @@
-// Transcription clients for Cloudflare Workers AI and Groq. Audio is held in
+// Transcription clients for Cloudflare Workers AI, Groq and OpenAI. Audio is held in
 // memory for the duration of the request and never written to disk; neither
 // request nor response bodies are logged, because both can contain user speech.
 package stt
@@ -28,11 +28,16 @@ const DefaultBaseURL = "https://api.cloudflare.com/client/v4"
 // overrides it, as the other providers' base URLs do.
 const DefaultGroqBaseURL = "https://api.groq.com/openai/v1"
 
+// DefaultOpenAIBaseURL is the OpenAI API root. OPENAI_BASE_URL overrides it,
+// as the other providers' base URLs do.
+const DefaultOpenAIBaseURL = "https://api.openai.com/v1"
+
 // Client holds no credential: each call resolves the current stored/env pair,
 // so changing the active provider takes effect immediately.
 type Client struct {
 	cloudflareBaseURL string
 	groqBaseURL       string
+	openaiBaseURL     string
 	http              *http.Client
 }
 
@@ -40,6 +45,15 @@ type Client struct {
 // a httptest server URL.
 func NewClient(baseURL string) *Client {
 	return NewClientWithBases(baseURL, "")
+}
+
+// NewClientForOpenAI builds a client with an explicit OpenAI base URL (tests).
+func NewClientForOpenAI(openaiBaseURL string) *Client {
+	c := NewClient("")
+	if strings.TrimSpace(openaiBaseURL) != "" {
+		c.openaiBaseURL = strings.TrimRight(strings.TrimSpace(openaiBaseURL), "/")
+	}
+	return c
 }
 
 // NewClientWithBases overrides both provider roots, for tests that need to
@@ -56,9 +70,14 @@ func NewClientWithBases(cloudflareBaseURL, groqBaseURL string) *Client {
 	if groqBaseURL == "" {
 		groqBaseURL = DefaultGroqBaseURL
 	}
+	openaiBaseURL := strings.TrimSpace(os.Getenv("OPENAI_BASE_URL"))
+	if openaiBaseURL == "" {
+		openaiBaseURL = DefaultOpenAIBaseURL
+	}
 	return &Client{
 		cloudflareBaseURL: strings.TrimRight(cloudflareBaseURL, "/"),
 		groqBaseURL:       strings.TrimRight(groqBaseURL, "/"),
+		openaiBaseURL:     strings.TrimRight(openaiBaseURL, "/"),
 		// Transcription is batch work: a near-limit clip can take a while.
 		http: shared.PooledClient(120 * time.Second),
 	}
@@ -67,6 +86,13 @@ func NewClientWithBases(cloudflareBaseURL, groqBaseURL string) *Client {
 // Transcribe sends one audio clip to the active provider and returns its text.
 // Errors are safe to show to the user: they never contain an API key.
 func (c *Client) Transcribe(ctx context.Context, audio []byte, contentType string) (string, error) {
+	return c.TranscribeFile(ctx, audio, contentType, "")
+}
+
+// TranscribeFile is Transcribe with the client's original filename. The
+// multipart providers identify the format by extension, so the real name
+// (dictation.m4a from Android) must survive; empty falls back by content type.
+func (c *Client) TranscribeFile(ctx context.Context, audio []byte, contentType, filename string) (string, error) {
 	if len(audio) == 0 {
 		return "", ErrEmptyAudio
 	}
@@ -80,6 +106,8 @@ func (c *Client) Transcribe(ctx context.Context, audio []byte, contentType strin
 	switch creds.Provider {
 	case ProviderGroq:
 		return transcribeGroq(ctx, c.http, c.groqBaseURL, creds.APIKey, audio)
+	case ProviderOpenAI:
+		return transcribeOpenAI(ctx, c.http, c.openaiBaseURL, creds.APIKey, audio, filenameFor(contentType, filename))
 	case ProviderCloudflare:
 		return transcribeCloudflare(ctx, c.http, c.cloudflareBaseURL, creds.AccountID, creds.APIKey, audio, contentType)
 	default:
@@ -179,6 +207,85 @@ func transcribeGroq(ctx context.Context, client *http.Client, baseURL, apiKey st
 	return strings.TrimSpace(result.Text), nil
 }
 
+// filenameFor picks the upload filename for the multipart providers. An
+// explicit client filename wins; otherwise the extension follows the
+// declared content type, defaulting to WAV (the desktop recorder's format).
+func filenameFor(contentType, filename string) string {
+	filename = strings.TrimSpace(filename)
+	if filename != "" {
+		return filename
+	}
+	switch normalizeContentType(contentType) {
+	case "audio/x-m4a", "audio/m4a", "audio/mp4":
+		return "dictation.m4a"
+	case "audio/mpeg", "audio/mp3":
+		return "dictation.mp3"
+	case "audio/ogg":
+		return "dictation.ogg"
+	case "audio/webm":
+		return "dictation.webm"
+	case "audio/flac":
+		return "dictation.flac"
+	default:
+		return "dictation.wav"
+	}
+}
+
+// transcribeOpenAI posts to OpenAI's multipart transcription endpoint with
+// the best current model. Same prompt hint as Groq: keep code-editor jargon.
+func transcribeOpenAI(ctx context.Context, client *http.Client, baseURL, apiKey string, audio []byte, filename string) (string, error) {
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	part, err := writer.CreateFormFile("file", filename)
+	if err != nil {
+		return "", err
+	}
+	if _, err := part.Write(audio); err != nil {
+		return "", err
+	}
+	for key, value := range map[string]string{
+		"model":  OpenAIModel,
+		"prompt": "Dictation for a code editor. Keep code identifiers, file names, CLI flags and technical terms as spoken.",
+	} {
+		if err := writer.WriteField(key, value); err != nil {
+			return "", err
+		}
+	}
+	if err := writer.Close(); err != nil {
+		return "", err
+	}
+
+	endpoint := baseURL + "/audio/transcriptions"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, &body)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+apiKey)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("openai request failed: %w", err)
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return "", fmt.Errorf("read openai response: %w", err)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return "", openaiUpstreamError(resp.StatusCode, raw)
+	}
+
+	var result struct {
+		Text string `json:"text"`
+	}
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return "", errors.New("openai returned an unreadable response")
+	}
+	return strings.TrimSpace(result.Text), nil
+}
+
 type cloudflareResponse struct {
 	Success bool `json:"success"`
 	Result  struct {
@@ -254,6 +361,36 @@ func groqUpstreamError(status int, body []byte) error {
 		return fmt.Errorf("groq request failed (HTTP %d)", status)
 	}
 	return fmt.Errorf("groq request failed (HTTP %d): %s", status, detail)
+}
+
+// openaiUpstreamError follows the same rule with OpenAI's error envelope.
+func openaiUpstreamError(status int, body []byte) error {
+	var envelope struct {
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+		Message string `json:"message"`
+	}
+	_ = json.Unmarshal(body, &envelope)
+
+	switch status {
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return fmt.Errorf("openai rejected the API key (HTTP %d)", status)
+	case http.StatusTooManyRequests:
+		return fmt.Errorf("openai rate limit or quota exceeded (HTTP %d)", status)
+	case http.StatusRequestEntityTooLarge:
+		return fmt.Errorf("openai rejected the audio as too large (HTTP %d)", status)
+	}
+
+	detail := strings.TrimSpace(envelope.Error.Message)
+	if detail == "" {
+		detail = strings.TrimSpace(envelope.Message)
+	}
+	detail = capDetail(detail)
+	if detail == "" {
+		return fmt.Errorf("openai request failed (HTTP %d)", status)
+	}
+	return fmt.Errorf("openai request failed (HTTP %d): %s", status, detail)
 }
 
 // errorDetail returns Cloudflare's first error message, capped so a verbose

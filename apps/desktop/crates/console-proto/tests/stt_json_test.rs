@@ -53,13 +53,16 @@ fn decodes_unconfigured_fixture() {
 fn decodes_multi_provider_fixture() {
     let msg: SttStatus =
         serde_json::from_str(fixture("status_multi.json").trim()).expect("decode multi status");
-    assert_eq!(msg.model, "whisper-large-v3");
-    assert_eq!(msg.accounts.len(), 2);
+    assert_eq!(msg.model, "gpt-transcribe");
+    assert_eq!(msg.accounts.len(), 3);
     assert_eq!(msg.accounts[0].provider, "cloudflare");
     assert!(!msg.accounts[0].active);
     assert_eq!(msg.accounts[1].provider, "groq");
-    assert!(msg.accounts[1].active);
+    assert!(!msg.accounts[1].active);
     assert!(msg.accounts[1].account_id.is_none());
+    assert_eq!(msg.accounts[2].provider, "openai");
+    assert!(msg.accounts[2].active);
+    assert!(msg.accounts[2].account_id.is_none());
 }
 
 #[test]
