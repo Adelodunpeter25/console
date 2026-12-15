@@ -63,6 +63,26 @@ pub fn changes_review_visible(root: &WorkspaceNode, session_id: &str) -> bool {
     })
 }
 
+/// Whether a pull request detail is the active tab of some pane, so its
+/// composer chip can step aside while that pull request is on screen.
+pub fn pull_request_visible(root: &WorkspaceNode, owner: &str, repo: &str, number: u32) -> bool {
+    root.leaves().into_iter().any(|leaf| {
+        leaf.tabs.iter().any(|tab| {
+            matches!(
+                tab,
+                WorkspaceTabConfig::PullRequest {
+                    owner: tab_owner,
+                    repo: tab_repo,
+                    number: tab_number,
+                    ..
+                } if tab_owner.eq_ignore_ascii_case(owner)
+                    && tab_repo.eq_ignore_ascii_case(repo)
+                    && *tab_number == number
+            ) && leaf.active_tab_id.as_deref() == Some(tab.id().as_str())
+        })
+    })
+}
+
 /// Open a tab in the given pane (creating the pane when needed). If the tab
 /// is already open there, it is only activated.
 pub fn open_tab(root: &mut WorkspaceNode, pane_id: &str, tab: console_core::WorkspaceTabConfig) {

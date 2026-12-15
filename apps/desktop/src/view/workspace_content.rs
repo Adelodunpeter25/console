@@ -1523,9 +1523,15 @@ impl ConsoleDesktopApp {
                     }),
                 }
             });
+        let root = &self.workspace_root;
         let pull_request_chips: Vec<PullRequestChip> = snapshot
             .pull_requests
             .iter()
+            .filter(|pr| {
+                !console_ui::workspace::ops::pull_request_visible(
+                    root, &pr.owner, &pr.repo, pr.number,
+                )
+            })
             .map(|pr| {
                 let entity_pr = entity.clone();
                 let session_id = pane_session_id.clone().unwrap_or_default();
