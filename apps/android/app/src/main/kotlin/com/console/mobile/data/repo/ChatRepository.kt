@@ -577,8 +577,18 @@ class ChatRepository(
             if (current.running) {
                 val serverIds = turns.mapTo(HashSet()) { it.id }
                 val localTail = current.turns.lastOrNull()?.takeIf { it.id !in serverIds && it.run?.status == RunStatus.Working }
+                // Local turns carry random ids, so the server's copy of the same
+                // turn never matches by id; compare the user message or wake label.
+                val serverTail = turns.lastOrNull()
+                val sameTurn =
+                    localTail != null && serverTail != null &&
+                        if (localTail.userMessage != null) {
+                            serverTail.userMessage?.content == localTail.userMessage.content
+                        } else {
+                            serverTail.wakeLabel == localTail.wakeLabel
+                        }
                 val merged =
-                    if (localTail != null && turns.lastOrNull()?.run?.status != RunStatus.Working) {
+                    if (localTail != null && !sameTurn && serverTail?.run?.status != RunStatus.Working) {
                         turns + localTail
                     } else {
                         turns

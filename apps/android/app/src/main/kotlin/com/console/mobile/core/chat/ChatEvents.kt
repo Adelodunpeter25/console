@@ -283,18 +283,26 @@ fun applyChatEvent(
         }
         "turnEnd" -> commitStreamingBuffer(session)
         "sessionEnd" -> {
+            val now = System.currentTimeMillis()
             val finalized =
-                updateLatestRun(session) { run ->
-                    if (run.status != RunStatus.Working) {
-                        run
-                    } else {
-                        run.copy(
-                            status = RunStatus.Completed,
-                            events = finalizePendingToolCalls(run.events),
-                            elapsedMs = if (run.startedAt != null) System.currentTimeMillis() - run.startedAt else run.elapsedMs,
-                        )
-                    }
-                }
+                session.copy(
+                    turns =
+                        session.turns.map { turn ->
+                            val run = turn.run
+                            if (run == null || run.status != RunStatus.Working) {
+                                turn
+                            } else {
+                                turn.copy(
+                                    run =
+                                        run.copy(
+                                            status = RunStatus.Completed,
+                                            events = finalizePendingToolCalls(run.events),
+                                            elapsedMs = if (run.startedAt != null) now - run.startedAt else run.elapsedMs,
+                                        ),
+                                )
+                            }
+                        },
+                )
             commitStreamingBuffer(finalized.copy(running = false, activeToolCalls = emptyList()))
         }
         "askQuestion" -> session

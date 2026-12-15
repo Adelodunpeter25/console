@@ -19,11 +19,13 @@ fun finalizeSessionRun(
     nowMs: Long = System.currentTimeMillis(),
 ): ChatSessionState {
     val turns = session.turns.toMutableList()
-    val last = turns.lastOrNull()
-    val run = last?.run
-    if (last != null && run != null) {
-        turns[turns.lastIndex] =
-            last.copy(
+    val lastIndex = turns.lastIndex
+    turns.forEachIndexed { i, turn ->
+        val run = turn.run ?: return@forEachIndexed
+        // The last run is always settled here; earlier ones only if still stuck on Working.
+        if (i != lastIndex && run.status != RunStatus.Working) return@forEachIndexed
+        turns[i] =
+            turn.copy(
                 run =
                     run.copy(
                         status = if (hadError) RunStatus.Failed else RunStatus.Completed,
