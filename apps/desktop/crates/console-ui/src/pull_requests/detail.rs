@@ -2,8 +2,9 @@ use std::rc::Rc;
 
 use console_core::types::{ChangesRow, PullRequestCheck, PullRequestDetail, PullRequestFile};
 use gpui::{
-    AnyElement, Context, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px,
+    AnyElement, ClipboardItem, Context, InteractiveElement, IntoElement, KeyDownEvent,
+    ParentElement, StatefulInteractiveElement, Styled, Window, canvas, div, prelude::FluentBuilder,
+    px,
 };
 
 use super::list::{pill, state_color};
@@ -11,7 +12,8 @@ use super::view::{
     DetailState, DetailTab, FileDiff, FilesState, Load, PrKey, PullRequestsView, TimelineEntry,
 };
 use crate::markdown::render::{
-    Ctx, MONO_FAMILY, MarkdownView, Metrics, Palette, TranscriptSelection, markdown,
+    self as markdown_render, Ctx, MONO_FAMILY, MarkdownView, Metrics, Palette, TranscriptSelection,
+    markdown,
 };
 use crate::primitives::menu::{MenuAlign, MenuItem, dropdown_menu};
 use crate::primitives::{IconName, app_icon};
@@ -24,6 +26,7 @@ const FILES_PREFETCH_ROWS: usize = 12;
 
 impl PullRequestsView {
     pub(super) fn open_detail(&mut self, key: PrKey, cx: &mut Context<Self>) {
+        self.selection.clear();
         let server_key = self.server_id.clone().unwrap_or_default();
         let mut state = DetailState {
             key: key.clone(),
@@ -53,6 +56,7 @@ impl PullRequestsView {
     }
 
     pub(super) fn close_detail(&mut self, cx: &mut Context<Self>) {
+        self.selection.clear();
         self.detail = None;
         cx.notify();
     }
@@ -286,6 +290,7 @@ impl PullRequestsView {
         };
         let key = state.key.clone();
         let tab = state.tab;
+        let selection = self.selection.clone();
 
         let back: AnyElement = if detail_only {
             div().into_any_element()
@@ -337,6 +342,7 @@ impl PullRequestsView {
                         if let Some(state) = this.detail.as_mut() {
                             state.tab = value;
                         }
+                        this.selection.clear();
                         // The files are fetched when somebody looks at them.
                         if value == DetailTab::Code {
                             this.load_files(cx);
@@ -399,10 +405,14 @@ impl PullRequestsView {
                 .child(message.clone())
                 .into_any_element(),
             Load::Ready(detail) => match tab {
-                DetailTab::Summary => {
-                    summary_tab(&theme, detail, state, self.on_open_session.clone())
-                }
-                DetailTab::Timeline => timeline_tab(&theme, state),
+                DetailTab::Summary => summary_tab(
+                    &theme,
+                    detail,
+                    state,
+                    selection.clone(),
+                    self.on_open_session.clone(),
+                ),
+                DetailTab::Timeline => timeline_tab(&theme, state, selection.clone()),
                 DetailTab::Code => self.code_tab(&theme, state, cx),
             },
         };
@@ -412,6 +422,20 @@ impl PullRequestsView {
             .min_h_0()
             .flex()
             .flex_col()
+            .relative()
+            .tab_index(0)
+            .on_key_down({
+                let selection = selection.clone();
+                move |event: &KeyDownEvent, _, cx| {
+                    if (event.keystroke.modifiers.platform || event.keystroke.modifiers.control)
+                        && event.keystroke.key == "c"
+                        && let Some(text) = selection.selection.borrow().selected_text()
+                    {
+                        cx.write_to_clipboard(ClipboardItem::new_string(text));
+                    }
+                }
+            })
+            .child(markdown_render::frame_reset(selection.clone()))
             .child(
                 div()
                     .flex_none()
@@ -449,6 +473,7 @@ impl PullRequestsView {
                     .child(e.clone())
             }))
             .child(body)
+            .child(selection_input(selection))
             .into_any_element()
     }
 
@@ -711,10 +736,25 @@ fn parsed(text: &str) -> Option<std::rc::Rc<MarkdownView>> {
     Some(std::rc::Rc::new(view))
 }
 
-fn render_parsed(view: &MarkdownView, id: &str, theme: &Theme) -> AnyElement {
+fn render_parsed(
+    view: &MarkdownView,
+    id: &str,
+    theme: &Theme,
+    selection: TranscriptSelection,
+) -> AnyElement {
     let palette = Palette::from_theme(theme);
-    let ctx = Ctx::new(id, &palette, Metrics::BODY, TranscriptSelection::default());
+    let ctx = Ctx::new(id, &palette, Metrics::BODY, selection);
     markdown(view, &ctx).unwrap_or_else(|| div().into_any_element())
+}
+
+fn selection_input(selection: TranscriptSelection) -> impl gpui::IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |_, _, window, _| markdown_render::install_selection_input(window, &selection, None),
+    )
+    .absolute()
+    .w(px(0.0))
+    .h(px(0.0))
 }
 
 fn timeline_entries(detail: &PullRequestDetail) -> Vec<TimelineEntry> {
@@ -895,6 +935,7 @@ fn summary_tab(
     theme: &Theme,
     detail: &PullRequestDetail,
     state: &DetailState,
+    selection: TranscriptSelection,
     on_open_session: Option<std::rc::Rc<dyn Fn(String, &mut Window, &mut gpui::App) + 'static>>,
 ) -> AnyElement {
     let theme = *theme;
@@ -1129,7 +1170,7 @@ fn summary_tab(
                 .child("Description"),
         )
         .child(match &state.body_md {
-            Some(view) => render_parsed(view, "pr-body", &theme),
+            Some(view) => render_parsed(view, "pr-body", &theme, selection),
             None => div()
                 .text_size(px(14.0))
                 .text_color(theme.text_tertiary)
@@ -1196,7 +1237,7 @@ fn review_style(state: &str, theme: &Theme) -> (&'static str, gpui::Hsla) {
     (review_label(state), color)
 }
 
-fn timeline_tab(theme: &Theme, state: &DetailState) -> AnyElement {
+fn timeline_tab(theme: &Theme, state: &DetailState, selection: TranscriptSelection) -> AnyElement {
     let theme = *theme;
     if state.timeline.is_empty() {
         return centered(theme, "No activity yet", false);
@@ -1239,11 +1280,14 @@ fn timeline_tab(theme: &Theme, state: &DetailState) -> AnyElement {
                                 .child(format!("{} · {}", e.verb, format_commit_time_ago(&e.at))),
                         ),
                 )
-                .children(
-                    e.body
-                        .as_ref()
-                        .map(|view| render_parsed(view, &format!("pr-timeline-{index}"), &theme)),
-                )
+                .children(e.body.as_ref().map(|view| {
+                    render_parsed(
+                        view,
+                        &format!("pr-timeline-{index}"),
+                        &theme,
+                        selection.clone(),
+                    )
+                }))
         }))
         .into_any_element()
 }

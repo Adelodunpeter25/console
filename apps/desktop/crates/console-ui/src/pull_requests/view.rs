@@ -10,7 +10,7 @@ use gpui::{ListAlignment, ListState};
 
 use super::filters::{ChecksFilter, DraftFilter, ReviewFilter, Scope, StateFilter};
 use crate::input::{ComposerEvent, ComposerInput};
-use crate::markdown::render::MarkdownView;
+use crate::markdown::render::{MarkdownView, TranscriptSelection};
 use crate::primitives::ContextMenuHandle;
 use crate::theme::Theme;
 
@@ -173,6 +173,7 @@ pub struct PullRequestsView {
     generation: u64,
     pub(super) menus: Menus,
     pub(super) detail: Option<DetailState>,
+    pub(super) selection: TranscriptSelection,
     pub(super) on_open_session:
         Option<std::rc::Rc<dyn Fn(String, &mut Window, &mut gpui::App) + 'static>>,
     pub(super) detail_only: bool,
@@ -223,6 +224,7 @@ impl PullRequestsView {
             generation: 0,
             menus,
             detail: None,
+            selection: TranscriptSelection::default(),
             on_open_session: None,
             detail_only: false,
             _subscriptions: subscriptions,
