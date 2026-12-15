@@ -14,6 +14,7 @@ import com.console.mobile.data.repo.AutomationsRepository
 import com.console.mobile.data.repo.ChatRepository
 import com.console.mobile.data.repo.ChatServerRouter
 import com.console.mobile.data.repo.PromptsRepository
+import com.console.mobile.data.repo.PullRequestRepository
 import com.console.mobile.data.repo.SessionRepository
 import com.console.mobile.data.store.AppStateHolder
 import com.console.mobile.data.store.EnvironmentsStateHolder
@@ -65,6 +66,7 @@ class EventBusCoordinator(
     private val chatRepository: ChatRepository,
     private val automationsRepository: AutomationsRepository,
     private val promptsRepository: PromptsRepository,
+    private val pullRequestRepository: PullRequestRepository,
     private val notificationCoordinator: NotificationCoordinator,
     private val appStateHolder: AppStateHolder,
     private val router: ChatServerRouter,
@@ -313,6 +315,10 @@ class EventBusCoordinator(
                 if (acceptVersion(serverId, "project", id, event.version)) {
                     sessionRepository.loadServer(serverId)
                 }
+            }
+            "session_pull_requests" -> {
+                if (!acceptVersion(serverId, "session_pull_requests", id, event.version)) return
+                pullRequestRepository.refreshSessionPullRequests(serverId, id)
             }
             "notification" -> {
                 event.data_?.let { data ->

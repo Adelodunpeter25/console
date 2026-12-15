@@ -91,6 +91,7 @@ func (s *Service) Update(ctx context.Context, req *consolev1.UpdatePullRequestRe
 	}
 
 	s.invalidate(owner, repo)
+	s.publishLinkedSessions(owner, repo, number)
 	detail, err := s.Detail(ctx, owner, repo, number)
 	if err != nil {
 		return nil, err
@@ -143,6 +144,7 @@ func (s *Service) Merge(ctx context.Context, req *consolev1.MergePullRequestRequ
 		return nil, err
 	}
 	s.invalidate(owner, repo)
+	s.publishLinkedSessions(owner, repo, number)
 	return &consolev1.MergePullRequestResponse{MergedSha: merged.SHA, Method: method}, nil
 }
 

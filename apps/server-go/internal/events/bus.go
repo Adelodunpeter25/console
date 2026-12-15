@@ -26,15 +26,16 @@ const (
 
 // Entity kinds published by the stores.
 const (
-	EntitySession      = "session"
-	EntityProject      = "project"
-	EntityMessage      = "message"
-	EntityRun          = "run"
-	EntityNotification = "notification"
-	EntityPort         = "port"
-	EntityAutomation   = "automation"
-	EntityWebhook      = "webhook"
-	EntityPrompt       = "prompt"
+	EntitySession             = "session"
+	EntityProject             = "project"
+	EntityMessage             = "message"
+	EntityRun                 = "run"
+	EntityNotification        = "notification"
+	EntityPort                = "port"
+	EntityAutomation          = "automation"
+	EntityWebhook             = "webhook"
+	EntityPrompt              = "prompt"
+	EntitySessionPullRequests = "session_pull_requests"
 )
 
 const (

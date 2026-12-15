@@ -35,6 +35,7 @@ import com.console.mobile.core.chat.projectForSession
 import com.console.mobile.core.chat.runningBackgroundShells
 import com.console.mobile.core.util.fileChangeTotals
 import com.console.mobile.data.model.SessionStatus
+import com.console.mobile.data.repo.PullRequestRepository
 import com.console.mobile.data.store.MobileTab
 import com.console.mobile.data.store.collectFor
 import com.console.mobile.feature.files.FilePreviewSheet
@@ -159,16 +160,20 @@ fun ChatScreen(
             allWebhooks.filter { it.sessionId == sessionId && it.status != "done" && it.status != "expired" }
         }
 
-    // PRs linked to this session. Loaded when the chat opens so the pill
-    // reflects links created by the agent during earlier turns.
-    var linkedPullRequests by remember(sessionId) { mutableStateOf<List<console.v1.LinkedPullRequest>>(emptyList()) }
+    // PRs linked to this session. The repository stays current from the
+    // event bus, so links made mid-run appear without reopening the chat.
+    val chatServerId = AppContainer.chatServerRouter.serverOrDefault(sessionId)
+    val sessionPullRequestRows by AppContainer.pullRequestRepository.sessionPullRequests.collectAsStateWithLifecycle()
+    val linkedPullRequests = remember(sessionPullRequestRows, chatServerId, sessionId) {
+        val serverId = chatServerId
+        val currentSessionId = sessionId
+        if (serverId == null || currentSessionId == null) emptyList()
+        else sessionPullRequestRows[PullRequestRepository.SessionKey(serverId, currentSessionId)] ?: emptyList()
+    }
     LaunchedEffect(sessionId) {
         if (sessionId == null || com.console.mobile.core.chat.isNewChatId(sessionId)) return@LaunchedEffect
         val serverId = AppContainer.chatServerRouter.serverOrDefault(sessionId) ?: return@LaunchedEffect
         AppContainer.pullRequestRepository.sessionPullRequests(serverId, sessionId)
-            .onSuccess { result ->
-                linkedPullRequests = result.pull_requests
-            }
     }
     // Leaving the chat pushes the draft right away instead of waiting out the debounce.
     DisposableEffect(sessionId) {
@@ -199,9 +204,6 @@ fun ChatScreen(
             val serverId = AppContainer.chatServerRouter.serverOrDefault(sessionId)
             if (serverId != null) {
                 AppContainer.pullRequestRepository.sessionPullRequests(serverId, sessionId)
-                    .onSuccess { result ->
-                        linkedPullRequests = result.pull_requests
-                    }
             }
         }
     }
@@ -313,7 +315,6 @@ fun ChatScreen(
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val view = sessionViews[sessionId]
     val cwd = view?.sessionCwd
-    val chatServerId = AppContainer.chatServerRouter.serverOrDefault(sessionId)
     val savedPromptState by AppContainer.promptsStateHolder.slices.collectFor(chatServerId)
 
     // The pill shows whatever this chat's Changes view is showing, so it reads

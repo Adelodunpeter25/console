@@ -7,7 +7,12 @@ import console.v1.PullRequestFilesResponse
 import console.v1.PullRequestSummary
 import console.v1.SessionPullRequestsResponse
 import console.v1.UnlinkPullRequestResponse
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -20,6 +25,7 @@ import kotlinx.coroutines.withContext
  */
 class PullRequestRepository(
     private val servers: SettingsServers,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
 ) {
     data class ListKey(
         val serverId: String,
@@ -43,6 +49,30 @@ class PullRequestRepository(
 
     private val lists = Lru<ListKey, ListPages>(12)
     private val details = Lru<String, PullRequestDetail>(24)
+
+    data class SessionKey(
+        val serverId: String,
+        val sessionId: String,
+    )
+
+    private val _sessionPullRequests =
+        MutableStateFlow<Map<SessionKey, List<console.v1.LinkedPullRequest>>>(emptyMap())
+    val sessionPullRequests = _sessionPullRequests.asStateFlow()
+
+    fun linkedFor(serverId: String?, sessionId: String?): List<console.v1.LinkedPullRequest> =
+        if (serverId == null || sessionId == null) emptyList()
+        else _sessionPullRequests.value[SessionKey(serverId, sessionId)] ?: emptyList()
+
+    /** Apply a link-change event from the bus by refetching this session's PRs. */
+    fun refreshSessionPullRequests(serverId: String, sessionId: String) {
+        scope.launch {
+            sessionPullRequests(serverId, sessionId)
+                .onSuccess { result ->
+                    val key = SessionKey(serverId, sessionId)
+                    _sessionPullRequests.value = _sessionPullRequests.value + (key to result.pull_requests)
+                }
+        }
+    }
 
     /** Pages of changed files, keyed by PR and cursor ("" is the first page). */
     private val files = Lru<String, PullRequestFilesResponse>(48)
@@ -181,6 +211,12 @@ class PullRequestRepository(
     /** Pull requests linked to a session, with live summaries from the server. */
     suspend fun sessionPullRequests(serverId: String, sessionId: String): Result<SessionPullRequestsResponse> =
         call { servers.requireApi(serverId).getSessionPullRequests(sessionId) }
+            .also { result ->
+                result.onSuccess { response ->
+                    val key = SessionKey(serverId, sessionId)
+                    _sessionPullRequests.value = _sessionPullRequests.value + (key to response.pull_requests)
+                }
+            }
 
     /** Unlink a session's PR; the server leaves a tombstone so branch discovery cannot re-add it. */
     suspend fun unlinkPullRequest(

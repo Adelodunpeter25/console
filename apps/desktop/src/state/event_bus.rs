@@ -254,6 +254,11 @@ impl ConsoleDesktopApp {
                     self.refresh_session_header(env_id, &id, cx);
                 }
             }
+            "session_pull_requests" => {
+                // The link set changed for one session: refetch it so the
+                // composer chips show the new PRs without reopening the chat.
+                self.load_session_pull_requests(id.to_string(), cx);
+            }
             "message" => {
                 // The id is the message's; the chat to refresh rides in the
                 // payload. Only an open chat is reloaded, and only while this

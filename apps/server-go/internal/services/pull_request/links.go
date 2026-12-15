@@ -5,9 +5,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/events"
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/github"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
@@ -29,7 +31,16 @@ func (s *Service) linkPR(sessionID string, link prLink, override bool) error {
 		return nil
 	}
 	owner, repo := strings.ToLower(link.Owner), strings.ToLower(link.Repo)
-	_, err := s.database.Global().Exec(`
+	var priorSource string
+	err := s.database.Global().QueryRow(`
+		SELECT source FROM session_pull_requests
+		WHERE session_id = ? AND repo_owner = ? AND repo_name = ? AND number = ?`,
+		sessionID, owner, repo, link.Number).Scan(&priorSource)
+	changed := errors.Is(err, sql.ErrNoRows) || (err == nil && priorSource == "dismissed" && override)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	_, err = s.database.Global().Exec(`
 		INSERT INTO session_pull_requests (session_id, repo_owner, repo_name, number, url, source, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (session_id, repo_owner, repo_name, number) DO UPDATE SET
@@ -38,7 +49,13 @@ func (s *Service) linkPR(sessionID string, link prLink, override bool) error {
 			created_at = excluded.created_at
 		WHERE ? OR session_pull_requests.source <> 'dismissed'`,
 		sessionID, owner, repo, link.Number, link.URL, link.Source, utils.NowMillis(), override)
-	return err
+	if err != nil {
+		return err
+	}
+	if changed {
+		events.Publish(events.EntitySessionPullRequests, sessionID, events.OpUpdated, "")
+	}
+	return nil
 }
 
 // storedLinks reads every non-dismissed link of a session, newest first.
@@ -80,7 +97,21 @@ func (s *Service) unlinkPR(sessionID, owner, repo string, number uint32) (bool, 
 		return false, err
 	}
 	n, _ := res.RowsAffected()
+	if n > 0 {
+		events.Publish(events.EntitySessionPullRequests, sessionID, events.OpUpdated, "")
+	}
 	return n > 0, nil
+}
+
+func (s *Service) publishLinkedSessions(owner, repo string, number uint32) {
+	sessions, err := s.linkedSessions(owner, repo, number)
+	if err != nil {
+		slog.Warn("find sessions linked to pull request", "error", err)
+		return
+	}
+	for _, session := range sessions {
+		events.Publish(events.EntitySessionPullRequests, session.Id, events.OpUpdated, "")
+	}
 }
 
 // linkedSessions reads the sessions attached to one PR, skipping deleted ones.
