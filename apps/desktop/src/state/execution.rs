@@ -28,6 +28,7 @@ impl ConsoleDesktopApp {
             }
             None => {
                 self.running_sessions.remove(session_id);
+                self.session_run_panes.remove(session_id);
                 self.update_sessions(|sessions| {
                     if let Some(session) = sessions.iter_mut().find(|s| s.id == session_id)
                         && session.status == "working"
@@ -37,6 +38,11 @@ impl ConsoleDesktopApp {
                 });
             }
         }
+    }
+
+    /// The pane a session's run stream is attached to, when one is.
+    pub(crate) fn run_attached_pane(&self, session_id: &str) -> Option<&str> {
+        self.session_run_panes.get(session_id).map(String::as_str)
     }
 
     /// Snapshot of all currently running sessions and their start times, for

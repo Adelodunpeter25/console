@@ -415,8 +415,12 @@ impl ConsoleDesktopApp {
         if self.pane_showing_session(session_id).is_none() {
             return;
         }
-        if !self.file_changes_refresh_inflight.insert(session_id.to_string()) {
-            self.file_changes_refresh_queued.insert(session_id.to_string());
+        if !self
+            .file_changes_refresh_inflight
+            .insert(session_id.to_string())
+        {
+            self.file_changes_refresh_queued
+                .insert(session_id.to_string());
             return;
         }
         let client = self.client_for_session(session_id);
@@ -523,12 +527,18 @@ impl ConsoleDesktopApp {
         cx: &mut Context<Self>,
     ) {
         // An attach may have won the race while the request was in flight.
-        if self.is_session_running(session_id) {
-            return;
-        }
+        // A run bound to another pane is the exception: this refresh is what
+        // moves it here (see the attach below).
         let Some(pane_id) = self.pane_showing_session(session_id) else {
             return;
         };
+        if self.is_session_running(session_id)
+            && !self
+                .run_attached_pane(session_id)
+                .is_some_and(|pane| pane != pane_id.as_str())
+        {
+            return;
+        }
         let has_more = detail.has_more;
         let next_cursor = detail.next_cursor;
         let working = detail.header.status == "working";
@@ -547,7 +557,16 @@ impl ConsoleDesktopApp {
         });
         self.refresh_turn_changes_for_pane(&pane_id, session_id, cx);
         self.load_session_pull_requests(session_id.to_string(), cx);
-        if working {
+        // Same re-attach rule as a reopen: a run streaming into another pane
+        // must move here, or this pane shows a snapshot of the run.
+        let run_bound_elsewhere = self.is_session_running(session_id)
+            && self
+                .run_attached_pane(session_id)
+                .is_some_and(|pane| pane != pane_id.as_str());
+        if run_bound_elsewhere {
+            self.set_session_running(session_id, None);
+        }
+        if working && (!self.is_session_running(session_id) || run_bound_elsewhere) {
             self.attach_session_run_for_pane(pane_id, session_id.to_string(), None, cx);
         }
         cx.notify();

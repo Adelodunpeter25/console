@@ -597,6 +597,8 @@ impl ConsoleDesktopApp {
             // A fresh run's hub numbers its frames from one; a cursor left by
             // the previous run would resume past every new frame.
             self.run_last_seq.remove(sid);
+            self.session_run_panes
+                .insert(sid.clone(), run_pane_id.clone());
             self.next_run_token_for_session(sid)
         };
         cx.notify();
@@ -1277,7 +1279,7 @@ impl ConsoleDesktopApp {
                     }
                 }
             }
-            
+
             AgentSessionEvent::Error { error } => {
                 self.set_session_running(run_session_id, None);
                 if pane_shows_run {
@@ -1332,6 +1334,10 @@ impl ConsoleDesktopApp {
 
         let client = self.client_for_session(&session_id);
         let transport = self.transport;
+        // Record which pane this stream paints into, so a later open of the
+        // chat in another pane (a desk switch re-homed it) can re-attach.
+        self.session_run_panes
+            .insert(session_id.clone(), pane_id.clone());
         // Resume from this client's last seen frame when it streamed this run
         // before; the server answers a cursor it can no longer honor with a
         // reset frame, and a cursor from an older run with None-equivalent
@@ -1374,7 +1380,13 @@ impl ConsoleDesktopApp {
                 let still_running = cx.update(|cx| {
                     entity
                         .upgrade()
-                        .map(|app| app.read(cx).is_session_running(&run_session_id))
+                        .map(|app| {
+                            let app = app.read(cx);
+                            // A newer attach for the same session (the chat
+                            // moved to another pane) supersedes this stream.
+                            app.is_session_running(&run_session_id)
+                                && app.current_run_token_for_session(&run_session_id) == run_token
+                        })
                         .unwrap_or(false)
                 });
 

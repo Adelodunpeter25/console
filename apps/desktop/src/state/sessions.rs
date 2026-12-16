@@ -1429,11 +1429,17 @@ impl ConsoleDesktopApp {
             .clone()
             .unwrap_or_else(|| active_pane_id.clone());
         self.restore_draft_for_pane(&restore_pane, Some(&id), cx);
-        self.ensure_transcript_for_pane(&restore_pane, cx)
-            .update(cx, |t, cx| {
-                t.set_turns(Vec::new(), cx);
-                t.clear_session_changes(cx);
-            });
+        // Reopening the chat this pane already shows (a worktree launch
+        // re-homing it to its own desk) must not blank it first: the transcript
+        // below replaces the turns in place, so wiping here only flashes an
+        // empty pane and drops the scroll the user was reading.
+        if prev_sid.as_deref() != Some(id.as_str()) {
+            self.ensure_transcript_for_pane(&restore_pane, cx)
+                .update(cx, |t, cx| {
+                    t.set_turns(Vec::new(), cx);
+                    t.clear_session_changes(cx);
+                });
+        }
         self.restore_session_layout(&id, cx);
         self.load_session_messages(id.clone(), cx);
         self.load_session_pull_requests(id, cx);
@@ -1830,10 +1836,17 @@ impl ConsoleDesktopApp {
         cx: &mut Context<Self>,
     ) {
         self.report_session_read(&session_id, cx);
-        self.ensure_transcript_for_pane(&pane_id, cx)
-            .update(cx, |t, cx| {
-                t.set_loading(true, cx);
-            });
+        // Reloading the chat this pane already shows replaces its turns in
+        // place below; a loading skeleton here would only flash the pane blank.
+        let already_shown = self.active_session_for_pane(&pane_id).as_deref()
+            == Some(session_id.as_str())
+            && self.transcript_for_pane(&pane_id).read(cx).turn_count() > 0;
+        if !already_shown {
+            self.ensure_transcript_for_pane(&pane_id, cx)
+                .update(cx, |t, cx| {
+                    t.set_loading(true, cx);
+                });
+        }
         // Nothing says which server owns this chat yet. Restored desks and
         // linked chats are named before any server has listed them, and asking
         // "the server in front" would fetch a chat that lives elsewhere and get
@@ -1950,8 +1963,23 @@ impl ConsoleDesktopApp {
                                     cx,
                                 );
 
+                                // A run already streaming into another pane (the
+                                // chat was re-homed by a desk switch, or opened
+                                // elsewhere) must be re-attached here, or this
+                                // pane keeps showing a snapshot while the run
+                                // paints into a transcript nobody renders.
+                                let run_bound_elsewhere = this.is_session_running(&session_id)
+                                    && this
+                                        .run_attached_pane(&session_id)
+                                        .is_some_and(|pane| pane != pane_id.as_str());
+                                if run_bound_elsewhere {
+                                    // Dropping the running flag ends the old
+                                    // stream; the attach below supersedes it.
+                                    this.set_session_running(&session_id, None);
+                                }
                                 if detail.header.status == "working"
-                                    && !this.is_session_running(&session_id)
+                                    && (!this.is_session_running(&session_id)
+                                        || run_bound_elsewhere)
                                 {
                                     this.attach_session_run_for_pane(
                                         pane_id.clone(),

@@ -310,6 +310,10 @@ pub struct ConsoleDesktopApp {
     /// Monotonic token per session incremented on each prompt submission.
     /// Ensures out-of-order or late settling calls cannot overwrite newer runs.
     pub session_run_tokens: std::collections::HashMap<String, u64>,
+    /// The pane each session's run stream is attached to. A re-attach into a
+    /// different pane (a desk switch re-homed the chat mid-run) must replace
+    /// the stream, or the run keeps painting into a transcript nobody renders.
+    pub session_run_panes: std::collections::HashMap<String, String>,
     /// Last hub sequence seen on a session's run stream. A re-attach resumes
     /// from it (`?since=`) instead of replaying the whole buffer; the server
     /// answers a cursor that fell out of its buffer with a reset frame.
