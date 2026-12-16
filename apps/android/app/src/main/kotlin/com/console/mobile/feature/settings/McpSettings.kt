@@ -15,7 +15,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,7 +60,6 @@ fun McpSettings(onBack: () -> Unit) {
     var editing by remember { mutableStateOf<String?>(null) } // null=list, "__create__"=create, else server id
     BackHandler(enabled = editing != null) { editing = null }
     var connectingIds by remember { mutableStateOf<Set<String>>(emptySet()) }
-    val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
     LaunchedEffect(serverId) { serverId?.let { AppContainer.mcpRepository.loadServers(it) } }
@@ -70,7 +68,9 @@ fun McpSettings(onBack: () -> Unit) {
         val owner = serverId ?: return
         if (id in connectingIds) return
         connectingIds = connectingIds + id
-        scope.launch {
+        // actionScope survives this screen leaving composition: navigating
+        // away while the browser is open must not close the callback listener.
+        AppContainer.actionScope.launch {
             try {
                 McpOAuthLauncher.connectAndAuthorize(context, AppContainer.mcpRepository, owner, id)
             } catch (e: Exception) {

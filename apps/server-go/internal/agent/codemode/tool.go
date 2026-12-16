@@ -9,7 +9,7 @@ import (
 
 type codeInput struct {
 	Code      string `json:"code" jsonschema:"required,description=The JavaScript code to execute in the session REPL."`
-	TimeoutMs int    `json:"timeout_ms,omitempty" jsonschema:"description=Evaluation timeout in milliseconds (default 300000, max 600000)."`
+	TimeoutMs int    `json:"timeout_ms,omitempty" jsonschema:"description=Evaluation timeout in milliseconds (default 600000, max 900000)."`
 }
 
 type codeResetInput struct{}
@@ -27,9 +27,9 @@ func NewCodeTool(rt *Runtime) tools.Tool {
 		func(ctx context.Context, in codeInput) (any, error) {
 			timeout := time.Duration(in.TimeoutMs) * time.Millisecond
 			if timeout <= 0 {
-				timeout = 5 * time.Minute
-			} else if timeout > 10*time.Minute {
 				timeout = 10 * time.Minute
+			} else if timeout > 15*time.Minute {
+				timeout = 15 * time.Minute
 			}
 			return rt.Eval(ctx, in.Code, timeout)
 		},

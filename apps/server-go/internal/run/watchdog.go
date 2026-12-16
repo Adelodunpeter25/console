@@ -9,9 +9,10 @@ import (
 	"time"
 )
 
-// defaultWatchdogTimeout bounds hub silence well above the longest legitimate
-// quiet stretch (decision waits resolve or time out at 10 minutes).
-const defaultWatchdogTimeout = 15 * time.Minute
+// defaultWatchdogTimeout bounds hub silence above the longest legitimate
+// quiet stretch: decision waits resolve or time out at 10 minutes, and a
+// code evaluation can run for 15 minutes.
+const defaultWatchdogTimeout = 20 * time.Minute
 
 func (s *Service) watchdogTimeout() time.Duration {
 	if s.WatchdogTimeout > 0 {

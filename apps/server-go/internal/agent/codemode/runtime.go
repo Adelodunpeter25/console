@@ -110,7 +110,7 @@ func NewRuntime(caller Caller, opts Options) (*Runtime, error) {
 	kernelOpts := jskernel.Options{
 		Root:         "__harness",
 		PlainResults: true,
-		Timeout:      10 * time.Minute,
+		Timeout:      15 * time.Minute,
 	}
 
 	kernel, err := jskernel.New(kernelOpts, methods)

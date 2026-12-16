@@ -132,7 +132,7 @@ class McpRepository(
     suspend fun awaitTerminal(
         serverId: String,
         id: String,
-        timeoutMs: Long = 90_000L,
+        timeoutMs: Long = 600_000L,
     ): McpServerEntry? = pollUntil(serverId, id, timeoutMs) { it.status != "connecting" && it.status != "needs_auth" }
 
     suspend fun forwardOAuthCallback(

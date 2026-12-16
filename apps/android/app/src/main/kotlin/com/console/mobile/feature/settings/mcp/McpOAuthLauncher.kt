@@ -34,8 +34,8 @@ import kotlin.coroutines.coroutineContext
  * redirects.
  */
 object McpOAuthLauncher {
-    /** Matches the server's 5-minute auth window so the client never gives up first. */
-    private const val CALLBACK_TIMEOUT_MS = 300_000L
+    /** Matches the server's 10-minute auth window so the client never gives up first. */
+    private const val CALLBACK_TIMEOUT_MS = 600_000L
     private const val ACCEPT_POLL_MS = 500L
 
     private const val SUCCESS_PAGE =

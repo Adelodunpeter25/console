@@ -23,7 +23,7 @@ import (
 const (
 	callbackPath = "/callback"
 	// authTimeout is how long we wait for the user to finish in the browser.
-	authTimeout = 5 * time.Minute
+	authTimeout = 10 * time.Minute
 )
 
 type callbackResult struct {
