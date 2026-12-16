@@ -33,6 +33,18 @@ pub fn stt_provider_name(provider: &str) -> &'static str {
     }
 }
 
+/// First provider without a stored account, so "Add" opens the sheet on a
+/// useful tab. All three configured falls back to Cloudflare (replacing its
+/// key through the same sheet is still allowed).
+fn next_unconfigured_provider(accounts: &[console_core::types::SttAccountStatus]) -> String {
+    for provider in ["cloudflare", "groq", "openai"] {
+        if !accounts.iter().any(|account| account.provider == provider) {
+            return provider.to_string();
+        }
+    }
+    "cloudflare".to_string()
+}
+
 #[derive(IntoElement)]
 pub struct SttSection {
     pub status: Option<SttStatus>,
@@ -99,7 +111,8 @@ impl RenderOnce for SttSection {
                 .unwrap_or("a provider");
             format!("Active: {name} — transcribes recordings with {model}.")
         } else {
-            "Add a Cloudflare, Groq or OpenAI credential to dictate recordings into text.".to_string()
+            "Add a Cloudflare, Groq or OpenAI credential to dictate recordings into text."
+                .to_string()
         };
 
         let status_color = if busy || configured {
@@ -271,38 +284,11 @@ impl RenderOnce for SttSection {
                             .child({
                                 if busy || (configured && from_env) {
                                     div().into_any_element()
-                                } else if configured {
-                                    let on_disconnect = on_disconnect.clone();
-                                    div()
-                                        .id("btn-stt-disconnect")
-                                        .px(px(10.0))
-                                        .py(px(5.0))
-                                        .rounded(px(6.0))
-                                        .border_1()
-                                        .border_color(theme.border_strong)
-                                        .bg(theme.raised)
-                                        .cursor_pointer()
-                                        .hover(|s| s.bg(theme.overlay))
-                                        .active(|s| s.bg(theme.overlay_strong))
-                                        .on_mouse_down(
-                                            MouseButton::Left,
-                                            move |_event, window, cx| {
-                                                cx.stop_propagation();
-                                                (on_disconnect)(window, cx);
-                                            },
-                                        )
-                                        .child(
-                                            div()
-                                                .text_size(px(12.0))
-                                                .font_weight(gpui::FontWeight::MEDIUM)
-                                                .text_color(theme.text)
-                                                .child("Disconnect all"),
-                                        )
-                                        .into_any_element()
                                 } else {
                                     let on_connect = on_connect.clone();
-                                    div()
-                                        .id("btn-stt-action")
+                                    let connect_provider = next_unconfigured_provider(&accounts);
+                                    let connect = div()
+                                        .id("btn-stt-connect")
                                         .px(px(10.0))
                                         .py(px(5.0))
                                         .rounded(px(6.0))
@@ -316,7 +302,7 @@ impl RenderOnce for SttSection {
                                             MouseButton::Left,
                                             move |_event, window, cx| {
                                                 cx.stop_propagation();
-                                                (on_connect)("cloudflare".to_string(), window, cx);
+                                                (on_connect)(connect_provider.clone(), window, cx);
                                             },
                                         )
                                         .child(
@@ -324,9 +310,47 @@ impl RenderOnce for SttSection {
                                                 .text_size(px(12.0))
                                                 .font_weight(gpui::FontWeight::MEDIUM)
                                                 .text_color(theme.text)
-                                                .child("Connect"),
-                                        )
-                                        .into_any_element()
+                                                .child(if configured { "Add" } else { "Connect" }),
+                                        );
+
+                                    if configured {
+                                        let on_disconnect = on_disconnect.clone();
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(8.0))
+                                            .child(connect)
+                                            .child(
+                                                div()
+                                                    .id("btn-stt-disconnect")
+                                                    .px(px(10.0))
+                                                    .py(px(5.0))
+                                                    .rounded(px(6.0))
+                                                    .border_1()
+                                                    .border_color(theme.border_strong)
+                                                    .bg(theme.raised)
+                                                    .cursor_pointer()
+                                                    .hover(|s| s.bg(theme.overlay))
+                                                    .active(|s| s.bg(theme.overlay_strong))
+                                                    .on_mouse_down(
+                                                        MouseButton::Left,
+                                                        move |_event, window, cx| {
+                                                            cx.stop_propagation();
+                                                            (on_disconnect)(window, cx);
+                                                        },
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .text_size(px(12.0))
+                                                            .font_weight(gpui::FontWeight::MEDIUM)
+                                                            .text_color(theme.text)
+                                                            .child("Disconnect all"),
+                                                    ),
+                                            )
+                                            .into_any_element()
+                                    } else {
+                                        connect.into_any_element()
+                                    }
                                 }
                             }),
                     )
