@@ -7,7 +7,16 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
     id("com.squareup.wire")
+    id("io.sentry.android.gradle")
 }
+
+val localEnvFile = rootProject.file("../../.env.local")
+val localEnv = if (localEnvFile.exists()) localEnvFile.readLines() else emptyList()
+fun localEnvValue(key: String): String =
+    (System.getenv(key) ?: localEnv.firstOrNull { it.startsWith("$key=") }?.substringAfter("="))
+        .orEmpty()
+        .trim()
+val sentryDsn = localEnvValue("SENTRY_DSN_ANDROID")
 
 val keystorePropertiesFile = rootProject.file("key.properties")
 val keystoreProperties = Properties().apply {
@@ -32,6 +41,8 @@ android {
         // than the last; the in-app updater compares this with latest.json.
         versionCode = (project.findProperty("buildNumber") as String?)?.toInt() ?: 3
         versionName = "1.0.1"
+        // Injected at build time; empty in forks without the local property.
+        buildConfigField("String", "SENTRY_DSN", "\"$sentryDsn\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

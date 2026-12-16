@@ -159,7 +159,15 @@ class PreferencesStore(
             .apply()
     }
 
+    /** Crash reports are sent unless the user turned them off in Settings. */
+    var crashReportingEnabled: Boolean
+        get() = prefs.getBoolean(KEY_CRASH_REPORTING, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_CRASH_REPORTING, value).apply()
+        }
+
     companion object {
+        const val KEY_CRASH_REPORTING = "crash_reporting_enabled"
         const val KEY_BACKEND_URL = "backend_url"
         const val KEY_ENVIRONMENTS = "environments_data"
         const val KEY_ONBOARDING_DISMISSED = "onboarding_dismissed"
