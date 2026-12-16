@@ -37,6 +37,7 @@ import com.console.mobile.data.store.EnvironmentsStateHolder
 import com.console.mobile.data.store.FsStateHolder
 import com.console.mobile.data.store.IntegrationsStateHolder
 import com.console.mobile.data.store.McpStateHolder
+import com.console.mobile.data.store.NewChatDraftStore
 import com.console.mobile.data.store.ProjectState
 import com.console.mobile.data.store.ProjectStateHolder
 import com.console.mobile.data.store.PromptsStateHolder
@@ -194,6 +195,9 @@ object AppContainer {
         private set
 
     lateinit var sessionStateHolder: SessionStateHolder
+        private set
+
+    lateinit var newChatDraftStore: NewChatDraftStore
         private set
 
     lateinit var projectStateHolder: ProjectStateHolder
@@ -476,6 +480,7 @@ object AppContainer {
         eventBusCursors =
             com.console.mobile.core.realtime
                 .EventBusCursors()
+        newChatDraftStore = NewChatDraftStore()
         chatRepository =
             ChatRepository(
                 router = chatServerRouter,
@@ -485,6 +490,7 @@ object AppContainer {
                 projectState = projectStateHolder,
                 providerRepo = providerRepository,
                 preferencesStore = preferencesStore,
+                newChatPicks = newChatDraftStore,
             )
         sessionRepository =
             SessionRepository(
@@ -495,6 +501,7 @@ object AppContainer {
                 chats = chatStateHolder,
                 chatRepo = chatRepository,
                 preferencesStore = preferencesStore,
+                newChatPicks = newChatDraftStore,
                 settingsServers = settingsServers,
                 environmentsState = environmentsStateHolder,
                 connections = serverConnections,
@@ -538,6 +545,7 @@ object AppContainer {
                 appState = appStateHolder,
                 chatState = chatStateHolder,
                 sessionState = sessionStateHolder,
+                newChatPicks = newChatDraftStore,
                 projectState = projectStateHolder,
                 providerState = providerStateHolder,
                 authState = authStateHolder,

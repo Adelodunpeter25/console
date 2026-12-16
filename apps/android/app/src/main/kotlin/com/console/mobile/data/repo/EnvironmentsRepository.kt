@@ -10,6 +10,7 @@ import com.console.mobile.data.store.EnvironmentsStateHolder
 import com.console.mobile.data.store.FsStateHolder
 import com.console.mobile.data.store.IntegrationsStateHolder
 import com.console.mobile.data.store.McpStateHolder
+import com.console.mobile.data.store.NewChatDraftStore
 import com.console.mobile.data.store.ProjectStateHolder
 import com.console.mobile.data.store.ProviderStateHolder
 import com.console.mobile.data.store.SessionStateHolder
@@ -23,6 +24,7 @@ class EnvironmentsRepository(
     private val appState: AppStateHolder,
     private val chatState: ChatStateHolder,
     private val sessionState: SessionStateHolder,
+    private val newChatPicks: NewChatDraftStore? = null,
     private val projectState: ProjectStateHolder,
     private val providerState: ProviderStateHolder,
     private val authState: AuthStateHolder,
@@ -161,6 +163,7 @@ class EnvironmentsRepository(
         )
         chatState.clearAll()
         sessionState.clearAll()
+        newChatPicks?.clear()
         appState.clearSelections()
         resetServerState()
         projectState.clear()
@@ -182,6 +185,7 @@ class EnvironmentsRepository(
     /** Drop everything held for every server, when the last one is removed. */
     private fun resetServerState() {
         sessionState.removeNewChatViews()
+        newChatPicks?.clear()
         providerState.clear()
         authState.clear()
         fsState.clear()

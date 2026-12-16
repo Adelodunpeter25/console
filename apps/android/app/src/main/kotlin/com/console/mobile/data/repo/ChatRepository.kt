@@ -25,7 +25,9 @@ import com.console.mobile.data.model.TextPart
 import com.console.mobile.data.model.UserMessage
 import com.console.mobile.data.model.encodeBase64
 import com.console.mobile.data.store.ChatStateHolder
+import com.console.mobile.data.store.NewChatDraftStore
 import com.console.mobile.data.store.SessionStateHolder
+import com.console.mobile.data.store.saveFromView
 import com.console.mobile.data.stream.ChatStreamClient
 import com.console.mobile.data.stream.RunStreamController
 import com.squareup.moshi.Moshi
@@ -48,6 +50,8 @@ class ChatRepository(
     private val projectState: com.console.mobile.data.store.ProjectStateHolder? = null,
     private val providerRepo: ProviderRepository? = null,
     private val preferencesStore: com.console.mobile.data.local.PreferencesStore? = null,
+    /** Mirrors a restored floating draft's picks into the durable new-chat store. */
+    private val newChatPicks: NewChatDraftStore? = null,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
 ) {
     /** Mention paths for a prompt; a bare `#model-id` takes its provider from the loaded catalog. */
@@ -205,8 +209,12 @@ class ChatRepository(
                 pick == null -> current.projectId to current.sessionCwd
                 projects.isEmpty() -> pick to current.sessionCwd
                 else -> {
-                    val found = projects.firstOrNull { it.id == pick } ?: projects.firstOrNull()
-                    found?.id to found?.path
+                    // A pick missing from the loaded list is kept, not
+                    // substituted: the list may be partial, and a project that
+                    // is really gone fails at commit time, where the user
+                    // sees it.
+                    val found = projects.firstOrNull { it.id == pick }
+                    (found?.id ?: pick) to (found?.path ?: current.sessionCwd)
                 }
             }
 
@@ -227,6 +235,8 @@ class ChatRepository(
                 worktreeBranch = if (worktreePending) "New worktree" else choices.branch_name.takeIf { it.isNotBlank() },
             ),
         )
+        // The restored picks become the next new chat's starting point here too.
+        newChatPicks?.saveFromView(sessions.getView(sessionId))
         // The catalog may not have loaded when the draft lands; re-check the
         // restored model once it has and drop model, provider and thinking
         // level if the catalog lacks the model. A newer pick by the user wins.
@@ -236,10 +246,9 @@ class ChatRepository(
                 if (known != null) return@launch
                 val cur = sessions.getView(sessionId)
                 if (cur.sessionModelId != modelId) return@launch
-                sessions.setView(
-                    sessionId,
-                    cur.copy(sessionProvider = null, sessionModelId = null, thinkingLevel = null),
-                )
+                val dropped = cur.copy(sessionProvider = null, sessionModelId = null, thinkingLevel = null)
+                sessions.setView(sessionId, dropped)
+                newChatPicks?.saveFromView(dropped)
             }
         }
     }

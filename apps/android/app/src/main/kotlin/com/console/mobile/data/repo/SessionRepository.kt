@@ -15,10 +15,15 @@ import com.console.mobile.data.model.toList
 import com.console.mobile.data.store.AppStateHolder
 import com.console.mobile.data.store.ChatStateHolder
 import com.console.mobile.data.store.EnvironmentsStateHolder
+import com.console.mobile.data.store.NewChatDraftStore
+import com.console.mobile.data.store.NewChatPicks
 import com.console.mobile.data.store.ProjectStateHolder
 import com.console.mobile.data.store.ServerHealth
 import com.console.mobile.data.store.SessionStateHolder
 import com.console.mobile.data.store.SessionViewState
+import com.console.mobile.data.store.saveFromView
+import com.console.mobile.data.store.toNewChatPicks
+import com.console.mobile.data.store.toSessionView
 import console.v1.FileChangeSummary
 import console.v1.SessionFileChange
 import console.v1.SessionHeader
@@ -49,6 +54,7 @@ class SessionRepository(
     private val chatRepo: ChatRepository,
     private val router: ChatServerRouter,
     private val preferencesStore: PreferencesStore,
+    private val newChatPicks: NewChatDraftStore,
     private val settingsServers: SettingsServers,
     private val environmentsState: EnvironmentsStateHolder? = null,
     private val connections: ServerConnections? = null,
@@ -229,15 +235,32 @@ class SessionRepository(
         val id =
             com.console.mobile.core.chat
                 .newChatId()
-        sessions.setView(
-            id,
-            SessionViewState(
-                sessionCwd = cwd,
-                approvalMode = ApprovalMode.PlanMode.value,
-                projectId = projectId,
-                serverId = serverId,
-            ),
-        )
+        // The picks the last new chat left are this one's starting point; only
+        // an explicit project from the caller (Home's per-project button)
+        // overrides them. A stored server that is no longer saved falls back
+        // to the derived starting server.
+        val stored = newChatPicks.current
+        val picks =
+            when {
+                projectId != null ->
+                    (stored ?: NewChatPicks(approvalMode = ApprovalMode.PlanMode.value)).copy(
+                        serverId = serverId,
+                        projectId = projectId,
+                        projectCwd = cwd,
+                        projectCleared = false,
+                    )
+                stored != null ->
+                    stored.copy(serverId = stored.serverId?.takeIf { it in router.savedServerIds() } ?: serverId)
+                else ->
+                    NewChatPicks(
+                        serverId = serverId,
+                        projectId = projectId,
+                        projectCwd = cwd,
+                        approvalMode = ApprovalMode.PlanMode.value,
+                    )
+            }
+        newChatPicks.set(picks)
+        sessions.setView(id, picks.toSessionView())
         chatRepo.loadDraft(id)
         return id
     }
@@ -263,16 +286,33 @@ class SessionRepository(
                 .projectsOf(serverId)
                 .firstOrNull()
         sessions.setView(id, sessions.getView(id).onServer(serverId, first))
+        newChatPicks.saveFromView(sessions.getView(id))
         chatRepo.scheduleDraftPush(id)
     }
 
+    /**
+     * A commit consumed the new chat. Its project and server seed the next new
+     * chat, minus the launch-specific state: the pending worktree is spent and
+     * its base and error do not carry. Leaving a new chat without sending does
+     * not come through here — those picks stay exactly as they are.
+     */
     fun discardNewChat(id: String) {
         if (!com.console.mobile.core.chat
                 .isNewChatId(id)
         ) {
             return
         }
-        // The composer text stays in chats so it persists and returns on the next new chat.
+        newChatPicks.set(
+            sessions
+                .getView(id)
+                .copy(
+                    worktreePending = false,
+                    worktreeBase = null,
+                    worktreeBranch = null,
+                    launchError = null,
+                )
+                .toNewChatPicks(),
+        )
         sessions.removeView(id)
     }
 
@@ -538,6 +578,7 @@ class SessionRepository(
                 )
             }
         sessions.setView(id, next)
+        newChatPicks.saveFromView(next)
         chatRepo.scheduleDraftPush(id)
         return com.console.mobile.core.chat.createEphemeralDraftHeader(
             id,
@@ -551,6 +592,7 @@ class SessionRepository(
     fun requestNewChatWorktree(id: String) {
         val next = sessions.getView(id).copy(worktreePending = true, worktreeBranch = "New worktree")
         sessions.setView(id, next)
+        newChatPicks.saveFromView(next)
         chatRepo.scheduleDraftPush(id)
     }
 
@@ -560,6 +602,7 @@ class SessionRepository(
     ) {
         val next = sessions.getView(id).copy(worktreeBase = base)
         sessions.setView(id, next)
+        newChatPicks.saveFromView(next)
         chatRepo.scheduleDraftPush(id)
     }
 
@@ -567,6 +610,7 @@ class SessionRepository(
     fun clearNewChatWorktree(id: String) {
         val next = sessions.getView(id).copy(worktreePending = false, worktreeBase = null, worktreeBranch = null)
         sessions.setView(id, next)
+        newChatPicks.saveFromView(next)
         chatRepo.scheduleDraftPush(id)
     }
 
@@ -576,6 +620,7 @@ class SessionRepository(
     ) {
         sessions.updateApprovalMode(sessionId, mode)
         if (com.console.mobile.core.chat.isNewChatId(sessionId)) {
+            newChatPicks.saveFromView(sessions.getView(sessionId))
             chatRepo.scheduleDraftPush(sessionId)
         }
     }

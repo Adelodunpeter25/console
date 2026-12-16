@@ -106,7 +106,8 @@ fun ChatScreen(
     var sending by remember { mutableStateOf(false) }
 
     fun leave() {
-        if (sessionId != null) AppContainer.sessionRepository.discardNewChat(sessionId)
+        // The new chat's picks stay: the store (and the synced floating draft)
+        // bring them back on the next new chat. Only a sent chat clears them.
         AppContainer.appStateHolder.setActiveTab(MobileTab.Home)
         onBackToHome()
     }
