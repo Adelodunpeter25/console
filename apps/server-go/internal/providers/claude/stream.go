@@ -296,6 +296,8 @@ func NormalizeUsage(input, output map[string]any, retention loop.CacheRetention)
 	}
 }
 
+var gzipGate shared.GzipGate
+
 // doRequest posts one Messages request with retry on 429/529. A 429 that
 // survives the retry budget is surfaced to the caller as-is: the selected
 // model is the only model that answers.
@@ -307,10 +309,16 @@ func (p *Provider) doRequest(ctx context.Context, url, accessToken, sessionID st
 		return nil, err
 	}
 	shared.DumpRequest("claude", sessionID, rawBody)
+	var gzipped bool
 	attempt := func(payload []byte) (*http.Response, error) {
-		httpReq, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(payload))
+		var wireBody []byte
+		wireBody, gzipped = gzipGate.Encode(payload)
+		httpReq, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(wireBody))
 		if err != nil {
 			return nil, err
+		}
+		if gzipped {
+			httpReq.Header.Set("Content-Encoding", "gzip")
 		}
 		for k, v := range buildHeaders(accessToken, sessionID) {
 			httpReq.Header.Set(k, v)
@@ -333,6 +341,10 @@ func (p *Provider) doRequest(ctx context.Context, url, accessToken, sessionID st
 			resp.Header.Get("x-should-retry") == "true"
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
 		resp.Body.Close()
+		if gzipped && resp.StatusCode == http.StatusUnsupportedMediaType {
+			gzipGate.Disable()
+			continue
+		}
 		if AdoptRequiredClaudeCodeVersion(string(raw)) && attemptN < 2 {
 			// The pinned wire version is stale; retry immediately with the
 			// server-named version instead of spending the attempt budget
