@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
@@ -108,27 +109,30 @@ func gitCopyList(src string) ([]string, bool) {
 	if err != nil {
 		return nil, false
 	}
-	ignored, err := gitIn(src, "ls-files", "-z", "--others", "--ignored", "--exclude-standard")
+	// --directory collapses ignored trees; walking every ignored backup or
+	// dependency file just to find .env files was the dominant copy cost.
+	ignored, err := gitIn(src, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory")
 	if err != nil {
 		return nil, false
 	}
-	files := make([]string, 0)
-	for _, raw := range [][]byte{included, ignored} {
-		for _, name := range splitNull(raw) {
-			if name == "" {
-				continue
-			}
-			rel := filepath.FromSlash(name)
-			if rel == ".git" || strings.HasPrefix(rel, ".git"+string(filepath.Separator)) {
-				continue
-			}
-			if isLocalEnv(rel) || isIncluded(rel, included) {
-				files = append(files, rel)
-			}
+	files := make([]string, 0, len(splitNull(included)))
+	for _, name := range splitNull(included) {
+		if name != "" && !isInternalPath(name) {
+			files = append(files, filepath.FromSlash(name))
+		}
+	}
+	for _, name := range splitNull(ignored) {
+		rel := filepath.FromSlash(name)
+		if rel != "" && !isInternalPath(rel) && isLocalEnv(rel) {
+			files = append(files, rel)
 		}
 	}
 	slices.Sort(files)
 	return slices.Compact(files), true
+}
+
+func isInternalPath(rel string) bool {
+	return rel == ".git" || strings.HasPrefix(rel, ".git"+string(filepath.Separator)) || skipBoxPath(rel)
 }
 
 func gitIn(dir string, args ...string) ([]byte, error) {
@@ -139,15 +143,6 @@ func gitIn(dir string, args ...string) ([]byte, error) {
 
 func splitNull(raw []byte) []string {
 	return strings.Split(strings.TrimSuffix(string(raw), "\x00"), "\x00")
-}
-
-func isIncluded(rel string, included []byte) bool {
-	for _, name := range splitNull(included) {
-		if name == rel {
-			return true
-		}
-	}
-	return false
 }
 
 func isLocalEnv(rel string) bool {
@@ -228,11 +223,39 @@ func defaultSkipped(rel string) bool {
 	return false
 }
 
+var (
+	cloneMu      sync.Mutex
+	cloneChecked bool
+	cloneUsable  bool
+)
+
+// tryCloneFile only probes clone support once. Filesystems without reflink
+// would otherwise pay a failed ioctl for every single file.
+func tryCloneFile(src, dst string) (bool, error) {
+	cloneMu.Lock()
+	checked, usable := cloneChecked, cloneUsable
+	cloneMu.Unlock()
+	if checked && !usable {
+		return false, nil
+	}
+	cloned, err := cloneFile(src, dst)
+	if err != nil {
+		return false, err
+	}
+	cloneMu.Lock()
+	cloneChecked = true
+	if cloned {
+		cloneUsable = true
+	}
+	cloneMu.Unlock()
+	return cloned, nil
+}
+
 func copyFile(src, dst string, mode os.FileMode) error {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return err
 	}
-	if cloned, err := cloneFile(src, dst); err != nil {
+	if cloned, err := tryCloneFile(src, dst); err != nil {
 		return err
 	} else if !cloned {
 		in, err := os.Open(src)
