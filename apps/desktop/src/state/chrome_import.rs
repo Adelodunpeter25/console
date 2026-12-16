@@ -164,13 +164,17 @@ impl ConsoleDesktopApp {
         .detach();
     }
 
-    /// Push all cookies from the local desktop browser jar to the currently
-    /// connected server so the server's headless Chromium shares the user's
-    /// logged-in sessions.
+    /// Push all cookies from the local desktop browser jar to every connected
+    /// server so each server's headless Chromium shares the user's logged-in
+    /// sessions.
     pub(crate) fn sync_browser_cookies_to_server(&self, cx: &mut Context<Self>) {
         #[cfg(target_os = "macos")]
         {
-            let client = self.client_for_selected_server();
+            let servers: Vec<(String, String)> = self
+                .environments
+                .iter()
+                .map(|e| (e.id.clone(), e.url.clone()))
+                .collect();
             console_ui::browser::browser_state::cookies::read_all_cookies(move |cookies| {
                 if cookies.is_empty() {
                     return;
@@ -181,9 +185,14 @@ impl ConsoleDesktopApp {
                 // callback runs on the main thread, where the runtime is
                 // entered.
                 tokio::spawn(async move {
-                    match client.chrome.sync_browser_cookies(&cookies).await {
-                        Ok(n) => log::info!("browser cookies: synced {n} cookies to server"),
-                        Err(err) => log::warn!("browser cookies: sync to server failed: {err}"),
+                    for (env_id, url) in servers {
+                        let client = super::environments::client_for_env(&env_id, &url).await;
+                        match client.chrome.sync_browser_cookies(&cookies).await {
+                            Ok(n) => {
+                                log::info!("browser cookies: synced {n} cookies to {env_id}")
+                            }
+                            Err(err) => log::warn!("browser cookies: sync to {env_id} failed: {err}"),
+                        }
                     }
                 });
             });
