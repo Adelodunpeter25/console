@@ -3,6 +3,7 @@
 package antigravity
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"github.com/MoeForge/moego/json"
@@ -258,10 +259,14 @@ func (p *Provider) RunTurn(ctx context.Context, req loop.TurnRequest, events *st
 		return err
 	}
 	shared.DumpRequest("antigravity", req.ConversationID, rawBody)
-	httpReq, err := http.NewRequestWithContext(ctx, "POST", EndpointURL(p.baseURL()), strings.NewReader(string(rawBody)))
+	wireBody, gzipped := shared.Gzip(rawBody)
+	httpReq, err := http.NewRequestWithContext(ctx, "POST", EndpointURL(p.baseURL()), bytes.NewReader(wireBody))
 	if err != nil {
 		events.Fail(err)
 		return err
+	}
+	if gzipped {
+		httpReq.Header.Set("Content-Encoding", "gzip")
 	}
 	httpReq.Header.Set("Authorization", "Bearer "+cred.AccessToken)
 	httpReq.Header.Set("Content-Type", "application/json")

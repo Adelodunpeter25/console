@@ -32,6 +32,8 @@ type Provider struct {
 	CredentialLoader func() (ParsedCredential, error)
 }
 
+var gzipGate shared.GzipGate
+
 func (p *Provider) baseURL() string {
 	if p.BaseURL != "" {
 		return p.BaseURL
@@ -386,22 +388,33 @@ func (p *Provider) RunTurn(ctx context.Context, req loop.TurnRequest, events *st
 		return err
 	}
 	shared.DumpRequest("codex", sessionID, rawBody)
-	httpReq, err := http.NewRequestWithContext(ctx, "POST", ResponsesURL(p.baseURL()), bytes.NewReader(rawBody))
-	if err != nil {
-		return err
+	post := func(wireBody []byte, gzipped bool) (*http.Response, error) {
+		httpReq, err := http.NewRequestWithContext(ctx, "POST", ResponsesURL(p.baseURL()), bytes.NewReader(wireBody))
+		if err != nil {
+			return nil, err
+		}
+		if gzipped {
+			httpReq.Header.Set("Content-Encoding", "gzip")
+		}
+		httpReq.Header.Set("Authorization", "Bearer "+cred.AccessToken)
+		httpReq.Header.Set("chatgpt-account-id", cred.AccountID)
+		httpReq.Header.Set("OpenAI-Beta", "responses=experimental")
+		httpReq.Header.Set("originator", "pi")
+		httpReq.Header.Set("version", ClientVersion)
+		httpReq.Header.Set("session_id", sessionID)
+		httpReq.Header.Set("conversation_id", sessionID)
+		httpReq.Header.Set("x-client-request-id", sessionID)
+		httpReq.Header.Set("Accept", "text/event-stream")
+		httpReq.Header.Set("Content-Type", "application/json")
+		return p.httpClient().Do(httpReq)
 	}
-	httpReq.Header.Set("Authorization", "Bearer "+cred.AccessToken)
-	httpReq.Header.Set("chatgpt-account-id", cred.AccountID)
-	httpReq.Header.Set("OpenAI-Beta", "responses=experimental")
-	httpReq.Header.Set("originator", "pi")
-	httpReq.Header.Set("version", ClientVersion)
-	httpReq.Header.Set("session_id", sessionID)
-	httpReq.Header.Set("conversation_id", sessionID)
-	httpReq.Header.Set("x-client-request-id", sessionID)
-	httpReq.Header.Set("Accept", "text/event-stream")
-	httpReq.Header.Set("Content-Type", "application/json")
-
-	resp, err := p.httpClient().Do(httpReq)
+	wireBody, gzipped := gzipGate.Encode(rawBody)
+	resp, err := post(wireBody, gzipped)
+	if err == nil && gzipped && resp.StatusCode == http.StatusUnsupportedMediaType {
+		resp.Body.Close()
+		gzipGate.Disable()
+		resp, err = post(rawBody, false)
+	}
 	if err != nil {
 		return err
 	}
