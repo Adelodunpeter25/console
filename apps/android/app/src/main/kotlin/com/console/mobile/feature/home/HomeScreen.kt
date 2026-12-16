@@ -2,6 +2,8 @@ package com.console.mobile.feature.home
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -538,7 +540,11 @@ fun HomeScreen(
     }
 
     if (envPickerOpen) {
-        BaseSheet(onDismiss = { envPickerOpen = false }, title = "Environments") {
+        BaseSheet(
+            onDismiss = { envPickerOpen = false },
+            title = "Environments",
+            skipPartiallyExpanded = true,
+        ) {
             SectionCard {
                 FilterPickerRow(
                     label = "All environments",
@@ -564,34 +570,46 @@ fun HomeScreen(
     }
 
     if (projectPickerOpen) {
-        BaseSheet(onDismiss = { projectPickerOpen = false }, title = "Projects") {
-            SectionCard {
-                FilterPickerRow(
-                    label = "All projects",
-                    selected = projectState.projectFilter.isEmpty(),
-                    onClick = {
-                        AppContainer.projectStateHolder.setProjectFilter(emptySet())
-                    },
-                )
-                if (hasGeneralChats) {
-                    SectionDivider()
+        BaseSheet(
+            onDismiss = { projectPickerOpen = false },
+            title = "Projects",
+            scrollable = false,
+            skipPartiallyExpanded = true,
+        ) {
+            Column(
+                modifier =
+                    Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+            ) {
+                SectionCard {
                     FilterPickerRow(
-                        label = "General",
-                        selected = NO_PROJECT_FILTER_ID in projectState.projectFilter,
+                        label = "All projects",
+                        selected = projectState.projectFilter.isEmpty(),
                         onClick = {
-                            AppContainer.projectStateHolder.toggleProjectFilter(NO_PROJECT_FILTER_ID)
+                            AppContainer.projectStateHolder.setProjectFilter(emptySet())
                         },
                     )
-                }
-                allAvailableProjects.forEach { proj ->
-                    SectionDivider()
-                    FilterPickerRow(
-                        label = proj.name,
-                        selected = proj.id in projectState.projectFilter,
-                        onClick = {
-                            AppContainer.projectStateHolder.toggleProjectFilter(proj.id)
-                        },
-                    )
+                    if (hasGeneralChats) {
+                        SectionDivider()
+                        FilterPickerRow(
+                            label = "General",
+                            selected = NO_PROJECT_FILTER_ID in projectState.projectFilter,
+                            onClick = {
+                                AppContainer.projectStateHolder.toggleProjectFilter(NO_PROJECT_FILTER_ID)
+                            },
+                        )
+                    }
+                    allAvailableProjects.forEach { proj ->
+                        SectionDivider()
+                        FilterPickerRow(
+                            label = proj.name,
+                            selected = proj.id in projectState.projectFilter,
+                            onClick = {
+                                AppContainer.projectStateHolder.toggleProjectFilter(proj.id)
+                            },
+                        )
+                    }
                 }
             }
             ActionButton(
