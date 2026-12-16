@@ -567,7 +567,15 @@ class SessionRepository(
         val next =
             when {
                 dto.clearProject -> view.copy(sessionCwd = null, projectId = null, projectCleared = true)
-                dto.cwd != null -> view.copy(sessionCwd = dto.cwd, projectId = null, projectCleared = false)
+                // A project pick carries the id, not just the folder: a
+                // worktree chat's cwd moves outside the project path, so the
+                // id is what survives the move.
+                dto.cwd != null || dto.projectId != null ->
+                    view.copy(
+                        sessionCwd = dto.cwd ?: view.sessionCwd,
+                        projectId = dto.projectId,
+                        projectCleared = false,
+                    )
                 else -> view
             }.let {
                 it.copy(

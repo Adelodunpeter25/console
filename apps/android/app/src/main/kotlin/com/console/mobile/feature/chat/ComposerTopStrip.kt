@@ -181,7 +181,7 @@ fun ComposerTopStrip(
                 branches = null
                 isRepo = null
                 scope.launch {
-                    AppContainer.sessionRepository.updateSession(sessionId, UpdateSessionDto(cwd = proj.path))
+                    AppContainer.sessionRepository.updateSession(sessionId, UpdateSessionDto(cwd = proj.path, projectId = proj.id))
                     AppContainer.sessionRepository.refreshHeader(sessionId)
                 }
             },
