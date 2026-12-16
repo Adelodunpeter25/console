@@ -1,6 +1,6 @@
 //go:build darwin
 
-package box
+package utils
 
 import (
 	"os"
@@ -9,8 +9,8 @@ import (
 )
 
 // cloneFile is an APFS clone-on-write copy. Other filesystems fall back to
-// the ordinary copy in copyFile.
-func cloneFile(src, dst string) (bool, error) {
+// the ordinary copy in CopyFile.
+func cloneFile(src, dst string, mode os.FileMode) (bool, error) {
 	if err := unix.Clonefile(src, dst, 0); err != nil {
 		_ = os.Remove(dst)
 		return false, nil

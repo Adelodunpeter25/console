@@ -6,13 +6,11 @@ package box
 import (
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
@@ -198,7 +196,7 @@ func copyPath(src, dst, rel string, skip func(string) bool) error {
 		}
 		return os.Symlink(link, target)
 	case info.Mode().IsRegular():
-		return copyFile(source, target, info.Mode().Perm())
+		return utils.CopyFile(source, target, info.Mode().Perm())
 	default:
 		return nil
 	}
@@ -221,61 +219,6 @@ func defaultSkipped(rel string) bool {
 		}
 	}
 	return false
-}
-
-var (
-	cloneMu      sync.Mutex
-	cloneChecked bool
-	cloneUsable  bool
-)
-
-// tryCloneFile only probes clone support once. Filesystems without reflink
-// would otherwise pay a failed ioctl for every single file.
-func tryCloneFile(src, dst string) (bool, error) {
-	cloneMu.Lock()
-	checked, usable := cloneChecked, cloneUsable
-	cloneMu.Unlock()
-	if checked && !usable {
-		return false, nil
-	}
-	cloned, err := cloneFile(src, dst)
-	if err != nil {
-		return false, err
-	}
-	cloneMu.Lock()
-	cloneChecked = true
-	if cloned {
-		cloneUsable = true
-	}
-	cloneMu.Unlock()
-	return cloned, nil
-}
-
-func copyFile(src, dst string, mode os.FileMode) error {
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return err
-	}
-	if cloned, err := tryCloneFile(src, dst); err != nil {
-		return err
-	} else if !cloned {
-		in, err := os.Open(src)
-		if err != nil {
-			return err
-		}
-		defer in.Close()
-		out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode|0o600)
-		if err != nil {
-			return err
-		}
-		if _, err := io.Copy(out, in); err != nil {
-			out.Close()
-			return err
-		}
-		if err := out.Close(); err != nil {
-			return err
-		}
-	}
-	return os.Chmod(dst, mode|0o600)
 }
 
 // Remove deletes a box only when it lives under Root, so a bad session row

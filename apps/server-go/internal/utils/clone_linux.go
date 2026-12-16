@@ -1,6 +1,6 @@
 //go:build linux
 
-package box
+package utils
 
 import (
 	"os"
@@ -9,14 +9,14 @@ import (
 )
 
 // cloneFile uses a reflink copy when the filesystem supports it. Unsupported
-// filesystems fall back to an ordinary read/write copy in copyFile.
-func cloneFile(src, dst string) (bool, error) {
+// filesystems fall back to an ordinary read/write copy in CopyFile.
+func cloneFile(src, dst string, mode os.FileMode) (bool, error) {
 	in, err := os.Open(src)
 	if err != nil {
 		return false, err
 	}
 	defer in.Close()
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
 	if err != nil {
 		return false, err
 	}

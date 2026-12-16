@@ -226,18 +226,7 @@ func copyWorktreeFile(top, wtPath, rel string) error {
 	if err != nil {
 		return err
 	}
-	data, err := os.ReadFile(src)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return err
-	}
-	perm := info.Mode().Perm()
-	if perm == 0 {
-		perm = 0o644
-	}
-	return os.WriteFile(dst, data, perm)
+	return utils.CopyFile(src, dst, info.Mode().Perm())
 }
 
 // linkWorktreePath symlinks the source-checkout path rel (file or whole
