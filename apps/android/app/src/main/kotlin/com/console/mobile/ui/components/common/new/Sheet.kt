@@ -14,19 +14,22 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -38,6 +41,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.composeunstyled.DragIndication
+import com.composeunstyled.Scrim
+import com.composeunstyled.Sheet
+import com.composeunstyled.SheetDetent
+import com.composeunstyled.UnstyledModalBottomSheet
+import com.composeunstyled.rememberModalBottomSheetState
 import com.console.mobile.ui.theme.ConsoleMonoFamily
 import com.console.mobile.ui.theme.NewTheme
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
@@ -52,33 +61,61 @@ import io.github.lyxnx.compose.ui.tablericons.outline.Check
  * nesting two vertical scrollers crashes, so such content should size itself
  * with `Modifier.weight(1f, fill = false)` instead.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BaseSheet(
     onDismiss: () -> Unit,
     title: String? = null,
     scrollable: Boolean = true,
-    // A sheet whose content grows after it opens (a list that finishes loading) can
-    // leave its drag anchors stale and swallow scrolls; skipping the half stop avoids it.
-    skipPartiallyExpanded: Boolean = false,
+    @Suppress("UNUSED_PARAMETER") skipPartiallyExpanded: Boolean = false,
     containerColor: Color = NewTheme.Background,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = skipPartiallyExpanded),
-        containerColor = containerColor,
+    val sheetState = rememberModalBottomSheetState(initialDetent = SheetDetent.FullyExpanded)
+
+    LaunchedEffect(sheetState.isIdle, sheetState.currentDetent) {
+        if (sheetState.isIdle && sheetState.currentDetent == SheetDetent.Hidden) {
+            onDismiss()
+        }
+    }
+
+    UnstyledModalBottomSheet(
+        state = sheetState,
+        overlay = { Scrim(scrimColor = Color.Black.copy(alpha = 0.45f)) },
     ) {
-        Column(
+        Sheet(
             modifier =
                 Modifier
+                    .statusBarsPadding()
+                    .padding(top = 12.dp)
+                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .background(containerColor)
                     .fillMaxWidth()
-                    .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-                    .padding(horizontal = 16.dp)
-                    .padding(bottom = 40.dp),
+                    .navigationBarsPadding()
+                    .imePadding(),
         ) {
-            if (title != null) SheetTitle(title)
-            content()
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 24.dp),
+            ) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    DragIndication(
+                        modifier =
+                            Modifier
+                                .background(NewTheme.TextMuted.copy(alpha = 0.4f), RoundedCornerShape(100))
+                                .width(36.dp)
+                                .height(4.dp),
+                    )
+                }
+                if (title != null) SheetTitle(title)
+                content()
+            }
         }
     }
 }

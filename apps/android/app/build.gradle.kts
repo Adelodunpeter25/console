@@ -3,7 +3,6 @@ import java.util.Properties
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
     id("com.squareup.wire")
@@ -31,7 +30,7 @@ val hasReleaseSigning =
 
 android {
     namespace = "com.console.mobile"
-    compileSdk = 36
+    compileSdkVersion("android-37.0")
 
     defaultConfig {
         applicationId = "com.console.mobile"
@@ -214,6 +213,7 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.material3:material3:1.5.0-alpha15")
+    implementation("com.composables:composeunstyled-modal-bottom-sheet:2.10.2")
     implementation("androidx.browser:browser:1.8.0")
     implementation("io.github.lyxnx.compose.ui:tabler-icons-android:3.31.0")
     implementation("com.valentinilk.shimmer:compose-shimmer:1.4.0")
