@@ -17,7 +17,6 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.net.URI
-import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import kotlin.coroutines.coroutineContext
 
@@ -126,11 +125,11 @@ object OAuthLoginLauncher {
             ?: throw IllegalStateException("Provider returned an unusable redirect URI: $redirectUri")
 
     private fun bindLoopback(port: Int): ServerSocket =
-        runCatching { ServerSocket(port, 8, InetAddress.getByName("127.0.0.1")) }
-            .recoverCatching { ServerSocket(port) } // fall back to all interfaces
-            .getOrElse {
-                throw IllegalStateException("Could not listen on OAuth callback port $port: ${it.message}", it)
-            }
+        try {
+            ServerSocket(port, 8, InetAddress.getByName("127.0.0.1"))
+        } catch (e: Exception) {
+            throw IllegalStateException("Could not listen on OAuth callback port $port: ${e.message}", e)
+        }
 
     private suspend fun awaitCallback(
         server: ServerSocket,
@@ -183,7 +182,7 @@ object OAuthLoginLauncher {
                 .mapNotNull { part ->
                     if (part.isEmpty()) return@mapNotNull null
                     val key = part.substringBefore('=')
-                    if (key.isEmpty()) null else decode(key) to decode(part.substringAfter('=', ""))
+                    if (key.isEmpty()) null else Uri.decode(key) to Uri.decode(part.substringAfter('=', ""))
                 }.toMap()
 
         val code = params["code"]
@@ -236,6 +235,4 @@ object OAuthLoginLauncher {
             out.flush()
         }
     }
-
-    private fun decode(value: String): String = runCatching { URLDecoder.decode(value, "UTF-8") }.getOrDefault(value)
 }

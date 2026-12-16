@@ -141,11 +141,12 @@ class McpRepository(
         state: String,
         code: String?,
         error: String?,
+        iss: String? = null,
     ): Boolean {
         val api = servers.api(serverId) ?: return false
         return try {
             withContext(Dispatchers.IO) {
-                api.forwardMcpOAuthCallback(id, McpOAuthCallbackPayload(state = state, code = code, error = error))
+                api.forwardMcpOAuthCallback(id, McpOAuthCallbackPayload(state = state, code = code, error = error, iss = iss))
             }
             true
         } catch (e: Exception) {

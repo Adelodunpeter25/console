@@ -29,6 +29,7 @@ import com.console.mobile.feature.settings.mcp.McpEditorForm
 import com.console.mobile.feature.settings.mcp.McpOAuthLauncher
 import com.console.mobile.feature.settings.mcp.McpServerCard
 import com.console.mobile.ui.components.common.new.ActionButton
+import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.components.common.new.ActionButtonKind
 import com.console.mobile.ui.components.common.new.AddButton
 import com.console.mobile.ui.components.common.new.Banner
@@ -72,6 +73,9 @@ fun McpSettings(onBack: () -> Unit) {
         scope.launch {
             try {
                 McpOAuthLauncher.connectAndAuthorize(context, AppContainer.mcpRepository, owner, id)
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                confirmAlert("Sign-in failed", e.message ?: "Sign-in failed.")
             } finally {
                 connectingIds = connectingIds - id
                 AppContainer.mcpRepository.loadServers(owner)
