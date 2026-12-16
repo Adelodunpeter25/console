@@ -68,11 +68,13 @@ func startDeletedChatSweep(runs *run.Service) func() {
 			slog.Info("purged deleted chats older than 7 days", "count", len(purged))
 		}
 	}
-	sweep()
 	ticker := time.NewTicker(retentionSweepInterval)
 	done := make(chan struct{})
 	go func() {
 		defer crashreport.Recover()
+		// The first sweep runs here, not before the listener: a backlog of
+		// expired chats costs about 0.3ms each and would hold up boot.
+		sweep()
 		for {
 			select {
 			case <-ticker.C:
