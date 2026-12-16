@@ -44,10 +44,10 @@ fn read_image_attachment(path: &Path) -> Option<ImageAttachment> {
 }
 
 /// Read one generic (non-image) file for upload. Returns `None` silently for
-/// directories / unreadable paths (a drop can contain either); an oversized
-/// file is also `None` here and reported by name by [`stage_generic_files`]
-/// via the size check below.
-fn read_generic_file(path: &Path) -> Option<(String, Vec<u8>)> {
+/// directories / unreadable / empty paths (a drop can contain either);
+/// `Some(Err(name))` reports an oversized file so it can be named in an
+/// error instead of vanishing.
+fn read_generic_file(path: &Path) -> Option<Result<(String, Vec<u8>), String>> {
     if !path.is_file() {
         return None;
     }
@@ -55,17 +55,42 @@ fn read_generic_file(path: &Path) -> Option<(String, Vec<u8>)> {
         .map(|m| m.len() > MAX_UPLOAD_BYTES)
         .unwrap_or(true)
     {
-        return None;
+        return Some(Err(display_name(path)));
     }
     let bytes = std::fs::read(path).ok()?;
     if bytes.is_empty() || bytes.len() as u64 > MAX_UPLOAD_BYTES {
-        return None;
+        if bytes.is_empty() {
+            return None;
+        }
+        return Some(Err(display_name(path)));
     }
-    let file_name = path
-        .file_name()
+    Some(Ok((display_name(path), bytes)))
+}
+
+fn display_name(path: &Path) -> String {
+    path.file_name()
         .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "upload".to_string());
-    Some((file_name, bytes))
+        .unwrap_or_else(|| "upload".to_string())
+}
+
+/// Split picked/dropped/pasted paths into image attachments, generic files
+/// ready for upload, and the names of oversized files to report.
+fn split_attachment_paths(paths: &[std::path::PathBuf]) -> (Vec<ImageAttachment>, Vec<(String, Vec<u8>)>, Vec<String>) {
+    let mut images = Vec::new();
+    let mut files = Vec::new();
+    let mut rejected = Vec::new();
+    for path in paths {
+        if let Some(image) = read_image_attachment(path) {
+            images.push(image);
+        } else {
+            match read_generic_file(path) {
+                Some(Ok(file)) => files.push(file),
+                Some(Err(name)) => rejected.push(name),
+                None => {}
+            }
+        }
+    }
+    (images, files, rejected)
 }
 
 /// Stage a pasted clipboard image (raw bytes + format) as an attachment.
@@ -127,24 +152,13 @@ impl ConsoleDesktopApp {
             cx.spawn(async move |_entity, cx| {
                 let split = cx
                     .background_executor()
-                    .spawn(async move {
-                        let mut images: Vec<ImageAttachment> = Vec::new();
-                        let mut files: Vec<(String, Vec<u8>)> = Vec::new();
-                        for path in &paths {
-                            if let Some(image) = read_image_attachment(path) {
-                                images.push(image);
-                            } else if let Some(file) = read_generic_file(path) {
-                                files.push(file);
-                            }
-                        }
-                        (images, files)
-                    })
+                    .spawn(async move { split_attachment_paths(&paths) })
                     .await;
                 cx.update(|cx| {
                     if let Some(app) = entity.upgrade() {
                         app.update(cx, |this, cx| {
                             this.stage_images(&pane_id, split.0, cx);
-                            this.stage_generic_files(&pane_id, split.1, cx);
+                            this.stage_generic_files(&pane_id, split.1, split.2, cx);
                         });
                     }
                 });
@@ -174,24 +188,13 @@ impl ConsoleDesktopApp {
         cx.spawn(async move |_entity, cx| {
             let split = cx
                 .background_executor()
-                .spawn(async move {
-                    let mut images: Vec<ImageAttachment> = Vec::new();
-                    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
-                    for path in &paths {
-                        if let Some(image) = read_image_attachment(path) {
-                            images.push(image);
-                        } else if let Some(file) = read_generic_file(path) {
-                            files.push(file);
-                        }
-                    }
-                    (images, files)
-                })
+                .spawn(async move { split_attachment_paths(&paths) })
                 .await;
             cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
                         this.stage_images(&pane_id, split.0, cx);
-                        this.stage_generic_files(&pane_id, split.1, cx);
+                        this.stage_generic_files(&pane_id, split.1, split.2, cx);
                     });
                 }
             });
@@ -260,24 +263,13 @@ impl ConsoleDesktopApp {
             }
             let split = cx
                 .background_executor()
-                .spawn(async move {
-                    let mut images: Vec<ImageAttachment> = Vec::new();
-                    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
-                    for path in &paths {
-                        if let Some(image) = read_image_attachment(path) {
-                            images.push(image);
-                        } else if let Some(file) = read_generic_file(path) {
-                            files.push(file);
-                        }
-                    }
-                    (images, files)
-                })
+                .spawn(async move { split_attachment_paths(&paths) })
                 .await;
             cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
                         this.stage_images(&pane_id, split.0, cx);
-                        this.stage_generic_files(&pane_id, split.1, cx);
+                        this.stage_generic_files(&pane_id, split.1, split.2, cx);
                     });
                 }
                 if let Some(handle) = window_handle {
@@ -297,8 +289,18 @@ impl ConsoleDesktopApp {
         &mut self,
         key: &str,
         files: Vec<(String, Vec<u8>)>,
+        rejected: Vec<String>,
         cx: &mut Context<Self>,
     ) {
+        if !rejected.is_empty() {
+            self.set_error(
+                format!(
+                    "Skipped {} — over the 50 MB upload limit.",
+                    rejected.join(", ")
+                ),
+                cx,
+            );
+        }
         if files.is_empty() {
             return;
         }
