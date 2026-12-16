@@ -12,6 +12,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"log/slog"
 	"math/rand"
 	"net/http"
@@ -130,7 +131,10 @@ func (m *Manager) Start(ctx context.Context) error {
 	m.cancel = cancel
 	m.mu.Unlock()
 
-	go m.supervise(runCtx, store)
+	go func() {
+		defer crashreport.Recover()
+		m.supervise(runCtx, store)
+	}()
 	return nil
 }
 
@@ -267,7 +271,10 @@ func (m *Manager) supervise(ctx context.Context, store Store) {
 		}
 
 		certCtx, stopRefresh := context.WithCancel(ctx)
-		go m.refreshCertificates(certCtx, store, id)
+		go func() {
+			defer crashreport.Recover()
+			m.refreshCertificates(certCtx, store, id)
+		}()
 
 		connectedAt := time.Time{}
 		sess := newSession(sessionConfig{

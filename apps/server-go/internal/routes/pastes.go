@@ -20,6 +20,7 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/run"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
@@ -80,7 +81,10 @@ func RegisterPasteRoutes(app *fiber.App, runs *run.Service) {
 		return c.JSON(fiber.Map{"success": true, "data": result})
 	})
 
-	go sweepPastes(utils.PastesDir(), runs.SessionRecordExists)
+	go func() {
+		defer crashreport.Recover()
+		sweepPastes(utils.PastesDir(), runs.SessionRecordExists)
+	}()
 }
 
 // pasteResult is the response payload: name for the chip's tooltip, path for

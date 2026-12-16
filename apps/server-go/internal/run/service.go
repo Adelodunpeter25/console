@@ -17,6 +17,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/memory"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/automations"
@@ -461,8 +462,14 @@ func (s *Service) StartRun(sessionID string, dto Prompt) (*Hub, error) {
 	s.active[sessionID] = &activeRun{runID: runID, hub: hub, cancel: cancel, done: done}
 	s.mu.Unlock()
 
-	go s.execute(ctx, sessionID, runID, dto, firstProvider, providerID, hub, done)
-	go s.watchRun(sessionID, hub, done)
+	go func() {
+		defer crashreport.Recover()
+		s.execute(ctx, sessionID, runID, dto, firstProvider, providerID, hub, done)
+	}()
+	go func() {
+		defer crashreport.Recover()
+		s.watchRun(sessionID, hub, done)
+	}()
 	return hub, nil
 }
 

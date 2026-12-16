@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
 
@@ -320,7 +321,10 @@ func (m *Manager) retainLocked() {
 
 func (m *Manager) emit(listener Listener, event Event) {
 	if listener != nil {
-		go listener(event)
+		go func() {
+			defer crashreport.Recover()
+			listener(event)
+		}()
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -98,7 +99,10 @@ func (m *Manager) Connect(id string, redirectURL ...string) error {
 	st := &serverState{status: StatusConnecting, cancel: cancel, ready: make(chan struct{}), redirectURL: redirect}
 	m.states[id] = st
 	m.mu.Unlock()
-	go m.run(ctx, cfg, st)
+	go func() {
+		defer crashreport.Recover()
+		m.run(ctx, cfg, st)
+	}()
 	return nil
 }
 
@@ -173,7 +177,12 @@ func (m *Manager) run(ctx context.Context, cfg ServerConfig, st *serverState) {
 		return
 	}
 
-	sdkClient := newSDKClient(func() { go m.refreshTools(cfg.ID, st) })
+	sdkClient := newSDKClient(func() {
+		go func() {
+			defer crashreport.Recover()
+			m.refreshTools(cfg.ID, st)
+		}()
+	})
 	session, err := sdkClient.Connect(cctx, transport, nil)
 	if err != nil {
 		m.fail(st, fmt.Errorf("connect: %w", err))
@@ -194,6 +203,7 @@ func (m *Manager) run(ctx context.Context, cfg ServerConfig, st *serverState) {
 	// Session ended (server exited / network dropped): mark disconnected so
 	// the next Ensure reconnects.
 	go func() {
+		defer crashreport.Recover()
 		_ = client.Wait()
 		m.update(st, func(s *serverState) {
 			if s.client == client {

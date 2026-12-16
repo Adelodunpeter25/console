@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/github"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/ptyx"
 	integrationssvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/integrations"
@@ -543,6 +544,7 @@ func (m *PtyManager) Spawn(params types.TerminalSpawnParams) (*PtySession, error
 
 	// Pump PTY output through the coalescing queue.
 	go func() {
+		defer crashreport.Recover()
 		buf := make([]byte, 32*1024)
 		for {
 			n, err := term.Read.Read(buf)

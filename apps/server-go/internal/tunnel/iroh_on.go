@@ -5,6 +5,7 @@ package tunnel
 import (
 	"context"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/tunnel/irohbackend"
 )
 
@@ -22,7 +23,10 @@ func StartIroh(dir, target string, onReady func(nodeID string)) (func(), error) 
 			onReady(id)
 		}
 	}
-	go func() { errc <- m.Start(context.Background()) }()
+	go func() {
+		defer crashreport.Recover()
+		errc <- m.Start(context.Background())
+	}()
 	select {
 	case <-ready:
 		return m.Close, nil

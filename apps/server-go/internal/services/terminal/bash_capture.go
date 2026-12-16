@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/sysproc"
 )
 
@@ -125,6 +126,7 @@ func SpawnCapture(ctx context.Context, argv []string, opts SpawnCaptureOptions) 
 
 	ctxDone := ctx.Done()
 	go func() {
+		defer crashreport.Recover()
 		select {
 		case <-ctxDone:
 			mu.Lock()
@@ -138,8 +140,16 @@ func SpawnCapture(ctx context.Context, argv []string, opts SpawnCaptureOptions) 
 	var stdoutText, stderrText string
 	var wg sync.WaitGroup
 	wg.Add(2)
-	go func() { defer wg.Done(); stdoutText = readCapped(stdout, maxBytes) }()
-	go func() { defer wg.Done(); stderrText = readCapped(stderr, maxBytes) }()
+	go func() {
+		defer crashreport.Recover()
+		defer wg.Done()
+		stdoutText = readCapped(stdout, maxBytes)
+	}()
+	go func() {
+		defer crashreport.Recover()
+		defer wg.Done()
+		stderrText = readCapped(stderr, maxBytes)
+	}()
 	wg.Wait()
 	close(done)
 	if timer != nil {

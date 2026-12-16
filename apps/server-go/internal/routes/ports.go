@@ -19,6 +19,7 @@ import (
 	"github.com/fasthttp/websocket"
 	"github.com/gofiber/fiber/v2"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services"
 	terminalsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/terminal"
@@ -161,6 +162,7 @@ func RegisterPortRoutes(app *fiber.App, registry *terminalsvc.PortRegistry) {
 			done := make(chan struct{}, 2)
 			// TCP -> WS binary frames.
 			go func() {
+				defer crashreport.Recover()
 				buf := make([]byte, 64*1024)
 				for {
 					n, rerr := target.Read(buf)
@@ -178,6 +180,7 @@ func RegisterPortRoutes(app *fiber.App, registry *terminalsvc.PortRegistry) {
 			}()
 			// WS -> TCP.
 			go func() {
+				defer crashreport.Recover()
 				for {
 					msgType, data, rerr := conn.ReadMessage()
 					if rerr != nil {

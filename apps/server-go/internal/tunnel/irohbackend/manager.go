@@ -32,6 +32,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	iroh "github.com/Adelodunpeter25/iroh-go"
 )
 
@@ -134,7 +135,11 @@ func (m *Manager) Start(ctx context.Context) error {
 	// dial before that cannot find us. It can hang with no network, so cap
 	// it and serve anyway (direct peers still connect).
 	online := make(chan struct{})
-	go func() { endpoint.Online(); close(online) }()
+	go func() {
+		defer crashreport.Recover()
+		endpoint.Online()
+		close(online)
+	}()
 	select {
 	case <-online:
 	case <-time.After(onlineWait):
@@ -189,7 +194,10 @@ func (m *Manager) acceptLoop(ctx context.Context, endpoint *iroh.Endpoint, done 
 		if incoming == nil || *incoming == nil {
 			return
 		}
-		go m.handleIncoming(*incoming)
+		go func() {
+			defer crashreport.Recover()
+			m.handleIncoming(*incoming)
+		}()
 	}
 }
 
@@ -212,7 +220,10 @@ func (m *Manager) handleIncoming(incoming *iroh.Incoming) {
 			m.log().Debug("iroh: connection ended", "error", err)
 			return
 		}
-		go m.serveStream(conn, stream)
+		go func() {
+			defer crashreport.Recover()
+			m.serveStream(conn, stream)
+		}()
 	}
 }
 
@@ -234,6 +245,7 @@ func (m *Manager) serveStream(conn *iroh.Connection, stream *iroh.BiStream) {
 
 	done := make(chan struct{}, 2)
 	go func() {
+		defer crashreport.Recover()
 		_, _ = io.Copy(upstream, bridge)
 		if tcp, ok := upstream.(*net.TCPConn); ok {
 			_ = tcp.CloseWrite()
@@ -241,6 +253,7 @@ func (m *Manager) serveStream(conn *iroh.Connection, stream *iroh.BiStream) {
 		done <- struct{}{}
 	}()
 	go func() {
+		defer crashreport.Recover()
 		_, _ = io.Copy(bridge, upstream)
 		_ = bridge.HalfClose()
 		done <- struct{}{}

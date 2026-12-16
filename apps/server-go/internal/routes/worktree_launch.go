@@ -18,6 +18,7 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/run"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services"
 	gitsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/git"
@@ -130,10 +131,13 @@ func RegisterWorktreeLaunchRoutes(app *fiber.App, sessions *services.SessionServ
 		}
 		spec := types.CreateWorktreeSpec{Branch: body.Worktree.Branch, BaseBranch: body.Worktree.BaseBranch}
 		services.WorktreeLaunches.Start(header.ID, spec, prompt)
-		go runWorktreeLaunch(sessions, runs, services.SessionLaunch{
-			SessionID: header.ID, Worktree: spec, Prompt: prompt,
-			State: services.LaunchProvisioning,
-		})
+		go func() {
+			defer crashreport.Recover()
+			runWorktreeLaunch(sessions, runs, services.SessionLaunch{
+				SessionID: header.ID, Worktree: spec, Prompt: prompt,
+				State: services.LaunchProvisioning,
+			})
+		}()
 
 		raw, err := protoMarshal.Marshal(sessionHeaderToProto(header, runs.IsActive(header.ID)))
 		if err != nil {
@@ -154,7 +158,10 @@ func RegisterWorktreeLaunchRoutes(app *fiber.App, sessions *services.SessionServ
 			}
 			return sessionError(c, fiber.StatusNotFound, "No failed worktree launch for session '"+id+"'.")
 		}
-		go runWorktreeLaunch(sessions, runs, *launch)
+		go func() {
+			defer crashreport.Recover()
+			runWorktreeLaunch(sessions, runs, *launch)
+		}()
 		return c.JSON(fiber.Map{"success": true})
 	})
 }

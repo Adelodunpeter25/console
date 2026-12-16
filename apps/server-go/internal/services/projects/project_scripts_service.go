@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/github"
 	gitsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/git"
 	integrationssvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/integrations"
@@ -321,12 +322,21 @@ func (s *ProjectScriptsService) RunIn(projectID, scriptID, cwd string) (types.Sc
 
 	go func() {
 		// cmd.Wait must not run until both StdoutPipe/StderrPipe readers
+		defer crashreport.Recover()
 		// have drained (see os/exec docs); otherwise the run can flip to a
 		// terminal status before its output is fully captured.
 		var pumps sync.WaitGroup
 		pumps.Add(2)
-		go func() { defer pumps.Done(); pumpOutput(run, stdout, "stdout", observe) }()
-		go func() { defer pumps.Done(); pumpOutput(run, stderr, "stderr", observe) }()
+		go func() {
+			defer crashreport.Recover()
+			defer pumps.Done()
+			pumpOutput(run, stdout, "stdout", observe)
+		}()
+		go func() {
+			defer crashreport.Recover()
+			defer pumps.Done()
+			pumpOutput(run, stderr, "stderr", observe)
+		}()
 		pumps.Wait()
 		err := cmd.Wait()
 		run.mu.Lock()

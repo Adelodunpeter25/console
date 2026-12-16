@@ -320,6 +320,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
 
@@ -1317,7 +1318,10 @@ func (m *Manager) ensureAsync(root string) {
 	state := &createState{done: make(chan struct{})}
 	m.creating[root] = state
 	m.mu.Unlock()
-	go m.create(root, state)
+	go func() {
+		defer crashreport.Recover()
+		m.create(root, state)
+	}()
 }
 
 // Prewarm kicks off the background index scan for root without blocking.

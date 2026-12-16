@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 )
 
 // Terminal outcomes broadcast when a run settles.
@@ -61,7 +62,10 @@ type subscriber struct {
 
 func newSubscriber() *subscriber {
 	s := &subscriber{wake: make(chan struct{}, 1), out: make(chan Frame)}
-	go s.pump()
+	go func() {
+		defer crashreport.Recover()
+		s.pump()
+	}()
 	return s
 }
 

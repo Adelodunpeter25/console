@@ -268,7 +268,10 @@ func (a *Agent) Run(ctx context.Context, sessionID string, userText string, tool
 // history (decoded from session storage by the run service).
 func (a *Agent) RunWithHistory(ctx context.Context, sessionID string, history []any, user UserMessage, toolsList []tools.Definition) (*stream.Stream[Event], error) {
 	stream := stream.New[Event]()
-	go a.run(ctx, sessionID, history, user, toolsList, stream)
+	go func() {
+		defer crashreport.Recover()
+		a.run(ctx, sessionID, history, user, toolsList, stream)
+	}()
 	return stream, nil
 }
 

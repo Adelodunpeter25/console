@@ -14,6 +14,7 @@ import (
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/permissions"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/background"
 )
 
@@ -171,6 +172,7 @@ func (c *SubagentContext) runForeground(ctx context.Context, parentCallID, promp
 	}
 	done := make(chan outcome, 1)
 	go func() {
+		defer crashreport.Recover()
 		result, err := c.run(runCtx, parentCallID, prompt, name, role, model)
 		done <- outcome{result: result, err: err}
 	}()
@@ -199,6 +201,7 @@ func (c *SubagentContext) runForeground(ctx context.Context, parentCallID, promp
 			return nil, tools.NewToolError("Subagent [%s] could not be moved to the background: %v", name, err)
 		}
 		go func() {
+			defer crashreport.Recover()
 			out := <-done
 			c.completeBackground(work.ID, runCtx, out.result, out.err)
 		}()
@@ -226,6 +229,7 @@ func (c *SubagentContext) startBackground(ctx context.Context, parentCallID, pro
 		return nil, tools.NewToolError("Could not start background subagent: %v", err)
 	}
 	go func() {
+		defer crashreport.Recover()
 		result, runErr := c.run(childCtx, parentCallID, prompt, name, role, model)
 		c.completeBackground(work.ID, childCtx, result, runErr)
 	}()

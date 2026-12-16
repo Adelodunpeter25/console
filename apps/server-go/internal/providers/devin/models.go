@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	exav1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/exa/v1"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/shared"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
@@ -123,7 +124,10 @@ func CachedModels(ctx context.Context) []DiscoveredModel {
 	}
 	if len(stale) > 0 {
 		if !busy {
-			go discover()
+			go func() {
+				defer crashreport.Recover()
+				discover()
+			}()
 		}
 		return stale
 	}

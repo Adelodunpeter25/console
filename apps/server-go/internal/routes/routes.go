@@ -184,7 +184,10 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	stopAutomationScanner := runSvc.StartAutomationScanner()
 	mcpManager := mcp.NewManager(mcp.NewConfigStore(""), mcp.NewCredentialStore(""), nil)
 	runSvc.SetMCP(mcpManager)
-	go mcpManager.AutoConnect()
+	go func() {
+		defer crashreport.Recover()
+		mcpManager.AutoConnect()
+	}()
 	registerMCPRoutes(app, mcpManager)
 	sessionService := services.NewSessionService(cfg.DB)
 	RegisterEventRoutes(app, authManager)

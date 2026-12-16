@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/tunnel/irohbackend"
 )
 
@@ -22,17 +23,23 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
-	go http.Serve(ln, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		b, _ := io.ReadAll(r.Body)
-		w.Header().Set("X-Seen-Path", r.URL.RequestURI())
-		fmt.Fprintf(w, "%s:%s", r.Method, b)
-	}))
+	go func() {
+		defer crashreport.Recover()
+		_ = http.Serve(ln, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			b, _ := io.ReadAll(r.Body)
+			w.Header().Set("X-Seen-Path", r.URL.RequestURI())
+			fmt.Fprintf(w, "%s:%s", r.Method, b)
+		}))
+	}()
 	dir, _ := os.MkdirTemp("", "irohecho")
 	defer os.RemoveAll(dir)
 	m := &irohbackend.Manager{Dir: dir, Target: ln.Addr().String(), OnReady: func(id string) {
 		fmt.Println("NODE_ID", id)
 	}}
-	go m.Start(context.Background())
+	go func() {
+		defer crashreport.Recover()
+		m.Start(context.Background())
+	}()
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt)
 	<-sig

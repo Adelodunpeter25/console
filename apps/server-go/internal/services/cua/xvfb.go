@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"os"
 	"os/exec"
 	"strconv"
@@ -52,6 +53,7 @@ func startXvfb(bin string, timeout time.Duration) (*xvfb, error) {
 	}
 	got := make(chan result, 1)
 	go func() {
+		defer crashreport.Recover()
 		line, err := bufio.NewReader(r).ReadString('\n')
 		got <- result{line, err}
 	}()
