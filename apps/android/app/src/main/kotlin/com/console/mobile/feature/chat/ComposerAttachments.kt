@@ -114,11 +114,23 @@ private fun readGenericFile(
     uri: Uri,
 ): StagedFile? =
     try {
+        // The 50 MB cap must be enforced while streaming: readBytes() loads the
+        // whole file first, and a large video OOMs before the size check runs
+        // (Sentry CONSOLE-ANDROID-2, a 230 MB pick crashed release 575).
         val bytes =
-            context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
-        if (bytes.isEmpty() || bytes.size > MAX_GENERIC_BYTES) {
-            null
-        } else {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                val out = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(64 * 1024)
+                var total = 0
+                while (true) {
+                    val read = stream.read(buffer)
+                    if (read < 0) break
+                    total += read
+                    if (total > MAX_GENERIC_BYTES) return null
+                    out.write(buffer, 0, read)
+                }
+                out.toByteArray()
+            } ?: return null
             val fileName = displayName(context, uri) ?: "upload"
             val mimeType =
                 context.contentResolver.getType(uri)?.lowercase()
@@ -127,7 +139,6 @@ private fun readGenericFile(
                     )
                     ?: "application/octet-stream"
             StagedFile(id = newAttachmentId(), fileName = fileName, bytes = bytes, mimeType = mimeType)
-        }
     } catch (_: Exception) {
         null
     }
