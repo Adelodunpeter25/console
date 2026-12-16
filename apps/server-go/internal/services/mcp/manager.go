@@ -88,8 +88,22 @@ func (m *Manager) Connect(id string, redirectURL ...string) error {
 	}
 	m.mu.Lock()
 	if st := m.states[id]; st != nil && (st.status == StatusConnecting || st.status == StatusNeedsAuth || st.status == StatusConnected) {
-		m.mu.Unlock()
-		return nil
+		if len(redirectURL) == 0 || redirectURL[0] == "" || redirectURL[0] == st.redirectURL {
+			// Same flow: no-op. A client retry with a NEW loopback URI must
+			// replace the pending attempt though — otherwise the old attempt
+			// keeps its stale callback port and the browser redirects to a
+			// listener that is no longer running.
+			m.mu.Unlock()
+			return nil
+		}
+		slog.Info("mcp connect: retry replaces pending flow", "server", id, "oldRedirect", st.redirectURL, "newRedirect", redirectURL[0])
+		if st.cancel != nil {
+			st.cancel()
+		}
+		if st.client != nil {
+			_ = st.client.Close()
+		}
+		delete(m.states, id)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	var redirect string

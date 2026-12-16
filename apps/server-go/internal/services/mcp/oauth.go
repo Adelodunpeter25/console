@@ -79,7 +79,9 @@ func (o *OAuthCoordinator) handleCallback(w http.ResponseWriter, r *http.Request
 	entry, ok := o.waiters[state]
 	o.mu.Unlock()
 	if !ok || entry.done {
-		http.Error(w, "Unknown or expired authorization request.", http.StatusBadRequest)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusGone)
+		fmt.Fprint(w, "<html><body style=\"font-family:sans-serif;background:#18181b;color:#f4f4f5;display:flex;align-items:center;justify-content:center;height:90vh;margin:0;\"><div style=\"text-align:center;padding:32px;background:#27272a;border-radius:12px;border:1px solid #3f3f46;\"><h2 style=\"margin:0 0 8px 0;color:#ef4444;\">Sign-in listener is no longer running</h2><p style=\"margin:0;color:#a1a1aa;\">Return to Console and try connecting again.</p></div></body></html>")
 		return
 	}
 	res := callbackResult{code: q.Get("code"), state: state, iss: q.Get("iss")}

@@ -34,6 +34,9 @@ import kotlin.coroutines.coroutineContext
  * redirects.
  */
 object McpOAuthLauncher {
+    /** One active browser flow per MCP server: a second tap must not orphan a listener. */
+    private val active = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
     /** Matches the server's 10-minute auth window so the client never gives up first. */
     private const val CALLBACK_TIMEOUT_MS = 600_000L
     private const val ACCEPT_POLL_MS = 500L
@@ -75,6 +78,9 @@ object McpOAuthLauncher {
         serverId: String,
         mcpId: String,
     ) {
+        if (!active.add(mcpId)) {
+            throw IllegalStateException("A sign-in for this server is already in progress.")
+        }
         withContext(Dispatchers.IO) {
             val (server, redirectUri) = bindCallback()
             try {
@@ -100,7 +106,7 @@ object McpOAuthLauncher {
                 launchAuthTab(context, authUrl)
                 val callback =
                     awaitCallback(server, expectedState)
-                        ?: throw IllegalStateException("Timed out waiting for the browser to finish sign-in.")
+                        ?: throw IllegalStateException("The local sign-in listener timed out before the browser returned. Return to Console and try again.")
                 val forwarded =
                     mcpRepo.forwardOAuthCallback(
                         serverId,
@@ -122,6 +128,7 @@ object McpOAuthLauncher {
                     )
                 }
             } finally {
+                active.remove(mcpId)
                 runCatching { server.close() }
             }
         }
@@ -238,7 +245,7 @@ object McpOAuthLauncher {
         }
         if (state != expectedState) {
             respond(client, 400, FAILURE_PAGE)
-            throw IllegalStateException("OAuth state mismatch — this sign-in was not started on this device.")
+            throw IllegalStateException("The browser returned a sign-in for a different request. Return to Console and try again.")
         }
         val code = params["code"]?.takeIf { it.isNotEmpty() }
         val error = params["error"]?.takeIf { it.isNotEmpty() }

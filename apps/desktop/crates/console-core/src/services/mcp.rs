@@ -185,6 +185,31 @@ impl McpService {
         Ok(())
     }
 
+    /// Cancels any pending connect/OAuth flow for a server before a retry.
+    /// Without this the server keeps the stale redirect URI from the first
+    /// attempt while the client binds a new loopback port, and the browser
+    /// is sent to a listener that no longer exists.
+    pub async fn reset_auth(&self, id: &str) -> Result<()> {
+        let url = self
+            .transport
+            .url(&format!("/api/mcp/servers/{}/reset-auth", id))
+            .await;
+        let resp = self
+            .transport
+            .client()
+            .post(&url)
+            .headers(self.transport.build_headers().await)
+            .send()
+            .await
+            .context("failed to reset MCP auth")?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let body = resp.text().await.unwrap_or_default();
+            anyhow::bail!("failed to reset MCP auth: {} {}", status, body);
+        }
+        Ok(())
+    }
+
     pub async fn disconnect_server(&self, id: &str) -> Result<()> {
         let url = self
             .transport

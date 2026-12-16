@@ -466,6 +466,11 @@ impl McpTabState {
                     }
                 });
                 cx.spawn(async move |cx| {
+                    // A previous attempt may still own the server's pending
+                    // OAuth flow with a now-dead redirect port. Cancel it
+                    // before binding a fresh loopback so the new redirect
+                    // URI is the one the server actually uses.
+                    let _ = client.mcp.reset_auth(&id).await;
                     // Client-owned loopback, bound before connect
                     // so the redirect URI is known up front. Falls
                     // back to server loopback when the bind fails.
@@ -560,14 +565,14 @@ impl McpTabState {
                             .ok()
                             .flatten();
                             match captured {
-                                Some((state, code, err_msg)) => client
+                                Some((state, code, err_msg, iss)) => client
                                     .mcp
                                     .forward_oauth_callback(
                                         &id,
                                         &state,
                                         code.as_deref(),
                                         err_msg.as_deref(),
-                                        None,
+                                        iss.as_deref(),
                                     )
                                     .await
                                     .is_ok(),
@@ -581,7 +586,7 @@ impl McpTabState {
                             entity_clone.update(cx, |this, cx| {
                                 if let Some(s) = this.mcp.servers.iter_mut().find(|s| s.id == id) {
                                     s.status = McpConnectionStatus::Error(
-                                        "browser sign-in timed out".to_string(),
+                                        "The local sign-in listener timed out before the browser returned. Return to Console and try again.".to_string(),
                                     );
                                     cx.notify();
                                 }
@@ -702,19 +707,19 @@ impl McpTabState {
 }
 
 /// Serves a single OAuth callback on an already-bound loopback listener and
-/// returns (state, code, provider-error). Blocking with the server's 5-minute
+/// returns (state, code, provider-error). Blocking with the server's 10-minute
 /// auth window; meant for `spawn_blocking`. Mirrors the provider-login
 /// listener in `state/auth.rs`.
 fn serve_mcp_callback_once(
     listener: std::net::TcpListener,
-) -> Option<(String, Option<String>, Option<String>)> {
+) -> Option<(String, Option<String>, Option<String>, Option<String>)> {
     use std::io::{Read, Write};
 
     // Nonblocking accept so the deadline fires when nobody connects.
     if listener.set_nonblocking(true).is_err() {
         return None;
     }
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(300);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(600);
     while std::time::Instant::now() < deadline {
         let (mut stream, _) = match listener.accept() {
             Ok(pair) => pair,
@@ -741,6 +746,7 @@ fn serve_mcp_callback_once(
         let mut code = None;
         let mut state = None;
         let mut err_msg = None;
+        let mut iss = None;
         for line in request.lines() {
             if line.starts_with("GET ") {
                 if let Some(path_and_query) = line.split_whitespace().nth(1)
@@ -759,6 +765,9 @@ fn serve_mcp_callback_once(
                             (Some("error"), Some(v)) => {
                                 err_msg =
                                     Some(urlencoding::decode(v).unwrap_or_default().into_owned())
+                            }
+                            (Some("iss"), Some(v)) => {
+                                iss = Some(urlencoding::decode(v).unwrap_or_default().into_owned())
                             }
                             _ => {}
                         }
@@ -783,7 +792,7 @@ fn serve_mcp_callback_once(
         if let Some(s) = state
             && (code.is_some() || err_msg.is_some())
         {
-            return Some((s, code, err_msg));
+            return Some((s, code, err_msg, iss));
         }
     }
     None
