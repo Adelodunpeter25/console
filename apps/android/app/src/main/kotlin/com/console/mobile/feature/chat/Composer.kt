@@ -418,7 +418,11 @@ fun Composer(
     // launches (sheets, the image picker) steal window focus; [hold] keeps it open
     // for as long as they are showing so it doesn't fold up underneath them.
     val hold = remember { ComposerHold() }
-    val pickImages = rememberAttachmentPicker(sessionId, hold)
+    val pickImages =
+        rememberAttachmentPicker(sessionId, hold) { path ->
+            // Uploaded mentions count as confirmed chips: atomic backspace.
+            confirmedPaths = confirmedPaths + path
+        }
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current

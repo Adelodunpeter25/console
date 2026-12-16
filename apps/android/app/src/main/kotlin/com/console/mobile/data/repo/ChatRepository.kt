@@ -432,6 +432,39 @@ class ChatRepository(
         }
     }
 
+    /**
+     * Upload generic files now — not at send time — and fold each server path
+     * into the composer text as a `@path` mention, so the chip shows before
+     * send the way desktop's does and the bytes don't sit in memory until the
+     * user hits send. [onMentioned] fires per path so the composer can mark
+     * the mention confirmed (atomic backspace). Failed files are dropped and
+     * surfaced as an error bubble; the rest keep going.
+     */
+    fun uploadAndMentionFiles(
+        sessionId: String,
+        files: List<StagedFile>,
+        onMentioned: (String) -> Unit = {},
+    ) {
+        if (files.isEmpty()) return
+        scope.launch {
+            val (paths, errors) = resolvePendingFiles(sessionId, files)
+            chats.update(sessionId) { current ->
+                var input = current.input
+                if (paths.isNotEmpty()) {
+                    val sb = StringBuilder(current.input)
+                    if (sb.isNotEmpty() && !sb.endsWith(" ") && !sb.endsWith("\n")) sb.append(" ")
+                    for (p in paths) sb.append("@").append(p).append(" ")
+                    input = sb.toString()
+                }
+                current.copy(input = input, draftUpdatedAt = System.currentTimeMillis())
+            }
+            paths.forEach(onMentioned)
+            if (errors.isNotEmpty()) {
+                markError(sessionId, "File upload failed: " + errors.joinToString("; "))
+            }
+        }
+    }
+
     fun removePendingFile(
         sessionId: String,
         index: Int,

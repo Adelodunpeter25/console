@@ -71,6 +71,7 @@ private const val VISIBLE_ATTACHMENTS = 4
 fun rememberAttachmentPicker(
     sessionId: String,
     hold: ComposerHold? = null,
+    onMentioned: (String) -> Unit = {},
 ): () -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -96,7 +97,11 @@ fun rememberAttachmentPicker(
                         images to files
                     }
                 if (split.first.isNotEmpty()) AppContainer.chatRepository.addAttachments(sessionId, split.first)
-                if (split.second.isNotEmpty()) AppContainer.chatRepository.addPendingFiles(sessionId, split.second)
+                // Uploaded and mentioned now, desktop-style, instead of held
+                // until send — the chip shows in the composer right away.
+                if (split.second.isNotEmpty()) {
+                    AppContainer.chatRepository.uploadAndMentionFiles(sessionId, split.second, onMentioned)
+                }
             }
         }
     return {

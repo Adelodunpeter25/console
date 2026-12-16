@@ -122,14 +122,15 @@ func writeUpload(sessionID string, file *multipart.FileHeader) (uploadResult, er
 }
 
 // sanitizeUploadName keeps a single safe path segment: basename only, control
-// characters and path separators replaced, trailing dots/spaces trimmed
-// (Windows), capped at 255 bytes without splitting a rune or losing the
-// extension.
+// characters, path separators and spaces replaced (a space would split the
+// `@path` mention the composer inserts, since mentions end at whitespace),
+// trailing dots/spaces trimmed (Windows), capped at 255 bytes without
+// splitting a rune or losing the extension.
 func sanitizeUploadName(value string) string {
 	name := filepath.Base(strings.ReplaceAll(value, "\\", "/"))
 	var b strings.Builder
 	for _, r := range name {
-		if r < 0x20 || r == 0x7f || strings.ContainsRune("/\\:*?\"<>|", r) {
+		if r < 0x20 || r == 0x7f || r == ' ' || strings.ContainsRune("/\\:*?\"<>|", r) {
 			b.WriteRune('_')
 		} else {
 			b.WriteRune(r)
