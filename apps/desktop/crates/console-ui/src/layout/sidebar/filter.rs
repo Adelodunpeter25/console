@@ -110,7 +110,7 @@ pub fn filter_button(
                     None => item.value("All"),
                 });
             }
-            if !projects.is_empty() || has_general {
+            if !projects.is_empty() || has_general || !project.is_empty() {
                 let project_value = match project.len() {
                     0 => None,
                     1 => {
@@ -235,18 +235,16 @@ fn project_panel(
         .overflow_y_scroll()
         .flex()
         .flex_col();
-    if !selected.is_empty() {
-        let on_project = on_project.clone();
-        list = list.child(choice_row(
-            "project-clear",
-            theme,
-            None,
-            "All projects",
-            false,
-            handle,
-            move |w, cx| (on_project)(None::<String>, w, cx),
-        ));
-    }
+    let on_project_all = on_project.clone();
+    list = list.child(choice_row(
+        "project-all",
+        theme,
+        None,
+        "All projects",
+        selected.is_empty(),
+        handle,
+        move |w, cx| (on_project_all)(None::<String>, w, cx),
+    ));
     if has_general && (query.is_empty() || "general".contains(query)) {
         let on_project = on_project.clone();
         list = list.child(toggle_row(

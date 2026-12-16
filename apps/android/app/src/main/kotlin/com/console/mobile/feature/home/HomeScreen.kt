@@ -182,9 +182,10 @@ fun HomeScreen(
     val mergedProjects = merged.projects
     val sessionEnvMap = merged.serverOf
     // The project picker lists every project of the servers in view, ignoring the project filter.
-    val allAvailableProjects =
+    val allUnfiltered =
         remember(
             environmentsState.environments,
+            projectState.sessionsByServer,
             projectState.projectsByServer,
             projectState.envFilter,
         ) {
@@ -194,13 +195,11 @@ fun HomeScreen(
                 projectState.projectsByServer,
                 projectState.envFilter,
                 emptySet(),
-            ).projects
+            )
         }
-
-    val hasGeneralChats =
-        remember(mergedSessions) {
-            mergedSessions.any { it.project_id == null }
-        }
+    val allAvailableProjects = allUnfiltered.projects
+    // Chats with no project at all, shown in the picker as "General".
+    val hasGeneralChats = allUnfiltered.sessions.any { it.project_id == null }
 
     var filter by remember { mutableStateOf(HomeFilter.All) }
     val allSections: List<GroupedProjectSection> =
@@ -304,7 +303,7 @@ fun HomeScreen(
                                     envLabel = filteredEnv?.name ?: "All environments",
                                     envActive = projectState.envFilter != null,
                                     onEnvClick = { envPickerOpen = true },
-                                    showProjects = allAvailableProjects.isNotEmpty(),
+                                    showProjects = allAvailableProjects.isNotEmpty() || hasGeneralChats,
                                     projectLabel = filteredLabel,
                                     projectActive = projectState.projectFilter.isNotEmpty(),
                                     onProjectClick = { projectPickerOpen = true },
@@ -387,14 +386,14 @@ fun HomeScreen(
                                 contentPadding = PaddingValues(top = PageHeaderHeight, bottom = PageBottomPadding),
                                 modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp).hideKeyboardOnScroll(),
                             ) {
-                                if (multiEnv || allAvailableProjects.isNotEmpty()) {
+                                if (multiEnv || allAvailableProjects.isNotEmpty() || hasGeneralChats) {
                                     item(key = "multihost-filters") {
                                         HomeFilterChipsRow(
                                             multiEnv = multiEnv,
                                             envLabel = projectState.envFilter?.let { id -> environmentsState.environments.firstOrNull { it.id == id }?.name } ?: "All environments",
                                             envActive = projectState.envFilter != null,
                                             onEnvClick = { envPickerOpen = true },
-                                            showProjects = allAvailableProjects.isNotEmpty(),
+                                            showProjects = allAvailableProjects.isNotEmpty() || hasGeneralChats,
                                             projectLabel = projectFilterLabel(projectState.projectFilter, allAvailableProjects),
                                             projectActive = projectState.projectFilter.isNotEmpty(),
                                             onProjectClick = { projectPickerOpen = true },
