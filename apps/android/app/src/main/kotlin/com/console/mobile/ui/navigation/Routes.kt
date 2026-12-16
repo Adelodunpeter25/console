@@ -35,10 +35,6 @@ import kotlinx.serialization.Serializable
 
 @Serializable object RouteChanges
 
-@Serializable data class RouteBrowser(
-    val url: String,
-)
-
 @Serializable data class RouteHtmlPreview(
     val path: String,
     val title: String = "",

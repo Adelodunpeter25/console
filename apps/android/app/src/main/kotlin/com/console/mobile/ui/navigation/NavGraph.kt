@@ -13,8 +13,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -24,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -35,12 +34,10 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.console.mobile.AppContainer
 import com.console.mobile.core.notification.NotificationPermissionRequest
+import com.console.mobile.core.util.ConsoleUriHandler
 import com.console.mobile.core.util.LaunchRoute
+import com.console.mobile.core.util.openInBrowser
 import com.console.mobile.core.util.parseLineSuffix
-import com.console.mobile.feature.browser.BrowserScreen
-import com.console.mobile.feature.browser.BrowserUriHandler
-import com.console.mobile.feature.browser.handOffToSystem
-import com.console.mobile.feature.browser.rememberBrowserState
 import com.console.mobile.feature.changes.ChangesScreen
 import com.console.mobile.feature.chat.ChatScreen
 import com.console.mobile.feature.chat.html.HtmlPreviewScreen
@@ -64,8 +61,6 @@ import com.console.mobile.ui.components.common.new.LocalBottomBarClearance
 import com.console.mobile.ui.theme.NewTheme
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
-import io.github.lyxnx.compose.ui.tablericons.TablerIcons
-import io.github.lyxnx.compose.ui.tablericons.outline.X
 
 // Fractions of the screen width: the incoming page travels further than the
 // outgoing one, which gives the push its depth.
@@ -190,21 +185,19 @@ fun AppNavGraph() {
         }
     }
 
-    // Links in markdown open in the app's own browser rather than handing off
-    // to Chrome (the ones worth tapping point at a forwarded port or tunnel on
-    // the server this app already talks to), and file paths open in a preview
-    // sheet. Overriding LocalUriHandler is the whole hook: Compose's text links
-    // read it, so every markdown renderer below comes through here without
+    // Transcript links open in Chrome, like MCP sign-in links; file paths open
+    // in a preview sheet. Overriding LocalUriHandler is the whole hook: Compose's
+    // text links read it, so every renderer below comes through here without
     // knowing. Provided above the NavHost so every screen gets it.
-    val systemUriHandler = LocalUriHandler.current
+    val context = LocalContext.current
     val linkHandler =
-        remember(systemUriHandler) {
-            BrowserUriHandler(
-                system = systemUriHandler,
+        remember(context) {
+            ConsoleUriHandler(
+                context = context,
                 openFile = { path ->
                     AppContainer.appStateHolder.openFileInSheet(path, parseLineSuffix(path))
                 },
-            ) { url -> navController.navigate(RouteBrowser(url)) { launchSingleTop = true } }
+            )
         }
     CompositionLocalProvider(LocalUriHandler provides linkHandler) {
         val currentRoute = backStackEntry?.destination?.route.orEmpty()
@@ -292,7 +285,7 @@ fun AppNavGraph() {
                                     onAddProject = { serverId -> navController.navigate(RouteAddProject(serverId)) },
                                     onConnectGithub = { navController.navigate(RouteSettingsProviders) },
                                     onOpenPorts = { navController.navigate(RoutePorts) { launchSingleTop = true } },
-                                    onOpenUrl = { url -> navController.navigate(RouteBrowser(url)) { launchSingleTop = true } },
+                                    onOpenUrl = { url -> openInBrowser(context, url) },
                                     onOpenHtmlPreview = { artifact ->
                                         navController.navigate(RouteHtmlPreview(artifact.path, artifact.title)) { launchSingleTop = true }
                                     },
@@ -301,28 +294,6 @@ fun AppNavGraph() {
                                     },
                                 )
                             }
-                        }
-                        // A link target, opened as a push from wherever the link lived, so
-                        // back returns to that screen. In-page history is the screen's own
-                        // business (BrowserScreen consumes back while it can go back).
-                        composable<RouteBrowser> { entry ->
-                            val url = entry.toRoute<RouteBrowser>().url
-                            BrowserScreen(
-                                state = rememberBrowserState(url),
-                                toolbarTrailing = {
-                                    IconButton(onClick = { navController.popBackStack() }) {
-                                        Icon(
-                                            TablerIcons.Outline.X,
-                                            contentDescription = "Close browser",
-                                            tint = NewTheme.TextPrimary,
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    }
-                                },
-                                // Schemes the WebView will not render still belong to a
-                                // system app.
-                                onExternalUrl = { handOffToSystem(systemUriHandler, it) },
-                            )
                         }
                         composable<RouteHtmlPreview> { entry ->
                             val route = entry.toRoute<RouteHtmlPreview>()
@@ -334,7 +305,7 @@ fun AppNavGraph() {
                                     AppContainer.appStateHolder.openFile(path, forceEditor = true)
                                     navController.navigate(RouteFiles) { launchSingleTop = true }
                                 },
-                                onOpenExternalUrl = { handOffToSystem(systemUriHandler, it) },
+                                onOpenExternalUrl = { openInBrowser(context, it) },
                             )
                         }
                         composable<RouteFiles> {
@@ -435,7 +406,7 @@ fun AppNavGraph() {
                         composable<RoutePorts> {
                             PortsScreen(
                                 onBack = { navController.popBackStack() },
-                                onOpenPort = { url -> navController.navigate(RouteBrowser(url)) { launchSingleTop = true } },
+                                onOpenPort = { url -> openInBrowser(context, url) },
                             )
                         }
                         composable<RouteSettings> {

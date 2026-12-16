@@ -30,8 +30,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -40,11 +40,11 @@ import com.console.mobile.SharedNative.GitBadgeInfo
 import com.console.mobile.core.util.SEARCH_DEBOUNCE_MS
 import com.console.mobile.core.util.closestMatch
 import com.console.mobile.core.util.isBareFileName
+import com.console.mobile.core.util.openInBrowser
 import com.console.mobile.core.util.parseLineSuffix
 import com.console.mobile.core.util.stripLineSuffix
 import com.console.mobile.data.model.FilePreviewKind
 import com.console.mobile.data.model.filePreviewKind
-import com.console.mobile.feature.browser.handOffToSystem
 import com.console.mobile.feature.chat.html.HtmlPreviewWebView
 import com.console.mobile.ui.components.common.new.EmptyView
 import com.console.mobile.ui.components.common.new.ExpandingSearchHeader
@@ -274,11 +274,11 @@ fun FilesScreen(onBack: () -> Unit) {
                             .padding(bottom = 16.dp),
                 ) {
                     if (kind == FilePreviewKind.HTML && !preview.state.htmlAsEditor) {
-                        val uriHandler = LocalUriHandler.current
+                        val context = LocalContext.current
                         HtmlPreviewWebView(
                             path = sel,
                             modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight),
-                            onExternalUrl = { handOffToSystem(uriHandler, it) },
+                            onExternalUrl = { openInBrowser(context, it) },
                         )
                     } else {
                         FilePreviewBody(

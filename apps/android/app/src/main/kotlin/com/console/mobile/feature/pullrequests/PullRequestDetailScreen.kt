@@ -28,12 +28,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.console.mobile.AppContainer
+import com.console.mobile.core.util.openInBrowser
 import com.console.mobile.feature.chat.markdown.CustomMarkdown
 import com.console.mobile.SharedNative
 import com.console.mobile.feature.chat.DiffView
@@ -78,7 +79,7 @@ fun PullRequestDetailScreen(
 ) {
     val repository = AppContainer.pullRequestRepository
     val scope = rememberCoroutineScope()
-    val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
     var detail by remember { mutableStateOf<PullRequestDetail?>(repository.cachedDetail(serverId, owner, repo, number)) }
     var error by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableStateOf(0) }
@@ -105,7 +106,7 @@ fun PullRequestDetailScreen(
             onBack = onBack,
             actions = {
                 summary?.url?.takeIf { it.isNotBlank() }?.let {
-                    HeaderIconButton(TablerIcons.Outline.ExternalLink, "Open on GitHub", { uriHandler.openUri(it) })
+                    HeaderIconButton(TablerIcons.Outline.ExternalLink, "Open on GitHub", { openInBrowser(context, it) })
                 }
             },
         )
