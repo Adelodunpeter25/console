@@ -74,6 +74,15 @@ func githubCatalog() []methodDef {
 			"state": str(false, "open or closed"),
 		}), handler: (*Runtime).PrUpdate},
 		{name: "pr.comment", description: "Add one top-level comment to a pull request.", requiresFullAccess: true, args: prTarget(true, map[string]ArgSpec{"body": str(true, "comment text")}), handler: (*Runtime).PrComment},
+		{name: "pr.reply_thread", description: "Reply to an inline review thread and optionally resolve it.", requiresFullAccess: true, args: prTarget(true, map[string]ArgSpec{
+			"thread_id": str(true, "thread id from pr.threads"),
+			"body":      str(true, "reply text"),
+			"resolve":   boolean(false, "resolve the thread after replying"),
+		}), handler: (*Runtime).PrReplyThread},
+		{name: "pr.resolve_thread", description: "Resolve or reopen an inline review thread.", requiresFullAccess: true, args: prTarget(true, map[string]ArgSpec{
+			"thread_id": str(true, "thread id from pr.threads"),
+			"resolved":  boolean(true, "true to resolve, false to reopen"),
+		}), handler: (*Runtime).PrResolveThread},
 		{name: "pr.merge", description: "Merge a pull request; refused if the head moved or it is a draft.", requiresFullAccess: true, args: prTarget(true, map[string]ArgSpec{
 			"method":        str(false, "merge (default), squash or rebase"),
 			"expected_head": str(false, "head SHA from pr.read; defaults to a fresh read"),

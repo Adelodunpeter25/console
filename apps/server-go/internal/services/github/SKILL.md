@@ -28,8 +28,8 @@ Do not guess names or arguments:
 Read methods: `pr.list`, `pr.read`, `pr.comments`, `pr.threads`,
 `pr.files`, `pr.diff`, `ci.runs`, `ci.jobs`, `issues.list`, `issues.read`,
 `branch`. Write methods (full-access only): `pr.create`, `pr.update`,
-`pr.comment`, `pr.merge`, `pr.close`, `pr.reopen`, `pr.ready`,
-`issues.create`, `issues.comment`.
+`pr.comment`, `pr.reply_thread`, `pr.resolve_thread`, `pr.merge`,
+`pr.close`, `pr.reopen`, `pr.ready`, `issues.create`, `issues.comment`.
 
 ## Rules
 
@@ -43,6 +43,11 @@ Read methods: `pr.list`, `pr.read`, `pr.comments`, `pr.threads`,
 - `pr.create` makes a draft by default and returns the same detail as
   `pr.read`, so draft state is visible immediately. Never merge immediately
   after creating; get review first and mark it ready with `pr.ready`.
+- `pr.threads` lists inline review conversations with their `id` and
+  resolved state. Use `pr.reply_thread({number, thread_id, body, resolve})`
+  to reply to one thread and optionally resolve it, or
+  `pr.resolve_thread({number, thread_id, resolved})` to resolve or reopen it.
+  Both are full-access writes and return the updated thread.
 - `pr.read` shows only the newest discussion comments. Page older ones with
   `pr.comments`, passing its cursor as `before`. `pr.threads` lists inline
   review comments on changed files, which `pr.read` does not include. Its

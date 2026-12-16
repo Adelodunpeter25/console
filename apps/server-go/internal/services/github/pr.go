@@ -263,6 +263,57 @@ func (r *Runtime) PrComment(ctx context.Context, args map[string]any) (*jskernel
 	return marshalProtoResult(resp)
 }
 
+func (r *Runtime) PrReplyThread(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
+	pulls, err := r.prService()
+	if err != nil {
+		return nil, err
+	}
+	owner, repo, err := r.prRepo(args)
+	if err != nil {
+		return nil, err
+	}
+	number, err := prNumberArg(args)
+	if err != nil {
+		return nil, err
+	}
+	threadID, _ := args["thread_id"].(string)
+	body, _ := args["body"].(string)
+	resolve, _ := args["resolve"].(bool)
+	thread, err := pulls.ReplyToThread(ctx, owner, repo, number, threadID, body)
+	if err != nil {
+		return nil, err
+	}
+	if resolve && thread.GetId() != "" {
+		thread, err = pulls.ResolveThread(ctx, owner, repo, number, threadID, true)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return marshalProtoResult(thread)
+}
+
+func (r *Runtime) PrResolveThread(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
+	pulls, err := r.prService()
+	if err != nil {
+		return nil, err
+	}
+	owner, repo, err := r.prRepo(args)
+	if err != nil {
+		return nil, err
+	}
+	number, err := prNumberArg(args)
+	if err != nil {
+		return nil, err
+	}
+	threadID, _ := args["thread_id"].(string)
+	resolved, _ := args["resolved"].(bool)
+	thread, err := pulls.ResolveThread(ctx, owner, repo, number, threadID, resolved)
+	if err != nil {
+		return nil, err
+	}
+	return marshalProtoResult(thread)
+}
+
 func (r *Runtime) PrMerge(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
 	pulls, err := r.prService()
 	if err != nil {

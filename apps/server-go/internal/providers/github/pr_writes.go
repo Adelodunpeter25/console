@@ -1,7 +1,6 @@
 // Write actions for pull requests: REST where it has the clearest error
-// semantics (create, update, state, comment, merge), GraphQL for the two
-// transitions REST has no endpoint for (ready for review, convert to
-// draft). A merge always carries the head SHA the caller saw, so a branch
+// semantics (create, update, state, comment, merge), GraphQL for transitions REST has no endpoint for (ready for review,
+// convert to draft, review-thread replies and resolve/reopen). A merge always carries the head SHA the caller saw, so a branch
 // that moved since is refused (409) instead of merged unreviewed.
 package github
 
@@ -121,6 +120,58 @@ func MergePullRequest(ctx context.Context, token, owner, repo string, number uin
 		return nil, err
 	}
 	return &out, nil
+}
+
+// ReplyToReviewThread posts one reply on an inline review thread and returns
+// the reply's GraphQL node id.
+func ReplyToReviewThread(ctx context.Context, token, threadID, body string) (string, error) {
+	var out struct {
+		AddPullRequestReviewThreadReply struct {
+			Comment struct {
+				ID string
+			} `json:"comment"`
+		} `json:"addPullRequestReviewThreadReply"`
+	}
+	input := map[string]any{"pullRequestReviewThreadId": threadID, "body": body}
+	if err := graphqlMutation(ctx, token, `mutation($input: AddPullRequestReviewThreadReplyInput!) {
+		addPullRequestReviewThreadReply(input: $input) { comment { id } }
+	}`, input, &out); err != nil {
+		return "", err
+	}
+	if out.AddPullRequestReviewThreadReply.Comment.ID == "" {
+		return "", fmt.Errorf("GitHub did not return the review reply.")
+	}
+	return out.AddPullRequestReviewThreadReply.Comment.ID, nil
+}
+
+// ResolveReviewThread resolves or reopens an inline review thread and returns
+// its new state.
+func ResolveReviewThread(ctx context.Context, token, threadID string, resolved bool) (bool, error) {
+	mutation := `
+	mutation($input: ResolveReviewThreadInput!) {
+		resolveReviewThread(input: $input) { thread { isResolved } }
+	}`
+	key := "resolveReviewThread"
+	if !resolved {
+		mutation = `
+	mutation($input: UnresolveReviewThreadInput!) {
+		unresolveReviewThread(input: $input) { thread { isResolved } }
+	}`
+		key = "unresolveReviewThread"
+	}
+	var out map[string]struct {
+		Thread struct {
+			IsResolved bool `json:"isResolved"`
+		} `json:"thread"`
+	}
+	if err := graphqlMutation(ctx, token, mutation, map[string]any{"threadId": threadID}, &out); err != nil {
+		return false, err
+	}
+	result, ok := out[key]
+	if !ok {
+		return false, fmt.Errorf("GitHub did not return the review thread.")
+	}
+	return result.Thread.IsResolved, nil
 }
 
 // graphqlMutation posts one mutation document and decodes the `data` field.

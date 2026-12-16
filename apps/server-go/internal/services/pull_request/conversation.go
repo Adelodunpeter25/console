@@ -5,7 +5,9 @@ package pullrequest
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/github"
@@ -63,6 +65,78 @@ func (s *Service) threadsFull(ctx context.Context, owner, repo string, number ui
 		return nil, err
 	}
 	return value.([]github.ThreadData), nil
+}
+
+// ReplyToThread posts a reply on one inline review thread. The thread id is
+// checked against this PR so a caller cannot write to another PR's thread.
+// Returns the updated thread from the freshly read conversation.
+func (s *Service) ReplyToThread(ctx context.Context, owner, repo string, number uint32, threadID, body string) (*consolev1.PullRequestThread, error) {
+	threads, err := s.threadsFull(ctx, owner, repo, number)
+	if err != nil {
+		return nil, err
+	}
+	if !threadExists(threads, threadID) {
+		return nil, errors.New("That review thread does not belong to this pull request.")
+	}
+	if strings.TrimSpace(body) == "" {
+		return nil, errors.New("Reply body is empty.")
+	}
+	token, err := prToken()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := github.ReplyToReviewThread(ctx, token, threadID, body); err != nil {
+		return nil, err
+	}
+	s.invalidate(owner, repo)
+	threads, err = s.threadsFull(ctx, owner, repo, number)
+	if err != nil {
+		return nil, err
+	}
+	return updatedThread(threads, threadID)
+}
+
+// ResolveThread resolves or reopens one inline review thread. Returns the
+// updated thread from the freshly read conversation.
+func (s *Service) ResolveThread(ctx context.Context, owner, repo string, number uint32, threadID string, resolved bool) (*consolev1.PullRequestThread, error) {
+	threads, err := s.threadsFull(ctx, owner, repo, number)
+	if err != nil {
+		return nil, err
+	}
+	if !threadExists(threads, threadID) {
+		return nil, errors.New("That review thread does not belong to this pull request.")
+	}
+	token, err := prToken()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := github.ResolveReviewThread(ctx, token, threadID, resolved); err != nil {
+		return nil, err
+	}
+	s.invalidate(owner, repo)
+	threads, err = s.threadsFull(ctx, owner, repo, number)
+	if err != nil {
+		return nil, err
+	}
+	return updatedThread(threads, threadID)
+}
+
+func threadExists(threads []github.ThreadData, threadID string) bool {
+	for _, thread := range threads {
+		if thread.ID == threadID {
+			return true
+		}
+	}
+	return false
+}
+
+func updatedThread(threads []github.ThreadData, threadID string) (*consolev1.PullRequestThread, error) {
+	for _, thread := range threads {
+		if thread.ID == threadID {
+			return prThreadToProto(thread), nil
+		}
+	}
+	return nil, errors.New("GitHub did not return the updated review thread.")
 }
 
 func prCommentsToProto(page *github.CommentsPage) *consolev1.PullRequestCommentsResponse {
