@@ -28,6 +28,10 @@ const (
 	defaultProxyStart = 45000
 	defaultProxyEnd   = 45999
 	probeTimeout      = 2 * time.Second
+	// A candidate (host:port) is well under this, so the carried partial line
+	// only needs its last bytes. Without a cap, output with no newline (a
+	// \r progress bar) grows the tail and rescans it on every read.
+	maxLineTailBytes = 512
 )
 
 var (
@@ -110,7 +114,11 @@ func (r *PortRegistry) ObserveOutput(owner PortOwner, text, projectID string) {
 	r.mu.Lock()
 	combined := r.ownerBuf[key] + sanitizeTerminalOutput(text)
 	lines := strings.Split(combined, "\n")
-	r.ownerBuf[key] = lines[len(lines)-1]
+	tail := lines[len(lines)-1]
+	if len(tail) > maxLineTailBytes {
+		tail = tail[len(tail)-maxLineTailBytes:]
+	}
+	r.ownerBuf[key] = tail
 	r.mu.Unlock()
 
 	candidates := make(map[int]bool)
