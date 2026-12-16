@@ -11,6 +11,7 @@ import (
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/stream"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 )
@@ -161,7 +162,7 @@ type Event struct {
 	// SourceProvider accompanies Source on EventTurnStart for
 	// inter-session prompts (the sending session's provider).
 	SourceProvider string `json:"sourceProvider,omitempty"`
-	Subagent     any       `json:"subagent,omitempty"`
+	Subagent       any    `json:"subagent,omitempty"`
 	// Part carries a rendered model-stream part ({text}|{thinking}|{toolCall})
 	// for EventModelStreamPart. Calls/Results accumulate a tool phase for
 	// EventToolExecutionStart/End. All three are consumed by the SSE layer
@@ -267,7 +268,10 @@ func (a *Agent) Run(ctx context.Context, sessionID string, userText string, tool
 // history (decoded from session storage by the run service).
 func (a *Agent) RunWithHistory(ctx context.Context, sessionID string, history []any, user UserMessage, toolsList []tools.Definition) (*stream.Stream[Event], error) {
 	stream := stream.New[Event]()
-	go a.run(ctx, sessionID, history, user, toolsList, stream)
+	go func() {
+		defer crashreport.Recover()
+		a.run(ctx, sessionID, history, user, toolsList, stream)
+	}()
 	return stream, nil
 }
 
@@ -495,7 +499,10 @@ func (a *Agent) turnOnce(ctx context.Context, sessionID string, history []any, t
 		ThinkingLevel:  a.ThinkingLevel,
 		AccountID:      a.AccountID,
 	}
-	go func() { done <- a.provider.RunTurn(ctx, turnReq, turnStream) }()
+	go func() {
+		defer crashreport.Recover()
+		done <- a.provider.RunTurn(ctx, turnReq, turnStream)
+	}()
 
 	var textBuilder strings.Builder
 	var thinkingBuilder strings.Builder

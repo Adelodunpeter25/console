@@ -75,6 +75,9 @@ console-server-*
 /console
 /console.exe
 *.js.map
+# Local Sentry build config (DSNs are not source)
+.env.local
+
 # Agent harness runtime state
 .console-harness/
 .console-harness-e2e/

@@ -5,6 +5,7 @@
 package run
 
 import (
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"log/slog"
 	"time"
 )
@@ -119,6 +120,7 @@ func (s *Service) armAbortSettle(sessionID string, ar *activeRun) {
 		return
 	}
 	go func() {
+		defer crashreport.Recover()
 		timer := time.NewTimer(timeout)
 		defer timer.Stop()
 		select {

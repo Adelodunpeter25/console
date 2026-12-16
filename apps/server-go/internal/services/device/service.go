@@ -19,6 +19,7 @@ import (
 	"github.com/Adelodunpeter25/sim-go/sdk"
 	"google.golang.org/protobuf/encoding/protojson"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 )
@@ -126,6 +127,7 @@ func (s *Service) Boot(platform, id string) error {
 		}
 	}
 	go func() {
+		defer crashreport.Recover()
 		ctx, cancel := context.WithTimeout(context.Background(), deviceBootTimeout)
 		defer cancel()
 		if err := s.client.BootWith(ctx, platform, id, sdk.BootOptions{Slim: true}); err != nil {
@@ -280,6 +282,7 @@ func PumpStream(conn StreamConn, st *sdk.Stream) {
 
 	readerDone := make(chan struct{})
 	go func() {
+		defer crashreport.Recover()
 		defer close(readerDone)
 		defer func() {
 			if r := recover(); r != nil {

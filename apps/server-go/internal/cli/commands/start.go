@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/cli/daemon"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/sysproc"
 )
 
@@ -201,7 +202,10 @@ func StartDaemon(options StartOptions) error {
 		// would fake a "running" daemon). The buffered channel never blocks
 		// the reaper; the select below (then the cleanup watcher) drains it.
 		exited := make(chan error, 1)
-		go func() { exited <- child.Wait() }()
+		go func() {
+			defer crashreport.Recover()
+			exited <- child.Wait()
+		}()
 
 		// Wait for the server to answer /health instead of sleeping a fixed
 		// second: a healthy daemon is usually listening well before that, and
@@ -213,7 +217,10 @@ func StartDaemon(options StartOptions) error {
 		}
 		// Keep draining so a later daemon exit is reaped (stale pid files
 		// are cleared lazily by GetStatus).
-		go func() { <-exited }()
+		go func() {
+			defer crashreport.Recover()
+			<-exited
+		}()
 
 		if err := daemon.WritePidFile(pid); err != nil {
 			return fmt.Errorf("write pid file: %w", err)

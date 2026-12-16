@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/background"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/sysproc"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
@@ -231,9 +232,18 @@ func (m *BashJobManager) Start(opts StartBashJobOptions) (BashJobSnapshot, error
 	if opts.TimeoutMs > 0 {
 		rec.timer = time.AfterFunc(time.Duration(opts.TimeoutMs)*time.Millisecond, func() { m.expire(rec) })
 	}
-	go m.drain(rec, stdout, "stdout")
-	go m.drain(rec, stderr, "stderr")
-	go m.trackExit(rec)
+	go func() {
+		defer crashreport.Recover()
+		m.drain(rec, stdout, "stdout")
+	}()
+	go func() {
+		defer crashreport.Recover()
+		m.drain(rec, stderr, "stderr")
+	}()
+	go func() {
+		defer crashreport.Recover()
+		m.trackExit(rec)
+	}()
 
 	return rec.snapshot(), nil
 }

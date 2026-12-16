@@ -162,11 +162,18 @@ jobs:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: 1
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN_SERVER }}
+          CONSOLE_BUILD_NUMBER: ${{ github.run_number }}
         # No -buildvcs=false: Go stamps vcs.revision and vcs.time from the
         # checkout, which is what `console --version` reports. That is the
         # whole build identity here — the rolling release has no version tags.
+        # The Sentry DSN and release are linked in with -X: they are build
+        # configuration, not source, and an empty DSN leaves reporting off.
         run: >
-          go -C apps/server-go build -trimpath -ldflags="-s -w"
+          go -C apps/server-go build -trimpath
+          -ldflags="-s -w
+          -X github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport.dsn=${SENTRY_DSN}
+          -X github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport.release=console-server@${CONSOLE_BUILD_NUMBER}"
           -o ../../${{ matrix.bin }} ./cmd/console
 
       # Stage the native sidecars dlopened at runtime: fff (file search)

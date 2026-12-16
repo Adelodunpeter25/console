@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/background"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jskernel"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/session"
@@ -262,6 +263,7 @@ func (r *Runtime) startBackgroundWait(wait sessionWait, timeout time.Duration) (
 	}
 	owner := r.sessionID
 	go func() {
+		defer crashreport.Recover()
 		defer cancel()
 		timedOut, err := wait.poll(ctx, timeout)
 		if err != nil {

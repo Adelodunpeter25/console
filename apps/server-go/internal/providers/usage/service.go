@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/antigravity"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/claude"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/codex"
@@ -67,6 +68,7 @@ func (s *Service) GetAllUsage(ctx context.Context) map[string]any {
 		p := p
 		wg.Add(1)
 		go func() {
+			defer crashreport.Recover()
 			defer wg.Done()
 			report, _ := s.GetUsage(ctx, p)
 			mu.Lock()
@@ -174,6 +176,7 @@ func (s *Service) refreshAsync(provider string) {
 	s.mu.Unlock()
 
 	go func() {
+		defer crashreport.Recover()
 		c.report = s.fetch(context.Background(), provider)
 		s.store(provider, c.report)
 		close(c.done)

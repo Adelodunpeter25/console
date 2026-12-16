@@ -19,6 +19,7 @@ import (
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/auth"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/cli/daemon"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/db"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/gitconfig"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/antigravity"
@@ -71,6 +72,7 @@ func startDeletedChatSweep(runs *run.Service) func() {
 	ticker := time.NewTicker(retentionSweepInterval)
 	done := make(chan struct{})
 	go func() {
+		defer crashreport.Recover()
 		for {
 			select {
 			case <-ticker.C:
@@ -94,6 +96,7 @@ func startLogPrune() func() {
 	ticker := time.NewTicker(retentionSweepInterval)
 	done := make(chan struct{})
 	go func() {
+		defer crashreport.Recover()
 		for {
 			select {
 			case <-ticker.C:
@@ -118,6 +121,7 @@ func startGrantPurge(database *db.DB) func() {
 	ticker := time.NewTicker(time.Hour)
 	done := make(chan struct{})
 	go func() {
+		defer crashreport.Recover()
 		for {
 			select {
 			case <-ticker.C:
@@ -136,6 +140,10 @@ func startGrantPurge(database *db.DB) func() {
 // Run starts the server and blocks until SIGINT/SIGTERM. It returns nil on
 // clean shutdown and a non-nil error when startup fails.
 func Run() error {
+	// Before anything else, so a panic during startup is reported too.
+	stopCrashReporting := crashreport.Start()
+	defer stopCrashReporting()
+
 	// A server started from a terminal (make dev-server) writes its logs to
 	// that terminal. When the terminal goes away while the server is still
 	// running, the next write hits EPIPE, which Go's runtime turns into a
@@ -242,6 +250,7 @@ func Run() error {
 	// boot never waits on it and failures just leave the cache cold.
 	if antigravity.CredentialExists() {
 		go func() {
+			defer crashreport.Recover()
 			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 			defer cancel()
 			antigravity.CachedModels(ctx)
@@ -249,6 +258,7 @@ func Run() error {
 	}
 	if claude.CredentialExists() {
 		go func() {
+			defer crashreport.Recover()
 			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 			defer cancel()
 			claude.CachedModels(ctx)
@@ -256,6 +266,7 @@ func Run() error {
 	}
 	if codex.CredentialExists() {
 		go func() {
+			defer crashreport.Recover()
 			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 			defer cancel()
 			codex.CachedModels(ctx)
@@ -268,6 +279,7 @@ func Run() error {
 	}
 
 	go func() {
+		defer crashreport.Recover()
 		slog.Info("server listening", "addr", addr)
 		if err := app.Listen(addr); err != nil {
 			slog.Error("server stopped", "error", err)
@@ -413,6 +425,7 @@ func startDebugPprof() {
 		return
 	}
 	go func() {
+		defer crashreport.Recover()
 		slog.Info("pprof listening (loopback only)", "addr", addr)
 		if err := http.ListenAndServe(addr, nil); err != nil {
 			slog.Warn("pprof listener stopped", "error", err)

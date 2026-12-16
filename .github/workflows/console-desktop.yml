@@ -63,6 +63,9 @@ jobs:
       # natively on the runner. --locked fails loudly on dependency drift
       # instead of silently floating to a broken graph.
       - name: Package Console.app
+        env:
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          SENTRY_ENVIRONMENT: production
         run: >
           bash apps/desktop/scripts/build.sh
           --mode prod
@@ -120,6 +123,9 @@ jobs:
 
       - name: Package Console installer
         shell: pwsh
+        env:
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          SENTRY_ENVIRONMENT: production
         run: >
           ./apps/desktop/scripts/build.ps1
           -OutDir "$env:RUNNER_TEMP\dist"

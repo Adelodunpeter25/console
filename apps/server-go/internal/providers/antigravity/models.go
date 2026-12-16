@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 )
 
@@ -93,7 +94,10 @@ func CachedModels(ctx context.Context) []types.Model {
 	}
 	if len(stale) > 0 {
 		if !busy {
-			go discover()
+			go func() {
+				defer crashreport.Recover()
+				discover()
+			}()
 		}
 		return stale
 	}

@@ -12,6 +12,7 @@
 
 mod app_menu;
 mod assets;
+mod crash_reporting;
 mod keybindings;
 mod log_filter;
 mod menubar;
@@ -44,7 +45,11 @@ fn panic_log_dir() -> Option<std::path::PathBuf> {
 /// Install a panic hook that appends the message plus full backtrace to
 /// `panic.log` (and stderr). Never fails loudly.
 fn log_panics_to_file() {
-    std::panic::set_hook(Box::new(|info| {
+    // Keep the hook Sentry installed in `crash_reporting::init`; replacing it
+    // outright would stop panics from reaching Sentry.
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        previous(info);
         let backtrace = std::backtrace::Backtrace::force_capture();
         let thread = std::thread::current();
         let thread_name = thread.name().unwrap_or("<unnamed>").to_string();
@@ -107,6 +112,8 @@ fn main() {
     // every log:: call in the codebase is silently discarded.
     init_logging();
     log_build_identity();
+    // Must precede Tokio and GPUI so spawned threads inherit the Sentry hub.
+    let _sentry = crash_reporting::init();
 
     // One client per session. A second launch restores the existing window and
     // exits before Tokio/GPUI start, so it cannot hold the OAuth loopback port

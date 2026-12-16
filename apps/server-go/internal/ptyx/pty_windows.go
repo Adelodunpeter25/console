@@ -10,6 +10,7 @@ import (
 	"unicode/utf16"
 	"unsafe"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"golang.org/x/sys/windows"
 )
 
@@ -111,6 +112,7 @@ func startPTY(cmd *exec.Cmd, ws *Winsize) (*Term, error) {
 	}
 	exitCh := make(chan int, 1)
 	go func() {
+		defer crashreport.Recover()
 		defer func() {
 			windows.CloseHandle(pi.Process)
 			windows.CloseHandle(pi.Thread)

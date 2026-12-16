@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/stream"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 )
 
 // CacheTTLProvider is implemented by providers whose prompt cache expires
@@ -143,7 +144,10 @@ func replayRequest(provider Provider, req TurnRequest) error {
 	defer cancel()
 	turn := stream.New[Event]()
 	done := make(chan error, 1)
-	go func() { done <- provider.RunTurn(ctx, req, turn) }()
+	go func() {
+		defer crashreport.Recover()
+		done <- provider.RunTurn(ctx, req, turn)
+	}()
 	for {
 		event, err, ok := turn.Next()
 		if !ok {
@@ -158,6 +162,7 @@ func replayRequest(provider Provider, req TurnRequest) error {
 		case EventText, EventThinking, EventToolCall, EventUsage:
 			cancel()
 			go func() {
+				defer crashreport.Recover()
 				for {
 					if _, _, ok := turn.Next(); !ok {
 						return

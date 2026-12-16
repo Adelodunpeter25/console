@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/events"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 )
@@ -174,6 +175,7 @@ func (r *PortRegistry) registerDetected(port int, owner PortOwner, projectID str
 	r.mu.Unlock()
 
 	go func() {
+		defer crashreport.Recover()
 		defer func() {
 			r.mu.Lock()
 			delete(r.probing, port)
@@ -308,6 +310,7 @@ func (r *PortRegistry) createEntry(port int, owner *PortOwner, manual bool, proj
 	r.mu.Unlock()
 
 	go func() {
+		defer crashreport.Recover()
 		if err := server.Serve(ln); err != nil && err != http.ErrServerClosed {
 			slog.Warn("port proxy stopped", "port", port, "proxy", proxyPort, "error", err)
 		}
@@ -475,6 +478,7 @@ func (r *PortRegistry) CloseAll() {
 // StartReaper runs the background liveness sweep.
 func (r *PortRegistry) StartReaper(interval time.Duration) {
 	go func() {
+		defer crashreport.Recover()
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for range ticker.C {

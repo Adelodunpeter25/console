@@ -15,6 +15,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/systemprompt"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/titles"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/mcp"
 )
 
@@ -448,7 +449,10 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	// First user turn on a placeholder title: generate one in the
 	// background. Only applied if still generic.
 	if titles.IsGenericTitle(header.Title) && len(history) == 0 {
-		go s.generateTitle(sessionID, dto.Text, providerID, modelID, hub, pins)
+		go func() {
+			defer crashreport.Recover()
+			s.generateTitle(sessionID, dto.Text, providerID, modelID, hub, pins)
+		}()
 	}
 
 	events, err := agent.RunWithHistory(ctx, sessionID, history, user, agent.ToolDefs())

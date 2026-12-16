@@ -13,6 +13,7 @@
 fn main() {
     emit_git_sha();
     emit_build_number();
+    emit_build_config();
 
     #[cfg(windows)]
     {
@@ -27,6 +28,38 @@ fn main() {
         {
             panic!("failed to embed the Windows icon resource: {result}");
         }
+    }
+}
+
+// Sentry DSNs are build configuration, not source: CI and local builds can
+// supply them without committing credentials. `.env.local` is gitignored.
+fn emit_build_config() {
+    println!("cargo:rerun-if-env-changed=SENTRY_DSN");
+    println!("cargo:rerun-if-env-changed=SENTRY_ENVIRONMENT");
+    println!("cargo:rerun-if-changed=../../../.env.local");
+    let mut dsn = std::env::var("SENTRY_DSN").unwrap_or_default();
+    let mut env_name = std::env::var("SENTRY_ENVIRONMENT").unwrap_or_default();
+    if dsn.trim().is_empty() || env_name.trim().is_empty() {
+        if let Ok(local) = std::fs::read_to_string("../../../.env.local") {
+            for line in local.lines() {
+                let line = line.trim();
+                if let Some(value) = line.strip_prefix("SENTRY_DSN=") {
+                    if dsn.trim().is_empty() {
+                        dsn = value.trim().to_string();
+                    }
+                } else if let Some(value) = line.strip_prefix("SENTRY_ENVIRONMENT=") {
+                    if env_name.trim().is_empty() {
+                        env_name = value.trim().to_string();
+                    }
+                }
+            }
+        }
+    }
+    if !dsn.trim().is_empty() {
+        println!("cargo:rustc-env=CONSOLE_SENTRY_DSN={dsn}");
+    }
+    if !env_name.trim().is_empty() {
+        println!("cargo:rustc-env=CONSOLE_ENV_NAME={env_name}");
     }
 }
 

@@ -25,6 +25,7 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/run"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
@@ -73,7 +74,10 @@ func RegisterUploadRoutes(app *fiber.App, runs *run.Service) {
 		return c.JSON(fiber.Map{"success": true, "data": result})
 	})
 
-	go sweepUploads(utils.UploadsDir(), runs.SessionRecordExists)
+	go func() {
+		defer crashreport.Recover()
+		sweepUploads(utils.UploadsDir(), runs.SessionRecordExists)
+	}()
 }
 
 func writeUpload(sessionID string, file *multipart.FileHeader) (uploadResult, error) {

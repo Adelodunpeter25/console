@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/fasthttp/websocket"
 )
 
@@ -195,7 +196,10 @@ func (s *session) run(ctx context.Context) endInfo {
 	defer stop()
 
 	s.wg.Add(1)
-	go s.writer()
+	go func() {
+		defer crashreport.Recover()
+		s.writer()
+	}()
 
 	s.sendControl(controlMessage{
 		Type: "attach", Token: s.cfg.token, Transport: "ws", Routes: []string{serverRoute},
@@ -314,6 +318,7 @@ func (s *session) open(msg controlMessage) {
 
 	s.wg.Add(1)
 	go func() {
+		defer crashreport.Recover()
 		defer s.wg.Done()
 		s.serveChannel(ch)
 	}()
@@ -363,6 +368,7 @@ func (s *session) serveChannel(ch *channel) {
 
 	finished := make(chan struct{}, 2)
 	go func() { // visitor -> local server
+		defer crashreport.Recover()
 		_, _ = io.Copy(up, tlsConn)
 		if tcp, ok := up.(*net.TCPConn); ok {
 			_ = tcp.CloseWrite()
@@ -370,6 +376,7 @@ func (s *session) serveChannel(ch *channel) {
 		finished <- struct{}{}
 	}()
 	go func() { // local server -> visitor
+		defer crashreport.Recover()
 		_, _ = io.Copy(tlsConn, up)
 		_ = tlsConn.CloseWrite()
 		ch.closeWrite()
@@ -404,6 +411,7 @@ func (s *session) startHeartbeat(heartbeat, idle time.Duration) {
 	}
 	s.wg.Add(1)
 	go func() {
+		defer crashreport.Recover()
 		defer s.wg.Done()
 		ticker := time.NewTicker(heartbeat)
 		defer ticker.Stop()

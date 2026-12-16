@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 	"github.com/fsnotify/fsnotify"
@@ -75,7 +76,10 @@ func NewFsWatchService() (*FsWatchService, error) {
 		release:     make(map[string]*time.Timer),
 		idleRelease: defaultIdleRelease,
 	}
-	go s.loop()
+	go func() {
+		defer crashreport.Recover()
+		s.loop()
+	}()
 	return s, nil
 }
 

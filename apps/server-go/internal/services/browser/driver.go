@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/MoeForge/moego/json"
 	"github.com/chromedp/chromedp"
 )
@@ -73,6 +74,7 @@ func runWithTimeout(ctx context.Context, fn func() error) error {
 	}
 	done := make(chan error, 1)
 	go func() {
+		defer crashreport.Recover()
 		done <- fn()
 	}()
 	select {

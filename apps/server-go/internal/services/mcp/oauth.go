@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 	"golang.org/x/oauth2"
@@ -63,7 +64,10 @@ func (o *OAuthCoordinator) redirectURI() (string, error) {
 		mux.HandleFunc(callbackPath, o.handleCallback)
 		o.ln = ln
 		o.srv = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
-		go func() { _ = o.srv.Serve(ln) }()
+		go func() {
+			defer crashreport.Recover()
+			_ = o.srv.Serve(ln)
+		}()
 	}
 	return "http://" + o.ln.Addr().String() + callbackPath, nil
 }

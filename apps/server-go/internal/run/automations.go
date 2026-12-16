@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/automations"
 )
 
@@ -46,6 +47,7 @@ func (s *Service) StartAutomationScanner() func() {
 	failures := map[string]int{}
 
 	go func() {
+		defer crashreport.Recover()
 		defer close(done)
 		s.fireDueAutomations(time.Now(), failures)
 		ticker := time.NewTicker(AutomationScanInterval)
