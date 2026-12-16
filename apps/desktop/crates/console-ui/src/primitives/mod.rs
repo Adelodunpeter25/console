@@ -23,7 +23,8 @@ pub use animations::{
     ease_out_quad, interpolate_list_offset, lerp, lerp_px,
 };
 pub use context_menu::{
-    ReadAction, html_file_context_menu, session_context_menu, tab_context_menu, tab_menu_actions,
+    FileMenuActions, ReadAction, file_context_menu, session_context_menu, tab_context_menu,
+    tab_menu_actions,
 };
 pub use file_icons::{
     base_name, file_icon_for_language, file_icon_for_name, file_icon_for_path, file_type_icon,

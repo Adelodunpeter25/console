@@ -246,6 +246,9 @@ interface ConsoleApi {
 
     suspend fun readFileRaw(path: String): ByteArray
 
+    /** Raw bytes of any single file, for saving to the device's Downloads. */
+    suspend fun downloadFile(path: String): ByteArray
+
     /** Authenticated `/api/fs/file/media` URL for video/audio playback (token in query). */
     fun fsMediaUrl(path: String): String
 

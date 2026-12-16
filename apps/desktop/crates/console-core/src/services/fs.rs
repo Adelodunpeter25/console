@@ -307,6 +307,91 @@ impl FsService {
         }
     }
 
+    /// Download a single file to the local Downloads folder.
+    ///
+    /// The path may live on a remote server: the bytes always land in this
+    /// machine's Downloads folder, never beside the file on the server.
+    pub async fn download_file(&self, path: &str, filename: &str) -> Result<std::path::PathBuf> {
+        use std::io::Write;
+
+        let url = self.transport.url("/api/fs/file/download").await;
+        let resp = self
+            .transport
+            .client()
+            .get(&url)
+            .query(&[("path", path)])
+            .headers(self.transport.build_headers().await)
+            .send()
+            .await
+            .context("Failed to download file")?;
+        let status = resp.status();
+        if !status.is_success() {
+            let body = resp.text().await.unwrap_or_default();
+            return Err(anyhow!("Failed to download file (status {}): {}", status, body));
+        }
+
+        // Sanitize the server-supplied name: a path component or traversal here
+        // would let a remote file write outside Downloads.
+        let safe_name: String = std::path::Path::new(filename)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("download")
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_' || c == ' ' { c } else { '_' })
+            .collect();
+        let safe_name = if safe_name.is_empty() || safe_name == "." || safe_name == ".." {
+            "download".to_string()
+        } else {
+            safe_name
+        };
+
+        let dir = crate::utils::downloads_dir().unwrap_or_else(std::env::temp_dir);
+        std::fs::create_dir_all(&dir).context("Failed to create Downloads folder")?;
+        let dest = unique_path(&dir, &safe_name);
+        let bytes = resp.bytes().await.context("Failed to read download body")?;
+        let mut file = std::fs::File::create(&dest).context("Failed to create download file")?;
+        file.write_all(&bytes).context("Failed to write download file")?;
+        Ok(dest)
+    }
+
+    /// Delete a directory (recursively) through `DELETE /api/fs/dir`.
+    pub async fn delete_dir(&self, path: &str) -> Result<()> {
+        let url = self.transport.url("/api/fs/dir").await;
+        let resp = self
+            .transport
+            .client()
+            .delete(&url)
+            .query(&[("path", path)])
+            .headers(self.transport.build_headers().await)
+            .send()
+            .await
+            .context("Failed to delete directory")?;
+        if !resp.status().is_success() {
+            let body = resp.text().await.unwrap_or_default();
+            return Err(anyhow!("Failed to delete directory: {}", body));
+        }
+        Ok(())
+    }
+
+    /// Delete a single file through `DELETE /api/fs/file`.
+    pub async fn delete_file(&self, path: &str) -> Result<()> {
+        let url = self.transport.url("/api/fs/file").await;
+        let resp = self
+            .transport
+            .client()
+            .delete(&url)
+            .query(&[("path", path)])
+            .headers(self.transport.build_headers().await)
+            .send()
+            .await
+            .context("Failed to delete file")?;
+        if !resp.status().is_success() {
+            let body = resp.text().await.unwrap_or_default();
+            return Err(anyhow!("Failed to delete file: {}", body));
+        }
+        Ok(())
+    }
+
     /// URL for `GET /api/fs/file/media?path=...`, used by embedded players and
     /// webviews that cannot attach the bearer header (WKWebView, HTML media
     /// tags). The token travels in the query string — the server accepts it
@@ -496,6 +581,27 @@ impl FsService {
         }
     }
 }
+/// Pick a non-clobbering destination: `name.txt`, then `name (2).txt`, etc.
+fn unique_path(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
+    let candidate = dir.join(name);
+    if !candidate.exists() {
+        return candidate;
+    }
+    let path = std::path::Path::new(name);
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or(name);
+    let ext = path.extension().and_then(|e| e.to_str());
+    for n in 2.. {
+        let candidate = match ext {
+            Some(ext) => dir.join(format!("{} ({}).{}", stem, n, ext)),
+            None => dir.join(format!("{} ({})", stem, n)),
+        };
+        if !candidate.exists() {
+            return candidate;
+        }
+    }
+    unreachable!()
+}
+
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub struct RawFileError {
     #[serde(default)]

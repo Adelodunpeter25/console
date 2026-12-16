@@ -442,6 +442,7 @@ object AppContainer {
                 servers = settingsServers,
                 router = chatServerRouter,
                 fsState = fsStateHolder,
+                httpClient = httpClient,
             )
         assistRepository = AssistRepository(servers = settingsServers, router = chatServerRouter)
         usageRepository =

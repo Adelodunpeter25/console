@@ -883,6 +883,22 @@ impl ConsoleDesktopApp {
                     app.update(cx, |this, cx| this.open_file_tab(path, cx));
                 }
             });
+        let entity_download = entity.clone();
+        let on_download: Rc<dyn Fn(String, &mut Window, &mut App)> =
+            Rc::new(move |path, _w, cx| {
+                if let Some(app) = entity_download.upgrade() {
+                    app.update(cx, |this, cx| this.download_file_tree_file(path, cx));
+                }
+            });
+        let entity_delete = entity.clone();
+        let on_delete: Rc<dyn Fn(String, bool, &mut Window, &mut App)> =
+            Rc::new(move |path, is_dir, _w, cx| {
+                if let Some(app) = entity_delete.upgrade() {
+                    app.update(cx, |this, cx| {
+                        this.delete_file_tree_entry(path, is_dir, cx)
+                    });
+                }
+            });
         let scroll_handle = self
             .file_tree_scrolls
             .entry(tab_id.clone())
@@ -905,6 +921,8 @@ impl ConsoleDesktopApp {
                         on_select_file,
                     )
                     .on_open_browser(Some(on_open_browser))
+                    .on_download(Some(on_download))
+                    .on_delete(Some(on_delete))
                     .track_scroll(scroll_handle),
                 ),
             )

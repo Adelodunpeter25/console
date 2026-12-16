@@ -732,6 +732,8 @@ class OkHttpConsoleApi(
 
     override suspend fun readFileRaw(path: String): ByteArray = withContext(Dispatchers.IO) { http.getBytes("/api/fs/file/raw", mapOf("path" to path)) }
 
+    override suspend fun downloadFile(path: String): ByteArray = withContext(Dispatchers.IO) { http.getBytes("/api/fs/file/download", mapOf("path" to path)) }
+
     override fun fsMediaUrl(path: String): String = http.mediaUrl(path)
 
     override fun fsHtmlUrl(

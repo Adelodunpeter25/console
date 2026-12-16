@@ -309,4 +309,146 @@ impl ConsoleDesktopApp {
         )
         .detach();
     }
+    /// Download one file from the server into this machine's Downloads folder.
+    /// Works even when the file lives on a remote machine.
+    pub fn download_file_tree_file(&mut self, path: String, cx: &mut Context<Self>) {
+        let client = self.client_for_desk();
+        let name = std::path::Path::new(&path)
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "download".into());
+        let entity = cx.entity().downgrade();
+        cx.spawn(async move |_, cx| {
+            let result = client.fs.download_file(&path, &name).await;
+            let _ = cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        match result {
+                            Ok(dest) => {
+                                let where_ = dest.to_string_lossy().into_owned();
+                                this.show_info_prompt(
+                                    format!("Downloaded {name}"),
+                                    format!("Saved to {where_}"),
+                                    cx,
+                                );
+                            }
+                            Err(err) => this.set_error(format!("Couldn't download {name}: {err}"), cx),
+                        }
+                    });
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Delete a file or folder. `is_dir` picks the directory endpoint and makes
+    /// the confirmation spell out that everything inside will be removed.
+    pub fn delete_file_tree_entry(
+        &mut self,
+        path: String,
+        is_dir: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let name = std::path::Path::new(&path)
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| path.clone());
+        let message = if is_dir {
+            format!("Delete \"{name}\" and everything in it? This can't be undone.")
+        } else {
+            format!("Delete \"{name}\"? This can't be undone.")
+        };
+
+        let Some(handle) = cx.active_window() else {
+            log::warn!("No active window to confirm deleting {path}; leaving it alone.");
+            return;
+        };
+        let entity = cx.entity().downgrade();
+        let delete_path = path.clone();
+        cx.defer(move |cx| {
+            let _ = handle.update(cx, |_, window, cx| {
+                let reply = window.prompt(
+                    gpui::PromptLevel::Warning,
+                    &message,
+                    None,
+                    &["Delete", "Cancel"],
+                    cx,
+                );
+                cx.spawn(async move |cx| {
+                    let Ok(answer) = reply.await else {
+                        return;
+                    };
+                    if answer != 0 {
+                        return;
+                    }
+                    let Some(app) = entity.upgrade() else {
+                        return;
+                    };
+                    app.update(cx, |this, cx| {
+                        this.perform_file_tree_delete(delete_path, is_dir, cx);
+                    });
+                })
+                .detach();
+            });
+        });
+    }
+
+    /// The confirmed half of [`Self::delete_file_tree_entry`].
+    fn perform_file_tree_delete(&mut self, path: String, is_dir: bool, cx: &mut Context<Self>) {
+        let client = self.client_for_desk();
+        let entity = cx.entity().downgrade();
+        let close_id = if is_dir { None } else { Some(format!("file:{path}")) };
+        cx.spawn(async move |_, cx| {
+            let result = if is_dir {
+                client.fs.delete_dir(&path).await
+            } else {
+                client.fs.delete_file(&path).await
+            };
+            let _ = cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        if let Err(err) = result {
+                            this.set_error(format!("Couldn't delete: {err}"), cx);
+                            return;
+                        }
+                        // Close any open tab on the deleted file: otherwise it
+                        // shows a stale buffer for a path that no longer exists.
+                        if let Some(tab_id) = close_id {
+                            let panes = this
+                                .workspace_root
+                                .leaves()
+                                .iter()
+                                .filter(|leaf| leaf.tabs.iter().any(|t| t.id() == tab_id))
+                                .map(|leaf| (leaf.id.clone(), tab_id.clone()))
+                                .collect::<Vec<_>>();
+                            for (pane_id, tab_id) in panes {
+                                this.close_tab_and_sync_pane(&pane_id, &tab_id, cx);
+                            }
+                        }
+                        this.refresh_file_tree(cx);
+                    });
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// A one-button, non-destructive native prompt used for transient feedback
+    /// such as a completed download.
+    fn show_info_prompt(&self, message: String, detail: String, cx: &mut Context<Self>) {
+        let Some(handle) = cx.active_window() else {
+            return;
+        };
+        cx.defer(move |cx| {
+            let _ = handle.update(cx, |_, window, cx| {
+                let _ = window.prompt(
+                    gpui::PromptLevel::Info,
+                    &message,
+                    Some(&detail),
+                    &["OK"],
+                    cx,
+                );
+            });
+        });
+    }
 }

@@ -38,6 +38,9 @@ import androidx.compose.ui.unit.sp
 import com.console.mobile.AppContainer
 import com.console.mobile.SharedNative.GitBadgeInfo
 import com.console.mobile.core.util.SEARCH_DEBOUNCE_MS
+import com.console.mobile.core.util.saveToDownloads
+import com.console.mobile.ui.components.ConfirmButton
+import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.core.util.closestMatch
 import com.console.mobile.core.util.isBareFileName
 import com.console.mobile.core.util.openInBrowser
@@ -85,6 +88,7 @@ fun FilesScreen(onBack: () -> Unit) {
     val preview = rememberFilePreviewState()
     val serverId = context.serverId
     val projectRoot = context.projectRoot
+    val androidContext = LocalContext.current
 
     var searchQuery by remember { mutableStateOf("") }
     var searchOpen by remember { mutableStateOf(false) }
@@ -228,6 +232,73 @@ fun FilesScreen(onBack: () -> Unit) {
             gitBadges = loadGitBadges(context.api, projectRoot)
         }
     }
+
+    // Keep the tree live: the server debounces fs events, so any change (an
+    // agent edit, a delete, a file pulled in from another device) relists here
+    // without the user having to pull to refresh.
+    LaunchedEffect(projectRoot, serverId) {
+        if (projectRoot == null || serverId == null) return@LaunchedEffect
+        runCatching {
+            AppContainer.fsRepository.watch(serverId, projectRoot).collect {
+                refreshTree()
+            }
+        }
+    }
+
+    fun downloadFile(entry: FsTreeEntry) {
+        val server = serverId ?: return
+        scope.launch {
+            try {
+                val bytes = withContext(Dispatchers.IO) {
+                    AppContainer.fsRepository.downloadFile(server, entry.path)
+                }
+                val saved = withContext(Dispatchers.IO) { saveToDownloads(androidContext, entry.name, bytes) }
+                confirmAlert("Downloaded ${saved.displayName}", "Saved to Downloads.")
+            } catch (e: Exception) {
+                confirmAlert("Couldn't download ${entry.name}", e.message ?: "Try again.")
+            }
+        }
+    }
+
+    fun deleteEntry(entry: FsTreeEntry) {
+        val server = serverId ?: return
+        val message =
+            if (entry.is_dir) {
+                "Delete \"${entry.name}\" and everything in it? This can't be undone."
+            } else {
+                "Delete \"${entry.name}\"? This can't be undone."
+            }
+        confirmAlert(
+            title = "Delete",
+            message = message,
+            buttons = listOf(
+                ConfirmButton("Cancel", cancel = true),
+                ConfirmButton("Delete", destructive = true, onPress = {
+                    scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) {
+                                if (entry.is_dir) {
+                                    AppContainer.fsRepository.deleteDirectory(server, entry.path)
+                                } else {
+                                    AppContainer.fsRepository.deleteFile(server, entry.path)
+                                }
+                            }
+                            refreshTree()
+                        } catch (e: Exception) {
+                            confirmAlert("Couldn't delete ${entry.name}", e.message ?: "Try again.")
+                        }
+                    }
+                }),
+            ),
+        )
+    }
+
+    val rowActions = FileTreeRowActions(
+        onDownload = ::downloadFile,
+        onDelete = ::deleteEntry,
+        onOpenHtmlBrowser = { e -> selectFile(e.path, e.size) },
+        onOpenHtmlEditor = { e -> selectFile(e.path, e.size, forceEditor = true) },
+    )
 
     // A link in chat asked for this file: open it once the project is known.
     val pendingFile = context.pendingFilePath
@@ -435,9 +506,9 @@ fun FilesScreen(onBack: () -> Unit) {
                                         selected = false,
                                         expanded = false,
                                         badge = gitBadges[r.path],
+                                        actions = rowActions,
                                         onPressDir = { toggleDir(r.path) },
                                         onPressFile = { selectFile(r.path, null) },
-                                        onOpenHtmlEditor = { selectFile(r.path, null, forceEditor = true) },
                                         subtitle = searchSubtitle(context.relativePath(r.path)),
                                     )
                                 }
@@ -456,18 +527,9 @@ fun FilesScreen(onBack: () -> Unit) {
                                     selected = e?.let { selectedPath == it.path } ?: false,
                                     expanded = e?.let { expanded.contains(it.path) } ?: false,
                                     badge = e?.let { gitBadges[it.path] },
+                                    actions = rowActions,
                                     onPressDir = { e?.let { toggleDir(it.path) } },
                                     onPressFile = { e?.let { selectFile(it.path, it.size, previewKind = it.preview_kind) } },
-                                    onOpenHtmlEditor = {
-                                        e?.let {
-                                            selectFile(
-                                                it.path,
-                                                it.size,
-                                                forceEditor = true,
-                                                previewKind = it.preview_kind,
-                                            )
-                                        }
-                                    },
                                 )
                             }
                         }

@@ -1,7 +1,8 @@
 package com.console.mobile.feature.files
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,9 +39,11 @@ import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.ChevronRight
 import io.github.lyxnx.compose.ui.tablericons.outline.ChevronUp
 import io.github.lyxnx.compose.ui.tablericons.outline.Code
+import io.github.lyxnx.compose.ui.tablericons.outline.Download
 import io.github.lyxnx.compose.ui.tablericons.outline.Folder
 import io.github.lyxnx.compose.ui.tablericons.outline.FolderOpen
 import io.github.lyxnx.compose.ui.tablericons.outline.Globe
+import io.github.lyxnx.compose.ui.tablericons.outline.Trash
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -111,6 +114,16 @@ internal fun flattenTree(
     return out
 }
 
+/**,
+ * Callbacks the tree rows need beyond plain navigation.
+ */
+internal data class FileTreeRowActions(
+    val onDownload: (FsTreeEntry) -> Unit,
+    val onDelete: (FsTreeEntry) -> Unit,
+    val onOpenHtmlBrowser: (FsTreeEntry) -> Unit = {},
+    val onOpenHtmlEditor: (FsTreeEntry) -> Unit = {},
+)
+
 /** One flattened tree row, including the placeholder rows for loading and empty folders. */
 @Composable
 internal fun FlatTreeRow(
@@ -118,9 +131,9 @@ internal fun FlatTreeRow(
     selected: Boolean,
     expanded: Boolean,
     badge: GitBadgeInfo?,
+    actions: FileTreeRowActions,
     onPressDir: () -> Unit,
     onPressFile: () -> Unit,
-    onOpenHtmlEditor: () -> Unit,
 ) {
     when (row.kind) {
         TreeKind.Loading ->
@@ -156,14 +169,15 @@ internal fun FlatTreeRow(
                 selected = selected,
                 expanded = expanded,
                 badge = badge,
+                actions = actions,
                 onPressDir = onPressDir,
                 onPressFile = onPressFile,
-                onOpenHtmlEditor = onOpenHtmlEditor,
             )
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun TreeRowEntry(
     entry: FsTreeEntry,
@@ -171,26 +185,30 @@ internal fun TreeRowEntry(
     selected: Boolean,
     expanded: Boolean,
     badge: GitBadgeInfo?,
+    actions: FileTreeRowActions,
     onPressDir: () -> Unit,
     onPressFile: () -> Unit,
-    onOpenHtmlEditor: () -> Unit = onPressFile,
     subtitle: String? = null,
 ) {
     val isHtml = !entry.is_dir && isHtmlFileName(entry.name)
-    var htmlMenuOpen by remember { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
     Box(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier =
                 Modifier
                     .fillMaxWidth()
                     .background(if (selected) Color.White.copy(alpha = 0.06f) else Color.Transparent)
-                    .clickable {
-                        when {
-                            entry.is_dir -> onPressDir()
-                            isHtml -> htmlMenuOpen = true
-                            else -> onPressFile()
-                        }
-                    }.padding(start = (16 + depth * 18).dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+                    .combinedClickable(
+                        onClick = {
+                            when {
+                                entry.is_dir -> onPressDir()
+                                isHtml -> menuOpen = true
+                                else -> onPressFile()
+                            }
+                        },
+                        onLongClick = { menuOpen = true },
+                    )
+                    .padding(start = (16 + depth * 18).dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (entry.is_dir) {
@@ -250,25 +268,44 @@ internal fun TreeRowEntry(
                 )
             }
         }
-        if (isHtml) {
-            OverflowMenu(expanded = htmlMenuOpen, onDismissRequest = { htmlMenuOpen = false }) {
+        if (menuOpen) {
+            FileActionSheet(entry = entry, actions = actions, onDismiss = { menuOpen = false })
+        }
+    }
+}
+
+/** Long-press actions for one tree row. Files open/download/delete; folders only delete. */
+@Composable
+private fun FileActionSheet(
+    entry: FsTreeEntry,
+    actions: FileTreeRowActions,
+    onDismiss: () -> Unit,
+) {
+    OverflowMenu(expanded = true, onDismissRequest = onDismiss) {
+        if (!entry.is_dir) {
+            if (isHtmlFileName(entry.name)) {
                 OverflowMenuItem(
                     label = "Open in editor",
                     icon = TablerIcons.Outline.Code,
-                    onClick = {
-                        htmlMenuOpen = false
-                        onOpenHtmlEditor()
-                    },
+                    onClick = { onDismiss(); actions.onOpenHtmlEditor(entry) },
                 )
                 OverflowMenuItem(
                     label = "Open in browser",
                     icon = TablerIcons.Outline.Globe,
-                    onClick = {
-                        htmlMenuOpen = false
-                        onPressFile()
-                    },
+                    onClick = { onDismiss(); actions.onOpenHtmlBrowser(entry) },
                 )
             }
+            OverflowMenuItem(
+                label = "Download",
+                icon = TablerIcons.Outline.Download,
+                onClick = { onDismiss(); actions.onDownload(entry) },
+            )
         }
+        OverflowMenuItem(
+            label = "Delete",
+            icon = TablerIcons.Outline.Trash,
+            destructive = true,
+            onClick = { onDismiss(); actions.onDelete(entry) },
+        )
     }
 }

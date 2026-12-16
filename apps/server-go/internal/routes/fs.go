@@ -14,8 +14,12 @@ import (
 	fssvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/fs"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/htmlrender"
 	"github.com/MoeForge/moego/json"
+	"mime"
+	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -330,6 +334,33 @@ func RegisterFsRoutes(app *fiber.App, fs *fssvc.FsService, watch *fssvc.FsWatchS
 		c.Set("Cache-Control", "private, max-age=30")
 		c.Set("ETag", etag)
 		return c.Send(data)
+	})
+
+	// GET /api/fs/file/download — raw bytes of any single file, streamed with an
+	// attachment disposition so a browser or webview saves it to disk instead of
+	// trying to render it. Unlike /file/raw this has no type or size gate.
+	h.Get("/file/download", func(c *fiber.Ctx) error {
+		filePath := c.Query("path")
+		if filePath == "" {
+			return fail(c, fiber.StatusBadRequest, fmt.Errorf("Query parameter 'path' is required."))
+		}
+		filePath = fssvc.ResolvePath(filePath)
+		info, err := os.Stat(filePath)
+		if err != nil {
+			return fail(c, fiber.StatusBadRequest, err)
+		}
+		if info.IsDir() {
+			return fail(c, fiber.StatusBadRequest, fmt.Errorf("%q is a directory.", filepath.Base(filePath)))
+		}
+		name := filepath.Base(filePath)
+		contentType := mime.TypeByExtension(strings.ToLower(filepath.Ext(name)))
+		if contentType == "" {
+			contentType = "application/octet-stream"
+		}
+		c.Set("Content-Type", contentType)
+		c.Set("Content-Disposition", "attachment; filename*=UTF-8''"+url.PathEscape(name))
+		c.Set("X-Content-Type-Options", "nosniff")
+		return c.SendFile(filePath)
 	})
 
 	// GET /api/fs/file/media — video/audio/PDF bytes with Range support so

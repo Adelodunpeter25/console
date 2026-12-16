@@ -72,6 +72,8 @@ pub struct FileTreeView {
     git_badges: Rc<HashMap<String, GitBadge>>,
     on_select_file: Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
     on_open_browser: Option<Rc<dyn Fn(String, &mut Window, &mut App) + 'static>>,
+    on_download: Option<Rc<dyn Fn(String, &mut Window, &mut App) + 'static>>,
+    on_delete: Option<Rc<dyn Fn(String, bool, &mut Window, &mut App) + 'static>>,
     scroll_handle: Option<ScrollHandle>,
 }
 
@@ -94,6 +96,8 @@ impl FileTreeView {
             git_badges,
             on_select_file,
             on_open_browser: None,
+            on_download: None,
+            on_delete: None,
             scroll_handle: None,
         }
     }
@@ -103,6 +107,22 @@ impl FileTreeView {
         handler: Option<Rc<dyn Fn(String, &mut Window, &mut App) + 'static>>,
     ) -> Self {
         self.on_open_browser = handler;
+        self
+    }
+
+    pub fn on_download(
+        mut self,
+        handler: Option<Rc<dyn Fn(String, &mut Window, &mut App) + 'static>>,
+    ) -> Self {
+        self.on_download = handler;
+        self
+    }
+
+    pub fn on_delete(
+        mut self,
+        handler: Option<Rc<dyn Fn(String, bool, &mut Window, &mut App) + 'static>>,
+    ) -> Self {
+        self.on_delete = handler;
         self
     }
 
@@ -119,6 +139,8 @@ impl FileTreeView {
         on_toggle_folder: &Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
         on_select_file: &Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
         on_open_browser: &Option<Rc<dyn Fn(String, &mut Window, &mut App) + 'static>>,
+        on_download: &Option<Rc<dyn Fn(String, &mut Window, &mut App) + 'static>>,
+        on_delete: &Option<Rc<dyn Fn(String, bool, &mut Window, &mut App) + 'static>>,
         theme: &Theme,
         search_query: &str,
         git_badges: &HashMap<String, GitBadge>,
@@ -237,26 +259,48 @@ impl FileTreeView {
                     .is_some_and(|ext| {
                         ext.eq_ignore_ascii_case("html") || ext.eq_ignore_ascii_case("htm")
                     });
-            let element: gpui::AnyElement = if is_html {
-                let p_browser = node_path.clone();
-                let p_editor = node_path;
-                let on_browser = on_open_browser.clone();
-                let on_editor_for_browser = on_select.clone();
-                let on_editor_direct = on_select.clone();
-                crate::primitives::html_file_context_menu(
+
+            // Files get the full menu; folders only get Delete (recursive).
+            let element: gpui::AnyElement = if let Some(on_delete) = on_delete {
+                let p = node_path.clone();
+                let on_editor = on_select.clone();
+                let on_browser = if is_html {
+                    on_open_browser.clone().or_else(|| Some(on_select.clone()))
+                } else {
+                    None
+                };
+                let on_download = on_download.clone();
+                let on_delete = on_delete.clone();
+                let browser_path = p.clone();
+                let editor_path = p.clone();
+                let download_path = p.clone();
+                let delete_path = p.clone();
+                let delete_is_dir = is_dir;
+                crate::primitives::file_context_menu(
                     row,
-                    format!("html-tree-item-{}", path),
+                    format!("file-tree-item-menu-{}", path),
                     window,
                     cx,
-                    move |w, cx| {
-                        if let Some(h) = &on_browser {
-                            h(p_browser.clone(), w, cx);
-                        } else {
-                            on_editor_for_browser(p_browser.clone(), w, cx);
-                        }
-                    },
-                    move |w, cx| {
-                        on_editor_direct(p_editor.clone(), w, cx);
+                    crate::primitives::FileMenuActions {
+                        is_dir,
+                        on_open_editor: Box::new(move |w, cx| {
+                            on_editor(editor_path.clone(), w, cx)
+                        }),
+                        on_open_browser: on_browser.map(|handler| {
+                            Box::new(move |w: &mut Window, cx: &mut App| {
+                                handler(browser_path.clone(), w, cx)
+                            })
+                                as Box<dyn Fn(&mut Window, &mut App) + 'static>
+                        }),
+                        on_download: match on_download {
+                            Some(handler) => Box::new(move |w, cx| {
+                                handler(download_path.clone(), w, cx)
+                            }),
+                            None => Box::new(|_, _| {}),
+                        },
+                        on_delete: Box::new(move |w, cx| {
+                            on_delete(delete_path.clone(), delete_is_dir, w, cx)
+                        }),
                     },
                 )
             } else {
@@ -275,6 +319,8 @@ impl FileTreeView {
                     on_toggle_folder,
                     on_select_file,
                     on_open_browser,
+                    on_download,
+                    on_delete,
                     theme,
                     search_query,
                     git_badges,
@@ -378,6 +424,8 @@ impl RenderOnce for FileTreeView {
                 &self.on_toggle_folder,
                 &self.on_select_file,
                 &self.on_open_browser,
+                &self.on_download,
+                &self.on_delete,
                 &theme,
                 &self.search_query,
                 &self.git_badges,
