@@ -1,23 +1,13 @@
 //! Crash reporting to Sentry.
 //!
 //! The DSN is injected at build time from `SENTRY_DSN` (or a gitignored
-//! `.env.local`), never committed. A build without a DSN simply does not
-//! report, so forks and local builds are silent.
-
-use std::sync::atomic::{AtomicBool, Ordering};
-
-static ENABLED: AtomicBool = AtomicBool::new(false);
-
-fn dsn() -> Option<&'static str> {
-    let value = option_env!("CONSOLE_SENTRY_DSN").unwrap_or("").trim();
-    (!value.is_empty()).then_some(value)
-}
+//! `.env.local`), never committed. A build without a DSN does not report.
 
 /// Build-time Sentry options; the DSN and environment are fixed per build.
 pub fn options() -> sentry::ClientOptions {
     let mut options = sentry::ClientOptions::new();
-    if let Some(dsn) = dsn() {
-        options.dsn = dsn.parse().ok();
+    if let Some(dsn) = option_env!("CONSOLE_SENTRY_DSN").filter(|dsn| !dsn.trim().is_empty()) {
+        options.dsn = dsn.trim().parse().ok();
     }
     options.release = Some(release_name().into());
     options.environment = Some(
@@ -30,9 +20,6 @@ pub fn options() -> sentry::ClientOptions {
     // Stack traces can carry home paths, server URLs and iroh node IDs; none
     // of those should leave the machine in a crash report.
     options = options.before_send(|mut event| {
-        if !enabled() {
-            return None;
-        }
         if let Some(message) = event.message.as_mut() {
             *message = scrub(message);
         }
@@ -48,26 +35,7 @@ pub fn options() -> sentry::ClientOptions {
 
 /// Called once from `main`, before any threads or the async runtime start.
 pub fn init() -> sentry::ClientInitGuard {
-    let guard = sentry::init(options());
-    ENABLED.store(dsn().is_some(), Ordering::Relaxed);
-    guard
-}
-
-pub fn set_enabled(enabled: bool) {
-    ENABLED.store(enabled && dsn().is_some(), Ordering::Relaxed);
-}
-
-pub fn enabled() -> bool {
-    ENABLED.load(Ordering::Relaxed)
-}
-
-/// Report a handled error. Returns the Sentry event id when reported.
-pub fn capture_error(error: &dyn std::error::Error) -> Option<String> {
-    if !enabled() {
-        return None;
-    }
-    let id = sentry::capture_error(error);
-    Some(id.to_string())
+    sentry::init(options())
 }
 
 fn release_name() -> String {

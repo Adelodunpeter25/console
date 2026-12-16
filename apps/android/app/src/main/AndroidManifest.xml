@@ -19,6 +19,11 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.ConsoleMobile"
         android:usesCleartextTraffic="true">
+        <!-- Sentry starts from ConsoleApplication, only when a DSN is built in. The
+             SDK's own provider would throw at launch on builds without one. -->
+        <meta-data
+            android:name="io.sentry.auto-init"
+            android:value="false" />
 
         <!--
             The QR scanner's own activity is locked to sensorLandscape, so

@@ -130,6 +130,9 @@ jobs:
 
       - name: Build the release APK
         working-directory: apps/android
+        env:
+          SENTRY_DSN_ANDROID: ${{ secrets.SENTRY_DSN_ANDROID }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: ./gradlew assembleRelease -PbuildNumber=${{ github.run_number }}
 
       # The app runs without the library (every shared function goes inert), so

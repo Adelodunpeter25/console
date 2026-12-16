@@ -1425,18 +1425,11 @@ impl Render for SettingsWindow {
                             app.update(cx, |app_state, cx| app_state.install_update(cx));
                         }
                     });
-                let on_crash_change: Rc<dyn Fn(bool, &mut Window, &mut App) + 'static> =
-                    Rc::new(|enabled, _window, cx| {
-                        crate::crash_preference::save(enabled);
-                        crate::crash_reporting::set_enabled(enabled);
-                    });
                 UpdatesPage {
                     installed_build: crate::state::updates::installed_build(),
                     status: app.update.read(cx).status.clone(),
                     on_check,
                     on_install,
-                    crash_reporting: crate::crash_reporting::enabled(),
-                    on_crash_reporting_change: on_crash_change,
                 }
                 .into_any_element()
             }

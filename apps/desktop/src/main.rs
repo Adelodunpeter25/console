@@ -12,7 +12,6 @@
 
 mod app_menu;
 mod assets;
-mod crash_preference;
 mod crash_reporting;
 mod keybindings;
 mod log_filter;
@@ -115,7 +114,6 @@ fn main() {
     log_build_identity();
     // Must precede Tokio and GPUI so spawned threads inherit the Sentry hub.
     let _sentry = crash_reporting::init();
-    crash_reporting::set_enabled(crash_preference::load());
 
     // One client per session. A second launch restores the existing window and
     // exits before Tokio/GPUI start, so it cannot hold the OAuth loopback port

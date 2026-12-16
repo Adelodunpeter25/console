@@ -22,9 +22,7 @@ class ConsoleApplication : Application() {
         super.onCreate()
         AppForegroundTracker.register(this)
         AppContainer.initialize(this)
-        com.console.mobile.core.diagnostics.CrashReporting.start(this) {
-            AppContainer.preferencesStore.crashReportingEnabled
-        }
+        com.console.mobile.core.diagnostics.CrashReporting.start(this)
         // Going to background flushes pending draft pushes now: the process may
         // be killed before the debounce fires and the latest typing lost.
         appScope.launch {

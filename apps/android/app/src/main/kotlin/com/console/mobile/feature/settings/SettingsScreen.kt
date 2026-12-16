@@ -135,7 +135,6 @@ private fun SettingsLanding(
                     NavRow(icon = TablerIcons.Outline.Folder, title = "Projects") { onOpen(SettingsSection.Projects) }
                     NavRow(icon = TablerIcons.Outline.Trash, title = "Deleted Chats") { onOpen(SettingsSection.DeletedChats) }
                 }
-                CrashReportingSection()
                 AppUpdateSection()
             }
             PageHeader(

@@ -28,9 +28,6 @@ pub struct UpdatesPage {
     pub status: UpdateStatus,
     pub on_check: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
     pub on_install: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
-    /// Whether crash reports are sent, and the callback to change it.
-    pub crash_reporting: bool,
-    pub on_crash_reporting_change: Rc<dyn Fn(bool, &mut Window, &mut App) + 'static>,
 }
 
 impl RenderOnce for UpdatesPage {
@@ -102,50 +99,6 @@ impl RenderOnce for UpdatesPage {
                         theme.text_secondary
                     })
                     .child(summary),
-            )
-            .child(
-                div()
-                    .p(px(12.0))
-                    .rounded(px(8.0))
-                    .border_1()
-                    .border_color(theme.border)
-                    .bg(theme.surface)
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(12.0))
-                    .child(
-                        div().flex().flex_col().gap(px(4.0)).child(
-                            div()
-                                .text_size(px(13.0))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(theme.text)
-                                .child("Send crash reports"),
-                        ).child(
-                            div()
-                                .text_size(px(11.5))
-                                .text_color(theme.text_secondary)
-                                .child("Sends crash details to help fix bugs. No chats, files or keys."),
-                        ),
-                    )
-                    .child({
-                        let enabled = self.crash_reporting;
-                        let on_change = self.on_crash_reporting_change.clone();
-                        div()
-                            .id("crash-reporting-toggle")
-                            .cursor_pointer()
-                            .rounded(px(6.0))
-                            .border_1()
-                            .border_color(if enabled { theme.accent } else { theme.border })
-                            .bg(if enabled { theme.accent } else { theme.surface })
-                            .px(px(10.0))
-                            .py(px(4.0))
-                            .text_size(px(11.0))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(if enabled { theme.on_inverse } else { theme.text_secondary })
-                            .child(if enabled { "On" } else { "Off" })
-                            .on_click(move |_event, window, cx| on_change(!enabled, window, cx))
-                    }),
             )
             .child(
                 div().flex().child(

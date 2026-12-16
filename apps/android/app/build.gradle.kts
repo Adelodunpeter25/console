@@ -153,6 +153,20 @@ wire {
     }
 }
 
+// Uploads ProGuard/R8 mappings for release builds so production stack traces
+// are readable. The token is read from SENTRY_AUTH_TOKEN, never written here.
+sentry {
+    org = "adelodun-peter"
+    projectName = "console-android"
+    authToken = System.getenv("SENTRY_AUTH_TOKEN")
+    includeProguardMapping = true
+    autoUploadProguardMapping = System.getenv("SENTRY_AUTH_TOKEN") != null
+    includeSourceContext = true
+    tracingInstrumentation {
+        enabled = false
+    }
+}
+
 kotlin {
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
