@@ -456,6 +456,7 @@ class SessionRepository(
             withContext(Dispatchers.IO) {
                 api.createSession(
                     CreateSessionDto(
+                        clearProject = view.projectCleared,
                         cwd = view.sessionCwd,
                         projectId = view.projectId,
                         modelId = view.sessionModelId,
@@ -540,7 +541,12 @@ class SessionRepository(
 
     /** Remember a launched chat's project so the next new chat starts there. */
     private fun noteLastChatProject(projectId: String?, serverId: String) {
-        if (projectId.isNullOrBlank()) return
+        if (projectId.isNullOrBlank()) {
+            // A "No project" chat is the last pick too; keeping the older
+            // project would bring it back on a cold start.
+            preferencesStore.lastChatProjectId = null
+            return
+        }
         preferencesStore.lastChatProjectId = projectId
         appState.setSelectedProjectId(projectId)
         AppContainer.lastChatServerId = serverId
@@ -566,7 +572,16 @@ class SessionRepository(
         val view = sessions.getView(id)
         val next =
             when {
-                dto.clearProject -> view.copy(sessionCwd = null, projectId = null, projectCleared = true)
+                // No folder means no worktree to cut from, and the server refuses one.
+                dto.clearProject ->
+                    view.copy(
+                        sessionCwd = null,
+                        projectId = null,
+                        projectCleared = true,
+                        worktreePending = false,
+                        worktreeBase = null,
+                        worktreeBranch = null,
+                    )
                 // A project pick carries the id, not just the folder: a
                 // worktree chat's cwd moves outside the project path, so the
                 // id is what survives the move.

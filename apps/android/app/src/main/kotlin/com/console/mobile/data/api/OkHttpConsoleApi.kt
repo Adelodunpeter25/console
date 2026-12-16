@@ -364,7 +364,17 @@ class OkHttpConsoleApi(
     }
 
     override suspend fun createSession(payload: CreateSessionDto): SessionHeader {
-        val raw = http.post("/api/sessions", http.encodeBody(CreateSessionDto.serializer(), payload))
+        var body = http.encodeBody(CreateSessionDto.serializer(), payload)
+        if (payload.clearProject) {
+            val obj =
+                kotlinx.serialization.json.Json
+                    .parseToJsonElement(body) as kotlinx.serialization.json.JsonObject
+            body =
+                kotlinx.serialization.json
+                    .JsonObject(obj + ("projectId" to kotlinx.serialization.json.JsonNull))
+                    .toString()
+        }
+        val raw = http.post("/api/sessions", body)
         val element = http.unwrap(raw, JsonElement.serializer(), "create session")
         return sessionAdapter.fromJson(element.toString())
             ?: throw ApiException("Failed to create session")

@@ -12,6 +12,8 @@ data class ApiResponse<T>(
 
 @Serializable
 data class CreateSessionDto(
+    /** Send an explicit `projectId: null` — the server creates a "No project" scratchpad chat instead of inferring a project from the folder. */
+    @kotlinx.serialization.Transient val clearProject: Boolean = false,
     val cwd: String? = null,
     val projectId: String? = null,
     val modelId: String? = null,

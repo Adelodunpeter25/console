@@ -153,6 +153,12 @@ object AppContainer {
         serverId: String? = null,
         projectId: String? = null,
     ): String {
+        // A new chat already has picks (kept from the last one, "No project"
+        // included): they stand unless the caller names a project explicitly.
+        // Re-resolving a project here would override them.
+        if (projectId == null && serverId == null && newChatDraftStore.current != null) {
+            return sessionRepository.startNewChat(startingServerId(), null, null)
+        }
         val last = if (projectId == null) lastChatProject() else null
         val server =
             serverId
