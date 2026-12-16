@@ -73,17 +73,34 @@ func UpdatePullRequest(ctx context.Context, token, owner, repo string, number ui
 // it back to draft (draft=true). REST has no endpoint for this transition;
 // it is a GraphQL mutation on the PR's node id.
 func SetPullRequestDraft(ctx context.Context, token, prNodeID string, draft bool) error {
-	var payload struct {
-		UpdatePullRequest struct {
-			PullRequest struct {
-				IsDraft bool
-			}
-		} `json:"updatePullRequest"`
+	mutation := `
+	mutation($input: MarkPullRequestReadyForReviewInput!) {
+		markPullRequestReadyForReview(input: $input) {
+			pullRequest { isDraft }
+		}
+	}`
+	key := "markPullRequestReadyForReview"
+	if draft {
+		mutation = `
+	mutation($input: ConvertPullRequestToDraftInput!) {
+		convertPullRequestToDraft(input: $input) {
+			pullRequest { isDraft }
+		}
+	}`
+		key = "convertPullRequestToDraft"
 	}
-	input := map[string]any{"pullRequestId": prNodeID, "draft": draft}
-	return graphqlMutation(ctx, token, `mutation($input: UpdatePullRequestInput!) {
-		updatePullRequest(input: $input) { pullRequest { isDraft } }
-	}`, input, &payload)
+	var payload map[string]struct {
+		PullRequest struct {
+			IsDraft bool `json:"isDraft"`
+		} `json:"pullRequest"`
+	}
+	if err := graphqlMutation(ctx, token, mutation, map[string]any{"pullRequestId": prNodeID}, &payload); err != nil {
+		return err
+	}
+	if _, ok := payload[key]; !ok {
+		return fmt.Errorf("GitHub did not return the pull request draft state.")
+	}
+	return nil
 }
 
 // CreatePRComment adds one top-level comment (issue comments carry PR
