@@ -273,6 +273,9 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		}
 		return text
 	})
+	for _, c := range s.prompts.unannounced(sessionID, enabled) {
+		user.PromptUpdate = strings.TrimSpace(user.PromptUpdate + "\n\n" + c.Text())
+	}
 	s.savePrompt(sessionID)
 	// $referenced chats resolve to a named target for this run only, never
 	// transcript content, and never for synthetic wake turns whose text the
@@ -402,11 +405,6 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	}
 	agent.TurnContext = func() string {
 		var parts []string
-		for _, c := range s.enabledCapabilities(sessionID) {
-			if !slices.Contains(frozenCaps, c.Name) {
-				parts = append(parts, c.Text())
-			}
-		}
 		if chatRefs != "" {
 			parts = append(parts, chatRefs)
 		}

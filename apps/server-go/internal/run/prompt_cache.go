@@ -40,18 +40,22 @@ type cachedPrompt struct {
 	sent  map[string]string
 	base  map[string]string
 	saved string
+	// announced are the capabilities enabled after setup froze whose reference
+	// has already been handed to the model once.
+	announced []string
 }
 
 // promptState is the part of a session's prompt that must survive a restart:
 // rebuilding it from disk would pick up edits made meanwhile and rewrite the
 // cached prefix.
 type promptState struct {
-	Cwd    string            `json:"cwd"`
-	Stable string            `json:"stable"`
-	Setup  string            `json:"setup"`
-	Caps   []string          `json:"caps"`
-	Sent   map[string]string `json:"sent"`
-	Base   map[string]string `json:"base"`
+	Cwd       string            `json:"cwd"`
+	Stable    string            `json:"stable"`
+	Setup     string            `json:"setup"`
+	Caps      []string          `json:"caps"`
+	Sent      map[string]string `json:"sent"`
+	Base      map[string]string `json:"base"`
+	Announced []string          `json:"announced,omitempty"`
 }
 
 type promptCache struct {
@@ -145,6 +149,27 @@ func (c *promptCache) frozenSetup(sessionID string, caps []string, build func() 
 	return entry.setup, entry.setupCaps
 }
 
+// unannounced returns the enabled capabilities that are neither in the frozen
+// setup nor already announced, and marks them announced. Each is handed to the
+// model once, on a user message, instead of on every request.
+func (c *promptCache) unannounced(sessionID string, enabled []Capability) []Capability {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	entry, ok := c.entries[sessionID]
+	if !ok {
+		return nil
+	}
+	var out []Capability
+	for _, cp := range enabled {
+		if !slices.Contains(entry.setupCaps, cp.Name) && !slices.Contains(entry.announced, cp.Name) {
+			out = append(out, cp)
+			entry.announced = append(entry.announced, cp.Name)
+		}
+	}
+	c.entries[sessionID] = entry
+	return out
+}
+
 func (c *promptCache) has(sessionID string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -170,7 +195,7 @@ func (c *promptCache) restore(sessionID string, opts systemprompt.BuildOptions, 
 	}
 	c.entries[sessionID] = cachedPrompt{
 		key: promptKey{cwd: opts.Cwd}, result: result,
-		setup: st.Setup, setupCaps: st.Caps, setupSet: true, sent: st.Sent, base: st.Base,
+		setup: st.Setup, setupCaps: st.Caps, setupSet: true, sent: st.Sent, base: st.Base, announced: st.Announced,
 	}
 }
 
@@ -185,7 +210,7 @@ func (c *promptCache) snapshot(sessionID string) (string, bool) {
 	}
 	raw, err := json.Marshal(promptState{
 		Cwd: entry.key.cwd, Stable: entry.result.StableSystem, Setup: entry.setup,
-		Caps: entry.setupCaps, Sent: entry.sent, Base: entry.base,
+		Caps: entry.setupCaps, Sent: entry.sent, Base: entry.base, Announced: entry.announced,
 	})
 	if err != nil || string(raw) == entry.saved {
 		return "", false

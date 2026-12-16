@@ -449,7 +449,15 @@ func WithTail(tail string, messages []any) []any {
 	}
 	out := make([]any, 0, len(messages)+1)
 	out = append(out, messages...)
-	return append(out, UserMessage{Role: RoleUser, Content: TailText(tail)})
+	return append(out, UserMessage{Role: RoleUser, Content: TrailingTailText(tail)})
+}
+
+// TrailingTailText is the tail as the final message of a request. The header
+// stops the model answering it as if the user had written it; it is not part
+// of TailText because that wrapper is stored in history and matched by
+// compaction, so changing it would rewrite the cached prefix.
+func TrailingTailText(tail string) string {
+	return "<context>\nAutomatic context from the harness, not a message from the user. Do not reply to it or acknowledge it; keep working on the user's last request.\n\n" + tail + "\n</context>"
 }
 
 // TailText wraps tail context for the model.

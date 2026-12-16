@@ -192,7 +192,7 @@ func AppendTail(body map[string]any, tail string) {
 		return
 	}
 	last := &msgs[len(msgs)-1]
-	last.Content = append(last.Content, map[string]any{"type": "text", "text": loop.TailText(tail)})
+	last.Content = append(last.Content, map[string]any{"type": "text", "text": loop.TrailingTailText(tail)})
 }
 
 // sseFrame is one named Anthropic SSE frame. Unlike the shared parser, the
