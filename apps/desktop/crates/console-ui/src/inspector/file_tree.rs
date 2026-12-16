@@ -260,7 +260,8 @@ impl FileTreeView {
                         ext.eq_ignore_ascii_case("html") || ext.eq_ignore_ascii_case("htm")
                     });
 
-            // Files get the full menu; folders only get Delete (recursive).
+            // HTML files get the two open entries plus Download/Delete; other
+            // files get Download/Delete; folders only get Delete (recursive).
             let element: gpui::AnyElement = if let Some(on_delete) = on_delete {
                 let p = node_path.clone();
                 let on_editor = on_select.clone();

@@ -274,7 +274,7 @@ internal fun TreeRowEntry(
     }
 }
 
-/** Long-press actions for one tree row. Files open/download/delete; folders only delete. */
+/** HTML files get open/download/delete; other files download/delete; folders only delete. */
 @Composable
 private fun FileActionSheet(
     entry: FsTreeEntry,

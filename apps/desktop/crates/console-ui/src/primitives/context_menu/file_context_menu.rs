@@ -56,7 +56,9 @@ where
         let on_download = on_download.clone();
         let on_delete = on_delete.clone();
         let mut items = Vec::new();
-        if !is_dir {
+        // Only HTML rows carry a browser handler; the two open entries belong
+        // to those rows, while every other file offers just Download and Delete.
+        if !is_dir && on_open_browser.is_some() {
             items.push(MenuItem::new("Open in editor", move |window, cx| {
                 on_open_editor(window, cx)
             })
@@ -70,6 +72,8 @@ where
                 );
             }
             items.push(MenuItem::Separator);
+        }
+        if !is_dir {
             items.push(
                 MenuItem::new("Download", move |window, cx| on_download(window, cx))
                     .icon(IconName::Download.path()),
