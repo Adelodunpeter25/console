@@ -846,7 +846,7 @@ impl ConsoleDesktopApp {
             sessions_by_env: std::collections::HashMap::new(),
             projects_by_env: std::collections::HashMap::new(),
             sidebar_env_filter: None,
-            sidebar_project_filter: None,
+            sidebar_project_filter: std::collections::HashSet::new(),
             sidebar_filter_search,
             selected_server_id: None,
             last_chat_server_id: None,

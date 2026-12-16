@@ -6,6 +6,7 @@ import com.console.mobile.data.api.ConsoleApi
 import com.console.mobile.data.api.ServerConnection
 import com.console.mobile.data.api.ServerConnections
 import com.console.mobile.data.store.EnvironmentsStateHolder
+import com.console.mobile.data.store.NO_PROJECT_FILTER_ID
 import com.console.mobile.data.store.ProjectStateHolder
 import console.v1.SessionListItem
 
@@ -88,7 +89,8 @@ data class MergedLists(
 /**
  * Merge every server's lists in saved order. A chat or project id a server
  * repeats is kept once, from the first server. [envFilter] limits the merge to
- * one server and [projectFilter] to one project's chats.
+ * one server and [projectFilter] to the given projects' chats (empty means
+ * all); [NO_PROJECT_FILTER_ID] stands for chats with no project.
  *
  * The same repository on two servers is one project: projects sharing a
  * non-empty `project_key` collapse into the first one seen, and the chats of
@@ -102,7 +104,7 @@ fun mergeServerLists(
     sessionsByServer: Map<String, List<SessionListItem>>,
     projectsByServer: Map<String, List<console.v1.ProjectInfo>>,
     envFilter: String?,
-    projectFilter: String?,
+    projectFilter: Set<String>,
 ): MergedLists {
     val visible = servers.filter { envFilter == null || it.id == envFilter }
     val joinedTo = joinedProjectIds(visible, projectsByServer)
@@ -117,7 +119,7 @@ fun mergeServerLists(
             val project = own.firstOrNull { it.id == s.project_id || (s.cwd.isNotEmpty() && it.path == s.cwd) }
             val joined = project?.let { joinedTo[server.id to it.id] }
             val shown = if (joined != null && joined != s.project_id) s.copy(project_id = joined) else s
-            if (projectFilter != null && shown.project_id != projectFilter) continue
+            if (projectFilter.isNotEmpty() && (shown.project_id ?: NO_PROJECT_FILTER_ID) !in projectFilter) continue
             if (seenSessions.add(s.id)) {
                 sessions.add(shown)
                 serverOf[s.id] = server

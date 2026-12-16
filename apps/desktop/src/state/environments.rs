@@ -71,7 +71,8 @@ impl ConsoleDesktopApp {
             .and_then(|state| state.sidebar_env_filter.clone());
         let persisted_sidebar_project = persisted
             .as_ref()
-            .and_then(|state| state.sidebar_project_filter.clone());
+            .map(|state| state.sidebar_project_filter.clone())
+            .unwrap_or_default();
         let persisted_selected_server = persisted
             .as_ref()
             .and_then(|state| state.selected_server_id.clone());
@@ -122,7 +123,7 @@ impl ConsoleDesktopApp {
             persisted_sidebar_env.filter(|id| self.environments.iter().any(|e| &e.id == id));
         // The project filter is restored as saved: its projects arrive with
         // the server lists, and only a server removal clears it.
-        self.sidebar_project_filter = persisted_sidebar_project;
+        self.sidebar_project_filter = persisted_sidebar_project.into_iter().collect();
         if mutated {
             self.save_persisted_environments();
         }
@@ -208,7 +209,7 @@ impl ConsoleDesktopApp {
             pull_requests_server_id: self.pull_requests_server_id.clone(),
             last_chat_project_id: self.last_chat_project_id.clone(),
             sidebar_env_filter: self.sidebar_env_filter.clone(),
-            sidebar_project_filter: self.sidebar_project_filter.clone(),
+            sidebar_project_filter: self.sidebar_project_filter.iter().cloned().collect(),
             selected_server_id: self.selected_server_id.clone(),
             chat_servers: self.known_chat_servers(),
         });
@@ -344,7 +345,11 @@ impl ConsoleDesktopApp {
                 // client is rebuilt before anything asks it for more.
                 let stale_client = console_core::connections::shared().get(&env_id);
                 self.sessions_by_env.remove(&env_id);
-                self.projects_by_env.remove(&env_id);
+                if let Some(removed) = self.projects_by_env.remove(&env_id) {
+                    let gone: std::collections::HashSet<String> =
+                        removed.iter().map(|p| p.id.clone()).collect();
+                    self.sidebar_project_filter.retain(|id| !gone.contains(id));
+                }
                 // A different address is a different server sequence: a kept
                 // cursor could make the new server replay from the wrong place.
                 self.bus_cursors.remove(&env_id);
@@ -414,7 +419,11 @@ impl ConsoleDesktopApp {
         self.env_probes.remove(&env_id);
         console_core::connections::shared().remove(&env_id);
         self.sessions_by_env.remove(&env_id);
-        self.projects_by_env.remove(&env_id);
+        if let Some(removed) = self.projects_by_env.remove(&env_id) {
+            let gone: std::collections::HashSet<String> =
+                removed.iter().map(|p| p.id.clone()).collect();
+            self.sidebar_project_filter.retain(|id| !gone.contains(id));
+        }
         self.session_env_hint.retain(|_, hinted| hinted != &env_id);
         self.session_layouts_cache
             .retain(|(env, _), _| env != &env_id);
@@ -436,7 +445,6 @@ impl ConsoleDesktopApp {
         if self.sidebar_env_filter.as_deref() == Some(&env_id) {
             self.sidebar_env_filter = None;
         }
-        self.sidebar_project_filter = None;
         self.save_persisted_environments();
         crate::window::broadcast_settings_refresh(cx);
         cx.notify();
@@ -703,7 +711,7 @@ impl ConsoleDesktopApp {
         self.select_and_open_session(session_id, cx);
     }
 
-    fn merged_lists(&self) -> console_core::MergedLists {
+    pub fn merged_lists(&self) -> console_core::MergedLists {
         let empty: std::rc::Rc<[console_core::SessionListItem]> = std::rc::Rc::from([]);
         let empty_projects: std::rc::Rc<[console_core::ProjectInfo]> = std::rc::Rc::from([]);
         let lists: Vec<console_core::ServerLists> = self
@@ -723,11 +731,15 @@ impl ConsoleDesktopApp {
     /// whatever project is currently picked.
     pub fn sidebar_filter_projects(&self) -> Vec<console_core::ProjectInfo> {
         let mut projects = self.merged_lists().projects;
-        // A project picked before the environment narrowed the list still has
-        // to resolve to a name for the chip and the menu.
-        if let Some(id) = self.sidebar_project_filter.as_deref()
-            && !projects.iter().any(|p| p.id == id)
-        {
+        // Projects picked before the environment narrowed the list still have
+        // to resolve to names for the chips and the menu.
+        let missing: Vec<String> = self
+            .sidebar_project_filter
+            .iter()
+            .filter(|id| !projects.iter().any(|p| &p.id == *id))
+            .cloned()
+            .collect();
+        for id in missing {
             if let Some(picked) = self
                 .projects_by_env
                 .values()
@@ -749,20 +761,24 @@ impl ConsoleDesktopApp {
     ) {
         use console_core::ProjectInfoExt;
         let mut merged = self.merged_lists();
-        if let Some(id) = self.sidebar_project_filter.as_deref() {
-            // Not on the server in view: nothing matches, rather than the
-            // project filter silently turning off.
-            let picked = merged.projects.iter().find(|p| p.id == id).cloned();
-            match picked {
-                Some(project) => {
-                    merged.sessions.retain(|s| project.matches_session(s));
-                    merged.projects.retain(|p| p.id == project.id);
-                }
-                None => {
-                    merged.sessions.clear();
-                    merged.projects.clear();
-                }
-            }
+        if !self.sidebar_project_filter.is_empty() {
+            let picked: Vec<console_core::ProjectInfo> = merged
+                .projects
+                .iter()
+                .filter(|p| self.sidebar_project_filter.contains(&p.id))
+                .cloned()
+                .collect();
+            // A picked project that is not on a server in view matches nothing,
+            // rather than the filter silently turning off for it.
+            let general = self
+                .sidebar_project_filter
+                .contains(console_ui::layout::NO_PROJECT_KEY);
+            merged.sessions.retain(|s| {
+                picked.iter().any(|p| p.matches_session(s)) || (general && s.project_id.is_none())
+            });
+            merged
+                .projects
+                .retain(|p| self.sidebar_project_filter.contains(&p.id));
         }
         let meta = merged
             .sessions

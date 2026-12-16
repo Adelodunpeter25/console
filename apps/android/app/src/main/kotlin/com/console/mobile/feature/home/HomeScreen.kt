@@ -47,6 +47,7 @@ import com.console.mobile.core.util.folderName
 import com.console.mobile.data.model.SessionRowStatus
 import com.console.mobile.data.model.SessionStatus
 import com.console.mobile.data.repo.mergeServerLists
+import com.console.mobile.data.store.NO_PROJECT_FILTER_ID
 import com.console.mobile.data.store.ServerHealth
 import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.BaseSheet
@@ -192,8 +193,13 @@ fun HomeScreen(
                 projectState.sessionsByServer,
                 projectState.projectsByServer,
                 projectState.envFilter,
-                null,
+                emptySet(),
             ).projects
+        }
+
+    val hasGeneralChats =
+        remember(mergedSessions) {
+            mergedSessions.any { it.project_id == null }
         }
 
     var filter by remember { mutableStateOf(HomeFilter.All) }
@@ -285,8 +291,8 @@ fun HomeScreen(
                                 )
                             }
                         }
-                    } else if (allSections.isEmpty() && (projectState.projectFilter != null || projectState.envFilter != null) && searchQuery.isBlank()) {
-                        val filteredProject = projectState.projectFilter?.let { id -> allAvailableProjects.firstOrNull { it.id == id } }
+                    } else if (allSections.isEmpty() && (projectState.projectFilter.isNotEmpty() || projectState.envFilter != null) && searchQuery.isBlank()) {
+                        val filteredLabel = projectFilterLabel(projectState.projectFilter, allAvailableProjects)
                         val filteredEnv = projectState.envFilter?.let { id -> environmentsState.environments.firstOrNull { it.id == id } }
                         LazyColumn(
                             contentPadding = PaddingValues(top = PageHeaderHeight + 8.dp, bottom = PageBottomPadding),
@@ -299,21 +305,21 @@ fun HomeScreen(
                                     envActive = projectState.envFilter != null,
                                     onEnvClick = { envPickerOpen = true },
                                     showProjects = allAvailableProjects.isNotEmpty(),
-                                    projectLabel = filteredProject?.name ?: "All projects",
-                                    projectActive = projectState.projectFilter != null,
+                                    projectLabel = filteredLabel,
+                                    projectActive = projectState.projectFilter.isNotEmpty(),
                                     onProjectClick = { projectPickerOpen = true },
                                 )
                             }
                             item {
                                 EmptyView(
-                                    title = "No chats in ${filteredProject?.name ?: filteredEnv?.name ?: "this filter"}",
+                                    title = "No chats in ${filteredEnv?.name ?: filteredLabel}",
                                     description = "No sessions here yet. Start a new chat in this project, or clear the filter to see every chat.",
                                     icon = TablerIcons.Outline.Folder,
                                     action = {
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             ActionButton(
                                                 text = "New chat",
-                                                onClick = { startChat(projectState.projectFilter ?: AppContainer.lastChatProject()?.id) },
+                                                onClick = { startChat(projectState.projectFilter.singleOrNull() ?: AppContainer.lastChatProject()?.id) },
                                             )
                                         }
                                     },
@@ -323,7 +329,7 @@ fun HomeScreen(
                                 ActionButton(
                                     text = "Clear filters",
                                     onClick = {
-                                        AppContainer.projectStateHolder.setProjectFilter(null)
+                                        AppContainer.projectStateHolder.setProjectFilter(emptySet())
                                         AppContainer.projectStateHolder.setEnvFilter(null)
                                     },
                                     modifier = Modifier.fillMaxWidth(),
@@ -389,8 +395,8 @@ fun HomeScreen(
                                             envActive = projectState.envFilter != null,
                                             onEnvClick = { envPickerOpen = true },
                                             showProjects = allAvailableProjects.isNotEmpty(),
-                                            projectLabel = projectState.projectFilter?.let { id -> allAvailableProjects.firstOrNull { it.id == id }?.name } ?: "All projects",
-                                            projectActive = projectState.projectFilter != null,
+                                            projectLabel = projectFilterLabel(projectState.projectFilter, allAvailableProjects),
+                                            projectActive = projectState.projectFilter.isNotEmpty(),
                                             onProjectClick = { projectPickerOpen = true },
                                         )
                                     }
@@ -563,25 +569,57 @@ fun HomeScreen(
             SectionCard {
                 FilterPickerRow(
                     label = "All projects",
-                    selected = projectState.projectFilter == null,
+                    selected = projectState.projectFilter.isEmpty(),
                     onClick = {
-                        AppContainer.projectStateHolder.setProjectFilter(null)
-                        projectPickerOpen = false
+                        AppContainer.projectStateHolder.setProjectFilter(emptySet())
                     },
                 )
+                if (hasGeneralChats) {
+                    SectionDivider()
+                    FilterPickerRow(
+                        label = "General",
+                        selected = NO_PROJECT_FILTER_ID in projectState.projectFilter,
+                        onClick = {
+                            AppContainer.projectStateHolder.toggleProjectFilter(NO_PROJECT_FILTER_ID)
+                        },
+                    )
+                }
                 allAvailableProjects.forEach { proj ->
                     SectionDivider()
                     FilterPickerRow(
                         label = proj.name,
-                        selected = projectState.projectFilter == proj.id,
+                        selected = proj.id in projectState.projectFilter,
                         onClick = {
-                            AppContainer.projectStateHolder.setProjectFilter(proj.id)
-                            projectPickerOpen = false
+                            AppContainer.projectStateHolder.toggleProjectFilter(proj.id)
                         },
                     )
                 }
             }
+            ActionButton(
+                text = "Done",
+                onClick = { projectPickerOpen = false },
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+            )
         }
+    }
+}
+
+private fun projectFilterLabel(
+    filter: Set<String>,
+    projects: List<console.v1.ProjectInfo>,
+): String {
+    val names =
+        filter.map { id ->
+            if (id == NO_PROJECT_FILTER_ID) {
+                "General"
+            } else {
+                projects.firstOrNull { it.id == id }?.name ?: id
+            }
+        }
+    return when (names.size) {
+        0 -> "All projects"
+        1 -> names.single()
+        else -> "${names.size} projects"
     }
 }
 

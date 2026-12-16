@@ -763,6 +763,11 @@ impl Render for ConsoleDesktopApp {
                                     .to_string(),
                                 env: self.sidebar_env_filter.clone(),
                                 project: self.sidebar_project_filter.clone(),
+                                has_general: self
+                                    .merged_lists()
+                                    .sessions
+                                    .iter()
+                                    .any(|s| s.project_id.is_none()),
                                 projects: self.sidebar_filter_projects(),
                                 on_env: {
                                     let entity = entity.clone();
@@ -781,7 +786,15 @@ impl Render for ConsoleDesktopApp {
                                     Rc::new(move |project: Option<String>, _w, cx| {
                                         if let Some(app) = entity.upgrade() {
                                             app.update(cx, |this, cx| {
-                                                this.sidebar_project_filter = project;
+                                                match project {
+                                                    Some(id) => {
+                                                        if !this.sidebar_project_filter.remove(&id)
+                                                        {
+                                                            this.sidebar_project_filter.insert(id);
+                                                        }
+                                                    }
+                                                    None => this.sidebar_project_filter.clear(),
+                                                }
                                                 this.save_persisted_environments();
                                                 cx.notify();
                                             });

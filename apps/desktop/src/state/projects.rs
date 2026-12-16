@@ -718,6 +718,9 @@ impl ConsoleDesktopApp {
             self.last_chat_project_id = None;
             self.save_persisted_environments();
         }
+        if self.sidebar_project_filter.remove(&project_id) {
+            self.save_persisted_environments();
+        }
         let belongs = |key: &Option<String>| {
             key.as_deref()
                 .is_some_and(|k| console_core::project_id_of_workspace_key(k) == project_id)

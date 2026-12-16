@@ -378,10 +378,10 @@ object AppContainer {
                 initial =
                     ProjectState(
                         envFilter = preferencesStore.homeEnvFilter,
-                        projectFilter = preferencesStore.homeProjectFilter,
+                        projectFilter = preferencesStore.homeProjectFilters,
                     ),
                 persistEnvFilter = { preferencesStore.homeEnvFilter = it },
-                persistProjectFilter = { preferencesStore.homeProjectFilter = it },
+                persistProjectFilter = { preferencesStore.homeProjectFilters = it },
             )
         providerStateHolder = ProviderStateHolder()
         authStateHolder = AuthStateHolder()

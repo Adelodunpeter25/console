@@ -7,6 +7,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
+/** Filter id for chats with no project — the "General" bucket, never a real project id. */
+const val NO_PROJECT_FILTER_ID = "none"
+
 /** What this client currently knows about one server. */
 enum class ServerHealth {
     Unknown,
@@ -35,7 +38,8 @@ data class ProjectState(
     val deletedSessions: List<SessionListItem> = emptyList(),
     val deletedLoading: Boolean = false,
     val envFilter: String? = null,
-    val projectFilter: String? = null,
+    /** Projects the home list is filtered to. Empty means every project. */
+    val projectFilter: Set<String> = emptySet(),
 ) {
     /** Every server's chats, in the order the servers were loaded. */
     val allSessions: List<SessionListItem> get() = sessionsByServer.values.flatten()
@@ -78,7 +82,7 @@ data class ProjectState(
 class ProjectStateHolder(
     initial: ProjectState = ProjectState(),
     private val persistEnvFilter: (String?) -> Unit = {},
-    private val persistProjectFilter: (String?) -> Unit = {},
+    private val persistProjectFilter: (Set<String>) -> Unit = {},
 ) {
     private val _state = MutableStateFlow(initial)
     val state: StateFlow<ProjectState> = _state.asStateFlow()
@@ -133,7 +137,13 @@ class ProjectStateHolder(
     }
 
     fun removeProject(id: String) {
-        _state.update { s -> s.copy(projectsByServer = s.projectsByServer.mapValues { (_, list) -> list.filter { p -> p.id != id } }) }
+        _state.update { s ->
+            s.copy(
+                projectsByServer = s.projectsByServer.mapValues { (_, list) -> list.filter { p -> p.id != id } },
+                projectFilter = s.projectFilter - id,
+            )
+        }
+        persistProjectFilter(_state.value.projectFilter)
     }
 
     /** A new chat goes to the top of its own server's list. */
@@ -220,7 +230,7 @@ class ProjectStateHolder(
                 errorsByServer = it.errorsByServer - serverId,
                 serverHealth = it.serverHealth - serverId,
                 envFilter = if (it.envFilter == serverId) null else it.envFilter,
-                projectFilter = if (it.projectFilter in it.projectsByServer[serverId].orEmpty().map { p -> p.id }) null else it.projectFilter,
+                projectFilter = it.projectFilter.filterNot { pid -> pid in it.projectsByServer[serverId].orEmpty().map { p -> p.id } }.toSet(),
             )
         }
         persistEnvFilter(_state.value.envFilter)
@@ -232,14 +242,21 @@ class ProjectStateHolder(
         persistEnvFilter(envId)
     }
 
-    fun setProjectFilter(projectId: String?) {
-        _state.update { it.copy(projectFilter = projectId) }
-        persistProjectFilter(projectId)
+    fun setProjectFilter(projectIds: Set<String>) {
+        _state.update { it.copy(projectFilter = projectIds) }
+        persistProjectFilter(projectIds)
+    }
+
+    fun toggleProjectFilter(projectId: String) {
+        _state.update { s ->
+            s.copy(projectFilter = if (projectId in s.projectFilter) s.projectFilter - projectId else s.projectFilter + projectId)
+        }
+        persistProjectFilter(_state.value.projectFilter)
     }
 
     fun clear() {
         _state.update { ProjectState() }
         persistEnvFilter(null)
-        persistProjectFilter(null)
+        persistProjectFilter(emptySet())
     }
 }

@@ -124,15 +124,11 @@ class PreferencesStore(
             }
         }
 
-    /** The project the home list was last filtered to. Validated against the loaded projects on read. */
-    var homeProjectFilter: String?
-        get() = prefs.getString(KEY_HOME_PROJECT_FILTER, null)
+    /** The projects the home list was last filtered to. Empty means all. Validated against the loaded projects on read. */
+    var homeProjectFilters: Set<String>
+        get() = prefs.getStringSet(KEY_HOME_PROJECT_FILTERS, emptySet())?.toSet() ?: emptySet()
         set(value) {
-            if (value != null) {
-                prefs.edit().putString(KEY_HOME_PROJECT_FILTER, value).apply()
-            } else {
-                prefs.edit().remove(KEY_HOME_PROJECT_FILTER).apply()
-            }
+            prefs.edit().putStringSet(KEY_HOME_PROJECT_FILTERS, value).apply()
         }
 
     /** Home section keys the user collapsed. Settled is collapsed until the
@@ -173,6 +169,6 @@ class PreferencesStore(
         const val KEY_PULL_REQUESTS_SERVER = "pull_requests_server_id"
         const val KEY_LAST_CHAT_PROJECT = "last_chat_project_id"
         const val KEY_HOME_ENV_FILTER = "home_env_filter"
-        const val KEY_HOME_PROJECT_FILTER = "home_project_filter"
+        const val KEY_HOME_PROJECT_FILTERS = "home_project_filters"
     }
 }

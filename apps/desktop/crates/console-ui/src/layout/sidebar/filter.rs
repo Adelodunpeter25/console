@@ -22,7 +22,9 @@ pub struct SidebarFilter {
     pub search: Entity<ComposerInput>,
     pub search_query: String,
     pub env: Option<String>,
-    pub project: Option<String>,
+    pub project: std::collections::HashSet<String>,
+    /// Whether any listed chat has no project, so `General` is offered.
+    pub has_general: bool,
     pub projects: Vec<ProjectInfo>,
     pub on_env: Pick,
     pub on_project: Pick,
@@ -30,7 +32,7 @@ pub struct SidebarFilter {
 
 impl SidebarFilter {
     pub fn is_active(&self) -> bool {
-        self.env.is_some() || self.project.is_some()
+        self.env.is_some() || !self.project.is_empty()
     }
 }
 
@@ -83,6 +85,7 @@ pub fn filter_button(
     let environments = environments.to_vec();
     let on_env = filter.on_env.clone();
     let on_project = filter.on_project.clone();
+    let has_general = filter.has_general;
 
     dropdown_menu(
         trigger,
@@ -107,11 +110,25 @@ pub fn filter_button(
                     None => item.value("All"),
                 });
             }
-            if !projects.is_empty() {
-                let project_value = project
-                    .as_deref()
-                    .and_then(|id| projects.iter().find(|p| p.id == id))
-                    .map(|p| p.name.clone());
+            if !projects.is_empty() || has_general {
+                let project_value = match project.len() {
+                    0 => None,
+                    1 => {
+                        let id = project.iter().next().unwrap();
+                        if id == crate::layout::NO_PROJECT_KEY {
+                            Some("General".to_string())
+                        } else {
+                            Some(
+                                projects
+                                    .iter()
+                                    .find(|p| &p.id == id)
+                                    .map(|p| p.name.clone())
+                                    .unwrap_or_else(|| id.clone()),
+                            )
+                        }
+                    }
+                    n => Some(format!("{n} projects")),
+                };
                 let (projects, project, on_project, search, query) = (
                     projects.clone(),
                     project.clone(),
@@ -124,7 +141,8 @@ pub fn filter_button(
                         theme,
                         handle,
                         &projects,
-                        project.as_deref(),
+                        &project,
+                        has_general,
                         &on_project,
                         &search,
                         &query,
@@ -204,7 +222,8 @@ fn project_panel(
     theme: Theme,
     handle: &ContextMenuHandle,
     projects: &[ProjectInfo],
-    selected: Option<&str>,
+    selected: &std::collections::HashSet<String>,
+    has_general: bool,
     on_project: &Pick,
     search: &Entity<ComposerInput>,
     query: &str,
@@ -215,32 +234,40 @@ fn project_panel(
         .max_h(px(220.0))
         .overflow_y_scroll()
         .flex()
-        .flex_col()
-        .child(choice_row(
-            "project-all",
+        .flex_col();
+    if !selected.is_empty() {
+        let on_project = on_project.clone();
+        list = list.child(choice_row(
+            "project-clear",
             theme,
             None,
             "All projects",
-            selected.is_none(),
+            false,
             handle,
-            {
-                let on_project = on_project.clone();
-                move |w, cx| (on_project)(None, w, cx)
-            },
+            move |w, cx| (on_project)(None::<String>, w, cx),
         ));
+    }
+    if has_general && (query.is_empty() || "general".contains(query)) {
+        let on_project = on_project.clone();
+        list = list.child(toggle_row(
+            "project-general",
+            theme,
+            "General",
+            selected.contains(crate::layout::NO_PROJECT_KEY),
+            move |w, cx| (on_project)(Some(crate::layout::NO_PROJECT_KEY.to_string()), w, cx),
+        ));
+    }
     for p in projects
         .iter()
         .filter(|p| query.is_empty() || p.name.to_lowercase().contains(query))
     {
         let id = p.id.clone();
         let on_project = on_project.clone();
-        list = list.child(choice_row(
+        list = list.child(toggle_row(
             ElementId::Name(format!("project-{}", p.id).into()),
             theme,
-            None,
             &p.name,
-            selected == Some(p.id.as_str()),
-            handle,
+            selected.contains(&p.id),
             move |w, cx| (on_project)(Some(id.clone()), w, cx),
         ));
     }
@@ -314,6 +341,28 @@ fn choice_row(
         .into_any_element()
 }
 
+/// Like [`choice_row`], but picking keeps the menu open so more choices can
+/// be toggled; the user dismisses it themselves.
+fn toggle_row(
+    id: impl Into<ElementId>,
+    theme: Theme,
+    label: &str,
+    selected: bool,
+    on_pick: impl Fn(&mut Window, &mut App) + 'static,
+) -> AnyElement {
+    row_base(id, theme)
+        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            on_pick(window, cx);
+            window.refresh();
+            cx.stop_propagation();
+        })
+        .child(div().flex_1().min_w_0().truncate().child(label.to_string()))
+        .when(selected, |el| {
+            el.child(app_icon(IconName::Check, 13.0, theme.accent))
+        })
+        .into_any_element()
+}
+
 /// Dismissible chips for the filters in effect; empty when nothing is filtered.
 pub fn filter_chips(
     theme: Theme,
@@ -332,16 +381,31 @@ pub fn filter_chips(
             (on_env)(None, w, cx)
         }));
     }
-    if let Some(id) = &filter.project {
-        let name = filter
-            .projects
-            .iter()
-            .find(|p| &p.id == id)
-            .map(|p| p.name.clone())
-            .unwrap_or_else(|| id.clone());
+    let mut project_names: Vec<(String, String)> = filter
+        .project
+        .iter()
+        .map(|id| {
+            if id == crate::layout::NO_PROJECT_KEY {
+                (id.clone(), "General".to_string())
+            } else {
+                (
+                    id.clone(),
+                    filter
+                        .projects
+                        .iter()
+                        .find(|p| &p.id == id)
+                        .map(|p| p.name.clone())
+                        .unwrap_or_else(|| id.clone()),
+                )
+            }
+        })
+        .collect();
+    project_names.sort_by(|a, b| a.1.cmp(&b.1));
+    for (id, name) in project_names {
         let on_project = filter.on_project.clone();
+        let id = id.clone();
         chips.push(chip(theme, "chip-project", name, move |w, cx| {
-            (on_project)(None, w, cx)
+            (on_project)(Some(id.clone()), w, cx)
         }));
     }
     if chips.is_empty() {

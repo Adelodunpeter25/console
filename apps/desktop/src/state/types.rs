@@ -666,7 +666,8 @@ pub struct ConsoleDesktopApp {
     pub sessions_by_env: std::collections::HashMap<String, Rc<[SessionListItem]>>,
     pub projects_by_env: std::collections::HashMap<String, Rc<[ProjectInfo]>>,
     pub sidebar_env_filter: Option<String>,
-    pub sidebar_project_filter: Option<String>,
+    /// Projects the sidebar is filtered to; empty means all. `NO_PROJECT_KEY` stands for chats with no project.
+    pub sidebar_project_filter: std::collections::HashSet<String>,
     pub(crate) sidebar_filter_search: Entity<ComposerInput>,
     /// The server a settings page or a new chat starts on. A starting value the
     /// user can change in the page, never a mode: it gates nothing.
