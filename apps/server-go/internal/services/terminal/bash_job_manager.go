@@ -21,6 +21,9 @@ import (
 
 const (
 	bashJobMaxOutputChars = 256 * 1024
+	// The buffer may overshoot the cap by this much before it is trimmed back,
+	// so the copy happens once per many reads rather than on every read.
+	bashJobTrimSlackChars = 256 * 1024
 	bashJobMaxRunning     = 10
 	bashJobMaxRetained    = 50
 	bashJobRetention      = 30 * time.Minute
@@ -371,7 +374,7 @@ func (m *BashJobManager) append(rec *bashJobRecord, stream, text string) {
 	if stream == "stdout" {
 		rec.stdout.WriteString(text)
 		rec.stdoutTotal += len(text)
-		if rec.stdout.Len() > bashJobMaxOutputChars {
+		if rec.stdout.Len() > bashJobMaxOutputChars+bashJobTrimSlackChars {
 			s := rec.stdout.String()
 			excess := len(s) - bashJobMaxOutputChars
 			rec.spillLocked(&rec.stdoutSpill, rec.JobID+".stdout.log", s[:excess])
@@ -382,7 +385,7 @@ func (m *BashJobManager) append(rec *bashJobRecord, stream, text string) {
 	} else {
 		rec.stderr.WriteString(text)
 		rec.stderrTotal += len(text)
-		if rec.stderr.Len() > bashJobMaxOutputChars {
+		if rec.stderr.Len() > bashJobMaxOutputChars+bashJobTrimSlackChars {
 			s := rec.stderr.String()
 			excess := len(s) - bashJobMaxOutputChars
 			rec.spillLocked(&rec.stderrSpill, rec.JobID+".stderr.log", s[:excess])

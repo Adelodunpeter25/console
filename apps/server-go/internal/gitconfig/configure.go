@@ -16,8 +16,12 @@ import (
 	"github.com/MoeForge/moego/json"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
 
 // HelperEnvVar marks a process as a git credential-helper invocation.
@@ -96,28 +100,84 @@ func resolveIdentity() identity {
 	if out.Name != "" && out.Email != "" {
 		return out
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "gh", "api", "user")
-	data, err := cmd.Output()
-	if err == nil {
-		var gh identity
-		if json.Unmarshal(data, &gh) == nil {
-			if out.Name == "" {
-				out.Name = strings.TrimSpace(gh.Name)
-				if out.Name == "" {
-					out.Name = strings.TrimSpace(gh.Login)
-				}
+	// `gh api user` is a network call that would hold up the listener for as
+	// long as the round trip (up to its 5s timeout offline). After the first
+	// successful lookup, boot reads the cached account and refreshes it in the
+	// background for the next start.
+	gh, cached := readCachedIdentity()
+	if cached {
+		go func() {
+			defer crashreport.Recover()
+			if fresh, ok := lookupGHIdentity(); ok {
+				writeCachedIdentity(fresh)
 			}
-			if out.Email == "" {
-				out.Email = strings.TrimSpace(gh.Email)
-				if out.Email == "" && gh.Login != "" {
-					out.Email = gh.Login + "@users.noreply.github.com"
-				}
-			}
+		}()
+	} else if fresh, ok := lookupGHIdentity(); ok {
+		gh = fresh
+		writeCachedIdentity(fresh)
+	}
+	return mergeIdentity(out, gh)
+}
+
+func mergeIdentity(out, gh identity) identity {
+	if out.Name == "" {
+		out.Name = strings.TrimSpace(gh.Name)
+		if out.Name == "" {
+			out.Name = strings.TrimSpace(gh.Login)
+		}
+	}
+	if out.Email == "" {
+		out.Email = strings.TrimSpace(gh.Email)
+		if out.Email == "" && gh.Login != "" {
+			out.Email = gh.Login + "@users.noreply.github.com"
 		}
 	}
 	return out
+}
+
+func lookupGHIdentity() (identity, bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	data, err := exec.CommandContext(ctx, "gh", "api", "user").Output()
+	if err != nil {
+		return identity{}, false
+	}
+	var gh identity
+	if json.Unmarshal(data, &gh) != nil || (gh.Name == "" && gh.Login == "") {
+		return identity{}, false
+	}
+	return gh, true
+}
+
+func identityCachePath() string {
+	return filepath.Join(utils.ConsoleStorageDir(), "git-identity.json")
+}
+
+func readCachedIdentity() (identity, bool) {
+	data, err := os.ReadFile(identityCachePath())
+	if err != nil {
+		return identity{}, false
+	}
+	var gh identity
+	if json.Unmarshal(data, &gh) != nil || (gh.Name == "" && gh.Login == "") {
+		return identity{}, false
+	}
+	return gh, true
+}
+
+func writeCachedIdentity(gh identity) {
+	data, err := json.Marshal(gh)
+	if err != nil {
+		return
+	}
+	path := identityCachePath()
+	if os.MkdirAll(filepath.Dir(path), 0o700) != nil {
+		return
+	}
+	tmp := path + ".tmp"
+	if os.WriteFile(tmp, data, 0o600) == nil {
+		_ = os.Rename(tmp, path)
+	}
 }
 
 // shellQuote wraps a path in single quotes for /bin/sh, which git uses to run

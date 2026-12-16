@@ -156,16 +156,21 @@ func (s *FsService) ListAllEntries(targetPath string, maxDepth int, showHidden b
 	}
 	counter := 0
 	truncated := false
-	var walk func(dir string, depth int) []types.FsTreeEntry
-	walk = func(dir string, depth int) []types.FsTreeEntry {
+	ignored := IgnoredPaths(resolved)
+	var flat []types.FsTreeEntry
+	// dirSpans records each directory's index in flat and where its subtree
+	// ends, so Children can be sliced out once flat has stopped growing.
+	type dirSpan struct{ idx, end int }
+	var spans []dirSpan
+	var walk func(dir string, depth int)
+	walk = func(dir string, depth int) {
 		if depth > maxDepth || truncated {
-			return nil
+			return
 		}
 		dirEntries, err := os.ReadDir(dir)
 		if err != nil {
-			return nil
+			return
 		}
-		ignored := IgnoredPaths(resolved)
 		visible := make([]os.DirEntry, 0, len(dirEntries))
 		hiddenByEntry := make(map[string]bool, len(dirEntries))
 		for _, de := range dirEntries {
@@ -190,6 +195,8 @@ func (s *FsService) ListAllEntries(targetPath string, maxDepth int, showHidden b
 			return numericLess(visible[i].Name(), visible[j].Name())
 		})
 
+		// The cap counts a directory's own entries before any subtree, so
+		// truncation keeps the same entries as a level-by-level count.
 		local := make([]types.FsTreeEntry, 0, len(visible))
 		for _, de := range visible {
 			if truncated || counter >= opts.MaxEntries {
@@ -211,24 +218,24 @@ func (s *FsService) ListAllEntries(targetPath string, maxDepth int, showHidden b
 			}
 			local = append(local, entry)
 		}
-		// Interleave children DFS-style after their parent directory.
-		for i, entry := range local {
+		// Each directory is followed immediately by its subtree.
+		for _, entry := range local {
+			flat = append(flat, entry)
 			if !entry.IsDir {
 				continue
 			}
-			children := walk(entry.Path, depth+1)
-			local[i].Children = children
-			if len(children) > 0 {
-				out := make([]types.FsTreeEntry, 0, len(local)+len(children))
-				out = append(out, local[:i+1]...)
-				out = append(out, children...)
-				out = append(out, local[i+1:]...)
-				local = out
-			}
+			idx := len(flat) - 1
+			walk(entry.Path, depth+1)
+			spans = append(spans, dirSpan{idx: idx, end: len(flat)})
 		}
-		return local
 	}
-	return walk(resolved, 1), nil
+	walk(resolved, 1)
+	for _, sp := range spans {
+		if sp.end > sp.idx+1 {
+			flat[sp.idx].Children = flat[sp.idx+1 : sp.end : sp.end]
+		}
+	}
+	return flat, nil
 }
 
 // GetDirectoryTree renders the list-dir tool's tree format.
