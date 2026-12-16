@@ -252,11 +252,18 @@ impl ConsoleDesktopApp {
                     self.remove_session_from_server(env_id, &id, cx);
                 } else {
                     self.refresh_session_header(env_id, &id, cx);
+                    // A session touch is a cheap hint the PR chips may be
+                    // stale: merged or closed outside a transcript refresh,
+                    // they would otherwise sit unchanged forever.
+                    self.load_session_pull_requests(id.to_string(), cx);
                 }
             }
             "session_pull_requests" => {
                 // The link set changed for one session: refetch it so the
                 // composer chips show the new PRs without reopening the chat.
+                if !self.accept_bus_version(env_id, "session_pull_requests", &id, event.version) {
+                    return;
+                }
                 self.load_session_pull_requests(id.to_string(), cx);
             }
             "session_file_changes" => {

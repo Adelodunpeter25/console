@@ -451,6 +451,13 @@ pub struct ConsoleDesktopApp {
     /// Pull requests linked to each session, used by the composer PR chips.
     pub session_pull_requests:
         std::collections::HashMap<String, Rc<[console_core::types::LinkedPullRequest]>>,
+    /// When each session's chip row was last fetched, for the staleness
+    /// refresh: a missed bus event must not leave a chip wrong forever.
+    pub(crate) session_pull_requests_fetched_at:
+        std::collections::HashMap<String, std::time::Instant>,
+    /// Sessions with a chip fetch in flight, so repeated triggers collapse
+    /// into one request instead of one per render frame.
+    pub(crate) session_pull_requests_loading: std::collections::HashSet<String>,
     /// Background work per session id (detached shells, subagents), fed by the
     /// run stream and hydrated from the work list endpoint.
     pub session_background_work:

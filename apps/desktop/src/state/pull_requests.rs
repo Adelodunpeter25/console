@@ -100,9 +100,12 @@ impl ConsoleDesktopApp {
         self.sync_workspace_webviews(cx);
         cx.notify();
     }
-    /// Load the PRs linked to one session for its composer chips.
+    /// Load the PRs linked to one session for its composer chips. A fetch
+    /// already running for the session collapses the triggers into one
+    /// request.
     pub fn load_session_pull_requests(&mut self, session_id: String, cx: &mut Context<Self>) {
-        if session_id.is_empty() {
+        if session_id.is_empty() || !self.session_pull_requests_loading.insert(session_id.clone())
+        {
             return;
         }
         let client = self.client_for_session(&session_id);
@@ -114,10 +117,13 @@ impl ConsoleDesktopApp {
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
+                        this.session_pull_requests_loading.remove(&session_id);
                         match result {
                             Ok(list) => {
                                 let rows: Rc<[LinkedPullRequest]> = Rc::from(list.pull_requests);
-                                this.session_pull_requests.insert(session_id, rows);
+                                this.session_pull_requests.insert(session_id.clone(), rows);
+                                this.session_pull_requests_fetched_at
+                                    .insert(session_id, std::time::Instant::now());
                             }
                             Err(err) => {
                                 log::debug!("Failed to load session pull requests: {err:#}")
@@ -129,6 +135,34 @@ impl ConsoleDesktopApp {
             });
         })
         .detach();
+    }
+
+    /// Re-fetch a session's chips when the cached row is older than
+    /// `pr_chip_refresh_ttl`. A merge that happened outside the server can
+    /// miss the event bus entirely, so anything showing a chip rechecks on a
+    /// slow clock instead of trusting one delivery.
+    pub(crate) fn refresh_stale_session_pull_requests(
+        &mut self,
+        session_id: &str,
+        cx: &mut Context<Self>,
+    ) {
+        const PR_CHIP_REFRESH_TTL: std::time::Duration = std::time::Duration::from_secs(60);
+        // Nothing showing: a session with no linked PRs never rechecks on
+        // the clock, so an idle chat costs no GitHub reads.
+        if self
+            .session_pull_requests
+            .get(session_id)
+            .is_none_or(|rows| rows.is_empty())
+        {
+            return;
+        }
+        let fresh = self
+            .session_pull_requests_fetched_at
+            .get(session_id)
+            .is_some_and(|at| at.elapsed() < PR_CHIP_REFRESH_TTL);
+        if !fresh {
+            self.load_session_pull_requests(session_id.to_string(), cx);
+        }
     }
 
     /// Open a linked PR as a normal workspace tab beside the chat.

@@ -1345,6 +1345,11 @@ impl ConsoleDesktopApp {
         let snapshot = self.pane_chat_snapshot(pane_id);
         // Popovers for pills that just vanished cannot close themselves.
         self.gc_pane_pill_menus(pane_id, &snapshot, window, cx);
+        // Chip rows older than the TTL recheck here: the bus is the fast
+        // path, this is the floor under a missed event.
+        if let Some(session_id) = snapshot.session_id.as_deref() {
+            self.refresh_stale_session_pull_requests(session_id, cx);
+        }
 
         let pane_session_id = snapshot.session_id.clone();
         let selected_sid = pane_session_id.clone();

@@ -759,6 +759,8 @@ impl ConsoleDesktopApp {
             file_tree_selected_path: None,
             session_subagents: std::collections::HashMap::new(),
             session_pull_requests: std::collections::HashMap::new(),
+            session_pull_requests_fetched_at: std::collections::HashMap::new(),
+            session_pull_requests_loading: std::collections::HashSet::new(),
             session_background_work: std::collections::HashMap::new(),
             open_file_contents: std::collections::HashMap::new(),
             open_file_errors: std::collections::HashMap::new(),

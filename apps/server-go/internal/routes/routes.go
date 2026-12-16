@@ -182,6 +182,7 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	RegisterAutomationRoutes(app, autoStore)
 	RegisterWebhookManagementRoutes(app, webhookStore, defaultWebhookBaseURL)
 	stopAutomationScanner := runSvc.StartAutomationScanner()
+	stopPRWatcher := prSvc.StartWatcher()
 	mcpManager := mcp.NewManager(mcp.NewConfigStore(""), mcp.NewCredentialStore(""), nil)
 	runSvc.SetMCP(mcpManager)
 	go func() {
@@ -231,6 +232,7 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 		// to go idle, and an SSE loop never does that on its own.
 		closeStreams()
 		stopAutomationScanner()
+		stopPRWatcher()
 		runSvc.AbortAll()
 		bashJobs.KillAll()
 		ptyManager.KillAll()
