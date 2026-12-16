@@ -16,6 +16,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/roles"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/suggestions"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 )
 
@@ -52,6 +53,7 @@ func (s *Service) startSuggestions(sessionID, providerID, modelID string, pins *
 	s.mu.Unlock()
 
 	go func() {
+		defer crashreport.Recover()
 		defer cancel()
 		items := s.generateSuggestions(ctx, sessionID, providerID, modelID, ref, pins)
 		s.mu.Lock()

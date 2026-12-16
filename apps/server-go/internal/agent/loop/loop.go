@@ -11,6 +11,7 @@ import (
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/stream"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 )
@@ -161,7 +162,7 @@ type Event struct {
 	// SourceProvider accompanies Source on EventTurnStart for
 	// inter-session prompts (the sending session's provider).
 	SourceProvider string `json:"sourceProvider,omitempty"`
-	Subagent     any       `json:"subagent,omitempty"`
+	Subagent       any    `json:"subagent,omitempty"`
 	// Part carries a rendered model-stream part ({text}|{thinking}|{toolCall})
 	// for EventModelStreamPart. Calls/Results accumulate a tool phase for
 	// EventToolExecutionStart/End. All three are consumed by the SSE layer
@@ -495,7 +496,10 @@ func (a *Agent) turnOnce(ctx context.Context, sessionID string, history []any, t
 		ThinkingLevel:  a.ThinkingLevel,
 		AccountID:      a.AccountID,
 	}
-	go func() { done <- a.provider.RunTurn(ctx, turnReq, turnStream) }()
+	go func() {
+		defer crashreport.Recover()
+		done <- a.provider.RunTurn(ctx, turnReq, turnStream)
+	}()
 
 	var textBuilder strings.Builder
 	var thinkingBuilder strings.Builder

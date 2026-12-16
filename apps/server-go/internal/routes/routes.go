@@ -22,6 +22,8 @@ import (
 	"github.com/gofiber/fiber/v2/middleware/compress"
 	"github.com/gofiber/fiber/v2/middleware/recover"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
+
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/accounts"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/memory"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
@@ -75,7 +77,12 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 		// needs framing headroom above that.
 		BodyLimit: 52 << 20,
 	})
-	app.Use(recover.New())
+	app.Use(recover.New(recover.Config{
+		EnableStackTrace: true,
+		StackTraceHandler: func(_ *fiber.Ctx, e interface{}) {
+			crashreport.Report(e)
+		},
+	}))
 
 	app.Use(compress.New(compress.Config{
 		Next: func(c *fiber.Ctx) bool {
