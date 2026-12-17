@@ -1,8 +1,7 @@
 package com.console.mobile.feature.files
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,9 +19,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.console.mobile.SharedNative.GitBadgeInfo
@@ -177,7 +179,6 @@ internal fun FlatTreeRow(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun TreeRowEntry(
     entry: FsTreeEntry,
@@ -190,24 +191,26 @@ internal fun TreeRowEntry(
     onPressFile: () -> Unit,
     subtitle: String? = null,
 ) {
-    val isHtml = !entry.is_dir && isHtmlFileName(entry.name)
     var menuOpen by remember { mutableStateOf(false) }
+    var menuOffset by remember { mutableStateOf(DpOffset.Zero) }
+    val density = LocalDensity.current
     Box(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier =
                 Modifier
                     .fillMaxWidth()
                     .background(if (selected) Color.White.copy(alpha = 0.06f) else Color.Transparent)
-                    .combinedClickable(
-                        onClick = {
-                            when {
-                                entry.is_dir -> onPressDir()
-                                isHtml -> menuOpen = true
-                                else -> onPressFile()
-                            }
-                        },
-                        onLongClick = { menuOpen = true },
-                    )
+                    .pointerInput(entry.path) {
+                        detectTapGestures(
+                            onTap = {
+                                if (entry.is_dir) onPressDir() else onPressFile()
+                            },
+                            onLongPress = { offset ->
+                                menuOffset = with(density) { DpOffset(offset.x.toDp(), offset.y.toDp()) }
+                                menuOpen = true
+                            },
+                        )
+                    }
                     .padding(start = (16 + depth * 18).dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -269,7 +272,12 @@ internal fun TreeRowEntry(
             }
         }
         if (menuOpen) {
-            FileActionSheet(entry = entry, actions = actions, onDismiss = { menuOpen = false })
+            FileActionSheet(
+                entry = entry,
+                actions = actions,
+                offset = menuOffset,
+                onDismiss = { menuOpen = false },
+            )
         }
     }
 }
@@ -279,9 +287,10 @@ internal fun TreeRowEntry(
 private fun FileActionSheet(
     entry: FsTreeEntry,
     actions: FileTreeRowActions,
+    offset: DpOffset,
     onDismiss: () -> Unit,
 ) {
-    OverflowMenu(expanded = true, onDismissRequest = onDismiss) {
+    OverflowMenu(expanded = true, offset = offset, onDismissRequest = onDismiss) {
         if (!entry.is_dir) {
             if (isHtmlFileName(entry.name)) {
                 OverflowMenuItem(
