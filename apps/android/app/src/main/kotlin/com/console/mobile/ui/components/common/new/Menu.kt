@@ -52,13 +52,14 @@ fun OverflowMenuItem(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     destructive: Boolean = false,
+    iconContent: (@Composable () -> Unit)? = null,
 ) {
     val tint = if (destructive) NewTheme.Danger else NewTheme.TextPrimary
     DropdownMenuItem(
         text = { Text(label, color = tint, fontSize = 16.sp, fontWeight = FontWeight.Normal) },
         onClick = onClick,
         modifier = modifier,
-        leadingIcon = icon?.let { { Icon(it, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp)) } },
+        leadingIcon = iconContent ?: icon?.let { { Icon(it, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp)) } },
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         colors = MenuDefaults.itemColors(),
     )

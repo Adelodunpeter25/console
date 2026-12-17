@@ -451,4 +451,20 @@ impl ConsoleDesktopApp {
             });
         });
     }
+    /// Open the Files tab, expand every ancestor of [path], and select it.
+    pub fn reveal_in_file_tree(&mut self, path: String, cx: &mut Context<Self>) {
+        self.open_file_tree_tab(cx);
+        // The Files tab id is the constant "files" (WorkspaceTabConfig).
+        let expanded = self.file_tree_expanded.entry("files".to_string()).or_default();
+        let mut current = std::path::PathBuf::from(&path);
+        while let Some(parent) = current.parent() {
+            let owned = parent.to_path_buf();
+            if owned.as_os_str().is_empty() { break; }
+            expanded.insert(owned.to_string_lossy().to_string());
+            current = owned;
+        }
+        self.file_tree_selected_path = Some(path);
+        self.refresh_file_tree(cx);
+        cx.notify();
+    }
 }

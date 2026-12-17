@@ -315,6 +315,7 @@ private fun MarkdownTextBlock(
             onDismiss = { link = null },
             onOpen = links.open,
             onDownload = links.download,
+            onReveal = links.reveal,
         )
     }
 }

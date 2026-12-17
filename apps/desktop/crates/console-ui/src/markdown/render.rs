@@ -993,6 +993,8 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
     static FILE_LINK_DOWNLOAD: std::cell::RefCell<Option<Rc<dyn Fn(String, &mut Window, &mut gpui::App)>>> =
         const { std::cell::RefCell::new(None) };
+    static FILE_LINK_REVEAL: std::cell::RefCell<Option<Rc<dyn Fn(String, &mut Window, &mut gpui::App)>>> =
+        const { std::cell::RefCell::new(None) };
 }
 
 /// Registers what "Open in editor" does for an HTML link in the transcript.
@@ -1003,6 +1005,11 @@ pub fn set_html_link_editor(handler: Rc<dyn Fn(String, &mut Window, &mut gpui::A
 /// Registers what "Download" does for a file link in the transcript.
 pub fn set_file_link_download(handler: Rc<dyn Fn(String, &mut Window, &mut gpui::App)>) {
     FILE_LINK_DOWNLOAD.with(|slot| *slot.borrow_mut() = Some(handler));
+}
+
+/// Registers what "Reveal in file tree" does for a file link in the transcript.
+pub fn set_file_link_reveal(handler: Rc<dyn Fn(String, &mut Window, &mut gpui::App)>) {
+    FILE_LINK_REVEAL.with(|slot| *slot.borrow_mut() = Some(handler));
 }
 
 /// Paragraph with a right-click menu (open / download) on its file links.
@@ -1067,7 +1074,7 @@ impl gpui::RenderOnce for FileLinkMenu {
                             MenuItem::new("Open in editor", move |window, cx| {
                                 editor(editor_url.clone(), window, cx)
                             })
-                            .icon(crate::primitives::IconName::File.path()),
+                            .icon(crate::primitives::IconName::OpenFile.path()),
                         );
                     }
                     if let Some(browser) = open_browser.clone() {
@@ -1085,8 +1092,16 @@ impl gpui::RenderOnce for FileLinkMenu {
                         MenuItem::new("Open", move |window, cx| {
                             open(&open_url, window, cx)
                         })
-                        .icon(crate::primitives::IconName::File.path()),
+                        .icon(crate::primitives::IconName::OpenFile.path()),
                     );
+                }
+                if let Some(reveal) = FILE_LINK_REVEAL.with(|slot| slot.borrow().clone()) {
+                    items.push(MenuItem::Separator);
+                    let reveal_url = url.clone();
+                    items.push(MenuItem::new("Reveal in file tree", move |window, cx| {
+                        reveal(reveal_url.clone(), window, cx)
+                    })
+                    .icon(crate::primitives::IconName::RevealInFileTree.path()));
                 }
                 if let Some(download) = FILE_LINK_DOWNLOAD.with(|slot| slot.borrow().clone()) {
                     let download_url = url.clone();

@@ -127,6 +127,21 @@ impl ConsoleDesktopApp {
         self.download_file_tree_file(resolved, cx);
     }
 
+    /// Resolve a transcript file link and reveal it in the Files tree.
+    pub fn reveal_file_link(&mut self, link: String, pane_id: &str, cx: &mut Context<Self>) {
+        use console_shared::markdown::file_links as links;
+        let cwd = self.transcript_for_pane(pane_id).read(cx).session_cwd();
+        let project_path = self
+            .selected_project_for_pane(pane_id)
+            .map(|project| project.path);
+        let resolved = expand_link_home(links::resolve_file_link(
+            &link,
+            cwd.as_deref(),
+            project_path.as_deref(),
+        ));
+        self.reveal_in_file_tree(resolved, cx);
+    }
+
     pub fn open_file_tab(&mut self, path: String, cx: &mut Context<Self>) {
         let pane_id = self.target_subtab_pane_id();
         self.open_file_tab_in_pane(&pane_id, path, cx);

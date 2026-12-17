@@ -28,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -89,12 +90,14 @@ fun FilesScreen(onBack: () -> Unit) {
     val serverId = context.serverId
     val projectRoot = context.projectRoot
     val androidContext = LocalContext.current
+    val appState by AppContainer.appStateHolder.state.collectAsStateWithLifecycle()
 
     var searchQuery by remember { mutableStateOf("") }
     var searchOpen by remember { mutableStateOf(false) }
     var debounced by remember { mutableStateOf("") }
     var searchResults by remember { mutableStateOf<List<FsTreeEntry>?>(null) }
     val resultsListState = rememberLazyListState()
+    val treeListState = rememberLazyListState()
     var searching by remember { mutableStateOf(false) }
     var entries by remember { mutableStateOf<List<FsTreeEntry>>(emptyList()) }
     var entriesLoading by remember { mutableStateOf(false) }
@@ -329,6 +332,49 @@ fun FilesScreen(onBack: () -> Unit) {
         }
     }
 
+
+    // "Reveal in file tree" from a transcript link: switch to Files (already
+    // done by the app state), expand the ancestors, and select the row.
+    val pendingReveal = appState.pendingRevealPath
+    LaunchedEffect(pendingReveal, projectRoot) {
+        if (pendingReveal == null || projectRoot == null) return@LaunchedEffect
+        AppContainer.appStateHolder.consumePendingReveal()
+        val cwd = context.sessionCwd
+        var target = context.resolve(pendingReveal)
+        if (isBareFileName(pendingReveal)) {
+            val name = stripLineSuffix(pendingReveal.trim())
+            val found =
+                runCatching {
+                    AppContainer.fsRepository.searchFiles(serverId ?: error("No server is saved"), projectRoot, name, 20, false)
+                }.getOrDefault(emptyList())
+                    .filter { !it.is_dir && it.absolute_path.substringAfterLast('/').equals(name, ignoreCase = true) }
+                    .map { it.absolute_path }
+            if (target !in found) closestMatch(cwd ?: projectRoot, found)?.let { target = it }
+        }
+        // Expand every ancestor of the target so the row is visible.
+        val ancestors = mutableSetOf<String>()
+        var parent = java.io.File(target).parent
+        while (parent != null && parent.startsWith(projectRoot)) {
+            ancestors += parent
+            parent = java.io.File(parent).parent
+        }
+        expanded = expanded + ancestors
+        // Load each expanded folder so the tree can show the path.
+        ancestors.forEach { dir ->
+            if (!childrenByPath.containsKey(dir) && !loadingDirs.contains(dir)) {
+                loadingDirs = loadingDirs + dir
+                scope.launch {
+                    try {
+                        val kids = withContext(Dispatchers.IO) { (context.api ?: error("No server is saved")).getFsEntries(dir, 1, true) }
+                        childrenByPath = childrenByPath + (dir to kids)
+                    } catch (_: Exception) {
+                    } finally {
+                        loadingDirs = loadingDirs - dir
+                    }
+                }
+            }
+        }
+    }
     val sel = selectedPath
     if (sel != null && selected != null) {
         val fileName = sel.substringAfterLast('/')
@@ -517,6 +563,7 @@ fun FilesScreen(onBack: () -> Unit) {
                     }
                     else ->
                         LazyColumn(
+                            state = treeListState,
                             contentPadding = PaddingValues(top = PageHeaderHeight, bottom = PageBottomPadding),
                             modifier = Modifier.fillMaxSize(),
                         ) {

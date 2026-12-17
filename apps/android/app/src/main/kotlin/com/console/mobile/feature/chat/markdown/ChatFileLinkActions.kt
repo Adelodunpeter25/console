@@ -30,6 +30,9 @@ fun rememberChatFileLinkActions(serverId: String?): FileLinkActions {
                     com.console.mobile.core.util.parseLineSuffix(path),
                 )
             },
+            reveal = { path ->
+                AppContainer.appStateHolder.revealFile(stripLineSuffix(path))
+            },
             download = { path ->
                 scope.launch {
                     val server = serverId ?: run {

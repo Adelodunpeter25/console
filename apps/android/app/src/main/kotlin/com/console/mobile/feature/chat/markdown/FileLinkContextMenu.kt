@@ -1,6 +1,7 @@
 package com.console.mobile.feature.chat.markdown
 
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
@@ -12,6 +13,11 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.svg.SvgDecoder
 import com.console.mobile.core.util.filePathFromLink
 import com.console.mobile.ui.components.common.new.OverflowMenu
 import com.console.mobile.ui.components.common.new.OverflowMenuItem
@@ -19,8 +25,12 @@ import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.Code
 import io.github.lyxnx.compose.ui.tablericons.outline.Download
 
-/** What a host registers for Open and Download on a long-pressed file link. */
-data class FileLinkActions(val open: (String) -> Unit, val download: (String) -> Unit)
+/** What a host registers for a long-pressed file link. */
+data class FileLinkActions(
+    val open: (String) -> Unit,
+    val download: (String) -> Unit,
+    val reveal: (String) -> Unit = {},
+)
 
 /** Null means long-press menus are disabled, as in tool calls and other markdown views. */
 val LocalFileLinkLongPress = compositionLocalOf<FileLinkActions?> { null }
@@ -59,6 +69,20 @@ fun FileLinkMenuState.record(result: TextLayoutResult) {
     layout = result
 }
 
+
+/** Renders a bundled SVG asset at menu-icon size, tinted via Coil color filter. */
+@Composable
+private fun AssetSvgIcon(asset: String) {
+    val context = LocalContext.current
+    val request = remember(context, asset) {
+        ImageRequest.Builder(context)
+            .data("file:///android_asset/icons/$asset.svg")
+            .decoderFactory(SvgDecoder.Factory())
+            .build()
+    }
+    AsyncImage(model = request, contentDescription = null, modifier = Modifier.size(20.dp))
+}
+
 @Composable
 fun FileLinkMenu(
     link: String?,
@@ -66,10 +90,12 @@ fun FileLinkMenu(
     onDismiss: () -> Unit,
     onOpen: (String) -> Unit,
     onDownload: (String) -> Unit,
+    onReveal: (String) -> Unit,
 ) {
     val path = link ?: return
     OverflowMenu(expanded = true, offset = offset, onDismissRequest = onDismiss) {
-        OverflowMenuItem(label = "Open", icon = TablerIcons.Outline.Code, onClick = { onDismiss(); onOpen(path) })
+        OverflowMenuItem(label = "Open", iconContent = { AssetSvgIcon("open-file") }, onClick = { onDismiss(); onOpen(path) })
+        OverflowMenuItem(label = "Reveal in file tree", iconContent = { AssetSvgIcon("reveal-in-file-tree") }, onClick = { onDismiss(); onReveal(path) })
         OverflowMenuItem(label = "Download", icon = TablerIcons.Outline.Download, onClick = { onDismiss(); onDownload(path) })
     }
 }
