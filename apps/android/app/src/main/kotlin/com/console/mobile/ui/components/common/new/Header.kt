@@ -17,6 +17,10 @@ import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.draw.clip
@@ -56,7 +60,15 @@ val LocalBottomBarClearance = compositionLocalOf { 0.dp }
  * clear of the floating nav bar. Use this instead of a hard-coded dp.
  */
 val PageBottomPadding: Dp
-    @Composable get() = LocalBottomBarClearance.current + 24.dp
+    @Composable get() {
+        val current = LocalBottomBarClearance.current + 24.dp
+        // The bar hides as soon as the route changes, while this screen is still
+        // animating out. Shrinking the padding then makes a list near its end
+        // scroll to refill the space, so it only ever grows while on screen.
+        var widest by remember { mutableStateOf(current) }
+        if (current > widest) widest = current
+        return widest
+    }
 
 /**
  * Screen header: optional back button, a left-aligned title with an optional

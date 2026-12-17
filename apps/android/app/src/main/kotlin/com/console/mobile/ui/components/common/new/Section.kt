@@ -74,6 +74,10 @@ fun SectionCard(
     )
 }
 
+/** Rounded press highlight for a row: clips before the ripple so its corners are not boxy. Pair with 6dp less horizontal content padding. */
+fun Modifier.roundedClickable(onClick: () -> Unit): Modifier =
+    padding(horizontal = 6.dp).clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick)
+
 /** A hairline between rows inside a [Section], inset to line up with the row text. */
 @Composable
 fun SectionDivider(startInset: Dp = 18.dp) {
@@ -105,7 +109,7 @@ fun ActionRow(
     onClick: () -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 16.dp),
+        modifier = Modifier.fillMaxWidth().roundedClickable(onClick).padding(horizontal = 12.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
@@ -121,7 +125,7 @@ fun NavRow(
     onClick: () -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 14.dp),
+        modifier = Modifier.fillMaxWidth().roundedClickable(onClick).padding(horizontal = 12.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, contentDescription = null, tint = NewTheme.TextPrimary, modifier = Modifier.size(24.dp))

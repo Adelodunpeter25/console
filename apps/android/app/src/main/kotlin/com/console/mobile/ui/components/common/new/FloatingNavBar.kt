@@ -83,7 +83,7 @@ fun FloatingNavBar(
                     onClick = onNewChat,
                     modifier = Modifier.size(64.dp),
                     shape = CircleShape,
-                    containerColor = NewTheme.Field,
+                    containerColor = NewTheme.Card,
                     contentColor = NewTheme.TextPrimary,
                 ) {
                     Icon(TablerIcons.Outline.Edit, contentDescription = "New chat", modifier = Modifier.size(22.dp))

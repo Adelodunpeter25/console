@@ -163,7 +163,7 @@ fun OptionRow(
     onClick: () -> Unit,
 ) {
     Row(
-        modifier = modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 14.dp),
+        modifier = modifier.fillMaxWidth().roundedClickable(onClick).padding(horizontal = 12.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leading != null) {

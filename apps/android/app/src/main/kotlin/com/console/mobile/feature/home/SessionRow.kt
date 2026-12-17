@@ -105,9 +105,10 @@ internal fun SessionRow(
         modifier =
             Modifier
                 .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
                 .background(NewTheme.Background)
                 .combinedClickable(onClick = onClick, onLongClick = onLongPress)
-                .padding(horizontal = 4.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(

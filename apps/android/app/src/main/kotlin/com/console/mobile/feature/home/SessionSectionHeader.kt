@@ -44,9 +44,9 @@ internal fun SessionSectionHeader(
             Modifier
                 .fillMaxWidth()
                 .padding(top = if (isFirst) 4.dp else 14.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .clickable(enabled = !isSearch, onClick = onToggle)
-                .padding(horizontal = 4.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
         Text(
