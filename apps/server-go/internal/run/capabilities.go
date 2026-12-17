@@ -156,12 +156,11 @@ var Capabilities = []Capability{
 	},
 	{
 		Name:           "console",
-		Description:    "Operate the app: run scripts, manage ports and sessions through the console API",
+		Description:    "Operate the app through the console API: manage sessions, ports, project scripts, projects, automations and webhooks; inspect models and approval modes. Discover every method with console.help() and console.describe({name})",
 		Text:           console.SkillText,
 		AgentMayEnable: true,
 		AlwaysLoaded:   true,
 		Tier:           tools.TierRead,
-		GatedTools:     []string{"console"},
 		Methods:        console.MethodSignatures,
 		Load: func(s *Service, c *loadContext, registry *tools.Registry) error {
 			_, err := console.NewLoader(s.consoleManager, c.sessionID, c.projectID, c.cwd, c.mode).Load(registry)

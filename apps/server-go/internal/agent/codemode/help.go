@@ -57,7 +57,7 @@ var builtinCatalog = []builtinDoc{
 
 	{name: "github", group: "github", signature: "github.<method>(args)", doc: "Operate GitHub pull requests, Actions CI (ci.runs/ci.jobs), issues (issues.list/read/create/comment), branches (branch) and PR files/diffs. Use github.help({query}) and github.describe({name}) to discover methods and arguments."},
 
-	{name: "console", group: "console", signature: "console.<method>(args)", doc: "Operate the app: ports (listening dev servers are forwarded to the user automatically; port.forward fixes a missed one), scripts, sessions, boxes (isolated project copies: box.status), projects, MCP servers. Discover methods with console.help({query}) and console.describe({name}). console.log/print still work for narration."},
+	{name: "console", group: "console", signature: "console.<method>(args)", doc: "Operate the app: sessions (create, prompt, wait, read, fork), ports (listening dev servers are forwarded automatically; port.forward fixes a missed one), scripts, projects, boxes (isolated project copies: box.status), automations, webhooks, models and approval modes. Discover methods with console.help() or console.help({query}), and arguments with console.describe({name}). console.log/print still work for narration."},
 
 	{name: "mcp.servers", group: "mcp", signature: "mcp.servers() | mcp.list()", doc: "List configured MCP servers with status."},
 	{name: "mcp.tools", group: "mcp", signature: "mcp.tools({id})", doc: "Discover an MCP server's tools."},
