@@ -6,6 +6,7 @@ package box
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -264,5 +265,24 @@ func Remove(path string) error {
 	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return fmt.Errorf("refusing to remove %q: outside box root", path)
 	}
+	if err := os.RemoveAll(path); err == nil {
+		return nil
+	}
+	// Package caches inside the box (Go's module cache) mark their
+	// directories read-only, which blocks unlinking. Restore owner write
+	// permission on the tree and retry; the first failure told us the
+	// fast path is gone anyway.
+	_ = filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil // keep going: delete as much as reachable
+		}
+		if !d.IsDir() {
+			return nil
+		}
+		if info, ierr := d.Info(); ierr == nil && info.Mode().Perm()&0o200 == 0 {
+			_ = os.Chmod(p, info.Mode().Perm()|0o200)
+		}
+		return nil
+	})
 	return os.RemoveAll(path)
 }
