@@ -175,9 +175,9 @@ internal fun ChatTranscript(
                             )
                         }
                     }
-                    if (running) {
-                        val tailTurn = turns.lastOrNull()
-                        val tailRun = tailTurn?.run
+                    val tailTurn = turns.lastOrNull()
+                    val tailRun = tailTurn?.run
+                    if (running && (tailRun == null || tailRun.status == RunStatus.Working)) {
                         val startedAt = tailRun?.startedAt ?: tailTurn?.createdAt
                         val toolCount = tailRun?.events?.count { it is ActivityEvent.ToolCallEvent } ?: 0
                         item(key = "working-footer") {

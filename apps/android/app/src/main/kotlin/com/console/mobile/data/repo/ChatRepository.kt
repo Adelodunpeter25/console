@@ -1198,6 +1198,22 @@ class ChatRepository(
      * Attach to a server-side active run (re-attach). Called when entering a
      * session whose server status is working but no local stream exists.
      */
+    /**
+     * The server reports the chat settled while this device still thinks it runs:
+     * the run stream missed its end. Close the run locally so the transcript stops
+     * showing it as working. Returns whether it did.
+     */
+    fun settleStaleRun(sessionId: String): Boolean {
+        val current = chats.get(sessionId)
+        if (!isRunning(sessionId) || pendingRuns.containsKey(sessionId) || current.queuedPrompt != null) return false
+        val startedAt = current.turns.lastOrNull()?.run?.startedAt
+        // A late "done" from the previous run must not cut off a prompt just sent.
+        if (startedAt != null && System.currentTimeMillis() - startedAt < STALE_RUN_GRACE_MS) return false
+        controllers.remove(sessionId)?.cancel()
+        chats.update(sessionId) { finalizeSessionRun(it, false) }
+        return true
+    }
+
     fun attachServerRun(sessionId: String) {
         val current = chats.get(sessionId)
         if (current.running || controllers[sessionId]?.isActive == true) return
@@ -1381,5 +1397,6 @@ class ChatRepository(
     private companion object {
         const val DRAFT_PUSH_DEBOUNCE_MS = 500L
         const val FLOATING_DRAFT_KEY = "__floating__"
+        const val STALE_RUN_GRACE_MS = 10_000L
     }
 }

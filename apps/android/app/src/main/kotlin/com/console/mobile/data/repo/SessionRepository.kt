@@ -1046,7 +1046,19 @@ class SessionRepository(
      */
     fun applyRemoteSessionHeader(header: SessionHeader) {
         applyHeader(header.id, header)
-        if (header.status == "working") refreshOpenChat(header.id)
+        if (header.status == "working") {
+            refreshOpenChat(header.id)
+        } else if (chatRepo.isRunning(header.id)) {
+            settleIfStale(header.id)
+        }
+    }
+
+    private fun settleIfStale(sessionId: String) {
+        scope.launch {
+            val confirmed = loadDetail(sessionId) ?: return@launch
+            if (confirmed.status == "working") return@launch
+            if (chatRepo.settleStaleRun(sessionId)) loadDetail(sessionId)
+        }
     }
 
     /**
