@@ -27,7 +27,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -41,6 +40,7 @@ import com.console.mobile.data.model.ImagePart
 import com.console.mobile.data.repo.ChatImageLoader
 import com.console.mobile.ui.components.ImagePreviewDialog
 import com.console.mobile.ui.components.ProviderIcon
+import com.console.mobile.ui.theme.Geist
 import com.console.mobile.ui.theme.NewTheme
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.Bell
@@ -250,7 +250,8 @@ fun UserBubble(
                         Text(
                             displayContent,
                             color = NewTheme.OnUserBubble,
-                            fontFamily = FontFamily.Default,
+                            fontFamily = Geist,
+                            fontWeight = FontWeight.SemiBold,
                             fontSize = 18.sp,
                             lineHeight = 23.sp,
                             maxLines = maxLines,
@@ -274,7 +275,8 @@ fun UserBubble(
                             annotated,
                             inlineContent = inlineContent,
                             color = NewTheme.OnUserBubble,
-                            fontFamily = FontFamily.Default,
+                            fontFamily = Geist,
+                            fontWeight = FontWeight.SemiBold,
                             fontSize = 18.sp,
                             lineHeight = 23.sp,
                             maxLines = maxLines,

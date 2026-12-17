@@ -51,7 +51,6 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -83,6 +82,7 @@ import com.console.mobile.ui.components.Favicon
 import com.console.mobile.ui.components.FileIcon
 import com.console.mobile.ui.components.ImagePreviewDialog
 import com.console.mobile.ui.theme.ConsoleMonoFamily
+import com.console.mobile.ui.theme.Geist
 import com.console.mobile.ui.theme.NewTheme
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.Check
@@ -232,7 +232,7 @@ private fun MdBlockView(
                 if (cursor) block.text + AnnotatedString("▍") else block.text,
                 inlineContent = rememberInlineContent(block.text),
                 color = NewTheme.TextPrimary,
-                fontFamily = FontFamily.Default,
+                fontFamily = Geist,
                 fontSize =
                     when (block.level) {
                         1 -> 22.sp
@@ -304,7 +304,8 @@ private fun MarkdownTextBlock(
     Text(
         text = shown,
         color = color,
-        fontFamily = FontFamily.Default,
+        fontFamily = Geist,
+        fontWeight = FontWeight.SemiBold,
         fontSize = size,
         lineHeight = lineHeight,
         inlineContent = inlineContent,
