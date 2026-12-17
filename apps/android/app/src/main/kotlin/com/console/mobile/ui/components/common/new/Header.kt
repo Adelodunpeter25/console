@@ -121,22 +121,9 @@ fun PageHeader(
                 }
             }
             if (actions != null || showSettings) {
-                CompositionLocalProvider(
-                    LocalHeaderGroup provides true,
-                    LocalMinimumInteractiveComponentSize provides Dp.Unspecified,
-                ) {
-                    Row(
-                        modifier =
-                            Modifier
-                                .padding(start = 12.dp)
-                                .clip(RoundedCornerShape(percent = 50))
-                                .background(NewTheme.SurfaceContainerHighest),
-                        horizontalArrangement = Arrangement.spacedBy(0.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        actions?.invoke(this)
-                        if (showSettings) HeaderIconButton(TablerIcons.Outline.Settings, "Settings", { onSettingsPress?.invoke() })
-                    }
+                TonalButtonGroup(modifier = Modifier.padding(start = 12.dp)) {
+                    actions?.invoke(this)
+                    if (showSettings) HeaderIconButton(TablerIcons.Outline.Settings, "Settings", { onSettingsPress?.invoke() })
                 }
             }
         }

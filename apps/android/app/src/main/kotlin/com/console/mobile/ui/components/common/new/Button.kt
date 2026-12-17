@@ -1,6 +1,13 @@
 package com.console.mobile.ui.components.common.new
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -92,6 +99,25 @@ fun ActionButton(
 
 /** Set by [PageHeader] around its actions so their buttons join into one connected pill. */
 val LocalHeaderGroup = androidx.compose.runtime.compositionLocalOf { false }
+
+/** Related icon buttons joined into one pill: round outer ends, small inner corners. */
+@Composable
+fun TonalButtonGroup(
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit,
+) {
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalHeaderGroup provides true,
+        androidx.compose.material3.LocalMinimumInteractiveComponentSize provides androidx.compose.ui.unit.Dp.Unspecified,
+    ) {
+        Row(
+            modifier = modifier.clip(CircleShape).background(NewTheme.SurfaceContainerHighest),
+            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+            verticalAlignment = Alignment.CenterVertically,
+            content = content,
+        )
+    }
+}
 
 /** Tonal icon button with custom content; joins the header pill when inside one. */
 @Composable

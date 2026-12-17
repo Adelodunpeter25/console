@@ -33,6 +33,7 @@ import com.console.mobile.core.util.formatRelativeTime
 import com.console.mobile.ui.components.ConfirmButton
 import com.console.mobile.ui.components.common.new.EmptyView
 import com.console.mobile.ui.components.common.new.TonalIconButton
+import com.console.mobile.ui.components.common.new.TonalButtonGroup
 import com.console.mobile.ui.components.common.new.LoadingState
 import com.console.mobile.ui.components.common.new.PageBottomPadding
 import com.console.mobile.ui.components.common.new.PageHeader
@@ -278,21 +279,23 @@ private fun DeletedRow(
                 LoadingIndicator(color = NewTheme.TextSecondary, modifier = Modifier.size(18.dp))
             }
         } else {
-            TonalIconButton(onClick = onRestore, modifier = Modifier.size(40.dp)) {
+            TonalButtonGroup {
+                TonalIconButton(onClick = onRestore) {
                 Icon(
                     TablerIcons.Outline.Restore,
                     contentDescription = "Restore",
                     tint = NewTheme.TextPrimary,
                     modifier = Modifier.size(20.dp),
                 )
-            }
-            TonalIconButton(onClick = onDelete, modifier = Modifier.size(40.dp)) {
+                }
+                TonalIconButton(onClick = onDelete) {
                 Icon(
                     TablerIcons.Outline.Trash,
                     contentDescription = "Delete permanently",
                     tint = NewTheme.Danger,
                     modifier = Modifier.size(20.dp),
                 )
+                }
             }
         }
     }

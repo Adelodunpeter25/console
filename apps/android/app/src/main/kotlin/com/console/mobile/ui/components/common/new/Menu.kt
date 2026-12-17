@@ -4,7 +4,8 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuGroup
+import androidx.compose.material3.DropdownMenuPopup
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MenuDefaults
@@ -31,17 +32,20 @@ fun OverflowMenu(
     offset: DpOffset = DpOffset.Zero,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    DropdownMenu(
+    DropdownMenuPopup(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
         modifier = modifier,
         offset = offset,
-        shape = RoundedCornerShape(NewTheme.FieldRadius),
-        containerColor = NewTheme.Raised,
-        tonalElevation = 0.dp,
-        shadowElevation = 8.dp,
-        content = content,
-    )
+    ) {
+        DropdownMenuGroup(
+            shapes = MenuDefaults.groupShape(0, 1),
+            containerColor = NewTheme.Raised,
+            tonalElevation = 0.dp,
+            shadowElevation = 8.dp,
+            content = content,
+        )
+    }
 }
 
 /** A single row for [OverflowMenu]: optional leading icon and a label. */

@@ -13,6 +13,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -50,6 +51,7 @@ import com.console.mobile.ui.components.common.new.TextInput
 import com.console.mobile.ui.theme.NewTheme
 import dev.chrisbanes.haze.hazeSource
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
+import io.github.lyxnx.compose.ui.tablericons.outline.Check
 import io.github.lyxnx.compose.ui.tablericons.outline.Pencil
 import io.github.lyxnx.compose.ui.tablericons.outline.Trash
 import kotlinx.coroutines.launch
@@ -182,7 +184,17 @@ private fun PromptRow(
                 modifier = Modifier.padding(top = 2.dp),
             )
         }
-        Switch(checked = prompt.enabled, onCheckedChange = onEnabled, enabled = !busy)
+        Switch(
+            checked = prompt.enabled,
+            onCheckedChange = onEnabled,
+            enabled = !busy,
+            thumbContent =
+                if (prompt.enabled) {
+                    { Icon(TablerIcons.Outline.Check, contentDescription = null, modifier = Modifier.size(SwitchDefaults.IconSize)) }
+                } else {
+                    null
+                },
+        )
         TonalIconButton(onClick = onEdit, enabled = !busy) {
             Icon(
                 TablerIcons.Outline.Pencil,
