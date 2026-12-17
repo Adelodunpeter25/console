@@ -265,7 +265,7 @@ fun ModelPickerSheet(
     onDismiss: () -> Unit,
     onSelect: (String, String?) -> Unit,
     onClear: (() -> Unit)? = null,
-    containerColor: Color = NewTheme.SurfaceContainerHighest,
+    containerColor: Color = NewTheme.SurfaceContainerLow,
 ) {
     val providerState by AppContainer.providerStateHolder.slices.collectFor(serverId)
     val scope = rememberCoroutineScope()

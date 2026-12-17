@@ -72,7 +72,7 @@ fun BaseSheet(
     title: String? = null,
     scrollable: Boolean = true,
     skipPartiallyExpanded: Boolean = false,
-    containerColor: Color = NewTheme.Background,
+    containerColor: Color = NewTheme.SurfaceContainerLow,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val sheetState =
