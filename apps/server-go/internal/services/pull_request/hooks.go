@@ -28,6 +28,7 @@ var (
 	hookFailed  = "failed"
 
 	hookRetryAfter    = 10 * time.Minute
+	commentWakeWindow = time.Minute
 	deliveryRetention = 7 * 24 * time.Hour
 )
 
@@ -65,7 +66,9 @@ func (s *Service) EnsureRepoHook(ctx context.Context, owner, repo string) {
 	if base != "" {
 		want = base + "/api/webhooks/" + GitHubTopic
 	}
-	if status == hookActive && hookURL == want && want != "" {
+	// The first pass per process re-syncs the hook so event list changes
+	// reach hooks registered by an older build.
+	if _, synced := s.syncedHooks.Load(owner + "/" + repo); status == hookActive && hookURL == want && want != "" && synced {
 		return
 	}
 	if status == hookFailed && hookURL == want && time.Since(time.UnixMilli(updatedAt)) < hookRetryAfter {
@@ -115,6 +118,7 @@ func (s *Service) EnsureRepoHook(ctx context.Context, owner, repo string) {
 		return
 	}
 	save(hookID, want, hookActive, "")
+	s.syncedHooks.Store(owner+"/"+repo, true)
 }
 
 func (s *Service) ensureHooksForLinks(ctx context.Context) {
@@ -140,7 +144,12 @@ type webhookPayload struct {
 	} `json:"repository"`
 	Sender struct {
 		Login string `json:"login"`
+		Type  string `json:"type"`
 	} `json:"sender"`
+	Issue struct {
+		Number      uint32    `json:"number"`
+		PullRequest *struct{} `json:"pull_request"`
+	} `json:"issue"`
 	PullRequest struct {
 		Number uint32 `json:"number"`
 		Merged bool   `json:"merged"`
@@ -218,6 +227,23 @@ func (s *Service) HandleGitHubWebhook(headers map[string]string, body []byte) ([
 		}
 		numbers = []uint32{p.PullRequest.Number}
 		signal = "received a review requesting changes"
+	case "pull_request_review_comment", "issue_comment":
+		isIssue := headerValue(headers, "X-GitHub-Event") == "issue_comment"
+		if p.Action != "created" || p.Sender.Type == "Bot" || (isIssue && p.Issue.PullRequest == nil) {
+			return nil, nil
+		}
+		number := p.PullRequest.Number
+		if isIssue {
+			number = p.Issue.Number
+		}
+		numbers = []uint32{number}
+		signal = "has a new comment"
+		if !isIssue {
+			signal = "has a new comment on its diff"
+		}
+		if !s.claimCommentWindow(fmt.Sprintf("comments|%s/%s#%d", owner, repo, number)) {
+			return nil, nil
+		}
 	case "check_run":
 		c := p.CheckRun
 		if p.Action != "completed" || (c.Conclusion != "failure" && c.Conclusion != "timed_out") {
@@ -256,6 +282,20 @@ func (s *Service) HandleGitHubWebhook(headers map[string]string, body []byte) ([
 		}
 	}
 	return wakes, nil
+}
+
+// claimCommentWindow lets one comment wake through per PR per window, so a
+// review submitted with many inline comments wakes a session once.
+func (s *Service) claimCommentWindow(key string) bool {
+	now := time.Now()
+	res, err := s.database.Global().Exec(`INSERT INTO github_webhook_deliveries (key, created_at) VALUES (?, ?)
+		ON CONFLICT (key) DO UPDATE SET created_at = excluded.created_at WHERE created_at < ?`,
+		key, now.UnixMilli(), now.Add(-commentWakeWindow).UnixMilli())
+	if err != nil {
+		return false
+	}
+	n, _ := res.RowsAffected()
+	return n > 0
 }
 
 // claimDeliveries records every key and reports false when any was already

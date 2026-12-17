@@ -72,6 +72,8 @@ type Service struct {
 
 	// BaseURL resolves the server's public URL for repo webhooks.
 	BaseURL func() string
+
+	syncedHooks sync.Map
 }
 
 func NewService(projects *projectssvc.ProjectService, database *db.DB) *Service {
