@@ -25,7 +25,7 @@ const busPingInterval = 15 * time.Second
 func RegisterEventRoutes(app *fiber.App, authenticator authManager) {
 	app.Get("/api/events", func(c fiber.Ctx) error {
 		// The stream outlives the request that opened it, so the credential
-		// is captured here and re-checked on every ping: a device revoked
+		// is captured here and validated on every ping: a device revoked
 		// while connected loses the stream within one interval.
 		credential := bearer(c)
 		var since *int64
@@ -69,7 +69,7 @@ func RegisterEventRoutes(app *fiber.App, authenticator authManager) {
 				case <-sse.Done():
 					return
 				case <-ping.C:
-					if _, err := authenticator.Authenticate(credential); err != nil {
+					if _, err := authenticator.AuthenticateStream(credential); err != nil {
 						if !errors.Is(err, auth.ErrStorageUnavailable) {
 							return
 						}

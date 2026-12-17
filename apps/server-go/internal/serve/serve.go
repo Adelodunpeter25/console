@@ -30,6 +30,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services"
 	fssvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/fs"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/terminal"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/usagestats"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/sysproc"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/tunnel"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/tunnel/opentunnel"
@@ -94,6 +95,38 @@ func startDeletedChatSweep(runs *run.Service) func() {
 // It returns a stop func for shutdown; cleanup never fails server startup.
 func startLogPrune() func() {
 	prune := func() { daemon.PruneOldLogs(time.Now()) }
+	prune()
+	ticker := time.NewTicker(retentionSweepInterval)
+	done := make(chan struct{})
+	go func() {
+		defer crashreport.Recover()
+		for {
+			select {
+			case <-ticker.C:
+				prune()
+			case <-done:
+				return
+			}
+		}
+	}()
+	return func() {
+		ticker.Stop()
+		close(done)
+	}
+}
+
+// startUsagePrune drops usage rows older than the stats API can return, so
+// the table does not keep every token count ever recorded.
+func startUsagePrune(manager *db.DB) func() {
+	stats := usagestats.NewService(manager)
+	prune := func() {
+		before := time.Now().AddDate(0, 0, -400).UnixMilli()
+		if n, err := stats.PurgeBefore(before); err != nil {
+			slog.Warn("usage prune failed", "error", err)
+		} else if n > 0 {
+			slog.Info("pruned old usage runs", "count", n)
+		}
+	}
 	prune()
 	ticker := time.NewTicker(retentionSweepInterval)
 	done := make(chan struct{})
@@ -245,6 +278,9 @@ func Run() error {
 	// accumulate a row per attempt.
 	stopGrantPurge := startGrantPurge(manager)
 	defer stopGrantPurge()
+
+	stopUsagePrune := startUsagePrune(manager)
+	defer stopUsagePrune()
 
 	// Warm the Antigravity model cache in the background when logged in, so
 	// the provider catalog serves discovered models (with context windows)

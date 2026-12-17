@@ -59,7 +59,7 @@ func (s *Service) LoadTurns(sessionID string, limit int64, before int64, active 
 		return nil, err
 	}
 	projectID := projectIDFrom(header.ProjectID)
-	bodies := s.materialize(sessionID, projectID, conn, rows)
+	bodies := s.materialize(sessionID, projectID, conn, rows, false)
 	msgs := make([]RowMessage, 0, len(rows))
 	for i, r := range rows {
 		if bodies[i] == "" {
@@ -181,7 +181,7 @@ func (s *Service) ToolResult(sessionID, messageID, callID string) (*consolev1.To
 			IsError:    &isErr,
 		}, nil
 	}
-	bodies := s.materialize(sessionID, projectIDFrom(header.ProjectID), conn, rows)
+	bodies := s.materialize(sessionID, projectIDFrom(header.ProjectID), conn, rows, true)
 	if bodies[0] == "" {
 		return nil, ErrToolResultNotFound
 	}
@@ -212,7 +212,7 @@ func stripInlineImages(m *consolev1.AgentMessage) {
 		return
 	}
 	for _, a := range u.GetAttachments() {
-		if a.Data == "" {
+		if a.Data == "" || strings.HasPrefix(a.Data, "ref:") {
 			continue
 		}
 		raw, err := base64.StdEncoding.DecodeString(a.Data)
@@ -225,7 +225,7 @@ func stripInlineImages(m *consolev1.AgentMessage) {
 	}
 	for _, ann := range u.GetAnnotations() {
 		s := ann.GetScreenshotBase64()
-		if s == "" {
+		if s == "" || strings.HasPrefix(s, "ref:") {
 			continue
 		}
 		raw, err := base64.StdEncoding.DecodeString(s)

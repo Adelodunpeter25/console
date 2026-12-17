@@ -78,7 +78,20 @@ type Manager struct {
 	// throttle survives across requests without a second database read.
 	lastTouch map[string]time.Time
 	touchMu   sync.Mutex
+	// streamAuth caches the revocation check for SSE heartbeats only. Regular
+	// requests still check the database on every call.
+	streamAuth map[string]streamAuthEntry
+	streamMu   sync.Mutex
 }
+
+type streamAuthEntry struct {
+	claims Claims
+	at     time.Time
+}
+
+// streamAuthTTL matches one SSE heartbeat, so a stream holding one credential
+// reads the database at the same cadence it already checks the token.
+const streamAuthTTL = 15 * time.Second
 
 func NewManager(database *db.DB, issuer *TokenIssuer) *Manager {
 	return &Manager{
@@ -86,6 +99,7 @@ func NewManager(database *db.DB, issuer *TokenIssuer) *Manager {
 		Issuer:        issuer,
 		touchThrottle: time.Minute,
 		lastTouch:     map[string]time.Time{},
+		streamAuth:    map[string]streamAuthEntry{},
 	}
 }
 
@@ -251,6 +265,45 @@ func (m *Manager) Authenticate(token string) (Claims, error) {
 	return claims, nil
 }
 
+// AuthenticateStream reuses a recent revocation check for an SSE heartbeat.
+// Token expiry and signature are still verified on every call; only the
+// database lookup is cached.
+func (m *Manager) AuthenticateStream(token string) (Claims, error) {
+	claims, err := m.Issuer.Claims(token)
+	if err != nil {
+		return Claims{}, err
+	}
+	if claims.Kind != DeviceKind {
+		return Claims{}, ErrTokenInvalid
+	}
+	key := claims.Device + "\x00" + claims.JTI
+	m.streamMu.Lock()
+	cached, ok := m.streamAuth[key]
+	m.streamMu.Unlock()
+	if ok && time.Since(cached.at) < streamAuthTTL {
+		m.touch(cached.claims.Device)
+		return cached.claims, nil
+	}
+	claims, err = m.Authenticate(token)
+	if err != nil {
+		return Claims{}, err
+	}
+	m.streamMu.Lock()
+	m.streamAuth[key] = streamAuthEntry{claims: claims, at: time.Now()}
+	m.streamMu.Unlock()
+	return claims, nil
+}
+
+func (m *Manager) clearStreamAuth(deviceID string) {
+	m.streamMu.Lock()
+	defer m.streamMu.Unlock()
+	for key, entry := range m.streamAuth {
+		if deviceID == "" || entry.claims.Device == deviceID {
+			delete(m.streamAuth, key)
+		}
+	}
+}
+
 // touch records that a device was seen, at most once per throttle window.
 //
 // A device that polls every second would otherwise turn every request into
@@ -281,6 +334,7 @@ func (m *Manager) RevokeDevice(id string) error {
 	if err := m.DB.RevokeAuthDevice(id); err != nil {
 		return err
 	}
+	m.clearStreamAuth(id)
 	return m.DB.RevokePairingGrantsForDevice(id, now)
 }
 
@@ -296,6 +350,7 @@ func (m *Manager) RevokeOtherDevices(keepID string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
+	m.clearStreamAuth("")
 	// The revoked devices' outstanding grants die with them.
 	devices, err := m.DB.ListAuthDevices()
 	if err != nil {

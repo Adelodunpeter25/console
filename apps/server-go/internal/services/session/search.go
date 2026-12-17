@@ -28,6 +28,9 @@ const (
 	MaxSearchSessions = 200
 	// MaxQueryWords bounds how many words a query may contain.
 	MaxQueryWords = 8
+	// searchMessageWindow bounds the newest matching messages read per
+	// session; text matching happens in Go, so older rows stay on disk.
+	searchMessageWindow = 2000
 	// snippetRadius is how many characters of context surround a match.
 	snippetRadius = 60
 )
@@ -156,10 +159,16 @@ func (s *Service) Search(scope SearchScope, query string, opts SearchOptions) (*
 			res.Note = "stopped at the result limit; narrow the query or raise limit to see more"
 			break
 		}
-		hits, err := s.searchSession(h, words, roles, perSession)
+		hits, older, err := s.searchSession(h, words, roles, perSession)
 		if err != nil {
 			// One unreadable session must not hide the others.
 			continue
+		}
+		if older {
+			res.Truncated = true
+			if res.Note == "" {
+				res.Note = fmt.Sprintf("only the newest %d messages per session were searched", searchMessageWindow)
+			}
 		}
 		res.SessionsSearched++
 		for _, hit := range hits {
@@ -213,39 +222,50 @@ func (s *Service) searchScope(scope SearchScope) ([]types.SessionHeader, error) 
 }
 
 // searchSession finds up to perSession hits in one session, newest first.
-func (s *Service) searchSession(h types.SessionHeader, words, roles []string, perSession int) ([]SearchHit, error) {
+// older is true when the session has more matching rows than the window read.
+func (s *Service) searchSession(h types.SessionHeader, words, roles []string, perSession int) ([]SearchHit, bool, error) {
 	projectID := projectIDFrom(h.ProjectID)
 	conn, err := s.manager.Session(h.ID, projectID)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	roleMarks := strings.TrimSuffix(strings.Repeat("?,", len(roles)), ",")
-	args := make([]any, 0, len(roles))
+	args := make([]any, 0, len(roles)+1)
 	for _, r := range roles {
 		args = append(args, r)
 	}
+	args = append(args, searchMessageWindow+1)
 	// Matching happens in Go, not SQL: SQLite's lower() folds only ASCII, so a
 	// SQL filter would discard "ÉCOLE" before a search for "école" ever saw it.
-	// The text column holds only words (about 1 MB for a whole real history), so
-	// streaming it newest first and stopping at perSession hits is cheap.
+	// Read a bounded newest window so no-hit searches do not stream a whole
+	// history; the extra row reports whether older messages were left out.
 	rows, err := conn.Query(
-		`SELECT id, role, created_at, text FROM messages
-		 WHERE role IN (`+roleMarks+`) AND text IS NOT NULL AND text != ''
-		 ORDER BY created_at DESC, rowid DESC`, args...)
+		`SELECT id, role, created_at, text FROM (
+			SELECT id, role, created_at, text, rowid AS rid FROM messages
+			 WHERE role IN (`+roleMarks+`) AND text IS NOT NULL AND text != ''
+			 ORDER BY created_at DESC, rid DESC LIMIT ?)
+		 ORDER BY created_at DESC, rid DESC`, args...)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	// Close before returning, and never run another query on this single
 	// connection while the rows are open.
 	defer rows.Close()
 
 	var hits []SearchHit
+	seen := 0
+	older := false
 	for rows.Next() {
+		seen++
+		if seen > searchMessageWindow {
+			older = true
+			break
+		}
 		var id, role, text string
 		var created int64
 		if err := rows.Scan(&id, &role, &created, &text); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		matches := findMatches(text, words)
 		if matches == nil {
@@ -261,9 +281,9 @@ func (s *Service) searchSession(h types.SessionHeader, words, roles []string, pe
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return hits, nil
+	return hits, older, nil
 }
 
 // findMatches returns every occurrence of every word in text, in characters,

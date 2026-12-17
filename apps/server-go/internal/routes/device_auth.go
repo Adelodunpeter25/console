@@ -20,6 +20,7 @@ import (
 
 type authManager interface {
 	Authenticate(string) (auth.Claims, error)
+	AuthenticateStream(string) (auth.Claims, error)
 	Pair(string, string, string) (auth.PairedDevice, error)
 	CreateDeviceGrant(string, string, string) (string, int64, error)
 	RevokeDevice(string) error

@@ -437,7 +437,7 @@ func (s *Service) load(sessionID string, limit int64, before int64, includeDelet
 	}
 	// Oldest first for display. Split messages are rebuilt from their parts;
 	// a row that cannot be rebuilt is skipped (it is logged in materialize).
-	bodies := s.materialize(sessionID, projectIDFrom(headers[0].ProjectID), conn, fetched)
+	bodies := s.materialize(sessionID, projectIDFrom(headers[0].ProjectID), conn, fetched, true)
 	messages := make([]json.RawMessage, 0, len(fetched))
 	for i := len(fetched) - 1; i >= 0; i-- {
 		if bodies[i] == "" {

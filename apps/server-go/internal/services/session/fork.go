@@ -96,7 +96,7 @@ func (s *Service) Fork(sourceID, messageID string) (types.SessionHeader, error) 
 	for i, m := range scanned {
 		srows[i] = storedRow{id: m.id, skeleton: m.skeleton, state: m.state}
 	}
-	bodies := s.materialize(sourceID, srcProject, srcConn, srows)
+	bodies := s.materialize(sourceID, srcProject, srcConn, srows, true)
 	copied := make([]forkMessage, 0, len(scanned))
 	for i, m := range scanned {
 		if bodies[i] == "" {

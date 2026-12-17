@@ -3,6 +3,7 @@
 package usagestats
 
 import (
+	"slices"
 	"time"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/db"
@@ -72,59 +73,109 @@ func finish(t *Totals) {
 	}
 }
 
-// group aggregates the window by a SQL key expression, largest first.
-func (s *Service) group(expr string, from int64, limit int, order string) ([]Bucket, error) {
-	rows, err := s.manager.Global().Query(`
-		SELECT `+expr+` AS k, COUNT(*), SUM(turns), SUM(input), SUM(cache_read),
-			SUM(cache_write), SUM(output), SUM(cold_misses), SUM(miss_turns)
-		FROM usage_runs WHERE created_at >= ? GROUP BY k
-		ORDER BY `+order+` LIMIT ?`, from, limit)
+// PurgeBefore drops usage rows outside the largest window the stats API can
+// show, so the table does not grow without bound.
+func (s *Service) PurgeBefore(before int64) (int64, error) {
+	res, err := s.manager.Global().Exec(`DELETE FROM usage_runs WHERE created_at < ?`, before)
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
-	defer rows.Close()
-	out := []Bucket{}
-	for rows.Next() {
-		var b Bucket
-		if err := rows.Scan(&b.Key, &b.Runs, &b.Turns, &b.Input, &b.CacheRead,
-			&b.CacheWrite, &b.Output, &b.ColdMisses, &b.MissTurns); err != nil {
-			return nil, err
-		}
+	return res.RowsAffected()
+}
+
+func addBucket(m map[string]*Bucket, key string, run Totals) {
+	b := m[key]
+	if b == nil {
+		b = &Bucket{Key: key}
+		m[key] = b
+	}
+	b.Runs += run.Runs
+	b.Turns += run.Turns
+	b.Input += run.Input
+	b.CacheRead += run.CacheRead
+	b.CacheWrite += run.CacheWrite
+	b.Output += run.Output
+	b.ColdMisses += run.ColdMisses
+	b.MissTurns += run.MissTurns
+}
+
+func bucketList(m map[string]*Bucket, less func(a, b Bucket) bool, limit int) []Bucket {
+	out := make([]Bucket, 0, len(m))
+	for _, b := range m {
 		finish(&b.Totals)
-		out = append(out, b)
+		out = append(out, *b)
 	}
-	return out, rows.Err()
+	slices.SortFunc(out, func(a, b Bucket) int {
+		switch {
+		case less(a, b):
+			return -1
+		case less(b, a):
+			return 1
+		}
+		return 0
+	})
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out
 }
 
 func (s *Service) Summary(days int) (Summary, error) {
 	now := time.Now()
 	from := now.AddDate(0, 0, -days).UnixMilli()
 	sum := Summary{Days: days, From: from, To: now.UnixMilli()}
-	const byTokens = "SUM(input + cache_read + cache_write) DESC"
-	var err error
-	if sum.Daily, err = s.group("strftime('%Y-%m-%d', created_at / 1000, 'unixepoch')", from, 1000, "k ASC"); err != nil {
+	// All four groupings come from one scan of the window; four SQL GROUP BY
+	// queries used to read the same rows four times on a single connection.
+	rows, err := s.manager.Global().Query(`
+		SELECT created_at, provider, model, session_id, turns, input, cache_read,
+			cache_write, output, cold_misses, miss_turns
+		FROM usage_runs WHERE created_at >= ?`, from)
+	if err != nil {
 		return sum, err
 	}
-	if sum.Models, err = s.group("provider || '/' || model", from, 100, byTokens); err != nil {
-		return sum, err
-	}
-	if sum.Providers, err = s.group("provider", from, 100, byTokens); err != nil {
-		return sum, err
-	}
-	if sum.Sessions, err = s.group("session_id", from, 10, byTokens); err != nil {
-		return sum, err
-	}
-	for _, d := range sum.Daily {
+	defer rows.Close()
+
+	daily := map[string]*Bucket{}
+	models := map[string]*Bucket{}
+	providers := map[string]*Bucket{}
+	sessions := map[string]*Bucket{}
+	for rows.Next() {
+		var created int64
+		var provider, model, sessionID string
+		var run Totals
+		run.Runs = 1
+		if err := rows.Scan(&created, &provider, &model, &sessionID, &run.Turns, &run.Input,
+			&run.CacheRead, &run.CacheWrite, &run.Output, &run.ColdMisses, &run.MissTurns); err != nil {
+			return sum, err
+		}
+		addBucket(daily, time.UnixMilli(created).UTC().Format("2006-01-02"), run)
+		addBucket(models, provider+"/"+model, run)
+		addBucket(providers, provider, run)
+		addBucket(sessions, sessionID, run)
 		t := &sum.Totals
-		t.Runs += d.Runs
-		t.Turns += d.Turns
-		t.Input += d.Input
-		t.CacheRead += d.CacheRead
-		t.CacheWrite += d.CacheWrite
-		t.Output += d.Output
-		t.ColdMisses += d.ColdMisses
-		t.MissTurns += d.MissTurns
+		t.Runs += run.Runs
+		t.Turns += run.Turns
+		t.Input += run.Input
+		t.CacheRead += run.CacheRead
+		t.CacheWrite += run.CacheWrite
+		t.Output += run.Output
+		t.ColdMisses += run.ColdMisses
+		t.MissTurns += run.MissTurns
 	}
+	if err := rows.Err(); err != nil {
+		return sum, err
+	}
+
+	sum.Daily = bucketList(daily, func(a, b Bucket) bool { return a.Key < b.Key }, 1000)
+	byTokens := func(a, b Bucket) bool {
+		if a.Processed != b.Processed {
+			return a.Processed > b.Processed
+		}
+		return a.Key < b.Key
+	}
+	sum.Models = bucketList(models, byTokens, 100)
+	sum.Providers = bucketList(providers, byTokens, 100)
+	sum.Sessions = bucketList(sessions, byTokens, 10)
 	finish(&sum.Totals)
 	for _, list := range [][]Bucket{sum.Models, sum.Providers, sum.Sessions} {
 		for i := range list {

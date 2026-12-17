@@ -261,7 +261,8 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	// workstation, built-in skills list, references of the capabilities that
 	// are on). What varies (mode, $chat refs, capabilities enabled
 	// mid-run, finished background work) rides in the request tail.
-	enabled := s.enabledCapabilities(sessionID)
+	caps := s.capabilitySnapshot(sessionID)
+	enabled := enabledCapabilities(caps)
 	frozenCaps := capabilityNames(enabled)
 	setup, frozenCaps := s.prompts.frozenSetup(sessionID, frozenCaps, func() string {
 		text := strings.TrimSpace(prompt.Setup + "\n\n" + codemode.SetupHint)
@@ -347,7 +348,7 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	// Capabilities that are on restore here, appended after everything else so
 	// the provider's cached tool prefix stays stable. A failed load is
 	// reported to the model so it says so instead of calling into the void.
-	loadCtx := &loadContext{sessionID: sessionID, projectID: projectID, cwd: header.Cwd, mode: string(mode), browserHandler: s.browserManager.HandlerFor(sessionID)}
+	loadCtx := &loadContext{sessionID: sessionID, projectID: projectID, cwd: header.Cwd, mode: string(mode), caps: caps, browserHandler: s.browserManager.HandlerFor(sessionID)}
 	for _, failure := range s.loadCapabilities(loadCtx, registry) {
 		user.Content += "\n\n" + failure
 	}
