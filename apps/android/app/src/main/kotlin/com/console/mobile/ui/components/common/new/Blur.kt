@@ -20,8 +20,11 @@ import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.rememberHazeState
 
-/** Blur radius shared by every header scrim; change it here to tune them all. */
-val HeaderBlurRadius: Dp = 18.dp
+/** Blur radius shared by every header scrim and bottom bar; change it here to tune them all. */
+val HeaderBlurRadius: Dp = 20.dp
+
+/** How much of the background colour is laid over the blur (0 = clear glass, 1 = solid). Shared like [HeaderBlurRadius]. */
+const val HeaderBlurTintAlpha: Float = 0.7f
 
 val LocalHazeState = compositionLocalOf<HazeState?> { null }
 
@@ -54,7 +57,7 @@ fun BoxScope.BlurredHeaderScrim(
                         style =
                             HazeStyle(
                                 backgroundColor = backgroundColor,
-                                tint = HazeTint(backgroundColor.copy(alpha = 0.65f)),
+                                tint = HazeTint(backgroundColor.copy(alpha = HeaderBlurTintAlpha)),
                                 blurRadius = blurRadius,
                             ),
                     ) {
@@ -89,7 +92,7 @@ fun BoxScope.BlurredHeaderScrim(
 fun BlurredBottomBar(
     modifier: Modifier = Modifier,
     backgroundColor: Color = NewTheme.Background,
-    blurRadius: Dp = 20.dp,
+    blurRadius: Dp = HeaderBlurRadius,
     hazeState: HazeState? = LocalHazeState.current,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -104,7 +107,7 @@ fun BlurredBottomBar(
                             style =
                                 HazeStyle(
                                     backgroundColor = backgroundColor,
-                                    tint = HazeTint(backgroundColor.copy(alpha = 0.72f)),
+                                    tint = HazeTint(backgroundColor.copy(alpha = HeaderBlurTintAlpha)),
                                     blurRadius = blurRadius,
                                 ),
                         ) {
