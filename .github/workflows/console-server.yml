@@ -118,11 +118,11 @@ jobs:
             voxl-triple: ''
             voxl-asset: ''
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Must match the `go` directive in apps/*/go.mod (source of truth).
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version: "1.26.10"
           cache-dependency-path: apps/server-go/go.sum
@@ -210,7 +210,7 @@ jobs:
           cp "$src" "${{ matrix.voxl-asset }}"
 
       - name: Upload package artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: console-${{ matrix.os-suffix }}
           path: |
@@ -234,7 +234,7 @@ jobs:
 
     steps:
       - name: Download packages
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
