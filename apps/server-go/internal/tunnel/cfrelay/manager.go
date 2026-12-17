@@ -1,5 +1,5 @@
 // Package cfrelay gives a local server a permanent public HTTPS address
-// through the relay Worker in apps/relay, hosted on workers.dev.
+// through the relay module of the control plane in apps/control-plane, hosted on workers.dev.
 //
 // The server dials out to the relay and keeps one WebSocket open; visitors
 // hitting https://<relay>/<name>/... are carried down that socket and replayed
@@ -20,7 +20,7 @@ import (
 )
 
 // DefaultAPI is the hosted relay.
-const DefaultAPI = "https://relay.adelodunpeter.workers.dev"
+const DefaultAPI = "https://control-plane.adelodunpeter.workers.dev"
 
 const (
 	backoffBase      = 250 * time.Millisecond

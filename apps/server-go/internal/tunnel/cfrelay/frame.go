@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// Frame types of the relay protocol (see apps/relay/README.md). Every
+// Frame types of the relay protocol (see apps/control-plane/README.md). Every
 // message is binary: [type u8][stream id u32 big-endian][payload].
 const (
 	frameReq    byte = 1

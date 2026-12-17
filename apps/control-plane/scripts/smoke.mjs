@@ -1,5 +1,6 @@
-// End-to-end check against a deployed relay: node scripts/smoke.mjs https://console-relay.<acct>.workers.dev
-// Acts as a tiny console server (http + websocket echo) and a visitor.
+// End-to-end check against a deployed relay: node scripts/smoke.mjs https://control-plane.<acct>.workers.dev
+// Acts as a tiny console server (http + websocket echo) and a visitor. Visitors reach a
+// forwarded port at /<name>/p-<tag>/...; the tag here is arbitrary because the fake server accepts any.
 import http from "node:http";
 import WebSocket, { WebSocketServer } from "ws";
 
@@ -61,27 +62,29 @@ tunnel.on("message", (data) => {
 	} else if (type === T.CLOSE) streams.get(sid)?.close();
 });
 
+const TAG = "p-0123abcd";
+const port_url = `${reg.url}/${TAG}`;
 let fails = 0;
 let named = null;
 const check = (name, ok, extra = "") => { console.log(ok ? "PASS" : "FAIL", name, extra); if (!ok) fails++; };
 
-let r = await fetch(`${reg.url}/api/hello?x=1`);
+let r = await fetch(`${port_url}/api/hello?x=1`);
 let j = await r.json();
-check("GET path+query", r.status === 200 && j.url === "/api/hello?x=1" && j.prefix === `/${reg.name}`, JSON.stringify(j));
+check("GET path+query", r.status === 200 && j.url === "/api/hello?x=1" && j.prefix === `/${reg.name}/${TAG}`, JSON.stringify(j));
 
 const big = "x".repeat(900_000);
-r = await fetch(`${reg.url}/echo`, { method: "POST", body: big });
+r = await fetch(`${port_url}/echo`, { method: "POST", body: big });
 j = await r.json();
 check("POST 900KB body", j.body.length === big.length && j.method === "POST");
 
-const ws = new WebSocket(`${reg.url.replace(/^http/, "ws")}/socket`);
+const ws = new WebSocket(`${port_url.replace(/^http/, "ws")}/socket`);
 await new Promise((res, rej) => { ws.on("open", res); ws.on("error", rej); });
 const echoed = new Promise((res) => ws.once("message", (m) => res(m.toString())));
 ws.send("hello");
 check("websocket echo", (await echoed) === "hello");
 ws.close();
 
-r = await fetch(`${base}/no-such-tunnel/x`);
+r = await fetch(`${base}/no-such-tunnel/${TAG}/x`);
 check("unknown tunnel -> 404", r.status === 404);
 
 const bad = new WebSocket(`${base.replace(/^http/, "ws")}/connect/${reg.id}`, { headers: { authorization: "Bearer nope" } });
@@ -98,12 +101,22 @@ r = await fetch(`${base}/register`, { method: "POST", body: JSON.stringify({ nam
 check("invalid name -> 400", r.status === 400);
 r = await fetch(`${base}/register`, { method: "POST", body: JSON.stringify({ name: "connect" }) });
 check("reserved name -> 400", r.status === 400);
-r = await fetch(`${reg.url}`, { redirect: "manual" });
+r = await fetch(port_url, { redirect: "manual" });
 check("no trailing slash redirects", r.status === 308);
+r = await fetch(`${port_url}/`);
+var cookie = (r.headers.get("set-cookie") ?? "").split(";")[0];
+check("port URL sets the port cookie", cookie === `relay_port=${reg.name}/${TAG}`, cookie);
+r = await fetch(`${base}/assets/app.js?v=2`, { headers: { cookie } });
+j = await r.json();
+check("absolute path follows the cookie", r.status === 200 && j.url === "/assets/app.js?v=2", JSON.stringify(j));
+r = await fetch(`${base}/assets/app.js`);
+check("absolute path without cookie -> 404", r.status === 404);
+r = await fetch(`${reg.url}/api/hello`);
+check("tunnel root without a port tag -> 404", r.status === 404);
 
 tunnel.close();
 await new Promise((r) => setTimeout(r, 1500));
-r = await fetch(`${reg.url}/x`);
+r = await fetch(`${port_url}/x`);
 check("offline -> 502", r.status === 502, String(r.status));
 
 console.log(fails ? `${fails} failed` : "all passed");

@@ -3,11 +3,11 @@ import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
 
 export default defineConfig({
 	worker: {
-		name: "relay",
+		name: "control-plane",
 		compatibilityDate: "2026-10-23",
 		entrypoint,
 		env: {
-			TUNNEL: bindings.durableObject({ worker: "relay", exportName: "Tunnel" }),
+			TUNNEL: bindings.durableObject({ worker: "control-plane", exportName: "Tunnel" }),
 		},
 		exports: {
 			Tunnel: exports.durableObject({ storage: "sqlite" }),

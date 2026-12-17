@@ -1,5 +1,5 @@
 {
-	"name": "relay",
+	"name": "control-plane",
 	"private": true,
 	"type": "module",
 	"scripts": {

@@ -1,7 +1,11 @@
-# console relay
+# console control plane
+
+One Cloudflare Worker that hosts the Console cloud services. Modules live under `src/` and each owns a slice of the URL space; `src/index.ts` mounts them. Today there is one, the **relay**. Accounts, enrollment and artifacts are planned (see `docs/plan/cloudflare-account-control-plane.md`) and will mount ahead of it.
+
+## Relay module (`src/relay/`)
 
 Cloudflare Worker + Durable Object that gives a console server a public URL on workers.dev
-without opening ports: `https://relay.<account>.workers.dev/<name>/...`
+without opening ports: `https://control-plane.<account>.workers.dev/<name>/...`
 
 ## Flow
 1. `POST /register` with optional `{"name":"peter-dev"}` -> `{name, token, url}` (no name = generated like `quiet-otter-42`; taken = 409) (store these; the token is shown once, only its hash is kept).
@@ -24,7 +28,7 @@ The server must send `ping` text frames to keep idle sockets alive (answered wit
 | 8 | CLOSE   | json `{code, reason}`, either direction |
 | 9 | RESET   | utf-8 error; aborts the stream |
 
-Every forwarded port gets an unguessable URL: `https://relay.<account>.workers.dev/<name>/p-<tag>/`. The tag is an HMAC of the port under the tunnel token, computed by the console server, which only answers tags of ports it has forwarded. Dev servers use absolute paths such as `/assets/x.js`, so opening a port URL also sets a `relay_port` cookie and the Worker routes every other path from that browser to the same port. This holds for one port at a time per browser, and the cookie shadows other tunnels in that browser. (workers.dev has no per-name subdomains, so ports are path-based; a custom domain with wildcard routes would remove the cookie workaround.)
+Every forwarded port gets an unguessable URL: `https://control-plane.<account>.workers.dev/<name>/p-<tag>/`. The tag is an HMAC of the port under the tunnel token, computed by the console server, which only answers tags of ports it has forwarded. Dev servers use absolute paths such as `/assets/x.js`, so opening a port URL also sets a `relay_port` cookie and the Worker routes every other path from that browser to the same port. This holds for one port at a time per browser, and the cookie shadows other tunnels in that browser. (workers.dev has no per-name subdomains, so ports are path-based; a custom domain with wildcard routes would remove the cookie workaround.)
 
 Forwarded requests carry `x-forwarded-prefix: /<name>` so the server can build correct URLs.
 The payloads are opaque to the relay, so an end-to-end encryption layer can be added later.
@@ -33,6 +37,6 @@ The payloads are opaque to the relay, so an end-to-end encryption layer can be a
     npm install
     npm run typecheck
     cf deploy
-    node scripts/smoke.mjs https://relay.<account>.workers.dev   # end-to-end check
+    node scripts/smoke.mjs https://control-plane.<account>.workers.dev   # end-to-end check
 
 Note: `/register` is open to anyone; add a shared secret or rate limit before sharing the URL widely.

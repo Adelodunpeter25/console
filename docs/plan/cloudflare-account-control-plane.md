@@ -111,6 +111,18 @@ Suggested layout:
 
 Use Cloudflare Vitest-style worker tests where possible. Keep all request parsing and response shapes small and explicit. Prefer a tiny router over a large framework.
 
+### 4.1 Modules: the relay is one of them
+
+The Worker is a set of modules, each owning a slice of the URL space. `apps/control-plane/src/index.ts` mounts them; the account routes, enrollment and token routes in this plan mount ahead of the relay, which is last because it also owns `/<name>/...`.
+
+The **relay** module already exists in `src/relay/`. It gives a server a public address and every forwarded port an unguessable URL, `/<name>/p-<tag>/`, with a cookie so dev servers that use absolute paths still load. Its `TUNNEL` Durable Object is keyed by tunnel name and is separate from the Account DO.
+
+Planned changes once accounts exist:
+
+- `POST /register` stops being open. A tunnel is created for an enrolled server, authenticated by its server secret, and the tunnel name maps to the server id.
+- Opening a port URL can require an account session, so the tag stops being the only protection.
+- An artifact store can be added as another module (see the artifacts migration plan) without touching the relay.
+
 ## 5. Cloudflare bindings and secrets
 
 wrangler.toml bindings:

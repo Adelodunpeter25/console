@@ -409,7 +409,7 @@ func startRemoteAccess(listenAddr string, ports *terminal.PortRegistry) func() {
 }
 
 // startPortRelay gives every forwarded port a public URL through the relay
-// Worker in apps/relay. CONSOLE_RELAY_API points it at another relay,
+// module of the control plane in apps/control-plane. CONSOLE_RELAY_API points it at another relay,
 // CONSOLE_RELAY_NAME asks for a name on the first run, and CONSOLE_RELAY_API=off
 // turns it off.
 func startPortRelay(dir string, ports *terminal.PortRegistry) func() {

@@ -1,8 +1,5 @@
 import { env } from "cloudflare:workers";
-import { Tunnel } from "./tunnel.ts";
 import { generateName, validName } from "./names.ts";
-
-export { Tunnel };
 
 async function sha256Hex(s: string): Promise<string> {
 	const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
@@ -61,7 +58,7 @@ async function register(request: Request, origin: string): Promise<Response> {
 }
 
 const COOKIE = "relay_port";
-var TAG_PATH = /^\/([^/]+)\/(p-[0-9a-f]{8})(?:\/|$)/;
+const TAG_PATH = /^\/([^/]+)\/(p-[0-9a-f]{8})(?:\/|$)/;
 
 function cookieTarget(request: Request): { name: string; tag: string } | undefined {
 	const m = new RegExp(`(?:^|;\\s*)${COOKIE}=([^;]+)`).exec(request.headers.get("cookie") ?? "");
@@ -79,34 +76,33 @@ function withCookie(res: Response, name: string, tag: string): Response {
 	return out;
 }
 
-export default {
-	async fetch(request: Request): Promise<Response> {
-		const url = new URL(request.url);
-		const [, first = "", second = ""] = url.pathname.split("/");
+// The relay owns /register, /connect/<name>, /<name>/p-<tag>/... and the port cookie.
+// Anything else is a 404, so the control plane can mount it as its last module.
+export async function handleRelay(request: Request): Promise<Response> {
+	const url = new URL(request.url);
+	const [, first = "", second = ""] = url.pathname.split("/");
 
-		if (url.pathname === "/register" && request.method === "POST") return register(request, url.origin);
+	if (url.pathname === "/register" && request.method === "POST") return register(request, url.origin);
 
-		// GET /connect/<name>: the console server's outbound websocket.
-		if (first === "connect") return validName(second) ? stub(second).fetch(request) : new Response("not found", { status: 404 });
+	// GET /connect/<name>: the console server's outbound websocket.
+	if (first === "connect") return validName(second) ? stub(second).fetch(request) : new Response("not found", { status: 404 });
 
-		const tagged = TAG_PATH.exec(url.pathname);
-		if (tagged && validName(tagged[1]!)) {
-			const [, name, tag] = tagged as unknown as [string, string, string];
-			return withCookie(await stub(name).fetch(request), name, tag);
-		}
-		if (/^\/[^/]+\/p-[0-9a-f]{8}$/.test(url.pathname) && validName(first)) {
-			return Response.redirect(`${url.origin}${url.pathname}/${url.search}`, 308);
-		}
+	if (validName(first) && /^\/[^/]+\/p-[0-9a-f]{8}$/.test(url.pathname)) {
+		return Response.redirect(`${url.origin}${url.pathname}/${url.search}`, 308);
+	}
 
-		// An absolute path from a page opened through a port URL.
-		const remembered = cookieTarget(request);
-		if (remembered && first !== remembered.name) {
-			const next = new URL(`/${remembered.name}/${remembered.tag}${url.pathname}${url.search}`, url.origin);
-			return stub(remembered.name).fetch(new Request(next, request));
-		}
+	const tagged = TAG_PATH.exec(url.pathname);
+	if (tagged && validName(tagged[1]!)) {
+		const name = tagged[1]!;
+		const tag = tagged[2]!;
+		return withCookie(await stub(name).fetch(request), name, tag);
+	}
 
-		if (url.pathname === "/") return new Response("console relay\n");
-		if (validName(first) && url.pathname === `/${first}`) return Response.redirect(`${url.origin}/${first}/${url.search}`, 308);
-		return new Response("not found", { status: 404 });
-	},
-} satisfies ExportedHandler;
+	// An absolute path from a page opened through a port URL.
+	const remembered = cookieTarget(request);
+	if (remembered) {
+		const next = new URL(`/${remembered.name}/${remembered.tag}${url.pathname}${url.search}`, url.origin);
+		return stub(remembered.name).fetch(new Request(next, request));
+	}
+	return new Response("not found", { status: 404 });
+}
