@@ -36,7 +36,7 @@ class PortsRepository(
         portsByServer.update { it + (serverId to list) }
     }
 
-    /** Refresh the list and reconcile loopback listeners with it. */
+    /** Refresh the list. */
     suspend fun refresh(
         serverId: String,
         projectId: String? = null,
@@ -55,6 +55,19 @@ class PortsRepository(
                 Result.failure(e)
             }
         }
+
+    /**
+     * The server says its ports or their URLs changed. Re-read them quietly, and
+     * only for a server whose ports were already loaded: the screen is not
+     * open otherwise, and it loads them itself when it is.
+     */
+    suspend fun onPortsChanged(serverId: String) {
+        if (serverId !in portsByServer.value) return
+        withContext(Dispatchers.IO) {
+            runCatching { servers.requireConnection(serverId).api.getPorts(null) }
+                .onSuccess { setPorts(serverId, it) }
+        }
+    }
 
     /** Ask the server to forward [port]. */
     suspend fun forward(

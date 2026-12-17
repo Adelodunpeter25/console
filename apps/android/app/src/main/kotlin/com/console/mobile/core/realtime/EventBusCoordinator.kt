@@ -13,6 +13,7 @@ import com.console.mobile.data.model.WebhookEvent
 import com.console.mobile.data.repo.AutomationsRepository
 import com.console.mobile.data.repo.ChatRepository
 import com.console.mobile.data.repo.ChatServerRouter
+import com.console.mobile.data.repo.PortsRepository
 import com.console.mobile.data.repo.PromptsRepository
 import com.console.mobile.data.repo.PullRequestRepository
 import com.console.mobile.data.repo.SessionRepository
@@ -66,6 +67,7 @@ class EventBusCoordinator(
     private val chatRepository: ChatRepository,
     private val automationsRepository: AutomationsRepository,
     private val promptsRepository: PromptsRepository,
+    private val portsRepository: PortsRepository,
     private val pullRequestRepository: PullRequestRepository,
     private val notificationCoordinator: NotificationCoordinator,
     private val appStateHolder: AppStateHolder,
@@ -356,8 +358,7 @@ class EventBusCoordinator(
                 if (!acceptVersion(serverId, "prompt", id, event.version)) return
                 promptsRepository.applyPromptEvent(serverId, id, event.op, event.data_)
             }
-            // "port": Android reads ports when the screen opens, so the signal
-            // needs no cached state refreshed here.
+            "port" -> scope.launch { portsRepository.onPortsChanged(serverId) }
         }
     }
 
