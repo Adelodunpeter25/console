@@ -70,6 +70,7 @@ func Create(source string) (Info, error) {
 			_ = os.RemoveAll(path)
 			return Info{}, err
 		}
+		excludeBoxState(path)
 		return Info{Path: path, Source: src}, nil
 	}
 	return Info{}, errors.New("could not pick a unique box name; please retry")
@@ -219,6 +220,41 @@ func defaultSkipped(rel string) bool {
 		}
 	}
 	return false
+}
+
+// excludeBoxState hides the box's internal folders from the box's own git
+// status via .git/info/exclude — local to this .git, so the user's committed
+// .gitignore never changes. Best effort: a box without .git skips it.
+func excludeBoxState(boxPath string) {
+	gitDir := filepath.Join(boxPath, ".git")
+	if info, err := os.Stat(gitDir); err != nil || !info.IsDir() {
+		return
+	}
+	if err := os.MkdirAll(filepath.Join(gitDir, "info"), 0o755); err != nil {
+		return
+	}
+	exclude := filepath.Join(gitDir, "info", "exclude")
+	data, _ := os.ReadFile(exclude)
+	needed := []string{".box-tmp/", ".box-cache/"}
+	var add []string
+	for _, pattern := range needed {
+		if !strings.Contains(string(data), pattern) {
+			add = append(add, pattern)
+		}
+	}
+	if len(add) == 0 {
+		return
+	}
+	var b strings.Builder
+	b.Write(data)
+	if len(data) > 0 && data[len(data)-1] != '\n' {
+		b.WriteString("\n")
+	}
+	b.WriteString("# Console box state (do not edit)\n")
+	for _, pattern := range add {
+		b.WriteString(pattern + "\n")
+	}
+	_ = os.WriteFile(exclude, []byte(b.String()), 0o644)
 }
 
 // Remove deletes a box only when it lives under Root, so a bad session row
