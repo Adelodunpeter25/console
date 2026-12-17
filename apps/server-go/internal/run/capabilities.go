@@ -156,7 +156,7 @@ var Capabilities = []Capability{
 	},
 	{
 		Name:           "console",
-		Description:    "Operate the app through the console API: manage sessions, ports, project scripts, projects, automations and webhooks; inspect models and approval modes. Discover every method with console.help() and console.describe({name})",
+		Description:    "Operate the app through console: create, prompt, wait on and inspect sessions; forward ports; run and inspect project scripts; manage projects, automations and webhooks; inspect models and approval modes. Find methods with console.help() and inspect one with console.describe({name})",
 		Text:           console.SkillText,
 		AgentMayEnable: true,
 		AlwaysLoaded:   true,
