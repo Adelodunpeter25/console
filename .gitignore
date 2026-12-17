@@ -87,3 +87,6 @@ node_modules/
 
 # Local toolchains (e.g. a newer Node for the control plane)
 .tools/
+
+# Box-local caches
+.box-cache/

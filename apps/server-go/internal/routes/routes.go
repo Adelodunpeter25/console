@@ -227,6 +227,7 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	registerMiscRoutes(app)
 	deviceSvc := device.NewService()
 	registerDeviceRoutes(app, deviceSvc)
+	runSvc.SetDevices(deviceSvc)
 	registerAssistRoutes(app, services.NewSessionService(cfg.DB), fs.NewFsService(), skills.NewService())
 	registerChromeImportRoutes(app, runSvc.BrowserManager())
 

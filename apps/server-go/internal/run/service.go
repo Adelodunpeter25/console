@@ -26,9 +26,11 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/browseruse"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/console"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/cua"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/device"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/github"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/mcp"
 	projectssvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/projects"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/simuse"
 	terminalsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/terminal"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/webhooks"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
@@ -120,6 +122,8 @@ type Service struct {
 	githubManager *github.Manager
 	// browserManager owns the server-side headless Chromium instance and tabs.
 	browserManager *browser.Manager
+	// simManager owns the sim kernels that drive simulators and emulators.
+	simManager *simuse.Manager
 	// browseruseManager owns the /browser-use kernels and their owned tabs.
 	browseruseManager *browseruse.Manager
 	// previewBrowserManager owns headless Chromium for html preview only. It
@@ -152,7 +156,7 @@ type Service struct {
 }
 
 func NewService(sessions *services.SessionService) *Service {
-	s := &Service{active: map[string]*activeRun{}, pending: map[string]Prompt{}, sessions: sessions, decisions: newDecisions(), Lookup: providers.Lookup, snapshots: newWriteSnapshots(), cuaManager: cua.NewManager(), consoleManager: console.NewManager(), githubManager: github.NewManager(), browserManager: browser.NewManager(), previewBrowserManager: browser.NewManagerWithDir(""), browseruseManager: browseruse.NewManager(), background: background.NewManager()}
+	s := &Service{active: map[string]*activeRun{}, pending: map[string]Prompt{}, sessions: sessions, decisions: newDecisions(), Lookup: providers.Lookup, snapshots: newWriteSnapshots(), cuaManager: cua.NewManager(), consoleManager: console.NewManager(), githubManager: github.NewManager(), simManager: simuse.NewManager(), browserManager: browser.NewManager(), previewBrowserManager: browser.NewManagerWithDir(""), browseruseManager: browseruse.NewManager(), background: background.NewManager()}
 	// The MCP manager is attached later (SetMCP, from the routes wiring),
 	// so hand the codemode manager a supplier: REPL runtimes built before
 	// then must still resolve it per call.
@@ -310,6 +314,12 @@ func (s *Service) SetMCP(m *mcp.Manager) {
 	s.mu.Lock()
 	s.mcp = m
 	s.mu.Unlock()
+}
+
+// SetDevices attaches the device service whose SDK client the sim kernel drives.
+func (s *Service) SetDevices(d *device.Service) {
+	s.simManager.SetDevices(d)
+	s.simManager.SetBackgroundWork(s.BackgroundWorkManager)
 }
 
 // SetPullRequests attaches the pull-request service backing github.pr.*
