@@ -5,6 +5,25 @@ import http from "node:http";
 import WebSocket, { WebSocketServer } from "ws";
 
 const base = process.argv[2]?.replace(/\/$/, "");
+if (process.argv[3] === "account") {
+	const call = async (path, method, body, token) => {
+		const r = await fetch(base + path, { method, headers: { "content-type": "application/json", ...(token ? { authorization: "Bearer " + token } : {}) }, body: body && JSON.stringify(body) });
+		return { status: r.status, json: await r.json().catch(() => ({})) };
+	};
+	const eq = (name, got, want) => { if (got !== want) { console.error("FAIL", name, got, want); process.exit(1); } console.log("ok  ", name); };
+	const email = `smoke-${Date.now()}@example.com`;
+	eq("signup", (await call("/v1/auth/signup", "POST", { email, password: "hunter2hunter2", display_name: "Smoke" })).status, 201);
+	eq("duplicate", (await call("/v1/auth/signup", "POST", { email: email.toUpperCase(), password: "hunter2hunter2", display_name: "Smoke" })).status, 409);
+	eq("bad password", (await call("/v1/auth/login", "POST", { email, password: "nope-nope-nope" })).status, 401);
+	const l = await call("/v1/auth/login", "POST", { email, password: "hunter2hunter2" });
+	eq("login", l.status, 200);
+	eq("me", (await call("/v1/me", "GET", undefined, l.json.token)).json.account.display_name, "Smoke");
+	eq("me anon", (await call("/v1/me", "GET")).status, 401);
+	eq("keys", (await call("/.well-known/console-keys", "GET")).json.keys[0].alg, "ES256");
+	eq("logout", (await call("/v1/auth/logout", "POST", {}, l.json.token)).status, 200);
+	eq("me after logout", (await call("/v1/me", "GET", undefined, l.json.token)).status, 401);
+	process.exit(0);
+}
 if (!base) throw new Error("usage: smoke.mjs <relay-url>");
 
 const local = http.createServer((req, res) => {

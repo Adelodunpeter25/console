@@ -2,7 +2,7 @@ const ADJECTIVES = ["quiet", "brave", "swift", "calm", "bright", "lucky", "gentl
 const NOUNS = ["otter", "falcon", "panda", "maple", "comet", "harbor", "lantern", "meadow", "river", "summit", "willow", "badger", "heron", "pixel", "ember", "cedar", "orbit", "fox", "koala", "tiger"];
 
 // Paths the relay itself uses, so they can never be a tunnel name.
-const RESERVED = new Set(["register", "connect", "init", "admin", "api", "www", "health", "status", "favicon.ico", "robots.txt"]);
+const RESERVED = new Set(["register", "connect", "init", "admin", "api", "www", "health", "v1", ".well-known", "status", "favicon.ico", "robots.txt"]);
 
 export const NAME_RE = /^[a-z0-9](?:[a-z0-9-]{1,30})[a-z0-9]$/; // 3-32 chars, no leading/trailing dash
 

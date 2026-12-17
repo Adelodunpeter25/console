@@ -8,9 +8,13 @@ export default defineConfig({
 		entrypoint,
 		env: {
 			TUNNEL: bindings.durableObject({ worker: "control-plane", exportName: "Tunnel" }),
+			ACCOUNT: bindings.durableObject({ worker: "control-plane", exportName: "Account" }),
+			DIRECTORY: bindings.durableObject({ worker: "control-plane", exportName: "Directory" }),
 		},
 		exports: {
 			Tunnel: exports.durableObject({ storage: "sqlite" }),
+			Account: exports.durableObject({ storage: "sqlite" }),
+			Directory: exports.durableObject({ storage: "sqlite" }),
 		},
 	},
 });

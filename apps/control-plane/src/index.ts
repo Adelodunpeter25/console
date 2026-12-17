@@ -1,5 +1,8 @@
+import { handleAccount } from "./account/routes.ts";
 import { handleRelay } from "./relay/routes.ts";
 
+export { Account } from "./account/account_do.ts";
+export { Directory } from "./account/directory.ts";
 export { Tunnel } from "./relay/tunnel.ts";
 
 // Modules of the control plane. Each one owns a slice of the URL space and
@@ -9,7 +12,7 @@ export { Tunnel } from "./relay/tunnel.ts";
 export default {
 	async fetch(request: Request): Promise<Response> {
 		const url = new URL(request.url);
-		if (url.pathname === "/") return Response.json({ service: "console control plane", modules: ["relay"] });
-		return handleRelay(request);
+		if (url.pathname === "/") return Response.json({ service: "console control plane", modules: ["account", "relay"] });
+		return (await handleAccount(request)) ?? handleRelay(request);
 	},
 } satisfies ExportedHandler;
