@@ -161,7 +161,7 @@ var Capabilities = []Capability{
 		Text:           simuse.SkillText,
 		AgentMayEnable: true,
 		AlwaysLoaded:   true,
-		Tier:           tools.TierExec,
+		Tier:           tools.TierRead,
 		GatedTools:     []string{"sim"},
 		Methods:        simuse.MethodSignatures,
 		Load: func(s *Service, c *loadContext, registry *tools.Registry) error {

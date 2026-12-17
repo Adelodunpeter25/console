@@ -30,6 +30,9 @@ func NewSimTool(manager *Manager, sessionID string) tools.Tool {
 	return &simTool{Tool: inner, manager: manager, sessionID: sessionID}
 }
 
+// PlanSafe lets plan mode drive devices: looking at an app is part of planning.
+func (t *simTool) PlanSafe() bool { return true }
+
 func (t *simTool) Methods() []string { return MethodSignatures() }
 
 func (t *simTool) Execute(ctx context.Context, arguments json.RawMessage) (any, error) {
@@ -59,6 +62,8 @@ func NewSimResetTool(manager *Manager, sessionID string) tools.Tool {
 		})
 	return &simResetTool{Tool: inner, manager: manager, sessionID: sessionID}
 }
+
+func (t *simResetTool) PlanSafe() bool { return true }
 
 func (t *simResetTool) Execute(ctx context.Context, arguments json.RawMessage) (any, error) {
 	t.manager.Drop(t.sessionID)
