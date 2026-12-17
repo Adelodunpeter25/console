@@ -30,11 +30,22 @@ func (s *Service) backgroundContext(sessionID string) string {
 func (s *Service) renderBackgroundWork(sessionID string, completed []background.Work) string {
 	lines := make([]string, 0, len(completed)*6)
 	for _, item := range completed {
+		status := string(item.Status)
 		if item.Status == background.StatusCancelled {
-			lines = append(lines, fmt.Sprintf("Background work cancelled by user: %s (%s)", item.ID, item.Kind))
+			status = "cancelled by user"
 			lines = append(lines, "Note: This background work was killed by the user and will not complete.")
+		}
+		if item.Kind == background.KindSubagent {
+			name := item.Metadata["name"]
+			if name == "" {
+				name = "subagent"
+			}
+			if role := item.Metadata["role"]; role != "" {
+				name += " (" + role + ")"
+			}
+			lines = append(lines, fmt.Sprintf("Subagent %s: %s", name, status))
 		} else {
-			lines = append(lines, fmt.Sprintf("Background work completed: %s (%s)", item.ID, item.Kind))
+			lines = append(lines, fmt.Sprintf("Background work %s (%s): %s", item.ID, item.Kind, status))
 		}
 		lines = append(lines, "Status: "+string(item.Status))
 		if command := item.Metadata["command"]; command != "" {
@@ -43,15 +54,10 @@ func (s *Service) renderBackgroundWork(sessionID string, completed []background.
 		if exitCode := item.Metadata["exit_code"]; exitCode != "" {
 			lines = append(lines, "Exit code: "+exitCode)
 		}
-		if name := item.Metadata["name"]; name != "" {
-			lines = append(lines, "Name: "+name)
-		}
 		if item.Kind == background.KindSubagent {
+			lines = append(lines, "Background work: "+item.ID)
 			if id := item.Metadata["subagent_id"]; id != "" {
 				lines = append(lines, "Subagent ID: "+id)
-			}
-			if role := item.Metadata["role"]; role != "" {
-				lines = append(lines, "Role: "+role)
 			}
 			if item.ParentCallID != "" {
 				lines = append(lines, "Parent tool call: "+item.ParentCallID)
@@ -59,9 +65,19 @@ func (s *Service) renderBackgroundWork(sessionID string, completed []background.
 			if task := item.Metadata["prompt"]; task != "" {
 				lines = append(lines, "Task: "+task)
 			}
+			if item.Metadata["partial"] == "true" {
+				lines = append(lines, "Result: partial (turn cap reached)")
+			}
 		}
 		if item.Summary != "" {
 			lines = append(lines, "Summary: "+item.Summary)
+		}
+		if item.Metadata["summary_truncated"] == "true" {
+			if item.Kind == background.KindSubagent {
+				lines = append(lines, "Summary truncated; open the subagent details panel for the full report.")
+			} else {
+				lines = append(lines, "Summary truncated; use the work's backend to read the full output.")
+			}
 		}
 		if item.Error != "" {
 			lines = append(lines, "Error: "+item.Error)

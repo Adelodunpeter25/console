@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
@@ -19,6 +20,10 @@ const (
 	KindSubagent Kind = "subagent"
 	KindSession  Kind = "session"
 )
+
+// SummaryLimit caps the compact completion summary carried to a parent
+// session, in characters. Longer work output belongs in the work's backend.
+const SummaryLimit = 10_000
 
 // Status is the durable lifecycle state exposed to callbacks and
 // recovery callers.
@@ -187,9 +192,16 @@ func (m *Manager) finish(workID, sessionID string, status Status, summary, failu
 		return work, nil
 	}
 	rec.work.Status = status
-	rec.work.Summary = boundedText(summary, 2000)
+	truncated := utf8.RuneCountInString(summary) > SummaryLimit
+	rec.work.Summary = boundedText(summary, SummaryLimit)
 	rec.work.Error = boundedText(failure, 2000)
 	rec.work.FinishedAt = time.Now().UTC().Format(time.RFC3339Nano)
+	if truncated {
+		if rec.work.Metadata == nil {
+			rec.work.Metadata = map[string]string{}
+		}
+		rec.work.Metadata["summary_truncated"] = "true"
+	}
 	for k, v := range metadata {
 		if rec.work.Metadata == nil {
 			rec.work.Metadata = map[string]string{}
@@ -344,9 +356,10 @@ func cloneMetadata(metadata map[string]string) map[string]string {
 	return out
 }
 
+// boundedText cuts at a character boundary, not a byte boundary.
 func boundedText(value string, max int) string {
-	if len(value) <= max {
+	if utf8.RuneCountInString(value) <= max {
 		return value
 	}
-	return value[:max]
+	return string([]rune(value)[:max])
 }

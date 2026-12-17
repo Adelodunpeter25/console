@@ -125,8 +125,8 @@ func (m *Manager) sessionConfig() (*services.SessionService, *projectssvc.Projec
 }
 
 // SetBackgroundWork attaches the background-work manager used by
-// console.sessions.wait({background: true}). It takes a getter because the
-// run service can swap its manager.
+// console.sessions.wait(). It takes a getter because the run service can swap
+// its manager.
 func (m *Manager) SetBackgroundWork(work func() *background.Manager) {
 	m.mu.Lock()
 	m.work = work

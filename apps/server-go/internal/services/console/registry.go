@@ -115,12 +115,10 @@ func consoleCatalog() []methodDef {
 			"thinking_level": str(false, "per-turn thinking level"),
 			"approval_mode":  str(false, "per-turn mode, capped at this run's ceiling"),
 		}, handler: (*Runtime).sessionsPrompt},
-		{name: "session.wait", description: "Block until sessions finish their current run, or return a background ticket with background:true.", args: map[string]ArgSpec{
+		{name: "session.wait", description: "Return immediately and notify this session when the target sessions finish their current run.", args: map[string]ArgSpec{
 			"session_id":  str(false, "one session to wait on"),
 			"session_ids": array(false, "up to 20 session ids to wait on"),
 			"mode":        str(false, "all (default) or any"),
-			"timeout_ms":  integer(false, "wait budget; default 30000, capped at 60000 (foreground)"),
-			"background":  boolean(false, "return immediately and be notified when done"),
 		}, handler: (*Runtime).sessionsWait},
 		{name: "session.abort", description: "Stop a session's active run and clear its queued prompts.", args: map[string]ArgSpec{"session_id": str(true, "session id")}, handler: (*Runtime).sessionsAbort},
 		{name: "session.queue", description: "Show the prompt waiting to run on a session, if any.", args: map[string]ArgSpec{"session_id": str(true, "session id")}, handler: (*Runtime).sessionsQueue},

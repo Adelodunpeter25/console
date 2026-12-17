@@ -109,12 +109,13 @@ type subagentInput struct {
 // detached background-work record. Both must use the same id so a completion
 // can be matched to the row the parent saw when the run started.
 type subagentJob struct {
-	ID     string
-	CallID string
-	Prompt string
-	Name   string
-	Role   string
-	Model  string
+	ID      string
+	CallID  string
+	Prompt  string
+	Name    string
+	Role    string
+	Model   string
+	Partial bool
 }
 
 func newSubagentJob(callID, prompt, name, role, model string) subagentJob {
@@ -138,6 +139,9 @@ func (j subagentJob) metadata() map[string]string {
 	}
 	if j.Model != "" {
 		meta["model"] = j.Model
+	}
+	if j.Partial {
+		meta["partial"] = "true"
 	}
 	return meta
 }
@@ -189,9 +193,9 @@ func (t *subagentTool) ExecuteCall(ctx context.Context, call tools.ToolCall) (an
 	}
 	job := newSubagentJob(call.ID, in.Prompt, displayName, role, strings.TrimSpace(in.Model))
 	if in.Background == nil || *in.Background {
-		return t.context.startBackground(ctx, job)
+		return t.context.startBackground(ctx, &job)
 	}
-	return t.context.runForeground(ctx, job)
+	return t.context.runForeground(ctx, &job)
 }
 
 // subagentForegroundTimeout is how long a foreground subagent may hold the
@@ -200,11 +204,22 @@ func (t *subagentTool) ExecuteCall(ctx context.Context, call tools.ToolCall) (an
 // foreground-to-background promotion.
 const subagentForegroundTimeout = 2 * time.Minute
 
+// subagentMaxTurns bounds a nested run's tool turns. A hit returns the findings
+// so far instead of an error or an unbounded run.
+const subagentMaxTurns = 150
+
+const subagentReportFormat = `When the task is done, report compactly in these lines:
+Answer: <direct answer>
+Evidence: <file:line or URL for each key claim>
+Changes: <files changed, or none>
+Risks: <remaining risk or follow-up, or none>
+Keep the whole report under 2000 words and do not paste tool transcripts.`
+
 // runForeground runs a subagent while the parent waits, then promotes it to
 // background work once subagentForegroundTimeout elapses. The run is detached
 // from the parent's cancellation only after promotion; while waiting, the
 // parent's ctx is watched so aborting the run still stops the subagent.
-func (c *SubagentContext) runForeground(ctx context.Context, job subagentJob) (any, error) {
+func (c *SubagentContext) runForeground(ctx context.Context, job *subagentJob) (any, error) {
 	// Without background-work wiring there is nothing to promote to; run inline.
 	if c.BackgroundWork == nil || c.SessionID == "" {
 		return c.run(ctx, job)
@@ -256,7 +271,7 @@ func (c *SubagentContext) runForeground(ctx context.Context, job subagentJob) (a
 	}
 }
 
-func (c *SubagentContext) startBackground(ctx context.Context, job subagentJob) (any, error) {
+func (c *SubagentContext) startBackground(ctx context.Context, job *subagentJob) (any, error) {
 	if c.BackgroundWork == nil || c.SessionID == "" {
 		// No manager to deliver a later notice through: wait inline instead of
 		// starting work whose result would never reach the parent.
@@ -288,7 +303,7 @@ func (c *SubagentContext) startBackground(ctx context.Context, job subagentJob) 
 // completeBackground records a detached subagent run's terminal state. The
 // nested runner already emitted the detailed lifecycle events; the manager
 // owns the compact completion callback delivered to the parent.
-func (c *SubagentContext) completeBackground(workID string, job subagentJob, ctx context.Context, result any, runErr error) {
+func (c *SubagentContext) completeBackground(workID string, job *subagentJob, ctx context.Context, result any, runErr error) {
 	status := background.StatusCompleted
 	summary := subagentSummary(result)
 	failure := ""
@@ -305,7 +320,9 @@ func (c *SubagentContext) completeBackground(workID string, job subagentJob, ctx
 	_, _ = c.BackgroundWork.Complete(workID, c.SessionID, status, summary, failure, job.metadata())
 }
 
-func (c *SubagentContext) run(ctx context.Context, job subagentJob) (any, error) {
+func (c *SubagentContext) run(ctx context.Context, job *subagentJob) (any, error) {
+	runCtx, stop := context.WithCancel(ctx)
+	defer stop()
 	emit := func(kind EventKind, subagent any) {
 		if c.OnEvent != nil {
 			c.OnEvent(Event{Kind: kind, Subagent: subagent})
@@ -342,7 +359,7 @@ func (c *SubagentContext) run(ctx context.Context, job subagentJob) (any, error)
 	executor := NewExecutor(registry, mode)
 	executor.Guard = c.Guard
 	agent := New(c.Provider, executor, nil)
-	agent.SystemPrompt = fmt.Sprintf("You are a specialized subagent (%s). Execute the task thoroughly and summarize your findings cleanly.\n%s", job.Role, c.SystemPrompt)
+	agent.SystemPrompt = fmt.Sprintf("You are a specialized subagent (%s).\n%s\n%s", job.Role, c.SystemPrompt, subagentReportFormat)
 	agent.Setup = c.Setup
 	// An explicit per-call model overrides the parent run's; the provider
 	// stays the parent's, so the request rides the same credential.
@@ -359,7 +376,7 @@ func (c *SubagentContext) run(ctx context.Context, job subagentJob) (any, error)
 	if c.ToolDefs != nil {
 		agent.ToolDefs = c.ToolDefs
 	}
-	events, err := agent.Run(ctx, randomSubSession(), job.Prompt, agent.ToolDefs())
+	events, err := agent.Run(runCtx, randomSubSession(), job.Prompt, agent.ToolDefs())
 	if err != nil {
 		emit(EventSubagentEnd, SubagentEndInfo{SubagentID: job.ID, Status: "error", Error: err.Error()})
 		return nil, err
@@ -371,6 +388,9 @@ func (c *SubagentContext) run(ctx context.Context, job subagentJob) (any, error)
 		event, err, ok := events.Next()
 		if !ok {
 			if err != nil {
+				if job.Partial {
+					break
+				}
 				if ctx.Err() != nil {
 					emit(EventSubagentEnd, SubagentEndInfo{SubagentID: job.ID, Status: "aborted", Summary: fmt.Sprintf("Subagent [%s] cancelled by user abort.", job.Name), TotalTurns: totalTurns})
 					return fmt.Sprintf("Subagent [%s] cancelled by user abort.", job.Name), tools.NewToolError("Subagent [%s] cancelled by user abort.", job.Name)
@@ -379,6 +399,9 @@ func (c *SubagentContext) run(ctx context.Context, job subagentJob) (any, error)
 				return nil, err
 			}
 			break
+		}
+		if job.Partial {
+			continue
 		}
 		switch event.Kind {
 		case EventText:
@@ -407,12 +430,19 @@ func (c *SubagentContext) run(ctx context.Context, job subagentJob) (any, error)
 					Args: callArgs[event.Result.ToolCallID], Status: status, Error: errText,
 				})
 				turnIndex++
+				if turnIndex >= subagentMaxTurns {
+					job.Partial = true
+					stop()
+				}
 			}
 		}
 	}
 	final := strings.TrimSpace(summary.String())
 	if final == "" {
 		final = "Subagent finished with no text output."
+	}
+	if job.Partial {
+		final = fmt.Sprintf("PARTIAL (turn cap %d reached):\n%s", subagentMaxTurns, final)
 	}
 	emit(EventSubagentEnd, SubagentEndInfo{SubagentID: job.ID, Status: "completed", Summary: final, TotalTurns: totalTurns})
 	return textResult(fmt.Sprintf("Subagent [%s] Completed Task:\n%s", job.Name, final)), nil

@@ -14,32 +14,13 @@ import (
 )
 
 const (
-	waitDefault = 30 * time.Second
-	// waitMax keeps one call well inside the kernel's own timeout (5 minutes by
-	// default). A caller that needs longer waits again.
-	waitMax = 60 * time.Second
-	// waitBackgroundMax is both the default and the cap for a background wait,
-	// which holds no turn open and so can afford to be long.
+	// waitBackgroundMax bounds a detached wait so a session that never
+	// finishes cannot leave pending work forever.
 	waitBackgroundMax = 30 * time.Minute
-	// backgroundSummaryMax mirrors the background manager's summary limit.
-	backgroundSummaryMax = 2000
-	waitPoll             = 200 * time.Millisecond
-	waitMaxIDs           = 20
-	replyMaxText         = 20_000
+	waitPoll          = 200 * time.Millisecond
+	waitMaxIDs        = 20
+	replyMaxText      = 20_000
 )
-
-// clampWait turns a requested timeout in milliseconds into a duration within
-// [0, waitMax]; zero or absent means the default.
-func clampWait(ms int, given bool) time.Duration {
-	if !given || ms == 0 {
-		return waitDefault
-	}
-	d := time.Duration(ms) * time.Millisecond
-	if d > waitMax {
-		return waitMax
-	}
-	return d
-}
 
 // waitIDs reads session_id (one) or session_ids (several), deduplicated, in the
 // order given.
@@ -80,17 +61,13 @@ func waitIDs(args map[string]any) ([]string, error) {
 	return out, nil
 }
 
-// sessionsWait blocks until the named sessions have finished their runs, or a
-// bounded timeout passes. It is how an agent collects the result of work it
-// started with sessions.create or sessions.prompt without polling.
+// sessionsWait never blocks: sessions already finished are reported inline,
+// otherwise the wait is registered as detached work and wakes the calling
+// session with the result when the target runs end.
 //
 // A session is finished when it has no active run. mode "all" (default) waits
-// for every session; "any" returns as soon as one finishes. On timeout it
-// returns what it has with done: false, and the caller can wait again.
-//
-// With background: true it returns a ticket at once and the wait continues as
-// background work, which wakes the calling session when it ends.
-func (r *Runtime) sessionsWait(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
+// for every session; "any" returns as soon as one finishes.
+func (r *Runtime) sessionsWait(_ context.Context, args map[string]any) (*jskernel.Result, error) {
 	if err := r.requireSessions(); err != nil {
 		return nil, err
 	}
@@ -108,21 +85,6 @@ func (r *Runtime) sessionsWait(ctx context.Context, args map[string]any) (*jsker
 	if mode != "all" && mode != "any" {
 		return nil, fmt.Errorf(`mode must be "all" or "any", got %q`, mode)
 	}
-	ms, hasMs, err := optionalInt(args, "timeout_ms")
-	if err != nil {
-		return nil, err
-	}
-	if ms < 0 {
-		return nil, fmt.Errorf("timeout_ms must not be negative")
-	}
-	inBackground := false
-	if raw, present := args["background"]; present {
-		b, ok := raw.(bool)
-		if !ok {
-			return nil, fmt.Errorf("background must be true or false, got %v", raw)
-		}
-		inBackground = b
-	}
 
 	for _, id := range ids {
 		if id == r.sessionID {
@@ -139,25 +101,13 @@ func (r *Runtime) sessionsWait(ctx context.Context, args map[string]any) (*jsker
 	}
 
 	wait := sessionWait{r: r, ids: ids, mode: mode}
-	if inBackground && !wait.satisfied() {
-		return r.startBackgroundWait(wait, clampBackgroundWait(ms, hasMs))
+	if wait.satisfied() {
+		return marshalResult(map[string]any{
+			"done":     true,
+			"sessions": wait.entries(replyMaxText),
+		})
 	}
-
-	start := time.Now()
-	timedOut, err := wait.poll(ctx, clampWait(ms, hasMs))
-	if err != nil {
-		return nil, err
-	}
-	result := map[string]any{
-		"done":      wait.satisfied(),
-		"timed_out": timedOut,
-		"waited_ms": time.Since(start).Milliseconds(),
-		"sessions":  wait.entries(replyMaxText),
-	}
-	if timedOut {
-		result["note"] = "still running; call sessions.wait again to keep waiting"
-	}
-	return marshalResult(result)
+	return r.startBackgroundWait(wait, waitBackgroundMax)
 }
 
 // sessionWait is one wait over a fixed set of sessions. It reads only the
@@ -224,19 +174,6 @@ func (w sessionWait) entries(replyMax int) []map[string]any {
 	return out
 }
 
-// clampBackgroundWait is clampWait for a background wait, which defaults to
-// and is capped at waitBackgroundMax.
-func clampBackgroundWait(ms int, given bool) time.Duration {
-	if !given || ms == 0 {
-		return waitBackgroundMax
-	}
-	d := time.Duration(ms) * time.Millisecond
-	if d > waitBackgroundMax {
-		return waitBackgroundMax
-	}
-	return d
-}
-
 // startBackgroundWait registers the wait as background work owned by the
 // calling session and returns its ticket. The work ends as completed when the
 // wait is satisfied or timed_out at the deadline; both wake the caller.
@@ -246,7 +183,7 @@ func (r *Runtime) startBackgroundWait(wait sessionWait, timeout time.Duration) (
 		manager = r.work()
 	}
 	if manager == nil || r.sessionID == "" {
-		return nil, fmt.Errorf("background waits are not available in this context; call sessions.wait without background")
+		return nil, fmt.Errorf("background waits are not available in this context")
 	}
 	work, err := manager.Register(background.Options{
 		SessionID: r.sessionID,
@@ -277,11 +214,10 @@ func (r *Runtime) startBackgroundWait(wait sessionWait, timeout time.Duration) (
 		_, _ = manager.Complete(work.ID, owner, status, wait.summary(), failure, nil)
 	}()
 	return marshalResult(map[string]any{
-		"background":  true,
-		"work_id":     work.ID,
-		"max_wait_ms": timeout.Milliseconds(),
-		"sessions":    wait.entries(0),
-		"note":        "waiting in the background; you will be notified with the result when the sessions finish, so end your turn or carry on with other work instead of waiting again",
+		"background": true,
+		"work_id":    work.ID,
+		"sessions":   wait.entries(0),
+		"note":       "waiting in the background; you will be notified with the result when the sessions finish, so end your turn or carry on with other work instead of waiting again",
 	})
 }
 
@@ -303,7 +239,7 @@ func (w sessionWait) summary() string {
 		return strings.TrimSpace(b.String())
 	}
 	// Per reply: its share of the budget, less the heading and cut marker.
-	share := (backgroundSummaryMax-b.Len()-len(hint))/replies - 80
+	share := (background.SummaryLimit-b.Len()-len(hint))/replies - 80
 	for _, entry := range entries {
 		reply, ok := entry["last_reply"].(string)
 		if !ok {

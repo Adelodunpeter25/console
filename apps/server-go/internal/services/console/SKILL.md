@@ -44,6 +44,6 @@ Namespaces: `port`, `script`, `session`, `project`, `automation`, and `webhook`.
   are clamped to the run's own mode and the result says so in `clamped`.
 - You cannot abort, prompt, delete or reconfigure the session you are running
   in — finish your turn instead.
-- `session.create({prompt})` starts work; collect the result with
-  `session.wait` (use `background: true` for anything long) rather than
-  polling `session.read`.
+- `session.create({prompt})` starts work; call `session.wait` for the session.
+  It returns immediately and notifies you when the run finishes, so do not
+  poll `session.read`.
