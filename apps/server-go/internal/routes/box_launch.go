@@ -54,51 +54,10 @@ func boxPrompt(body boxLaunchBody) services.LaunchPrompt {
 	return p
 }
 
-// startBoxProvision registers and starts a box copy. An empty prompt means
-// the session was created without an immediate run (plain create with box).
-func startBoxProvision(sessions *services.SessionService, runs *run.Service, id, source string, prompt services.LaunchPrompt) {
-	services.WorktreeLaunches.Start(id, services.LaunchBox, source, types.CreateWorktreeSpec{}, prompt)
-	go runBoxLaunch(sessions, runs, services.SessionLaunch{
-		SessionID: id, Kind: services.LaunchBox, Source: source, Prompt: prompt,
-		State: services.LaunchProvisioning,
-	})
-}
-
-func runBoxLaunch(sessions *services.SessionService, runs *run.Service, launch services.SessionLaunch) {
-	header, err := sessions.Header(launch.SessionID)
-	if err != nil || header == nil {
-		services.WorktreeLaunches.MarkFailed(launch.SessionID, "session not found")
-		return
-	}
-	if header.Box == nil {
-		info, err := boxsvc.Create(launch.Source)
-		if err != nil {
-			services.WorktreeLaunches.MarkFailed(launch.SessionID, err.Error())
-			return
-		}
-		if _, err := sessions.AttachBox(launch.SessionID, info); err != nil {
-			_ = boxsvc.Remove(info.Path)
-			services.WorktreeLaunches.MarkFailed(launch.SessionID, err.Error())
-			return
-		}
-	}
-	if strings.TrimSpace(launch.Prompt.Text) == "" {
-		services.WorktreeLaunches.Clear(launch.SessionID)
-		return
-	}
-	prompt := run.Prompt{
-		Text: strings.TrimSpace(launch.Prompt.Text), ContextFiles: launch.Prompt.ContextFiles,
-		ModelID: launch.Prompt.ModelID, Provider: launch.Prompt.Provider,
-		ApprovalMode: launch.Prompt.ApprovalMode, Thinking: launch.Prompt.Thinking,
-	}
-	for _, a := range launch.Prompt.Attachments {
-		prompt.Attachments = append(prompt.Attachments, run.Attachment{Data: a.Data, MimeType: a.MimeType})
-	}
-	if _, err := runs.StartRun(launch.SessionID, prompt); err != nil {
-		services.WorktreeLaunches.MarkFailed(launch.SessionID, err.Error())
-		return
-	}
-	services.WorktreeLaunches.Clear(launch.SessionID)
+// startBoxProvision hands the launch to the run service, which owns the
+// shared box flow (also used by console.session.create with box:true).
+func startBoxProvision(runs *run.Service, id, source string, prompt services.LaunchPrompt) {
+	runs.StartBoxProvision(id, source, prompt)
 }
 
 func RegisterBoxLaunchRoutes(app *fiber.App, sessions *services.SessionService, runs *run.Service) {
@@ -130,7 +89,7 @@ func RegisterBoxLaunchRoutes(app *fiber.App, sessions *services.SessionService, 
 			return sessionError(c, fiber.StatusInternalServerError, err.Error())
 		}
 		prompt := boxPrompt(body)
-		startBoxProvision(sessions, runs, header.ID, body.Cwd, prompt)
+		startBoxProvision(runs, header.ID, body.Cwd, prompt)
 
 		raw, err := protoMarshal.Marshal(sessionHeaderToProto(header, runs.IsActive(header.ID)))
 		if err != nil {
@@ -148,7 +107,7 @@ func RegisterBoxLaunchRoutes(app *fiber.App, sessions *services.SessionService, 
 			}
 			return sessionError(c, fiber.StatusNotFound, "No failed box launch for session '"+id+"'.")
 		}
-		go runBoxLaunch(sessions, runs, *launch)
+		go runs.RunBoxLaunch(*launch)
 		return c.JSON(fiber.Map{"success": true})
 	})
 }

@@ -357,7 +357,7 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 			return sessionError(c, fiber.StatusInternalServerError, err.Error())
 		}
 		if req.Box {
-			startBoxProvision(sessions, runs, header.ID, boxSource, services.LaunchPrompt{})
+			startBoxProvision(runs, header.ID, boxSource, services.LaunchPrompt{})
 		}
 		return sendSessionHeader(c, header)
 	})

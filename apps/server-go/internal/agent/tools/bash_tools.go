@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/box"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/github"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/integrations"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/terminal"
@@ -236,11 +237,23 @@ func NewSandboxedBashToolWithCwd(mode SandboxMode, jobs *terminal.BashJobManager
 			if mode == SandboxReadOnly && res.ExitCode != 0 && looksLikeBlockedWrite(res.Stderr) && SandboxAvailable() {
 				result += sandboxHint
 			}
+			if res.ExitCode != 0 && looksLikeBlockedWrite(res.Stderr) {
+				if root, ok := box.RootFor(cwd); ok {
+					result += boxWriteHint(root)
+				}
+			}
 			return Envelope{Content: textResult(result), IsError: res.ExitCode != 0}, nil
 		})
 }
 
 const planModeTimeoutHint = "This command is too slow for plan mode, which can't run background jobs. Narrow it (for example, limit the paths or output), or describe it in your plan and run it after the plan is approved."
+
+// boxWriteHint is added to a failed command's output when the session runs
+// inside a box, because "Permission denied" alone reads as a bug rather than
+// the box boundary doing its job.
+func boxWriteHint(root string) string {
+	return "\n\nThis session runs inside an isolated box at '" + root + "': writes outside it are blocked, and the original project folder is untouched. Keep your work inside the box — temp files and package caches are redirected there automatically."
+}
 
 func backgroundStartedText(jobID, workLine string, timeoutMs int, prefix string) string {
 	limit := "none (runs until it exits or is killed)"

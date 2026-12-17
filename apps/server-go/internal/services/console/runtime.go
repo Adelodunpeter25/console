@@ -21,6 +21,7 @@ import (
 type Runtime struct {
 	kernel         *jskernel.Runtime
 	ports          *terminalsvc.PortRegistry
+	boxProvision   func(sessionID, source string, prompt services.LaunchPrompt)
 	scripts        *projectssvc.ProjectScriptsService
 	sessions       *services.SessionService
 	projects       *projectssvc.ProjectService

@@ -204,6 +204,11 @@ func renderWorkstation(env EnvironmentInfo) string {
 		fmt.Sprintf("Arch: %s", env.Arch),
 		fmt.Sprintf("Shell: %s", env.Shell),
 	}
+	if env.BoxPath != "" {
+		lines = append(lines,
+			fmt.Sprintf("Box: this session runs inside an isolated copy of the project at %s.", env.BoxPath),
+			"Box rules: writes outside the box are blocked and the original project folder is never modified — you are free to experiment, install, delete, and break things. Temp files and package caches are redirected inside the box automatically. console.box.status() reports the box's disk use.")
+	}
 
 	out := []string{"# Workstation", "<workstation>"}
 	for _, l := range lines {
