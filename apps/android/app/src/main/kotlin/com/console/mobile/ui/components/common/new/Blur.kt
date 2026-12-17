@@ -2,6 +2,10 @@ package com.console.mobile.ui.components.common.new
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
@@ -26,6 +30,9 @@ val HeaderBlurRadius: Dp = 20.dp
 /** How much of the background colour is laid over the blur (0 = clear glass, 1 = solid). Shared like [HeaderBlurRadius]. */
 const val HeaderBlurTintAlpha: Float = 0.7f
 
+/** Strength of the blur over the status bar strip, so text scrolling under the clock and icons stays faintly readable instead of smeared (0 = none, 1 = full). */
+const val StatusBarBlurStrength: Float = 0.35f
+
 val LocalHazeState = compositionLocalOf<HazeState?> { null }
 
 @Composable
@@ -48,6 +55,19 @@ fun BoxScope.BlurredHeaderScrim(
     hazeState: HazeState? = LocalHazeState.current,
 ) {
     if (hazeState != null) {
+        // The scrim is as tall as the header, which includes the status bar, so
+        // the strip's share of the height says where the softer part ends.
+        val statusFraction =
+            (WindowInsets.statusBars.asPaddingValues().calculateTopPadding() / PageHeaderHeight).coerceIn(0f, 0.9f)
+        val statusMask =
+            remember(statusFraction) {
+                Brush.verticalGradient(
+                    0f to Color.Black.copy(alpha = StatusBarBlurStrength),
+                    statusFraction * 0.6f to Color.Black.copy(alpha = StatusBarBlurStrength),
+                    (statusFraction + 0.15f).coerceAtMost(1f) to Color.Black,
+                    1f to Color.Black,
+                )
+            }
         Box(
             modifier =
                 Modifier
@@ -61,6 +81,7 @@ fun BoxScope.BlurredHeaderScrim(
                                 blurRadius = blurRadius,
                             ),
                     ) {
+                        mask = statusMask
                         progressive =
                             HazeProgressive.verticalGradient(
                                 startIntensity = 1f,
