@@ -72,10 +72,12 @@ func (w *Watch) Write(d time.Duration) {
 }
 
 func (w *Watch) Finish(source Source, operation string) {
-	elapsed := time.Since(w.started)
+	// An idle stream with no data frames is expected; its whole lifetime is
+	// not a slow first frame.
 	if w.frames == 0 {
-		w.first = elapsed
+		return
 	}
+	elapsed := time.Since(w.started)
 	if w.first <= firstFrameThreshold &&
 		w.longestGap <= gapThreshold &&
 		w.slowestDecode <= decodeThreshold &&

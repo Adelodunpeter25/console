@@ -126,12 +126,12 @@ func (s *sseStream) Done() <-chan struct{} { return closing }
 // helpers that take a context rather than a channel.
 func (s *sseStream) Context() context.Context { return closingCtx }
 
-// Ping writes an SSE comment heartbeat and flushes it.
+// Ping writes an SSE comment heartbeat and flushes it. Heartbeats are not
+// data frames; counting them made idle streams look slow.
 func (s *sseStream) Ping() error {
 	if _, err := s.w.WriteString(": ping\n\n"); err != nil {
 		return err
 	}
-	s.frame()
 	return s.Flush()
 }
 
