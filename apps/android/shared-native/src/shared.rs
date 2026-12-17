@@ -62,10 +62,6 @@ impl Frame {
         self.0.extend_from_slice(&v.to_be_bytes());
         self
     }
-    fn i32(&mut self, v: i32) -> &mut Self {
-        self.0.extend_from_slice(&v.to_be_bytes());
-        self
-    }
     fn str(&mut self, v: &str) -> &mut Self {
         self.u32(v.len() as u32);
         self.0.extend_from_slice(v.as_bytes());
