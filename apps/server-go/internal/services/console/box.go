@@ -8,10 +8,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 
 	"github.com/MoeForge/moego/json"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jskernel"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
 
 func (r *Runtime) boxStatus(_ context.Context, args map[string]any) (*jskernel.Result, error) {
@@ -48,11 +51,13 @@ func (r *Runtime) boxStatus(_ context.Context, args map[string]any) (*jskernel.R
 		out["exists"] = false
 	} else {
 		out["exists"] = true
-		usage, err := boxDiskUsage(box.Path)
+		usage, top, err := boxDiskUsage(box.Path)
 		if err != nil {
 			return nil, err
 		}
 		out["usage_bytes"] = usage
+		out["usage"] = utils.HumanBytes(int(usage))
+		out["top_dirs"] = top
 	}
 	if r.ports != nil {
 		projectID := ""
@@ -68,23 +73,50 @@ func (r *Runtime) boxStatus(_ context.Context, args map[string]any) (*jskernel.R
 	return &jskernel.Result{StructuredContent: data}, nil
 }
 
-// boxDiskUsage sums file sizes under root; boxes exclude generated folders,
-// so the walk stays small.
-func boxDiskUsage(root string) (int64, error) {
+// boxDiskUsage sums file sizes under root in one walk. It also returns the
+// three largest top-level entries (files and directories), so an agent can
+// see what is eating space without walking the box itself.
+func boxDiskUsage(root string) (int64, []map[string]any, error) {
+	if _, statErr := os.Stat(root); statErr != nil {
+		return 0, nil, statErr
+	}
 	var total int64
+	top := make(map[string]int64)
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if d.Type().IsRegular() {
-			if info, err := d.Info(); err == nil {
-				total += info.Size()
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return nil // racing a delete must not abort the walk
+		}
+		total += info.Size()
+		if rel, err := filepath.Rel(root, path); err == nil && rel != "." {
+			name := rel
+			if i := strings.IndexByte(rel, filepath.Separator); i > 0 {
+				name = rel[:i]
 			}
+			top[name] += info.Size()
 		}
 		return nil
 	})
-	if _, statErr := os.Stat(root); statErr != nil {
-		return 0, statErr
+	if err != nil {
+		return total, nil, err
 	}
-	return total, err
+	names := make([]string, 0, len(top))
+	for name := range top {
+		names = append(names, name)
+	}
+	sort.Slice(names, func(i, j int) bool { return top[names[i]] > top[names[j]] })
+	if len(names) > 3 {
+		names = names[:3]
+	}
+	out := make([]map[string]any, len(names))
+	for i, name := range names {
+		out[i] = map[string]any{"name": name, "bytes": top[name], "size": utils.HumanBytes(int(top[name]))}
+	}
+	return total, out, nil
 }

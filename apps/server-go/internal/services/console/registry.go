@@ -36,7 +36,7 @@ func array(required bool, doc string) ArgSpec {
 // data: adding a capability means adding one entry here plus its handler.
 func consoleCatalog() []methodDef {
 	primaries := []methodDef{
-		{name: "box.status", description: "Inspect the calling session's box (an isolated copy of the project folder): name, path, source folder, whether it exists on disk, disk use, and forwarded ports. Pass session_id to inspect another session's box.", args: map[string]ArgSpec{"session_id": str(false, "session id; defaults to this session")}, handler: (*Runtime).boxStatus},
+		{name: "box.status", description: "Inspect the calling session's box (an isolated copy of the project folder): name, path, source folder, whether it exists on disk, disk use (usage is human-readable, usage_bytes is raw; top_dirs lists the three largest top-level entries), and forwarded ports. Pass session_id to inspect another session's box.", args: map[string]ArgSpec{"session_id": str(false, "session id; defaults to this session")}, handler: (*Runtime).boxStatus},
 		{name: "port.list", description: "List the ports forwarded for this project.", handler: (*Runtime).portsList},
 		{name: "port.forward", description: "Forward a local port so it is reachable from the user's machine. Console already forwards listening dev servers automatically; use this when one you started is still unreachable.", args: map[string]ArgSpec{"port": integer(true, "local port number, 1-65535")}, handler: (*Runtime).portsForward},
 		{name: "port.unforward", description: "Remove a port forward.", args: map[string]ArgSpec{"port": integer(true, "local port number")}, handler: (*Runtime).portsUnforward},
