@@ -30,24 +30,7 @@ fun SkillIcon(
     tint: androidx.compose.ui.graphics.Color = com.console.mobile.ui.theme.NewTheme.Accent,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
-    val request =
-        remember(context) {
-            ImageRequest
-                .Builder(context)
-                .data("file:///android_asset/icons/sparkle.svg")
-                .decoderFactory(SvgDecoder.Factory())
-                .build()
-        }
-    AsyncImage(
-        model = request,
-        contentDescription = null,
-        colorFilter =
-            androidx.compose.ui.graphics.ColorFilter
-                .tint(tint),
-        contentScale = ContentScale.Fit,
-        modifier = modifier.size(sizeDp.dp),
-    )
+    AssetIcon(AssetIconName.Sparkle, sizeDp, tint, modifier = modifier)
 }
 
 /** Brain icon matching desktop's Brain glyph for thinking blocks. */
@@ -57,24 +40,7 @@ fun BrainIcon(
     tint: androidx.compose.ui.graphics.Color = com.console.mobile.ui.theme.NewTheme.Accent,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
-    val request =
-        remember(context) {
-            ImageRequest
-                .Builder(context)
-                .data("file:///android_asset/icons/brain.svg")
-                .decoderFactory(SvgDecoder.Factory())
-                .build()
-        }
-    AsyncImage(
-        model = request,
-        contentDescription = null,
-        colorFilter =
-            androidx.compose.ui.graphics.ColorFilter
-                .tint(tint),
-        contentScale = ContentScale.Fit,
-        modifier = modifier.size(sizeDp.dp),
-    )
+    AssetIcon(AssetIconName.Brain, sizeDp, tint, modifier = modifier)
 }
 
 private fun assetUri(
@@ -124,23 +90,11 @@ fun ToolIcon(
     if (call.icon == "code") {
         FileIcon(iconKey = "javascript", sizeDp = sizeDp, modifier = modifier)
     } else if (call.icon == "computer") {
-        val context = LocalContext.current
-        val request =
-            remember(context) {
-                ImageRequest
-                    .Builder(context)
-                    .data("file:///android_asset/icons/computer.svg")
-                    .decoderFactory(SvgDecoder.Factory())
-                    .build()
-            }
-        AsyncImage(
-            model = request,
-            contentDescription = null,
-            colorFilter =
-                androidx.compose.ui.graphics.ColorFilter
-                    .tint(com.console.mobile.ui.theme.NewTheme.TextSecondary),
-            contentScale = ContentScale.Fit,
-            modifier = modifier.size(sizeDp.dp),
+        AssetIcon(
+            AssetIconName.Computer,
+            sizeDp,
+            com.console.mobile.ui.theme.NewTheme.TextSecondary,
+            modifier = modifier,
         )
     } else {
         Icon(
