@@ -81,3 +81,6 @@ console-server-*
 # Agent harness runtime state
 .console-harness/
 .console-harness-e2e/
+
+# Node dependencies
+node_modules/
