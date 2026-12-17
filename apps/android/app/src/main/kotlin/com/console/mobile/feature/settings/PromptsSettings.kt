@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,6 +31,7 @@ import com.console.mobile.AppContainer
 import com.console.mobile.data.store.collectFor
 import com.console.mobile.data.store.settingsServerId
 import com.console.mobile.ui.components.common.new.ActionButton
+import com.console.mobile.ui.components.common.new.TonalIconButton
 import com.console.mobile.ui.components.common.new.ActionButtonKind
 import com.console.mobile.ui.components.common.new.AddButton
 import com.console.mobile.ui.components.common.new.Banner
@@ -183,7 +183,7 @@ private fun PromptRow(
             )
         }
         Switch(checked = prompt.enabled, onCheckedChange = onEnabled, enabled = !busy)
-        IconButton(onClick = onEdit, enabled = !busy) {
+        TonalIconButton(onClick = onEdit, enabled = !busy) {
             Icon(
                 TablerIcons.Outline.Pencil,
                 contentDescription = "Edit prompt",
@@ -191,7 +191,7 @@ private fun PromptRow(
                 modifier = Modifier.size(20.dp),
             )
         }
-        IconButton(onClick = onDelete, enabled = !busy) {
+        TonalIconButton(onClick = onDelete, enabled = !busy) {
             Icon(TablerIcons.Outline.Trash, contentDescription = "Delete prompt", tint = NewTheme.Danger, modifier = Modifier.size(20.dp))
         }
     }

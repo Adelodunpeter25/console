@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -35,6 +34,7 @@ import com.console.mobile.data.model.ROLE_VISION
 import com.console.mobile.data.store.collectFor
 import com.console.mobile.ui.components.ProviderIcon
 import com.console.mobile.ui.components.common.new.ActionButton
+import com.console.mobile.ui.components.common.new.TonalIconButton
 import com.console.mobile.ui.components.common.new.ActionButtonKind
 import com.console.mobile.ui.components.common.new.LoadingState
 import com.console.mobile.ui.components.common.new.PageBottomPadding
@@ -224,7 +224,7 @@ private fun RolePickerRow(
             }
         }
         if (ref != null) {
-            IconButton(onClick = onClear, modifier = Modifier.size(36.dp)) {
+            TonalIconButton(onClick = onClear, modifier = Modifier.size(36.dp)) {
                 Icon(
                     TablerIcons.Outline.X,
                     contentDescription = "Clear ${spec.label}",

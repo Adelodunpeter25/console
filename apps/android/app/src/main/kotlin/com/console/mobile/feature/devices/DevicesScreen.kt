@@ -28,7 +28,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -52,6 +51,7 @@ import com.console.mobile.data.model.displayName
 import com.console.mobile.data.model.isBooted
 import com.console.mobile.data.model.isBooting
 import com.console.mobile.ui.components.common.new.EmptyView
+import com.console.mobile.ui.components.common.new.TonalIconButton
 import com.console.mobile.ui.components.common.new.HeaderIconButton
 import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.components.common.new.TintPill
@@ -290,7 +290,7 @@ fun DevicesScreen(
                 }
             }
 
-            IconButton(
+            TonalIconButton(
                 onClick = { scope.launch { serverId?.let { repo.refreshDevices(it) } } },
                 modifier = Modifier.size(40.dp),
             ) {
@@ -307,7 +307,7 @@ fun DevicesScreen(
             }
 
             val canBoot = selectedDevice != null && !selectedDevice!!.isBooted && !isBooting && !isStopping
-            IconButton(
+            TonalIconButton(
                 onClick = {
                     selectedDevice?.let { dev ->
                         isBooting = true
@@ -328,7 +328,7 @@ fun DevicesScreen(
             }
 
             val canStop = selectedDevice != null && selectedDevice!!.isBooted && !isStopping
-            IconButton(
+            TonalIconButton(
                 onClick = {
                     selectedDevice?.let { dev ->
                         isStopping = true

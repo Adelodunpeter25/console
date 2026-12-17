@@ -16,7 +16,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -36,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.console.mobile.AppContainer
 import com.console.mobile.ui.components.common.new.ActionButton
+import com.console.mobile.ui.components.common.new.TonalIconButton
 import com.console.mobile.ui.components.common.new.ActionButtonKind
 import com.console.mobile.ui.components.common.new.Banner
 import com.console.mobile.ui.components.common.new.EmptyView
@@ -43,6 +43,7 @@ import com.console.mobile.ui.components.common.new.InlineTextInput
 import com.console.mobile.ui.components.common.new.LoadingState
 import com.console.mobile.ui.components.common.new.OverflowMenu
 import com.console.mobile.ui.components.common.new.OverflowMenuItem
+import com.console.mobile.ui.components.common.new.HeaderIconButton
 import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.components.common.new.TintPill
 import com.console.mobile.ui.theme.ConsoleMonoFamily
@@ -124,20 +125,16 @@ fun PortsScreen(
             subtitle = chatServer.name,
             onBack = onBack,
             actions = {
-                IconButton(
-                    onClick = { scope.launch { serverId?.let { repo.refresh(it) } } },
-                    modifier = Modifier.size(40.dp),
-                ) {
-                    if (isLoading) {
-                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = NewTheme.TextPrimary)
-                    } else {
-                        Icon(
-                            TablerIcons.Outline.Refresh,
-                            contentDescription = "Refresh ports",
-                            tint = NewTheme.TextSecondary,
-                            modifier = Modifier.size(18.dp),
-                        )
+                if (isLoading) {
+                    Box(Modifier.size(width = 48.dp, height = 40.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = NewTheme.TextPrimary)
                     }
+                } else {
+                    HeaderIconButton(
+                        TablerIcons.Outline.Refresh,
+                        "Refresh ports",
+                        { scope.launch { serverId?.let { repo.refresh(it) } } },
+                    )
                 }
             },
         )
@@ -309,7 +306,7 @@ private fun PortRowItem(
             )
         }
         Box {
-            IconButton(onClick = { menuOpen = true }) {
+            TonalIconButton(onClick = { menuOpen = true }) {
                 Icon(
                     imageVector = TablerIcons.Outline.DotsVertical,
                     contentDescription = "Port ${row.port} options",

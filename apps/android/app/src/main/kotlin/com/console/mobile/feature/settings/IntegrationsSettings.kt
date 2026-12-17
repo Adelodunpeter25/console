@@ -12,7 +12,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -28,6 +27,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.console.mobile.AppContainer
 import com.console.mobile.data.store.collectFor
 import com.console.mobile.ui.components.common.new.ActionButton
+import com.console.mobile.ui.components.common.new.TonalIconButton
 import com.console.mobile.ui.components.common.new.ActionButtonKind
 import com.console.mobile.ui.components.common.new.Banner
 import com.console.mobile.ui.components.common.new.InlineEmptyState
@@ -115,9 +115,8 @@ fun IntegrationsSettings(onBack: () -> Unit) {
                 blurred = true,
                 onBack = onBack,
                 actions = {
-                    IconButton(
+                    TonalIconButton(
                         onClick = { serverId?.let { AppContainer.integrationsRepository.loadIntegrations(it) } },
-                        modifier = Modifier.size(36.dp),
                     ) {
                         Icon(
                             TablerIcons.Outline.Refresh,

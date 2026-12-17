@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -30,6 +29,7 @@ import com.console.mobile.data.model.isConnected
 import com.console.mobile.data.model.needsAuth
 import com.console.mobile.ui.components.ConfirmButton
 import com.console.mobile.ui.components.common.new.ActionButton
+import com.console.mobile.ui.components.common.new.TonalIconButton
 import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.theme.ConsoleMonoFamily
 import com.console.mobile.ui.theme.NewTheme
@@ -185,7 +185,7 @@ internal fun McpServerCard(
                 if (server.isConnected) ActionButton("Disconnect", onDisconnect, enabled = !busy, compact = true)
                 ActionButton("Edit", onEdit, enabled = !busy, compact = true)
             }
-            IconButton(
+            TonalIconButton(
                 onClick = {
                     confirmAlert(
                         title = "Delete MCP server?",

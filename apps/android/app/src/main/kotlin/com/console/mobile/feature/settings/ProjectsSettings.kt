@@ -12,7 +12,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -30,6 +29,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.console.mobile.AppContainer
 import com.console.mobile.ui.components.ConfirmButton
 import com.console.mobile.ui.components.common.new.AddButton
+import com.console.mobile.ui.components.common.new.TonalIconButton
 import com.console.mobile.ui.components.common.new.EmptyView
 import com.console.mobile.ui.components.common.new.LoadingState
 import com.console.mobile.ui.components.common.new.PageBottomPadding
@@ -166,7 +166,7 @@ private fun ProjectRow(
                 modifier = Modifier.padding(top = 1.dp),
             )
         }
-        IconButton(onClick = onDelete, enabled = !busy, modifier = Modifier.size(40.dp)) {
+        TonalIconButton(onClick = onDelete, enabled = !busy, modifier = Modifier.size(40.dp)) {
             if (busy) {
                 CircularProgressIndicator(color = NewTheme.Danger, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
             } else {

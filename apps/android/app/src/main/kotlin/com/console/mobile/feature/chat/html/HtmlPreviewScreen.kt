@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.console.mobile.ui.components.common.new.OverflowMenu
 import com.console.mobile.ui.components.common.new.OverflowMenuItem
+import com.console.mobile.ui.components.common.new.HeaderIconButton
 import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.theme.NewTheme
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
@@ -45,14 +46,7 @@ fun HtmlPreviewScreen(
             onBack = onBack,
             actions = {
                 Box {
-                    IconButton(onClick = { menuOpen = true }) {
-                        Icon(
-                            TablerIcons.Outline.DotsVertical,
-                            contentDescription = "More options",
-                            tint = NewTheme.TextPrimary,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
+                    HeaderIconButton(TablerIcons.Outline.DotsVertical, "More options", onClick = { menuOpen = true })
                     OverflowMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         OverflowMenuItem(
                             label = "Open in editor",

@@ -12,7 +12,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,6 +32,7 @@ import com.console.mobile.core.util.folderName
 import com.console.mobile.core.util.formatRelativeTime
 import com.console.mobile.ui.components.ConfirmButton
 import com.console.mobile.ui.components.common.new.EmptyView
+import com.console.mobile.ui.components.common.new.TonalIconButton
 import com.console.mobile.ui.components.common.new.LoadingState
 import com.console.mobile.ui.components.common.new.PageBottomPadding
 import com.console.mobile.ui.components.common.new.PageHeader
@@ -158,7 +158,7 @@ fun DeletedChatsSettings(onBack: () -> Unit) {
                 actions =
                     if (deleted.isNotEmpty()) {
                         {
-                            IconButton(onClick = {
+                            TonalIconButton(onClick = {
                                 confirmAlert(
                                     "Restore All Chats",
                                     "Restore all ${deleted.size} deleted chats back to your workspace?",
@@ -195,7 +195,7 @@ fun DeletedChatsSettings(onBack: () -> Unit) {
                                     modifier = Modifier.size(17.dp),
                                 )
                             }
-                            IconButton(onClick = {
+                            TonalIconButton(onClick = {
                                 confirmAlert(
                                     "Delete All Chats Permanently",
                                     "All ${deleted.size} deleted chats and their entire message history will be permanently removed. This cannot be undone.",
@@ -278,7 +278,7 @@ private fun DeletedRow(
                 CircularProgressIndicator(color = NewTheme.TextSecondary, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
             }
         } else {
-            IconButton(onClick = onRestore, modifier = Modifier.size(40.dp)) {
+            TonalIconButton(onClick = onRestore, modifier = Modifier.size(40.dp)) {
                 Icon(
                     TablerIcons.Outline.Restore,
                     contentDescription = "Restore",
@@ -286,7 +286,7 @@ private fun DeletedRow(
                     modifier = Modifier.size(20.dp),
                 )
             }
-            IconButton(onClick = onDelete, modifier = Modifier.size(40.dp)) {
+            TonalIconButton(onClick = onDelete, modifier = Modifier.size(40.dp)) {
                 Icon(
                     TablerIcons.Outline.Trash,
                     contentDescription = "Delete permanently",

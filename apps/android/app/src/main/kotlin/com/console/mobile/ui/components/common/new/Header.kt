@@ -11,11 +11,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -91,17 +93,7 @@ fun PageHeader(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (onBack != null) {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.padding(end = 12.dp).size(36.dp),
-                ) {
-                    Icon(
-                        imageVector = TablerIcons.Outline.ArrowLeft,
-                        contentDescription = "Back",
-                        tint = NewTheme.TextPrimary,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
+                HeaderIconButton(TablerIcons.Outline.ArrowLeft, "Back", onBack, Modifier.padding(end = 12.dp))
             }
             Column(
                 modifier = Modifier.weight(1f),
@@ -126,11 +118,17 @@ fun PageHeader(
                     )
                 }
             }
-            if (actions != null) {
-                Row(verticalAlignment = Alignment.CenterVertically, content = actions)
-            }
-            if (showSettings) {
-                HeaderIconButton(TablerIcons.Outline.Settings, "Settings", { onSettingsPress?.invoke() }, Modifier.padding(start = 12.dp))
+            if (actions != null || showSettings) {
+                CompositionLocalProvider(LocalHeaderGroup provides true) {
+                    Row(
+                        modifier = Modifier.padding(start = 12.dp).clip(RoundedCornerShape(percent = 50)),
+                        horizontalArrangement = Arrangement.spacedBy(1.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        actions?.invoke(this)
+                        if (showSettings) HeaderIconButton(TablerIcons.Outline.Settings, "Settings", { onSettingsPress?.invoke() })
+                    }
+                }
             }
         }
     }

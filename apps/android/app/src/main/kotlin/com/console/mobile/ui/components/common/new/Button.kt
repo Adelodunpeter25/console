@@ -2,13 +2,15 @@ package com.console.mobile.ui.components.common.new
 
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -88,7 +90,33 @@ fun ActionButton(
     }
 }
 
-/** A clean icon button for screen headers and toolbars. */
+/** Set by [PageHeader] around its actions so their buttons join into one connected pill. */
+val LocalHeaderGroup = androidx.compose.runtime.compositionLocalOf { false }
+
+/** Tonal icon button with custom content; joins the header pill when inside one. */
+@Composable
+fun TonalIconButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    val grouped = LocalHeaderGroup.current
+    FilledTonalIconButton(
+        onClick = onClick,
+        enabled = enabled,
+        shape = if (grouped) RoundedCornerShape(4.dp) else CircleShape,
+        colors =
+            IconButtonDefaults.filledTonalIconButtonColors(
+                containerColor = NewTheme.SurfaceContainerHighest,
+                disabledContainerColor = NewTheme.SurfaceContainerHighest,
+            ),
+        modifier = modifier.then(if (grouped) Modifier.size(width = 48.dp, height = 46.dp) else Modifier.size(40.dp)),
+        content = content,
+    )
+}
+
+/** A tonal icon button for screen headers and toolbars. */
 @Composable
 fun HeaderIconButton(
     icon: ImageVector,
@@ -98,7 +126,7 @@ fun HeaderIconButton(
     tint: Color = NewTheme.TextPrimary,
     enabled: Boolean = true,
 ) {
-    IconButton(onClick = onClick, enabled = enabled, modifier = modifier.size(36.dp)) {
+    TonalIconButton(onClick = onClick, enabled = enabled, modifier = modifier) {
         Icon(
             icon,
             contentDescription = contentDescription,

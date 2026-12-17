@@ -98,6 +98,7 @@ fun FilesScreen(onBack: () -> Unit) {
     var searchResults by remember { mutableStateOf<List<FsTreeEntry>?>(null) }
     val resultsListState = rememberLazyListState()
     val treeListState = rememberLazyListState()
+    var revealedPath by remember { mutableStateOf<String?>(null) }
     var searching by remember { mutableStateOf(false) }
     var entries by remember { mutableStateOf<List<FsTreeEntry>>(emptyList()) }
     var entriesLoading by remember { mutableStateOf(false) }
@@ -359,6 +360,7 @@ fun FilesScreen(onBack: () -> Unit) {
             parent = java.io.File(parent).parent
         }
         expanded = expanded + ancestors
+        revealedPath = target
         // Load each expanded folder so the tree can show the path.
         ancestors.forEach { dir ->
             if (!childrenByPath.containsKey(dir) && !loadingDirs.contains(dir)) {
@@ -373,6 +375,17 @@ fun FilesScreen(onBack: () -> Unit) {
                     }
                 }
             }
+        }
+    }
+
+    // Bring the revealed row into view once all of its ancestors have loaded.
+    LaunchedEffect(revealedPath, entries, expanded, childrenByPath) {
+        val path = revealedPath ?: return@LaunchedEffect
+        val rows = flattenTree(entries, expanded, childrenByPath, loadingDirs)
+        val index = rows.indexOfFirst { it.entry?.path == path }
+        if (index >= 0) {
+            treeListState.animateScrollToItem(index, -80)
+            revealedPath = null
         }
     }
     val sel = selectedPath
@@ -425,14 +438,7 @@ fun FilesScreen(onBack: () -> Unit) {
                         if (kind == FilePreviewKind.HTML) {
                             {
                                 Box {
-                                    IconButton(onClick = { htmlMenuOpen = true }) {
-                                        Icon(
-                                            TablerIcons.Outline.DotsVertical,
-                                            contentDescription = "HTML options",
-                                            tint = NewTheme.TextPrimary,
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    }
+                                    HeaderIconButton(TablerIcons.Outline.DotsVertical, "HTML options", onClick = { htmlMenuOpen = true })
                                     OverflowMenu(expanded = htmlMenuOpen, onDismissRequest = { htmlMenuOpen = false }) {
                                         if (preview.state.htmlAsEditor) {
                                             OverflowMenuItem(
