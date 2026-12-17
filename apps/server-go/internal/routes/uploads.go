@@ -100,7 +100,7 @@ func RegisterUploadRoutes(app *fiber.App, runs *run.Service) {
 	// X-Upload-Id (absent on the first chunk — the response hands one back),
 	// X-Upload-Name, and X-Upload-Total. The final chunk returns the same
 	// payload as the plain multipart endpoint.
-	app.Post("/api/sessions/:id/uploads/chunks", func(c *fiber.Ctx) error {
+	app.Post("/api/sessions/:id/uploads/chunks", func(c fiber.Ctx) error {
 		sessionID := c.Params("id")
 		if !runs.SessionExists(sessionID) {
 			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": "No session '" + sessionID + "'."})
