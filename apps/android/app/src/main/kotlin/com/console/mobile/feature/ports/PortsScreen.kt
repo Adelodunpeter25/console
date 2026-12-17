@@ -59,11 +59,9 @@ import kotlinx.coroutines.launch
 private val FORWARDABLE_PORTS = 1024..65535
 
 /**
- * The server's forwarded dev ports and the tunnels this device holds into them.
- *
- * Rows open in the app's own browser: the loopback tunnel when one is up, the
- * server's proxy URL when it is not. Forwarding a new port is one field, and
- * stopping one is a row action.
+ * The server's forwarded dev ports. Rows open their public relay URL in the
+ * app's own browser. Forwarding a new port is one field, and stopping one is
+ * a row action.
  */
 @Composable
 fun PortsScreen(
@@ -78,7 +76,6 @@ fun PortsScreen(
             .rememberChatServer()
     val serverId = chatServer.serverId
     val ports by remember(serverId) { repo.portsOf(serverId.orEmpty()) }.collectAsStateWithLifecycle(emptyList())
-    val locals by remember(serverId) { repo.localsOf(serverId.orEmpty()) }.collectAsStateWithLifecycle(emptyList())
     val isLoading by repo.isLoading.collectAsStateWithLifecycle()
     val error by repo.error.collectAsStateWithLifecycle()
     val projectState by AppContainer.projectStateHolder.state.collectAsStateWithLifecycle()
@@ -91,7 +88,7 @@ fun PortsScreen(
 
     LaunchedEffect(serverId) { serverId?.let { repo.refresh(it) } }
 
-    val rows = remember(ports, locals) { portRows(ports, locals) }
+    val rows = remember(ports) { portRows(ports) }
     val projectNames =
         remember(projectState.projectsByServer) {
             projectState.allProjects.associate { it.id to it.name }
@@ -200,7 +197,7 @@ fun PortsScreen(
                                     notice = null
                                     val url = repo.openUrl(serverId ?: return@launch, row.port)
                                     openingPort = null
-                                    if (url != null) onOpenPort(url) else notice = "Port ${row.port} has no reachable URL"
+                                    if (url != null) onOpenPort(url) else notice = "Port ${row.port} has no public URL yet. The relay is still connecting."
                                 }
                             },
                             onUnforward = {
@@ -284,7 +281,7 @@ private fun PortRowItem(
         Icon(
             imageVector = TablerIcons.Outline.PlugConnected,
             contentDescription = null,
-            tint = if (row.tunneled) NewTheme.Success else NewTheme.TextMuted,
+            tint = if (row.reachable) NewTheme.Success else NewTheme.TextMuted,
             modifier = Modifier.size(18.dp),
         )
         Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
@@ -307,8 +304,8 @@ private fun PortRowItem(
             CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = NewTheme.TextSecondary)
         } else {
             TintPill(
-                text = if (row.tunneled) "Tunneled" else "LAN only",
-                tint = if (row.tunneled) NewTheme.Success else NewTheme.TextSecondary,
+                text = if (row.reachable) "Public" else "Connecting",
+                tint = if (row.reachable) NewTheme.Success else NewTheme.TextSecondary,
             )
         }
         Box {

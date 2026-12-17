@@ -1,7 +1,5 @@
 package com.console.mobile.data.repo
 
-import com.console.mobile.core.forward.LocalForward
-import com.console.mobile.core.forward.LocalForwardManager
 import console.v1.ForwardedPort
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -14,38 +12,16 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 
 /**
- * Forwarded dev ports (`/api/ports`) plus the loopback tunnels that make them
- * openable from this device's built-in browser.
- *
- * The `url` the server reports per port is a LAN proxy address (built from the
- * caller's Host header), so it only works while the phone is on the same
- * network as the backend. [openUrl] prefers a `127.0.0.1` tunnel and keeps the
- * server URL as the fallback.
+ * Forwarded dev ports (`/api/ports`). Each port's `url` is its public relay
+ * address, so it opens from any network.
  */
 class PortsRepository(
     private val servers: SettingsServers,
-    private val httpClient: okhttp3.OkHttpClient,
 ) {
-    /** One tunnel manager per server: a tunnel is bound to the server it was opened against. */
-    private val managers = java.util.concurrent.ConcurrentHashMap<String, LocalForwardManager>()
-
-    private fun managerFor(serverId: String): LocalForwardManager =
-        managers.getOrPut(serverId) {
-            val connection = servers.requireConnection(serverId)
-            LocalForwardManager(
-                client = httpClient,
-                baseUrl = { connection.baseUrl() },
-                authToken = { connection.authToken() },
-            )
-        }
-
     private val portsByServer = MutableStateFlow<Map<String, List<ForwardedPort>>>(emptyMap())
 
     /** The forwarded ports of one server. */
     fun portsOf(serverId: String): Flow<List<ForwardedPort>> = portsByServer.map { it[serverId].orEmpty() }.distinctUntilChanged()
-
-    /** Loopback URLs for one server's ports, once their listeners are up. */
-    fun localsOf(serverId: String): Flow<List<LocalForward>> = managerFor(serverId).forwards
 
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
@@ -71,7 +47,6 @@ class PortsRepository(
             try {
                 val ports = servers.requireConnection(serverId).api.getPorts(projectId)
                 setPorts(serverId, ports)
-                managerFor(serverId).reconcile(ports.map { it.port })
                 _isLoading.value = false
                 Result.success(ports)
             } catch (e: Exception) {
@@ -81,7 +56,7 @@ class PortsRepository(
             }
         }
 
-    /** Ask the server to forward [port] and open a loopback listener for it. */
+    /** Ask the server to forward [port]. */
     suspend fun forward(
         serverId: String,
         port: Int,
@@ -94,7 +69,6 @@ class PortsRepository(
                     serverId,
                     (portsByServer.value[serverId].orEmpty().filterNot { it.port == forwarded.port } + forwarded).sortedBy { it.port },
                 )
-                managerFor(serverId).ensure(forwarded.port)
                 Result.success(forwarded)
             } catch (e: Exception) {
                 _error.value = e.message ?: "Failed to forward port"
@@ -102,7 +76,7 @@ class PortsRepository(
             }
         }
 
-    /** Stop forwarding [port]: server entry plus loopback listener. */
+    /** Stop forwarding [port]. */
     suspend fun unforward(
         serverId: String,
         port: Int,
@@ -111,7 +85,6 @@ class PortsRepository(
         withContext(Dispatchers.IO) {
             try {
                 servers.requireConnection(serverId).api.unforwardPort(port, projectId)
-                managerFor(serverId).remove(port)
                 setPorts(serverId, portsByServer.value[serverId].orEmpty().filterNot { it.port == port })
                 Result.success(Unit)
             } catch (e: Exception) {
@@ -121,25 +94,28 @@ class PortsRepository(
         }
 
     /**
-     * URL to open for [port]: the loopback tunnel when one can be established,
-     * otherwise the server's own proxy URL. Null when the port is unknown.
+     * The relay URL to open for [port], refreshed first because the relay may
+     * have connected since the list was loaded. Null when the port is unknown
+     * or the relay has not connected yet.
      */
     suspend fun openUrl(
         serverId: String,
         port: Int,
-    ): String? =
-        withContext(Dispatchers.IO) {
-            managerFor(serverId).ensure(port)?.localUrl
-                ?: portsByServer.value[serverId]
-                    .orEmpty()
-                    .firstOrNull { it.port == port }
-                    ?.url
-                    ?.takeIf { it.isNotBlank() }
+    ): String? {
+        fun known() =
+            portsByServer.value[serverId]
+                .orEmpty()
+                .firstOrNull { it.port == port }
+                ?.url
+                ?.takeIf { it.isNotBlank() }
+        return known() ?: run {
+            refresh(serverId)
+            known()
         }
+    }
 
-    /** Drop one server's loopback listeners (the server was removed or re-addressed). */
-    suspend fun stop(serverId: String) {
-        managers.remove(serverId)?.clear()
+    /** Forget one server's ports (the server was removed or re-addressed). */
+    fun stop(serverId: String) {
         portsByServer.update { it - serverId }
     }
 }

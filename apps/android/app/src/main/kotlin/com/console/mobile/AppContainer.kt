@@ -539,7 +539,7 @@ object AppContainer {
         // Ports: the server's forwarded dev ports plus this device's loopback
         // tunnels into them, so the built-in browser can open a dev server that
         // only exists on the backend's own localhost.
-        portsRepository = PortsRepository(servers = settingsServers, httpClient = httpClient)
+        portsRepository = PortsRepository(servers = settingsServers)
         pullRequestRepository = PullRequestRepository(servers = settingsServers)
         // Run scripts: console.toml [scripts] for the chat's project, with live
         // run output over the run's SSE stream.
@@ -563,9 +563,9 @@ object AppContainer {
                 terminalState = terminalStateHolder,
                 onChatsGone = { ids -> ids.forEach { chatRepository.discard(it) } },
                 onServerGone = { id ->
-                    // Tunnels, terminals and script runs are bound to the server they
+                    // Ports, terminals and script runs are bound to the server they
                     // were opened against, so they go with it. Other servers' stay.
-                    backgroundScope.launch { portsRepository.stop(id) }
+                    portsRepository.stop(id)
                     terminalRepository.closeServer(id)
                     scriptsRepository.clear(id)
                     promptsStateHolder.remove(id)
