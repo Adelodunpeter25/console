@@ -29,7 +29,7 @@ Read methods: `pr.list`, `pr.read`, `pr.comments`, `pr.threads`,
 `pr.files`, `pr.diff`, `ci.runs`, `ci.jobs`, `ci.watches`, `issues.list`, `issues.read`,
 `branch`. Write methods (full-access only): `pr.create`, `pr.update`,
 `pr.comment`, `pr.reply_thread`, `pr.resolve_thread`, `pr.merge`,
-`pr.close`, `pr.reopen`, `pr.ready`, `ci.watch`, `ci.unwatch`, `issues.create`, `issues.comment`.
+`pr.close`, `pr.reopen`, `pr.ready`, `pr.link`, `pr.unlink`, `ci.watch`, `ci.unwatch`, `issues.create`, `issues.comment`.
 
 ## Rules
 
@@ -43,6 +43,13 @@ Read methods: `pr.list`, `pr.read`, `pr.comments`, `pr.threads`,
 - `pr.create` makes a draft by default and returns the same detail as
   `pr.read`, so draft state is visible immediately. Never merge immediately
   after creating; get review first and mark it ready with `pr.ready`.
+- `pr.link({number})` attaches a PR you did not create to this session; do
+  it whenever you are handed a PR to follow or babysit. The session then
+  wakes on merge or close, requested changes, failing checks and new
+  comments (tagged `[GitHub PR activity]`). PRs you create with `pr.create`
+  are linked already. Read the result's `events`: anything but `active`
+  means the webhook is not working and no events will arrive, so tell the
+  user. `pr.unlink({number})` stops it.
 - `pr.threads` lists inline review conversations with their `id` and
   resolved state. Use `pr.reply_thread({number, thread_id, body, resolve})`
   to reply to one thread and optionally resolve it, or

@@ -77,6 +77,7 @@ type Service struct {
 	Wake func(Wake)
 
 	syncedHooks sync.Map
+	hookMu      sync.Mutex
 	commentMu   sync.Mutex
 	comments    map[string]*commentBatch
 }

@@ -87,6 +87,8 @@ func githubCatalog() []methodDef {
 			"method":        str(false, "merge (default), squash or rebase"),
 			"expected_head": str(false, "head SHA from pr.read; defaults to a fresh read"),
 		}), handler: (*Runtime).PrMerge},
+		{name: "pr.link", description: "Attach an existing pull request to this session, even one you did not open, so the session wakes on its activity: merge or close, requested changes, failing checks, new comments. Reports whether the GitHub webhook is active; if not, events will not arrive.", requiresFullAccess: true, args: prTarget(true, nil), handler: (*Runtime).PrLink},
+		{name: "pr.unlink", description: "Stop this session waking on a pull request's activity.", requiresFullAccess: true, args: prTarget(true, nil), handler: (*Runtime).PrUnlink},
 		{name: "pr.close", description: "Close a pull request without merging.", requiresFullAccess: true, args: prTarget(true, nil), handler: (*Runtime).PrClose},
 		{name: "pr.reopen", description: "Reopen a closed pull request.", requiresFullAccess: true, args: prTarget(true, nil), handler: (*Runtime).PrReopen},
 		{name: "pr.ready", description: "Mark a draft pull request ready for review.", requiresFullAccess: true, args: prTarget(true, nil), handler: (*Runtime).PrReady},

@@ -47,6 +47,10 @@ func (s *Service) EnsureRepoHook(ctx context.Context, owner, repo string) {
 	if s.database == nil {
 		return
 	}
+	// Linking registers the hook both inline and from OnLinked; serializing
+	// stops the two from each creating one.
+	s.hookMu.Lock()
+	defer s.hookMu.Unlock()
 	owner, repo = strings.ToLower(owner), strings.ToLower(repo)
 	db := s.database.Global()
 
@@ -115,12 +119,48 @@ func (s *Service) EnsureRepoHook(ctx context.Context, owner, repo string) {
 		}
 	}
 	if err != nil {
+		switch {
+		case errors.Is(err, github.ErrMissingScope):
+			err = errors.New("The GitHub token cannot manage webhooks. Grant admin:repo_hook (classic) or the Webhooks read/write permission (fine-grained).")
+		case errors.Is(err, github.ErrNotFound):
+			err = errors.New("GitHub would not let the token manage webhooks on this repository. It needs admin access to the repo.")
+		}
 		save(hookID, want, hookFailed, err.Error())
 		slog.Warn("register github repo hook", "repo", owner+"/"+repo, "error", err)
 		return
 	}
 	save(hookID, want, hookActive, "")
 	s.syncedHooks.Store(owner+"/"+repo, true)
+}
+
+// LinkWithHook links a PR to a session, registers the repo webhook before
+// returning, and reports whether events will actually arrive.
+func (s *Service) LinkWithHook(ctx context.Context, sessionID, owner, repo string, number uint32) (map[string]any, error) {
+	link, err := s.LinkPR(ctx, sessionID, owner, repo, number)
+	if err != nil {
+		return nil, err
+	}
+	s.EnsureRepoHook(ctx, owner, repo)
+	out := map[string]any{
+		"repo_owner": link.RepoOwner, "repo_name": link.RepoName,
+		"number": link.Number, "url": link.Url, "linked": true,
+	}
+	var status string
+	var lastErr sql.NullString
+	err = s.database.Global().QueryRow(`SELECT status, last_error FROM github_repo_hooks WHERE repo_owner = ? AND repo_name = ?`,
+		link.RepoOwner, link.RepoName).Scan(&status, &lastErr)
+	switch {
+	case err != nil:
+		out["events"] = "unknown"
+	case status == hookActive:
+		out["events"] = "active"
+		out["note"] = "This session now wakes on merge or close, requested changes, failing checks and new comments on the PR."
+	default:
+		out["events"] = status
+		out["note"] = "Linked, but the GitHub webhook is not active, so PR events will NOT arrive yet: " + lastErr.String +
+			" Console retries on its own; tell the user if this persists."
+	}
+	return out, nil
 }
 
 func (s *Service) ensureHooksForLinks(ctx context.Context) {
