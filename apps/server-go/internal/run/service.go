@@ -319,6 +319,7 @@ func (s *Service) SetMCP(m *mcp.Manager) {
 // SetDevices attaches the device service whose SDK client the sim kernel drives.
 func (s *Service) SetDevices(d *device.Service) {
 	s.simManager.SetDevices(d)
+	s.simManager.SetBackgroundWork(s.BackgroundWorkManager)
 }
 
 // SetPullRequests attaches the pull-request service backing github.pr.*

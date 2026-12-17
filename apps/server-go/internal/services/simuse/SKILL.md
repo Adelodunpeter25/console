@@ -1,5 +1,9 @@
 # Sim
 
+Use this tool for every simulator or emulator task. Do not shell out to `adb`,
+`emulator`, `xcrun simctl` or `idb`; `sim` covers boot, input, screenshots and
+apps, and keeps the user's live device view in sync.
+
 You can drive iOS simulators and Android emulators through the `sim` tool: a
 persistent JavaScript kernel with a preinstalled `sim` object. Variables
 persist between calls until `simReset` clears them. iOS needs macOS with
@@ -20,7 +24,10 @@ retrying. `print()` narrates; the final value is returned to you.
 ## The loop: observe, act, re-observe
 
 1. `sim.devices()`, then `sim.boot({platform, id})` if nothing is booted. Boot
-   waits until the device is ready and can take minutes on Android.
+   waits up to 10 seconds. If the device is not ready by then it keeps booting
+   in the background (Android can take minutes) and you get `background: true`:
+   end your turn or do other work, and the session is woken when it is ready.
+   Do not poll `sim.devices()` in a loop.
 2. `sim.snapshot()` returns the accessibility tree as text, one element per
    line: `@e3 [button] "Login"`. Interactive elements come first.
 3. Act on a ref: `sim.tap({ref: "@e3"})`, `sim.fill({ref: "@e5", text: "me@x.com"})`,

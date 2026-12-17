@@ -9,6 +9,7 @@ import (
 
 	"github.com/Adelodunpeter25/sim-go/sdk"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/background"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/device"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jskernel"
 )
@@ -20,16 +21,36 @@ type Manager struct {
 	js      *jskernel.Cache[*Runtime]
 	devices *device.Service
 	locks   map[string]*sync.Mutex
+	work    func() *background.Manager
+	booting map[string]*bootOp
 }
 
 func NewManager() *Manager {
-	return &Manager{js: jskernel.NewCache[*Runtime](maxRuntimes), locks: map[string]*sync.Mutex{}}
+	return &Manager{js: jskernel.NewCache[*Runtime](maxRuntimes), locks: map[string]*sync.Mutex{}, booting: map[string]*bootOp{}}
 }
 
 func (m *Manager) SetDevices(d *device.Service) {
 	m.mu.Lock()
 	m.devices = d
 	m.mu.Unlock()
+}
+
+// SetBackgroundWork attaches the background-work manager that announces a
+// boot finishing after the foreground wait gave up.
+func (m *Manager) SetBackgroundWork(work func() *background.Manager) {
+	m.mu.Lock()
+	m.work = work
+	m.mu.Unlock()
+}
+
+func (m *Manager) backgroundWork() *background.Manager {
+	m.mu.Lock()
+	work := m.work
+	m.mu.Unlock()
+	if work == nil {
+		return nil
+	}
+	return work()
 }
 
 func (m *Manager) deviceService() *device.Service {
@@ -60,7 +81,7 @@ func (m *Manager) lock(key string) func() {
 }
 
 func (m *Manager) sessionRuntime(sessionID string) (*Runtime, error) {
-	return m.js.Get(sessionID, func() (*Runtime, error) { return NewRuntime(m) })
+	return m.js.Get(sessionID, func() (*Runtime, error) { return NewRuntime(m, sessionID) })
 }
 
 func (m *Manager) Drop(sessionID string) { m.js.Drop(sessionID) }

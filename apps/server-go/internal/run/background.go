@@ -51,6 +51,9 @@ func (s *Service) renderBackgroundWork(sessionID string, completed []background.
 		if command := item.Metadata["command"]; command != "" {
 			lines = append(lines, "Command: "+command)
 		}
+		if device := item.Metadata["device"]; device != "" {
+			lines = append(lines, "Device: "+device)
+		}
 		if exitCode := item.Metadata["exit_code"]; exitCode != "" {
 			lines = append(lines, "Exit code: "+exitCode)
 		}
@@ -191,6 +194,11 @@ func wakeMessage(items []background.Work) string {
 			return "Subagent cancelled, continuing agent"
 		}
 		return "Subagent completed, continuing agent"
+	case kinds[background.KindSim]:
+		if cancelled {
+			return "Device boot cancelled, continuing agent"
+		}
+		return "Device booted, continuing agent"
 	case kinds[background.KindSession]:
 		if cancelled {
 			return "Session wait cancelled, continuing agent"

@@ -12,7 +12,6 @@ import (
 )
 
 var (
-	bootTimeout = 5 * time.Minute
 	screenLimit = 80
 )
 
@@ -191,30 +190,6 @@ func (r *Runtime) Devices(ctx context.Context, _ map[string]any) (*jskernel.Resu
 		out = append(out, map[string]any{"platform": d.Platform, "id": d.ID, "name": d.Name, "state": state, "os": d.OS})
 	}
 	return marshalResult(map[string]any{"devices": out})
-}
-
-func (r *Runtime) Boot(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
-	platform, err := requireStr(args, "platform")
-	if err != nil {
-		return nil, err
-	}
-	id, err := requireStr(args, "id")
-	if err != nil {
-		return nil, err
-	}
-	c, err := r.sdkClient()
-	if err != nil {
-		return nil, err
-	}
-	if booted, err := c.IsBooted(ctx, platform, id); err == nil && booted {
-		return marshalResult(map[string]any{"booted": true, "note": "already booted"})
-	}
-	bctx, cancel := context.WithTimeout(ctx, bootTimeout)
-	defer cancel()
-	if err := c.BootWith(bctx, platform, id, sdk.BootOptions{Slim: true}); err != nil {
-		return nil, fmt.Errorf("boot failed: %w", err)
-	}
-	return marshalResult(map[string]any{"booted": true})
 }
 
 func (r *Runtime) Shutdown(ctx context.Context, args map[string]any) (*jskernel.Result, error) {

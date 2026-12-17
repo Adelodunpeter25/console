@@ -22,7 +22,7 @@ type simTool struct {
 
 func NewSimTool(manager *Manager, sessionID string) tools.Tool {
 	inner := tools.NewTool("sim",
-		"Run JavaScript against iOS simulators and Android emulators with the preinstalled sim object (sim.devices(), sim.boot(), sim.snapshot(), sim.tap({ref}), sim.screenshot(), ...). One call can observe and act; variables persist until simReset. The sim skill documents the methods.",
+		"Run JavaScript against iOS simulators and Android emulators with the preinstalled sim object (sim.devices(), sim.boot(), sim.snapshot(), sim.tap({ref}), sim.screenshot(), ...). One call can observe and act; variables persist until simReset. Always use this for simulators and emulators instead of adb, emulator, xcrun or simctl in bash. The sim skill documents the methods.",
 		tools.TierExec,
 		func(ctx context.Context, in simInput) (any, error) {
 			return nil, tools.NewToolError("sim requires call context")

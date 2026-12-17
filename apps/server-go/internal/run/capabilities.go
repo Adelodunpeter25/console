@@ -157,10 +157,12 @@ var Capabilities = []Capability{
 	},
 	{
 		Name:           "sim",
-		Description:    "Drive iOS simulators and Android emulators: boot, read the screen, tap, type, install and launch apps",
+		Description:    "Control iOS simulators and Android emulators: boot them, read the screen, tap, type, install and launch apps. Use this instead of adb, emulator, xcrun or simctl",
 		Text:           simuse.SkillText,
 		AgentMayEnable: true,
+		AlwaysLoaded:   true,
 		Tier:           tools.TierExec,
+		GatedTools:     []string{"sim"},
 		Methods:        simuse.MethodSignatures,
 		Load: func(s *Service, c *loadContext, registry *tools.Registry) error {
 			if s == nil || s.simManager == nil {

@@ -13,14 +13,15 @@ import (
 )
 
 type Runtime struct {
-	kernel   *jskernel.Runtime
-	manager  *Manager
-	mu       sync.Mutex
-	sessions map[string]*sdk.Session
+	kernel    *jskernel.Runtime
+	manager   *Manager
+	sessionID string
+	mu        sync.Mutex
+	sessions  map[string]*sdk.Session
 }
 
-func NewRuntime(m *Manager) (*Runtime, error) {
-	r := &Runtime{manager: m, sessions: map[string]*sdk.Session{}}
+func NewRuntime(m *Manager, sessionID string) (*Runtime, error) {
+	r := &Runtime{manager: m, sessionID: sessionID, sessions: map[string]*sdk.Session{}}
 	kernel, err := jskernel.New(jskernel.Options{
 		Root:             "sim",
 		PlainResults:     true,
