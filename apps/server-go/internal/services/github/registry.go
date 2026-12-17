@@ -100,6 +100,14 @@ func githubCatalog() []methodDef {
 			"run_id": integer(true, "workflow run id from ci.runs"),
 			"filter": str(false, "latest or failed"),
 		}), handler: (*Runtime).CiJobs},
+		{name: "ci.watch", description: "Watch a commit's GitHub Actions runs in the background. The session wakes once, when every run has finished, with the pass/fail result. Pass branch (its current head) or sha. If CI already finished, the result comes back immediately.", args: prTarget(false, map[string]ArgSpec{
+			"branch": str(false, "branch whose current head commit to watch"),
+			"sha":    str(false, "commit SHA to watch; takes precedence over branch"),
+		}), handler: (*Runtime).CiWatch},
+		{name: "ci.watches", description: "This session's pending CI watches: id, commit and repository.", args: map[string]ArgSpec{}, handler: (*Runtime).CiWatches},
+		{name: "ci.unwatch", description: "Cancel a pending CI watch.", args: map[string]ArgSpec{
+			"id": str(true, "watch id from ci.watch or ci.watches"),
+		}, handler: (*Runtime).CiUnwatch},
 		{name: "issues.list", description: "List repository issues, newest first (PRs are excluded). Pass the returned cursor for the next page.", args: prTarget(false, map[string]ArgSpec{
 			"state":  str(false, "open (default), closed or all"),
 			"labels": arrayArg(false, "only issues carrying all of these label names"),

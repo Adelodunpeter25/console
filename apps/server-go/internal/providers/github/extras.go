@@ -53,6 +53,16 @@ func ListWorkflowRuns(ctx context.Context, token, owner, repo, branch, workflow,
 	return &out, nil
 }
 
+// ListWorkflowRunsForSHA reads every Actions run attached to one commit.
+func ListWorkflowRunsForSHA(ctx context.Context, token, owner, repo, sha string) ([]WorkflowRun, error) {
+	q := url.Values{"per_page": {"100"}, "head_sha": {sha}}
+	var out WorkflowRunsPage
+	if err := restGet(ctx, token, fmt.Sprintf("/repos/%s/%s/actions/runs", owner, repo), q, &out); err != nil {
+		return nil, err
+	}
+	return out.Runs, nil
+}
+
 // WorkflowStep is one step of a job, including the conclusion that tells an
 // agent which command failed.
 type WorkflowStep struct {

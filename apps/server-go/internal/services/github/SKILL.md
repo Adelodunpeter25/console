@@ -26,10 +26,10 @@ Do not guess names or arguments:
 - `github.describe({name: "pr.read"})` — full argument docs and an example call
 
 Read methods: `pr.list`, `pr.read`, `pr.comments`, `pr.threads`,
-`pr.files`, `pr.diff`, `ci.runs`, `ci.jobs`, `issues.list`, `issues.read`,
+`pr.files`, `pr.diff`, `ci.runs`, `ci.jobs`, `ci.watches`, `issues.list`, `issues.read`,
 `branch`. Write methods (full-access only): `pr.create`, `pr.update`,
 `pr.comment`, `pr.reply_thread`, `pr.resolve_thread`, `pr.merge`,
-`pr.close`, `pr.reopen`, `pr.ready`, `issues.create`, `issues.comment`.
+`pr.close`, `pr.reopen`, `pr.ready`, `ci.watch`, `ci.unwatch`, `issues.create`, `issues.comment`.
 
 ## Rules
 
@@ -61,6 +61,12 @@ Read methods: `pr.list`, `pr.read`, `pr.comments`, `pr.threads`,
   SHA, URL) across branches; `ci.jobs({run_id, filter: "failed"})` shows the
   jobs and steps that failed. For a PR's own head-commit checks, use
   `pr.read`'s `checks` array instead.
+- `ci.watch({branch})` (or `{sha}`) waits for CI in the background: after
+  pushing, call it and stop. The session wakes once when every run of that
+  commit has finished, with a pass or fail summary; if CI already finished it
+  answers immediately. A wake is tagged `[GitHub CI]`. Do not poll `ci.runs`
+  in a loop. `ci.watches` lists pending watches and `ci.unwatch({id})`
+  cancels one. The commit must be pushed to GitHub first.
 - `issues.list`/`issues.read` exclude pull requests; use `pr.*` for those.
   Issue creation and comments need full access.
 - `branch({branch})` answers "does this branch exist and what SHA is it at"

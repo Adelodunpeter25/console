@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-var repoHookEvents = []string{"pull_request", "pull_request_review", "pull_request_review_comment", "issue_comment", "check_run"}
+var repoHookEvents = []string{"pull_request", "pull_request_review", "pull_request_review_comment", "issue_comment", "check_run", "workflow_run"}
 
 type repoHook struct {
 	ID     int64 `json:"id"`

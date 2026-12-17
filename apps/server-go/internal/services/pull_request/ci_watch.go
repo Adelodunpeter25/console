@@ -1,0 +1,223 @@
+// CI watches: an agent asks to be woken when every GitHub Actions run of a
+// commit has finished. Webhook events and a periodic poll both feed the same
+// evaluation, and whichever finishes the watch first wakes the session once.
+package pullrequest
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"time"
+
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/github"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
+)
+
+var (
+	ciNoRunsTimeout = 15 * time.Minute
+	ciWatchTimeout  = 6 * time.Hour
+)
+
+// CIWatch is one commit a session is waiting on.
+type CIWatch struct {
+	ID        string `json:"id"`
+	SessionID string `json:"session_id"`
+	Owner     string `json:"repo_owner"`
+	Repo      string `json:"repo_name"`
+	SHA       string `json:"sha"`
+	Branch    string `json:"branch,omitempty"`
+	CreatedAt int64  `json:"created_at"`
+}
+
+var ciWatchColumns = `id, session_id, repo_owner, repo_name, sha, branch, created_at`
+
+func (s *Service) queryCIWatches(where string, args ...any) ([]CIWatch, error) {
+	if s.database == nil {
+		return nil, nil
+	}
+	rows, err := s.database.Global().Query(`SELECT `+ciWatchColumns+` FROM github_ci_watches `+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []CIWatch
+	for rows.Next() {
+		var w CIWatch
+		if err := rows.Scan(&w.ID, &w.SessionID, &w.Owner, &w.Repo, &w.SHA, &w.Branch, &w.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, w)
+	}
+	return out, rows.Err()
+}
+
+// CreateCIWatch starts watching a commit (or a branch's current head). When
+// every run has already finished it answers at once and stores nothing.
+func (s *Service) CreateCIWatch(ctx context.Context, sessionID, owner, repo, branch, sha string) (map[string]any, error) {
+	if s.database == nil || sessionID == "" {
+		return nil, errors.New("CI watches need a session")
+	}
+	token, err := prToken()
+	if err != nil {
+		return nil, err
+	}
+	owner, repo = strings.ToLower(owner), strings.ToLower(repo)
+	sha = strings.TrimSpace(sha)
+	if sha == "" {
+		if strings.TrimSpace(branch) == "" {
+			return nil, errors.New("pass branch or sha to say which commit to watch")
+		}
+		found, err := github.GetBranch(ctx, token, owner, repo, branch)
+		if err != nil {
+			if errors.Is(err, github.ErrNotFound) {
+				return nil, fmt.Errorf("branch %q was not found on GitHub; push it first", branch)
+			}
+			return nil, err
+		}
+		sha = found.Commit.SHA
+	}
+	w := CIWatch{ID: "ciw_" + utils.RandomID(), SessionID: sessionID, Owner: owner, Repo: repo, SHA: sha, Branch: branch, CreatedAt: time.Now().UnixMilli()}
+	if _, err := s.database.Global().Exec(`INSERT INTO github_ci_watches (`+ciWatchColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		w.ID, w.SessionID, w.Owner, w.Repo, w.SHA, w.Branch, w.CreatedAt); err != nil {
+		return nil, err
+	}
+	s.EnsureRepoHook(ctx, owner, repo)
+
+	out := map[string]any{"id": w.ID, "sha": sha, "repo_owner": owner, "repo_name": repo}
+	done, summary, err := s.evaluateCI(ctx, token, w, false)
+	if err != nil {
+		s.finishCIWatch(w.ID)
+		return nil, err
+	}
+	if done && s.finishCIWatch(w.ID) {
+		out["status"], out["summary"] = "finished", summary
+		return out, nil
+	}
+	out["status"] = "watching"
+	out["note"] = "The session wakes once every run of this commit has finished."
+	return out, nil
+}
+
+// ListCIWatches returns a session's pending watches.
+func (s *Service) ListCIWatches(sessionID string) ([]CIWatch, error) {
+	return s.queryCIWatches(`WHERE session_id = ? ORDER BY created_at`, sessionID)
+}
+
+// DeleteCIWatch cancels one of a session's watches.
+func (s *Service) DeleteCIWatch(sessionID, id string) (bool, error) {
+	if s.database == nil {
+		return false, nil
+	}
+	res, err := s.database.Global().Exec(`DELETE FROM github_ci_watches WHERE id = ? AND session_id = ?`, id, sessionID)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
+// finishCIWatch removes the row and reports whether this caller won, so a
+// webhook and the poller racing never wake a session twice.
+func (s *Service) finishCIWatch(id string) bool {
+	res, err := s.database.Global().Exec(`DELETE FROM github_ci_watches WHERE id = ?`, id)
+	if err != nil {
+		return false
+	}
+	n, _ := res.RowsAffected()
+	return n > 0
+}
+
+// evaluateCI reports whether a watch has a final answer. A commit with no
+// runs yet stays pending until ciNoRunsTimeout, since the workflow may not
+// exist yet when the watch starts.
+func (s *Service) evaluateCI(ctx context.Context, token string, w CIWatch, enforceTimeouts bool) (bool, string, error) {
+	runs, err := github.ListWorkflowRunsForSHA(ctx, token, w.Owner, w.Repo, w.SHA)
+	if err != nil {
+		return false, "", err
+	}
+	short := w.SHA
+	if len(short) > 7 {
+		short = short[:7]
+	}
+	where := w.Owner + "/" + w.Repo
+	age := time.Since(time.UnixMilli(w.CreatedAt))
+	if len(runs) == 0 {
+		if enforceTimeouts && age > ciNoRunsTimeout {
+			return true, fmt.Sprintf("No CI runs appeared for %s in %s after %d minutes. The commit may not trigger any workflow.", short, where, int(ciNoRunsTimeout.Minutes())), nil
+		}
+		return false, "", nil
+	}
+	var failed []string
+	for _, run := range runs {
+		if run.Status != "completed" {
+			if enforceTimeouts && age > ciWatchTimeout {
+				return true, fmt.Sprintf("CI for %s in %s was still running after %d hours; check it with github.ci.runs.", short, where, int(ciWatchTimeout.Hours())), nil
+			}
+			return false, "", nil
+		}
+		switch run.Conclusion {
+		case "success", "skipped", "neutral":
+		default:
+			failed = append(failed, fmt.Sprintf("%s (%s, run %d, %s)", run.Name, run.Conclusion, run.ID, run.HTMLURL))
+		}
+	}
+	if len(failed) == 0 {
+		return true, fmt.Sprintf("CI passed for %s in %s (%d runs).", short, where, len(runs)), nil
+	}
+	return true, fmt.Sprintf("CI failed for %s in %s: %s. Use github.ci.jobs({run_id, filter: \"failed\"}) to see what broke.", short, where, strings.Join(failed, "; ")), nil
+}
+
+func ciWake(w CIWatch, summary string) Wake {
+	return Wake{SessionID: w.SessionID, Prompt: "[GitHub CI] " + summary}
+}
+
+// ciWakesForCommit evaluates the watches on one commit after a workflow_run
+// event and returns the sessions whose watch just finished.
+func (s *Service) ciWakesForCommit(owner, repo, sha string) []Wake {
+	watches, err := s.queryCIWatches(`WHERE repo_owner = ? AND repo_name = ? AND sha = ?`, owner, repo, sha)
+	if err != nil || len(watches) == 0 {
+		return nil
+	}
+	token, err := prToken()
+	if err != nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	var wakes []Wake
+	for _, w := range watches {
+		done, summary, err := s.evaluateCI(ctx, token, w, true)
+		if err != nil || !done || !s.finishCIWatch(w.ID) {
+			continue
+		}
+		wakes = append(wakes, ciWake(w, summary))
+	}
+	return wakes
+}
+
+// pollCIWatches is the fallback for repos whose webhook is not active: it
+// checks every pending watch and wakes the sessions whose commit finished.
+func (s *Service) pollCIWatches() {
+	watches, err := s.queryCIWatches(`ORDER BY created_at`)
+	if err != nil || len(watches) == 0 || s.Wake == nil {
+		return
+	}
+	token, err := prToken()
+	if err != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	for _, w := range watches {
+		done, summary, err := s.evaluateCI(ctx, token, w, true)
+		if err != nil {
+			slog.Debug("poll ci watch", "watch", w.ID, "error", err)
+			continue
+		}
+		if done && s.finishCIWatch(w.ID) {
+			s.Wake(ciWake(w, summary))
+		}
+	}
+}

@@ -159,6 +159,9 @@ type webhookPayload struct {
 	Review struct {
 		State string `json:"state"`
 	} `json:"review"`
+	WorkflowRun struct {
+		HeadSHA string `json:"head_sha"`
+	} `json:"workflow_run"`
 	CheckRun struct {
 		Name       string `json:"name"`
 		Conclusion string `json:"conclusion"`
@@ -204,6 +207,15 @@ func (s *Service) HandleGitHubWebhook(headers map[string]string, body []byte) ([
 	}
 	if !webhooks.VerifySignature(secret, headerValue(headers, "X-Hub-Signature-256"), body) {
 		return nil, webhooks.ErrUnauthorized
+	}
+
+	if headerValue(headers, "X-GitHub-Event") == "workflow_run" {
+		// A run's pusher is usually the connected account, so this event is
+		// exempt from the own-activity filter below.
+		if p.Action != "completed" || p.WorkflowRun.HeadSHA == "" {
+			return nil, nil
+		}
+		return s.ciWakesForCommit(owner, repo, p.WorkflowRun.HeadSHA), nil
 	}
 
 	if me, err := github.LoadCredential(); err == nil && me.Username != "" && strings.EqualFold(me.Username, p.Sender.Login) {

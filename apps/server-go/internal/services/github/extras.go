@@ -127,6 +127,52 @@ func (r *Runtime) CiRuns(ctx context.Context, args map[string]any) (*jskernel.Re
 	return marshalResult(out)
 }
 
+func (r *Runtime) CiWatch(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
+	pulls, err := r.prService()
+	if err != nil {
+		return nil, err
+	}
+	owner, repo, err := r.prRepo(args)
+	if err != nil {
+		return nil, err
+	}
+	branch, _ := args["branch"].(string)
+	sha, _ := args["sha"].(string)
+	out, err := pulls.CreateCIWatch(ctx, r.sessionID, owner, repo, branch, sha)
+	if err != nil {
+		return nil, err
+	}
+	return marshalResult(out)
+}
+
+func (r *Runtime) CiWatches(_ context.Context, _ map[string]any) (*jskernel.Result, error) {
+	pulls, err := r.prService()
+	if err != nil {
+		return nil, err
+	}
+	watches, err := pulls.ListCIWatches(r.sessionID)
+	if err != nil {
+		return nil, err
+	}
+	return marshalResult(map[string]any{"watches": watches})
+}
+
+func (r *Runtime) CiUnwatch(_ context.Context, args map[string]any) (*jskernel.Result, error) {
+	pulls, err := r.prService()
+	if err != nil {
+		return nil, err
+	}
+	id, err := requiredArgString(args, "id")
+	if err != nil {
+		return nil, err
+	}
+	removed, err := pulls.DeleteCIWatch(r.sessionID, id)
+	if err != nil {
+		return nil, err
+	}
+	return marshalResult(map[string]any{"id": id, "cancelled": removed})
+}
+
 func (r *Runtime) CiJobs(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
 	token, err := githubToken()
 	if err != nil {

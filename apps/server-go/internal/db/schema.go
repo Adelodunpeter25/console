@@ -151,6 +151,18 @@ func InitGlobalDB(db *sql.DB) error {
 			updated_at INTEGER NOT NULL,
 			PRIMARY KEY (repo_owner, repo_name)
 		);
+		-- CI watches an agent started (github.ci.watch): one commit per row,
+		-- deleted when the session is woken with the result.
+		CREATE TABLE IF NOT EXISTS github_ci_watches (
+			id         TEXT PRIMARY KEY,
+			session_id TEXT NOT NULL,
+			repo_owner TEXT NOT NULL,
+			repo_name  TEXT NOT NULL,
+			sha        TEXT NOT NULL,
+			branch     TEXT NOT NULL DEFAULT '',
+			created_at INTEGER NOT NULL
+		);
+		CREATE INDEX IF NOT EXISTS idx_ci_watches_sha ON github_ci_watches(repo_owner, repo_name, sha);
 		CREATE TABLE IF NOT EXISTS github_webhook_deliveries (
 			key        TEXT PRIMARY KEY,
 			created_at INTEGER NOT NULL

@@ -64,6 +64,7 @@ func (s *Service) watchOnce(seen map[prWatchKey]string, first bool) {
 		// Not connected to GitHub: nothing to watch.
 		return
 	}
+	s.pollCIWatches()
 	links, err := s.distinctLinks()
 	if err != nil {
 		return
