@@ -1,42 +1,21 @@
-// Port routes (/api/ports/*) plus the tunnel WebSocket: raw TCP over
-// WebSocket binary frames in both directions.
+// Port routes (/api/ports/*): list, forward and unforward.
 //
-// Fifth domain on the shared protobuf schema. List, stream
-// frames, forward responses, and unforward responses are built from
-// console.v1 generated types with byte-identical output. The forward
-// *request* keeps its lenient number-or-string parsing (see
-// proto/console/v1/ports.proto), and the tunnel endpoint is untouched.
+// Fifth domain on the shared protobuf schema. The forward *request* keeps its
+// lenient number-or-string parsing (see proto/console/v1/ports.proto).
 package routes
 
 import (
 	"fmt"
 	"github.com/MoeForge/moego/json"
 	"strconv"
-	"strings"
-	"sync"
-	"time"
 
-	"github.com/fasthttp/websocket"
 	"github.com/gofiber/fiber/v3"
 
-	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services"
 	terminalsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/terminal"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 )
-
-func hostFromHeader(header string) string {
-	if idx := strings.LastIndex(header, ":"); idx > 0 && !strings.HasSuffix(header, "]") {
-		if _, err := strconv.Atoi(header[idx+1:]); err == nil {
-			return header[:idx]
-		}
-	}
-	if header == "" {
-		return "localhost"
-	}
-	return header
-}
 
 func sendPortList(c fiber.Ctx, list []types.ClientPort) error {
 	data, err := marshalProtoList(services.PortsToProto(list))
@@ -46,48 +25,11 @@ func sendPortList(c fiber.Ctx, list []types.ClientPort) error {
 	return c.JSON(fiber.Map{"success": true, "data": data})
 }
 
-// maxTunnelsPerPort bounds concurrent tunnel WebSockets for one port. A
-// healthy dev server needs a handful; a forward loop multiplies within
-// seconds, so the cap trips long before sockets pile up.
-const maxTunnelsPerPort = 8
-
-// tunnelLimiter counts active tunnels per forwarded port.
-type tunnelLimiter struct {
-	mu     sync.Mutex
-	counts map[int]int
-}
-
-func newTunnelLimiter() *tunnelLimiter {
-	return &tunnelLimiter{counts: make(map[int]int)}
-}
-
-func (l *tunnelLimiter) acquire(port int) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.counts[port] >= maxTunnelsPerPort {
-		return false
-	}
-	l.counts[port]++
-	return true
-}
-
-func (l *tunnelLimiter) release(port int) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.counts[port] <= 1 {
-		delete(l.counts, port)
-		return
-	}
-	l.counts[port]--
-}
-
 func RegisterPortRoutes(app *fiber.App, registry *terminalsvc.PortRegistry) {
-	tunnels := newTunnelLimiter()
 	h := app.Group("/api/ports")
 
 	h.Get("/", func(c fiber.Ctx) error {
-		host := hostFromHeader(c.Get("Host"))
-		return sendPortList(c, registry.List(host, c.Query("projectId")))
+		return sendPortList(c, registry.List(c.Query("projectId")))
 	})
 
 	h.Post("/forward", func(c fiber.Ctx) error {
@@ -135,79 +77,4 @@ func RegisterPortRoutes(app *fiber.App, registry *terminalsvc.PortRegistry) {
 		return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw)})
 	})
 
-	// GET /api/ports/:port/tunnel — raw TCP over WebSocket binary frames.
-	h.Get("/:port/tunnel", func(c fiber.Ctx) error {
-		port, perr := strconv.Atoi(c.Params("port"))
-		if perr != nil || port < 1024 || port > 65535 {
-			return fiber.NewError(fiber.StatusBadRequest, "Invalid port")
-		}
-		// A forwarder listening on the port it forwards makes each tunnel
-		// dial back into itself, multiplying connections until the machine
-		// drowns in sockets. Cap tunnels per port so the loop fails loudly
-		// instead of hanging the browser silently.
-		if !tunnels.acquire(port) {
-			return fiber.NewError(fiber.StatusServiceUnavailable, "Tunnel loop suspected: too many connections to this port")
-		}
-		wsErr := upgrader.Upgrade(c.RequestCtx(), func(conn *websocket.Conn) {
-			// fasthttp hijacks the connection, so this handler outlives
-			// Upgrade; the slot must be held exactly as long as the socket.
-			defer tunnels.release(port)
-			defer conn.Close()
-			target, derr := terminalsvc.DialLoopback(port, 5*time.Second)
-			if derr != nil {
-				_ = conn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(4400, "Upstream connect failed"))
-				return
-			}
-			defer target.Close()
-			done := make(chan struct{}, 2)
-			// TCP -> WS binary frames.
-			go func() {
-				defer crashreport.Recover()
-				buf := make([]byte, 64*1024)
-				for {
-					n, rerr := target.Read(buf)
-					if n > 0 {
-						if werr := conn.WriteMessage(websocket.BinaryMessage, buf[:n]); werr != nil {
-							break
-						}
-					}
-					if rerr != nil {
-						break
-					}
-				}
-				_ = conn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""))
-				done <- struct{}{}
-			}()
-			// WS -> TCP.
-			go func() {
-				defer crashreport.Recover()
-				for {
-					msgType, data, rerr := conn.ReadMessage()
-					if rerr != nil {
-						break
-					}
-					if msgType == websocket.BinaryMessage {
-						if _, werr := target.Write(data); werr != nil {
-							break
-						}
-					}
-				}
-				done <- struct{}{}
-			}()
-			<-done
-			// Give the other direction a moment to drain in-flight frames
-			// (e.g. an HTTP/1.0 upstream that closes right after responding)
-			// before tearing the socket down.
-			select {
-			case <-done:
-			case <-time.After(500 * time.Millisecond):
-			}
-		})
-		if wsErr != nil {
-			// The handler never ran, so it cannot release the slot.
-			tunnels.release(port)
-			return fiber.NewError(fiber.StatusBadRequest, wsErr.Error())
-		}
-		return nil
-	})
 }

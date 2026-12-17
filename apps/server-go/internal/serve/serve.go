@@ -380,7 +380,7 @@ func startRemoteAccess(listenAddr string, ports *terminal.PortRegistry) func() {
 	}
 	target := net.JoinHostPort("127.0.0.1", port)
 	dir := filepath.Join(utils.ConsoleStorageDir(), "tunnel")
-	stopRelay := startPortRelay(dir, target, ports)
+	stopRelay := startPortRelay(dir, ports)
 	if tunnel.IrohSelected() {
 		stopIroh, err := tunnel.StartIroh(dir, target, func(id string) {
 			// Record the backend before announcing readiness, so a pairing
@@ -409,23 +409,27 @@ func startRemoteAccess(listenAddr string, ports *terminal.PortRegistry) func() {
 }
 
 // startPortRelay gives every forwarded port a public URL through the relay
-// Worker in apps/relay. It is opt-in: CONSOLE_RELAY_API names the deployed
-// relay, and CONSOLE_RELAY_NAME asks for a name on the first run.
-func startPortRelay(dir, target string, ports *terminal.PortRegistry) func() {
+// Worker in apps/relay. CONSOLE_RELAY_API points it at another relay,
+// CONSOLE_RELAY_NAME asks for a name on the first run, and CONSOLE_RELAY_API=off
+// turns it off.
+func startPortRelay(dir string, ports *terminal.PortRegistry) func() {
 	api := os.Getenv("CONSOLE_RELAY_API")
-	if api == "" {
+	switch strings.ToLower(strings.TrimSpace(api)) {
+	case "off", "0", "false", "no", "disabled":
 		return func() {}
 	}
 	manager := &cfrelay.Manager{
-		API:       api,
-		Name:      os.Getenv("CONSOLE_RELAY_NAME"),
-		Dir:       filepath.Join(dir, "relay"),
-		Target:    target,
-		Logger:    slog.Default(),
-		Ports:     ports.Forwarded,
-		OnReady:   func(url string) { slog.Info("port relay ready", "url", url) },
-		OnFailure: func(err error) { slog.Warn("port relay stopped", "error", err) },
+		API:    api,
+		Name:   os.Getenv("CONSOLE_RELAY_NAME"),
+		Dir:    filepath.Join(dir, "relay"),
+		Logger: slog.Default(),
+		Ports:  ports.Forwarded,
 	}
+	manager.OnReady = func(url string) {
+		slog.Info("port relay ready", "url", url)
+		ports.SetURLFunc(manager.PortURL)
+	}
+	ports.SetURLFunc(manager.PortURL)
 	if err := manager.Start(context.Background()); err != nil {
 		slog.Warn("port relay is unavailable", "error", err)
 		return func() {}

@@ -12,7 +12,7 @@ func (r *Runtime) portsList(_ context.Context, _ map[string]any) (*jskernel.Resu
 	if r.ports == nil {
 		return nil, fmt.Errorf("ports service is unavailable")
 	}
-	ports := r.ports.List("localhost", r.projectID)
+	ports := r.ports.List(r.projectID)
 	data, err := json.Marshal(ports)
 	if err != nil {
 		return nil, err

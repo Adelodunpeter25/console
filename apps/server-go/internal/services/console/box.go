@@ -64,7 +64,7 @@ func (r *Runtime) boxStatus(_ context.Context, args map[string]any) (*jskernel.R
 		if header.ProjectID != nil {
 			projectID = *header.ProjectID
 		}
-		out["ports"] = r.ports.List("localhost", projectID)
+		out["ports"] = r.ports.List(projectID)
 	}
 	data, err := json.Marshal(out)
 	if err != nil {

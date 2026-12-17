@@ -44,7 +44,6 @@ type sessionConfig struct {
 	api        *url.URL
 	name       string
 	token      string
-	target     string
 	ports      func() []int
 	log        *slog.Logger
 	onAttached func()
@@ -463,11 +462,10 @@ func safeCloseCode(c int) int {
 	return websocket.CloseNormalClosure
 }
 
-// hostFor maps a request's tag to a local address: no tag is the console
-// server itself, a tag must match a currently forwarded port.
+// hostFor maps a request's tag to a forwarded port's local address.
 func (s *session) hostFor(tag string) (string, bool) {
 	if tag == "" {
-		return s.cfg.target, true
+		return "", false // only forwarded ports are reachable through the relay
 	}
 	if s.cfg.ports != nil {
 		for _, p := range s.cfg.ports() {

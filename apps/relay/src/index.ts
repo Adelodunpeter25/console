@@ -60,6 +60,25 @@ async function register(request: Request, origin: string): Promise<Response> {
 	return Response.json({ error: "could not allocate a name, retry" }, { status: 503 });
 }
 
+const COOKIE = "relay_port";
+var TAG_PATH = /^\/([^/]+)\/(p-[0-9a-f]{8})(?:\/|$)/;
+
+function cookieTarget(request: Request): { name: string; tag: string } | undefined {
+	const m = new RegExp(`(?:^|;\\s*)${COOKIE}=([^;]+)`).exec(request.headers.get("cookie") ?? "");
+	const [name = "", tag = ""] = (m?.[1] ?? "").split("/");
+	return validName(name) && /^p-[0-9a-f]{8}$/.test(tag) ? { name, tag } : undefined;
+}
+
+// Dev servers use absolute paths (/assets/x.js) that ignore the /<name>/p-<tag>/ prefix.
+// Opening a port URL remembers it in a cookie, and any other path from that browser is
+// routed to the same port. One port at a time per browser.
+function withCookie(res: Response, name: string, tag: string): Response {
+	if (res.status === 101) return res;
+	const out = new Response(res.body, res);
+	out.headers.append("set-cookie", `${COOKIE}=${name}/${tag}; Path=/; Max-Age=86400; Secure; HttpOnly; SameSite=Lax`);
+	return out;
+}
+
 export default {
 	async fetch(request: Request): Promise<Response> {
 		const url = new URL(request.url);
@@ -70,19 +89,24 @@ export default {
 		// GET /connect/<name>: the console server's outbound websocket.
 		if (first === "connect") return validName(second) ? stub(second).fetch(request) : new Response("not found", { status: 404 });
 
-		if (url.pathname === "/") return new Response("console relay\n");
-
-		// /<name>/...: a visitor.
-		if (validName(first)) {
-			if (url.pathname === `/${first}` || /^\/[^/]+\/p-[0-9a-f]{8}$/.test(url.pathname)) return Response.redirect(`${url.origin}${url.pathname}/${url.search}`, 308);
-			const res = await stub(first).fetch(request);
-			// Where the request entered Cloudflare, to compare with x-relay-do.
-			const cf = (request as Request & { cf?: IncomingRequestCfProperties }).cf;
-			if (res.status === 101 || !cf?.colo) return res;
-			const out = new Response(res.body, res);
-			out.headers.set("x-relay-edge", String(cf.colo));
-			return out;
+		const tagged = TAG_PATH.exec(url.pathname);
+		if (tagged && validName(tagged[1]!)) {
+			const [, name, tag] = tagged as unknown as [string, string, string];
+			return withCookie(await stub(name).fetch(request), name, tag);
 		}
+		if (/^\/[^/]+\/p-[0-9a-f]{8}$/.test(url.pathname) && validName(first)) {
+			return Response.redirect(`${url.origin}${url.pathname}/${url.search}`, 308);
+		}
+
+		// An absolute path from a page opened through a port URL.
+		const remembered = cookieTarget(request);
+		if (remembered && first !== remembered.name) {
+			const next = new URL(`/${remembered.name}/${remembered.tag}${url.pathname}${url.search}`, url.origin);
+			return stub(remembered.name).fetch(new Request(next, request));
+		}
+
+		if (url.pathname === "/") return new Response("console relay\n");
+		if (validName(first) && url.pathname === `/${first}`) return Response.redirect(`${url.origin}/${first}/${url.search}`, 308);
 		return new Response("not found", { status: 404 });
 	},
 } satisfies ExportedHandler;

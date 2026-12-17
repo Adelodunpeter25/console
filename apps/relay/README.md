@@ -24,7 +24,7 @@ The server must send `ping` text frames to keep idle sockets alive (answered wit
 | 8 | CLOSE   | json `{code, reason}`, either direction |
 | 9 | RESET   | utf-8 error; aborts the stream |
 
-Every forwarded port gets an unguessable URL: `https://relay.<account>.workers.dev/<name>/p-<tag>/`. The tag is an HMAC of the port under the tunnel token, computed by the console server, which only answers tags of ports it has forwarded. (workers.dev has no per-name subdomains, so ports are path-based; apps must honour `x-forwarded-prefix`. A custom domain with wildcard routes would remove that limit.)
+Every forwarded port gets an unguessable URL: `https://relay.<account>.workers.dev/<name>/p-<tag>/`. The tag is an HMAC of the port under the tunnel token, computed by the console server, which only answers tags of ports it has forwarded. Dev servers use absolute paths such as `/assets/x.js`, so opening a port URL also sets a `relay_port` cookie and the Worker routes every other path from that browser to the same port. This holds for one port at a time per browser, and the cookie shadows other tunnels in that browser. (workers.dev has no per-name subdomains, so ports are path-based; a custom domain with wildcard routes would remove the cookie workaround.)
 
 Forwarded requests carry `x-forwarded-prefix: /<name>` so the server can build correct URLs.
 The payloads are opaque to the relay, so an end-to-end encryption layer can be added later.

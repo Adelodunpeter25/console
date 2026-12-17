@@ -34,8 +34,6 @@ type Manager struct {
 	API string
 	// Dir is where the identity is stored.
 	Dir string
-	// Target is the local address traffic is forwarded to, as host:port.
-	Target string
 	// Ports lists the forwarded local ports the relay may reach.
 	Ports func() []int
 	// Name is the name to ask for on first registration. Optional; empty
@@ -86,12 +84,10 @@ func (m *Manager) PortURL(port int) string {
 	return m.identity.URL + "/" + PortTag(m.identity.Token, port) + "/"
 }
 
-// Start registers on the first run, then serves in the background until
-// Close. It returns once the URL is known.
+// Start serves in the background until Close. The first registration happens
+// there too and is retried, so an offline start never blocks the server; URL
+// is empty until it succeeds.
 func (m *Manager) Start(ctx context.Context) error {
-	if m.Target == "" {
-		return errors.New("cfrelay: no target configured")
-	}
 	if m.Dir == "" {
 		return errors.New("cfrelay: no storage directory configured")
 	}
@@ -115,11 +111,6 @@ func (m *Manager) Start(ctx context.Context) error {
 	// A stored identity for another relay is no use here.
 	if identity != nil && identity.API != api.String() {
 		identity = nil
-	}
-	if identity == nil {
-		if identity, err = m.register(ctx, store); err != nil {
-			return err
-		}
 	}
 	m.mu.Lock()
 	m.identity = identity
@@ -153,6 +144,16 @@ func (m *Manager) supervise(ctx context.Context, store Store) {
 		m.mu.Lock()
 		id := m.identity
 		m.mu.Unlock()
+		if id == nil {
+			next, err := m.registerLoop(ctx, store, &attempt)
+			if err != nil {
+				return
+			}
+			m.mu.Lock()
+			m.identity = next
+			m.mu.Unlock()
+			continue
+		}
 
 		if !announced {
 			announced = true
@@ -163,7 +164,7 @@ func (m *Manager) supervise(ctx context.Context, store Store) {
 
 		connectedAt := time.Time{}
 		sess := newSession(sessionConfig{
-			api: m.api, name: id.Name, token: id.Token, target: m.Target, ports: m.Ports, log: m.log(),
+			api: m.api, name: id.Name, token: id.Token, ports: m.Ports, log: m.log(),
 			onAttached: func() {
 				connectedAt = time.Now()
 				m.log().Info("relay connected", "url", id.URL)
