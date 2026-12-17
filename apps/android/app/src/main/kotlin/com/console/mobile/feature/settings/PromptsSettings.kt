@@ -307,7 +307,6 @@ private fun PromptEditorForm(
         BaseSheet(
             onDismiss = { projectSheetOpen = false },
             title = "Choose project",
-            skipPartiallyExpanded = true,
         ) {
             SectionCard {
                 if (options.isEmpty()) {

@@ -55,7 +55,6 @@ fun ChatDiffSheet(
     BaseSheet(
         onDismiss = onDismiss,
         title = getFileName(change.path),
-        containerColor = NewTheme.Black,
     ) {
         when {
             loading -> LoadingState("Loading diff…")

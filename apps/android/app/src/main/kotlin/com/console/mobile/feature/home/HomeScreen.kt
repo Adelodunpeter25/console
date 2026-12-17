@@ -544,7 +544,6 @@ fun HomeScreen(
         BaseSheet(
             onDismiss = { envPickerOpen = false },
             title = "Environments",
-            skipPartiallyExpanded = true,
         ) {
             SectionCard {
                 FilterPickerRow(
@@ -575,7 +574,6 @@ fun HomeScreen(
             onDismiss = { projectPickerOpen = false },
             title = "Projects",
             scrollable = false,
-            skipPartiallyExpanded = true,
         ) {
             Column(
                 modifier =

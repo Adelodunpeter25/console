@@ -54,7 +54,7 @@ enum class FloatingNavTab { Chats, PullRequests, Usage, Settings }
  */
 
 /** The bar's height; [FloatingBarClearance] in Header.kt is derived from it. */
-internal val NavBarHeight = 64.dp
+internal val NavBarHeight = 72.dp
 private val BarShape = CircleShape
 private val TabShape = CircleShape
 
@@ -81,7 +81,7 @@ fun FloatingNavBar(
             floatingActionButton = {
                 FloatingToolbarDefaults.StandardFloatingActionButton(
                     onClick = onNewChat,
-                    modifier = Modifier.size(64.dp),
+                    modifier = Modifier.size(NavBarHeight),
                     shape = CircleShape,
                     containerColor = NewTheme.Card,
                     contentColor = NewTheme.TextPrimary,
