@@ -29,6 +29,8 @@ import com.console.mobile.core.util.formatMessageTime
 import com.console.mobile.core.util.formatTokensPerSecond
 import com.console.mobile.data.model.ImagePart
 import com.console.mobile.feature.chat.markdown.CustomMarkdown
+import com.console.mobile.feature.chat.markdown.rememberChatFileLinkActions
+import com.console.mobile.feature.files.rememberFilePreviewContext
 import com.console.mobile.feature.chat.visual.InlineChatImage
 import com.console.mobile.ui.theme.NewTheme
 import console.v1.SessionFileChange
@@ -64,6 +66,7 @@ fun AssistantBubble(
             ThinkingBlock(text = thinkingContent, isStreaming = isStreaming)
         }
         if (!textContent.isNullOrEmpty()) {
+            val linkContext = rememberFilePreviewContext()
             CustomMarkdown(
                 content = textContent,
                 streaming = isStreaming,
@@ -72,6 +75,7 @@ fun AssistantBubble(
                 selectable = false,
                 onReply = onReply,
                 color = if (isError) NewTheme.Danger else null,
+                fileLinkActions = rememberChatFileLinkActions(linkContext.serverId),
             )
         }
         images.forEach { InlineChatImage(data = it.data) }

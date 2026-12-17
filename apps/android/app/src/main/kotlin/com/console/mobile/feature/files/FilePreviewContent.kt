@@ -60,6 +60,7 @@ import com.console.mobile.data.model.getFilePreviewBlock
 import com.console.mobile.data.model.isMarkdownPath
 import com.console.mobile.data.model.mimeTypeForName
 import com.console.mobile.feature.chat.markdown.CustomMarkdown
+import com.console.mobile.feature.chat.markdown.rememberChatFileLinkActions
 import com.console.mobile.ui.code.CodeViewer
 import com.console.mobile.ui.code.languageForPath
 import com.console.mobile.ui.components.FileIcon
@@ -237,7 +238,10 @@ internal fun FilePreviewBody(
                                 .padding(top = topPadding)
                                 .padding(4.dp),
                     ) {
-                        CustomMarkdown(content = content)
+                        CustomMarkdown(
+                            content = content,
+                            fileLinkActions = rememberChatFileLinkActions(serverId),
+                        )
                     }
                 } else {
                     // The code viewer scrolls itself and cannot pad its own

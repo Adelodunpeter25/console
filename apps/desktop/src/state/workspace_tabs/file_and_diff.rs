@@ -110,6 +110,23 @@ impl ConsoleDesktopApp {
         .detach();
     }
 
+    /// Resolve a transcript file link and download that single file into this
+    /// machine's Downloads folder. Bare names resolve against the session cwd
+    /// with the pane project path as a fallback, same as clicking the link.
+    pub fn download_file_link(&mut self, link: String, pane_id: &str, cx: &mut Context<Self>) {
+        use console_shared::markdown::file_links as links;
+        let cwd = self.transcript_for_pane(pane_id).read(cx).session_cwd();
+        let project_path = self
+            .selected_project_for_pane(pane_id)
+            .map(|project| project.path);
+        let resolved = expand_link_home(links::resolve_file_link(
+            &link,
+            cwd.as_deref(),
+            project_path.as_deref(),
+        ));
+        self.download_file_tree_file(resolved, cx);
+    }
+
     pub fn open_file_tab(&mut self, path: String, cx: &mut Context<Self>) {
         let pane_id = self.target_subtab_pane_id();
         self.open_file_tab_in_pane(&pane_id, path, cx);

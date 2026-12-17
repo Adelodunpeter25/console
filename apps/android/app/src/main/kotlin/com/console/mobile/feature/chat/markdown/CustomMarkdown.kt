@@ -57,6 +57,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -114,6 +115,8 @@ fun CustomMarkdown(
     selectable: Boolean = true,
     onReply: ((String) -> Unit)? = null,
     color: Color? = null,
+    /** When set, long-pressing a file path link opens this Open/Download menu. */
+    fileLinkActions: FileLinkActions? = null,
 ) {
     if (content.isBlank()) return
     val view = LocalView.current
@@ -155,14 +158,16 @@ fun CustomMarkdown(
         }
     }
 
-    if (selectable) {
-        CompositionLocalProvider(LocalTextToolbar provides toolbar) {
-            SelectionContainer(modifier = modifier) { body() }
-        }
-    } else {
-        CompositionLocalProvider(LocalTextToolbar provides toolbar) {
-            androidx.compose.foundation.layout
-                .Box(modifier) { body() }
+    CompositionLocalProvider(LocalFileLinkLongPress provides fileLinkActions) {
+        if (selectable) {
+            CompositionLocalProvider(LocalTextToolbar provides toolbar) {
+                SelectionContainer(modifier = modifier) { body() }
+            }
+        } else {
+            CompositionLocalProvider(LocalTextToolbar provides toolbar) {
+                androidx.compose.foundation.layout
+                    .Box(modifier) { body() }
+            }
         }
     }
 }
@@ -281,14 +286,37 @@ private fun MarkdownTextBlock(
     cursor: Boolean = false,
 ) {
     val inlineContent = rememberInlineContent(text)
+    val links = LocalFileLinkLongPress.current
+    val shown = if (cursor) text + AnnotatedString("▍") else text
+    val state = rememberFileLinkMenuState()
+    var link by remember { mutableStateOf<String?>(null) }
+    var menuOffset by remember { mutableStateOf(DpOffset.Zero) }
+    val baseModifier = Modifier.fillMaxWidth().padding(bottom = gap)
+    val modifier =
+        if (links != null) {
+            baseModifier.fileLinkLongPress(state, shown) { path, offset ->
+                link = path
+                menuOffset = offset
+            }
+        } else baseModifier
     Text(
-        text = if (cursor) text + AnnotatedString("▍") else text,
+        text = shown,
         color = color,
         fontSize = size,
         lineHeight = lineHeight,
         inlineContent = inlineContent,
-        modifier = Modifier.fillMaxWidth().padding(bottom = gap),
+        onTextLayout = { result -> state.record(result) },
+        modifier = modifier,
     )
+    if (links != null) {
+        FileLinkMenu(
+            link = link,
+            offset = menuOffset,
+            onDismiss = { link = null },
+            onOpen = links.open,
+            onDownload = links.download,
+        )
+    }
 }
 
 /** Inline placeholders (latex, file icons, favicons) referenced by [text]. */

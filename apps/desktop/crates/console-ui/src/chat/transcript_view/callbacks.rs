@@ -82,6 +82,15 @@ impl TranscriptView {
         self.on_open_html_editor = Some(handler);
     }
 
+    /// Wire "Download" on a transcript file link to the app's local download.
+    pub fn set_on_download_file(
+        &mut self,
+        handler: impl Fn(String, &mut Window, &mut App) + 'static,
+    ) {
+        let handler: Rc<dyn Fn(String, &mut Window, &mut App) + 'static> = Rc::new(handler);
+        crate::markdown::render::set_file_link_download(handler);
+    }
+
     /// Wire HTML page links to the embedded browser, passing workspace paths.
     pub fn set_on_open_html_browser(
         &mut self,
