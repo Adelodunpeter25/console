@@ -166,7 +166,7 @@ func (s *session) pinger() {
 		case <-t.C:
 			s.writeMu.Lock()
 			_ = s.conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
-			err := s.conn.WriteMessage(websocket.TextMessage, []byte("ping"))
+			err := s.conn.WriteMessage(websocket.TextMessage, []byte("relay:ping"))
 			s.writeMu.Unlock()
 			if err != nil {
 				s.finish(endInfo{kind: endRetry, err: err})

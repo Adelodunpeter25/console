@@ -35,7 +35,7 @@ export class Tunnel extends DurableObject {
 
 	constructor(ctx: DurableObjectState, env: Cloudflare.Env) {
 		super(ctx, env);
-		this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+		this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("relay:ping", "relay:pong"));
 	}
 
 	async fetch(request: Request): Promise<Response> {

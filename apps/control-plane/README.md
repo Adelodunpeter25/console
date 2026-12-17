@@ -14,7 +14,7 @@ without opening ports: `https://control-plane.<account>.workers.dev/<name>/...`
    sends them down the server's socket. The server replays them against its local port and answers.
    A new server connection replaces an older one. No connection -> 502.
 
-The server must send `ping` text frames to keep idle sockets alive (answered with `pong` without waking the DO).
+The server must send `relay:ping` text frames to keep idle sockets alive (answered with `relay:pong` without waking the DO). The string is prefixed because the auto-response applies to visitor websockets too, and an app that sends a plain `ping` must still reach its own server.
 
 ## Frames (binary WebSocket messages, `[type u8][stream id u32 BE][payload]`)
 | type | name    | payload |
