@@ -27,6 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -249,6 +250,7 @@ fun UserBubble(
                         Text(
                             displayContent,
                             color = NewTheme.OnUserBubble,
+                            fontFamily = FontFamily.Default,
                             fontSize = 18.sp,
                             lineHeight = 23.sp,
                             maxLines = maxLines,
@@ -272,6 +274,7 @@ fun UserBubble(
                             annotated,
                             inlineContent = inlineContent,
                             color = NewTheme.OnUserBubble,
+                            fontFamily = FontFamily.Default,
                             fontSize = 18.sp,
                             lineHeight = 23.sp,
                             maxLines = maxLines,

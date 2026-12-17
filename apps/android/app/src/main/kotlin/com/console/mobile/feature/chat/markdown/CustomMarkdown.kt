@@ -51,6 +51,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -231,6 +232,7 @@ private fun MdBlockView(
                 if (cursor) block.text + AnnotatedString("▍") else block.text,
                 inlineContent = rememberInlineContent(block.text),
                 color = NewTheme.TextPrimary,
+                fontFamily = FontFamily.Default,
                 fontSize =
                     when (block.level) {
                         1 -> 22.sp
@@ -302,6 +304,7 @@ private fun MarkdownTextBlock(
     Text(
         text = shown,
         color = color,
+        fontFamily = FontFamily.Default,
         fontSize = size,
         lineHeight = lineHeight,
         inlineContent = inlineContent,
