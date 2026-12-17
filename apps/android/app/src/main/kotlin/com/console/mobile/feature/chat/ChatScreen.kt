@@ -370,9 +370,10 @@ fun ChatScreen(
     val chatServer =
         com.console.mobile.ui.components.common.new
             .rememberChatServer()
-    val boxName = view?.boxName ?: launchHeader?.box?.name
+    // The header subtitle stays project + server like every other chat; the
+    // box lives in the chat details screen instead.
     val headerSubtitle =
-        listOfNotNull(boxName?.takeIf { it.isNotBlank() }?.let { "Box · $it" }, scriptProject?.name, chatServer.name)
+        listOfNotNull(scriptProject?.name, chatServer.name)
             .filter { it.isNotBlank() }
             .joinToString(" · ")
             .ifEmpty { null }
