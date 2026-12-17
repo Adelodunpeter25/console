@@ -72,6 +72,7 @@ impl ConsoleDesktopApp {
                                     .insert(checkout_key, std::rc::Rc::from(files));
                             }
                         }
+                        this.changes_review_rows_loading.remove(&key);
                         this.changes_review_data
                             .insert(key, std::rc::Rc::from(rows));
                         cx.notify();

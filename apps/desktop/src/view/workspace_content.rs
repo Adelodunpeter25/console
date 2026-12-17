@@ -974,6 +974,7 @@ impl ConsoleDesktopApp {
             if !self.changes_review_data.contains_key(&rows_key) {
                 self.changes_review_data
                     .insert(rows_key.clone(), Rc::from([]));
+                self.changes_review_rows_loading.insert(rows_key.clone());
                 self.fetch_changes_review_data(
                     &tab_id,
                     server_id.as_deref(),
@@ -1036,6 +1037,13 @@ impl ConsoleDesktopApp {
             .cloned()
             .unwrap_or_else(|| Rc::from([]));
         let changes_error = self.changes_review_errors.get(&checkout_key).cloned();
+        let rows_loading = if commit.is_some() {
+            self.changes_review_rows_loading.contains(&rows_key)
+        } else {
+            !repo_path.is_empty()
+                && changes_error.is_none()
+                && !self.changes_review_status.contains_key(&checkout_key)
+        };
         let expanded = self
             .changes_review_expanded
             .get(&tab_id)
@@ -1338,7 +1346,8 @@ impl ConsoleDesktopApp {
         )
         .list_state(list_state)
         .commit_list_state(commit_list_state.clone())
-        .empty_message(changes_error);
+        .empty_message(changes_error)
+        .rows_loading(rows_loading);
         // The scroll listener is installed on the row list itself, and only
         // when that list is new: it cannot be replaced from a render, and
         // re-registering every frame would drop the handler that is mid-scroll.

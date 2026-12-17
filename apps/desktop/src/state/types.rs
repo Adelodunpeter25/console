@@ -396,6 +396,8 @@ pub struct ConsoleDesktopApp {
     /// Kept apart from the cache: an in-flight row must stay patchless so the
     /// review row renders its skeleton instead of an empty diff viewer.
     pub(crate) changes_review_diff_loading: std::collections::HashSet<String>,
+    /// Commit file lists in flight, so an empty tab reads as loading rather than clean.
+    pub(crate) changes_review_rows_loading: std::collections::HashSet<String>,
     /// Commit history per repository, newest page first. Shared by every review
     /// tab reading that checkout.
     pub(crate) changes_review_commits:
