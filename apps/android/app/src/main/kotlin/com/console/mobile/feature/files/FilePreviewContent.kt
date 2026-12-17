@@ -12,12 +12,17 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -78,6 +83,8 @@ import io.github.lyxnx.compose.ui.tablericons.outline.PlayerPlay
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
@@ -477,30 +484,45 @@ internal fun PdfPreview(
     DisposableEffect(pdf) {
         onDispose { pdf.close() }
     }
-    Column(
-        modifier = modifier.verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 8.dp),
+    val renderLock = remember(pdf) { Mutex() }
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        for (pageIndex in 0 until pdf.pageCount) {
-            val pageBitmap =
-                remember(pdf, pageIndex) {
-                    val page = pdf.openPage(pageIndex)
-                    try {
-                        val width = page.width
-                        val height = (page.height.toFloat() * width / page.width).toInt()
-                        Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bmp ->
-                            page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+        items(pdf.pageCount, key = { it }) { pageIndex ->
+            val pageBitmap by produceState<Bitmap?>(initialValue = null, pdf, pageIndex) {
+                value =
+                    withContext(Dispatchers.IO) {
+                        // PdfRenderer allows one open page at a time.
+                        renderLock.withLock {
+                            runCatching {
+                                val page = pdf.openPage(pageIndex)
+                                try {
+                                    val width = page.width
+                                    val height = page.height
+                                    Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bmp ->
+                                        bmp.eraseColor(android.graphics.Color.WHITE)
+                                        page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                    }
+                                } finally {
+                                    page.close()
+                                }
+                            }.getOrNull()
                         }
-                    } finally {
-                        page.close()
                     }
-                }
-            Image(
-                bitmap = pageBitmap.asImageBitmap(),
-                contentDescription = "$fileName page ${pageIndex + 1}",
-                contentScale = ContentScale.FillWidth,
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)),
-            )
+            }
+            val bmp = pageBitmap
+            if (bmp != null) {
+                Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = "$fileName page ${pageIndex + 1}",
+                    contentScale = ContentScale.FillWidth,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)),
+                )
+            } else {
+                Spacer(Modifier.fillMaxWidth().aspectRatio(0.77f))
+            }
         }
     }
 }

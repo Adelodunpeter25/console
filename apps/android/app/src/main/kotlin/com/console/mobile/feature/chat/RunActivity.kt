@@ -74,22 +74,39 @@ internal sealed interface RenderGroup {
 
 internal fun groupEvents(events: List<ActivityEvent>): List<RenderGroup> {
     val groups = mutableListOf<RenderGroup>()
+    var calls: MutableList<ToolCall>? = null
+    var results: MutableList<ToolResult>? = null
+    var toolsId = ""
+    fun flushTools() {
+        val c = calls ?: return
+        groups.add(RenderGroup.Tools(toolsId, c, results.orEmpty()))
+        calls = null
+        results = null
+    }
     for (e in events) {
         when (e) {
-            is ActivityEvent.Text -> groups.add(RenderGroup.Text(e.id, e.text))
-            is ActivityEvent.Thinking -> groups.add(RenderGroup.Thinking(e.id, e.text))
+            is ActivityEvent.Text -> {
+                flushTools()
+                groups.add(RenderGroup.Text(e.id, e.text))
+            }
+            is ActivityEvent.Thinking -> {
+                flushTools()
+                groups.add(RenderGroup.Thinking(e.id, e.text))
+            }
             is ActivityEvent.ToolCallEvent -> {
-                val last = groups.lastOrNull()
-                if (last is RenderGroup.Tools && last.calls.isNotEmpty() && last.calls.last().name == e.call.name) {
-                    val calls = last.calls + e.call
-                    val results = if (e.result != null) last.results + e.result else last.results
-                    groups[groups.lastIndex] = RenderGroup.Tools(last.id, calls, results)
-                } else {
-                    groups.add(RenderGroup.Tools(e.call.id, listOf(e.call), if (e.result != null) listOf(e.result) else emptyList()))
+                val c = calls
+                if (c != null && c.last().name != e.call.name) flushTools()
+                if (calls == null) {
+                    calls = mutableListOf()
+                    results = mutableListOf()
+                    toolsId = e.call.id
                 }
+                calls!!.add(e.call)
+                if (e.result != null) results!!.add(e.result)
             }
         }
     }
+    flushTools()
     return groups
 }
 

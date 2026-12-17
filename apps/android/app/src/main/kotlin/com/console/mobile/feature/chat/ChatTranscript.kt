@@ -70,6 +70,10 @@ internal fun ChatTranscript(
             SelectionActionToolbar(view, onReply) { clipboardManager.getText()?.text.orEmpty() }
         }
     DisposableEffect(toolbar) { onDispose { toolbar.hide() } }
+    val groupsByRun =
+        remember(turns) {
+            turns.mapNotNull { it.run }.associate { it.runId to groupEvents(it.events) }
+        }
     ProvideStillScroll {
         CompositionLocalProvider(LocalTextToolbar provides toolbar) {
             // One transcript-wide selection container: text selection crosses message
@@ -126,7 +130,7 @@ internal fun ChatTranscript(
                                 }
                             }
                             if (expanded) {
-                                val groups = groupEvents(run.events)
+                                val groups = groupsByRun[run.runId] ?: groupEvents(run.events)
                                 items(groups, key = { g -> "run-${run.runId}-${g.id}-$sessionId" }) { g ->
                                     RunActivityGroupItem(
                                         group = g,

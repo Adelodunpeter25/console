@@ -58,7 +58,11 @@ class TokenStore(
 
     private fun key(baseUrl: String): String = baseUrl.trim().trimEnd('/').lowercase()
 
-    private fun read(): ServerAuthDocument {
+    @Volatile private var cached: ServerAuthDocument? = null
+
+    private fun read(): ServerAuthDocument = cached ?: load().also { cached = it }
+
+    private fun load(): ServerAuthDocument {
         val raw = prefs.getString(KEY_SERVERS, null) ?: return ServerAuthDocument()
         return try {
             ConsoleJson.decodeFromString(ServerAuthDocument.serializer(), raw)
@@ -73,30 +77,37 @@ class TokenStore(
 
     fun authFor(baseUrl: String): StoredServerAuth? = read().servers[key(baseUrl)]
 
+    @Synchronized
+    private fun write(doc: ServerAuthDocument) {
+        prefs
+            .edit()
+            .putString(KEY_SERVERS, ConsoleJson.encodeToString(ServerAuthDocument.serializer(), doc))
+            .apply()
+        cached = doc
+    }
+
+    @Synchronized
     fun save(
         baseUrl: String,
         auth: StoredServerAuth,
     ) {
         val next = read().servers.toMutableMap()
         next[key(baseUrl)] = auth
-        prefs
-            .edit()
-            .putString(KEY_SERVERS, ConsoleJson.encodeToString(ServerAuthDocument.serializer(), ServerAuthDocument(next)))
-            .apply()
+        write(ServerAuthDocument(next))
     }
 
+    @Synchronized
     fun clear(baseUrl: String) {
         val next = read().servers.toMutableMap()
         next.remove(key(baseUrl))
-        prefs
-            .edit()
-            .putString(KEY_SERVERS, ConsoleJson.encodeToString(ServerAuthDocument.serializer(), ServerAuthDocument(next)))
-            .apply()
+        write(ServerAuthDocument(next))
     }
 
     /** Remove every server credential (revoke-all / sign out). */
+    @Synchronized
     fun clearAllServers() {
         prefs.edit().remove(KEY_SERVERS).apply()
+        cached = ServerAuthDocument()
     }
 
     companion object {

@@ -326,21 +326,30 @@ class EventBusCoordinator(
             }
             "notification" -> {
                 event.data_?.let { data ->
-                    notificationAdapter.fromJson(data)?.let { notificationCoordinator.handle(serverId, it) }
+                    scope.launch {
+                        val parsed = withContext(Dispatchers.Default) { notificationAdapter.fromJson(data) }
+                        parsed?.let { notificationCoordinator.handle(serverId, it) }
+                    }
                 }
             }
             "automation" -> {
                 if (!acceptVersion(serverId, "automation", id, event.version)) return
                 event.data_?.let { data ->
-                    runCatching { ConsoleJson.decodeFromString(AutomationEvent.serializer(), data) }
-                        .onSuccess { automationsRepository.applyAutomationEvent(serverId, it.copy(op = event.op)) }
+                    scope.launch {
+                        withContext(Dispatchers.Default) {
+                            runCatching { ConsoleJson.decodeFromString(AutomationEvent.serializer(), data) }.getOrNull()
+                        }?.let { automationsRepository.applyAutomationEvent(serverId, it.copy(op = event.op)) }
+                    }
                 }
             }
             "webhook" -> {
                 if (!acceptVersion(serverId, "webhook", id, event.version)) return
                 event.data_?.let { data ->
-                    runCatching { ConsoleJson.decodeFromString(WebhookEvent.serializer(), data) }
-                        .onSuccess { automationsRepository.applyWebhookEvent(serverId, it.copy(op = event.op)) }
+                    scope.launch {
+                        withContext(Dispatchers.Default) {
+                            runCatching { ConsoleJson.decodeFromString(WebhookEvent.serializer(), data) }.getOrNull()
+                        }?.let { automationsRepository.applyWebhookEvent(serverId, it.copy(op = event.op)) }
+                    }
                 }
             }
             "prompt" -> {

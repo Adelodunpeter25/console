@@ -648,6 +648,8 @@ private class StreamingMarkdownParser {
     private var source = ""
     private var blocks: List<MdBlock> = emptyList()
     private var renderedStreaming = false
+    private var prefixBoundary = 0
+    private var prefixBlocks: List<MdBlock> = emptyList()
 
     private var titleVersion = 0
     private var fileStatusVersionSeen = 0
@@ -662,6 +664,8 @@ private class StreamingMarkdownParser {
             titleVersion = titles
             fileStatusVersionSeen = fileStatusVersion
             source = ""
+            prefixBoundary = 0
+            prefixBlocks = emptyList()
         }
         if (next == source && streaming == renderedStreaming) return blocks
         if (next == source && !streaming && renderedStreaming) {
@@ -672,6 +676,8 @@ private class StreamingMarkdownParser {
         val appendOnly = streaming && next.startsWith(source) && !hasLinkDefinition(next)
         if (!appendOnly || source.isEmpty()) {
             source = next
+            prefixBoundary = 0
+            prefixBlocks = emptyList()
             blocks = parseBlocks(next)
             renderedStreaming = streaming
             return blocks
@@ -679,7 +685,11 @@ private class StreamingMarkdownParser {
         // Markdown block structure can only change in the final block while a
         // response is appended. Preserve the settled prefix and parse its tail.
         val boundary = source.lastIndexOf("\n\n").let { if (it < 0) 0 else it + 2 }
-        val prefix = if (boundary == 0) emptyList() else parseBlocks(source.substring(0, boundary))
+        if (boundary != prefixBoundary) {
+            prefixBlocks = if (boundary == 0) emptyList() else parseBlocks(source.substring(0, boundary))
+            prefixBoundary = boundary
+        }
+        val prefix = prefixBlocks
         source = next
         // Parse a synthetic, closed display tail so emphasis and links do not
         // flicker while their closing characters are still arriving. The
@@ -1385,4 +1395,4 @@ private fun AnnotatedString.Builder.appendUnescaped(
 
 private fun isAsciiPunctuation(c: Char): Boolean = c in '!'..'/' || c in ':'..'@' || c in '['..'`' || c in '{'..'~'
 
-private fun hasLinkDefinition(text: String): Boolean = text.lines().any { it.trimStart().startsWith("[") && it.contains("]:") }
+private fun hasLinkDefinition(text: String): Boolean = text.contains("]:") && text.lineSequence().any { it.trimStart().startsWith("[") && it.contains("]:") }
