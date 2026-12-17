@@ -52,6 +52,11 @@ import com.console.mobile.ui.theme.NewTheme
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.Check
 
+private val Peek =
+    SheetDetent("peek") { containerHeight, sheetHeight ->
+        minOf(sheetHeight, containerHeight * 0.5f)
+    }
+
 /**
  * The shared bottom sheet of the new look: a full-height modal on the page
  * background, with an optional [title] and a padded content column.
@@ -66,11 +71,20 @@ fun BaseSheet(
     onDismiss: () -> Unit,
     title: String? = null,
     scrollable: Boolean = true,
-    @Suppress("UNUSED_PARAMETER") skipPartiallyExpanded: Boolean = false,
+    skipPartiallyExpanded: Boolean = false,
     containerColor: Color = NewTheme.Background,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(initialDetent = SheetDetent.FullyExpanded)
+    val sheetState =
+        rememberModalBottomSheetState(
+            initialDetent = if (skipPartiallyExpanded) SheetDetent.FullyExpanded else Peek,
+            detents =
+                if (skipPartiallyExpanded) {
+                    listOf(SheetDetent.Hidden, SheetDetent.FullyExpanded)
+                } else {
+                    listOf(SheetDetent.Hidden, Peek, SheetDetent.FullyExpanded)
+                },
+        )
 
     LaunchedEffect(sheetState.isIdle, sheetState.currentDetent) {
         if (sheetState.isIdle && sheetState.currentDetent == SheetDetent.Hidden) {
