@@ -65,9 +65,18 @@ pub enum RowStatus {
 }
 
 impl RowStatus {
+    /// Local run and prompt state outranks the server's value, which lags until
+    /// the next list refresh. The server keeps a run active while a prompt is
+    /// open, so Waiting must win over Working.
+    pub fn resolve(loading_state: Option<SidebarLoadingState>, server_value: &str) -> Self {
+        match loading_state {
+            Some(SidebarLoadingState::Waiting) => Self::NeedsAttention,
+            Some(SidebarLoadingState::Working { .. }) => Self::Running,
+            None => Self::from_server(server_value),
+        }
+    }
+
     /// The server names the visible state; an empty or unknown value is quiet.
-    /// A local Waiting prompt overrides this until the next list refresh,
-    /// because the server keeps the run active while a prompt is open.
     pub fn from_server(value: &str) -> Self {
         match normalized(value).as_str() {
             "running" | "working" => Self::Running,
