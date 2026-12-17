@@ -4,6 +4,31 @@ import { hashPassword, verifyPassword } from "./password.ts";
 
 var SESSION_TTL_MS = 7 * 24 * 3600 * 1000;
 
+export type ServerRow = {
+	id: string;
+	name: string;
+	platform: string;
+	version: string;
+	node_id: string;
+	public_url: string;
+	created_at: number;
+	last_heartbeat_at: number | null;
+	revoked_at: number | null;
+};
+
+export type PendingEnrollment = {
+	id: string;
+	machine_name: string;
+	platform: string;
+	ip: string;
+	check_code: string;
+	created_at: number;
+	expires_at: number;
+};
+
+var SERVER_COLS = "id, name, platform, version, node_id, public_url, created_at, last_heartbeat_at, revoked_at";
+var REQUEST_TTL_MS = 10 * 60 * 1000;
+
 export type Profile = {
 	id: string;
 	email: string;
@@ -24,6 +49,16 @@ export class Account extends DurableObject {
 			CREATE TABLE IF NOT EXISTS auth_sessions (
 				id TEXT PRIMARY KEY, secret_hash TEXT NOT NULL, user_agent TEXT NOT NULL DEFAULT '',
 				created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, revoked_at INTEGER
+			);
+			CREATE TABLE IF NOT EXISTS servers (
+				id TEXT PRIMARY KEY, name TEXT NOT NULL, secret_hash TEXT NOT NULL, platform TEXT NOT NULL DEFAULT '',
+				version TEXT NOT NULL DEFAULT '', node_id TEXT NOT NULL DEFAULT '', public_url TEXT NOT NULL DEFAULT '',
+				created_at INTEGER NOT NULL, last_heartbeat_at INTEGER, revoked_at INTEGER
+			);
+			CREATE TABLE IF NOT EXISTS enroll_requests (
+				id TEXT PRIMARY KEY, poll_hash TEXT NOT NULL, secret_hash TEXT NOT NULL, machine_name TEXT NOT NULL,
+				platform TEXT NOT NULL, ip TEXT NOT NULL, check_code TEXT NOT NULL, created_at INTEGER NOT NULL,
+				expires_at INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending', server_id TEXT
 			);`);
 	}
 
@@ -74,5 +109,103 @@ export class Account extends DurableObject {
 	rename(displayName: string): Profile {
 		this.ctx.storage.sql.exec("UPDATE accounts SET display_name = ?, updated_at = ?", displayName, Date.now());
 		return this.profile()!;
+	}
+
+	private accountRow() {
+		return this.ctx.storage.sql.exec<{ token_version: number }>("SELECT token_version FROM accounts LIMIT 1").toArray()[0];
+	}
+
+	getProfile(): Profile | null {
+		return this.profile() ?? null;
+	}
+
+	tokenVersion(): number {
+		return this.accountRow()?.token_version ?? 1;
+	}
+
+	/** Creates the server record. `secretHash` is the sha256 of a secret the server generated itself. */
+	createServer(name: string, platform: string, secretHash: string): string {
+		const id = crypto.randomUUID().replaceAll("-", "").slice(0, 12);
+		this.ctx.storage.sql.exec(
+			"INSERT INTO servers (id, name, secret_hash, platform, created_at) VALUES (?, ?, ?, ?, ?)",
+			id, name, secretHash, platform, Date.now(),
+		);
+		return id;
+	}
+
+	listServers(): ServerRow[] {
+		return this.ctx.storage.sql.exec<ServerRow>(`SELECT ${SERVER_COLS} FROM servers WHERE revoked_at IS NULL ORDER BY created_at`).toArray();
+	}
+
+	getServer(id: string): ServerRow | undefined {
+		return this.ctx.storage.sql.exec<ServerRow>(`SELECT ${SERVER_COLS} FROM servers WHERE id = ?`, id).toArray()[0];
+	}
+
+	renameServer(id: string, name: string): boolean {
+		return this.ctx.storage.sql.exec("UPDATE servers SET name = ? WHERE id = ? AND revoked_at IS NULL", name, id).rowsWritten > 0;
+	}
+
+	/** Marks the server revoked and bumps token_version so tokens already issued stop being accepted. */
+	revokeServer(id: string): boolean {
+		const r = this.ctx.storage.sql.exec("UPDATE servers SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL", Date.now(), id);
+		if (r.rowsWritten === 0) return false;
+		this.ctx.storage.sql.exec("UPDATE accounts SET token_version = token_version + 1");
+		return true;
+	}
+
+	async heartbeat(id: string, secret: string, info: { name: string; node_id: string; public_url: string; version: string }) {
+		const row = this.ctx.storage.sql.exec<{ secret_hash: string; revoked_at: number | null; name: string }>("SELECT secret_hash, revoked_at, name FROM servers WHERE id = ?", id).toArray()[0];
+		if (!row || row.secret_hash !== (await sha256Hex(secret))) return null;
+		if (!row.revoked_at) {
+			this.ctx.storage.sql.exec(
+				"UPDATE servers SET last_heartbeat_at = ?, node_id = ?, public_url = ?, version = ? WHERE id = ?",
+				Date.now(), info.node_id, info.public_url, info.version, id,
+			);
+		}
+		return { revoked: !!row.revoked_at, name: row.name, token_version: this.tokenVersion() };
+	}
+
+	/** An email-based enrollment request from a machine. Returns the polling token and the check code both sides display. */
+	async requestEnrollment(machineName: string, platform: string, ip: string, secretHash: string) {
+		this.ctx.storage.sql.exec("DELETE FROM enroll_requests WHERE expires_at < ?", Date.now() - REQUEST_TTL_MS);
+		const id = crypto.randomUUID().slice(0, 8);
+		const secret = randomToken(16);
+		const check = String(crypto.getRandomValues(new Uint32Array(1))[0]! % 10000).padStart(4, "0");
+		const now = Date.now();
+		this.ctx.storage.sql.exec(
+			"INSERT INTO enroll_requests (id, poll_hash, secret_hash, machine_name, platform, ip, check_code, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+			id, await sha256Hex(secret), secretHash, machineName, platform, ip, check, now, now + REQUEST_TTL_MS,
+		);
+		return { id, secret, check_code: check, expires_at: now + REQUEST_TTL_MS };
+	}
+
+	pendingEnrollments(): PendingEnrollment[] {
+		return this.ctx.storage.sql
+			.exec<PendingEnrollment>("SELECT id, machine_name, platform, ip, check_code, created_at, expires_at FROM enroll_requests WHERE status = 'pending' AND expires_at > ? ORDER BY created_at", Date.now())
+			.toArray();
+	}
+
+	/** Approving creates the server. Returns the new server, or null if the request is not pending. */
+	resolveEnrollment(id: string, approve: boolean, nameOverride: string): { server_id: string } | { rejected: true } | null {
+		const r = this.ctx.storage.sql
+			.exec<{ machine_name: string; platform: string; secret_hash: string }>("SELECT machine_name, platform, secret_hash FROM enroll_requests WHERE id = ? AND status = 'pending' AND expires_at > ?", id, Date.now())
+			.toArray()[0];
+		if (!r) return null;
+		if (!approve) {
+			this.ctx.storage.sql.exec("UPDATE enroll_requests SET status = 'rejected' WHERE id = ?", id);
+			return { rejected: true };
+		}
+		const serverId = this.createServer(nameOverride || r.machine_name, r.platform, r.secret_hash);
+		this.ctx.storage.sql.exec("UPDATE enroll_requests SET status = 'approved', server_id = ? WHERE id = ?", serverId, id);
+		return { server_id: serverId };
+	}
+
+	async enrollmentStatus(id: string, secret: string): Promise<{ status: string; server_id?: string } | null> {
+		const r = this.ctx.storage.sql
+			.exec<{ poll_hash: string; status: string; server_id: string | null; expires_at: number }>("SELECT poll_hash, status, server_id, expires_at FROM enroll_requests WHERE id = ?", id)
+			.toArray()[0];
+		if (!r || r.poll_hash !== (await sha256Hex(secret))) return null;
+		if (r.status === "pending" && r.expires_at < Date.now()) return { status: "expired" };
+		return r.server_id ? { status: r.status, server_id: r.server_id } : { status: r.status };
 	}
 }

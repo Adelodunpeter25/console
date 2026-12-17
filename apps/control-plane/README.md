@@ -37,6 +37,20 @@ The payloads are opaque to the relay, so an end-to-end encryption layer can be a
     npm install
     npm run typecheck
     cf deploy
-    node scripts/smoke.mjs https://control-plane.<account>.workers.dev   # end-to-end check
+    node scripts/smoke.mjs https://control-plane.<account>.workers.dev   # relay check
+    node scripts/smoke.mjs https://control-plane.<account>.workers.dev account   # account check
+
+## Preview environment
+`cf build --mode preview` builds a separate Worker named `control-plane-preview` with its own
+Durable Objects and data, so production accounts are never touched. Deploy it, run both smoke
+scripts against `https://control-plane-preview.<account>.workers.dev`, then build without
+`--mode` and deploy production. The first deploy of a new Durable Object class needs a migration.
+
+## Account API
+All JSON. `/v1/auth/{signup,login,logout}`, `/v1/me`, `/.well-known/console-keys`.
+Machines: `POST /v1/enroll/request` (email), `GET /v1/enroll/status?request=`, `POST /v1/enroll/code`,
+`POST /v1/servers/heartbeat`. Signed-in apps: `/v1/app/servers`, `/v1/app/enroll-codes`,
+`/v1/app/enrollments` (+ `/:id/approve|reject`), `/v1/app/token`.
+A machine generates its own secret and sends only the sha256 of it when enrolling.
 
 Note: `/register` is open to anyone; add a shared secret or rate limit before sharing the URL widely.

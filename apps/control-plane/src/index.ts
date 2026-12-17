@@ -13,6 +13,11 @@ export default {
 	async fetch(request: Request): Promise<Response> {
 		const url = new URL(request.url);
 		if (url.pathname === "/") return Response.json({ service: "console control plane", modules: ["account", "relay"] });
-		return (await handleAccount(request)) ?? handleRelay(request);
+		try {
+			return (await handleAccount(request)) ?? (await handleRelay(request));
+		} catch (e) {
+			console.error("unhandled", e);
+			return Response.json({ error: { code: "internal", message: String(e) } }, { status: 500 });
+		}
 	},
 } satisfies ExportedHandler;

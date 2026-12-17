@@ -20,6 +20,45 @@ if (process.argv[3] === "account") {
 	eq("me", (await call("/v1/me", "GET", undefined, l.json.token)).json.account.display_name, "Smoke");
 	eq("me anon", (await call("/v1/me", "GET")).status, 401);
 	eq("keys", (await call("/.well-known/console-keys", "GET")).json.keys[0].alg, "ES256");
+	const tok = l.json.token;
+	const sha = async (s) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s))), (b) => b.toString(16).padStart(2, "0")).join("");
+	const secretA = "a".repeat(40), secretB = "b".repeat(40);
+	// headless code
+	const code = (await call("/v1/app/enroll-codes", "POST", {}, tok)).json.code;
+	eq("code shape", /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code), true);
+	const red = await call("/v1/enroll/code", "POST", { code: code.toLowerCase(), secret_hash: await sha(secretA), machine_name: "box", platform: "linux" });
+	eq("redeem", red.status, 201);
+	eq("redeem twice", (await call("/v1/enroll/code", "POST", { code, secret_hash: await sha(secretA) })).status, 400);
+	// email request, approved from the app
+	const rq = await call("/v1/enroll/request", "POST", { email, secret_hash: await sha(secretB), machine_name: "mac", platform: "darwin" });
+	eq("request", rq.status, 200);
+	eq("status pending", (await call("/v1/enroll/status?request=" + rq.json.request, "GET")).json.status, "pending");
+	const pend = (await call("/v1/app/enrollments", "GET", undefined, tok)).json.enrollments;
+	eq("pending listed", pend.length, 1);
+	eq("check code matches", pend[0].check_code, rq.json.check_code);
+	const ap = await call(`/v1/app/enrollments/${pend[0].id}/approve`, "POST", { name: "My Mac" }, tok);
+	eq("approve", ap.status, 200);
+	eq("status approved", (await call("/v1/enroll/status?request=" + rq.json.request, "GET")).json.server_id, ap.json.server_id);
+	const unknown = await call("/v1/enroll/request", "POST", { email: "nobody-" + Date.now() + "@example.com", secret_hash: await sha(secretB) });
+	eq("unknown email looks the same", unknown.status, 200);
+	const servers = (await call("/v1/app/servers", "GET", undefined, tok)).json.servers;
+	eq("two servers", servers.length, 2);
+	// heartbeat and token
+	const hb = await fetch(base + "/v1/servers/heartbeat", { method: "POST", headers: { authorization: `Bearer ${red.json.server_id}.${secretA}` }, body: JSON.stringify({ node_id: "n1", public_url: "https://x", version: "1" }) });
+	eq("heartbeat", hb.status, 200);
+	eq("heartbeat bad secret", (await fetch(base + "/v1/servers/heartbeat", { method: "POST", headers: { authorization: `Bearer ${red.json.server_id}.${secretB}` }, body: "{}" })).status, 401);
+	const tk = await call("/v1/app/token", "POST", { server_id: red.json.server_id }, tok);
+	eq("token", tk.status, 200);
+	const [h, p, s] = tk.json.token.split(".");
+	const jwk = (await call("/.well-known/console-keys", "GET")).json.keys[0];
+	const key = await crypto.subtle.importKey("jwk", jwk, { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+	const raw = Uint8Array.from(atob(s.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0));
+	eq("token verifies", await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, raw, new TextEncoder().encode(h + "." + p)), true);
+	eq("token server claim", JSON.parse(atob(p.replaceAll("-", "+").replaceAll("_", "/"))).server, red.json.server_id);
+	eq("rename", (await call(`/v1/app/servers/${red.json.server_id}/rename`, "POST", { name: "Renamed" }, tok)).status, 200);
+	eq("revoke", (await call(`/v1/app/servers/${red.json.server_id}/revoke`, "POST", {}, tok)).status, 200);
+	eq("revoked server gets no token", (await call("/v1/app/token", "POST", { server_id: red.json.server_id }, tok)).status, 404);
+	eq("revoked heartbeat", (await (await fetch(base + "/v1/servers/heartbeat", { method: "POST", headers: { authorization: `Bearer ${red.json.server_id}.${secretA}` }, body: "{}" })).json()).revoked, true);
 	eq("logout", (await call("/v1/auth/logout", "POST", {}, l.json.token)).status, 200);
 	eq("me after logout", (await call("/v1/me", "GET", undefined, l.json.token)).status, 401);
 	process.exit(0);
