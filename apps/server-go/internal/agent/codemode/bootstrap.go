@@ -88,7 +88,9 @@ const bootstrapScript = `
     };
 
     globalThis.grep = async function(pattern, options) {
-        const input = Object.assign({ pattern: String(pattern) }, options || {});
+        const input = pattern && typeof pattern === "object"
+            ? pattern
+            : Object.assign({ pattern: String(pattern) }, options || {});
         return await bridge.call({ tool: "grep", input: input });
     };
 
