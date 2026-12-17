@@ -63,7 +63,7 @@ impl PullRequestsView {
 
     /// Fetch the pull request itself: summary, checks, reviews, comments. The
     /// changed files are not part of it; they load when the Code tab opens.
-    fn fetch_detail(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn fetch_detail(&mut self, cx: &mut Context<Self>) {
         let server_key = self.server_id.clone().unwrap_or_default();
         let Some(state) = &self.detail else { return };
         let key = state.key.clone();
@@ -398,11 +398,38 @@ impl PullRequestsView {
             Load::Failed(message) => div()
                 .flex_1()
                 .flex()
+                .flex_col()
                 .items_center()
                 .justify_center()
-                .text_size(px(13.0))
-                .text_color(theme.danger)
-                .child(message.clone())
+                .gap(px(10.0))
+                .child(
+                    div()
+                        .text_size(px(13.0))
+                        .text_color(theme.danger)
+                        .child(message.clone()),
+                )
+                .child(
+                    div()
+                        .id("pull-request-detail-retry")
+                        .px(px(14.0))
+                        .h(px(30.0))
+                        .rounded(px(8.0))
+                        .bg(theme.surface)
+                        .flex()
+                        .items_center()
+                        .cursor_pointer()
+                        .hover(|s| s.bg(theme.overlay))
+                        .text_size(px(13.0))
+                        .text_color(theme.text)
+                        .on_click(cx.listener(|this, _, _window, cx| {
+                            if let Some(state) = this.detail.as_mut() {
+                                state.detail = Load::Loading;
+                            }
+                            this.fetch_detail(cx);
+                            cx.notify();
+                        }))
+                        .child("Retry"),
+                )
                 .into_any_element(),
             Load::Ready(detail) => match tab {
                 DetailTab::Summary => summary_tab(

@@ -339,6 +339,25 @@ impl PullRequestsView {
         self.servers.iter().find(|s| &s.id == id)
     }
 
+    /// A detail tab built before its server finished connecting holds a stand-in
+    /// client; swap in the real one and refetch a failed load.
+    pub fn set_detail_client(&mut self, client: ConsoleClient, cx: &mut Context<Self>) {
+        let Some(server) = self.servers.first_mut() else {
+            return;
+        };
+        server.client = client;
+        if matches!(
+            self.detail.as_ref().map(|s| &s.detail),
+            Some(Load::Failed(_))
+        ) {
+            if let Some(state) = self.detail.as_mut() {
+                state.detail = Load::Loading;
+            }
+            self.fetch_detail(cx);
+            cx.notify();
+        }
+    }
+
     pub(super) fn client(&self) -> Option<ConsoleClient> {
         self.current_server().map(|s| s.client.clone())
     }

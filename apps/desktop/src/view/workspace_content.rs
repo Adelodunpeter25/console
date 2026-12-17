@@ -196,12 +196,14 @@ impl ConsoleDesktopApp {
                     view
                 }
             };
-            view.update(cx, |view, _cx| {
+            let fresh_client = self.client_for_server(server_id);
+            view.update(cx, |view, cx| {
                 view.set_on_open_session(std::rc::Rc::new(move |session_id, _window, cx| {
                     if let Some(app) = app_entity.upgrade() {
                         app.update(cx, |this, cx| this.select_and_open_session(session_id, cx));
                     }
                 }));
+                view.set_detail_client(fresh_client, cx);
             });
             return div().size_full().child(view).into_any_element();
         }
