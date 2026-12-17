@@ -62,6 +62,7 @@ type PortRegistry struct {
 	ownerBuf   map[string]string
 	ownerEpoch map[string]int
 	urlFor     func(port int) string
+	onChange   func()
 	reaping    bool
 	closed     bool
 	reserved   map[int]bool
@@ -477,7 +478,21 @@ func sortPorts(ports []types.ClientPort) {
 	}
 }
 
+// SetOnChange registers a callback that runs after the forwarded ports or
+// their URLs change. It is called without the registry lock held.
+func (r *PortRegistry) SetOnChange(fn func()) {
+	r.mu.Lock()
+	r.onChange = fn
+	r.mu.Unlock()
+}
+
 func (r *PortRegistry) notify() {
+	r.mu.Lock()
+	onChange := r.onChange
+	r.mu.Unlock()
+	if onChange != nil {
+		onChange()
+	}
 	// The snapshot is filtered by project, so the bus carries only a
 	// signal; subscribers refetch the list they are showing. Live-only: a
 	// reconnect refetches on connect, so replaying old signals would just

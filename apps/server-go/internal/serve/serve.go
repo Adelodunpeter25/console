@@ -11,8 +11,10 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	_ "net/http/pprof"
@@ -430,11 +432,34 @@ func startPortRelay(dir string, ports *terminal.PortRegistry) func() {
 		ports.SetURLFunc(manager.PortURL)
 	}
 	ports.SetURLFunc(manager.PortURL)
+	store := cfrelay.Store{Dir: manager.Dir}
+	var snapshotMu sync.Mutex
+	snapshot := func() {
+		var links []cfrelay.PortLink
+		for _, p := range ports.Forwarded() {
+			if u := manager.PortURL(p); u != "" {
+				links = append(links, cfrelay.PortLink{Port: p, URL: u})
+			}
+		}
+		slices.SortFunc(links, func(a, b cfrelay.PortLink) int { return a.Port - b.Port })
+		snapshotMu.Lock()
+		defer snapshotMu.Unlock()
+		if err := store.SavePorts(links); err != nil {
+			slog.Warn("could not record port relay urls", "error", err)
+		}
+	}
+	ports.SetOnChange(snapshot)
 	if err := manager.Start(context.Background()); err != nil {
 		slog.Warn("port relay is unavailable", "error", err)
 		return func() {}
 	}
-	return manager.Close
+	return func() {
+		manager.Close()
+		ports.SetOnChange(nil)
+		snapshotMu.Lock()
+		_ = store.SavePorts(nil)
+		snapshotMu.Unlock()
+	}
 }
 
 func webhookTunnelEnabled() bool {

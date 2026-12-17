@@ -66,6 +66,7 @@ func StatusDaemon(options StatusOptions) error {
 	// The address a client should use, not the bind address: a wildcard
 	// bind or a tunnel means the two differ.
 	fmt.Printf("Server: %s\n", publicBaseURL(status.Dir))
+	printPortLinks(status.Dir)
 	if version := BuildVersion(); version != "" {
 		fmt.Printf("Version: %s\n", version)
 	}

@@ -9,6 +9,7 @@ import (
 )
 
 const (
+	filePorts    = "ports.json"
 	fileIdentity = "relay.json"
 	fileToken    = "relay-token"
 )
@@ -109,4 +110,39 @@ func (s Store) Clear() error {
 		}
 	}
 	return nil
+}
+
+// PortLink is one forwarded port and its public relay URL.
+type PortLink struct {
+	Port int    `json:"port"`
+	URL  string `json:"url"`
+}
+
+// SavePorts records the forwarded ports' URLs so the CLI, which runs in
+// another process, can show them. An empty list removes the file.
+func (s Store) SavePorts(links []PortLink) error {
+	if len(links) == 0 {
+		if err := os.Remove(s.path(filePorts)); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		return nil
+	}
+	data, err := json.Marshal(links)
+	if err != nil {
+		return err
+	}
+	return s.writeFile(filePorts, data)
+}
+
+// ReadPorts returns the URLs SavePorts last wrote in dir.
+func ReadPorts(dir string) []PortLink {
+	data, err := os.ReadFile(filepath.Join(dir, filePorts))
+	if err != nil {
+		return nil
+	}
+	var links []PortLink
+	if json.Unmarshal(data, &links) != nil {
+		return nil
+	}
+	return links
 }
