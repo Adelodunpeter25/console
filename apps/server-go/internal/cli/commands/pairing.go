@@ -25,7 +25,6 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/cli/daemon"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/db"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/tunnel"
-	"github.com/Adelodunpeter25/console/apps/server-go/internal/tunnel/cfrelay"
 )
 
 // PairingInfo is everything the operator needs to connect a device.
@@ -39,10 +38,6 @@ type PairingInfo struct {
 	Remote      string `json:"remote"`
 	RemoteReady bool   `json:"remoteReady"`
 	NodeID      string `json:"nodeId"`
-	// Relay is the address of the port relay; Ports are the public URLs of the
-	// ports forwarded through it.
-	Relay string             `json:"relay,omitempty"`
-	Ports []cfrelay.PortLink `json:"ports,omitempty"`
 }
 
 // tunnelDir is where the server keeps its tunnel identity.
@@ -51,25 +46,6 @@ func tunnelDir(dir string) string { return filepath.Join(dir, "tunnel") }
 // remoteInfo reads the tunnel the server created for itself.
 func remoteInfo(dir string) (tunnel.Info, bool) {
 	return tunnel.ReadInfo(tunnelDir(dir))
-}
-
-// relayDir is where the port relay keeps its identity and port URLs.
-func relayDir(dir string) string { return filepath.Join(tunnelDir(dir), "relay") }
-
-// printPortLinks lists the public relay URL of every forwarded port, and the
-// relay's own address, when the server has connected one.
-func printPortLinks(dir string) {
-	if info, ok := cfrelay.ReadInfo(relayDir(dir)); ok {
-		fmt.Printf("Relay: %s\n", info.URL)
-	}
-	links := cfrelay.ReadPorts(relayDir(dir))
-	if len(links) == 0 {
-		return
-	}
-	fmt.Println("Forwarded ports:")
-	for _, l := range links {
-		fmt.Printf("  %d  %s\n", l.Port, l.URL)
-	}
 }
 
 // WaitForRemote gives a server that is still starting a moment to create its
@@ -145,10 +121,6 @@ func Pairing(dir string) (PairingInfo, error) {
 			info.Remote = base
 		}
 	}
-	if relay, ok := cfrelay.ReadInfo(relayDir(dir)); ok {
-		info.Relay = relay.URL
-		info.Ports = cfrelay.ReadPorts(relayDir(dir))
-	}
 	info.URL = auth.PairingURL(base, identity.ID, code)
 	return info, nil
 }
@@ -205,13 +177,6 @@ func PrintPairing(dir string) {
 		fmt.Printf("  Remote url : %s%s\n", info.Remote, note)
 	}
 	fmt.Printf("  Code: %s\n\n", info.Code)
-	if len(info.Ports) > 0 {
-		fmt.Println("Forwarded ports:")
-		for _, p := range info.Ports {
-			fmt.Printf("  %d  %s\n", p.Port, p.URL)
-		}
-		fmt.Println()
-	}
 	fmt.Printf("Or paste the whole URL:\n  %s\n\n", info.URL)
 	fmt.Println("Or scan this:")
 	fmt.Println()
