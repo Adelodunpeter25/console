@@ -31,7 +31,7 @@ impl SearchPaint<'static> {
 
 #[allow(clippy::too_many_arguments)]
 pub fn input_text_runs(
-    display_len: usize,
+    text: &str,
     base_run: TextRun,
     selected_range: Option<&Range<usize>>,
     marked_range: Option<&Range<usize>>,
@@ -46,26 +46,36 @@ pub fn input_text_runs(
     // upload is in flight or failed; everything else keeps the accent look.
     mention_styles: &HashMap<String, (Hsla, Hsla)>,
 ) -> Vec<TextRun> {
+    let display_len = text.len();
+    // Ranges can be stale after an edit and land inside a multi-byte char;
+    // a run split there makes StyledText::with_runs panic.
+    let snap = |offset: usize| {
+        let mut offset = offset.min(display_len);
+        while !text.is_char_boundary(offset) {
+            offset -= 1;
+        }
+        offset
+    };
     let mut boundaries = vec![0, display_len];
     for range in [selected_range, marked_range].into_iter().flatten() {
-        boundaries.push(range.start.min(display_len));
-        boundaries.push(range.end.min(display_len));
+        boundaries.push(snap(range.start));
+        boundaries.push(snap(range.end));
     }
     for (range, _) in highlight {
-        boundaries.push(range.start.min(display_len));
-        boundaries.push(range.end.min(display_len));
+        boundaries.push(snap(range.start));
+        boundaries.push(snap(range.end));
     }
     for range in search.matches {
-        boundaries.push(range.start.min(display_len));
-        boundaries.push(range.end.min(display_len));
+        boundaries.push(snap(range.start));
+        boundaries.push(snap(range.end));
     }
     for mention in mentions {
-        boundaries.push(mention.range.start.min(display_len));
-        boundaries.push(mention.range.end.min(display_len));
+        boundaries.push(snap(mention.range.start));
+        boundaries.push(snap(mention.range.end));
         // Chat `$` and skill `/` prefixes are payload, not display: they get
         // their own run so the chip shows just the slug/name.
         if mention.is_chat() || mention.is_skill() || mention.is_model() {
-            boundaries.push((mention.range.start + 1).min(display_len));
+            boundaries.push(snap(mention.range.start + 1));
         }
     }
     boundaries.sort_unstable();

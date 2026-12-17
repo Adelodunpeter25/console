@@ -301,7 +301,7 @@ impl Element for InputElement {
                 }
             };
             let runs = input_text_runs(
-                display_text.len(),
+                &display_text,
                 base_run,
                 selected_range,
                 marked_range,
