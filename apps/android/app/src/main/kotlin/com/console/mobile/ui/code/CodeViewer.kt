@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.console.mobile.ui.theme.ConsoleColors
 import com.console.mobile.ui.theme.ConsoleDimens
@@ -219,7 +220,10 @@ fun CodeViewer(
     gutterColor: androidx.compose.ui.graphics.Color = NewTheme.Background,
     /** 1-based line to scroll to once the text is in. */
     jumpToLine: Int? = null,
+    /** Space the text scrolls under, e.g. a translucent header; the view itself still fills its bounds. */
+    contentPaddingTop: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
+    val topPx = with(androidx.compose.ui.platform.LocalDensity.current) { contentPaddingTop.roundToPx() }
     val colorScheme = remember(gutterColor) { ConsoleColorScheme(gutterColor) }
     val soraLanguage =
         remember(language, addLines, removeLines) {
@@ -237,6 +241,7 @@ fun CodeViewer(
                 setTextSize(fontSizeSp)
                 isLineNumberEnabled = showLineNumbers
                 isEditable = false
+                setContentPadding(topPx, 0)
                 isHighlightCurrentLine = false
                 isHighlightCurrentBlock = false
                 isHighlightBracketPair = false
@@ -262,6 +267,7 @@ fun CodeViewer(
             }
         },
         update = { editor ->
+            editor.setContentPadding(topPx, 0)
             if (editor.editorLanguage !== soraLanguage) editor.setEditorLanguage(soraLanguage)
             if (editor.isLineNumberEnabled != showLineNumbers) editor.isLineNumberEnabled = showLineNumbers
             if (editor.text.toString() != code) editor.setText(code)

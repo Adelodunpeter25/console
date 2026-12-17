@@ -251,10 +251,10 @@ internal fun FilePreviewBody(
                         )
                     }
                 } else {
-                    // The code viewer scrolls itself and cannot pad its own
-                    // content, so it starts below the header.
-                    Box(modifier = Modifier.fillMaxSize().padding(top = topPadding)) {
-                        CodePreview(content = content, path = path, line = line)
+                    // The editor fills the screen and insets its own text, so code
+                    // scrolls up under the header instead of being cut off below it.
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        CodePreview(content = content, path = path, line = line, topPadding = topPadding)
                     }
                 }
             }
@@ -593,6 +593,7 @@ internal fun CodePreview(
     content: String,
     path: String?,
     line: Int?,
+    topPadding: Dp = 0.dp,
 ) {
     // Cap render size; Sora virtualizes so 2k+ line files stay smooth.
     val capped = if (content.length > 200_000) content.take(200_000) + "\n…(truncated)" else content
@@ -600,7 +601,8 @@ internal fun CodePreview(
     CodeViewer(
         code = capped,
         language = language,
-        modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 8.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp).padding(bottom = 8.dp),
+        contentPaddingTop = topPadding + 8.dp,
         showLineNumbers = true,
         // The screen is pure black, so the pinned gutter has to be too.
         gutterColor = NewTheme.Black,
