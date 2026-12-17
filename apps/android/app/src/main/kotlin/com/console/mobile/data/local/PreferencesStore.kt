@@ -141,12 +141,11 @@ class PreferencesStore(
 
     internal fun loadTranscriptScroll(sessionId: String): ScrollMemory.Position? {
         val raw = scrollPrefs.getString(sessionId, null) ?: return null
-        val parts = raw.split(':')
-        if (parts.size != 3) return null
-        val index = parts[0].toIntOrNull() ?: return null
+        val parts = raw.split(':', limit = 4)
+        if (parts.size != 4 || parts[0] != "v2") return null
         val offset = parts[1].toIntOrNull() ?: return null
         val atEnd = parts[2].toBooleanStrictOrNull() ?: return null
-        return ScrollMemory.Position(index = index, offset = offset, atEnd = atEnd)
+        return ScrollMemory.Position(index = 0, offset = offset, atEnd = atEnd, anchorKey = parts[3].ifEmpty { null })
     }
 
     internal fun saveTranscriptScroll(
@@ -155,7 +154,7 @@ class PreferencesStore(
     ) {
         scrollPrefs
             .edit()
-            .putString(sessionId, "${position.index}:${position.offset}:${position.atEnd}")
+            .putString(sessionId, "v2:${position.offset}:${position.atEnd}:${position.anchorKey.orEmpty()}")
             .apply()
     }
 

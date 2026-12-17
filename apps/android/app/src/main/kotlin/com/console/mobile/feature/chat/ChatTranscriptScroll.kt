@@ -13,10 +13,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import com.console.mobile.AppContainer
+import com.console.mobile.core.chat.TranscriptTurn
 import com.console.mobile.core.util.ScrollMemory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -78,15 +81,6 @@ internal class ChatTranscriptScroll(
         following = true
     }
 
-    internal suspend fun restoreRememberedPosition(position: ScrollMemory.Position) {
-        settledInitialPage = true
-        following = false
-        try {
-            listState.scrollToItem(position.index, position.offset)
-        } catch (_: Exception) {
-        }
-    }
-
     internal fun captureAnchor(sizeBefore: Int) {
         anchor =
             ListAnchor(
@@ -117,7 +111,7 @@ internal class ChatTranscriptScroll(
 @Composable
 internal fun rememberChatTranscriptScroll(
     sessionId: String,
-    sessionReady: Boolean,
+    turns: List<TranscriptTurn>,
     messagesLoaded: Boolean,
     displaySize: Int,
     hasMoreMessages: Boolean,
@@ -131,29 +125,35 @@ internal fun rememberChatTranscriptScroll(
         remember(sessionId) {
             ScrollMemory.get(sessionId)
                 ?: AppContainer.preferencesStore.loadTranscriptScroll(sessionId)?.also {
-                    ScrollMemory.save(sessionId, it.index, it.offset, it.atEnd)
+                    ScrollMemory.save(sessionId, it.index, it.offset, it.atEnd, it.anchorKey)
                 }
         }
+    // The list state is only created once there is something to show, so a
+    // remembered row can be placed on the very first frame instead of being
+    // scrolled to after the list has already drawn somewhere else.
+    val ready = displaySize > 0
+    val anchorIndex =
+        remember(sessionId, ready) {
+            val key = restored?.anchorKey
+            if (!ready || restored == null || restored.atEnd || key == null) {
+                null
+            } else {
+                anchorItemIndex(collapsedTranscriptKeys(turns, sessionId, running), sessionId, key)
+            }
+        }
     val listState =
-        key(sessionId) {
-            val initialIndex =
-                when {
-                    restored != null && !restored.atEnd -> restored.index
-                    displaySize > 0 -> (displaySize - 1).coerceAtLeast(0)
-                    else -> 0
-                }
-            val initialOffset = if (restored != null && !restored.atEnd) restored.offset else 0
+        key(sessionId, ready) {
             rememberLazyListState(
-                initialFirstVisibleItemIndex = initialIndex,
-                initialFirstVisibleItemScrollOffset = initialOffset,
+                initialFirstVisibleItemIndex = anchorIndex ?: 0,
+                initialFirstVisibleItemScrollOffset = if (anchorIndex != null) restored?.offset ?: 0 else 0,
             )
         }
     val scroll =
         remember(sessionId, listState) {
             ChatTranscriptScroll(
                 listState = listState,
-                following = restored?.atEnd ?: true,
-                settled = false,
+                following = anchorIndex == null,
+                settled = anchorIndex != null,
             )
         }
 
@@ -161,18 +161,14 @@ internal fun rememberChatTranscriptScroll(
     // settled so an unmeasured (0, 0) frame never clobbers the saved position.
     LaunchedEffect(sessionId, scroll) {
         snapshotFlow {
-            Triple(
-                scroll.listState.firstVisibleItemIndex,
-                scroll.listState.firstVisibleItemScrollOffset,
-                !scroll.listState.canScrollForward,
-            )
-        }.collect { (index, offset, atEnd) ->
+            val state = scroll.listState
+            val index = state.firstVisibleItemIndex
+            val key = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.key as? String
+            ScrollMemory.Position(index, state.firstVisibleItemScrollOffset, !state.canScrollForward, key)
+        }.collect { position ->
             if (scroll.settledInitialPage) {
-                ScrollMemory.save(sessionId, index, offset, atEnd)
-                AppContainer.preferencesStore.saveTranscriptScroll(
-                    sessionId,
-                    ScrollMemory.Position(index, offset, atEnd),
-                )
+                ScrollMemory.save(sessionId, position.index, position.offset, position.atEnd, position.anchorKey)
+                AppContainer.preferencesStore.saveTranscriptScroll(sessionId, position)
             }
         }
     }
@@ -226,18 +222,18 @@ internal fun rememberChatTranscriptScroll(
             }
         }
     }
-    LaunchedEffect(sessionId, sessionReady, messagesLoaded, displaySize, scroll) {
-        if (scroll.settledInitialPage || !sessionReady || displaySize <= 0) return@LaunchedEffect
-        val remembered = restored
-        if (remembered != null && !remembered.atEnd) {
-            scroll.restoreRememberedPosition(remembered)
-        } else {
-            scroll.settleAtBottom()
-            try {
-                scroll.listState.scrollToBottom()
-            } catch (_: Exception) {
-            }
+    // Opening at the newest message: the true end is only known once the rows
+    // are measured, so jump there and give the chrome one frame to settle before
+    // the screen reveals the list.
+    LaunchedEffect(scroll, ready) {
+        if (scroll.settledInitialPage || !ready) return@LaunchedEffect
+        try {
+            snapshotFlow { scroll.listState.layoutInfo.totalItemsCount }.first { it > 0 }
+            scroll.listState.scrollToBottom()
+            withFrameNanos { }
+        } catch (_: Exception) {
         }
+        scroll.settleAtBottom()
     }
 
     // Older-message pagination. Gate on messagesLoaded rather than displaySize > 0

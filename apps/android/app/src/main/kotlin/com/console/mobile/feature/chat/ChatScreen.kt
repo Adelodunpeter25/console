@@ -22,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -404,7 +405,7 @@ fun ChatScreen(
     val transcriptScroll =
         rememberChatTranscriptScroll(
             sessionId = sessionId,
-            sessionReady = sessionDetailLoaded,
+            turns = turns,
             messagesLoaded = sessionDetailLoaded && chat.turns.isNotEmpty(),
             displaySize = displaySize,
             hasMoreMessages = chat.hasMoreMessages,
@@ -485,6 +486,9 @@ fun ChatScreen(
                                 modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight, bottom = 80.dp),
                             )
                         else -> {
+                            // Stay invisible until the restored position is in place, so the
+                            // list never shows a frame at the wrong scroll offset.
+                            Box(modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (transcriptScroll.settledInitialPage || displaySize == 0) 1f else 0f }) {
                             ChatTranscript(
                                 sessionId = sessionId,
                                 turns = turns,
@@ -520,6 +524,7 @@ fun ChatScreen(
                                     AppContainer.chatRepository.fetchToolResult(sessionId, messageId, callId)
                                 },
                             )
+                            }
                             ScrollThumb(
                                 state = transcriptScroll.listState,
                                 modifier = Modifier.align(Alignment.CenterEnd).padding(end = 2.dp, top = PageHeaderHeight, bottom = 80.dp),
