@@ -95,8 +95,17 @@ func strArg(args map[string]any, name string) string {
 }
 
 func numArg(args map[string]any, name string) (float64, bool) {
-	v, ok := args[name].(float64)
-	return v, ok
+	switch v := args[name].(type) {
+	case float64:
+		return v, true
+	case int:
+		return float64(v), true
+	case int32:
+		return float64(v), true
+	case int64:
+		return float64(v), true
+	}
+	return 0, false
 }
 
 func requireStr(args map[string]any, name string) (string, error) {
