@@ -340,10 +340,9 @@ impl ConsoleDesktopApp {
             self.save_persisted_environments();
 
             if url_changed {
-                // The server answers from a new address: its tunnels and the
+                // The server answers from a new address: the
                 // settings data read from the old one are dropped, and its
                 // client is rebuilt before anything asks it for more.
-                let stale_client = console_core::connections::shared().get(&env_id);
                 self.sessions_by_env.remove(&env_id);
                 if let Some(removed) = self.projects_by_env.remove(&env_id) {
                     let gone: std::collections::HashSet<String> =
@@ -363,9 +362,6 @@ impl ConsoleDesktopApp {
                 }
                 let rebuild_id = env_id.clone();
                 cx.spawn(async move |entity, cx| {
-                    if let Some(client) = stale_client {
-                        client.local_forwards.clear().await;
-                    }
                     client_for_env(&rebuild_id, &url).await;
                     let _ = cx.update(|cx| {
                         if let Some(app) = entity.upgrade() {

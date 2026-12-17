@@ -380,10 +380,7 @@ impl ConsoleDesktopApp {
                 client.webhooks.list(None),
                 client.ports.list(None)
             );
-            let mapped = match ports {
-                Ok(ports) => Some(super::port_forward::map_ports(&client, &ports).await),
-                Err(_) => None,
-            };
+            let mapped = ports.ok();
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
