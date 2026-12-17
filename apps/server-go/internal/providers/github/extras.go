@@ -63,6 +63,26 @@ func ListWorkflowRunsForSHA(ctx context.Context, token, owner, repo, sha string)
 	return out.Runs, nil
 }
 
+// CheckAnnotation is one message GitHub attached to a job, such as the
+// timeout notice or an error line from a step.
+type CheckAnnotation struct {
+	Level   string `json:"annotation_level"`
+	Message string `json:"message"`
+	Path    string `json:"path"`
+	Line    int    `json:"start_line"`
+}
+
+// ListJobAnnotations reads a job's annotations. A job id is also its check
+// run id.
+func ListJobAnnotations(ctx context.Context, token, owner, repo string, jobID int64) ([]CheckAnnotation, error) {
+	var out []CheckAnnotation
+	q := url.Values{"per_page": {"20"}}
+	if err := restGet(ctx, token, fmt.Sprintf("/repos/%s/%s/check-runs/%d/annotations", owner, repo, jobID), q, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // WorkflowStep is one step of a job, including the conclusion that tells an
 // agent which command failed.
 type WorkflowStep struct {

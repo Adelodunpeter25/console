@@ -149,7 +149,7 @@ func (s *Service) evaluateCI(ctx context.Context, token string, w CIWatch, enfor
 		}
 		return false, "", nil
 	}
-	var failed []string
+	var bad []github.WorkflowRun
 	for _, run := range runs {
 		if run.Status != "completed" {
 			if enforceTimeouts && age > ciWatchTimeout {
@@ -160,13 +160,115 @@ func (s *Service) evaluateCI(ctx context.Context, token string, w CIWatch, enfor
 		switch run.Conclusion {
 		case "success", "skipped", "neutral":
 		default:
-			failed = append(failed, fmt.Sprintf("%s (%s, run %d, %s)", run.Name, run.Conclusion, run.ID, run.HTMLURL))
+			bad = append(bad, run)
 		}
 	}
-	if len(failed) == 0 {
+	if len(bad) == 0 {
 		return true, fmt.Sprintf("CI passed for %s in %s (%d runs).", short, where, len(runs)), nil
 	}
-	return true, fmt.Sprintf("CI failed for %s in %s: %s. Use github.ci.jobs({run_id, filter: \"failed\"}) to see what broke.", short, where, strings.Join(failed, "; ")), nil
+
+	allCancelled := true
+	for _, run := range bad {
+		if run.Conclusion != "cancelled" {
+			allCancelled = false
+		}
+	}
+	var b strings.Builder
+	switch {
+	case allCancelled:
+		fmt.Fprintf(&b, "CI was cancelled for %s in %s. A cancel can be a job timeout, a manual cancel, or a newer push replacing the run, so it is not necessarily a code problem.", short, where)
+	default:
+		fmt.Fprintf(&b, "CI failed for %s in %s.", short, where)
+	}
+	for i, run := range bad {
+		if i == maxDescribedRuns {
+			fmt.Fprintf(&b, "\n- and %d more runs did not pass; see github.ci.runs.", len(bad)-i)
+			break
+		}
+		fmt.Fprintf(&b, "\n- %s %s: %s (run %d, %s)", run.Name, conclusionLabel(run.Conclusion), s.failureReason(ctx, token, w, run), run.ID, run.HTMLURL)
+	}
+	if !allCancelled {
+		b.WriteString("\nUse github.ci.jobs({run_id}) for the full job and step list.")
+	}
+	return true, b.String(), nil
+}
+
+var maxDescribedRuns = 3
+
+func conclusionLabel(conclusion string) string {
+	switch conclusion {
+	case "cancelled":
+		return "was cancelled"
+	case "timed_out":
+		return "timed out"
+	case "failure":
+		return "failed"
+	case "startup_failure":
+		return "failed to start"
+	case "action_required":
+		return "needs approval"
+	default:
+		return conclusion
+	}
+}
+
+// failureReason names the failing job and step and quotes GitHub's own
+// message (a timeout notice, an error annotation) when there is one. A lookup
+// failure degrades to a generic note rather than blocking the wake.
+func (s *Service) failureReason(ctx context.Context, token string, w CIWatch, run github.WorkflowRun) string {
+	jobs, err := github.ListWorkflowJobs(ctx, token, w.Owner, w.Repo, run.ID, "latest")
+	if err != nil {
+		return "reason unavailable"
+	}
+	var parts []string
+	for _, job := range jobs {
+		switch job.Conclusion {
+		case "success", "skipped", "neutral", "":
+			continue
+		}
+		if len(parts) == maxDescribedJobs {
+			parts = append(parts, "more jobs also did not pass")
+			break
+		}
+		part := fmt.Sprintf("job %q %s", job.Name, conclusionLabel(job.Conclusion))
+		for _, step := range job.Steps {
+			if step.Conclusion != "" && step.Conclusion != "success" && step.Conclusion != "skipped" {
+				part += fmt.Sprintf(" at step %q", step.Name)
+				break
+			}
+		}
+		if msg := firstAnnotation(ctx, token, w, job.ID); msg != "" {
+			part += ": " + msg
+		}
+		parts = append(parts, part)
+	}
+	if len(parts) == 0 {
+		return "no job details reported"
+	}
+	return strings.Join(parts, "; ")
+}
+
+var maxDescribedJobs = 3
+
+func firstAnnotation(ctx context.Context, token string, w CIWatch, jobID int64) string {
+	notes, err := github.ListJobAnnotations(ctx, token, w.Owner, w.Repo, jobID)
+	if err != nil {
+		return ""
+	}
+	for _, n := range notes {
+		if n.Level != "failure" || strings.TrimSpace(n.Message) == "" {
+			continue
+		}
+		msg := strings.Join(strings.Fields(n.Message), " ")
+		if len(msg) > 240 {
+			msg = msg[:240] + "…"
+		}
+		if n.Path != "" && n.Path != ".github" {
+			msg = fmt.Sprintf("%s (%s:%d)", msg, n.Path, n.Line)
+		}
+		return msg
+	}
+	return ""
 }
 
 func ciWake(w CIWatch, summary string) Wake {

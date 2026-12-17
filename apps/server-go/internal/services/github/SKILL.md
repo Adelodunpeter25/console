@@ -64,7 +64,9 @@ Read methods: `pr.list`, `pr.read`, `pr.comments`, `pr.threads`,
 - `ci.watch({branch})` (or `{sha}`) waits for CI in the background: after
   pushing, call it and stop. The session wakes once when every run of that
   commit has finished, with a pass or fail summary; if CI already finished it
-  answers immediately. A wake is tagged `[GitHub CI]`. Do not poll `ci.runs`
+  answers immediately. A wake is tagged `[GitHub CI]`; a failing run names the job, step and GitHub's
+  message, and a cancelled run (timeout, manual cancel, or a newer push) is
+  reported as cancelled rather than failed — check the reason before fixing code. Do not poll `ci.runs`
   in a loop. `ci.watches` lists pending watches and `ci.unwatch({id})`
   cancels one. The commit must be pushed to GitHub first.
 - `issues.list`/`issues.read` exclude pull requests; use `pr.*` for those.
