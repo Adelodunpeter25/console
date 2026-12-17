@@ -111,7 +111,7 @@ fun TonalIconButton(
                 containerColor = NewTheme.SurfaceContainerHighest,
                 disabledContainerColor = NewTheme.SurfaceContainerHighest,
             ),
-        modifier = modifier.then(if (grouped) Modifier.size(width = 48.dp, height = 40.dp) else Modifier.size(40.dp)),
+        modifier = modifier.then(if (grouped) Modifier.size(width = 48.dp, height = 42.dp) else Modifier.size(40.dp)),
         content = content,
     )
 }
