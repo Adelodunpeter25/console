@@ -99,6 +99,7 @@ func (s *session) finish(end endInfo) {
 		if s.conn != nil {
 			_ = s.conn.Close()
 		}
+		s.client.CloseIdleConnections()
 	})
 }
 

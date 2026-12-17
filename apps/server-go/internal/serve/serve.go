@@ -417,18 +417,12 @@ func startPortRelay(dir, target string, ports *terminal.PortRegistry) func() {
 		return func() {}
 	}
 	manager := &cfrelay.Manager{
-		API:    api,
-		Name:   os.Getenv("CONSOLE_RELAY_NAME"),
-		Dir:    filepath.Join(dir, "relay"),
-		Target: target,
-		Logger: slog.Default(),
-		Ports: func() []int {
-			var out []int
-			for _, p := range ports.List("localhost", "") {
-				out = append(out, p.Port)
-			}
-			return out
-		},
+		API:       api,
+		Name:      os.Getenv("CONSOLE_RELAY_NAME"),
+		Dir:       filepath.Join(dir, "relay"),
+		Target:    target,
+		Logger:    slog.Default(),
+		Ports:     ports.Forwarded,
 		OnReady:   func(url string) { slog.Info("port relay ready", "url", url) },
 		OnFailure: func(err error) { slog.Warn("port relay stopped", "error", err) },
 	}

@@ -338,6 +338,18 @@ func (r *PortRegistry) entriesByProxy(proxyPort int) (*portEntry, bool) {
 	return nil, false
 }
 
+// Forwarded lists the registered ports without probing them, for callers that
+// run per request and would otherwise dial every port each time.
+func (r *PortRegistry) Forwarded() []int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make([]int, 0, len(r.entries))
+	for port := range r.entries {
+		out = append(out, port)
+	}
+	return out
+}
+
 // List probes liveness and drops dead entries.
 func (r *PortRegistry) List(host, projectID string) []types.ClientPort {
 	r.mu.Lock()
