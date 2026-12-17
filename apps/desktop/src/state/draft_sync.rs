@@ -360,6 +360,28 @@ impl ConsoleDesktopApp {
         .detach();
     }
 
+    /// Refetch one chat's draft after another device changed it. A chat with
+    /// no stored draft is left alone; a cleared one arrives as an empty draft.
+    pub(crate) fn pull_remote_draft(&mut self, session_id: &str, cx: &mut Context<Self>) {
+        let Some(client) = self.client_for_draft_key(session_id) else {
+            return;
+        };
+        let session_id = session_id.to_string();
+        cx.spawn(async move |entity, cx| {
+            if let Ok(Some(remote)) = client.drafts.get(&session_id).await {
+                cx.update(|cx| {
+                    if let Some(app) = entity.upgrade() {
+                        app.update(cx, |this, cx| {
+                            this.adopt_remote_draft(remote, cx);
+                            this.refresh_draft_session_ids(cx);
+                        });
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+
     /// Fetch the chats that have non-empty drafts, from every server, so the
     /// sidebar pencil shows for a chat on any of them. A server that does not
     /// answer is skipped and keeps its last marks out of this round only.

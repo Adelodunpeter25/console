@@ -1,9 +1,11 @@
 // Chat draft routes (/api/drafts/:sessionId): per-chat composer text,
 // mentions and staged file comments, synced across devices. Clients pull on
-// open and push on pause/blur; there is no live event.
+// open and push on pause/blur; an applied write also publishes a draft event
+// so other devices refetch it.
 package routes
 
 import (
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/events"
 	draft "github.com/Adelodunpeter25/console/apps/server-go/internal/services/draft"
 	"github.com/MoeForge/moego/json"
 	"time"
@@ -51,6 +53,9 @@ func RegisterDraftRoutes(app *fiber.App, drafts *draft.Service) {
 		applied, draft, err := drafts.Put(&body)
 		if err != nil {
 			return fail400(c, err)
+		}
+		if applied {
+			events.PublishFrom(deviceOrigin(c), events.EntityDraft, body.SessionId, events.OpUpdated, "")
 		}
 		raw, err := protoMarshal.Marshal(&consolev1.PutDraftResponse{Applied: applied, Draft: draft})
 		if err != nil {

@@ -35,6 +35,7 @@ const (
 	EntityAutomation          = "automation"
 	EntityWebhook             = "webhook"
 	EntityPrompt              = "prompt"
+	EntityDraft               = "draft"
 	EntitySessionPullRequests = "session_pull_requests"
 	EntitySessionFileChanges  = "session_file_changes"
 )

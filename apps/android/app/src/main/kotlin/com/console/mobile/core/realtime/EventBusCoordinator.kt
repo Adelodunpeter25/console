@@ -358,6 +358,10 @@ class EventBusCoordinator(
                 if (!acceptVersion(serverId, "prompt", id, event.version)) return
                 promptsRepository.applyPromptEvent(serverId, id, event.op, event.data_)
             }
+            "draft" -> {
+                if (!acceptVersion(serverId, "draft", id, event.version)) return
+                chatRepository.loadDraft(id)
+            }
             "port" -> scope.launch { portsRepository.onPortsChanged(serverId) }
         }
     }

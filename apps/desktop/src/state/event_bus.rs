@@ -295,6 +295,11 @@ impl ConsoleDesktopApp {
                     }
                 }
             }
+            "draft" => {
+                if self.accept_bus_version(env_id, "draft", &id, event.version) {
+                    self.pull_remote_draft(&id, cx);
+                }
+            }
             "port" => self.fetch_forwarded_ports_for_server(env_id, cx),
             "automation" => {
                 if !self.accept_bus_version(env_id, "automation", &id, event.version) {
