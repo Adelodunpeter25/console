@@ -317,6 +317,11 @@ func (s *Service) SetMCP(m *mcp.Manager) {
 func (s *Service) SetPullRequests(pulls *pullrequest.Service) {
 	s.mu.Lock()
 	s.pulls = pulls
+	pulls.Wake = func(w pullrequest.Wake) {
+		if _, err := s.promptSessionWithSource(w.SessionID, w.Prompt, "webhook", "", "", "", "", ""); err != nil {
+			slog.Warn("github pr wake failed", "session", w.SessionID, "error", err)
+		}
+	}
 	manager := s.githubManager
 	s.mu.Unlock()
 	if manager != nil {

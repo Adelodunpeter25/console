@@ -73,7 +73,12 @@ type Service struct {
 	// BaseURL resolves the server's public URL for repo webhooks.
 	BaseURL func() string
 
+	// Wake prompts a session; set by the run service for delayed wakes.
+	Wake func(Wake)
+
 	syncedHooks sync.Map
+	commentMu   sync.Mutex
+	comments    map[string]*commentBatch
 }
 
 func NewService(projects *projectssvc.ProjectService, database *db.DB) *Service {

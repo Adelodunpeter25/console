@@ -9,11 +9,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/MoeForge/moego/json"
 
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/github"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/webhooks"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
@@ -28,7 +30,7 @@ var (
 	hookFailed  = "failed"
 
 	hookRetryAfter    = 10 * time.Minute
-	commentWakeWindow = time.Minute
+	commentWakeWindow = 30 * time.Second
 	deliveryRetention = 7 * 24 * time.Hour
 )
 
@@ -210,6 +212,7 @@ func (s *Service) HandleGitHubWebhook(headers map[string]string, body []byte) ([
 
 	var numbers []uint32
 	var signal string
+	var comment bool
 	dedupe := []string{"delivery|" + headerValue(headers, "X-GitHub-Delivery")}
 	switch headerValue(headers, "X-GitHub-Event") {
 	case "pull_request":
@@ -241,9 +244,7 @@ func (s *Service) HandleGitHubWebhook(headers map[string]string, body []byte) ([
 		if !isIssue {
 			signal = "has a new comment on its diff"
 		}
-		if !s.claimCommentWindow(fmt.Sprintf("comments|%s/%s#%d", owner, repo, number)) {
-			return nil, nil
-		}
+		comment = true
 	case "check_run":
 		c := p.CheckRun
 		if p.Action != "completed" || (c.Conclusion != "failure" && c.Conclusion != "timed_out") {
@@ -262,6 +263,10 @@ func (s *Service) HandleGitHubWebhook(headers map[string]string, body []byte) ([
 		return nil, nil
 	}
 	if !s.claimDeliveries(dedupe) {
+		return nil, nil
+	}
+	if comment {
+		s.queueComment(owner, repo, numbers[0], p.Sender.Login)
 		return nil, nil
 	}
 
@@ -284,18 +289,62 @@ func (s *Service) HandleGitHubWebhook(headers map[string]string, body []byte) ([
 	return wakes, nil
 }
 
-// claimCommentWindow lets one comment wake through per PR per window, so a
-// review submitted with many inline comments wakes a session once.
-func (s *Service) claimCommentWindow(key string) bool {
-	now := time.Now()
-	res, err := s.database.Global().Exec(`INSERT INTO github_webhook_deliveries (key, created_at) VALUES (?, ?)
-		ON CONFLICT (key) DO UPDATE SET created_at = excluded.created_at WHERE created_at < ?`,
-		key, now.UnixMilli(), now.Add(-commentWakeWindow).UnixMilli())
-	if err != nil {
-		return false
+type commentBatch struct {
+	count  int
+	actors map[string]bool
+}
+
+// queueComment collects comments on a PR and wakes its sessions once, a
+// window after the first one, so a review with many inline comments wakes a
+// session once and a late comment is never dropped. Pending batches live in
+// memory: a restart inside the window loses that wake.
+func (s *Service) queueComment(owner, repo string, number uint32, actor string) {
+	key := fmt.Sprintf("%s/%s#%d", owner, repo, number)
+	s.commentMu.Lock()
+	defer s.commentMu.Unlock()
+	if s.comments == nil {
+		s.comments = map[string]*commentBatch{}
 	}
-	n, _ := res.RowsAffected()
-	return n > 0
+	batch, pending := s.comments[key]
+	if !pending {
+		batch = &commentBatch{actors: map[string]bool{}}
+		s.comments[key] = batch
+		time.AfterFunc(commentWakeWindow, func() { s.flushComments(key, owner, repo, number) })
+	}
+	batch.count++
+	if actor != "" {
+		batch.actors[actor] = true
+	}
+}
+
+func (s *Service) flushComments(key, owner, repo string, number uint32) {
+	defer crashreport.Recover()
+	s.commentMu.Lock()
+	batch := s.comments[key]
+	delete(s.comments, key)
+	s.commentMu.Unlock()
+	if batch == nil || s.Wake == nil {
+		return
+	}
+	sessions, err := s.linkedSessions(owner, repo, number)
+	if err != nil {
+		slog.Warn("find sessions for comment wake", "error", err)
+		return
+	}
+	var names []string
+	for actor := range batch.actors {
+		names = append(names, actor)
+	}
+	sort.Strings(names)
+	noun := "comment"
+	if batch.count != 1 {
+		noun = "comments"
+	}
+	prompt := fmt.Sprintf("[GitHub PR activity] PR #%d in %s/%s has %d new %s (from %s). Read them with the GitHub tools and respond where needed.",
+		number, owner, repo, batch.count, noun, strings.Join(names, ", "))
+	for _, session := range sessions {
+		s.Wake(Wake{SessionID: session.Id, Prompt: prompt})
+	}
 }
 
 // claimDeliveries records every key and reports false when any was already
