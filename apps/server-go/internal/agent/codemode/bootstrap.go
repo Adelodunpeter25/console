@@ -234,6 +234,12 @@ const bootstrapScript = `
         return bridge.call({ tool: "browser", input: { code: code } });
     });
 
+    // sim capability: drives simulators and emulators.
+    globalThis.sim = makeSubkernelProxy("sim", function(codeOrOpts) {
+        const code = typeof codeOrOpts === "string" ? codeOrOpts : (codeOrOpts && codeOrOpts.code ? codeOrOpts.code : String(codeOrOpts));
+        return bridge.call({ tool: "sim", input: { code: code } });
+    });
+
     // github capability: dynamically proxies github.pr.<method>() into the kernel.
     globalThis.github = makeSubkernelProxy("github", function(codeOrOpts) {
         const code = typeof codeOrOpts === "string" ? codeOrOpts : (codeOrOpts && codeOrOpts.code ? codeOrOpts.code : String(codeOrOpts));

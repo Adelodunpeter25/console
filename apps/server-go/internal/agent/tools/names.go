@@ -10,6 +10,7 @@ var toolAliases = map[string]string{
 	"browser_reset":       "browserReset",
 	"console_reset":       "consoleReset",
 	"computer_reset":      "computerReset",
+	"sim_reset":           "simReset",
 	"code_reset":          "codeReset",
 	"edit_file":           "editFile",
 	"batch_write":         "batchWrite",

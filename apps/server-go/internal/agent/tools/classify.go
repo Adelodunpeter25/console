@@ -82,6 +82,10 @@ func builtinLabel(name string) string {
 		return "Console"
 	case "consoleReset":
 		return "Reset Console"
+	case "sim":
+		return "Sim"
+	case "simReset":
+		return "Reset Sim"
 	case "computer":
 		return "Computer"
 	case "computerReset":
@@ -129,7 +133,7 @@ func isCodeIdent(b byte) bool {
 }
 
 func codeRootName(name string) bool {
-	return name == "console" || name == "computer"
+	return name == "console" || name == "computer" || name == "sim"
 }
 
 func codeTruncate(value string, max int) string {
@@ -296,7 +300,7 @@ func ToolIconKey(name string) string {
 	case "console", "consoleReset":
 		// A script that drives the app: the terminal glyph, like bash.
 		return "terminal"
-	case "computer", "computerReset":
+	case "computer", "computerReset", "sim", "simReset":
 		return "computer"
 	case "code", "codeReset":
 		return "code"
@@ -358,7 +362,7 @@ func ToolCallSummary(name string, arguments json.RawMessage) string {
 	if name == "loadTools" {
 		return codeTruncate(str("group"), 72)
 	}
-	if name == "console" || name == "computer" {
+	if name == "console" || name == "computer" || name == "sim" {
 		if code := str("code"); code != "" {
 			return scriptRootCalls(code)
 		}

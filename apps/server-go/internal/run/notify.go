@@ -146,6 +146,7 @@ func (s *Service) NotifySessionSettled(sessionID string) {
 // the event or never, depending on whether it was connected.
 func (s *Service) NotifySessionDeleted(sessionID string) {
 	s.browseruseManager.DropSession(sessionID)
+	s.simManager.Drop(sessionID)
 	if s.browserManager != nil {
 		s.browserManager.DropSession(sessionID)
 	}

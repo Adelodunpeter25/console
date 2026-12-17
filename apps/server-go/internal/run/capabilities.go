@@ -18,6 +18,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/cua"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/github"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/htmlrender"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/simuse"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
 
@@ -151,6 +152,21 @@ var Capabilities = []Capability{
 				return fmt.Errorf("github is unavailable")
 			}
 			registry.Add(github.NewGitHubTool(s.githubManager, c.sessionID, c.projectID, c.mode), github.NewGitHubResetTool(s.githubManager, c.sessionID))
+			return nil
+		},
+	},
+	{
+		Name:           "sim",
+		Description:    "Drive iOS simulators and Android emulators: boot, read the screen, tap, type, install and launch apps",
+		Text:           simuse.SkillText,
+		AgentMayEnable: true,
+		Tier:           tools.TierExec,
+		Methods:        simuse.MethodSignatures,
+		Load: func(s *Service, c *loadContext, registry *tools.Registry) error {
+			if s == nil || s.simManager == nil {
+				return fmt.Errorf("sim is unavailable")
+			}
+			registry.Add(simuse.NewSimTool(s.simManager, c.sessionID), simuse.NewSimResetTool(s.simManager, c.sessionID))
 			return nil
 		},
 	},

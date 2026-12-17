@@ -1,0 +1,53 @@
+# Sim
+
+You can drive iOS simulators and Android emulators through the `sim` tool: a
+persistent JavaScript kernel with a preinstalled `sim` object. Variables
+persist between calls until `simReset` clears them. iOS needs macOS with
+Xcode; Android needs the SDK (adb, emulator). Call `sim.doctor()` first when
+unsure what this machine can run.
+
+## Calling
+
+Every method takes one object: `sim.tap({ref: "@e3"})`, never `sim.tap("@e3")`.
+Unknown keys are refused, and a failure throws with a reason, so read it before
+retrying. `print()` narrates; the final value is returned to you.
+
+## Discovering methods
+
+- `sim.help()` lists every method; `sim.help({query: "scroll"})` searches
+- `sim.describe({name: "tap"})` gives full argument docs
+
+## The loop: observe, act, re-observe
+
+1. `sim.devices()`, then `sim.boot({platform, id})` if nothing is booted. Boot
+   waits until the device is ready and can take minutes on Android.
+2. `sim.snapshot()` returns the accessibility tree as text, one element per
+   line: `@e3 [button] "Login"`. Interactive elements come first.
+3. Act on a ref: `sim.tap({ref: "@e3"})`, `sim.fill({ref: "@e5", text: "me@x.com"})`,
+   `sim.press({button: "back"})`. Each action returns the new screen, so you
+   usually do not need another snapshot. Pass `settle: false` to skip it.
+
+Rules that matter:
+
+- Refs expire after every action. Use refs from the latest screen only; a
+  stale ref throws. Raw `swipe`, `type` and `key` also expire them: snapshot again.
+- Prefer refs, then selectors (`id=submit`, `text=Login,role=button`; must
+  match exactly one element), then normalized points `{x, y}` in 0..1.
+- Use `sim.wait({selector})` for loading screens instead of sleeping.
+- `quality` other than `full` means the tree is incomplete (games, webviews,
+  custom canvases). Call `sim.screenshot()` and tap by normalized point.
+- `sim.screenshot()` returns an image. End the script with its result, for
+  example `var shot = sim.screenshot(); shot`, or you will not see it.
+- With one booted device, `platform` and `id` can be omitted. With several, name it.
+- Devices are shared with the user's live view; do not shut one down unless
+  asked.
+
+## Platform notes
+
+- iOS `press` supports home, lock, power, side and siri. back, menu, volume and
+  app-switcher are Android only.
+- `sim.apps()` is iOS only. On Android, launch by package name.
+- Devices boot slimmed: Siri, iCloud, Maps, Photos analysis and similar
+  background services are disabled, so apps depending on them may not work.
+- `sim.open_url({url})` opens deep links on both platforms.
+- `swipe` takes device pixels (iOS: points); use it to scroll, then snapshot.

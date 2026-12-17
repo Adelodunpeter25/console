@@ -49,6 +49,10 @@ func NewService() *Service {
 	return &Service{client: sdk.New()}
 }
 
+// Client exposes the shared SDK client so the agent's sim kernel drives the
+// same devices and pooled helpers as the live view.
+func (s *Service) Client() *sdk.Client { return s.client }
+
 // Close tears down pooled helpers (idb companions, stream sessions).
 func (s *Service) Close() error { return s.client.Close() }
 
