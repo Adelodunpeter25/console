@@ -140,25 +140,19 @@ impl ConsoleDesktopApp {
         // not listed yet, and a chat that just finished should show up there.
         self.record_chat_server(&session_id, env_id);
         self.load_environment_sessions(env_id.to_string(), cx);
-        // Suppress the banner when the user is already viewing this session and
-        // the window is active: silent in-app update, matching mobile. If the
-        // window is in the background, notify even for the chat on screen. The
-        // same identifier replaces the previous banner instead of stacking.
-        let viewing = if self.is_window_active {
-            self.active_pane_id
-                .as_deref()
-                .and_then(|pane| self.active_session_for_pane(pane))
-        } else {
-            None
-        };
-        match decide_notification(viewing.as_deref(), &session_id) {
-            NotificationDecision::SuppressViewing => {
-                #[cfg(target_os = "macos")]
-                macos_notifications::clear_for_session(&session_id);
-                #[cfg(not(target_os = "macos"))]
-                cx.dismiss_system_notification(&notification_ident(&session_id))
-                    .detach();
-            }
+        // A focused window never posts a banner, for any chat: the sidebar
+        // refresh above is the in-app update. Only a background window notifies.
+        // The same identifier replaces the previous banner instead of stacking.
+        if self.is_window_active {
+            #[cfg(target_os = "macos")]
+            macos_notifications::clear_for_session(&session_id);
+            #[cfg(not(target_os = "macos"))]
+            cx.dismiss_system_notification(&notification_ident(&session_id))
+                .detach();
+            return;
+        }
+        match decide_notification(None, &session_id) {
+            NotificationDecision::SuppressViewing => {}
             NotificationDecision::Notify => {
                 #[cfg(target_os = "macos")]
                 macos_notifications::notify_session(&session_id, &title, &subtitle, &body);
