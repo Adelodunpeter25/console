@@ -7,7 +7,7 @@ require (
 	github.com/Adelodunpeter25/sim-go v0.0.0-20261214173318-c1a65d8f9f1b
 	github.com/BurntSushi/toml v1.6.0
 	github.com/MoeForge/moego v0.1.0-alpha.6
-	github.com/MoeForge/moejs v0.1.1
+	github.com/MoeForge/moejs v0.2.0-alpha.3
 	github.com/chromedp/cdproto v0.162.0
 	github.com/chromedp/chromedp v0.24.8
 	github.com/creack/pty v1.1.24
