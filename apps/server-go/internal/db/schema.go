@@ -4,35 +4,11 @@ package db
 
 import (
 	"database/sql"
-	"fmt"
 	"strings"
 )
 
-const (
-	globalSchemaVersion  = 2
-	sessionSchemaVersion = 2
-)
-
-func schemaVersion(db *sql.DB) (int, error) {
-	var version int
-	err := db.QueryRow(`PRAGMA user_version`).Scan(&version)
-	return version, err
-}
-
-func setSchemaVersion(db *sql.DB, version int) error {
-	_, err := db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, version))
-	return err
-}
-
 func InitGlobalDB(db *sql.DB) error {
-	version, err := schemaVersion(db)
-	if err != nil {
-		return err
-	}
-	if version >= globalSchemaVersion {
-		return nil
-	}
-	_, err = db.Exec(`
+	_, err := db.Exec(`
 		CREATE TABLE IF NOT EXISTS projects (
 			id TEXT PRIMARY KEY,
 			name TEXT NOT NULL,
@@ -342,27 +318,11 @@ func InitGlobalDB(db *sql.DB) error {
 	if _, err := db.Exec(`UPDATE sessions SET approval_mode = 'plan-mode' WHERE approval_mode NOT IN ('plan-mode', 'full-access')`); err != nil {
 		return err
 	}
-	return setSchemaVersion(db, globalSchemaVersion)
+	return nil
 }
 
 func InitSessionDB(db *sql.DB) error {
-	version, err := schemaVersion(db)
-	if err != nil {
-		return err
-	}
-	if version >= sessionSchemaVersion {
-		return nil
-	}
-	if version == 1 {
-		// Databases from before the running-subagent index need only that
-		// index; their schema and backfill are already current.
-		if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_session_subagents_running
-			ON session_subagents(created_at) WHERE status = 'running'`); err != nil {
-			return err
-		}
-		return setSchemaVersion(db, sessionSchemaVersion)
-	}
-	_, err = db.Exec(`
+	if _, err := db.Exec(`
 		CREATE TABLE IF NOT EXISTS session_meta (
 			id INTEGER PRIMARY KEY CHECK (id = 1),
 			title TEXT NOT NULL,
@@ -470,8 +430,7 @@ func InitSessionDB(db *sql.DB) error {
 			approval_mode TEXT,
 			created_at INTEGER NOT NULL
 		);
-	`)
-	if err != nil {
+	`); err != nil {
 		return err
 	}
 	// The session task list was removed; drop the table on databases that
@@ -633,5 +592,5 @@ func InitSessionDB(db *sql.DB) error {
 		}
 	}
 
-	return setSchemaVersion(db, sessionSchemaVersion)
+	return nil
 }
