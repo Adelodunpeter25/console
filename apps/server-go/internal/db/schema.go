@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	globalSchemaVersion  = 1
+	globalSchemaVersion  = 2
 	sessionSchemaVersion = 2
 )
 
