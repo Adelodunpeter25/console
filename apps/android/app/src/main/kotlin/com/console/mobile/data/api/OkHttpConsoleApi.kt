@@ -643,6 +643,11 @@ class OkHttpConsoleApi(
         ensureOk(raw, "abort run")
     }
 
+    override suspend fun compactSession(sessionId: String) {
+        val raw = http.post("/api/sessions/${enc(sessionId)}/compact")
+        ensureOk(raw, "compact session")
+    }
+
     override suspend fun answerQuestion(
         sessionId: String,
         payload: AnswerQuestionDto,

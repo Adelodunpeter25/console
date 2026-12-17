@@ -219,6 +219,9 @@ interface ConsoleApi {
 
     suspend fun abortRun(sessionId: String)
 
+    /** POST /api/sessions/:id/compact — shrink the history now. */
+    suspend fun compactSession(sessionId: String)
+
     suspend fun answerQuestion(
         sessionId: String,
         payload: AnswerQuestionDto,

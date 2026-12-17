@@ -726,6 +726,17 @@ class ChatRepository(
         }
     }
 
+    /** Compact the history now; returns the server's error text, or null on success. */
+    suspend fun compact(sessionId: String): String? =
+        try {
+            withContext(Dispatchers.IO) { apiFor(sessionId).compactSession(sessionId) }
+            val snap = withContext(Dispatchers.IO) { apiFor(sessionId).getSessionContext(sessionId) }
+            if (snap != null) chats.update(sessionId) { it.copy(context = snap) }
+            null
+        } catch (e: Exception) {
+            e.message ?: "Could not compact."
+        }
+
     fun loadTurns(
         sessionId: String,
         turns: List<TranscriptTurn>,

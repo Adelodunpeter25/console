@@ -11,6 +11,11 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,6 +32,7 @@ import com.console.mobile.core.util.limitTone
 import com.console.mobile.core.util.usageResetLabel
 import com.console.mobile.core.util.usedPercent
 import com.console.mobile.data.store.collectFor
+import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.BaseSheet
 import com.console.mobile.ui.components.common.new.InlineEmptyState
 import com.console.mobile.ui.components.common.new.MeterBar
@@ -62,6 +68,10 @@ fun UsageSheet(
     LaunchedEffect(sessionId) { AppContainer.chatRepository.loadContext(sessionId) }
 
     val snapshot = chatSessions[sessionId]?.context
+    val running = chatSessions[sessionId]?.running == true
+    val scope = rememberCoroutineScope()
+    var compacting by remember { mutableStateOf(false) }
+    var compactError by remember { mutableStateOf<String?>(null) }
     val report = provider?.let { usage.reports[it] }
     val loading = provider != null && usage.loadingByProvider[provider] == true
 
@@ -89,6 +99,30 @@ fun UsageSheet(
                 color = NewTheme.TextMuted,
                 fontSize = 13.sp,
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
+            )
+        }
+        ActionButton(
+            text = "Compact now",
+            onClick = {
+                compactError = null
+                compacting = true
+                scope.launch {
+                    compactError = AppContainer.chatRepository.compact(sessionId)
+                    compacting = false
+                }
+            },
+            enabled = snapshot != null && !running,
+            loading = compacting,
+            compact = true,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
+        val compactNote = compactError ?: if (running) "Wait for the current run to finish." else null
+        if (compactNote != null) {
+            Text(
+                compactNote,
+                color = NewTheme.TextMuted,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
             )
         }
 
