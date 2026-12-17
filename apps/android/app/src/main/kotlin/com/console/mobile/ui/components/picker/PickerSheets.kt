@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.console.mobile.AppContainer
@@ -264,6 +265,7 @@ fun ModelPickerSheet(
     onDismiss: () -> Unit,
     onSelect: (String, String?) -> Unit,
     onClear: (() -> Unit)? = null,
+    containerColor: Color = NewTheme.SurfaceContainerHighest,
 ) {
     val providerState by AppContainer.providerStateHolder.slices.collectFor(serverId)
     val scope = rememberCoroutineScope()
@@ -323,7 +325,7 @@ fun ModelPickerSheet(
     }
 
     // The list scrolls itself (LazyColumn), so the sheet must not also scroll.
-    BaseSheet(onDismiss = onDismiss, title = title, scrollable = false) {
+    BaseSheet(onDismiss = onDismiss, title = title, scrollable = false, containerColor = containerColor) {
         if (providers.isNotEmpty()) {
             LazyRow(
                 state = tabListState,
