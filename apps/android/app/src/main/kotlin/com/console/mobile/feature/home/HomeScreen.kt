@@ -221,7 +221,14 @@ fun HomeScreen(
                 }
             }
         }
-    val isLoading = projectState.loadingServers.isNotEmpty() && allSections.isEmpty()
+    // A server counts as loading until it has answered once. The loading flag alone
+    // is off for the first frames, before the fetch starts, and an empty list with a
+    // saved filter then flashes "Clear filters".
+    val awaitingFirstLoad =
+        environmentsState.environments.any { env ->
+            env.id !in projectState.sessionsByServer && env.id !in projectState.errorsByServer
+        }
+    val isLoading = (projectState.loadingServers.isNotEmpty() || awaitingFirstLoad) && allSections.isEmpty()
 
     val projectIndex = remember(mergedProjects) { ProjectIndex(mergedProjects) }
     val projectIndexByServer = remember(projectState.projectsByServer) { mutableMapOf<String, ProjectIndex>() }
