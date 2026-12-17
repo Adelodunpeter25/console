@@ -3,7 +3,7 @@
 # voxl-go module. Supported: Linux x64/arm64, macOS x64/arm64.
 set -euo pipefail
 
-VOXL_MOD="github.com/Adelodunpeter25/voxl-go@v0.4.1-0.20261121122719-bf233246a93f"
+VOXL_MOD="github.com/Adelodunpeter25/voxl-go@v0.4.1-0.20261215080357-00936c893f2f"
 
 arch="$(uname -m)"
 os="$(uname -s)"
