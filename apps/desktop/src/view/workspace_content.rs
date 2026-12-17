@@ -854,6 +854,8 @@ impl ConsoleDesktopApp {
             .get(&tab_id)
             .cloned()
             .unwrap_or_default();
+        // One-shot: scroll to the revealed row on the next painted frame.
+        let reveal_path = self.file_tree_reveal_path.take();
         let entity = cx.entity().downgrade();
         let entity_for_select = entity.clone();
         let on_toggle_folder: Rc<dyn Fn(String, &mut Window, &mut App)> = {
@@ -923,6 +925,7 @@ impl ConsoleDesktopApp {
                     .on_open_browser(Some(on_open_browser))
                     .on_download(Some(on_download))
                     .on_delete(Some(on_delete))
+                    .reveal_path(reveal_path)
                     .track_scroll(scroll_handle),
                 ),
             )

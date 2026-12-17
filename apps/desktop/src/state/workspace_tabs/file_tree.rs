@@ -463,7 +463,8 @@ impl ConsoleDesktopApp {
             expanded.insert(owned.to_string_lossy().to_string());
             current = owned;
         }
-        self.file_tree_selected_path = Some(path);
+        self.file_tree_selected_path = Some(path.clone());
+        self.file_tree_reveal_path = Some(path);
         self.refresh_file_tree(cx);
         cx.notify();
     }

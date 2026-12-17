@@ -961,27 +961,22 @@ fn text_element_with_selection(
     if !flat.icons.is_empty() {
         container = container.child(icon_overlay(flat.icons.clone(), layout.clone()));
     }
-    // Any workspace file path gets a right-click menu. The browser entry is
-    // only meaningful for HTML paths, so keep a separate filtered list for it.
-    let file_links: Vec<(Range<usize>, String)> = flat
-        .links
+    // Every link gets a context menu: file paths get open/reveal/download,
+    // web URLs get Copy URL. HTML file paths also keep browser/editor entries.
+    let links: Vec<(Range<usize>, String)> = flat.links.iter().cloned().collect();
+    let html_urls: Vec<String> = links
         .iter()
-        .filter(|(_, url)| !is_http_url(url) && is_file_link(url))
-        .cloned()
-        .collect();
-    let html_urls: Vec<String> = file_links
-        .iter()
-        .filter(|(_, url)| is_html_link(url))
+        .filter(|(_, url)| !is_http_url(url) && is_file_link(url) && is_html_link(url))
         .map(|(_, url)| url.clone())
         .collect();
-    if file_links.is_empty() {
+    if links.is_empty() {
         return container.into_any_element();
     }
     FileLinkMenu {
         container,
-        id: SharedString::from(format!("file-link-menu-{}-t{}", key.row, key.index)),
+        id: SharedString::from(format!("link-menu-{}-t{}", key.row, key.index)),
         layout,
-        links: file_links,
+        links,
         html_urls,
         open_browser: menu_browser,
     }
@@ -1067,6 +1062,19 @@ impl gpui::RenderOnce for FileLinkMenu {
                 };
                 let is_html = html_urls.contains(&url);
                 let mut items = Vec::new();
+                if is_web_url(&url) {
+                    let copy_url = url.clone();
+                    items.push(MenuItem::new("Copy URL", move |_, cx| {
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy_url.clone()));
+                    }).icon(crate::primitives::IconName::Copy.path()));
+                    if let Some(open) = open_browser.clone() {
+                        let open_url = url.clone();
+                        items.push(MenuItem::new("Open in browser", move |window, cx| {
+                            open(&open_url, window, cx)
+                        }).icon(crate::primitives::IconName::Globe.path()));
+                    }
+                    return items;
+                }
                 if is_html {
                     if let Some(editor) = HTML_LINK_EDITOR.with(|slot| slot.borrow().clone()) {
                         let editor_url = url.clone();

@@ -450,6 +450,8 @@ pub struct ConsoleDesktopApp {
         std::collections::HashMap<String, std::collections::HashSet<String>>,
     pub(crate) file_tree_scrolls: std::collections::HashMap<String, gpui::ScrollHandle>,
     pub file_tree_selected_path: Option<String>,
+    /// One-shot path to scroll into view in the Files tree.
+    pub file_tree_reveal_path: Option<String>,
     pub session_subagents:
         std::collections::HashMap<String, Rc<[console_core::types::SubagentInfo]>>,
     /// Pull requests linked to each session, used by the composer PR chips.
