@@ -150,8 +150,7 @@ fun UsageSheet(
             },
             enabled = snapshot != null && !running,
             loading = compacting,
-            compact = true,
-            modifier = Modifier.padding(horizontal = 4.dp).padding(top = 22.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 22.dp),
         )
         val compactNote = compactError ?: if (running) "Wait for the current run to finish." else null
         if (compactNote != null) {
