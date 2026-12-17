@@ -44,7 +44,7 @@ func execChild(root string, argv []string) error {
 	}
 
 	ruleset, _, errno := unix.Syscall(unix.SYS_LANDLOCK_CREATE_RULESET,
-		uintptr(unsafe.Pointer(&unix.LandlockRulesetAttr{Access_fs: access})),
+		uintptr(unsafe.Pointer(&unix.LandlockRulesetAttr{Handled_access_fs: access})),
 		uintptr(unsafe.Sizeof(unix.LandlockRulesetAttr{})), 0)
 	if errno != 0 {
 		return fmt.Errorf("landlock ruleset: %w", errno)

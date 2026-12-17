@@ -8,7 +8,7 @@ package routes
 import (
 	"strings"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 
 	"github.com/MoeForge/moego/json"
 
@@ -61,7 +61,7 @@ func startBoxProvision(runs *run.Service, id, source string, prompt services.Lau
 }
 
 func RegisterBoxLaunchRoutes(app *fiber.App, sessions *services.SessionService, runs *run.Service) {
-	app.Post("/api/sessions/with-box", func(c *fiber.Ctx) error {
+	app.Post("/api/sessions/with-box", func(c fiber.Ctx) error {
 		if !boxsvc.Supported() {
 			return sessionError(c, fiber.StatusBadRequest, boxsvc.ErrUnsupported.Error())
 		}
@@ -98,7 +98,7 @@ func RegisterBoxLaunchRoutes(app *fiber.App, sessions *services.SessionService, 
 		return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw)})
 	})
 
-	app.Post("/api/sessions/:id/with-box/retry", func(c *fiber.Ctx) error {
+	app.Post("/api/sessions/:id/with-box/retry", func(c fiber.Ctx) error {
 		id := c.Params("id")
 		launch, ok := services.WorktreeLaunches.TakeFailedOf(id, services.LaunchBox)
 		if !ok {
