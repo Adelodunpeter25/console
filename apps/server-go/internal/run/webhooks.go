@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	pullrequest "github.com/Adelodunpeter25/console/apps/server-go/internal/services/pull_request"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/webhooks"
 )
 
@@ -52,6 +53,9 @@ func (s *Service) SetWebhookBaseURL(fn func() string) {
 // DeliverWebhook matches an incoming webhook request against active
 // subscriptions and wakes each matching session.
 func (s *Service) DeliverWebhook(topic, subID string, headers map[string]string, queryToken string, body []byte) (int, error) {
+	if topic == pullrequest.GitHubTopic {
+		return s.deliverGitHubPR(headers, body)
+	}
 	store := s.webhookStore()
 	if store == nil {
 		return 0, ErrWebhooksUnavailable
@@ -79,6 +83,28 @@ func (s *Service) DeliverWebhook(topic, subID string, headers map[string]string,
 			delivered++
 			slog.Info("webhook delivered", "subscription", sub.ID, "session", sub.SessionID, "topic", sub.Topic)
 		}
+	}
+	return delivered, nil
+}
+
+func (s *Service) deliverGitHubPR(headers map[string]string, body []byte) (int, error) {
+	s.mu.Lock()
+	pulls := s.pulls
+	s.mu.Unlock()
+	if pulls == nil {
+		return 0, ErrWebhooksUnavailable
+	}
+	wakes, err := pulls.HandleGitHubWebhook(headers, body)
+	if err != nil {
+		return 0, err
+	}
+	delivered := 0
+	for _, wake := range wakes {
+		if _, err := s.promptSessionWithSource(wake.SessionID, wake.Prompt, "webhook", "", "", "", "", ""); err != nil {
+			slog.Warn("github pr wake failed", "session", wake.SessionID, "error", err)
+			continue
+		}
+		delivered++
 	}
 	return delivered, nil
 }

@@ -138,6 +138,24 @@ func InitGlobalDB(db *sql.DB) error {
 		CREATE INDEX IF NOT EXISTS idx_webhook_subs_topic ON webhook_subscriptions(topic, status);
 		CREATE INDEX IF NOT EXISTS idx_webhook_subs_session ON webhook_subscriptions(session_id);
 
+		-- GitHub repo webhooks Console registered for linked PRs (one per repo),
+		-- plus processed delivery keys so redeliveries never wake twice.
+		CREATE TABLE IF NOT EXISTS github_repo_hooks (
+			repo_owner TEXT NOT NULL,
+			repo_name  TEXT NOT NULL,
+			hook_id    INTEGER NOT NULL DEFAULT 0,
+			secret     TEXT NOT NULL,
+			url        TEXT NOT NULL DEFAULT '',
+			status     TEXT NOT NULL,
+			last_error TEXT,
+			updated_at INTEGER NOT NULL,
+			PRIMARY KEY (repo_owner, repo_name)
+		);
+		CREATE TABLE IF NOT EXISTS github_webhook_deliveries (
+			key        TEXT PRIMARY KEY,
+			created_at INTEGER NOT NULL
+		);
+
 		CREATE TABLE IF NOT EXISTS usage_runs (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			created_at INTEGER NOT NULL,

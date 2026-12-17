@@ -102,6 +102,7 @@ type Service struct {
 	usageStats  *usagestats.Service
 	// webhooks backs the console.webhooks.* tools and public webhook ingress.
 	webhooks *webhooks.Service
+	pulls    *pullrequest.Service
 	ports    *terminalsvc.PortRegistry
 	scripts  *projectssvc.ProjectScriptsService
 	mcp      *mcp.Manager
@@ -315,6 +316,7 @@ func (s *Service) SetMCP(m *mcp.Manager) {
 // (the HTTP routes serve the same service).
 func (s *Service) SetPullRequests(pulls *pullrequest.Service) {
 	s.mu.Lock()
+	s.pulls = pulls
 	manager := s.githubManager
 	s.mu.Unlock()
 	if manager != nil {

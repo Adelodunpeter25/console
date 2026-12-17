@@ -2,6 +2,7 @@
 package routes
 
 import (
+	"context"
 	device "github.com/Adelodunpeter25/console/apps/server-go/internal/services/device"
 	draft "github.com/Adelodunpeter25/console/apps/server-go/internal/services/draft"
 	favorite "github.com/Adelodunpeter25/console/apps/server-go/internal/services/favorite"
@@ -153,6 +154,12 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	usageStats := usagestats.NewService(cfg.DB)
 	RegisterUsageStatsRoutes(app, usageStats)
 	prSvc := pullrequest.NewService(projects, cfg.DB)
+	prSvc.BaseURL = defaultWebhookBaseURL
+	prSvc.OnLinked = func(owner, repo string) {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		prSvc.EnsureRepoHook(ctx, owner, repo)
+	}
 	RegisterPullRequestRoutes(app, prSvc)
 	authSvc := auth.NewAuthService()
 	authSvc.Usage = usageSvc

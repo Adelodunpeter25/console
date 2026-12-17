@@ -36,6 +36,11 @@ func verifyAuth(secret string, headers map[string]string, queryToken string, bod
 	return false
 }
 
+// VerifySignature checks a "sha256=<hex>" HMAC header against body.
+func VerifySignature(secret, header string, body []byte) bool {
+	return secret != "" && verifyHMACSHA256(secret, header, body)
+}
+
 func verifyHMACSHA256(secret, header string, body []byte) bool {
 	sigHex := strings.TrimSpace(header)
 	if strings.HasPrefix(strings.ToLower(sigHex), "sha256=") {

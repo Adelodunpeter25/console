@@ -68,6 +68,9 @@ func (s *Service) watchOnce(seen map[prWatchKey]string, first bool) {
 	if err != nil {
 		return
 	}
+	hookCtx, hookCancel := context.WithTimeout(context.Background(), 30*time.Second)
+	s.ensureHooksForLinks(hookCtx)
+	hookCancel()
 	// Forget states for links that went away, so the map tracks live PRs.
 	live := make(map[prWatchKey]struct{}, len(links))
 	for _, link := range links {
