@@ -15,6 +15,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/stream"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/shared"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/slowpath"
 )
 
 // Provider streams direct OpenCode Zen turns. BaseURL and HTTPClient are
@@ -143,7 +144,7 @@ func (p *Provider) runChat(ctx context.Context, req loop.TurnRequest, events *st
 
 	calls := newChatCallAccumulator()
 	var usage any
-	parseErr := shared.ParseSSE(ctx, resp.Body, func(event map[string]any) error {
+	parseErr := shared.ParseSSE(ctx, resp.Body, slowpath.SourceOpencode, func(event map[string]any) error {
 		if err := streamError(event); err != nil {
 			return err
 		}
@@ -226,7 +227,7 @@ func (p *Provider) runResponses(ctx context.Context, req loop.TurnRequest, event
 
 	acc := shared.NewAccumulator()
 	var usage any
-	parseErr := shared.ParseSSE(ctx, resp.Body, func(event map[string]any) error {
+	parseErr := shared.ParseSSE(ctx, resp.Body, slowpath.SourceOpencode, func(event map[string]any) error {
 		if err := streamError(event); err != nil {
 			return err
 		}

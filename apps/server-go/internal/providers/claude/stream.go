@@ -20,6 +20,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/stream"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/shared"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/slowpath"
 )
 
 // Provider streams Claude Messages turns. HTTPClient and BaseURL are
@@ -205,6 +206,9 @@ type sseFrame struct {
 // parseAnthropicSSE yields named frames, skipping [DONE]/blanks/malformed
 // chunks.
 func parseAnthropicSSE(ctx context.Context, r io.Reader, handle func(sseFrame) error) error {
+	watch := slowpath.Begin()
+	defer watch.Finish(slowpath.SourceClaude, "anthropic-stream")
+
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
 	currentEvent := ""
@@ -228,13 +232,17 @@ func parseAnthropicSSE(ctx context.Context, r io.Reader, handle func(sseFrame) e
 			if payload == "" || payload == "[DONE]" {
 				continue
 			}
+			decodeStart := time.Now()
 			var data map[string]any
-			if err := json.Unmarshal([]byte(payload), &data); err != nil {
+			decodeErr := json.Unmarshal([]byte(payload), &data)
+			watch.Decode(time.Since(decodeStart))
+			if decodeErr != nil {
 				continue
 			}
 			if err := handle(sseFrame{event: event, data: data}); err != nil {
 				return err
 			}
+			watch.Frame()
 		}
 	}
 	return scanner.Err()

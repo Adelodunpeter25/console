@@ -16,6 +16,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/auth"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/events"
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/slowpath"
 )
 
 // busPingInterval spaces heartbeats through quiet stretches.
@@ -35,7 +36,7 @@ func RegisterEventRoutes(app *fiber.App, authenticator authManager) {
 			}
 			since = &v
 		}
-		streamSSE(c, func(sse *sseStream) {
+		streamSSEFrom(c, slowpath.SourceEventBus, func(sse *sseStream) {
 			snap := events.Default.Subscribe(since)
 			defer events.Default.Unsubscribe(snap.Sub.ID)
 

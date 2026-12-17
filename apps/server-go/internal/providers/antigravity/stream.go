@@ -17,6 +17,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/stream"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/shared"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/slowpath"
 )
 
 // antigravitySystemInstruction is injected for Gemini 3 + Claude models.
@@ -289,7 +290,7 @@ func (p *Provider) RunTurn(ctx context.Context, req loop.TurnRequest, events *st
 	var lastResponseID string
 	syntheticCallIndex := 0
 
-	parseErr := shared.ParseSSE(ctx, resp.Body, func(chunk map[string]any) error {
+	parseErr := shared.ParseSSE(ctx, resp.Body, slowpath.SourceAntigravity, func(chunk map[string]any) error {
 		if errBlock, ok := chunk["error"].(map[string]any); ok {
 			code, _ := errBlock["code"].(float64)
 			status, _ := errBlock["status"].(string)

@@ -15,6 +15,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/run"
 	terminalsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/terminal"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/slowpath"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/types"
 )
 
@@ -69,7 +70,7 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 				return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": err.Error()})
 			}
 		}
-		return streamSSE(c, func(sse *sseStream) {
+		return streamSSEFrom(c, slowpath.SourceRun, func(sse *sseStream) {
 			pumpHub(sse, hub, nil)
 		})
 	})
@@ -94,7 +95,7 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 		if hub == nil {
 			return c.Status(fiber.StatusConflict).JSON(fiber.Map{"success": false, "error": "No active run for session '" + sessionID + "'."})
 		}
-		return streamSSE(c, func(sse *sseStream) {
+		return streamSSEFrom(c, slowpath.SourceRun, func(sse *sseStream) {
 			pumpHub(sse, hub, since)
 		})
 	})
@@ -141,7 +142,7 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": err.Error()})
 		}
 		cursor := fiber.Query[int](c, "cursor", 0)
-		return streamSSE(c, func(sse *sseStream) {
+		return streamSSEFrom(c, slowpath.SourceRun, func(sse *sseStream) {
 			_ = jobs.StreamOutput(sse.Context(), jobID, sessionID, cursor,
 				func(chunk terminalsvc.BashJobChunk) error {
 					frame := fiber.Map{
