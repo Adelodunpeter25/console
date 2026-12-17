@@ -122,7 +122,7 @@ fun PageHeader(
                 CompositionLocalProvider(LocalHeaderGroup provides true) {
                     Row(
                         modifier = Modifier.padding(start = 12.dp).clip(RoundedCornerShape(percent = 50)),
-                        horizontalArrangement = Arrangement.spacedBy(1.dp),
+                        horizontalArrangement = Arrangement.spacedBy(0.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         actions?.invoke(this)
