@@ -2,12 +2,11 @@
 // ~/.gitconfig, so the model's first `git commit` fails with "Author identity
 // unknown". The connected GitHub account supplies one.
 //
-// It is delivered as a git config file that sits *under* the machine's own
-// global config (the file includes it), pointed at by GIT_CONFIG_GLOBAL. That
-// keeps git's normal precedence: a repo's local config and the user's own
-// global identity both win, and nothing on the machine is rewritten.
-// GIT_AUTHOR_* env vars would be simpler but override even a repo's local
-// identity.
+// It is delivered as a git config file pointed at by GIT_CONFIG_GLOBAL. The
+// machine's own global config is included first and [user] comes last, so the
+// connected account's identity replaces any global identity, while a repo's
+// local config still wins. GIT_AUTHOR_* env vars would be simpler but override
+// even a repo's local identity.
 package github
 
 import (
@@ -80,15 +79,14 @@ func gitConfigPath() string {
 }
 
 // writeGitConfig writes the identity file, or removes it when the credential
-// carries no usable identity. [user] comes first and the machine's own global
-// configs are included after it, so theirs win where they set a value.
+// carries no usable identity. The machine's own global configs are included
+// first and [user] is written last, so the account's identity wins over them.
 func writeGitConfig(cred Credential) error {
 	name, email, ok := cred.gitIdentity()
 	if !ok {
 		return removeGitConfig()
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "[user]\n\tname = %s\n\temail = %s\n", gitConfigValue(name), email)
 	if home, err := os.UserHomeDir(); err == nil {
 		for _, p := range []string{
 			filepath.Join(home, ".gitconfig"),
@@ -99,6 +97,7 @@ func writeGitConfig(cred Credential) error {
 			}
 		}
 	}
+	fmt.Fprintf(&b, "[user]\n\tname = %s\n\temail = %s\n", gitConfigValue(name), email)
 	return os.WriteFile(gitConfigPath(), []byte(b.String()), 0o600)
 }
 
