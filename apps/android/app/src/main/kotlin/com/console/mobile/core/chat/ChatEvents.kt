@@ -405,6 +405,9 @@ fun applyChatEvent(
         "subagentEnd" -> {
             val sid = event.subagentId ?: return session
             val status = event.status ?: "completed"
+            if (status == "completed") {
+                return session.copy(subagents = session.subagents.filterNot { it.subagent_id == sid })
+            }
             val total = event.totalTurns
             val summary = event.summary
             val updatedList =

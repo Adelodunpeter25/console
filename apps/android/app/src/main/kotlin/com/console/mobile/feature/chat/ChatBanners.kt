@@ -554,7 +554,7 @@ private fun SubagentPanelRow(
             modifier = Modifier.size(16.dp),
         )
         Text(
-            subagent.name.ifBlank { subagent.role.ifBlank { "Subagent" } },
+            subagent.name.ifBlank { "Subagent" },
             color = NewTheme.TextPrimary,
             fontSize = 14.sp,
             fontWeight = FontWeight.Medium,

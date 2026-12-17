@@ -226,7 +226,7 @@ pub fn composer_pills(
             trigger,
             &subagents.menu,
             MenuAlign::AboveLeft,
-            move |_handle, _window, cx| subagents_popover(items.clone(), Theme::current(cx)),
+            move |_handle, _window, cx| subagents_popover(items.clone(), cx),
         ));
     }
     if let Some(shells) = shells {

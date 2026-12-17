@@ -22,7 +22,7 @@ var Subagent = NewTool("subagent", "Delegate a focused sub-task to an isolated s
 	func(ctx context.Context, in subagentInput) (any, error) {
 		displayName := in.Name
 		if displayName == "" {
-			displayName = in.Role
+			displayName = "Subagent"
 		}
 		return textResult(fmt.Sprintf("Subagent [%s] simulated run for: %q\n(No active provider attached to task tool context)", displayName, in.Prompt)), nil
 	})

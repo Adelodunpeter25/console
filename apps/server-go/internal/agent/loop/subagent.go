@@ -186,7 +186,7 @@ func (t *subagentTool) ExecuteCall(ctx context.Context, call tools.ToolCall) (an
 	}
 	displayName := in.Name
 	if displayName == "" {
-		displayName = role
+		displayName = "Subagent"
 	}
 	if t.context == nil {
 		return textResult(fmt.Sprintf("Subagent [%s] simulated run for: %q\n(No active provider attached to task tool context)", displayName, in.Prompt)), nil

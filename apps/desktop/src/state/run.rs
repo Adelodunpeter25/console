@@ -1053,22 +1053,28 @@ impl ConsoleDesktopApp {
                     total_turns,
                 } = event;
                 if let Some(list) = self.session_subagents.get_mut(run_session_id) {
-                    super::types::rc_slice_update(list, |list_mut| {
-                        if let Some(subagent) =
-                            list_mut.iter_mut().find(|s| s.subagent_id == subagent_id)
-                        {
-                            subagent.status = status;
-                            if summary.is_some() {
-                                subagent.summary = summary;
+                    if status == "completed" {
+                        super::types::rc_slice_edit(list, |list_mut| {
+                            list_mut.retain(|s| s.subagent_id != subagent_id);
+                        });
+                    } else {
+                        super::types::rc_slice_update(list, |list_mut| {
+                            if let Some(subagent) =
+                                list_mut.iter_mut().find(|s| s.subagent_id == subagent_id)
+                            {
+                                subagent.status = status;
+                                if summary.is_some() {
+                                    subagent.summary = summary;
+                                }
+                                if error.is_some() {
+                                    subagent.error = error;
+                                }
+                                if total_turns > 0 {
+                                    subagent.current_turn = total_turns;
+                                }
                             }
-                            if error.is_some() {
-                                subagent.error = error;
-                            }
-                            if total_turns > 0 {
-                                subagent.current_turn = total_turns;
-                            }
-                        }
-                    });
+                        });
+                    }
                 }
             }
             AgentSessionEvent::BackgroundWorkStarted { work }
