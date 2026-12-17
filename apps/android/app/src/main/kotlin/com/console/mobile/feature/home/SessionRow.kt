@@ -229,6 +229,9 @@ internal fun SessionRow(
                             }
                         }
                         if (boxName != null) {
+                            if (projectName.isNotBlank()) {
+                                SubLine(projectName, NewTheme.TextMuted)
+                            }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -239,10 +242,7 @@ internal fun SessionRow(
                                     tint = NewTheme.TextMuted,
                                     modifier = Modifier.size(12.dp),
                                 )
-                                SubLine(
-                                    listOfNotNull(projectName.ifBlank { null }, boxName).joinToString(" · "),
-                                    NewTheme.TextMuted,
-                                )
+                                SubLine(boxName, NewTheme.TextMuted)
                             }
                         } else {
                             val meta = listOfNotNull(projectName.ifBlank { null }, branch).joinToString(" · ")
