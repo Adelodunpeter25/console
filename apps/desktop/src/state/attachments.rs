@@ -3,8 +3,10 @@
 //! preview modal.
 
 use std::path::Path;
+use std::sync::atomic::Ordering;
 
 use console_core::ImageAttachment;
+use console_shared::composer::mentions::MentionChipStatus;
 use console_ui::attachment_image;
 use gpui::{AppContext, ClipboardEntry, Context, ExternalPaths, Window};
 
@@ -106,6 +108,10 @@ fn image_attachment_from_clipboard(image: &gpui::Image) -> ImageAttachment {
 /// fails loudly instead of loading unbounded bytes into memory. Mirrors the
 /// server's 50 MB upload limit.
 const MAX_UPLOAD_BYTES: u64 = 50 << 20;
+
+/// Uniqueness suffix for placeholder chip paths, so two uploads of the same
+/// filename keep independent statuses.
+const UPLOAD_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 fn normalize_client_image_mime(mime: &str) -> Option<&'static str> {
     match mime.to_ascii_lowercase().as_str() {
@@ -327,6 +333,14 @@ impl ConsoleDesktopApp {
             let entity = cx.entity().downgrade();
             let upload_name = file_name.clone();
             let pane_for_upload = pane_id.clone();
+            // Chip in place: the pill lands at the caret immediately with a
+            // spinner, keyed by a placeholder path until the server names it.
+            let placeholder = format!("upload:{}:{}", UPLOAD_SEQ.fetch_add(1, Ordering::Relaxed), file_name);
+            let input = self.composer_for_pane(key);
+            input.update(cx, |input, cx| {
+                input.insert_paste_mention(0..0, &placeholder, file_name.clone(), cx);
+                input.set_mention_status(&placeholder, Some(MentionChipStatus::Uploading), cx);
+            });
             cx.spawn(async move |_entity, cx| {
                 let uploaded = client
                     .runs
@@ -335,19 +349,21 @@ impl ConsoleDesktopApp {
                 cx.update(|cx| {
                     if let Some(app) = entity.upgrade() {
                         app.update(cx, |this, cx| {
+                            let input = this.composer_for_pane(&pane_for_upload);
                             match uploaded {
                                 Ok(result) => {
-                                    let input = this.composer_for_pane(&pane_for_upload);
                                     input.update(cx, |input, cx| {
-                                        input.insert_paste_mention(
-                                            0..0,
-                                            &result.path,
-                                            result.name.clone(),
-                                            cx,
-                                        );
+                                        input.rename_mention_path(&placeholder, result.path, cx);
                                     });
                                 }
                                 Err(error) => {
+                                    input.update(cx, |input, cx| {
+                                        input.set_mention_status(
+                                            &placeholder,
+                                            Some(MentionChipStatus::Failed),
+                                            cx,
+                                        );
+                                    });
                                     this.set_error(
                                         format!("File upload failed ({upload_name}): {error}"),
                                         cx,

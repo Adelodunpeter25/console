@@ -981,10 +981,7 @@ impl ConsoleDesktopApp {
             move |prompt: String, _window: &mut Window, cx: &mut App| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
-                        let context_files =
-                            console_shared::composer::mentions::submitted_mention_paths(
-                                this.floating_composer.input.read(cx).mentions(),
-                            );
+                        let context_files = this.floating_composer.input.read(cx).ready_mention_paths();
                         this.submit_floating_composer(prompt, context_files, cx);
                     });
                 }

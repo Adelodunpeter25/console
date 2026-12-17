@@ -83,6 +83,11 @@ data class ChatSessionState(
     val context: ContextSnapshot? = null,
     val attachments: List<ImageAttachment> = emptyList(),
     val pendingFiles: List<StagedFile> = emptyList(),
+    /// Placeholder mention names whose uploads are in flight; they paint as
+    /// spinner chips and must not ride the prompt until they resolve.
+    val uploadingMentions: Set<String> = emptySet(),
+    /// Placeholder mentions whose uploads failed; they paint red until removed.
+    val failedMentions: Set<String> = emptySet(),
     val draftUpdatedAt: Long? = null,
     val focusRequest: Int = 0,
     val hasMoreMessages: Boolean = false,

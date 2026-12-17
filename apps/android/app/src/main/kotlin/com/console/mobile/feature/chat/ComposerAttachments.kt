@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -97,10 +98,13 @@ fun rememberAttachmentPicker(
                         images to files
                     }
                 if (split.first.isNotEmpty()) AppContainer.chatRepository.addAttachments(sessionId, split.first)
-                // Uploaded and mentioned now, desktop-style, instead of held
-                // until send — the chip shows in the composer right away.
+                // Staged so the strip shows the rows right away, then uploaded
+                // immediately — desktop parity — with a spinner per row until
+                // its mention chip lands in the composer.
                 if (split.second.isNotEmpty()) {
-                    AppContainer.chatRepository.uploadAndMentionFiles(sessionId, split.second, onMentioned)
+                    val repo = AppContainer.chatRepository
+                    repo.addPendingFiles(sessionId, split.second)
+                    repo.uploadAndMentionFiles(sessionId, split.second, onMentioned)
                 }
             }
         }
@@ -304,7 +308,11 @@ fun PendingFileStrip(
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(TablerIcons.Outline.FileText, contentDescription = null, tint = NewTheme.TextMuted, modifier = Modifier.size(16.dp))
+                if (file.uploading) {
+                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                } else {
+                    Icon(TablerIcons.Outline.FileText, contentDescription = null, tint = NewTheme.TextMuted, modifier = Modifier.size(16.dp))
+                }
                 Text(
                     file.fileName,
                     color = NewTheme.TextSecondary,
@@ -312,15 +320,17 @@ fun PendingFileStrip(
                     maxLines = 1,
                     modifier = Modifier.padding(horizontal = 6.dp),
                 )
-                Icon(
-                    TablerIcons.Outline.X,
-                    contentDescription = "Remove",
-                    tint = NewTheme.TextMuted,
-                    modifier =
-                        Modifier
-                            .size(16.dp)
-                            .clickable { AppContainer.chatRepository.removePendingFile(sessionId, idx) },
-                )
+                if (!file.uploading) {
+                    Icon(
+                        TablerIcons.Outline.X,
+                        contentDescription = "Remove",
+                        tint = NewTheme.TextMuted,
+                        modifier =
+                            Modifier
+                                .size(16.dp)
+                                .clickable { AppContainer.chatRepository.removePendingFile(sessionId, idx) },
+                    )
+                }
             }
         }
     }

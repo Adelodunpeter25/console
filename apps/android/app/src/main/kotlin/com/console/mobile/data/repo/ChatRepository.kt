@@ -447,20 +447,69 @@ class ChatRepository(
     ) {
         if (files.isEmpty()) return
         scope.launch {
-            val (paths, errors) = resolvePendingFiles(sessionId, files)
+            // Chip in place (desktop parity): each picked file lands a
+            // `@placeholder` mention in the composer immediately — a spinner
+            // chip until its upload returns. Whitespace becomes `_` so the
+            // mention stays one parser token.
+            val placeholders = files.map { file -> file.fileName.replace(Regex("\\s"), "_") }
             chats.update(sessionId) { current ->
-                var input = current.input
-                if (paths.isNotEmpty()) {
-                    val sb = StringBuilder(current.input)
-                    if (sb.isNotEmpty() && !sb.endsWith(" ") && !sb.endsWith("\n")) sb.append(" ")
-                    for (p in paths) sb.append("@").append(p).append(" ")
-                    input = sb.toString()
-                }
-                current.copy(input = input, draftUpdatedAt = System.currentTimeMillis())
+                val sb = StringBuilder(current.input)
+                if (sb.isNotEmpty() && !sb.endsWith(" ") && !sb.endsWith("\n")) sb.append(" ")
+                for (p in placeholders) sb.append('@').append(p).append(' ')
+                current.copy(
+                    input = sb.toString(),
+                    pendingFiles = current.pendingFiles.map { staged ->
+                        if (files.any { it.id == staged.id }) {
+                            StagedFile(staged.id, staged.fileName, staged.bytes, staged.mimeType, uploading = true)
+                        } else {
+                            staged
+                        }
+                    },
+                    uploadingMentions = current.uploadingMentions + placeholders,
+                    draftUpdatedAt = System.currentTimeMillis(),
+                )
             }
-            paths.forEach(onMentioned)
-            if (errors.isNotEmpty()) {
-                markError(sessionId, "File upload failed: " + errors.joinToString("; "))
+            val api = apiFor(sessionId)
+            for ((index, file) in files.withIndex()) {
+                val placeholder = placeholders[index]
+                try {
+                    val path =
+                        withContext(Dispatchers.IO) {
+                            api.uploadFile(sessionId, file.fileName, file.bytes, file.mimeType).path
+                        }
+                    chats.update(sessionId) { current ->
+                        val token = "@$placeholder "
+                        val input =
+                            if (token in current.input) {
+                                current.input.replaceFirst(token, "@$path ")
+                            } else {
+                                current.input
+                            }
+                        current.copy(
+                            input = input,
+                            uploadingMentions = current.uploadingMentions - placeholder,
+                            draftUpdatedAt = System.currentTimeMillis(),
+                        )
+                    }
+                    onMentioned(path)
+                } catch (e: Exception) {
+                    chats.update(sessionId) { current ->
+                        current.copy(
+                            uploadingMentions = current.uploadingMentions - placeholder,
+                            failedMentions = current.failedMentions + placeholder,
+                            draftUpdatedAt = System.currentTimeMillis(),
+                        )
+                    }
+                    markError(sessionId, "File upload failed: ${file.fileName}: ${e.message ?: "upload failed"}")
+                }
+            }
+            chats.update(sessionId) { current ->
+                current.copy(
+                    pendingFiles = current.pendingFiles.filter { staged ->
+                        files.none { it.id == staged.id }
+                    },
+                    draftUpdatedAt = System.currentTimeMillis(),
+                )
             }
         }
     }
@@ -816,7 +865,10 @@ class ChatRepository(
      * nothing remains worth sending (empty text, no images, no uploads).
      */
     suspend fun uploadDraftFiles(sessionId: String): Boolean {
-        val files = chats.get(sessionId).pendingFiles
+        // Rows already uploading from a pick-time upload are owned by that
+        // flow — their mention appends when it lands; re-uploading here would
+        // duplicate both the file and the chip.
+        val files = chats.get(sessionId).pendingFiles.filter { !it.uploading }
         if (files.isEmpty()) return true
         val (paths, errors) = resolvePendingFiles(sessionId, files)
         chats.update(sessionId) { current ->

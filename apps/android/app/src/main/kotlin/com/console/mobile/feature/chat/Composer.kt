@@ -77,6 +77,7 @@ import console.v1.SessionListItem
 import console.v1.SlashCommandInfo
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.ArrowUp
+import io.github.lyxnx.compose.ui.tablericons.outline.AlertTriangle
 import io.github.lyxnx.compose.ui.tablericons.outline.Folder
 import io.github.lyxnx.compose.ui.tablericons.outline.MessageChatbot
 import io.github.lyxnx.compose.ui.tablericons.outline.Microphone
@@ -285,6 +286,14 @@ fun Composer(
     var confirmedChatRefs by remember(sessionId) { mutableStateOf(setOf<String>()) }
     var confirmedModelRefs by remember(sessionId) { mutableStateOf(setOf<String>()) }
     var confirmedModelProviders by remember(sessionId) { mutableStateOf<Map<String, String>>(emptyMap()) }
+    // Upload states for pick-time file chips: in-flight mentions show a
+    // spinner pill, failed ones a red chip you can delete.
+    val uploadingMentions by AppContainer.chatStateHolder.sessions
+        .map { it[sessionId]?.uploadingMentions ?: emptySet() }
+        .collectAsStateWithLifecycle(initialValue = emptySet())
+    val failedMentions by AppContainer.chatStateHolder.sessions
+        .map { it[sessionId]?.failedMentions ?: emptySet() }
+        .collectAsStateWithLifecycle(initialValue = emptySet())
     var fieldCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val trigger = remember(fieldValue) { detectComposerTrigger(fieldValue.text, fieldValue.selection.start) }
     // Accent-wash styling for @-mention ranges (desktop file_mention_chip parity).
@@ -330,12 +339,20 @@ fun Composer(
             }
         }
     val mentionVisual =
-        remember(fieldValue.text, confirmedMentions, confirmedSkillMentions, confirmedChatMentions, confirmedModelProviders) {
+        remember(fieldValue.text, confirmedMentions, confirmedSkillMentions, confirmedChatMentions, confirmedModelProviders, uploadingMentions, failedMentions) {
             val modelMentions =
                 com.console.mobile.core.util
                     .parseModelMentions(fieldValue.text)
                     .map { it.copy(provider = confirmedModelProviders[it.modelId]) }
-            buildMentionVisual(fieldValue.text, confirmedMentions, confirmedSkillMentions, confirmedChatMentions, modelMentions)
+            buildMentionVisual(
+                fieldValue.text,
+                confirmedMentions,
+                confirmedSkillMentions,
+                confirmedChatMentions,
+                modelMentions,
+                uploadingMentions,
+                failedMentions,
+            )
         }
 
     var slashCommands by remember(sessionId) { mutableStateOf<List<SlashCommandInfo>>(emptyList()) }
@@ -952,6 +969,8 @@ private fun ComposerInput(
                                         val startBox = layout.getBoundingBox(seg.tSlot)
                                         val endBox = layout.getBoundingBox((seg.tEnd - 1).coerceAtLeast(seg.tSlot))
                                         val pillHeight = with(density) { 18.dp.toPx() }
+                                        val accent =
+                                            if (seg.state == MentionChipState.Failed) NewTheme.Danger else MentionAccent
                                         Box(
                                             modifier =
                                                 Modifier
@@ -964,8 +983,8 @@ private fun ComposerInput(
                                                     }.width(with(density) { (endBox.right - startBox.left + 5.dp.toPx()).toDp() })
                                                     .height(18.dp)
                                                     .clip(RoundedCornerShape(4.dp))
-                                                    .background(MentionAccent.copy(alpha = 0.12f))
-                                                    .border(1.dp, MentionAccent.copy(alpha = 0.28f), RoundedCornerShape(4.dp)),
+                                                    .background(accent.copy(alpha = 0.12f))
+                                                    .border(1.dp, accent.copy(alpha = 0.28f), RoundedCornerShape(4.dp)),
                                         )
                                     }
                                 }
@@ -995,7 +1014,20 @@ private fun ComposerInput(
                                             )
                                         }.size(12.dp),
                             ) {
-                                if (seg.kind == MentionKind.Model) {
+                                if (seg.state == MentionChipState.Uploading) {
+                                    androidx.compose.material3.CircularProgressIndicator(
+                                        modifier = Modifier.size(12.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MentionAccent,
+                                    )
+                                } else if (seg.state == MentionChipState.Failed) {
+                                    androidx.compose.material3.Icon(
+                                        TablerIcons.Outline.AlertTriangle,
+                                        contentDescription = null,
+                                        tint = NewTheme.Danger,
+                                        modifier = Modifier.size(12.dp),
+                                    )
+                                } else if (seg.kind == MentionKind.Model) {
                                     if (seg.provider != null) {
                                         com.console.mobile.ui.components
                                             .ProviderIcon(provider = seg.provider, sizeDp = 12)

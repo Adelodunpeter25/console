@@ -119,6 +119,9 @@ fun mentionAnnotatedString(
  */
 enum class MentionKind { File, Skill, Chat, Model }
 
+/** A chip whose backing upload has not resolved: spinner while in flight, red when failed. */
+enum class MentionChipState { Uploading, Failed }
+
 internal data class TransformedMention(
     val oStart: Int,
     val oEnd: Int,
@@ -128,6 +131,7 @@ internal data class TransformedMention(
     val path: String,
     val kind: MentionKind = MentionKind.File,
     val provider: String? = null,
+    val state: MentionChipState? = null,
 ) {
     val label: String get() = if (kind == MentionKind.Skill) path else path.substringAfterLast('/')
 }
@@ -154,6 +158,7 @@ internal data class MentionItem(
     val displayText: String,
     val kind: MentionKind,
     val provider: String? = null,
+    val state: MentionChipState? = null,
 )
 
 internal fun buildMentionVisual(
@@ -162,10 +167,18 @@ internal fun buildMentionVisual(
     skillMentions: List<com.console.mobile.core.util.SkillMention> = emptyList(),
     chatMentions: List<com.console.mobile.core.util.ChatMention> = emptyList(),
     modelMentions: List<com.console.mobile.core.util.ModelMention> = emptyList(),
+    uploadingPaths: Set<String> = emptySet(),
+    failedPaths: Set<String> = emptySet(),
 ): MentionVisual {
     val items = mutableListOf<MentionItem>()
     for (m in fileMentions) {
-        items += MentionItem(m.range, m.path, m.path.trimEnd('/').substringAfterLast('/'), MentionKind.File)
+        val state =
+            when {
+                m.path in failedPaths -> MentionChipState.Failed
+                m.path in uploadingPaths -> MentionChipState.Uploading
+                else -> null
+            }
+        items += MentionItem(m.range, m.path, m.path.trimEnd('/').substringAfterLast('/'), MentionKind.File, state = state)
     }
     // The `$`/`/` prefixes are payload, not display: the chip shows just
     // the slug/name while the underlying text keeps the prefix.
@@ -198,7 +211,7 @@ internal fun buildMentionVisual(
         out.append(MENTION_ICON_SLOT)
         val tStart = out.length
         out.append(m.displayText)
-        segs += TransformedMention(s, e, tSlot, tStart, out.length, m.text, m.kind, m.provider)
+        segs += TransformedMention(s, e, tSlot, tStart, out.length, m.text, m.kind, m.provider, m.state)
         cursor = e
     }
     out.append(original, cursor, original.length)
@@ -206,9 +219,10 @@ internal fun buildMentionVisual(
         buildAnnotatedString {
             append(out.toString())
             for (seg in segs) {
+                val accent = if (seg.state == MentionChipState.Failed) NewTheme.Danger else MentionAccent
                 addStyle(
                     SpanStyle(
-                        color = MentionAccent,
+                        color = accent,
                         fontFamily = ConsoleMonoFamily,
                     ),
                     seg.tStart,

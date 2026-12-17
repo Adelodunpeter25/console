@@ -7,6 +7,7 @@ pub use console_shared::composer::mentions;
 pub mod native_menu;
 pub mod text_runs;
 
+use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -343,6 +344,9 @@ pub struct ComposerInput {
     pub(crate) external_context_menu_focus_holds: usize,
     pub(crate) context_menu: ContextMenuHandle,
     pub(crate) mentions: Vec<ComposerMention>,
+    /// Chips whose uploads are in flight or failed, keyed by the mention's
+    /// placeholder path. They paint differently and stay out of submissions.
+    pub(crate) mention_statuses: HashMap<String, MentionChipStatus>,
     pub(crate) context_files: Vec<String>,
     /// The owner's staged images, so a hovered image chip can show its picture.
     pub(crate) image_attachments: Rc<[console_core::ImageAttachment]>,
@@ -432,6 +436,7 @@ impl ComposerInput {
                 })
             },
             mentions: Vec::new(),
+            mention_statuses: HashMap::new(),
             context_files: Vec::new(),
             image_attachments: Rc::from([]),
             pending_removed_images: Vec::new(),
@@ -727,6 +732,70 @@ impl ComposerInput {
     ) {
         let caret = self.cursor();
         self.insert_mention_chip(caret..caret, label, path.to_string(), cx);
+    }
+
+    /// Mark a chip as an upload in flight or failed. The chip keeps its
+    /// placeholder path until [`Self::rename_mention_path`] lands the server
+    /// path, so status is keyed by that placeholder.
+    pub fn set_mention_status(
+        &mut self,
+        path: &str,
+        status: Option<MentionChipStatus>,
+        cx: &mut Context<Self>,
+    ) {
+        match status {
+            Some(status) => {
+                self.mention_statuses.insert(path.to_string(), status);
+            }
+            None => {
+                self.mention_statuses.remove(path);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Point an in-flight chip at the server path its upload landed on. The
+    /// chip's label text stays as-is; the path is what the prompt sends.
+    pub fn rename_mention_path(
+        &mut self,
+        from: &str,
+        to: String,
+        cx: &mut Context<Self>,
+    ) {
+        for mention in &mut self.mentions {
+            if mention.path == from {
+                mention.path = to.clone();
+            }
+        }
+        self.mention_statuses.remove(from);
+        cx.notify();
+    }
+
+    /// The paths ready to ride a prompt: chips still uploading or failed hold
+    /// placeholder paths that name no server file, so they stay out.
+    pub fn ready_mention_paths(&self) -> Vec<String> {
+        self.mentions
+            .iter()
+            .filter(|mention| !self.mention_statuses.contains_key(&mention.path))
+            .map(|mention| mention.path.clone())
+            .collect()
+    }
+
+    /// Chip color overrides by placeholder path: an uploading chip reads as
+    /// in-progress (muted), a failed chip as an error (danger).
+    pub(crate) fn mention_styles(&self, theme: &Theme) -> HashMap<String, (gpui::Hsla, gpui::Hsla)> {
+        self.mention_statuses
+            .iter()
+            .map(|(path, status)| {
+                let colors = match status {
+                    MentionChipStatus::Uploading => {
+                        (theme.text_secondary, theme.text_secondary.opacity(0.10))
+                    }
+                    MentionChipStatus::Failed => (theme.danger, theme.danger_soft),
+                };
+                (path.clone(), colors)
+            })
+            .collect()
     }
 
     /// Shared body of the chip inserts: reserves room for the icon, writes

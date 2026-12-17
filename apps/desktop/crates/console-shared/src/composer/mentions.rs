@@ -9,6 +9,15 @@ pub struct ComposerMention {
     pub label: String,
 }
 
+/// A chip whose backing upload has not resolved yet. An [`Uploading`](Self::Uploading)
+/// chip paints with a spinner and keeps its placeholder path out of the
+/// prompt; a [`Failed`](Self::Failed) chip paints red until the user removes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MentionChipStatus {
+    Uploading,
+    Failed,
+}
+
 /// `path` prefix marking a mention as a skill chip rather than a file. A skill
 /// rides the same range bookkeeping as a file mention (atomic delete, edit
 /// tracking, draft persistence); only what it sends and how it paints differ.

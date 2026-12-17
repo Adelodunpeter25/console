@@ -2122,9 +2122,7 @@ impl ConsoleDesktopApp {
                             let attachments = this.attachments_for_pane(&pane_id).to_vec();
                             let annotations = this.annotations_for_pane(&pane_id).to_vec();
                             let context_files =
-                                console_shared::composer::mentions::submitted_mention_paths(
-                                    this.composer_for_pane(&pane_id).read(cx).mentions(),
-                                );
+                                this.composer_for_pane(&pane_id).read(cx).ready_mention_paths();
                             if this.is_active_session_running_for_pane(&pane_id) {
                                 this.queue_prompt_for_pane(
                                     pane_id.clone(),
@@ -2217,9 +2215,7 @@ impl ConsoleDesktopApp {
                         let attachments = this.attachments_for_pane(&pane_id).to_vec();
                         let annotations = this.annotations_for_pane(&pane_id).to_vec();
                         let context_files =
-                            console_shared::composer::mentions::submitted_mention_paths(
-                                this.composer_for_pane(&pane_id).read(cx).mentions(),
-                            );
+                            this.composer_for_pane(&pane_id).read(cx).ready_mention_paths();
                         this.queue_prompt_for_pane(
                             pane_id.clone(),
                             prompt,

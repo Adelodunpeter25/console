@@ -96,6 +96,8 @@ class StagedFile(
     val fileName: String,
     val bytes: ByteArray,
     val mimeType: String,
+    /** True while the pick-time upload is in flight; the strip shows a spinner. */
+    val uploading: Boolean = false,
 )
 
 @Serializable

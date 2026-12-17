@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::ops::Range;
 
 use gpui::{Hsla, TextRun, UnderlineStyle, px};
@@ -41,6 +42,9 @@ pub fn input_text_runs(
     mentions: &[ComposerMention],
     mention_color: Hsla,
     mention_bg_color: Hsla,
+    // Per-path chip color overrides `(text, background)` for chips whose
+    // upload is in flight or failed; everything else keeps the accent look.
+    mention_styles: &HashMap<String, (Hsla, Hsla)>,
 ) -> Vec<TextRun> {
     let mut boundaries = vec![0, display_len];
     for range in [selected_range, marked_range].into_iter().flatten() {
@@ -78,11 +82,11 @@ pub fn input_text_runs(
             .get(index)
             .is_some_and(|range| range.start <= start && range.end >= end)
     };
-    let covering_mention = |start: usize, end: usize| -> bool {
+    let covering_mention = |start: usize, end: usize| -> Option<&ComposerMention> {
         let index = mentions.partition_point(|m| m.range.end <= start);
         mentions
             .get(index)
-            .is_some_and(|m| m.range.start <= start && m.range.end >= end)
+            .filter(|m| m.range.start <= start && m.range.end >= end)
     };
 
     boundaries
@@ -91,7 +95,11 @@ pub fn input_text_runs(
             let start = boundary[0];
             let end = boundary[1];
             let token_index = highlight.partition_point(|(range, _)| range.end <= start);
-            let is_in_mention = covering_mention(start, end);
+            let covering = covering_mention(start, end);
+            let is_in_mention = covering.is_some();
+            let mention_style = covering
+                .and_then(|m| mention_styles.get(&m.path))
+                .copied();
             let is_selected =
                 selected_range.is_some_and(|range| range.start < end && range.end > start);
             let hidden_prefix = is_in_mention
@@ -106,7 +114,7 @@ pub fn input_text_runs(
                 // composites to a visible ghost.
                 gpui::transparent_black()
             } else if is_in_mention {
-                mention_color
+                mention_style.map_or(mention_color, |(text, _)| text)
             } else {
                 highlight
                     .get(token_index)
@@ -121,7 +129,7 @@ pub fn input_text_runs(
             } else if covering_match(start, end) {
                 Some(search.match_color)
             } else if is_in_mention {
-                Some(mention_bg_color)
+                Some(mention_style.map_or(mention_bg_color, |(_, bg)| bg))
             } else {
                 None
             };

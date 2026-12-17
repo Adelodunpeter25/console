@@ -6,7 +6,7 @@ use gpui::{
 };
 
 use super::text_runs::{SearchPaint, input_text_runs};
-use super::{ComposerInput, FieldMode};
+use super::{ComposerInput, FieldMode, MentionChipStatus};
 use crate::common::file_mention_chip::{
     FILE_MENTION_ICON_Y_NUDGE, FILE_MENTION_RADIUS, file_mention_colors,
 };
@@ -320,6 +320,7 @@ impl Element for InputElement {
                 },
                 theme.accent,
                 file_mention_colors(theme).0,
+                &input.mention_styles(&theme),
             );
             let mentions_to_layout =
                 if input.mode == FieldMode::Composer && !input.mentions.is_empty() {
@@ -371,6 +372,12 @@ impl Element for InputElement {
         let hovered_mention = self.input.read(cx).hovered_mention;
         for (mention_index, mention) in mentions_to_layout.into_iter().enumerate() {
             let hovered = hovered_mention == Some(mention_index);
+            let status = self
+                .input
+                .read(cx)
+                .mention_statuses
+                .get(&mention.path)
+                .copied();
             let mut icon = gpui::div()
                 .absolute()
                 .child(if hovered {
@@ -381,11 +388,28 @@ impl Element for InputElement {
                     )
                     .into_any_element()
                 } else {
-                    crate::common::file_mention_chip::mention_icon(
-                        &mention.path,
-                        COMPOSER_MENTION_ICON_SIZE,
-                        theme,
-                    )
+                    match status {
+                        Some(MentionChipStatus::Uploading) => {
+                            crate::primitives::motion::spin(
+                                crate::primitives::IconName::LoaderCircle,
+                                COMPOSER_MENTION_ICON_SIZE,
+                                theme.text_secondary,
+                            )
+                            .into_any_element()
+                        }
+                        Some(MentionChipStatus::Failed) => crate::primitives::app_icon(
+                            crate::primitives::IconName::TriangleAlert,
+                            COMPOSER_MENTION_ICON_SIZE,
+                            theme.danger,
+                        )
+                        .into_any_element(),
+                        None => crate::common::file_mention_chip::mention_icon(
+                            &mention.path,
+                            COMPOSER_MENTION_ICON_SIZE,
+                            theme,
+                        )
+                        .into_any_element(),
+                    }
                 })
                 .into_any_element();
             let icon_layout_id = icon.request_layout(window, cx);
