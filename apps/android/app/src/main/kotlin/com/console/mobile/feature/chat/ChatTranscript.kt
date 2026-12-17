@@ -89,7 +89,7 @@ internal fun ChatTranscript(
                     turns.forEachIndexed { index, turn ->
                         val isLastTurn = index == turns.lastIndex
                         if (turn.userMessage != null) {
-                            item(key = TranscriptKeys.user(turn.id, sessionId)) {
+                            item(key = TranscriptKeys.user(turn.id, sessionId), contentType = "user") {
                                 MessageBubbleItem(
                                     sessionId = sessionId,
                                     item = turn.userMessage,
@@ -100,7 +100,7 @@ internal fun ChatTranscript(
                                 )
                             }
                         } else if (turn.wakeLabel != null) {
-                            item(key = TranscriptKeys.wake(turn.id, sessionId)) {
+                            item(key = TranscriptKeys.wake(turn.id, sessionId), contentType = "wake") {
                                 Text(
                                     text = turn.wakeLabel,
                                     color = NewTheme.TextSecondary,
@@ -121,7 +121,7 @@ internal fun ChatTranscript(
                                     expandedRuns[run.runId] ?: false
                                 }
                             if (!isWorking) {
-                                item(key = TranscriptKeys.runHeader(run.runId, sessionId)) {
+                                item(key = TranscriptKeys.runHeader(run.runId, sessionId), contentType = "runHeader") {
                                     RunActivityHeader(
                                         activity = run,
                                         expanded = expanded,
@@ -131,7 +131,7 @@ internal fun ChatTranscript(
                             }
                             if (expanded) {
                                 val groups = groupsByRun[run.runId] ?: groupEvents(run.events)
-                                items(groups, key = { g -> "run-${run.runId}-${g.id}-$sessionId" }) { g ->
+                                items(groups, key = { g -> "run-${run.runId}-${g.id}-$sessionId" }, contentType = { "runGroup" }) { g ->
                                     RunActivityGroupItem(
                                         group = g,
                                         sessionId = sessionId,
@@ -141,7 +141,7 @@ internal fun ChatTranscript(
                                     )
                                 }
                             }
-                            item(key = TranscriptKeys.runVisuals(run.runId, sessionId)) {
+                            item(key = TranscriptKeys.runVisuals(run.runId, sessionId), contentType = "runVisuals") {
                                 RunVisuals(
                                     activity = run,
                                     sessionId = sessionId,
@@ -156,7 +156,7 @@ internal fun ChatTranscript(
                         val changesForTurn = turnChanges[index].orEmpty()
                         turn.responses.forEachIndexed { respIdx, resp ->
                             val isLastResp = respIdx == turn.responses.lastIndex
-                            item(key = TranscriptKeys.response(turn.id, respIdx, sessionId)) {
+                            item(key = TranscriptKeys.response(turn.id, respIdx, sessionId), contentType = "response") {
                                 MessageBubbleItem(
                                     sessionId = sessionId,
                                     item = resp,

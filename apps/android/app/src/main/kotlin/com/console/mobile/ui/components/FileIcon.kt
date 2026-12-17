@@ -19,7 +19,7 @@ import com.console.mobile.core.icons.getLanguageIconKey
 import com.console.mobile.core.icons.getProviderIconKey
 import com.console.mobile.core.util.getToolIcon
 import com.console.mobile.data.model.ToolCall
-import io.github.lyxnx.compose.ui.tablericons.outline.Globe
+import io.github.lyxnx.compose.ui.tablericons.outline.World
 
 /**
  * Generic skill sparkle icon matching desktop's Sparkle glyph.
@@ -164,7 +164,7 @@ fun Favicon(
 ) {
     val fallback: @Composable () -> Unit = {
         androidx.compose.material3.Icon(
-            io.github.lyxnx.compose.ui.tablericons.TablerIcons.Outline.Globe,
+            io.github.lyxnx.compose.ui.tablericons.TablerIcons.Outline.World,
             contentDescription = null,
             tint = com.console.mobile.ui.theme.NewTheme.TextMuted,
             modifier = Modifier.size(sizeDp.dp),

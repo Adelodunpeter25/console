@@ -88,8 +88,13 @@ fun filePathOrNull(text: String): String? {
 /** Host of an http(s) URL worth fetching a favicon for; null for local or private targets. */
 fun faviconHostOrNull(url: String): String? = SharedNative.faviconHost(url)
 
-/** Google's favicon service, sized for high-density screens. */
-fun faviconUrl(host: String): String = "https://www.google.com/s2/favicons?domain=$host&sz=64"
+/**
+ * Google's favicon service, sized for high-density screens. The v2 endpoint
+ * answers 404 for unknown sites (the old /s2/favicons one returns its own
+ * placeholder image with a 200), so the caller's error fallback actually runs.
+ */
+fun faviconUrl(host: String): String =
+    "https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&nfrp=2&size=64&url=https://$host"
 
 /** Scheme that marks a markdown link as "open this workspace file". */
 const val FILE_LINK_PREFIX = "console-file:"

@@ -1,6 +1,12 @@
 package com.console.mobile.feature.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -106,45 +112,59 @@ fun DeletedChatsSettings(onBack: () -> Unit) {
                         modifier = Modifier.fillMaxSize().padding(top = PageHeaderHeight),
                     )
                 } else {
-                    Column(
-                        modifier =
-                            Modifier
-                                .fillMaxSize()
-                                .verticalScroll(rememberScrollState())
-                                .padding(horizontal = 16.dp)
-                                .padding(top = PageHeaderHeight, bottom = PageBottomPadding),
+                    val cardColor = MaterialTheme.colorScheme.surfaceContainer
+                    val radius = NewTheme.CardRadius
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = PageHeaderHeight, bottom = PageBottomPadding),
                     ) {
-                        Section("${deleted.size} deleted chat${if (deleted.size == 1) "" else "s"}") {
-                            deleted.forEachIndexed { index, item ->
+                        item(key = "heading") {
+                            Text(
+                                "${deleted.size} deleted chat${if (deleted.size == 1) "" else "s"}",
+                                color = MaterialTheme.colorScheme.secondary,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(start = 12.dp, top = 22.dp, bottom = 8.dp),
+                            )
+                        }
+                        itemsIndexed(deleted, key = { _, it -> it.id }) { index, item ->
+                            val shape =
+                                RoundedCornerShape(
+                                    topStart = if (index == 0) radius else 0.dp,
+                                    topEnd = if (index == 0) radius else 0.dp,
+                                    bottomStart = if (index == deleted.lastIndex) radius else 0.dp,
+                                    bottomEnd = if (index == deleted.lastIndex) radius else 0.dp,
+                                )
+                            Column(modifier = Modifier.fillMaxWidth().clip(shape).background(cardColor)) {
                                 DeletedRow(item = item, busy = busyId == item.id || busyId == "all", onRestore = {
-                                    restore(
-                                        item.id,
-                                    )
-                                }, onDelete = {
-                                    val title = item.title
-                                    confirmAlert(
-                                        "Delete Chat Permanently",
-                                        "\"$title\" and its message history will be permanently deleted. This cannot be undone.",
-                                        listOf(
-                                            ConfirmButton("Cancel", cancel = true),
-                                            ConfirmButton("Delete", destructive = true, onPress = {
-                                                busyId = item.id
-                                                scope.launch {
-                                                    try {
-                                                        val targetServer = serverId ?: return@launch
-                                                        withContext(
-                                                            Dispatchers.IO,
-                                                        ) { AppContainer.sessionRepository.permanentlyDeleteSession(item.id, targetServer) }
-                                                    } catch (e: Exception) {
-                                                        confirmAlert("Failed", e.message ?: "Unable to delete chat.")
-                                                    } finally {
-                                                        busyId = null
+                                        restore(
+                                            item.id,
+                                        )
+                                    }, onDelete = {
+                                        val title = item.title
+                                        confirmAlert(
+                                            "Delete Chat Permanently",
+                                            "\"$title\" and its message history will be permanently deleted. This cannot be undone.",
+                                            listOf(
+                                                ConfirmButton("Cancel", cancel = true),
+                                                ConfirmButton("Delete", destructive = true, onPress = {
+                                                    busyId = item.id
+                                                    scope.launch {
+                                                        try {
+                                                            val targetServer = serverId ?: return@launch
+                                                            withContext(
+                                                                Dispatchers.IO,
+                                                            ) { AppContainer.sessionRepository.permanentlyDeleteSession(item.id, targetServer) }
+                                                        } catch (e: Exception) {
+                                                            confirmAlert("Failed", e.message ?: "Unable to delete chat.")
+                                                        } finally {
+                                                            busyId = null
+                                                        }
                                                     }
-                                                }
-                                            }),
-                                        ),
-                                    )
-                                })
+                                                }),
+                                            ),
+                                        )
+                                    })
                                 if (index < deleted.lastIndex) SectionDivider()
                             }
                         }
