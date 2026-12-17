@@ -923,7 +923,7 @@ private fun parseAlignments(separator: String): List<TableAlign> =
     }
 
 private val CODE_SPAN =
-    SpanStyle(color = NewTheme.CodeText, fontFamily = ConsoleMonoFamily, fontSize = 14.sp, background = NewTheme.CodeWash)
+    SpanStyle(color = NewTheme.CodeText, fontFamily = ConsoleMonoFamily, fontSize = 13.sp, background = NewTheme.CodeWash)
 private val CODE_MUTED_SPAN = CODE_SPAN.copy(color = NewTheme.TextMuted)
 private val MUTED_SPAN = SpanStyle(color = NewTheme.TextMuted)
 private val BOLD_SPAN = SpanStyle(fontWeight = FontWeight.Bold, color = NewTheme.TextPrimary)
