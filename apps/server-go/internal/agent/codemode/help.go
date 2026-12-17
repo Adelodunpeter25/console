@@ -37,7 +37,6 @@ var builtinCatalog = []builtinDoc{
 	{name: "list", group: "files", signature: "list(path, [{showHidden}])", doc: "List directory entries; a relative path is relative to the session project directory. Pass {showHidden:true} for dotfiles. Aliases: listDir."},
 
 	{name: "batchWrite", group: "files", signature: "batchWrite(files, [{stopOnError}])", doc: "Write many files at once; files is [{path, content}, ...]."},
-	{name: "memory", group: "session", signature: "memory(op, [opts])", doc: "Store and recall durable notes. op is store|recall|list|edit|delete; opts {content, tags, scope, query, id}."},
 
 	{name: "fetch", group: "web", signature: "fetch(url, [options])", doc: "Fetch a web page as markdown or text. Aliases: webFetch."},
 	{name: "webSearch", group: "web", signature: "webSearch(query, [options])", doc: "Search the web (DuckDuckGo/Brave)."},

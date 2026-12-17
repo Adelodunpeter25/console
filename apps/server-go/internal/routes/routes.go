@@ -26,7 +26,6 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/accounts"
-	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/memory"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/auth"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/db"
@@ -174,7 +173,6 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	runSvc = run.NewService(services.NewSessionService(cfg.DB))
 	runSvc.SetNotifications(cfg.Notifications)
 	runSvc.SetUsageStats(usageStats)
-	runSvc.SetMemories(memory.NewRegistry(""))
 	bashJobs := terminal.NewBashJobManager(cfg.Ports)
 	runSvc.SetBashJobs(bashJobs)
 	runSvc.SetPorts(cfg.Ports)

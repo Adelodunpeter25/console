@@ -229,7 +229,6 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	if header.ProjectID != nil {
 		projectID = *header.ProjectID
 	}
-	toolList = append(toolList, tools.NewMemoryTool(projectID, s.memoryRegistry()))
 	toolList = append(toolList, tools.NewReadChatTool(sessionID, s.sessions))
 	// writePlan is offered in plan mode only: it is the sole file write a
 	// read-only run may make, and in every other mode write_file does the job.

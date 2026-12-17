@@ -132,12 +132,6 @@ const bootstrapScript = `
         return await bridge.call({ tool: "batchWrite", input: input });
     };
 
-    // memory(op, [options]): op is store|recall|list|edit|delete.
-    globalThis.memory = async function(op, options) {
-        const input = typeof op === "object" && op !== null ? op : Object.assign({ op: String(op) }, options || {});
-        return await bridge.call({ tool: "memory", input: input });
-    };
-
     globalThis.render = async function(input) {
         return await bridge.call({ tool: "render", input: input });
     };

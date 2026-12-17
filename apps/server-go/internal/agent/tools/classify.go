@@ -70,8 +70,6 @@ func builtinLabel(name string) string {
 		return "Ask Question"
 	case "askMany":
 		return "Ask Questions"
-	case "memory":
-		return "Memory"
 	case "readChat":
 		return "Read Chat"
 	case "readSkill":
@@ -291,9 +289,7 @@ func ToolIconKey(name string) string {
 		return "globe"
 	case "render", "renderImage", "preview":
 		return "chart"
-	case "memory", "readChat":
-		// Cross-session recall: reading another chat is the same kind
-		// of act as recalling a stored memory.
+	case "readChat":
 		return "memory"
 	case "loadTools":
 		return "package"
@@ -345,19 +341,6 @@ func ToolCallSummary(name string, arguments json.RawMessage) string {
 			return codeTruncate(action+" "+id, 72)
 		}
 		return action
-	}
-	if name == "memory" {
-		op := str("op")
-		if op == "" {
-			op = "memory"
-		}
-		if q := str("query"); q != "" {
-			return codeTruncate(op+" \""+q+"\"", 72)
-		}
-		if c := str("content"); c != "" {
-			return codeTruncate(op+" \""+codeTruncate(c, 60)+"\"", 72)
-		}
-		return op
 	}
 	if name == "loadTools" {
 		return codeTruncate(str("group"), 72)

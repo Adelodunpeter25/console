@@ -15,7 +15,6 @@ import (
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/codemode"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
-	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/memory"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers"
@@ -95,7 +94,6 @@ type Service struct {
 	sessions   *services.SessionService
 	decisions  *Decisions
 	notify     *notification.Service
-	memories   *memory.Registry
 	bashJobs   *terminalsvc.BashJobManager
 	background *background.Manager
 	// automations backs the console.automation.* tools and the fire scanner
@@ -180,20 +178,6 @@ func (s *Service) SetNotifications(n *notification.Service) {
 	s.mu.Lock()
 	s.notify = n
 	s.mu.Unlock()
-}
-
-// SetMemories attaches the memory registry backing the per-run memory
-// tool (nil-safe when unset: the tool reports unavailable).
-func (s *Service) SetMemories(r *memory.Registry) {
-	s.mu.Lock()
-	s.memories = r
-	s.mu.Unlock()
-}
-
-func (s *Service) memoryRegistry() *memory.Registry {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.memories
 }
 
 // SetBashJobs attaches the background-job manager backing the per-run

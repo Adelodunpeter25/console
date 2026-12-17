@@ -276,7 +276,6 @@ func buildAgent(opts Options, dir string, task Task, browserMgr *browser.Manager
 			toolList = append(toolList, t)
 		}
 	}
-	toolList = append(toolList, tools.NewMemoryTool("", nil))
 	if task.Browser && browserMgr != nil && browseruseMgr != nil {
 		handler := browserMgr.HandlerFor("bench-" + task.ID)
 		toolList = append(toolList,
