@@ -149,7 +149,7 @@ fun CustomMarkdown(
             }
         }
         Column(Modifier.fillMaxWidth()) {
-            MdBlocks(blocks, color ?: NewTheme.TextPrimary, 15.sp, 22.sp, 6.dp, streaming)
+            MdBlocks(blocks, color ?: NewTheme.TextPrimary, 17.sp, 22.sp, 6.dp, streaming)
             // The cursor rides the last text-like block; only a non-text tail
             // (table, image, quote) needs the standalone caret below it.
             if (streaming && !blocks.lastOrNull().takesStreamingCursor()) {
@@ -919,7 +919,7 @@ private fun parseAlignments(separator: String): List<TableAlign> =
     }
 
 private val CODE_SPAN =
-    SpanStyle(color = NewTheme.CodeText, fontFamily = ConsoleMonoFamily, fontSize = 13.sp, background = NewTheme.CodeWash)
+    SpanStyle(color = NewTheme.CodeText, fontFamily = ConsoleMonoFamily, fontSize = 14.sp, background = NewTheme.CodeWash)
 private val CODE_MUTED_SPAN = CODE_SPAN.copy(color = NewTheme.TextMuted)
 private val MUTED_SPAN = SpanStyle(color = NewTheme.TextMuted)
 private val BOLD_SPAN = SpanStyle(fontWeight = FontWeight.Bold, color = NewTheme.TextPrimary)

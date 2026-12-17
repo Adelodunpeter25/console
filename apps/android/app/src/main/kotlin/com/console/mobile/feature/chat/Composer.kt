@@ -970,7 +970,7 @@ private fun ComposerInput(
                     textStyle =
                         androidx.compose.ui.text.TextStyle(
                             color = NewTheme.TextPrimary,
-                            fontSize = 14.sp,
+                            fontSize = 16.sp,
                             lineHeight = INPUT_LINE_HEIGHT,
                         ),
                     cursorBrush = SolidColor(NewTheme.Accent),
@@ -1009,7 +1009,7 @@ private fun ComposerInput(
                                 }
                             }
                             if (value.isEmpty()) {
-                                Text("Ask anything…", color = NewTheme.TextMuted, fontSize = 14.sp)
+                                Text("Ask anything…", color = NewTheme.TextMuted, fontSize = 16.sp)
                             }
                             innerTextField()
                         }

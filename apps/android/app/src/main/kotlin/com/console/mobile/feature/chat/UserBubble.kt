@@ -249,7 +249,7 @@ fun UserBubble(
                         Text(
                             displayContent,
                             color = NewTheme.OnUserBubble,
-                            fontSize = 16.sp,
+                            fontSize = 18.sp,
                             lineHeight = 23.sp,
                             maxLines = maxLines,
                             overflow = TextOverflow.Ellipsis,
@@ -272,7 +272,7 @@ fun UserBubble(
                             annotated,
                             inlineContent = inlineContent,
                             color = NewTheme.OnUserBubble,
-                            fontSize = 16.sp,
+                            fontSize = 18.sp,
                             lineHeight = 23.sp,
                             maxLines = maxLines,
                             overflow = TextOverflow.Ellipsis,
