@@ -548,18 +548,6 @@ fun ChatScreen(
                     onOpenTerminal = { jumpToProjectTab(MobileTab.Terminal) },
                     modifier = Modifier.align(Alignment.TopCenter),
                 )
-                if (chat.running) {
-                    androidx.compose.material3.LinearWavyProgressIndicator(
-                        color = NewTheme.Accent,
-                        trackColor = NewTheme.SurfaceContainerHighest,
-                        modifier =
-                            Modifier
-                                .align(Alignment.TopCenter)
-                                .padding(top = PageHeaderHeight - 4.dp)
-                                .padding(horizontal = 16.dp)
-                                .fillMaxWidth(),
-                    )
-                }
 
                 Box(
                     modifier =

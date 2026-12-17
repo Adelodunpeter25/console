@@ -1,6 +1,7 @@
 package com.console.mobile.feature.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -33,7 +34,6 @@ import com.console.mobile.core.util.formatRelativeTime
 import com.console.mobile.ui.components.ConfirmButton
 import com.console.mobile.ui.components.common.new.EmptyView
 import com.console.mobile.ui.components.common.new.TonalIconButton
-import com.console.mobile.ui.components.common.new.TonalButtonGroup
 import com.console.mobile.ui.components.common.new.LoadingState
 import com.console.mobile.ui.components.common.new.PageBottomPadding
 import com.console.mobile.ui.components.common.new.PageHeader
@@ -279,7 +279,7 @@ private fun DeletedRow(
                 LoadingIndicator(color = NewTheme.TextSecondary, modifier = Modifier.size(18.dp))
             }
         } else {
-            TonalButtonGroup {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TonalIconButton(onClick = onRestore) {
                 Icon(
                     TablerIcons.Outline.Restore,

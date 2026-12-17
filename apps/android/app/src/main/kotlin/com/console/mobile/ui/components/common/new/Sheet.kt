@@ -101,7 +101,7 @@ fun BaseSheet(
                 Modifier
                     .statusBarsPadding()
                     .padding(top = 12.dp)
-                    .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                    .clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp))
                     .background(containerColor)
                     .fillMaxWidth()
                     .navigationBarsPadding()

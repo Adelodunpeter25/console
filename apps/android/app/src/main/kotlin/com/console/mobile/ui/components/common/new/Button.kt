@@ -100,25 +100,6 @@ fun ActionButton(
 /** Set by [PageHeader] around its actions so their buttons join into one connected pill. */
 val LocalHeaderGroup = androidx.compose.runtime.compositionLocalOf { false }
 
-/** Related icon buttons joined into one pill: round outer ends, small inner corners. */
-@Composable
-fun TonalButtonGroup(
-    modifier: Modifier = Modifier,
-    content: @Composable RowScope.() -> Unit,
-) {
-    androidx.compose.runtime.CompositionLocalProvider(
-        LocalHeaderGroup provides true,
-        androidx.compose.material3.LocalMinimumInteractiveComponentSize provides androidx.compose.ui.unit.Dp.Unspecified,
-    ) {
-        Row(
-            modifier = modifier.clip(CircleShape).background(NewTheme.SurfaceContainerHighest),
-            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-            verticalAlignment = Alignment.CenterVertically,
-            content = content,
-        )
-    }
-}
-
 /** Tonal icon button with custom content; joins the header pill when inside one. */
 @Composable
 fun TonalIconButton(
@@ -134,8 +115,8 @@ fun TonalIconButton(
         shape = if (grouped) RoundedCornerShape(4.dp) else CircleShape,
         colors =
             IconButtonDefaults.filledTonalIconButtonColors(
-                containerColor = if (grouped) Color.Transparent else NewTheme.SurfaceContainerHighest,
-                disabledContainerColor = if (grouped) Color.Transparent else NewTheme.SurfaceContainerHighest,
+                containerColor = NewTheme.SurfaceContainerHighest,
+                disabledContainerColor = NewTheme.SurfaceContainerHighest,
             ),
         modifier = modifier.then(if (grouped) Modifier.size(width = 48.dp, height = 42.dp) else Modifier.size(40.dp)),
         content = content,

@@ -14,9 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.FloatingToolbarDefaults
-import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -54,7 +51,7 @@ enum class FloatingNavTab { Chats, PullRequests, Usage, Settings }
  */
 
 /** The bar's height; [FloatingBarClearance] in Header.kt is derived from it. */
-internal val NavBarHeight = 64.dp
+internal val NavBarHeight = 62.dp
 private val BarShape = CircleShape
 private val TabShape = CircleShape
 
@@ -65,37 +62,107 @@ fun FloatingNavBar(
     onSelectTab: (FloatingNavTab) -> Unit,
     onNewChat: () -> Unit,
     modifier: Modifier = Modifier,
-    @Suppress("UNUSED_PARAMETER") hazeState: HazeState? = null,
+    hazeState: HazeState? = null,
 ) {
-    Box(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-        contentAlignment = Alignment.Center,
+    BlurredBottomBar(modifier = modifier, hazeState = hazeState) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        HorizontalFloatingToolbar(
-            expanded = true,
-            colors =
-                FloatingToolbarDefaults.standardFloatingToolbarColors(
-                    toolbarContainerColor = NewTheme.Card,
-                    toolbarContentColor = NewTheme.TextPrimary,
-                ),
-            floatingActionButton = {
-                FloatingToolbarDefaults.StandardFloatingActionButton(
-                    onClick = onNewChat,
-                    containerColor = NewTheme.Field,
-                    contentColor = NewTheme.TextPrimary,
-                ) {
-                    Icon(TablerIcons.Outline.Edit, contentDescription = "New chat", modifier = Modifier.size(22.dp))
-                }
-            },
-            modifier = Modifier.height(NavBarHeight),
+        Row(
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .height(NavBarHeight)
+                    .shadow(12.dp, BarShape, ambientColor = Color.Black, spotColor = Color.Black)
+                    .clip(BarShape)
+                    .then(
+                        if (hazeState != null) {
+                            Modifier.hazeEffect(
+                                state = hazeState,
+                                style =
+                                    HazeStyle(
+                                        backgroundColor = NewTheme.Card,
+                                        tint = HazeTint(NewTheme.Card.copy(alpha = 0.72f)),
+                                        blurRadius = 20.dp,
+                                    ),
+                            )
+                        } else {
+                            Modifier.background(NewTheme.Card)
+                        },
+                    ).border(1.dp, NewTheme.CardBorder, BarShape)
+                    .padding(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            NavPillItem(TablerIcons.Outline.Message, "Chats", activeTab == FloatingNavTab.Chats) { onSelectTab(FloatingNavTab.Chats) }
-            NavPillItem(TablerIcons.Outline.GitPullRequest, "Pull Requests", activeTab == FloatingNavTab.PullRequests) {
-                onSelectTab(FloatingNavTab.PullRequests)
-            }
-            NavPillItem(TablerIcons.Outline.TrendingUp, "Usage", activeTab == FloatingNavTab.Usage) { onSelectTab(FloatingNavTab.Usage) }
-            NavPillItem(TablerIcons.Outline.Settings, "Settings", activeTab == FloatingNavTab.Settings) { onSelectTab(FloatingNavTab.Settings) }
+            NavPillItem(
+                icon = TablerIcons.Outline.Message,
+                contentDescription = "Chats",
+                selected = activeTab == FloatingNavTab.Chats,
+                onClick = { onSelectTab(FloatingNavTab.Chats) },
+                modifier = Modifier.weight(1f),
+            )
+            NavPillItem(
+                icon = TablerIcons.Outline.GitPullRequest,
+                contentDescription = "Pull Requests",
+                selected = activeTab == FloatingNavTab.PullRequests,
+                onClick = { onSelectTab(FloatingNavTab.PullRequests) },
+                modifier = Modifier.weight(1f),
+            )
+            NavPillItem(
+                icon = TablerIcons.Outline.TrendingUp,
+                contentDescription = "Usage",
+                selected = activeTab == FloatingNavTab.Usage,
+                onClick = { onSelectTab(FloatingNavTab.Usage) },
+                modifier = Modifier.weight(1f),
+            )
+            NavPillItem(
+                icon = TablerIcons.Outline.Settings,
+                contentDescription = "Settings",
+                selected = activeTab == FloatingNavTab.Settings,
+                onClick = { onSelectTab(FloatingNavTab.Settings) },
+                modifier = Modifier.weight(1f),
+            )
         }
+
+        val fabInteraction = remember { MutableInteractionSource() }
+        val fabPressed by fabInteraction.collectIsPressedAsState()
+        val fabScale by animateFloatAsState(
+            targetValue = if (fabPressed) 0.92f else 1f,
+            animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+            label = "newChatFabScale",
+        )
+        val fabShape = BarShape
+        Box(
+            modifier =
+                Modifier
+                    .size(NavBarHeight)
+                    .graphicsLayer {
+                        scaleX = fabScale
+                        scaleY = fabScale
+                    }.shadow(12.dp, fabShape, ambientColor = Color.Black, spotColor = Color.Black)
+                    .clip(fabShape)
+                    .background(NewTheme.Field)
+                    .border(1.dp, NewTheme.CardBorder, fabShape)
+                    .clickable(
+                        interactionSource = fabInteraction,
+                        indication = null,
+                        onClickLabel = "New chat",
+                        onClick = onNewChat,
+                    ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = TablerIcons.Outline.Edit,
+                contentDescription = "New chat",
+                tint = NewTheme.TextPrimary,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+    }
     }
 }
 
@@ -106,8 +173,8 @@ private fun NavPillItem(
     contentDescription: String,
     selected: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val modifier = Modifier.width(60.dp)
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(

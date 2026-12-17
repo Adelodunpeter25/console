@@ -121,9 +121,17 @@ fun PageHeader(
                 }
             }
             if (actions != null || showSettings) {
-                TonalButtonGroup(modifier = Modifier.padding(start = 12.dp)) {
-                    actions?.invoke(this)
+                CompositionLocalProvider(
+                    LocalHeaderGroup provides true,
+                    LocalMinimumInteractiveComponentSize provides Dp.Unspecified,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(start = 12.dp).clip(RoundedCornerShape(percent = 50)),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        actions?.invoke(this)
                     if (showSettings) HeaderIconButton(TablerIcons.Outline.Settings, "Settings", { onSettingsPress?.invoke() })
+                    }
                 }
             }
         }

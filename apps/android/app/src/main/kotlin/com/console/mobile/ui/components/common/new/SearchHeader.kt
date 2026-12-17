@@ -130,7 +130,7 @@ private fun SearchHeader(
                         focusedContainerColor = NewTheme.SurfaceContainerHighest,
                         unfocusedContainerColor = NewTheme.SurfaceContainerHighest,
                     ),
-                modifier = Modifier.weight(1f).height(48.dp).focusRequester(focusRequester),
+                modifier = Modifier.weight(1f).height(42.dp).focusRequester(focusRequester),
             )
         }
     }
