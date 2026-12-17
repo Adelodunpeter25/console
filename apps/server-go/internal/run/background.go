@@ -3,9 +3,11 @@ package run
 import (
 	"errors"
 	"fmt"
-	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/background"
 	"log/slog"
 	"strings"
+
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/background"
 )
 
 // backgroundContext claims completed detached work immediately before a
@@ -41,14 +43,28 @@ func (s *Service) renderBackgroundWork(sessionID string, completed []background.
 		if exitCode := item.Metadata["exit_code"]; exitCode != "" {
 			lines = append(lines, "Exit code: "+exitCode)
 		}
+		if name := item.Metadata["name"]; name != "" {
+			lines = append(lines, "Name: "+name)
+		}
+		if item.Kind == background.KindSubagent {
+			if id := item.Metadata["subagent_id"]; id != "" {
+				lines = append(lines, "Subagent ID: "+id)
+			}
+			if role := item.Metadata["role"]; role != "" {
+				lines = append(lines, "Role: "+role)
+			}
+			if item.ParentCallID != "" {
+				lines = append(lines, "Parent tool call: "+item.ParentCallID)
+			}
+			if task := item.Metadata["prompt"]; task != "" {
+				lines = append(lines, "Task: "+task)
+			}
+		}
 		if item.Summary != "" {
 			lines = append(lines, "Summary: "+item.Summary)
 		}
 		if item.Error != "" {
 			lines = append(lines, "Error: "+item.Error)
-		}
-		if name := item.Metadata["name"]; name != "" {
-			lines = append(lines, "Name: "+name)
 		}
 		if ids := item.Metadata["session_ids"]; ids != "" {
 			lines = append(lines, "Sessions: "+ids)
@@ -102,6 +118,33 @@ func (s *Service) wakeContext(sessionID string) (string, []background.Work, bool
 		return "Background work was cancelled by the user while you were idle. Do not wait for it to complete.\n\n" + s.renderBackgroundWork(sessionID, items), items, true
 	}
 	return "Background work finished while you were idle. Review the results and continue the task.\n\n" + s.renderBackgroundWork(sessionID, items), items, true
+}
+
+// subagentEndEvent closes a subagent row on the wake turn. A subagent that
+// outlived its parent run may have lost its lifecycle frame when that run's
+// hub closed; the wake is the first new stream both clients can see.
+func subagentEndEvent(work background.Work) *loop.Event {
+	if work.Kind != background.KindSubagent || work.Status == background.StatusRunning {
+		return nil
+	}
+	id := work.Metadata["subagent_id"]
+	if id == "" {
+		return nil
+	}
+	status := ""
+	switch work.Status {
+	case background.StatusCompleted:
+		status = "completed"
+	case background.StatusFailed, background.StatusTimedOut:
+		status = "error"
+	case background.StatusCancelled:
+		status = "aborted"
+	default:
+		return nil
+	}
+	return &loop.Event{Kind: loop.EventSubagentEnd, Subagent: loop.SubagentEndInfo{
+		SubagentID: id, Status: status, Summary: work.Summary, Error: work.Error,
+	}}
 }
 
 func allCancelled(items []background.Work) bool {

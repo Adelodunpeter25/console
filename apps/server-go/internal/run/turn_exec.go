@@ -325,8 +325,14 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		ApprovalMode: mode,
 		CurrentMode:  func() permissions.Mode { return executor.Mode() },
 		Guard:        guard,
-		OnEvent:      hub.Broadcast,
-		Usage:        usage,
+		// Detached subagents can finish after this run's hub closes. Route
+		// their lifecycle events to whichever run owns the session then.
+		OnEvent: func(e loop.Event) {
+			if live := s.Hub(sessionID); live != nil {
+				live.Broadcast(e)
+			}
+		},
+		Usage: usage,
 	}))
 	registry = tools.NewRegistry(toolList...)
 	// MCP servers load on demand through loadTools (kept for subagents and
@@ -430,6 +436,11 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 	agent.StripImages = stripImages
 
 	if dto.Synthetic {
+		for _, work := range dto.woken {
+			if end := subagentEndEvent(work); end != nil {
+				hub.Broadcast(*end)
+			}
+		}
 		hub.Broadcast(loop.Event{Kind: loop.EventBackgroundContinue, Text: wakeMessage(dto.woken), Message: dto.woken})
 		hub.Broadcast(loop.Event{Kind: loop.EventTurnStart})
 		s.notifyResumed(sessionID, wakeMessage(dto.woken))

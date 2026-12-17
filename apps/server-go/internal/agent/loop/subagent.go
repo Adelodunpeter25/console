@@ -101,14 +101,59 @@ type subagentInput struct {
 	Prompt     string `json:"prompt" jsonschema:"required,description=Clear, actionable task description for the subagent"`
 	Name       string `json:"name" jsonschema:"required,description=Name or identifier for the subagent to help differentiate it from other instances"`
 	Role       string `json:"role,omitempty" jsonschema:"description=Role or job title for the subagent (e.g. 'Codebase Inspector', 'Test Runner')"`
-	Background bool   `json:"background,omitempty" jsonschema:"description=Start the subagent in the background and continue immediately. The result is delivered through the background-work completion callback and the next parent model turn."`
+	Background *bool  `json:"background,omitempty" jsonschema:"description=Run in the background and return immediately (default). You are notified automatically when it finishes with its summary, so do not poll or wait. Set false only when you need the result inline before continuing."`
 	Model      string `json:"model,omitempty" jsonschema:"description=Model ID the subagent runs on, from the same provider as the parent run (see the model catalog). Omit to use the parent run's model."`
+}
+
+// subagentJob is the identity shared by a subagent's lifecycle events and its
+// detached background-work record. Both must use the same id so a completion
+// can be matched to the row the parent saw when the run started.
+type subagentJob struct {
+	ID     string
+	CallID string
+	Prompt string
+	Name   string
+	Role   string
+	Model  string
+}
+
+func newSubagentJob(callID, prompt, name, role, model string) subagentJob {
+	return subagentJob{
+		ID:     "subagent-" + newMessageID()[4:],
+		CallID: callID,
+		Prompt: prompt,
+		Name:   name,
+		Role:   role,
+		Model:  model,
+	}
+}
+
+func (j subagentJob) metadata() map[string]string {
+	meta := map[string]string{
+		"subagent_id":    j.ID,
+		"parent_call_id": j.CallID,
+		"name":           j.Name,
+		"role":           j.Role,
+		"prompt":         shortText(j.Prompt, 120),
+	}
+	if j.Model != "" {
+		meta["model"] = j.Model
+	}
+	return meta
+}
+
+func shortText(text string, max int) string {
+	runes := []rune(text)
+	if len(runes) <= max {
+		return text
+	}
+	return string(runes[:max]) + "…"
 }
 
 // NewSubagentTool builds the "subagent" tool. With a nil context it
 // returns the simulated response (no nested run).
 func NewSubagentTool(ctx *SubagentContext) tools.Tool {
-	inner := tools.NewTool("subagent", "Delegate a focused sub-task to an isolated subagent.", tools.TierRead,
+	inner := tools.NewTool("subagent", "Delegate a focused sub-task to an isolated subagent. It runs in the background by default; you are notified when it finishes, so do not poll or wait.", tools.TierRead,
 		func(ctx context.Context, in subagentInput) (any, error) {
 			return nil, tools.NewToolError("subagent requires call context")
 		})
@@ -142,11 +187,11 @@ func (t *subagentTool) ExecuteCall(ctx context.Context, call tools.ToolCall) (an
 	if t.context == nil {
 		return textResult(fmt.Sprintf("Subagent [%s] simulated run for: %q\n(No active provider attached to task tool context)", displayName, in.Prompt)), nil
 	}
-	model := strings.TrimSpace(in.Model)
-	if in.Background {
-		return t.context.startBackground(ctx, call.ID, in.Prompt, displayName, role, model)
+	job := newSubagentJob(call.ID, in.Prompt, displayName, role, strings.TrimSpace(in.Model))
+	if in.Background == nil || *in.Background {
+		return t.context.startBackground(ctx, job)
 	}
-	return t.context.runForeground(ctx, call.ID, in.Prompt, displayName, role, model)
+	return t.context.runForeground(ctx, job)
 }
 
 // subagentForegroundTimeout is how long a foreground subagent may hold the
@@ -159,10 +204,10 @@ const subagentForegroundTimeout = 2 * time.Minute
 // background work once subagentForegroundTimeout elapses. The run is detached
 // from the parent's cancellation only after promotion; while waiting, the
 // parent's ctx is watched so aborting the run still stops the subagent.
-func (c *SubagentContext) runForeground(ctx context.Context, parentCallID, prompt, name, role, model string) (any, error) {
+func (c *SubagentContext) runForeground(ctx context.Context, job subagentJob) (any, error) {
 	// Without background-work wiring there is nothing to promote to; run inline.
 	if c.BackgroundWork == nil || c.SessionID == "" {
-		return c.run(ctx, parentCallID, prompt, name, role, model)
+		return c.run(ctx, job)
 	}
 
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
@@ -173,7 +218,7 @@ func (c *SubagentContext) runForeground(ctx context.Context, parentCallID, promp
 	done := make(chan outcome, 1)
 	go func() {
 		defer crashreport.Recover()
-		result, err := c.run(runCtx, parentCallID, prompt, name, role, model)
+		result, err := c.run(runCtx, job)
 		done <- outcome{result: result, err: err}
 	}()
 
@@ -182,43 +227,45 @@ func (c *SubagentContext) runForeground(ctx context.Context, parentCallID, promp
 	select {
 	case <-ctx.Done():
 		cancel()
-		return nil, tools.NewToolError("Subagent [%s] cancelled by user abort.", name)
+		return nil, tools.NewToolError("Subagent [%s] cancelled by user abort.", job.Name)
 	case out := <-done:
 		cancel()
 		return out.result, out.err
 	case <-timer.C:
 		work, err := c.BackgroundWork.Register(background.Options{
-			SessionID: c.SessionID, ParentRunID: c.ParentRunID, ParentCallID: parentCallID,
+			SessionID: c.SessionID, ParentRunID: c.ParentRunID, ParentCallID: job.CallID,
 			Kind:     background.KindSubagent,
-			Metadata: metadataWithModel(name, role, model),
+			Metadata: job.metadata(),
 		})
 		if err != nil {
 			cancel()
-			return nil, tools.NewToolError("Subagent [%s] could not be moved to the background: %v", name, err)
+			return nil, tools.NewToolError("Subagent [%s] could not be moved to the background: %v", job.Name, err)
 		}
 		if err := c.BackgroundWork.SetCancel(work.ID, cancel); err != nil {
 			cancel()
-			return nil, tools.NewToolError("Subagent [%s] could not be moved to the background: %v", name, err)
+			return nil, tools.NewToolError("Subagent [%s] could not be moved to the background: %v", job.Name, err)
 		}
 		go func() {
 			defer crashreport.Recover()
 			out := <-done
-			c.completeBackground(work.ID, runCtx, out.result, out.err)
+			c.completeBackground(work.ID, job, runCtx, out.result, out.err)
 		}()
 		return textResult(fmt.Sprintf(
-			"Subagent [%s] was still running after %s, so it was moved to the background instead of blocking.\nBackground work: %s\nThe result will be delivered when the parent is ready for a later turn.",
-			name, subagentForegroundTimeout, work.ID)), nil
+			"Subagent [%s] was still running after %s, so it was moved to the background.\nBackground work: %s\nYou are notified automatically when it finishes; do not poll or wait.",
+			job.Name, subagentForegroundTimeout, work.ID)), nil
 	}
 }
 
-func (c *SubagentContext) startBackground(ctx context.Context, parentCallID, prompt, name, role, model string) (any, error) {
+func (c *SubagentContext) startBackground(ctx context.Context, job subagentJob) (any, error) {
 	if c.BackgroundWork == nil || c.SessionID == "" {
-		return nil, tools.NewToolError("Background subagents are not available in this context.")
+		// No manager to deliver a later notice through: wait inline instead of
+		// starting work whose result would never reach the parent.
+		return c.run(ctx, job)
 	}
 	work, err := c.BackgroundWork.Register(background.Options{
-		SessionID: c.SessionID, ParentRunID: c.ParentRunID, ParentCallID: parentCallID,
+		SessionID: c.SessionID, ParentRunID: c.ParentRunID, ParentCallID: job.CallID,
 		Kind:     background.KindSubagent,
-		Metadata: metadataWithModel(name, role, model),
+		Metadata: job.metadata(),
 	})
 	if err != nil {
 		return nil, tools.NewToolError("Could not start background subagent: %v", err)
@@ -230,16 +277,18 @@ func (c *SubagentContext) startBackground(ctx context.Context, parentCallID, pro
 	}
 	go func() {
 		defer crashreport.Recover()
-		result, runErr := c.run(childCtx, parentCallID, prompt, name, role, model)
-		c.completeBackground(work.ID, childCtx, result, runErr)
+		result, runErr := c.run(childCtx, job)
+		c.completeBackground(work.ID, job, childCtx, result, runErr)
 	}()
-	return textResult(fmt.Sprintf("Started background subagent [%s].\nBackground work: %s\nThe result will be delivered when the parent is ready for a later turn.", name, work.ID)), nil
+	return textResult(fmt.Sprintf(
+		"Started background subagent [%s] (%s).\nBackground work: %s\nYou are notified automatically when it finishes with its summary; do not poll or wait. Keep working or end your turn.",
+		job.Name, job.ID, work.ID)), nil
 }
 
 // completeBackground records a detached subagent run's terminal state. The
 // nested runner already emitted the detailed lifecycle events; the manager
 // owns the compact completion callback delivered to the parent.
-func (c *SubagentContext) completeBackground(workID string, ctx context.Context, result any, runErr error) {
+func (c *SubagentContext) completeBackground(workID string, job subagentJob, ctx context.Context, result any, runErr error) {
 	status := background.StatusCompleted
 	summary := subagentSummary(result)
 	failure := ""
@@ -253,29 +302,18 @@ func (c *SubagentContext) completeBackground(workID string, ctx context.Context,
 		}
 		summary = ""
 	}
-	_, _ = c.BackgroundWork.Complete(workID, c.SessionID, status, summary, failure,
-		map[string]string{"subagent_id": workID})
+	_, _ = c.BackgroundWork.Complete(workID, c.SessionID, status, summary, failure, job.metadata())
 }
 
-// metadataWithModel returns the background-work metadata for a subagent,
-// carrying the model override only when one was requested.
-func metadataWithModel(name, role, model string) map[string]string {
-	if model == "" {
-		return map[string]string{"name": name, "role": role}
-	}
-	return map[string]string{"name": name, "role": role, "model": model}
-}
-
-func (c *SubagentContext) run(ctx context.Context, parentCallID, prompt, name, role, model string) (any, error) {
-	subagentID := "subagent-" + newMessageID()[4:]
+func (c *SubagentContext) run(ctx context.Context, job subagentJob) (any, error) {
 	emit := func(kind EventKind, subagent any) {
 		if c.OnEvent != nil {
 			c.OnEvent(Event{Kind: kind, Subagent: subagent})
 		}
 	}
 	emit(EventSubagentStart, SubagentStartInfo{
-		SubagentID: subagentID, ParentToolCall: parentCallID,
-		Name: name, Role: role, Prompt: prompt, Model: model,
+		SubagentID: job.ID, ParentToolCall: job.CallID,
+		Name: job.Name, Role: job.Role, Prompt: job.Prompt, Model: job.Model,
 	})
 
 	source := c.Tools
@@ -304,13 +342,13 @@ func (c *SubagentContext) run(ctx context.Context, parentCallID, prompt, name, r
 	executor := NewExecutor(registry, mode)
 	executor.Guard = c.Guard
 	agent := New(c.Provider, executor, nil)
-	agent.SystemPrompt = fmt.Sprintf("You are a specialized subagent (%s). Execute the task thoroughly and summarize your findings cleanly.\n%s", role, c.SystemPrompt)
+	agent.SystemPrompt = fmt.Sprintf("You are a specialized subagent (%s). Execute the task thoroughly and summarize your findings cleanly.\n%s", job.Role, c.SystemPrompt)
 	agent.Setup = c.Setup
 	// An explicit per-call model overrides the parent run's; the provider
 	// stays the parent's, so the request rides the same credential.
 	agent.Model = c.Model
-	if model != "" {
-		agent.Model = model
+	if job.Model != "" {
+		agent.Model = job.Model
 	}
 	agent.AccountID = c.AccountID
 
@@ -321,9 +359,9 @@ func (c *SubagentContext) run(ctx context.Context, parentCallID, prompt, name, r
 	if c.ToolDefs != nil {
 		agent.ToolDefs = c.ToolDefs
 	}
-	events, err := agent.Run(ctx, randomSubSession(), prompt, agent.ToolDefs())
+	events, err := agent.Run(ctx, randomSubSession(), job.Prompt, agent.ToolDefs())
 	if err != nil {
-		emit(EventSubagentEnd, SubagentEndInfo{SubagentID: subagentID, Status: "error", Error: err.Error()})
+		emit(EventSubagentEnd, SubagentEndInfo{SubagentID: job.ID, Status: "error", Error: err.Error()})
 		return nil, err
 	}
 	var summary strings.Builder
@@ -334,10 +372,10 @@ func (c *SubagentContext) run(ctx context.Context, parentCallID, prompt, name, r
 		if !ok {
 			if err != nil {
 				if ctx.Err() != nil {
-					emit(EventSubagentEnd, SubagentEndInfo{SubagentID: subagentID, Status: "aborted", Summary: fmt.Sprintf("Subagent [%s] cancelled by user abort.", name), TotalTurns: totalTurns})
-					return fmt.Sprintf("Subagent [%s] cancelled by user abort.", name), tools.NewToolError("Subagent [%s] cancelled by user abort.", name)
+					emit(EventSubagentEnd, SubagentEndInfo{SubagentID: job.ID, Status: "aborted", Summary: fmt.Sprintf("Subagent [%s] cancelled by user abort.", job.Name), TotalTurns: totalTurns})
+					return fmt.Sprintf("Subagent [%s] cancelled by user abort.", job.Name), tools.NewToolError("Subagent [%s] cancelled by user abort.", job.Name)
 				}
-				emit(EventSubagentEnd, SubagentEndInfo{SubagentID: subagentID, Status: "error", Error: err.Error(), TotalTurns: totalTurns})
+				emit(EventSubagentEnd, SubagentEndInfo{SubagentID: job.ID, Status: "error", Error: err.Error(), TotalTurns: totalTurns})
 				return nil, err
 			}
 			break
@@ -350,7 +388,7 @@ func (c *SubagentContext) run(ctx context.Context, parentCallID, prompt, name, r
 				totalTurns = turnIndex + 1
 				callArgs[event.Call.ID] = jsonAny(event.Call.Arguments)
 				emit(EventSubagentActivity, SubagentActivityInfo{
-					SubagentID: subagentID, TurnIndex: turnIndex,
+					SubagentID: job.ID, TurnIndex: turnIndex,
 					ToolCallID: event.Call.ID, ToolName: event.Call.Name,
 					Args: callArgs[event.Call.ID], Status: "running",
 				})
@@ -364,7 +402,7 @@ func (c *SubagentContext) run(ctx context.Context, parentCallID, prompt, name, r
 					errText = fmt.Sprint(event.Result.Content)
 				}
 				emit(EventSubagentActivity, SubagentActivityInfo{
-					SubagentID: subagentID, TurnIndex: turnIndex,
+					SubagentID: job.ID, TurnIndex: turnIndex,
 					ToolCallID: event.Result.ToolCallID, ToolName: event.Result.ToolName,
 					Args: callArgs[event.Result.ToolCallID], Status: status, Error: errText,
 				})
@@ -376,8 +414,8 @@ func (c *SubagentContext) run(ctx context.Context, parentCallID, prompt, name, r
 	if final == "" {
 		final = "Subagent finished with no text output."
 	}
-	emit(EventSubagentEnd, SubagentEndInfo{SubagentID: subagentID, Status: "completed", Summary: final, TotalTurns: totalTurns})
-	return textResult(fmt.Sprintf("Subagent [%s] Completed Task:\n%s", name, final)), nil
+	emit(EventSubagentEnd, SubagentEndInfo{SubagentID: job.ID, Status: "completed", Summary: final, TotalTurns: totalTurns})
+	return textResult(fmt.Sprintf("Subagent [%s] Completed Task:\n%s", job.Name, final)), nil
 }
 
 // textResult wraps a formatted string as the MCP-style content array that is
