@@ -163,7 +163,11 @@ mod macos_host {
     use objc2_foundation::{
         MainThreadMarker, NSError, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString,
     };
-    use objc2_web_kit::{WKNavigationDelegate, WKWebView};
+    use objc2_foundation::{NSURL, NSURLResponse};
+    use objc2_web_kit::{
+        WKDownload, WKDownloadDelegate, WKNavigationDelegate, WKNavigationResponse,
+        WKNavigationResponsePolicy, WKWebView,
+    };
     use wry::WebViewExtMacOS;
     use wry::dpi::{LogicalPosition, LogicalSize};
 
@@ -174,6 +178,58 @@ mod macos_host {
         on_start: Box<dyn Fn()>,
         on_finish: Box<dyn Fn()>,
         on_error: Box<dyn Fn(NativeNavigationError)>,
+        // WKDownload only holds its delegate weakly.
+        download_delegate: Retained<ConsoleDownloadDelegate>,
+    }
+
+    define_class!(
+        #[unsafe(super(objc2::runtime::NSObject))]
+        #[thread_kind = MainThreadOnly]
+        pub(super) struct ConsoleDownloadDelegate;
+
+        impl ConsoleDownloadDelegate {
+            #[unsafe(method(download:decideDestinationUsingResponse:suggestedFilename:completionHandler:))]
+            fn decide_destination(
+                &self,
+                _download: &WKDownload,
+                _response: &NSURLResponse,
+                suggested_filename: &NSString,
+                handler: &block2::Block<dyn Fn(*const NSURL)>,
+            ) {
+                let name = std::path::Path::new(&suggested_filename.to_string())
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .filter(|name| !name.is_empty())
+                    .unwrap_or_else(|| "download".to_string());
+                let dir = std::env::var_os("HOME")
+                    .map(|home| std::path::PathBuf::from(home).join("Downloads"))
+                    .unwrap_or_else(std::env::temp_dir);
+                let _ = std::fs::create_dir_all(&dir);
+                let (stem, ext) = match name.rsplit_once('.') {
+                    Some((stem, ext)) if !stem.is_empty() => (stem.to_string(), format!(".{ext}")),
+                    _ => (name.clone(), String::new()),
+                };
+                let mut destination = dir.join(&name);
+                let mut counter = 1;
+                while destination.exists() {
+                    destination = dir.join(format!("{stem} ({counter}){ext}"));
+                    counter += 1;
+                }
+                let path = NSString::from_str(&destination.display().to_string());
+                let url = NSURL::fileURLWithPath_isDirectory(&path, false);
+                handler.call((Retained::as_ptr(&url),));
+            }
+        }
+
+        unsafe impl NSObjectProtocol for ConsoleDownloadDelegate {}
+        unsafe impl WKDownloadDelegate for ConsoleDownloadDelegate {}
+    );
+
+    impl ConsoleDownloadDelegate {
+        fn new(mtm: MainThreadMarker) -> Retained<Self> {
+            let delegate = Self::alloc(mtm).set_ivars(());
+            unsafe { msg_send![super(delegate), init] }
+        }
     }
 
     define_class!(
@@ -216,6 +272,50 @@ mod macos_host {
                 (self.ivars().on_error)(err);
             }
 
+            #[unsafe(method(webView:decidePolicyForNavigationResponse:decisionHandler:))]
+            fn decide_response_policy(
+                &self,
+                _webview: &WKWebView,
+                response: &WKNavigationResponse,
+                handler: &block2::Block<dyn Fn(WKNavigationResponsePolicy)>,
+            ) {
+                let attachment = unsafe {
+                    let http_response = response.response();
+                    let http: &AnyObject = &http_response;
+                    let is_http: bool =
+                        msg_send![http, respondsToSelector: objc2::sel!(valueForHTTPHeaderField:)];
+                    is_http && {
+                        let header: Option<Retained<NSString>> = msg_send![
+                            http,
+                            valueForHTTPHeaderField: &*NSString::from_str("Content-Disposition")
+                        ];
+                        header.is_some_and(|value| {
+                            value.to_string().trim_start().to_lowercase().starts_with("attachment")
+                        })
+                    }
+                };
+                let download = attachment || !unsafe { response.canShowMIMEType() };
+                handler.call((if download {
+                    WKNavigationResponsePolicy::Download
+                } else {
+                    WKNavigationResponsePolicy::Allow
+                },));
+            }
+
+            #[unsafe(method(webView:navigationResponse:didBecomeDownload:))]
+            fn response_became_download(
+                &self,
+                _webview: &WKWebView,
+                _response: &WKNavigationResponse,
+                download: &WKDownload,
+            ) {
+                unsafe {
+                    download.setDelegate(Some(ProtocolObject::from_ref(
+                        &*self.ivars().download_delegate,
+                    )));
+                }
+            }
+
             #[unsafe(method(webViewWebContentProcessDidTerminate:))]
             fn process_crashed(&self, _webview: &WKWebView) {
                 (self.ivars().on_error)(NativeNavigationError::process_crashed());
@@ -239,6 +339,7 @@ mod macos_host {
                 on_start,
                 on_finish,
                 on_error,
+                download_delegate: ConsoleDownloadDelegate::new(mtm),
             });
             let delegate: Retained<Self> = unsafe { msg_send![super(delegate), init] };
             unsafe {
