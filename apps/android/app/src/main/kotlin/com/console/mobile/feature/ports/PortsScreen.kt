@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -127,7 +127,7 @@ fun PortsScreen(
             actions = {
                 if (isLoading) {
                     Box(Modifier.size(width = 48.dp, height = 40.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = NewTheme.TextPrimary)
+                        LoadingIndicator(modifier = Modifier.size(16.dp), color = NewTheme.TextPrimary)
                     }
                 } else {
                     HeaderIconButton(
@@ -298,7 +298,7 @@ private fun PortRowItem(
             )
         }
         if (busy) {
-            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = NewTheme.TextSecondary)
+            LoadingIndicator(modifier = Modifier.size(14.dp), color = NewTheme.TextSecondary)
         } else {
             TintPill(
                 text = if (row.reachable) "Public" else "Connecting",

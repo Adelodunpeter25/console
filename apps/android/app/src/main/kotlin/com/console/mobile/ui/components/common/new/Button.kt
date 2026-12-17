@@ -108,8 +108,8 @@ fun TonalIconButton(
         shape = if (grouped) RoundedCornerShape(4.dp) else CircleShape,
         colors =
             IconButtonDefaults.filledTonalIconButtonColors(
-                containerColor = NewTheme.SurfaceContainerHighest,
-                disabledContainerColor = NewTheme.SurfaceContainerHighest,
+                containerColor = if (grouped) Color.Transparent else NewTheme.SurfaceContainerHighest,
+                disabledContainerColor = if (grouped) Color.Transparent else NewTheme.SurfaceContainerHighest,
             ),
         modifier = modifier.then(if (grouped) Modifier.size(width = 48.dp, height = 42.dp) else Modifier.size(40.dp)),
         content = content,

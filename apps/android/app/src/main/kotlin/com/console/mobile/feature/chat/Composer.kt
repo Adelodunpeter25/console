@@ -1034,9 +1034,8 @@ private fun ComposerInput(
                                         }.size(12.dp),
                             ) {
                                 if (seg.state == MentionChipState.Uploading) {
-                                    androidx.compose.material3.CircularProgressIndicator(
+                                    androidx.compose.material3.LoadingIndicator(
                                         modifier = Modifier.size(12.dp),
-                                        strokeWidth = 2.dp,
                                         color = MentionAccent,
                                     )
                                 } else if (seg.state == MentionChipState.Failed) {
@@ -1260,10 +1259,9 @@ private fun DictationButton(
                     modifier = Modifier.size(SEND_SIZE),
                     contentAlignment = Alignment.Center,
                 ) {
-                    androidx.compose.material3.CircularProgressIndicator(
+                    androidx.compose.material3.LoadingIndicator(
                         color = NewTheme.TextSecondary,
                         modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp,
                     )
                 }
             }

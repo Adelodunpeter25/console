@@ -257,7 +257,7 @@ private fun PromptEditorForm(
         if (!isGlobal) {
             val effectiveProjectId = projectId.ifBlank { options.firstOrNull()?.id.orEmpty() }
             val selectedProject = options.firstOrNull { it.id == effectiveProjectId }
-            SectionCard {
+            SectionCard(modifier = Modifier.padding(top = 16.dp)) {
                 OptionRow(
                     title =
                         selectedProject?.name?.ifBlank { selectedProject.path }

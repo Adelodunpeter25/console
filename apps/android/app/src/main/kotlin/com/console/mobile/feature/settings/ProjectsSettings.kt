@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -168,7 +168,7 @@ private fun ProjectRow(
         }
         TonalIconButton(onClick = onDelete, enabled = !busy, modifier = Modifier.size(40.dp)) {
             if (busy) {
-                CircularProgressIndicator(color = NewTheme.Danger, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                LoadingIndicator(color = NewTheme.Danger, modifier = Modifier.size(16.dp))
             } else {
                 Icon(TablerIcons.Outline.Trash, contentDescription = "Remove", tint = NewTheme.Danger, modifier = Modifier.size(20.dp))
             }

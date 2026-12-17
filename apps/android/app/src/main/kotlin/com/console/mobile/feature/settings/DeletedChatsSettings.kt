@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -275,7 +275,7 @@ private fun DeletedRow(
         }
         if (busy) {
             Box(modifier = Modifier.size(80.dp), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = NewTheme.TextSecondary, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                LoadingIndicator(color = NewTheme.TextSecondary, modifier = Modifier.size(18.dp))
             }
         } else {
             TonalIconButton(onClick = onRestore, modifier = Modifier.size(40.dp)) {

@@ -20,7 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -309,7 +309,7 @@ fun PendingFileStrip(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (file.uploading) {
-                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                    LoadingIndicator(modifier = Modifier.size(14.dp),)
                 } else {
                     Icon(TablerIcons.Outline.FileText, contentDescription = null, tint = NewTheme.TextMuted, modifier = Modifier.size(16.dp))
                 }

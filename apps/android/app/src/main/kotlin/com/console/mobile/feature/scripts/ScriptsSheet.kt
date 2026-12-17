@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -101,9 +101,8 @@ fun ScriptsSheet(
                 modifier = Modifier.size(40.dp),
             ) {
                 if (state.loading) {
-                    CircularProgressIndicator(
+                    LoadingIndicator(
                         modifier = Modifier.size(14.dp),
-                        strokeWidth = 2.dp,
                         color = NewTheme.TextPrimary,
                     )
                 } else {
@@ -257,9 +256,8 @@ private fun ScriptRowItem(
             }
             when {
                 view.starting ->
-                    CircularProgressIndicator(
+                    LoadingIndicator(
                         color = NewTheme.TextSecondary,
-                        strokeWidth = 2.dp,
                         modifier = Modifier.size(16.dp),
                     )
                 view.isRunning ->

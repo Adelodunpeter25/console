@@ -1,5 +1,6 @@
 package com.console.mobile.ui.components.common.new
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.compositionLocalOf
@@ -119,9 +121,16 @@ fun PageHeader(
                 }
             }
             if (actions != null || showSettings) {
-                CompositionLocalProvider(LocalHeaderGroup provides true) {
+                CompositionLocalProvider(
+                    LocalHeaderGroup provides true,
+                    LocalMinimumInteractiveComponentSize provides Dp.Unspecified,
+                ) {
                     Row(
-                        modifier = Modifier.padding(start = 12.dp).clip(RoundedCornerShape(percent = 50)),
+                        modifier =
+                            Modifier
+                                .padding(start = 12.dp)
+                                .clip(RoundedCornerShape(percent = 50))
+                                .background(NewTheme.SurfaceContainerHighest),
                         horizontalArrangement = Arrangement.spacedBy(0.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

@@ -525,7 +525,6 @@ fun HomeScreen(
                                 icon = TablerIcons.Outline.Search,
                                 contentDescription = "Search threads",
                                 onClick = { searchOpen = true },
-                                modifier = Modifier.padding(end = 4.dp),
                             )
                         },
                     )
