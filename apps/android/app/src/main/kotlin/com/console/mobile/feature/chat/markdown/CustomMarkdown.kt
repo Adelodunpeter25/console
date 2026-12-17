@@ -150,7 +150,7 @@ fun CustomMarkdown(
             }
         }
         Column(Modifier.fillMaxWidth()) {
-            MdBlocks(blocks, color ?: NewTheme.TextPrimary, 17.sp, 22.sp, 6.dp, streaming)
+            MdBlocks(blocks, color ?: NewTheme.TextPrimary, 16.sp, 22.sp, 6.dp, streaming)
             // The cursor rides the last text-like block; only a non-text tail
             // (table, image, quote) needs the standalone caret below it.
             if (streaming && !blocks.lastOrNull().takesStreamingCursor()) {
