@@ -154,6 +154,7 @@ fun DeletedChatsSettings(onBack: () -> Unit) {
             PageHeader(
                 title = "Deleted Chats",
                 subtitle = serverName,
+                groupActions = false,
                 blurred = true,
                 onBack = onBack,
                 actions =

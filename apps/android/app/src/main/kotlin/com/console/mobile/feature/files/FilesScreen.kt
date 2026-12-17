@@ -430,6 +430,7 @@ fun FilesScreen(onBack: () -> Unit) {
                 PageHeader(
                     title = fileName,
                     subtitle = subtitle,
+                    groupActions = false,
                     blurred = true,
                     backgroundColor = NewTheme.Black,
                     onBack = { preview.clearSelection() },
@@ -603,6 +604,7 @@ fun FilesScreen(onBack: () -> Unit) {
                 PageHeader(
                     title = "Files",
                     subtitle = context.project?.name,
+                    groupActions = false,
                     blurred = true,
                     backgroundColor = NewTheme.Black,
                     onBack = onBack,

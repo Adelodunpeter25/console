@@ -71,6 +71,7 @@ fun PageHeader(
     subtitle: String? = null,
     onBack: (() -> Unit)? = null,
     showSettings: Boolean = false,
+    groupActions: Boolean = true,
     onSettingsPress: (() -> Unit)? = null,
     blurred: Boolean = false,
     backgroundColor: Color = NewTheme.Background,
@@ -122,15 +123,19 @@ fun PageHeader(
             }
             if (actions != null || showSettings) {
                 CompositionLocalProvider(
-                    LocalHeaderGroup provides true,
+                    LocalHeaderGroup provides groupActions,
                     LocalMinimumInteractiveComponentSize provides Dp.Unspecified,
                 ) {
                     Row(
-                        modifier = Modifier.padding(start = 12.dp).clip(RoundedCornerShape(percent = 50)),
+                        modifier =
+                            Modifier
+                                .padding(start = 12.dp)
+                                .then(if (groupActions) Modifier.clip(RoundedCornerShape(percent = 50)) else Modifier),
+                        horizontalArrangement = if (groupActions) Arrangement.Start else Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         actions?.invoke(this)
-                    if (showSettings) HeaderIconButton(TablerIcons.Outline.Settings, "Settings", { onSettingsPress?.invoke() })
+                        if (showSettings) HeaderIconButton(TablerIcons.Outline.Settings, "Settings", { onSettingsPress?.invoke() })
                     }
                 }
             }
