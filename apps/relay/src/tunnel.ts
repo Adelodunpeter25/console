@@ -53,13 +53,14 @@ export class Tunnel extends DurableObject {
 		const parts = url.pathname.split("/"); // ["", "connect", name] or ["", name, ...rest]
 		if (parts[1] === "connect") return this.acceptServer(request);
 
-		// /<name>/p/<port>/... targets a forwarded port; anything else is the console server itself.
-		const port = parts[2] === "p" && /^\d{1,5}$/.test(parts[3] ?? "") ? Number(parts[3]) : undefined;
-		const prefix = port === undefined ? `/${parts[1]}` : `/${parts[1]}/p/${port}`;
+		// /<name>/p-<tag>/... targets a forwarded port; the tag is opaque to the relay.
+		// Anything else is the console server itself.
+		const tag = /^p-[0-9a-f]{8}$/.test(parts[2] ?? "") ? parts[2] : undefined;
+		const prefix = tag === undefined ? `/${parts[1]}` : `/${parts[1]}/${tag}`;
 		const path = (url.pathname.slice(prefix.length) || "/") + url.search;
 		return request.headers.get("upgrade")?.toLowerCase() === "websocket"
-			? this.proxyWebSocket(request, path, prefix, port)
-			: this.proxyHttp(request, path, prefix, port);
+			? this.proxyWebSocket(request, path, prefix, tag)
+			: this.proxyHttp(request, path, prefix, tag);
 	}
 
 	// ---- tunnel side (console server) ----
@@ -148,12 +149,12 @@ export class Tunnel extends DurableObject {
 
 	// ---- visitor side ----
 
-	private async proxyHttp(request: Request, path: string, prefix: string, port?: number): Promise<Response> {
+	private async proxyHttp(request: Request, path: string, prefix: string, tag?: string): Promise<Response> {
 		if (!this.server()) return new Response("tunnel offline", { status: 502 });
 		const sid = this.newSid();
 		const done = new Promise<Response>((resolve, reject) => this.pending.set(sid, { resolve, reject }));
 
-		this.send(T.REQ, sid, json({ method: request.method, path, port, headers: forwardHeaders(request, prefix) }));
+		this.send(T.REQ, sid, json({ method: request.method, path, tag, headers: forwardHeaders(request, prefix) }));
 		if (request.body) {
 			const reader = request.body.getReader();
 			try {
@@ -180,12 +181,12 @@ export class Tunnel extends DurableObject {
 		}
 	}
 
-	private proxyWebSocket(request: Request, path: string, prefix: string, port?: number): Response {
+	private proxyWebSocket(request: Request, path: string, prefix: string, tag?: string): Response {
 		if (!this.server()) return new Response("tunnel offline", { status: 502 });
 		const sid = this.newSid();
 		const pair = new WebSocketPair();
 		this.ctx.acceptWebSocket(pair[1], [`c${sid}`]);
-		this.send(T.WS_OPEN, sid, json({ path, port, headers: forwardHeaders(request, prefix) }));
+		this.send(T.WS_OPEN, sid, json({ path, tag, headers: forwardHeaders(request, prefix) }));
 		return new Response(null, { status: 101, webSocket: pair[0] });
 	}
 

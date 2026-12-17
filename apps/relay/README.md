@@ -15,16 +15,16 @@ The server must send `ping` text frames to keep idle sockets alive (answered wit
 ## Frames (binary WebSocket messages, `[type u8][stream id u32 BE][payload]`)
 | type | name    | payload |
 |------|---------|---------|
-| 1 | REQ     | json `{method, path, port?, headers:[[k,v]]}` (path includes query, prefix stripped; `port` set for `/<name>/p/<port>/...`, absent = the console server itself) |
+| 1 | REQ     | json `{method, path, tag?, headers:[[k,v]]}` (path includes query, prefix stripped; `tag` is set for `/<name>/p-<tag>/...`, absent = the console server itself) |
 | 2 | DATA    | body bytes (<=256 KiB) |
 | 3 | END     | end of body |
 | 4 | RES     | json `{status, headers:[[k,v]]}`, then DATA..., END |
-| 5 | WS_OPEN | json `{path, port?, headers}`: a visitor opened a websocket |
+| 5 | WS_OPEN | json `{path, tag?, headers}`: a visitor opened a websocket |
 | 6/7 | WS_TEXT / WS_BIN | websocket message, either direction |
 | 8 | CLOSE   | json `{code, reason}`, either direction |
 | 9 | RESET   | utf-8 error; aborts the stream |
 
-Every forwarded port gets a URL: `https://relay.<account>.workers.dev/<name>/p/<port>/`. (workers.dev has no per-name subdomains, so ports are path-based; apps must honour `x-forwarded-prefix`, or a custom domain with wildcard routes can replace this later.)
+Every forwarded port gets an unguessable URL: `https://relay.<account>.workers.dev/<name>/p-<tag>/`. The tag is an HMAC of the port under the tunnel token, computed by the console server, which only answers tags of ports it has forwarded. (workers.dev has no per-name subdomains, so ports are path-based; apps must honour `x-forwarded-prefix`. A custom domain with wildcard routes would remove that limit.)
 
 Forwarded requests carry `x-forwarded-prefix: /<name>` so the server can build correct URLs.
 The payloads are opaque to the relay, so an end-to-end encryption layer can be added later.

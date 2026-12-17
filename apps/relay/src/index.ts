@@ -74,7 +74,7 @@ export default {
 
 		// /<name>/...: a visitor.
 		if (validName(first)) {
-			if (url.pathname === `/${first}` || /^\/[^/]+\/p\/\d{1,5}$/.test(url.pathname)) return Response.redirect(`${url.origin}${url.pathname}/${url.search}`, 308);
+			if (url.pathname === `/${first}` || /^\/[^/]+\/p-[0-9a-f]{8}$/.test(url.pathname)) return Response.redirect(`${url.origin}${url.pathname}/${url.search}`, 308);
 			const res = await stub(first).fetch(request);
 			// Where the request entered Cloudflare, to compare with x-relay-do.
 			const cf = (request as Request & { cf?: IncomingRequestCfProperties }).cf;

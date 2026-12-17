@@ -36,6 +36,8 @@ type Manager struct {
 	Dir string
 	// Target is the local address traffic is forwarded to, as host:port.
 	Target string
+	// Ports lists the forwarded local ports the relay may reach.
+	Ports func() []int
 	// Name is the name to ask for on first registration. Optional; empty
 	// lets the relay generate one. Ignored once an identity is stored.
 	Name string
@@ -71,6 +73,17 @@ func (m *Manager) URL() string {
 		return ""
 	}
 	return m.identity.URL
+}
+
+// PortURL is the public address of a forwarded port, or "" until the tunnel
+// has a URL. The tag is derived from the token, so it cannot be guessed.
+func (m *Manager) PortURL(port int) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.identity == nil {
+		return ""
+	}
+	return m.identity.URL + "/" + PortTag(m.identity.Token, port) + "/"
 }
 
 // Start registers on the first run, then serves in the background until
@@ -150,7 +163,7 @@ func (m *Manager) supervise(ctx context.Context, store Store) {
 
 		connectedAt := time.Time{}
 		sess := newSession(sessionConfig{
-			api: m.api, name: id.Name, token: id.Token, target: m.Target, log: m.log(),
+			api: m.api, name: id.Name, token: id.Token, target: m.Target, ports: m.Ports, log: m.log(),
 			onAttached: func() {
 				connectedAt = time.Now()
 				m.log().Info("relay connected", "url", id.URL)

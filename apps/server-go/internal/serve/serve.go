@@ -33,6 +33,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/usagestats"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/sysproc"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/tunnel"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/tunnel/cfrelay"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/tunnel/opentunnel"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
@@ -331,7 +332,7 @@ func Run() error {
 	// Remote access: a permanent public HTTPS address through OpenTunnel,
 	// created on the first start and resumed on every later one. A tunnel that
 	// cannot be reached never stops the server; it keeps retrying.
-	stopTunnel := startRemoteAccess(addr)
+	stopTunnel := startRemoteAccess(addr, ports)
 	defer stopTunnel()
 
 	quit := make(chan os.Signal, 1)
@@ -366,7 +367,7 @@ func remoteAccessDisabled() bool {
 // (or opentunnel, off, false, no, disabled) asks for OpenTunnel, and a failed
 // iroh start falls back to it. CONSOLE_REMOTE=off skips remote access;
 // CONSOLE_TUNNEL_API points OpenTunnel elsewhere.
-func startRemoteAccess(listenAddr string) func() {
+func startRemoteAccess(listenAddr string, ports *terminal.PortRegistry) func() {
 	if remoteAccessDisabled() {
 		slog.Info("remote access is off (CONSOLE_REMOTE)")
 		return func() {}
@@ -379,6 +380,7 @@ func startRemoteAccess(listenAddr string) func() {
 	}
 	target := net.JoinHostPort("127.0.0.1", port)
 	dir := filepath.Join(utils.ConsoleStorageDir(), "tunnel")
+	stopRelay := startPortRelay(dir, target, ports)
 	if tunnel.IrohSelected() {
 		stopIroh, err := tunnel.StartIroh(dir, target, func(id string) {
 			// Record the backend before announcing readiness, so a pairing
@@ -392,13 +394,49 @@ func startRemoteAccess(listenAddr string) func() {
 				stopWebhookTunnel = startOpenTunnel(dir, target, false)
 			}
 			return func() {
+				stopRelay()
 				stopWebhookTunnel()
 				stopIroh()
 			}
 		}
 		slog.Warn("iroh unavailable, falling back to OpenTunnel", "error", err)
 	}
-	return startOpenTunnel(dir, target, true)
+	stopOpen := startOpenTunnel(dir, target, true)
+	return func() {
+		stopRelay()
+		stopOpen()
+	}
+}
+
+// startPortRelay gives every forwarded port a public URL through the relay
+// Worker in apps/relay. It is opt-in: CONSOLE_RELAY_API names the deployed
+// relay, and CONSOLE_RELAY_NAME asks for a name on the first run.
+func startPortRelay(dir, target string, ports *terminal.PortRegistry) func() {
+	api := os.Getenv("CONSOLE_RELAY_API")
+	if api == "" {
+		return func() {}
+	}
+	manager := &cfrelay.Manager{
+		API:    api,
+		Name:   os.Getenv("CONSOLE_RELAY_NAME"),
+		Dir:    filepath.Join(dir, "relay"),
+		Target: target,
+		Logger: slog.Default(),
+		Ports: func() []int {
+			var out []int
+			for _, p := range ports.List("localhost", "") {
+				out = append(out, p.Port)
+			}
+			return out
+		},
+		OnReady:   func(url string) { slog.Info("port relay ready", "url", url) },
+		OnFailure: func(err error) { slog.Warn("port relay stopped", "error", err) },
+	}
+	if err := manager.Start(context.Background()); err != nil {
+		slog.Warn("port relay is unavailable", "error", err)
+		return func() {}
+	}
+	return manager.Close
 }
 
 func webhookTunnelEnabled() bool {

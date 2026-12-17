@@ -48,7 +48,7 @@ func decodeFrame(msg []byte) (kind byte, sid uint32, payload []byte, err error) 
 type requestHead struct {
 	Method  string      `json:"method"`
 	Path    string      `json:"path"`
-	Port    int         `json:"port,omitempty"`
+	Tag     string      `json:"tag,omitempty"`
 	Headers [][2]string `json:"headers"`
 }
 

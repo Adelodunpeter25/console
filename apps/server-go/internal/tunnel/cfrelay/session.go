@@ -2,6 +2,7 @@ package cfrelay
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"io"
@@ -44,6 +45,7 @@ type sessionConfig struct {
 	name       string
 	token      string
 	target     string
+	ports      func() []int
 	log        *slog.Logger
 	onAttached func()
 }
@@ -293,7 +295,12 @@ func (s *session) startRequest(sid uint32, payload []byte) {
 }
 
 func (s *session) serveRequest(ctx context.Context, sid uint32, head requestHead, body io.Reader) {
-	target := url.URL{Scheme: "http", Host: s.hostFor(head.Port)}
+	host, ok := s.hostFor(head.Tag)
+	if !ok {
+		_ = s.send(frameReset, sid, []byte("that port is not forwarded"))
+		return
+	}
+	target := url.URL{Scheme: "http", Host: host}
 	req, err := http.NewRequestWithContext(ctx, head.Method, target.String()+head.Path, body)
 	if err != nil {
 		_ = s.send(frameReset, sid, []byte("bad request"))
@@ -378,6 +385,11 @@ func (s *session) startWebSocket(sid uint32, payload []byte) {
 }
 
 func (s *session) serveWebSocket(ctx context.Context, sid uint32, head requestHead, st *stream) {
+	host, ok := s.hostFor(head.Tag)
+	if !ok {
+		_ = s.send(frameClose, sid, jsonBytes(closeBody{Code: websocket.ClosePolicyViolation, Reason: "that port is not forwarded"}))
+		return
+	}
 	header := http.Header{}
 	for _, h := range head.Headers {
 		switch strings.ToLower(h[0]) {
@@ -388,9 +400,9 @@ func (s *session) serveWebSocket(ctx context.Context, sid uint32, head requestHe
 	}
 	// The local server sees the request as coming from itself, as a browser
 	// on the same machine would.
-	header.Set("Origin", "http://"+s.hostFor(head.Port))
+	header.Set("Origin", "http://"+host)
 	dialer := websocket.Dialer{HandshakeTimeout: connectTimeout}
-	local, _, err := dialer.DialContext(ctx, "ws://"+s.hostFor(head.Port)+head.Path, header)
+	local, _, err := dialer.DialContext(ctx, "ws://"+host+head.Path, header)
 	if err != nil {
 		_ = s.send(frameClose, sid, jsonBytes(closeBody{Code: websocket.CloseInternalServerErr, Reason: "could not reach the console server"}))
 		return
@@ -450,12 +462,20 @@ func safeCloseCode(c int) int {
 	return websocket.CloseNormalClosure
 }
 
-// hostFor maps a forwarded port to loopback; port 0 is the console server itself.
-func (s *session) hostFor(port int) string {
-	if port <= 0 || port > 65535 {
-		return s.cfg.target
+// hostFor maps a request's tag to a local address: no tag is the console
+// server itself, a tag must match a currently forwarded port.
+func (s *session) hostFor(tag string) (string, bool) {
+	if tag == "" {
+		return s.cfg.target, true
 	}
-	return net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+	if s.cfg.ports != nil {
+		for _, p := range s.cfg.ports() {
+			if subtle.ConstantTimeCompare([]byte(PortTag(s.cfg.token, p)), []byte(tag)) == 1 {
+				return net.JoinHostPort("127.0.0.1", strconv.Itoa(p)), true
+			}
+		}
+	}
+	return "", false
 }
 
 func shortErr(err error) string {
