@@ -101,31 +101,6 @@ fun UsageSheet(
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
             )
         }
-        ActionButton(
-            text = "Compact now",
-            onClick = {
-                compactError = null
-                compacting = true
-                scope.launch {
-                    compactError = AppContainer.chatRepository.compact(sessionId)
-                    compacting = false
-                }
-            },
-            enabled = snapshot != null && !running,
-            loading = compacting,
-            compact = true,
-            modifier = Modifier.padding(horizontal = 4.dp),
-        )
-        val compactNote = compactError ?: if (running) "Wait for the current run to finish." else null
-        if (compactNote != null) {
-            Text(
-                compactNote,
-                color = NewTheme.TextMuted,
-                fontSize = 12.sp,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
-            )
-        }
-
         Text(
             "Usage limits",
             color = NewTheme.Accent,
@@ -161,6 +136,31 @@ fun UsageSheet(
                     }
                     LimitRow(limit)
                 }
+        }
+
+        ActionButton(
+            text = "Compact now",
+            onClick = {
+                compactError = null
+                compacting = true
+                scope.launch {
+                    compactError = AppContainer.chatRepository.compact(sessionId)
+                    compacting = false
+                }
+            },
+            enabled = snapshot != null && !running,
+            loading = compacting,
+            compact = true,
+            modifier = Modifier.padding(horizontal = 4.dp).padding(top = 22.dp),
+        )
+        val compactNote = compactError ?: if (running) "Wait for the current run to finish." else null
+        if (compactNote != null) {
+            Text(
+                compactNote,
+                color = NewTheme.TextMuted,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+            )
         }
     }
 }
