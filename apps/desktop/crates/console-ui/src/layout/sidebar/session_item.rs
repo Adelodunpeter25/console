@@ -430,9 +430,11 @@ impl RenderOnce for SidebarSessionItem {
 
             let branch = checkout.map(|(label, _)| label);
             let checkout_icon = checkout
-                .map(|(_, icon)| icon)
+                .as_ref()
+                .map(|(_, icon)| *icon)
                 .unwrap_or(IconName::GitBranch);
             let is_worktree = checkout.is_some_and(|(_, icon)| icon == IconName::GitBranch);
+            let checkout_label = if is_worktree { "Branch" } else { "Box" };
 
             let (status_label, status_color, status_mark) = match row_status {
                 sidebar::RowStatus::Running => ("Running", theme.accent, CardStatusMark::Spinner),
@@ -473,6 +475,7 @@ impl RenderOnce for SidebarSessionItem {
                     branch,
                     checkout_icon,
                     is_worktree,
+                    checkout_label,
                     status_label,
                     status_color,
                     status_mark,

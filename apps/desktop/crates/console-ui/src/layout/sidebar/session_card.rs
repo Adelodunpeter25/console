@@ -181,6 +181,7 @@ pub fn render_session_card_content(
     branch: Option<&str>,
     checkout_icon: IconName,
     is_worktree: bool,
+    checkout_label: &'static str,
     status_label: &str,
     status_color: Hsla,
     status_mark: CardStatusMark,
@@ -340,7 +341,7 @@ pub fn render_session_card_content(
                             .w(px(60.0))
                             .flex_none()
                             .text_color(theme.text_tertiary)
-                            .child("Branch"),
+                            .child(checkout_label),
                     )
                     .child(
                         div()
