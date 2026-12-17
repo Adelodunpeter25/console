@@ -60,6 +60,10 @@ pub fn detect_trigger(text: &str, cursor: usize) -> Option<ComposerTrigger> {
             || previous.is_some_and(|c| c.is_whitespace() || "([{<\"'".contains(c));
         if boundary
             && query.chars().all(valid_ref_search_character)
+            // A trailing space ends the ref token: it closes the popup after a
+            // picked `$slug ` insertion instead of re-triggering on the app's
+            // own text, and the popup reopens on the next keystroke.
+            && !query.ends_with(' ')
             && !(query.trim().chars().all(|c| c.is_ascii_digit()) && !query.trim().is_empty())
         {
             return Some(ComposerTrigger {
