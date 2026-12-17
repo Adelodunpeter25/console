@@ -120,7 +120,11 @@ internal fun McpEditorForm(
                     AppContainer.mcpRepository.saveServer(serverId ?: return@launch, payload.copy(id = id))
                 }
             saving = false
-            if (ok) onDone()
+            if (ok) {
+                onDone()
+            } else {
+                formError = AppContainer.mcpStateHolder.stateOf(serverId).error ?: "Failed to save MCP server"
+            }
         }
     }
 

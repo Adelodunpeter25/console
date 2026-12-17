@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.console.mobile.AppContainer
+import com.console.mobile.data.model.isConnected
 import com.console.mobile.data.store.collectFor
 import com.console.mobile.feature.settings.mcp.McpEditorForm
 import com.console.mobile.feature.settings.mcp.McpOAuthLauncher
@@ -72,10 +73,20 @@ fun McpSettings(onBack: () -> Unit) {
         // away while the browser is open must not close the callback listener.
         AppContainer.actionScope.launch {
             try {
-                McpOAuthLauncher.connectAndAuthorize(context, AppContainer.mcpRepository, owner, id)
+                val usesOAuth = mcpState.servers.firstOrNull { it.id == id }?.auth?.type == "oauth2"
+                if (usesOAuth) {
+                    McpOAuthLauncher.connectAndAuthorize(context, AppContainer.mcpRepository, owner, id)
+                } else {
+                    val settled =
+                        AppContainer.mcpRepository.startConnect(owner, id, null)
+                            ?: throw IllegalStateException("Could not start the MCP connection.")
+                    if (!settled.isConnected) {
+                        throw IllegalStateException(settled.error?.takeIf { it.isNotBlank() } ?: "Could not connect to the MCP server.")
+                    }
+                }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                confirmAlert("Sign-in failed", e.message ?: "Sign-in failed.")
+                confirmAlert("Connection failed", e.message ?: "Connection failed.")
             } finally {
                 connectingIds = connectingIds - id
                 AppContainer.mcpRepository.loadServers(owner)

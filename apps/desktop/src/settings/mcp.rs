@@ -458,6 +458,13 @@ impl McpTabState {
                 };
                 let client = app.read(cx).client_for_selected_server();
                 let entity_clone = entity.clone();
+                let is_oauth = entity
+                    .read(cx)
+                    .mcp
+                    .servers
+                    .iter()
+                    .find(|s| s.id == id)
+                    .is_some_and(|s| s.auth_type == McpAuthType::Oauth2);
                 // Optimistically set to Connecting
                 entity.update(cx, |this, cx| {
                     if let Some(s) = this.mcp.servers.iter_mut().find(|s| s.id == id) {
@@ -470,7 +477,9 @@ impl McpTabState {
                     // OAuth flow with a now-dead redirect port. Cancel it
                     // before binding a fresh loopback so the new redirect
                     // URI is the one the server actually uses.
-                    let _ = client.mcp.reset_auth(&id).await;
+                    if is_oauth {
+                        let _ = client.mcp.reset_auth(&id).await;
+                    }
                     // Client-owned loopback, bound before connect
                     // so the redirect URI is known up front. Falls
                     // back to server loopback when the bind fails.
