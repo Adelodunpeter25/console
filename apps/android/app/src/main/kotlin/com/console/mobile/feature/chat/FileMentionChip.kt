@@ -169,6 +169,7 @@ internal fun buildMentionVisual(
     modelMentions: List<com.console.mobile.core.util.ModelMention> = emptyList(),
     uploadingPaths: Set<String> = emptySet(),
     failedPaths: Set<String> = emptySet(),
+    uploadPercent: Map<String, Int> = emptyMap(),
 ): MentionVisual {
     val items = mutableListOf<MentionItem>()
     for (m in fileMentions) {
@@ -178,7 +179,13 @@ internal fun buildMentionVisual(
                 m.path in uploadingPaths -> MentionChipState.Uploading
                 else -> null
             }
-        items += MentionItem(m.range, m.path, m.path.trimEnd('/').substringAfterLast('/'), MentionKind.File, state = state)
+        val display =
+            if (state == MentionChipState.Uploading) {
+                "${m.path.trimEnd('/').substringAfterLast('/')} · ${uploadPercent[m.path] ?: 0}%"
+            } else {
+                m.path.trimEnd('/').substringAfterLast('/')
+            }
+        items += MentionItem(m.range, m.path, display, MentionKind.File, state = state)
     }
     // The `$`/`/` prefixes are payload, not display: the chip shows just
     // the slug/name while the underlying text keeps the prefix.

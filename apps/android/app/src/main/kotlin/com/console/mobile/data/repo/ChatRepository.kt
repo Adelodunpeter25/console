@@ -475,7 +475,12 @@ class ChatRepository(
                 try {
                     val path =
                         withContext(Dispatchers.IO) {
-                            api.uploadFile(sessionId, file.fileName, file.bytes, file.mimeType).path
+                            api.uploadFile(sessionId, file.fileName, file.bytes, file.mimeType) { sent ->
+                                val percent = (sent * 100 / file.bytes.size.coerceAtLeast(1)).coerceIn(0, 100)
+                                chats.update(sessionId) { current ->
+                                    current.copy(uploadPercent = current.uploadPercent + (placeholder to percent))
+                                }
+                            }.path
                         }
                     chats.update(sessionId) { current ->
                         val token = "@$placeholder "
@@ -488,6 +493,7 @@ class ChatRepository(
                         current.copy(
                             input = input,
                             uploadingMentions = current.uploadingMentions - placeholder,
+                            uploadPercent = current.uploadPercent - placeholder,
                             draftUpdatedAt = System.currentTimeMillis(),
                         )
                     }
@@ -497,6 +503,7 @@ class ChatRepository(
                         current.copy(
                             uploadingMentions = current.uploadingMentions - placeholder,
                             failedMentions = current.failedMentions + placeholder,
+                            uploadPercent = current.uploadPercent - placeholder,
                             draftUpdatedAt = System.currentTimeMillis(),
                         )
                     }

@@ -127,6 +127,49 @@ impl RunService {
         }
     }
 
+    /// Send one raw chunk of a chunked upload. `upload_id` is `None` on the
+    /// first chunk; the response carries the id every chunk after. The final
+    /// chunk (received == total) returns the stored path in `path`.
+    pub async fn create_upload_chunk(
+        &self,
+        session_id: &str,
+        upload_id: Option<&str>,
+        file_name: &str,
+        total: u64,
+        chunk: Vec<u8>,
+    ) -> Result<UploadChunkResult> {
+        let url = self
+            .transport
+            .url(&format!("/api/sessions/{}/uploads/chunks", session_id))
+            .await;
+        let mut request = self
+            .transport
+            .client()
+            .post(&url)
+            .headers(self.transport.build_headers().await)
+            .header("X-Upload-Name", file_name)
+            .header("X-Upload-Total", total.to_string())
+            .body(chunk);
+        if let Some(id) = upload_id {
+            request = request.header("X-Upload-Id", id);
+        }
+        let resp = request.send().await.context("Failed to upload file")?;
+
+        let body: ApiResponse<UploadChunkResult> = self
+            .transport
+            .decode_json(resp)
+            .await
+            .context("Failed to parse upload response")?;
+        if body.success {
+            body.data.ok_or_else(|| anyhow!("Upload data is missing"))
+        } else {
+            Err(anyhow!(
+                body.error
+                    .unwrap_or_else(|| "Failed to store uploaded file".into())
+            ))
+        }
+    }
+
     pub async fn answer_question(
         &self,
         session_id: &str,

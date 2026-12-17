@@ -49,6 +49,21 @@ pub struct UploadResult {
     pub size: usize,
 }
 
+/// Server-side response for one chunked-upload round trip. `path` is set only
+/// on the final chunk, when the received bytes reach the declared total.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UploadChunkResult {
+    pub upload_id: String,
+    pub received: i64,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub path: Option<String>,
+    #[serde(default)]
+    pub size: Option<i64>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PasteResult {

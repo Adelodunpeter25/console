@@ -981,6 +981,13 @@ impl ConsoleDesktopApp {
             move |prompt: String, _window: &mut Window, cx: &mut App| {
                 if let Some(app) = entity.upgrade() {
                     app.update(cx, |this, cx| {
+                        if this.floating_composer.input.read(cx).has_pending_uploads() {
+                            this.set_error(
+                                "Hold on — a file is still uploading. Send again once its chip finishes.",
+                                cx,
+                            );
+                            return;
+                        }
                         let context_files = this.floating_composer.input.read(cx).ready_mention_paths();
                         this.submit_floating_composer(prompt, context_files, cx);
                     });

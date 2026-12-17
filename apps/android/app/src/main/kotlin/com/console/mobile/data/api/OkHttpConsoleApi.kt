@@ -601,8 +601,9 @@ class OkHttpConsoleApi(
         fileName: String,
         bytes: ByteArray,
         contentType: String,
+        onProgress: ((Int) -> Unit)?,
     ): UploadResult {
-        val raw = http.postMultipart("/api/sessions/${enc(id)}/uploads", "file", fileName, bytes, contentType)
+        val raw = http.postMultipart("/api/sessions/${enc(id)}/uploads", "file", fileName, bytes, contentType, onProgress)
         return http.unwrap(raw, UploadResult.serializer(), "upload file")
     }
 

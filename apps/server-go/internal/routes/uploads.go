@@ -19,7 +19,9 @@ import (
 	"mime/multipart"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -38,6 +40,25 @@ import (
 const uploadMaxBytes = int64(50 << 20)
 
 const uploadFileStaleAfter = 7 * 24 * time.Hour
+
+// chunkedUpload tracks one in-flight chunked upload. The client sends raw
+// byte chunks with X-Upload-Id / X-Upload-Name / X-Upload-Total headers so it
+// can render a percent while a large file climbs the wire; the file finalizes
+// into the ordinary uploads dir when the received bytes reach the total.
+type chunkedUpload struct {
+	sessionID string
+	path      string
+	dir       string
+	name      string
+	written   int64
+	total     int64
+	lastSeen  time.Time
+}
+
+var (
+	chunkedMu      sync.Mutex
+	chunkedUploads = map[string]*chunkedUpload{}
+)
 
 type uploadResult struct {
 	Name string `json:"name"`
@@ -74,10 +95,142 @@ func RegisterUploadRoutes(app *fiber.App, runs *run.Service) {
 		return c.JSON(fiber.Map{"success": true, "data": result})
 	})
 
+	// Chunked upload: the client POSTs raw byte chunks so it can show a
+	// percent while the file climbs the wire. Headers carry the identity:
+	// X-Upload-Id (absent on the first chunk — the response hands one back),
+	// X-Upload-Name, and X-Upload-Total. The final chunk returns the same
+	// payload as the plain multipart endpoint.
+	app.Post("/api/sessions/:id/uploads/chunks", func(c *fiber.Ctx) error {
+		sessionID := c.Params("id")
+		if !runs.SessionExists(sessionID) {
+			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": "No session '" + sessionID + "'."})
+		}
+		name := sanitizeUploadName(c.Get("X-Upload-Name"))
+		totalStr := c.Get("X-Upload-Total")
+		total, err := strconv.ParseInt(totalStr, 10, 64)
+		if err != nil || total <= 0 || total > uploadMaxBytes {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": "A valid X-Upload-Total header is required (50 MB limit)."})
+		}
+		body := c.Body()
+
+		chunkedMu.Lock()
+		requestID := c.Get("X-Upload-Id")
+		upload, ok := chunkedUploads[requestID]
+		if ok && (upload.sessionID != sessionID || upload.total != total || upload.name != name) {
+			ok = false
+		}
+		uploadID := requestID
+		if !ok {
+			idBytes := make([]byte, 8)
+			if _, randErr := rand.Read(idBytes); randErr != nil {
+				chunkedMu.Unlock()
+				return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": "Failed to start upload."})
+			}
+			uploadID = "upload_" + hex.EncodeToString(idBytes)
+			dir := filepath.Join(utils.UploadsSessionDir(sessionID), uploadID)
+			if mkdirErr := os.MkdirAll(dir, 0o700); mkdirErr != nil {
+				chunkedMu.Unlock()
+				slog.Warn("chunked upload failed", "session", sessionID, "error", mkdirErr)
+				return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": "Failed to store uploaded file."})
+			}
+			upload = &chunkedUpload{
+				sessionID: sessionID,
+				path:      filepath.Join(dir, name),
+				dir:       dir,
+				name:      name,
+				total:     total,
+			}
+			chunkedUploads[uploadID] = upload
+			c.Set("X-Upload-Id", uploadID)
+		}
+		upload.written += int64(len(body))
+		upload.lastSeen = time.Now()
+		path, done := upload.path, upload.written >= upload.total
+		chunkedMu.Unlock()
+
+		if int64(len(body)) > uploadMaxBytes || upload.written > uploadMaxBytes {
+			abortChunkedUpload(uploadID)
+			return c.Status(fiber.StatusRequestEntityTooLarge).JSON(fiber.Map{"success": false, "error": "File is too large (50 MB limit)."})
+		}
+		if len(body) > 0 {
+			if appendErr := appendChunk(upload.path, body); appendErr != nil {
+				abortChunkedUpload(uploadID)
+				slog.Warn("chunked upload failed", "session", sessionID, "error", appendErr)
+				return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": "Failed to store uploaded file."})
+			}
+		}
+		if !done {
+			return c.JSON(fiber.Map{"success": true, "data": fiber.Map{"uploadId": uploadID, "received": upload.written}})
+		}
+
+		chunkedMu.Lock()
+		delete(chunkedUploads, uploadID)
+		chunkedMu.Unlock()
+		size := upload.written
+		return c.JSON(fiber.Map{"success": true, "data": fiber.Map{
+			"uploadId": uploadID,
+			"received": size,
+			"name":     upload.name,
+			"path":     path,
+			"size":     size,
+		}})
+	})
+
+	// Abandoned chunked uploads: drop registry entries idle for a while and
+	// their partial files. Finished uploads live in the ordinary uploads dir
+	// under the same sweeper as everything else.
+	go func() {
+		defer crashreport.Recover()
+		for range time.Tick(10 * time.Minute) {
+			chunkedMu.Lock()
+			var stale []string
+			for id, upload := range chunkedUploads {
+				if time.Since(upload.lastSeen) > 30*time.Minute {
+					stale = append(stale, id)
+				}
+			}
+			dirs := make([]string, 0, len(stale))
+			for _, id := range stale {
+				dirs = append(dirs, chunkedUploads[id].dir)
+				delete(chunkedUploads, id)
+			}
+			chunkedMu.Unlock()
+			for _, dir := range dirs {
+				_ = os.RemoveAll(dir)
+			}
+		}
+	}()
+
 	go func() {
 		defer crashreport.Recover()
 		sweepUploads(utils.UploadsDir(), runs.SessionRecordExists)
 	}()
+}
+
+func appendChunk(path string, chunk []byte) error {
+	dst, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return fmt.Errorf("open upload: %w", err)
+	}
+	if _, err := dst.Write(chunk); err != nil {
+		dst.Close()
+		return fmt.Errorf("write upload: %w", err)
+	}
+	return dst.Close()
+}
+
+// abortChunkedUpload drops a failed upload's registry entry and partial file.
+func abortChunkedUpload(uploadID string) {
+	if uploadID == "" {
+		return
+	}
+	chunkedMu.Lock()
+	upload, ok := chunkedUploads[uploadID]
+	delete(chunkedUploads, uploadID)
+	chunkedMu.Unlock()
+	if ok {
+		_ = os.RemoveAll(upload.dir)
+	}
 }
 
 func writeUpload(sessionID string, file *multipart.FileHeader) (uploadResult, error) {

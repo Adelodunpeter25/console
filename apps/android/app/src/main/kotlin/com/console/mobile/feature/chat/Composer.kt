@@ -111,7 +111,14 @@ fun Composer(
     val chatSessions by AppContainer.chatStateHolder.sessions.collectAsStateWithLifecycle()
     val attachments = chatSessions[sessionId]?.attachments ?: emptyList()
     val pendingFilesForSend = chatSessions[sessionId]?.pendingFiles ?: emptyList()
-    val canSend = value.trim().isNotEmpty() || attachments.isNotEmpty() || pendingFilesForSend.isNotEmpty()
+    // Files still uploading (or failed) hold placeholder mentions: sending now
+    // would name files the server has not stored, so the send button waits.
+    val uploadsSettled =
+        (chatSessions[sessionId]?.uploadingMentions ?: emptySet()).isEmpty() &&
+            (chatSessions[sessionId]?.failedMentions ?: emptySet()).isEmpty()
+    val canSend =
+        uploadsSettled &&
+            (value.trim().isNotEmpty() || attachments.isNotEmpty() || pendingFilesForSend.isNotEmpty())
     val sessionViews by AppContainer.sessionStateHolder.views.collectAsStateWithLifecycle()
     val projectState by AppContainer.projectStateHolder.state.collectAsStateWithLifecycle()
     val providerState by AppContainer.providerStateHolder
@@ -294,6 +301,9 @@ fun Composer(
     val failedMentions by AppContainer.chatStateHolder.sessions
         .map { it[sessionId]?.failedMentions ?: emptySet() }
         .collectAsStateWithLifecycle(initialValue = emptySet())
+    val uploadPercent by AppContainer.chatStateHolder.sessions
+        .map { it[sessionId]?.uploadPercent ?: emptyMap() }
+        .collectAsStateWithLifecycle(initialValue = emptyMap())
     var fieldCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val trigger = remember(fieldValue) { detectComposerTrigger(fieldValue.text, fieldValue.selection.start) }
     // Accent-wash styling for @-mention ranges (desktop file_mention_chip parity).
@@ -339,7 +349,7 @@ fun Composer(
             }
         }
     val mentionVisual =
-        remember(fieldValue.text, confirmedMentions, confirmedSkillMentions, confirmedChatMentions, confirmedModelProviders, uploadingMentions, failedMentions) {
+        remember(fieldValue.text, confirmedMentions, confirmedSkillMentions, confirmedChatMentions, confirmedModelProviders, uploadingMentions, failedMentions, uploadPercent) {
             val modelMentions =
                 com.console.mobile.core.util
                     .parseModelMentions(fieldValue.text)
@@ -352,6 +362,7 @@ fun Composer(
                 modelMentions,
                 uploadingMentions,
                 failedMentions,
+                uploadPercent,
             )
         }
 
@@ -726,6 +737,14 @@ fun Composer(
                         confirmedChatRefs = confirmedChatRefs.filter { "\$$it" in nextText }.toSet()
                         confirmedModelRefs = confirmedModelRefs.filter { "#" + it in nextText }.toSet()
                         confirmedModelProviders = confirmedModelProviders.filterKeys { it in confirmedModelRefs }
+                        // Pending upload mentions track their placeholder text too: a
+                        // deleted chip must not block send or poison a later upload.
+                        AppContainer.chatStateHolder.update(sessionId) { current ->
+                            current.copy(
+                                uploadingMentions = current.uploadingMentions.filter { "@$it" in nextText }.toSet(),
+                                failedMentions = current.failedMentions.filter { "@$it" in nextText }.toSet(),
+                            )
+                        }
                         fieldValue =
                             if (nextSelection != null) {
                                 TextFieldValue(text = nextText, selection = nextSelection)

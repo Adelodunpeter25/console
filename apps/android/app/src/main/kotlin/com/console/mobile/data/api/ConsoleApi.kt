@@ -199,6 +199,7 @@ interface ConsoleApi {
         fileName: String,
         bytes: ByteArray,
         contentType: String,
+        onProgress: ((Int) -> Unit)? = null,
     ): UploadResult
 
     /** Steer a staged prompt by id; the server pops it itself. */

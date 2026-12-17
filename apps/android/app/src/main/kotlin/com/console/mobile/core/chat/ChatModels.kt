@@ -88,6 +88,8 @@ data class ChatSessionState(
     val uploadingMentions: Set<String> = emptySet(),
     /// Placeholder mentions whose uploads failed; they paint red until removed.
     val failedMentions: Set<String> = emptySet(),
+    /// Live upload percent per in-flight placeholder mention.
+    val uploadPercent: Map<String, Int> = emptyMap(),
     val draftUpdatedAt: Long? = null,
     val focusRequest: Int = 0,
     val hasMoreMessages: Boolean = false,

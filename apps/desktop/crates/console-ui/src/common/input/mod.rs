@@ -781,6 +781,80 @@ impl ComposerInput {
             .collect()
     }
 
+    /// True while any chip is still uploading or failed: the prompt must not
+    /// submit placeholder paths, and the send button says so.
+    pub fn has_pending_uploads(&self) -> bool {
+        !self.mention_statuses.is_empty()
+    }
+
+    /// Show an upload's progress inside its chip: the label becomes
+    /// `file · 42%`. Call again with a new percent; clear with
+    /// [`Self::clear_mention_progress`].
+    pub fn set_mention_progress(
+        &mut self,
+        path: &str,
+        percent: u64,
+        cx: &mut Context<Self>,
+    ) {
+        self.with_mention_label(path, |base| Some(format!("{base} · {percent}%")), cx);
+    }
+
+    /// Restore a chip's label to the bare filename once its upload resolves.
+    pub fn clear_mention_progress(&mut self, path: &str, cx: &mut Context<Self>) {
+        self.with_mention_label(path, |_| None, cx);
+    }
+
+    /// Rewrite one mention's label text in the buffer. `edit` returns the new
+    /// label, or `None` to restore the base filename (strip a ` · N%` tail).
+    fn with_mention_label(
+        &mut self,
+        path: &str,
+        edit: impl Fn(&str) -> Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let found = self
+            .mentions
+            .iter()
+            .find(|mention| mention.path == path)
+            .map(|mention| (mention.range.clone(), mention.label.clone()));
+        let Some((range, label)) = found else {
+            return;
+        };
+        let base = label
+            .split_once(" · ")
+            .map_or(label.as_str(), |(base, _)| base)
+            .to_string();
+        let Some(new_label) = edit(&base) else {
+            if label != base {
+                self.replace_label_at(&range, path, &base, cx);
+            }
+            return;
+        };
+        if new_label != label {
+            self.replace_label_at(&range, path, &new_label, cx);
+        }
+    }
+
+    /// Swap one mention's label text in the buffer and keep its record in
+    /// step: the splice drops any mention it overlaps (including this one),
+    /// so the rewritten mention is re-recorded over the new text.
+    fn replace_label_at(
+        &mut self,
+        range: &Range<usize>,
+        path: &str,
+        new_label: &str,
+        cx: &mut Context<Self>,
+    ) {
+        self.apply_text_splice(range, new_label);
+        self.mentions.push(ComposerMention {
+            range: range.start..(range.start + new_label.len()),
+            path: path.to_string(),
+            label: new_label.to_string(),
+        });
+        self.reconcile_mentions();
+        cx.notify();
+    }
+
     /// Chip color overrides by placeholder path: an uploading chip reads as
     /// in-progress (muted), a failed chip as an error (danger).
     pub(crate) fn mention_styles(&self, theme: &Theme) -> HashMap<String, (gpui::Hsla, gpui::Hsla)> {
@@ -807,7 +881,30 @@ impl ComposerInput {
         path: String,
         cx: &mut Context<Self>,
     ) {
-        let start = range.start.min(self.content.len());
+        // Caret offsets from selection state are char counts while `content`
+        // is indexed by bytes; a multibyte char before the caret would land
+        // the slice inside it, so clamp down to the nearest boundary.
+        let clamp = |mut at: usize| {
+            at = at.min(self.content.len());
+            while at > 0 && !self.content.is_char_boundary(at) {
+                at -= 1;
+            }
+            at
+        };
+        let start = clamp(range.start);
+        let end = clamp(range.end).max(start);
+        // A caret that lands inside another chip's text (its label or the
+        // ` · N%` progress suffix) would split that chip apart; insert
+        // just after it instead.
+        if let Some(hit) = self
+            .mentions
+            .iter()
+            .find(|m| m.range.start < start && start < m.range.end)
+            .cloned()
+        {
+            let at = hit.range.end.min(self.content.len());
+            return self.insert_mention_chip(at..at, label, path, cx);
+        }
         // The pill background extends ~17px left of the label to house the
         // 11px file icon, which consumes ~4 spaces worth of width. A single
         // visible space gap needs ~6 spaces of total separation between the
@@ -834,7 +931,7 @@ impl ComposerInput {
         let insert_text = format!("{prefix}{label}  ");
         let lead = prefix.len();
         let mention_len = label.len();
-        self.replace_range(range, &insert_text, cx);
+        self.replace_range(start..end, &insert_text, cx);
         let mention_range = (start + lead)..(start + lead + mention_len);
         self.mentions
             .retain(|m| m.range.end <= start || m.range.start >= start + insert_text.len());

@@ -14,6 +14,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okio.buffer
 
 class HttpTransport(
     private val callClient: OkHttpClient,
@@ -220,20 +221,54 @@ class HttpTransport(
         fileName: String,
         bytes: ByteArray,
         contentType: String,
+        onProgress: ((Int) -> Unit)? = null,
     ): String {
-        val part =
-            okhttp3.MultipartBody.Part.createFormData(
-                fieldName,
-                fileName,
-                bytes.toRequestBody(contentType.toMediaType()),
-            )
+        val raw =
+            if (onProgress != null) {
+                okhttp3.MultipartBody.Part.createFormData(
+                    fieldName,
+                    fileName,
+                    CountingRequestBody(bytes.toRequestBody(contentType.toMediaType()), bytes.size, onProgress),
+                )
+            } else {
+                okhttp3.MultipartBody.Part.createFormData(
+                    fieldName,
+                    fileName,
+                    bytes.toRequestBody(contentType.toMediaType()),
+                )
+            }
         val body =
             okhttp3.MultipartBody
                 .Builder()
                 .setType(okhttp3.MultipartBody.FORM)
-                .addPart(part)
+                .addPart(raw)
                 .build()
         return execute(requestBuilder(url(path)).post(body).build())
+    }
+
+    /** Wraps a body to report how many bytes have hit the wire, for upload percent. */
+    private class CountingRequestBody(
+        private val delegate: okhttp3.RequestBody,
+        private val total: Int,
+        private val onProgress: (Int) -> Unit,
+    ) : okhttp3.RequestBody() {
+        override fun contentType() = delegate.contentType()
+
+        override fun contentLength() = delegate.contentLength()
+
+        override fun writeTo(sink: okio.BufferedSink) {
+            val counting =
+                object : okio.ForwardingSink(sink) {
+                    var written = 0
+
+                    override fun write(source: okio.Buffer, byteCount: Long) {
+                        super.write(source, byteCount)
+                        written += byteCount.toInt()
+                        onProgress((written.toLong() * 100 / total.coerceAtLeast(1)).toInt())
+                    }
+                }
+            counting.buffer().use { buffered -> delegate.writeTo(buffered) }
+        }
     }
 
     /** Decode `{ success, data }` — throws ApiException on failure envelope. */

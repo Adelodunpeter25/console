@@ -330,7 +330,6 @@ impl ConsoleDesktopApp {
         for (file_name, bytes) in files {
             let client = client.clone();
             let session_id = session_id.clone();
-            let entity = cx.entity().downgrade();
             let upload_name = file_name.clone();
             let pane_for_upload = pane_id.clone();
             // Chip in place: the pill lands at the caret immediately with a
@@ -342,30 +341,70 @@ impl ConsoleDesktopApp {
                 input.set_mention_status(&placeholder, Some(MentionChipStatus::Uploading), cx);
             });
             cx.spawn(async move |_entity, cx| {
-                let uploaded = client
-                    .runs
-                    .create_upload(&session_id, &upload_name, bytes)
-                    .await;
+                let total = bytes.len() as u64;
+                const CHUNK_BYTES: u64 = 1 << 20;
+                let mut upload_id: Option<String> = None;
+                let mut uploaded: u64 = 0;
+                let mut outcome: Option<anyhow::Result<String>> = None;
+                while uploaded < total {
+                    let end = (uploaded + CHUNK_BYTES).min(total);
+                    match client
+                        .runs
+                        .create_upload_chunk(
+                            &session_id,
+                            upload_id.as_deref(),
+                            &upload_name,
+                            total,
+                            bytes[uploaded as usize..end as usize].to_vec(),
+                        )
+                        .await
+                    {
+                        Ok(chunk) => {
+                            upload_id = Some(chunk.upload_id.clone());
+                            uploaded = chunk.received.max(0) as u64;
+                            if let Some(path) = chunk.path {
+                                outcome = Some(Ok(path));
+                            }
+                            let percent = if total > 0 { uploaded * 100 / total } else { 100 };
+                            let _ = _entity.update(cx, |this, cx| {
+                                let input = this.composer_for_pane(&pane_for_upload);
+                                input.update(cx, |input, cx| {
+                                    input.set_mention_progress(&placeholder, percent, cx);
+                                });
+                            });
+                        }
+                        Err(error) => {
+                            outcome = Some(Err(error));
+                            break;
+                        }
+                    }
+                }
                 cx.update(|cx| {
-                    if let Some(app) = entity.upgrade() {
+                    if let Some(app) = _entity.upgrade() {
                         app.update(cx, |this, cx| {
                             let input = this.composer_for_pane(&pane_for_upload);
-                            match uploaded {
-                                Ok(result) => {
+                            match outcome {
+                                Some(Ok(path)) => {
                                     input.update(cx, |input, cx| {
-                                        input.rename_mention_path(&placeholder, result.path, cx);
+                                        input.clear_mention_progress(&placeholder, cx);
+                                        input.rename_mention_path(&placeholder, path, cx);
                                     });
                                 }
-                                Err(error) => {
+                                other => {
                                     input.update(cx, |input, cx| {
+                                        input.clear_mention_progress(&placeholder, cx);
                                         input.set_mention_status(
                                             &placeholder,
                                             Some(MentionChipStatus::Failed),
                                             cx,
                                         );
                                     });
+                                    let detail = match other {
+                                        Some(Err(error)) => format!(": {error}"),
+                                        _ => " — the upload did not finish".to_string(),
+                                    };
                                     this.set_error(
-                                        format!("File upload failed ({upload_name}): {error}"),
+                                        format!("File upload failed ({upload_name}){detail}"),
                                         cx,
                                     );
                                 }

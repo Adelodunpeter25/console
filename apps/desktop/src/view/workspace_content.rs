@@ -2119,10 +2119,17 @@ impl ConsoleDesktopApp {
                             if prompt.trim().is_empty() {
                                 return;
                             }
+                            let composer = this.composer_for_pane(&pane_id);
+                            if composer.read(cx).has_pending_uploads() {
+                                this.set_error(
+                                    "Hold on — a file is still uploading. Send again once its chip finishes.",
+                                    cx,
+                                );
+                                return;
+                            }
                             let attachments = this.attachments_for_pane(&pane_id).to_vec();
                             let annotations = this.annotations_for_pane(&pane_id).to_vec();
-                            let context_files =
-                                this.composer_for_pane(&pane_id).read(cx).ready_mention_paths();
+                            let context_files = composer.read(cx).ready_mention_paths();
                             if this.is_active_session_running_for_pane(&pane_id) {
                                 this.queue_prompt_for_pane(
                                     pane_id.clone(),
@@ -2212,10 +2219,17 @@ impl ConsoleDesktopApp {
                         if prompt.trim().is_empty() {
                             return;
                         }
+                        let composer = this.composer_for_pane(&pane_id);
+                        if composer.read(cx).has_pending_uploads() {
+                            this.set_error(
+                                "Hold on — a file is still uploading. Send again once its chip finishes.",
+                                cx,
+                            );
+                            return;
+                        }
                         let attachments = this.attachments_for_pane(&pane_id).to_vec();
                         let annotations = this.annotations_for_pane(&pane_id).to_vec();
-                        let context_files =
-                            this.composer_for_pane(&pane_id).read(cx).ready_mention_paths();
+                        let context_files = composer.read(cx).ready_mention_paths();
                         this.queue_prompt_for_pane(
                             pane_id.clone(),
                             prompt,
