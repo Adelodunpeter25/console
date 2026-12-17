@@ -14,8 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.SearchBarDefaults
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -68,7 +67,6 @@ fun ExpandingSearchHeader(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SearchHeader(
     query: String,
@@ -106,32 +104,41 @@ private fun SearchHeader(
                 onClick = onClose,
                 modifier = Modifier.padding(end = 8.dp),
             )
-            SearchBarDefaults.InputField(
-                query = query,
-                onQueryChange = onQueryChange,
-                onSearch = {},
-                expanded = false,
-                onExpandedChange = {},
-                placeholder = { Text(placeholder, maxLines = 1) },
-                trailingIcon =
-                    if (query.isNotEmpty()) {
-                        {
-                            Icon(
-                                TablerIcons.Outline.X,
-                                contentDescription = "Clear",
-                                modifier = Modifier.size(18.dp).clip(CircleShape).clickable(onClickLabel = "Clear") { onQueryChange("") },
-                            )
+            Row(
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .height(42.dp)
+                        .clip(CircleShape)
+                        .background(NewTheme.SurfaceContainerHighest)
+                        .padding(horizontal = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = TextStyle(color = NewTheme.TextPrimary, fontSize = 16.sp),
+                    cursorBrush = SolidColor(NewTheme.Accent),
+                    modifier = Modifier.weight(1f).focusRequester(focusRequester),
+                    decorationBox = { innerTextField ->
+                        Box(contentAlignment = Alignment.CenterStart) {
+                            if (query.isEmpty()) {
+                                Text(placeholder, color = NewTheme.TextMuted, fontSize = 16.sp, maxLines = 1)
+                            }
+                            innerTextField()
                         }
-                    } else {
-                        null
                     },
-                colors =
-                    SearchBarDefaults.inputFieldColors(
-                        focusedContainerColor = NewTheme.SurfaceContainerHighest,
-                        unfocusedContainerColor = NewTheme.SurfaceContainerHighest,
-                    ),
-                modifier = Modifier.weight(1f).height(42.dp).focusRequester(focusRequester),
-            )
+                )
+                if (query.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier.size(28.dp).clip(CircleShape).clickable(onClickLabel = "Clear") { onQueryChange("") },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(TablerIcons.Outline.X, contentDescription = "Clear", tint = NewTheme.TextSecondary, modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
         }
     }
 }

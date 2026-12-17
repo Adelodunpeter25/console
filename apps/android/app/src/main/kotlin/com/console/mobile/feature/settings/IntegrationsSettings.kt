@@ -33,6 +33,7 @@ import com.console.mobile.ui.components.common.new.Banner
 import com.console.mobile.ui.components.common.new.InlineEmptyState
 import com.console.mobile.ui.components.common.new.Note
 import com.console.mobile.ui.components.common.new.PageBottomPadding
+import com.console.mobile.ui.components.common.new.LoadingState
 import com.console.mobile.ui.components.common.new.PageHeader
 import com.console.mobile.ui.components.common.new.PageHeaderHeight
 import com.console.mobile.ui.components.common.new.ProvideHazeState
@@ -63,19 +64,11 @@ fun IntegrationsSettings(onBack: () -> Unit) {
 
     LaunchedEffect(serverId) { serverId?.let { AppContainer.integrationsRepository.loadIntegrations(it) } }
 
-    val isLoading = integrationsState.loading && integrationsState.integrations.isEmpty()
+    val isLoading = !integrationsState.loaded && integrationsState.integrations.isEmpty() && integrationsState.error == null
 
     ProvideHazeState { hazeState ->
         Box(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
-            SkeletonLoader(
-                loading = isLoading,
-                modifier = Modifier.fillMaxSize().hazeSource(state = hazeState),
-                skeleton = {
-                    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(top = PageHeaderHeight)) {
-                        SectionSkeleton(rows = 2)
-                    }
-                },
-            ) {
+            Box(modifier = Modifier.fillMaxSize().hazeSource(state = hazeState)) {
                 PullToRefreshBox(
                     isRefreshing = integrationsState.loading && integrationsState.integrations.isNotEmpty(),
                     onRefresh = {
@@ -99,7 +92,9 @@ fun IntegrationsSettings(onBack: () -> Unit) {
                             modifier = Modifier.padding(horizontal = 12.dp).padding(top = 8.dp),
                         )
                         integrationsState.error?.let { Banner(it, modifier = Modifier.padding(horizontal = 16.dp).padding(top = 12.dp)) }
-                        if (integrationsState.integrations.isEmpty() && !isLoading) {
+                        if (isLoading) {
+                            LoadingState()
+                        } else if (integrationsState.integrations.isEmpty()) {
                             InlineEmptyState(
                                 title = "No integrations",
                                 description = "This server reported no helper tools.",
@@ -114,18 +109,6 @@ fun IntegrationsSettings(onBack: () -> Unit) {
                 title = "Integrations",
                 blurred = true,
                 onBack = onBack,
-                actions = {
-                    TonalIconButton(
-                        onClick = { serverId?.let { AppContainer.integrationsRepository.loadIntegrations(it) } },
-                    ) {
-                        Icon(
-                            TablerIcons.Outline.Refresh,
-                            contentDescription = "Refresh",
-                            tint = NewTheme.TextPrimary,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                },
                 modifier = Modifier.align(Alignment.TopCenter),
             )
         }

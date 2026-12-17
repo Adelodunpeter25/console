@@ -257,7 +257,6 @@ fun PullRequestsScreen(
                         icon = TablerIcons.Outline.Search,
                         contentDescription = "Search pull requests",
                         onClick = { searchOpen = true },
-                        modifier = Modifier.padding(end = 4.dp),
                     )
                 },
             )

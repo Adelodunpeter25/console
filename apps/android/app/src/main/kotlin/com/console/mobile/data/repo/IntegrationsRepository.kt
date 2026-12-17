@@ -19,12 +19,12 @@ class IntegrationsRepository(
             integrationsState.patch(serverId) { it.copy(loading = true, error = null) }
             try {
                 val response = withContext(Dispatchers.IO) { api.getIntegrations() }
-                integrationsState.patch(serverId) { it.copy(integrations = response.integrations, loading = false, error = null) }
+                integrationsState.patch(serverId) { it.copy(integrations = response.integrations, loading = false, loaded = true, error = null) }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 // Keep the last known rows. Clearing them on a transient
                 // failure would flash every installed binary as missing.
-                integrationsState.patch(serverId) { it.copy(loading = false, error = e.message ?: "Failed to load integrations") }
+                integrationsState.patch(serverId) { it.copy(loading = false, loaded = true, error = e.message ?: "Failed to load integrations") }
             }
         }
     }

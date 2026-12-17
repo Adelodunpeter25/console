@@ -117,7 +117,7 @@ fun ModelsSettings(onBack: () -> Unit) {
                     modifier = Modifier.padding(horizontal = 12.dp).padding(top = 8.dp),
                 )
 
-                if (providerState.loadingRoles && loaded.isEmpty()) {
+                if (!providerState.rolesLoaded && loaded.isEmpty() && providerState.rolesError == null) {
                     LoadingState()
                     return@Column
                 }

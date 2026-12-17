@@ -36,10 +36,10 @@ class McpRepository(
             mcpState.patch(serverId) { it.copy(loading = true, error = null) }
             try {
                 val list = withContext(Dispatchers.IO) { api.listMcpServers() }
-                mcpState.patch(serverId) { it.copy(servers = list, loading = false, error = null) }
+                mcpState.patch(serverId) { it.copy(servers = list, loading = false, loaded = true, error = null) }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                mcpState.patch(serverId) { it.copy(loading = false, error = e.message ?: "Failed to load MCP servers") }
+                mcpState.patch(serverId) { it.copy(loading = false, loaded = true, error = e.message ?: "Failed to load MCP servers") }
             }
         }
     }

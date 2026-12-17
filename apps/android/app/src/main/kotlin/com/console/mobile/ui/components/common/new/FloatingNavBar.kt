@@ -81,6 +81,7 @@ fun FloatingNavBar(
             floatingActionButton = {
                 FloatingToolbarDefaults.StandardFloatingActionButton(
                     onClick = onNewChat,
+                    modifier = Modifier.size(64.dp),
                     shape = CircleShape,
                     containerColor = NewTheme.Field,
                     contentColor = NewTheme.TextPrimary,

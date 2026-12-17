@@ -132,7 +132,7 @@ fun McpSettings(onBack: () -> Unit) {
                             modifier = Modifier.padding(horizontal = 12.dp).padding(top = 8.dp),
                         )
                         mcpState.error?.let { Banner(it, modifier = Modifier.padding(top = 16.dp)) }
-                        if (mcpState.loading && mcpState.servers.isEmpty()) {
+                        if (!mcpState.loaded && mcpState.servers.isEmpty() && mcpState.error == null) {
                             LoadingState("Loading MCP servers…")
                         } else if (mcpState.servers.isEmpty()) {
                             McpEmptyState { editing = "__create__" }
