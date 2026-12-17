@@ -12,9 +12,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+	"time"
 
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/routes"
@@ -112,7 +113,7 @@ command = "sleep 30"
 
 	get := func(path string) (int, []byte) {
 		req := httptest.NewRequest("GET", path, nil)
-		resp, err := app.Test(req, 10000)
+		resp, err := app.Test(req, fiber.TestConfig{Timeout: 10000 * time.Millisecond})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -157,7 +158,7 @@ command = "sleep 30"
 	// Stop flow over HTTP: unknown run 404s, stopped run matches the fixture.
 	stop := func(runID string) (int, string) {
 		req := httptest.NewRequest("POST", "/api/projects/"+projectID+"/scripts/runs/"+runID+"/stop", nil)
-		resp, err := app.Test(req, 10000)
+		resp, err := app.Test(req, fiber.TestConfig{Timeout: 10000 * time.Millisecond})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -177,7 +178,7 @@ command = "sleep 30"
 
 	// Start a sleeper, stop it, and compare the stop payload to the fixture.
 	startReq := httptest.NewRequest("POST", "/api/projects/"+projectID+"/scripts/sleeper/runs", nil)
-	startResp, err := app.Test(startReq, 10000)
+	startResp, err := app.Test(startReq, fiber.TestConfig{Timeout: 10000 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +211,7 @@ command = "echo hello-stream"
 `)
 
 	startReq := httptest.NewRequest("POST", "/api/projects/"+projectID+"/scripts/echoer/runs", nil)
-	startResp, err := app.Test(startReq, 10000)
+	startResp, err := app.Test(startReq, fiber.TestConfig{Timeout: 10000 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +229,7 @@ command = "echo hello-stream"
 	streamReq := httptest.NewRequest(
 		"GET", "/api/projects/"+projectID+"/scripts/runs/"+startEnv.Data.RunID+"/stream", nil,
 	)
-	streamResp, err := app.Test(streamReq, 30000)
+	streamResp, err := app.Test(streamReq, fiber.TestConfig{Timeout: 30000 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}

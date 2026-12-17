@@ -14,7 +14,8 @@ import (
 	settings "github.com/Adelodunpeter25/console/apps/server-go/internal/services/settings"
 	"github.com/MoeForge/moego/json"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
+	"time"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/routes"
 )
@@ -56,7 +57,7 @@ func TestSettingsProtoMatchesLegacyShape(t *testing.T) {
 	app := settingsApp(t, path)
 
 	req := httptest.NewRequest("GET", "/api/settings", nil)
-	resp, err := app.Test(req, 10000)
+	resp, err := app.Test(req, fiber.TestConfig{Timeout: 10000 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +69,7 @@ func TestSettingsProtoMatchesLegacyShape(t *testing.T) {
 	// Missing file behaves like empty settings: {"modelRoles":{}}.
 	app = settingsApp(t, filepath.Join(t.TempDir(), "missing.json"))
 	req = httptest.NewRequest("GET", "/api/settings", nil)
-	resp, err = app.Test(req, 10000)
+	resp, err = app.Test(req, fiber.TestConfig{Timeout: 10000 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}

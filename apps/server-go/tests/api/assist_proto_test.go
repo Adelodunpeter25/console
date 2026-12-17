@@ -13,9 +13,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+	"time"
 
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/routes"
@@ -107,7 +108,7 @@ func TestAssistSearchRouteEmitsProto(t *testing.T) {
 	var sessions *services.SessionService
 	routes.RegisterAssistRoutes(app, sessions, fssvc.NewFsService(), skills.NewService())
 
-	resp, err := app.Test(httptest.NewRequest("GET", "/api/assist/search?q=&root="+dir, nil), 10000)
+	resp, err := app.Test(httptest.NewRequest("GET", "/api/assist/search?q=&root="+dir, nil), fiber.TestConfig{Timeout: 10000 * time.Millisecond})
 	if err != nil {
 		t.Fatalf("GET search: %v", err)
 	}
@@ -170,7 +171,7 @@ func TestAssistSearchSurfacesGitignoredFiles(t *testing.T) {
 
 	req := httptest.NewRequest("GET", "/api/assist/search?q=env&root="+dir, nil)
 	t.Logf("Request URL: %s", req.URL.String())
-	resp, err := app.Test(req, 10000)
+	resp, err := app.Test(req, fiber.TestConfig{Timeout: 10000 * time.Millisecond})
 	if err != nil {
 		t.Fatalf("GET search: %v", err)
 	}

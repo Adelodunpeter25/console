@@ -13,9 +13,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+	"time"
 
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/routes"
@@ -180,7 +181,7 @@ func TestFsRoutesFiles(t *testing.T) {
 			req = httptest.NewRequest(method, target, strings.NewReader(body))
 			req.Header.Set("Content-Type", "application/json")
 		}
-		resp, err := app.Test(req, 10000)
+		resp, err := app.Test(req, fiber.TestConfig{Timeout: 10000 * time.Millisecond})
 		if err != nil {
 			t.Fatal(err)
 		}

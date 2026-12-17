@@ -14,7 +14,8 @@ import (
 	favorite "github.com/Adelodunpeter25/console/apps/server-go/internal/services/favorite"
 	"github.com/MoeForge/moego/json"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
+	"time"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/db"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/routes"
@@ -52,7 +53,7 @@ func TestFavoritesProtoMatchesLegacyShape(t *testing.T) {
 	routes.RegisterFavoriteRoutes(app, svc)
 
 	req := httptest.NewRequest("GET", "/api/model-favorites", nil)
-	resp, err := app.Test(req, 10000)
+	resp, err := app.Test(req, fiber.TestConfig{Timeout: 10000 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,13 +73,13 @@ func TestFavoritesProtoMatchesLegacyShape(t *testing.T) {
 	off := httptest.NewRequest("PUT", "/api/model-favorites",
 		strings.NewReader(`{"provider":"anthropic","modelId":"claude-opus-4","favorite":false}`))
 	off.Header.Set("Content-Type", "application/json")
-	if resp, err := app.Test(off, 10000); err != nil || resp.StatusCode != 200 {
+	if resp, err := app.Test(off, fiber.TestConfig{Timeout: 10000 * time.Millisecond}); err != nil || resp.StatusCode != 200 {
 		t.Fatalf("unfavorite: %v", resp)
 	}
 	on := httptest.NewRequest("PUT", "/api/model-favorites",
 		strings.NewReader(`{"provider":"anthropic","modelId":"claude-opus-4","favorite":true}`))
 	on.Header.Set("Content-Type", "application/json")
-	resp, err = app.Test(on, 10000)
+	resp, err = app.Test(on, fiber.TestConfig{Timeout: 10000 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}

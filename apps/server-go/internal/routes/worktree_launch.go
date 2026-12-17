@@ -16,7 +16,7 @@ import (
 	"github.com/MoeForge/moego/json"
 	"strings"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/run"
@@ -89,7 +89,7 @@ func RegisterWorktreeLaunchRoutes(app *fiber.App, sessions *services.SessionServ
 	// + run in the background. The response header carries
 	// launchState=provisioning until the worktree exists and the prompt is
 	// running.
-	app.Post("/api/sessions/with-worktree", func(c *fiber.Ctx) error {
+	app.Post("/api/sessions/with-worktree", func(c fiber.Ctx) error {
 		var body worktreeLaunchBody
 		if err := json.Unmarshal(c.Body(), &body); err != nil {
 			return sessionError(c, fiber.StatusBadRequest, "Invalid request body.")
@@ -149,7 +149,7 @@ func RegisterWorktreeLaunchRoutes(app *fiber.App, sessions *services.SessionServ
 	// POST /api/sessions/:id/with-worktree/retry — re-run a failed launch
 	// from its stored payload. 404 when nothing is registered, 409 while
 	// still provisioning.
-	app.Post("/api/sessions/:id/with-worktree/retry", func(c *fiber.Ctx) error {
+	app.Post("/api/sessions/:id/with-worktree/retry", func(c fiber.Ctx) error {
 		id := c.Params("id")
 		launch, ok := services.WorktreeLaunches.TakeFailed(id)
 		if !ok {

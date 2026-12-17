@@ -31,7 +31,7 @@ func TestMessageProtoMatchesFixtures(t *testing.T) {
 		Role: loop.RoleUser, Content: "Hello",
 		ContextFiles: []string{"/a.ts"},
 		Attachments:  []loop.ImageAttachment{{Data: "QUJD", MimeType: "image/png"}},
-		Source: "Message from PR plan overview", SourceProvider: "claude",
+		Source:       "Message from PR plan overview", SourceProvider: "claude",
 		PromptUpdate: "Updated system prompt section \"repo-rules\"",
 	}
 	rs := 3

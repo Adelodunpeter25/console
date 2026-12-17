@@ -6,7 +6,7 @@ package routes
 import (
 	"errors"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/github"
 )
@@ -18,7 +18,7 @@ func RegisterGitHubRoutes(app *fiber.App) {
 	// recently pushed first. 409 with ErrNotConnected/ErrInvalidToken lets
 	// the picker point at Accounts (the same mapping failProjectBootstrap
 	// uses for clones).
-	h.Get("/repos", func(c *fiber.Ctx) error {
+	h.Get("/repos", func(c fiber.Ctx) error {
 		// A nil client lets ListRepos apply its default timeout; tests point
 		// APIBase at an httptest server, so no injection is needed here.
 		repos, err := github.ListRepos(c.Context(), nil)

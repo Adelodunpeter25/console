@@ -34,16 +34,16 @@ type rawRootMessage struct {
 }
 
 type rawUserMessage struct {
-	Content      string               `json:"content"`
-	Synthetic    bool                 `json:"synthetic"`
-	Source       string               `json:"source"`
-	SourceProvider string           `json:"sourceProvider"`
-	ApprovalMode string               `json:"approvalMode"`
-	WakeLabel    string               `json:"wakeLabel"`
-	PromptUpdate string               `json:"promptUpdate"`
-	ContextFiles []string             `json:"contextFiles"`
-	Attachments  []rawImageAttachment `json:"attachments"`
-	Annotations  []json.RawMessage    `json:"annotations"`
+	Content        string               `json:"content"`
+	Synthetic      bool                 `json:"synthetic"`
+	Source         string               `json:"source"`
+	SourceProvider string               `json:"sourceProvider"`
+	ApprovalMode   string               `json:"approvalMode"`
+	WakeLabel      string               `json:"wakeLabel"`
+	PromptUpdate   string               `json:"promptUpdate"`
+	ContextFiles   []string             `json:"contextFiles"`
+	Attachments    []rawImageAttachment `json:"attachments"`
+	Annotations    []json.RawMessage    `json:"annotations"`
 }
 
 type rawImageAttachment struct {
@@ -269,15 +269,15 @@ func MessageFromSplit(skeleton []byte, parts []msgparts.Part) (any, error) {
 
 	if root.User != nil {
 		userMsg := UserMessage{
-			Role:         RoleUser,
-			Content:      root.User.Content,
-			Synthetic:    root.User.Synthetic,
-			Source:       root.User.Source,
+			Role:           RoleUser,
+			Content:        root.User.Content,
+			Synthetic:      root.User.Synthetic,
+			Source:         root.User.Source,
 			SourceProvider: root.User.SourceProvider,
-			ApprovalMode: root.User.ApprovalMode,
-			WakeLabel:    root.User.WakeLabel,
-			PromptUpdate: root.User.PromptUpdate,
-			ContextFiles: append([]string(nil), root.User.ContextFiles...),
+			ApprovalMode:   root.User.ApprovalMode,
+			WakeLabel:      root.User.WakeLabel,
+			PromptUpdate:   root.User.PromptUpdate,
+			ContextFiles:   append([]string(nil), root.User.ContextFiles...),
 		}
 		for _, att := range root.User.Attachments {
 			data := ""

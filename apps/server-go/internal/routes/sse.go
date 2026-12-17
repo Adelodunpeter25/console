@@ -13,7 +13,7 @@ import (
 
 	"github.com/MoeForge/moego/json"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 )
 
 // closing is closed once, when the server begins shutting down. Every stream
@@ -115,12 +115,12 @@ func (s *sseStream) Ping() error {
 
 // streamSSE sets SSE headers and runs fn inside the response stream writer;
 // fn must exit when Send reports an error (client gone).
-func streamSSE(c *fiber.Ctx, fn func(*sseStream)) error {
+func streamSSE(c fiber.Ctx, fn func(*sseStream)) error {
 	c.Set("Content-Type", "text/event-stream")
 	c.Set("Cache-Control", "no-cache")
 	c.Set("Connection", "keep-alive")
 	c.Set("X-Accel-Buffering", "no")
-	c.Context().SetBodyStreamWriter(func(w *bufio.Writer) {
+	c.RequestCtx().SetBodyStreamWriter(func(w *bufio.Writer) {
 		fn(&sseStream{w: w, enc: json.NewEncoder(w)})
 	})
 	return nil

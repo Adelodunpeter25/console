@@ -5,7 +5,7 @@ import (
 	"github.com/MoeForge/moego/json"
 	"strings"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"google.golang.org/protobuf/proto"
 
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
@@ -20,7 +20,7 @@ const protoContentType = "application/x-protobuf"
 // wantsBinary reports whether the client accepts protobuf. Binary is the
 // default on the proto-backed GET routes; JSON is only for callers that
 // explicitly ask for it (curl, debugging, a legacy client).
-func wantsBinary(c *fiber.Ctx) bool {
+func wantsBinary(c fiber.Ctx) bool {
 	for _, part := range strings.Split(c.Get("Accept"), ",") {
 		if strings.TrimSpace(strings.SplitN(part, ";", 2)[0]) == "application/json" {
 			return false
@@ -49,7 +49,7 @@ func backgroundWorkToProto(w background.Work) *consolev1.BackgroundWork {
 // opens a chat: header, first message page, and every side panel in one
 // response, so opening a session is one round trip instead of six.
 func RegisterBootstrapRoutes(app *fiber.App, sessions *services.SessionService, runs *run.Service, drafts *draft.Service) {
-	app.Get("/api/sessions/:id/bootstrap", func(c *fiber.Ctx) error {
+	app.Get("/api/sessions/:id/bootstrap", func(c fiber.Ctx) error {
 		id := c.Params("id")
 
 		active := runs.IsActive(id)

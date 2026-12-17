@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/automations"
 )
@@ -15,7 +15,7 @@ import (
 func RegisterAutomationRoutes(app *fiber.App, store *automations.Service) {
 	h := app.Group("/api/automations")
 
-	h.Get("/", func(c *fiber.Ctx) error {
+	h.Get("/", func(c fiber.Ctx) error {
 		sessionID := c.Query("sessionId")
 		var (
 			list []automations.Automation
@@ -35,7 +35,7 @@ func RegisterAutomationRoutes(app *fiber.App, store *automations.Service) {
 		return c.JSON(fiber.Map{"success": true, "data": list})
 	})
 
-	h.Post("/:id/pause", func(c *fiber.Ctx) error {
+	h.Post("/:id/pause", func(c fiber.Ctx) error {
 		id := c.Params("id")
 		existing, err := store.Get(id)
 		if err != nil {
@@ -54,7 +54,7 @@ func RegisterAutomationRoutes(app *fiber.App, store *automations.Service) {
 		return c.JSON(fiber.Map{"success": true, "data": paused})
 	})
 
-	h.Post("/:id/resume", func(c *fiber.Ctx) error {
+	h.Post("/:id/resume", func(c fiber.Ctx) error {
 		id := c.Params("id")
 		existing, err := store.Get(id)
 		if err != nil {
@@ -76,7 +76,7 @@ func RegisterAutomationRoutes(app *fiber.App, store *automations.Service) {
 		return c.JSON(fiber.Map{"success": true, "data": resumed})
 	})
 
-	h.Delete("/:id", func(c *fiber.Ctx) error {
+	h.Delete("/:id", func(c fiber.Ctx) error {
 		deleted, err := store.Delete(c.Params("id"))
 		if err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": err.Error()})
@@ -87,7 +87,7 @@ func RegisterAutomationRoutes(app *fiber.App, store *automations.Service) {
 		return c.JSON(fiber.Map{"success": true, "data": fiber.Map{"deleted": true}})
 	})
 
-	app.Get("/api/sessions/:id/automation", func(c *fiber.Ctx) error {
+	app.Get("/api/sessions/:id/automation", func(c fiber.Ctx) error {
 		sessionID := c.Params("id")
 		list, err := store.ListForSession(sessionID)
 		if err != nil {

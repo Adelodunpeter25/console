@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/run"
@@ -47,10 +47,10 @@ func bodyToPrompt(body runPromptBody) run.Prompt {
 
 func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 	// POST /api/sessions/:id/run — start a run and stream its events.
-	app.Post("/api/sessions/:id/run", func(c *fiber.Ctx) error {
+	app.Post("/api/sessions/:id/run", func(c fiber.Ctx) error {
 		sessionID := c.Params("id")
 		var body runPromptBody
-		if err := c.BodyParser(&body); err != nil {
+		if err := c.Bind().Body(&body); err != nil {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": "Invalid request body."})
 		}
 		if strings.TrimSpace(body.Prompt) == "" {
@@ -77,7 +77,7 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 	// GET /api/sessions/:id/run/stream — attach to an in-flight run.
 	// ?since=<seq> replays buffered events newer than seq after a
 	// streamReset frame. 409 when no run is active.
-	app.Get("/api/sessions/:id/run/stream", func(c *fiber.Ctx) error {
+	app.Get("/api/sessions/:id/run/stream", func(c fiber.Ctx) error {
 		sessionID := c.Params("id")
 		var since *int64
 		if raw := strings.TrimSpace(c.Query("since")); raw != "" {
@@ -102,18 +102,18 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 	// GET /api/sessions/:id/context — estimated context-window occupancy
 	// for the footer ring. Served from the per-session cache when the
 	// message count hasn't moved; recomputed otherwise.
-	app.Get("/api/sessions/:id/background-work", func(c *fiber.Ctx) error {
+	app.Get("/api/sessions/:id/background-work", func(c fiber.Ctx) error {
 		items := runs.BackgroundWorkManager().List(c.Params("id"))
 		return c.JSON(fiber.Map{"success": true, "data": items})
 	})
-	app.Get("/api/sessions/:id/background-work/:workId", func(c *fiber.Ctx) error {
+	app.Get("/api/sessions/:id/background-work/:workId", func(c fiber.Ctx) error {
 		item, err := runs.BackgroundWorkManager().Get(c.Params("workId"), c.Params("id"))
 		if err != nil {
 			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": err.Error()})
 		}
 		return c.JSON(fiber.Map{"success": true, "data": item})
 	})
-	app.Post("/api/sessions/:id/background-work/:workId/cancel", func(c *fiber.Ctx) error {
+	app.Post("/api/sessions/:id/background-work/:workId/cancel", func(c fiber.Ctx) error {
 		item, err := runs.BackgroundWorkManager().Cancel(c.Params("workId"), c.Params("id"))
 		if err != nil {
 			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": err.Error()})
@@ -126,7 +126,7 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 	// new since `nextCursor` of the previous frame, stderr is present only when
 	// it changed, and `status` is always current. The stream closes after the
 	// frame that reports the shell is no longer running. `?cursor=` resumes.
-	app.Get("/api/sessions/:id/background-work/:workId/output/stream", func(c *fiber.Ctx) error {
+	app.Get("/api/sessions/:id/background-work/:workId/output/stream", func(c fiber.Ctx) error {
 		sessionID := c.Params("id")
 		work, err := runs.BackgroundWorkManager().Get(c.Params("workId"), sessionID)
 		if err != nil {
@@ -140,7 +140,7 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 		if _, err := jobs.Status(jobID, sessionID); err != nil {
 			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": err.Error()})
 		}
-		cursor := c.QueryInt("cursor", 0)
+		cursor := fiber.Query[int](c, "cursor", 0)
 		return streamSSE(c, func(sse *sseStream) {
 			_ = jobs.StreamOutput(sse.Context(), jobID, sessionID, cursor,
 				func(chunk terminalsvc.BashJobChunk) error {
@@ -165,7 +165,7 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 	// the buffered stderr tail for a detached shell. Mobile polls this while
 	// its background-shell output sheet is open; the desktop uses the bashJob
 	// tool for the same data.
-	app.Get("/api/sessions/:id/background-work/:workId/output", func(c *fiber.Ctx) error {
+	app.Get("/api/sessions/:id/background-work/:workId/output", func(c fiber.Ctx) error {
 		sessionID := c.Params("id")
 		work, err := runs.BackgroundWorkManager().Get(c.Params("workId"), sessionID)
 		if err != nil {
@@ -176,7 +176,7 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 		if work.Kind != background.KindShell || jobID == "" || jobs == nil {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": "Background work has no shell job."})
 		}
-		out, err := jobs.Output(jobID, sessionID, c.QueryInt("cursor", 0), c.QueryInt("limit", 50000))
+		out, err := jobs.Output(jobID, sessionID, fiber.Query[int](c, "cursor", 0), fiber.Query[int](c, "limit", 50000))
 		if err != nil {
 			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": err.Error()})
 		}
@@ -194,7 +194,7 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 	// GET /api/sessions/:id/context — estimated context-window occupancy
 	// for the footer ring. Served from the per-session cache when the
 	// message count hasn't moved; recomputed otherwise.
-	app.Get("/api/sessions/:id/context", func(c *fiber.Ctx) error {
+	app.Get("/api/sessions/:id/context", func(c fiber.Ctx) error {
 		snap, err := runs.ContextUsage(c.Context(), c.Params("id"))
 		if err != nil {
 			if errors.Is(err, run.ErrNoSession) {
@@ -211,7 +211,7 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 
 	// POST /api/sessions/:id/compact — compact the history now. 409 while a
 	// run is active, 422 when there is nothing to shrink.
-	app.Post("/api/sessions/:id/compact", func(c *fiber.Ctx) error {
+	app.Post("/api/sessions/:id/compact", func(c fiber.Ctx) error {
 		err := runs.Compact(c.Context(), c.Params("id"))
 		switch {
 		case err == nil:
@@ -228,7 +228,7 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 
 	// POST /api/sessions/:id/abort — cancel the active run. Queued prompts
 	// survive: each starts as its own run once this one settles.
-	app.Post("/api/sessions/:id/abort", func(c *fiber.Ctx) error {
+	app.Post("/api/sessions/:id/abort", func(c fiber.Ctx) error {
 		sessionID := c.Params("id")
 		if !runs.Abort(sessionID) {
 			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": "No active run found for session '" + sessionID + "'."})
@@ -237,13 +237,13 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 	})
 
 	// POST /api/sessions/:id/answer — answer a pending agent question.
-	app.Post("/api/sessions/:id/answer", func(c *fiber.Ctx) error {
+	app.Post("/api/sessions/:id/answer", func(c fiber.Ctx) error {
 		sessionID := c.Params("id")
 		var body struct {
 			RequestID string `json:"requestId"`
 			Answer    any    `json:"answer"`
 		}
-		if err := c.BodyParser(&body); err != nil {
+		if err := c.Bind().Body(&body); err != nil {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": "Invalid request body."})
 		}
 		answer, ok := parseAnswer(body.Answer)
@@ -258,10 +258,10 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 
 	// POST /api/sessions/:id/queue — add a prompt to the queue; queued
 	// prompts run oldest first as each turn settles.
-	app.Post("/api/sessions/:id/queue", func(c *fiber.Ctx) error {
+	app.Post("/api/sessions/:id/queue", func(c fiber.Ctx) error {
 		sessionID := c.Params("id")
 		var body runPromptBody
-		if err := c.BodyParser(&body); err != nil {
+		if err := c.Bind().Body(&body); err != nil {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": "Invalid request body."})
 		}
 		if strings.TrimSpace(body.Prompt) == "" {
@@ -279,10 +279,10 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 	})
 
 	// PUT /api/sessions/:id/queue — edit the prompt that runs next, in place.
-	app.Put("/api/sessions/:id/queue", func(c *fiber.Ctx) error {
+	app.Put("/api/sessions/:id/queue", func(c fiber.Ctx) error {
 		sessionID := c.Params("id")
 		var body runPromptBody
-		if err := c.BodyParser(&body); err != nil {
+		if err := c.Bind().Body(&body); err != nil {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": "Invalid request body."})
 		}
 		if strings.TrimSpace(body.Prompt) == "" {
@@ -303,7 +303,7 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 	})
 
 	// GET /api/sessions/:id/queue — fetch the prompt that runs next, if any.
-	app.Get("/api/sessions/:id/queue", func(c *fiber.Ctx) error {
+	app.Get("/api/sessions/:id/queue", func(c fiber.Ctx) error {
 		queued, err := runs.QueuedPrompt(c.Params("id"))
 		if err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": err.Error()})
@@ -316,7 +316,7 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 	})
 
 	// GET /api/sessions/:id/queue/all — every queued prompt, next to run first.
-	app.Get("/api/sessions/:id/queue/all", func(c *fiber.Ctx) error {
+	app.Get("/api/sessions/:id/queue/all", func(c fiber.Ctx) error {
 		queue, err := runs.QueuedPrompts(c.Params("id"))
 		if err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": err.Error()})
@@ -333,7 +333,7 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 	})
 
 	// DELETE /api/sessions/:id/queue/:queueId — discard one queued prompt.
-	app.Delete("/api/sessions/:id/queue/:queueId", func(c *fiber.Ctx) error {
+	app.Delete("/api/sessions/:id/queue/:queueId", func(c fiber.Ctx) error {
 		deleted, err := runs.RemoveQueuedPrompt(c.Params("id"), c.Params("queueId"))
 		if err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": err.Error()})
@@ -342,7 +342,7 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 	})
 
 	// DELETE /api/sessions/:id/queue — discard every queued prompt.
-	app.Delete("/api/sessions/:id/queue", func(c *fiber.Ctx) error {
+	app.Delete("/api/sessions/:id/queue", func(c fiber.Ctx) error {
 		deleted, err := runs.ClearQueuedPrompt(c.Params("id"))
 		if err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": err.Error()})
@@ -353,10 +353,10 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 	// POST /api/sessions/:id/steer — halt the run and stage body to start
 	// as the next turn as soon as the aborted run settles. When idle the
 	// prompt starts as a fresh run instead: one call, steered either way.
-	app.Post("/api/sessions/:id/steer", func(c *fiber.Ctx) error {
+	app.Post("/api/sessions/:id/steer", func(c fiber.Ctx) error {
 		sessionID := c.Params("id")
 		var body runPromptBody
-		if err := c.BodyParser(&body); err != nil {
+		if err := c.Bind().Body(&body); err != nil {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": "Invalid request body."})
 		}
 		if strings.TrimSpace(body.Prompt) == "" && len(body.Attachments) == 0 && len(body.Annotations) == 0 {
@@ -376,7 +376,7 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 	// The server pops it itself: no delete-then-steer, no body to rebuild.
 	// Idle starts it as a fresh run (send-now); running pivots the turn.
 	// A missing id is a 404 the client resolves by dropping its card.
-	app.Post("/api/sessions/:id/steer/:queueId", func(c *fiber.Ctx) error {
+	app.Post("/api/sessions/:id/steer/:queueId", func(c fiber.Ctx) error {
 		sessionID := c.Params("id")
 		queueID := c.Params("queueId")
 		steered, err := runs.SteerQueued(sessionID, queueID)
@@ -394,7 +394,7 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 }
 
 // queueError maps queue storage errors: missing session → 404.
-func queueError(c *fiber.Ctx, sessionID string, err error) error {
+func queueError(c fiber.Ctx, sessionID string, err error) error {
 	if errors.Is(err, run.ErrNoSession) {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": "No session found for id '" + sessionID + "'."})
 	}

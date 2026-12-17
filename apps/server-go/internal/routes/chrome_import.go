@@ -6,7 +6,7 @@ import (
 	"log/slog"
 	"strings"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/browser"
 	chromeimport "github.com/Adelodunpeter25/console/apps/server-go/internal/services/chrome_import"
@@ -17,19 +17,19 @@ import (
 // no public surface here.
 func registerChromeImportRoutes(app *fiber.App, browserMgr *browser.Manager) {
 	// GET /api/chrome/profiles — the profiles with data on this machine.
-	app.Get("/api/chrome/profiles", func(c *fiber.Ctx) error {
+	app.Get("/api/chrome/profiles", func(c fiber.Ctx) error {
 		profiles := chromeimport.DetectProfiles()
 		return c.JSON(fiber.Map{"success": true, "data": profiles})
 	})
 
 	// POST /api/chrome/import — {profileId, wantHistory, wantCookies}.
-	app.Post("/api/chrome/import", func(c *fiber.Ctx) error {
+	app.Post("/api/chrome/import", func(c fiber.Ctx) error {
 		var body struct {
 			ProfileID   string `json:"profileId"`
 			WantHistory bool   `json:"wantHistory"`
 			WantCookies bool   `json:"wantCookies"`
 		}
-		if err := c.BodyParser(&body); err != nil {
+		if err := c.Bind().Body(&body); err != nil {
 			return chromeImportError(c, fiber.StatusBadRequest, "invalid request body")
 		}
 		if body.ProfileID == "" {
@@ -73,14 +73,14 @@ func registerChromeImportRoutes(app *fiber.App, browserMgr *browser.Manager) {
 
 	// POST /api/browser/cookies — inject cookies from a connected client into
 	// the server's persistent headless Chromium profile.
-	app.Post("/api/browser/cookies", func(c *fiber.Ctx) error {
+	app.Post("/api/browser/cookies", func(c fiber.Ctx) error {
 		if browserMgr == nil {
 			return chromeImportError(c, fiber.StatusServiceUnavailable, "server browser is unavailable")
 		}
 		var body struct {
 			Cookies []browser.Cookie `json:"cookies"`
 		}
-		if err := c.BodyParser(&body); err != nil {
+		if err := c.Bind().Body(&body); err != nil {
 			return chromeImportError(c, fiber.StatusBadRequest, "invalid request body")
 		}
 		if err := browserMgr.SetCookies(c.Context(), body.Cookies); err != nil {
@@ -92,13 +92,13 @@ func registerChromeImportRoutes(app *fiber.App, browserMgr *browser.Manager) {
 
 // chromeImportStatusCode maps keychain failures to their real status: the
 // secret could not be read, so the request is refused, not failed mid-way.
-func chromeImportStatusCode(c *fiber.Ctx, err error) error {
+func chromeImportStatusCode(c fiber.Ctx, err error) error {
 	if strings.Contains(err.Error(), chromeimport.ErrNoKeychain.Error()) || errors.Is(err, chromeimport.ErrNoKeychain) {
 		return chromeImportError(c, fiber.StatusConflict, err.Error())
 	}
 	return chromeImportError(c, fiber.StatusInternalServerError, err.Error())
 }
 
-func chromeImportError(c *fiber.Ctx, status int, message string) error {
+func chromeImportError(c fiber.Ctx, status int, message string) error {
 	return c.Status(status).JSON(fiber.Map{"success": false, "error": message})
 }

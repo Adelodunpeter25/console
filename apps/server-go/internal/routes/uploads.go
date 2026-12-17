@@ -25,7 +25,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/run"
@@ -72,7 +72,7 @@ var errUploadTooLarge = fmt.Errorf("upload exceeds size limit")
 // "file") and its hourly sweeper: dead-session dirs go at once, live-session
 // uploads after 7 days unused.
 func RegisterUploadRoutes(app *fiber.App, runs *run.Service) {
-	app.Post("/api/sessions/:id/uploads", func(c *fiber.Ctx) error {
+	app.Post("/api/sessions/:id/uploads", func(c fiber.Ctx) error {
 		sessionID := c.Params("id")
 		if !runs.SessionExists(sessionID) {
 			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": "No session '" + sessionID + "'."})

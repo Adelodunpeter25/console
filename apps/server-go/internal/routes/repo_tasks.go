@@ -16,7 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services"
 	projectssvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/projects"
@@ -25,13 +25,13 @@ import (
 )
 
 func RegisterRepoTaskRoutes(app *fiber.App, projects *projectssvc.ProjectService, bootstrap *projectssvc.ProjectBootstrapService, sessions *services.SessionService) {
-	app.Post("/api/sessions/from-repo", func(c *fiber.Ctx) error {
+	app.Post("/api/sessions/from-repo", func(c fiber.Ctx) error {
 		var body struct {
 			Url       string `json:"url"`
 			Name      string `json:"name"`
 			ParentDir string `json:"parentDir"`
 		}
-		if err := c.BodyParser(&body); err != nil {
+		if err := c.Bind().Body(&body); err != nil {
 			return fail400(c, fmt.Errorf("Invalid body."))
 		}
 		url := strings.TrimSpace(body.Url)

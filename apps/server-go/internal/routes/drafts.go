@@ -8,13 +8,13 @@ import (
 	"github.com/MoeForge/moego/json"
 	"time"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 )
 
 func RegisterDraftRoutes(app *fiber.App, drafts *draft.Service) {
-	app.Get("/api/drafts", func(c *fiber.Ctx) error {
+	app.Get("/api/drafts", func(c fiber.Ctx) error {
 		ids, err := drafts.ListSessionIDs()
 		if err != nil {
 			return fail400(c, err)
@@ -27,7 +27,7 @@ func RegisterDraftRoutes(app *fiber.App, drafts *draft.Service) {
 	})
 
 	// GET returns {draft: null} when the chat has none.
-	app.Get("/api/drafts/:sessionId", func(c *fiber.Ctx) error {
+	app.Get("/api/drafts/:sessionId", func(c fiber.Ctx) error {
 		draft, err := drafts.Get(c.Params("sessionId"))
 		if err != nil {
 			return fail400(c, err)
@@ -42,7 +42,7 @@ func RegisterDraftRoutes(app *fiber.App, drafts *draft.Service) {
 		return c.JSON(fiber.Map{"success": true, "data": fiber.Map{"draft": json.RawMessage(raw)}})
 	})
 
-	app.Put("/api/drafts/:sessionId", func(c *fiber.Ctx) error {
+	app.Put("/api/drafts/:sessionId", func(c fiber.Ctx) error {
 		var body consolev1.ChatDraft
 		if err := protoUnmarshal.Unmarshal(c.Body(), &body); err != nil {
 			return fail400(c, err)
@@ -59,7 +59,7 @@ func RegisterDraftRoutes(app *fiber.App, drafts *draft.Service) {
 		return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw)})
 	})
 
-	app.Delete("/api/drafts/:sessionId", func(c *fiber.Ctx) error {
+	app.Delete("/api/drafts/:sessionId", func(c fiber.Ctx) error {
 		if _, _, err := drafts.Put(&consolev1.ChatDraft{
 			SessionId: c.Params("sessionId"),
 			UpdatedAt: time.Now().UnixMilli(),

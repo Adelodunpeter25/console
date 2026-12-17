@@ -4,7 +4,7 @@
 package routes
 
 import (
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services"
 	gitsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/git"
@@ -13,15 +13,15 @@ import (
 func registerWorktreeRoutes(app *fiber.App, sessions *services.SessionService, wt *gitsvc.WorktreeService) {
 	h := app.Group("/api/worktrees")
 
-	ok := func(c *fiber.Ctx, data any) error {
+	ok := func(c fiber.Ctx, data any) error {
 		return c.JSON(fiber.Map{"success": true, "data": data})
 	}
-	fail := func(c *fiber.Ctx, code int, err error) error {
+	fail := func(c fiber.Ctx, code int, err error) error {
 		return c.Status(code).JSON(fiber.Map{"success": false, "error": err.Error()})
 	}
 
 	// GET /api/worktrees/ — owned (from session rows) + orphans.
-	h.Get("/", func(c *fiber.Ctx) error {
+	h.Get("/", func(c fiber.Ctx) error {
 		owned, orphans, err := worktreeInventory(sessions, wt)
 		if err != nil {
 			return fail(c, fiber.StatusInternalServerError, err)
@@ -30,7 +30,7 @@ func registerWorktreeRoutes(app *fiber.App, sessions *services.SessionService, w
 	})
 
 	// GET /api/worktrees/orphans — worktree dirs no session owns.
-	h.Get("/orphans", func(c *fiber.Ctx) error {
+	h.Get("/orphans", func(c fiber.Ctx) error {
 		_, orphans, err := worktreeInventory(sessions, wt)
 		if err != nil {
 			return fail(c, fiber.StatusInternalServerError, err)
@@ -40,12 +40,12 @@ func registerWorktreeRoutes(app *fiber.App, sessions *services.SessionService, w
 
 	// DELETE /api/worktrees/orphans — {path, force?}. Dirty blocks
 	// without force; path must sit under the worktree root.
-	h.Delete("/orphans", func(c *fiber.Ctx) error {
+	h.Delete("/orphans", func(c fiber.Ctx) error {
 		var req struct {
 			Path  string `json:"path"`
 			Force bool   `json:"force"`
 		}
-		if err := c.BodyParser(&req); err != nil {
+		if err := c.Bind().Body(&req); err != nil {
 			return fail(c, fiber.StatusBadRequest, err)
 		}
 		if req.Path == "" {

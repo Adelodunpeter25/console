@@ -14,7 +14,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"google.golang.org/protobuf/proto"
 
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
@@ -30,7 +30,7 @@ const gitStatusDebounce = 1500 * time.Millisecond
 
 // pageLimit reads the 'limit' query parameter, leaving 0 for the service to
 // default.
-func pageLimit(c *fiber.Ctx) (int, error) {
+func pageLimit(c fiber.Ctx) (int, error) {
 	raw := c.Query("limit")
 	if raw == "" {
 		return 0, nil
@@ -45,18 +45,18 @@ func pageLimit(c *fiber.Ctx) (int, error) {
 func RegisterGitRoutes(app *fiber.App, git *gitsvc.GitService, watch *fs.FsWatchService) {
 	h := app.Group("/api/git")
 
-	okProto := func(c *fiber.Ctx, msg proto.Message) error {
+	okProto := func(c fiber.Ctx, msg proto.Message) error {
 		raw, err := protoMarshal.Marshal(msg)
 		if err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": "encode failed"})
 		}
 		return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw)})
 	}
-	fail := func(c *fiber.Ctx, err error) error {
+	fail := func(c fiber.Ctx, err error) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": err.Error()})
 	}
 
-	h.Get("/status", func(c *fiber.Ctx) error {
+	h.Get("/status", func(c fiber.Ctx) error {
 		repoPath := c.Query("path")
 		if repoPath == "" {
 			return fail(c, fmt.Errorf("Query parameter 'path' is required."))
@@ -65,7 +65,7 @@ func RegisterGitRoutes(app *fiber.App, git *gitsvc.GitService, watch *fs.FsWatch
 	})
 
 	// GET /api/git/status/watch — SSE snapshots on subscribe + debounced fs changes.
-	h.Get("/status/watch", func(c *fiber.Ctx) error {
+	h.Get("/status/watch", func(c fiber.Ctx) error {
 		repoPath := c.Query("path")
 		if repoPath == "" {
 			return fail(c, fmt.Errorf("Query parameter 'path' is required."))
@@ -123,7 +123,7 @@ func RegisterGitRoutes(app *fiber.App, git *gitsvc.GitService, watch *fs.FsWatch
 
 	// GET /api/git/diff — working-tree, or one commit's patch when commit is set.
 	// The repo comes from 'repoPath' (or 'cwd'); 'path' is always the file.
-	h.Get("/diff", func(c *fiber.Ctx) error {
+	h.Get("/diff", func(c fiber.Ctx) error {
 		repoPath := c.Query("repoPath")
 		if repoPath == "" {
 			repoPath = c.Query("cwd")
@@ -157,7 +157,7 @@ func RegisterGitRoutes(app *fiber.App, git *gitsvc.GitService, watch *fs.FsWatch
 	// One page of HEAD's history, newest first. Before is the sha to resume
 	// from (see ListCommits for why it is a sha and not an offset); q filters by
 	// commit message.
-	h.Get("/log", func(c *fiber.Ctx) error {
+	h.Get("/log", func(c fiber.Ctx) error {
 		repoPath := c.Query("path")
 		if repoPath == "" {
 			return fail(c, fmt.Errorf("Query parameter 'path' is required."))
@@ -178,7 +178,7 @@ func RegisterGitRoutes(app *fiber.App, git *gitsvc.GitService, watch *fs.FsWatch
 	// appears nowhere until something asks again. The fs watcher already fires
 	// on .git/HEAD, .git/refs/heads and packed-refs — the same signals the status
 	// stream rides — so the picker can be live for the cost of one subscription.
-	h.Get("/log/watch", func(c *fiber.Ctx) error {
+	h.Get("/log/watch", func(c fiber.Ctx) error {
 		repoPath := c.Query("path")
 		if repoPath == "" {
 			return fail(c, fmt.Errorf("Query parameter 'path' is required."))
@@ -239,7 +239,7 @@ func RegisterGitRoutes(app *fiber.App, git *gitsvc.GitService, watch *fs.FsWatch
 	})
 
 	// GET /api/git/commit-files — the files one commit touched.
-	h.Get("/commit-files", func(c *fiber.Ctx) error {
+	h.Get("/commit-files", func(c fiber.Ctx) error {
 		repoPath := c.Query("path")
 		if repoPath == "" {
 			return fail(c, fmt.Errorf("Query parameter 'path' is required."))
@@ -255,7 +255,7 @@ func RegisterGitRoutes(app *fiber.App, git *gitsvc.GitService, watch *fs.FsWatch
 		return okProto(c, services.GitCommitFilesToProto(files))
 	})
 
-	h.Get("/branches", func(c *fiber.Ctx) error {
+	h.Get("/branches", func(c fiber.Ctx) error {
 		repoPath := c.Query("path")
 		if repoPath == "" {
 			return fail(c, fmt.Errorf("Query parameter 'path' is required."))
@@ -268,7 +268,7 @@ func RegisterGitRoutes(app *fiber.App, git *gitsvc.GitService, watch *fs.FsWatch
 		return okProto(c, out)
 	})
 
-	h.Post("/checkout", func(c *fiber.Ctx) error {
+	h.Post("/checkout", func(c fiber.Ctx) error {
 		var body consolev1.GitCheckoutRequest
 		if err := protoUnmarshal.Unmarshal(c.Body(), &body); err != nil {
 			return fail(c, fmt.Errorf("Invalid body."))

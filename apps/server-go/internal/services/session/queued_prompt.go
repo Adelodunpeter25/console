@@ -113,17 +113,17 @@ func (s *Service) ListQueuedPrompts(sessionID string) ([]types.QueuedPrompt, err
 
 func scanQueuedPrompt(rows *sql.Rows, sessionID string) (types.QueuedPrompt, error) {
 	var row struct {
-		queueID      string
-		prompt       string
-		contextFiles sql.NullString
-		attachments  sql.NullString
-		annotations  sql.NullString
-		modelID      sql.NullString
-		provider     sql.NullString
-		approvalMode sql.NullString
-		source       sql.NullString
+		queueID        string
+		prompt         string
+		contextFiles   sql.NullString
+		attachments    sql.NullString
+		annotations    sql.NullString
+		modelID        sql.NullString
+		provider       sql.NullString
+		approvalMode   sql.NullString
+		source         sql.NullString
 		sourceProvider sql.NullString
-		createdAt    int64
+		createdAt      int64
 	}
 	if err := rows.Scan(&row.queueID, &row.prompt, &row.contextFiles, &row.attachments, &row.annotations,
 		&row.modelID, &row.provider, &row.approvalMode, &row.source, &row.sourceProvider, &row.createdAt); err != nil {

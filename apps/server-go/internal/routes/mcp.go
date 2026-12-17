@@ -7,7 +7,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/mcp"
@@ -83,7 +83,7 @@ func strOrNil(v string) *string {
 }
 
 func registerMCPRoutes(app *fiber.App, m *mcp.Manager) {
-	ok := func(c *fiber.Ctx, data any, status ...int) error {
+	ok := func(c fiber.Ctx, data any, status ...int) error {
 		code := fiber.StatusOK
 		if len(status) > 0 {
 			code = status[0]
@@ -92,7 +92,7 @@ func registerMCPRoutes(app *fiber.App, m *mcp.Manager) {
 	}
 	h := app.Group("/api/mcp")
 
-	h.Get("/servers", func(c *fiber.Ctx) error {
+	h.Get("/servers", func(c fiber.Ctx) error {
 		list, err := m.Status()
 		if err != nil {
 			return fail400(c, err)
@@ -108,7 +108,7 @@ func registerMCPRoutes(app *fiber.App, m *mcp.Manager) {
 		return ok(c, json.RawMessage(data))
 	})
 
-	h.Get("/servers/:id", func(c *fiber.Ctx) error {
+	h.Get("/servers/:id", func(c fiber.Ctx) error {
 		cfg, found, err := m.Config.Get(c.Params("id"))
 		if err != nil {
 			return fail400(c, err)
@@ -140,7 +140,7 @@ func registerMCPRoutes(app *fiber.App, m *mcp.Manager) {
 	// both spellings are accepted and normalized here, at the wire boundary.
 	// ServerConfig stays the one canonical shape that gets stored and
 	// returned.
-	save := func(c *fiber.Ctx) error {
+	save := func(c fiber.Ctx) error {
 		var body struct {
 			mcp.ServerConfig
 			Token    string `json:"token"`
@@ -150,7 +150,7 @@ func registerMCPRoutes(app *fiber.App, m *mcp.Manager) {
 			// apart from an explicit false.
 			Enabled *bool `json:"enabled"`
 		}
-		if err := c.BodyParser(&body); err != nil {
+		if err := c.Bind().Body(&body); err != nil {
 			return fail400(c, err)
 		}
 		cfg := body.ServerConfig
@@ -197,10 +197,10 @@ func registerMCPRoutes(app *fiber.App, m *mcp.Manager) {
 		}
 		return ok(c, json.RawMessage(raw))
 	}
-	h.Post("/servers", func(c *fiber.Ctx) error { return save(c) })
+	h.Post("/servers", func(c fiber.Ctx) error { return save(c) })
 	h.Put("/servers/:id", save)
 
-	h.Delete("/servers/:id", func(c *fiber.Ctx) error {
+	h.Delete("/servers/:id", func(c fiber.Ctx) error {
 		id := c.Params("id")
 		if err := m.ResetAuth(id); err != nil {
 			return fail400(c, err)
@@ -214,13 +214,13 @@ func registerMCPRoutes(app *fiber.App, m *mcp.Manager) {
 
 	// Connect starts in the background: for OAuth servers this opens the
 	// browser; poll GET /servers for status / authUrl.
-	h.Post("/servers/:id/connect", func(c *fiber.Ctx) error {
+	h.Post("/servers/:id/connect", func(c fiber.Ctx) error {
 		var body struct {
 			RedirectURI string `json:"redirectUri"`
 		}
 		// Body is optional: desktop sends none and keeps server-loopback.
 		if len(c.Body()) > 0 {
-			if err := c.BodyParser(&body); err != nil {
+			if err := c.Bind().Body(&body); err != nil {
 				return fail400(c, fmt.Errorf("invalid request body"))
 			}
 		}
@@ -242,14 +242,14 @@ func registerMCPRoutes(app *fiber.App, m *mcp.Manager) {
 	// POST /servers/:id/oauth/callback — the mobile client forwards the
 	// code+state it captured on its own loopback listener into the pending
 	// server-initiated flow, mirroring the server's loopback handler.
-	h.Post("/servers/:id/oauth/callback", func(c *fiber.Ctx) error {
+	h.Post("/servers/:id/oauth/callback", func(c fiber.Ctx) error {
 		var body struct {
 			State string `json:"state"`
 			Code  string `json:"code"`
 			Error string `json:"error"`
 			Iss   string `json:"iss"`
 		}
-		if err := c.BodyParser(&body); err != nil || body.State == "" {
+		if err := c.Bind().Body(&body); err != nil || body.State == "" {
 			return fail400(c, fmt.Errorf("state is required"))
 		}
 		if !m.OAuth.ResolveWaiter(body.State, body.Code, body.Error, body.Iss) {
@@ -258,12 +258,12 @@ func registerMCPRoutes(app *fiber.App, m *mcp.Manager) {
 		return ok(c, fiber.Map{"forwarded": true})
 	})
 
-	h.Post("/servers/:id/disconnect", func(c *fiber.Ctx) error {
+	h.Post("/servers/:id/disconnect", func(c fiber.Ctx) error {
 		m.Disconnect(c.Params("id"))
 		return ok(c, fiber.Map{"disconnected": true})
 	})
 
-	h.Post("/servers/:id/reset-auth", func(c *fiber.Ctx) error {
+	h.Post("/servers/:id/reset-auth", func(c fiber.Ctx) error {
 		if err := m.ResetAuth(c.Params("id")); err != nil {
 			return fail400(c, err)
 		}

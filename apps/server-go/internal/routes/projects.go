@@ -16,7 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/events"
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
@@ -40,7 +40,7 @@ func projectsToProto(list []types.ProjectInfo) []*consolev1.ProjectInfo {
 	return out
 }
 
-func sendProject(c *fiber.Ctx, p types.ProjectInfo) error {
+func sendProject(c fiber.Ctx, p types.ProjectInfo) error {
 	raw, err := protoMarshal.Marshal(projectToProto(p))
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": "encode failed"})
@@ -54,7 +54,7 @@ func sendProject(c *fiber.Ctx, p types.ProjectInfo) error {
 // read as a typo in the URL field and the user would edit the wrong thing.
 // Everything else is a plain 400 — the error text is already written to be
 // displayed verbatim.
-func failProjectBootstrap(c *fiber.Ctx, err error) error {
+func failProjectBootstrap(c fiber.Ctx, err error) error {
 	if errors.Is(err, projectssvc.ErrGitHubNotConnected) {
 		return c.Status(fiber.StatusConflict).JSON(fiber.Map{"success": false, "error": err.Error()})
 	}
@@ -64,10 +64,10 @@ func failProjectBootstrap(c *fiber.Ctx, err error) error {
 func RegisterProjectRoutes(app *fiber.App, projects *projectssvc.ProjectService, bootstrap *projectssvc.ProjectBootstrapService) {
 	// writer scopes the service to the authenticated device so published
 	// events carry that device as origin.
-	writer := func(c *fiber.Ctx) *projectssvc.ProjectService {
+	writer := func(c fiber.Ctx) *projectssvc.ProjectService {
 		return projects.WithOrigin(deviceOrigin(c))
 	}
-	app.Get("/api/projects", func(c *fiber.Ctx) error {
+	app.Get("/api/projects", func(c fiber.Ctx) error {
 		// Cursor first: see the sessions list for why.
 		seq := events.CurrentSeq()
 		list, err := projects.List()
@@ -81,7 +81,7 @@ func RegisterProjectRoutes(app *fiber.App, projects *projectssvc.ProjectService,
 		return c.JSON(fiber.Map{"success": true, "data": data, "seq": seq})
 	})
 
-	app.Post("/api/projects", func(c *fiber.Ctx) error {
+	app.Post("/api/projects", func(c fiber.Ctx) error {
 		var body consolev1.CreateProjectRequest
 		if err := protoUnmarshal.Unmarshal(c.Body(), &body); err != nil || body.Path == "" {
 			return fail400(c, fmt.Errorf("Field 'path' is required."))
@@ -111,7 +111,7 @@ func RegisterProjectRoutes(app *fiber.App, projects *projectssvc.ProjectService,
 	// unregistered folder (invisible, recoverable) rather than a DB row
 	// pointing at a directory that was never created (broken, and it would
 	// make the project unusable on next open).
-	app.Post("/api/projects/init", func(c *fiber.Ctx) error {
+	app.Post("/api/projects/init", func(c fiber.Ctx) error {
 		var body consolev1.InitProjectRequest
 		if err := protoUnmarshal.Unmarshal(c.Body(), &body); err != nil {
 			return fail400(c, fmt.Errorf("Invalid body."))
@@ -141,7 +141,7 @@ func RegisterProjectRoutes(app *fiber.App, projects *projectssvc.ProjectService,
 	//
 	// parentDir is optional: the repo pickers (mobile, desktop) clone without
 	// a folder picker, and the server then chooses utils.ProjectsDir().
-	app.Post("/api/projects/clone", func(c *fiber.Ctx) error {
+	app.Post("/api/projects/clone", func(c fiber.Ctx) error {
 		var body consolev1.CloneProjectRequest
 		if err := protoUnmarshal.Unmarshal(c.Body(), &body); err != nil {
 			return fail400(c, fmt.Errorf("Invalid body."))
@@ -166,7 +166,7 @@ func RegisterProjectRoutes(app *fiber.App, projects *projectssvc.ProjectService,
 		return sendProject(c, project)
 	})
 
-	app.Delete("/api/projects/:id", func(c *fiber.Ctx) error {
+	app.Delete("/api/projects/:id", func(c fiber.Ctx) error {
 		deleted, err := writer(c).Delete(c.Params("id"))
 		if err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": err.Error()})

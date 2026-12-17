@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/run"
@@ -55,7 +55,7 @@ var pasteLogLinePattern = regexp.MustCompile(
 // RegisterPasteRoutes writes pasted text to server-side files and registers
 // the hourly cleanup sweeper.
 func RegisterPasteRoutes(app *fiber.App, runs *run.Service) {
-	app.Post("/api/sessions/:id/pastes", func(c *fiber.Ctx) error {
+	app.Post("/api/sessions/:id/pastes", func(c fiber.Ctx) error {
 		sessionID := c.Params("id")
 		if !runs.SessionExists(sessionID) {
 			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": "No session '" + sessionID + "'."})
@@ -63,7 +63,7 @@ func RegisterPasteRoutes(app *fiber.App, runs *run.Service) {
 		var body struct {
 			Text string `json:"text"`
 		}
-		if err := c.BodyParser(&body); err != nil {
+		if err := c.Bind().Body(&body); err != nil {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": "Invalid request body."})
 		}
 		if strings.TrimSpace(body.Text) == "" {

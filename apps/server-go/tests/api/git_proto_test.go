@@ -14,9 +14,10 @@ import (
 	gitsvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/git"
 	"github.com/MoeForge/moego/json"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+	"time"
 
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/routes"
@@ -159,7 +160,7 @@ func TestGitRoutesStatusAndCheckout(t *testing.T) {
 
 	get := func(target string) (int, map[string]any) {
 		req := httptest.NewRequest("GET", target+"?path="+repo, nil)
-		resp, err := app.Test(req, 10000)
+		resp, err := app.Test(req, fiber.TestConfig{Timeout: 10000 * time.Millisecond})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -208,7 +209,7 @@ func TestGitRoutesStatusAndCheckout(t *testing.T) {
 	checkout := httptest.NewRequest("POST", "/api/git/checkout",
 		strings.NewReader(`{"path":"`+repo+`","branch":"feature"}`))
 	checkout.Header.Set("Content-Type", "application/json")
-	resp, err := app.Test(checkout, 10000)
+	resp, err := app.Test(checkout, fiber.TestConfig{Timeout: 10000 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +228,7 @@ func TestGitRoutesStatusAndCheckout(t *testing.T) {
 
 	// Validation preserved.
 	bad := httptest.NewRequest("GET", "/api/git/status", nil)
-	if resp, err := app.Test(bad, 10000); err != nil || resp.StatusCode != 400 {
+	if resp, err := app.Test(bad, fiber.TestConfig{Timeout: 10000 * time.Millisecond}); err != nil || resp.StatusCode != 400 {
 		t.Fatalf("missing path must 400: %v", resp)
 	}
 }

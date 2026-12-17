@@ -18,9 +18,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gofiber/fiber/v2"
-	"github.com/gofiber/fiber/v2/middleware/compress"
-	"github.com/gofiber/fiber/v2/middleware/recover"
+	"github.com/gofiber/fiber/v3"
+	"github.com/gofiber/fiber/v3/middleware/compress"
+	"github.com/gofiber/fiber/v3/middleware/recover"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 
@@ -79,13 +79,13 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	})
 	app.Use(recover.New(recover.Config{
 		EnableStackTrace: true,
-		StackTraceHandler: func(_ *fiber.Ctx, e interface{}) {
+		StackTraceHandler: func(_ fiber.Ctx, e interface{}) {
 			crashreport.Report(e)
 		},
 	}))
 
 	app.Use(compress.New(compress.Config{
-		Next: func(c *fiber.Ctx) bool {
+		Next: func(c fiber.Ctx) bool {
 			// SSE uses SetBodyStreamWriter; the Next hook runs before handlers
 			// set Content-Type, so exclude streams by path instead. /run is a
 			// POST so plain paths stay compressible.
@@ -97,7 +97,7 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 		},
 	}))
 
-	app.Get("/health", func(c *fiber.Ctx) error {
+	app.Get("/health", func(c fiber.Ctx) error {
 		return c.JSON(fiber.Map{"status": "ok"})
 	})
 	RegisterVersionRoutes(app)

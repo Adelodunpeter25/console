@@ -15,7 +15,7 @@ import (
 	"sync"
 
 	"github.com/fasthttp/websocket"
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"github.com/valyala/fasthttp"
 	"google.golang.org/protobuf/proto"
 
@@ -49,7 +49,7 @@ var upgrader = websocket.FastHTTPUpgrader{
 }
 
 func RegisterTerminalRoutes(app *fiber.App, ptyManager *terminalsvc.PtyManager) {
-	app.Get("/api/terminals", func(c *fiber.Ctx) error {
+	app.Get("/api/terminals", func(c fiber.Ctx) error {
 		params, perr := parseSpawnParams(
 			c.Query("cwd"), c.Query("shell"), c.Query("label"),
 			c.Query("cols"), c.Query("rows"), c.Query("proto"))
@@ -58,7 +58,7 @@ func RegisterTerminalRoutes(app *fiber.App, ptyManager *terminalsvc.PtyManager) 
 		}
 		params.SessionID = c.Query("session")
 		// Upgrade hijacks the connection; the handler owns it afterwards.
-		err := upgrader.Upgrade(c.Context(), func(conn *websocket.Conn) {
+		err := upgrader.Upgrade(c.RequestCtx(), func(conn *websocket.Conn) {
 			handleTerminalConn(conn, ptyManager, params)
 		})
 		if err != nil {

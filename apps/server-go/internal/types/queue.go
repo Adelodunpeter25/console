@@ -32,16 +32,16 @@ type BrowserAnnotation struct {
 }
 
 type QueuedPrompt struct {
-	ID           string              `json:"id"`
-	SessionID    string              `json:"sessionId"`
-	Prompt       string              `json:"prompt"`
-	ContextFiles []string            `json:"contextFiles,omitempty"`
-	Attachments  []QueuedAttachment  `json:"attachments,omitempty"`
-	Annotations  []BrowserAnnotation `json:"annotations,omitempty"`
-	ModelID      string              `json:"modelId,omitempty"`
-	Provider     string              `json:"provider,omitempty"`
-	ApprovalMode string              `json:"approvalMode,omitempty"`
-	Source       string              `json:"source,omitempty"`
-	SourceProvider string            `json:"sourceProvider,omitempty"`
-	CreatedAt    string              `json:"createdAt"`
+	ID             string              `json:"id"`
+	SessionID      string              `json:"sessionId"`
+	Prompt         string              `json:"prompt"`
+	ContextFiles   []string            `json:"contextFiles,omitempty"`
+	Attachments    []QueuedAttachment  `json:"attachments,omitempty"`
+	Annotations    []BrowserAnnotation `json:"annotations,omitempty"`
+	ModelID        string              `json:"modelId,omitempty"`
+	Provider       string              `json:"provider,omitempty"`
+	ApprovalMode   string              `json:"approvalMode,omitempty"`
+	Source         string              `json:"source,omitempty"`
+	SourceProvider string              `json:"sourceProvider,omitempty"`
+	CreatedAt      string              `json:"createdAt"`
 }

@@ -23,7 +23,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/fff"
@@ -121,17 +121,17 @@ func (c *entriesResponseCache) put(key string, version uint64, body []byte) {
 func RegisterFsRoutes(app *fiber.App, fs *fssvc.FsService, watch *fssvc.FsWatchService) {
 	h := app.Group("/api/fs")
 
-	ok := func(c *fiber.Ctx, data any) error {
+	ok := func(c fiber.Ctx, data any) error {
 		return c.JSON(fiber.Map{"success": true, "data": data})
 	}
-	okProto := func(c *fiber.Ctx, msg proto.Message) error {
+	okProto := func(c fiber.Ctx, msg proto.Message) error {
 		raw, err := protoMarshal.Marshal(msg)
 		if err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": "encode failed"})
 		}
 		return ok(c, json.RawMessage(raw))
 	}
-	fail := func(c *fiber.Ctx, status int, err error) error {
+	fail := func(c fiber.Ctx, status int, err error) error {
 		resp := fiber.Map{"success": false, "error": err.Error()}
 		var blocked *fssvc.PreviewBlocked
 		if asErr(err, &blocked) {
@@ -143,7 +143,7 @@ func RegisterFsRoutes(app *fiber.App, fs *fssvc.FsService, watch *fssvc.FsWatchS
 		return c.Status(status).JSON(resp)
 	}
 
-	h.Get("/browse", func(c *fiber.Ctx) error {
+	h.Get("/browse", func(c fiber.Ctx) error {
 		result, err := fs.BrowseDirectory(c.Query("path"), c.Query("hidden") == "true")
 		if err != nil {
 			return fail(c, fiber.StatusBadRequest, err)
@@ -155,12 +155,12 @@ func RegisterFsRoutes(app *fiber.App, fs *fssvc.FsService, watch *fssvc.FsWatchS
 		return okProto(c, msg)
 	})
 
-	h.Get("/search", func(c *fiber.Ctx) error {
+	h.Get("/search", func(c fiber.Ctx) error {
 		root := c.Query("root")
 		if root == "" {
 			return fail(c, fiber.StatusBadRequest, fmt.Errorf("Missing required query param: root"))
 		}
-		limit := clampInt(c.QueryInt("limit", 20), 1, 100)
+		limit := clampInt(fiber.Query[int](c, "limit", 20), 1, 100)
 		includeDirs := c.Query("includeDirs") != "false" && c.Query("includeDirs") != "0"
 		items, err := fs.SearchFiles(root, c.Query("q", ""), limit, includeDirs)
 		if err != nil {
@@ -187,7 +187,7 @@ func RegisterFsRoutes(app *fiber.App, fs *fssvc.FsService, watch *fssvc.FsWatchS
 
 	// GET /api/fs/grep — content search for the global search panel
 	// (⌘⇧F): Aa case, ab whole-word, .* regex toggles.
-	h.Get("/grep", func(c *fiber.Ctx) error {
+	h.Get("/grep", func(c fiber.Ctx) error {
 		root := c.Query("root")
 		if root == "" {
 			return fail(c, fiber.StatusBadRequest, fmt.Errorf("Missing required query param: root"))
@@ -210,15 +210,15 @@ func RegisterFsRoutes(app *fiber.App, fs *fssvc.FsService, watch *fssvc.FsWatchS
 		// No limit param means "everything": the service pages through the index.
 		maxMatches := 0
 		if c.Query("limit") != "" {
-			maxMatches = clampInt(c.QueryInt("limit", 200), 1, 2000)
+			maxMatches = clampInt(fiber.Query[int](c, "limit", 200), 1, 2000)
 		}
 		result, err := fs.Grep(root, query, fssvc.GrepOptions{
 			Mode:         mode,
 			Case:         caseMode,
 			WholeWord:    c.Query("wholeWord") == "true",
-			ContextLines: clampInt(c.QueryInt("contextLines", 0), 0, 20),
+			ContextLines: clampInt(fiber.Query[int](c, "contextLines", 0), 0, 20),
 			MaxMatches:   maxMatches,
-			Cursor:       uint32(c.QueryInt("cursor", 0)),
+			Cursor:       uint32(fiber.Query[int](c, "cursor", 0)),
 		})
 		if err != nil {
 			if errors.Is(err, fssvc.ErrFffUnavailable) {
@@ -229,17 +229,17 @@ func RegisterFsRoutes(app *fiber.App, fs *fssvc.FsService, watch *fssvc.FsWatchS
 		return okProto(c, grepResultToProto(result))
 	})
 
-	h.Get("/entries", func(c *fiber.Ctx) error {
+	h.Get("/entries", func(c fiber.Ctx) error {
 		dirPath := c.Query("path")
 		if dirPath == "" {
 			return fail(c, fiber.StatusBadRequest, fmt.Errorf("Query parameter 'path' is required."))
 		}
 		dirPath = fssvc.ResolvePath(dirPath)
-		maxDepth := c.QueryInt("depth", 6)
+		maxDepth := fiber.Query[int](c, "depth", 6)
 		if maxDepth < 1 || maxDepth > 25 {
 			return fail(c, fiber.StatusBadRequest, fmt.Errorf("Query parameter 'depth' must be an integer between 1 and 25."))
 		}
-		maxEntries := clampInt(c.QueryInt("maxEntries", 30000), 1, 100000)
+		maxEntries := clampInt(fiber.Query[int](c, "maxEntries", 30000), 1, 100000)
 		withSizes := c.Query("withSizes") != "false" && c.Query("withSizes") != "0"
 		hidden := c.Query("hidden") == "true"
 
@@ -275,13 +275,13 @@ func RegisterFsRoutes(app *fiber.App, fs *fssvc.FsService, watch *fssvc.FsWatchS
 		return c.Send(body)
 	})
 
-	h.Get("/tree", func(c *fiber.Ctx) error {
+	h.Get("/tree", func(c fiber.Ctx) error {
 		dirPath := c.Query("path")
 		if dirPath == "" {
 			return fail(c, fiber.StatusBadRequest, fmt.Errorf("Query parameter 'path' is required."))
 		}
 		dirPath = fssvc.ResolvePath(dirPath)
-		maxDepth := c.QueryInt("depth", 3)
+		maxDepth := fiber.Query[int](c, "depth", 3)
 		if maxDepth < 1 || maxDepth > 10 {
 			return fail(c, fiber.StatusBadRequest, fmt.Errorf("Query parameter 'depth' must be an integer between 1 and 10."))
 		}
@@ -294,7 +294,7 @@ func RegisterFsRoutes(app *fiber.App, fs *fssvc.FsService, watch *fssvc.FsWatchS
 
 	// GET /api/fs/exists — cheap stat for transcript file links. A missing
 	// path is a normal answer; a stat error is not.
-	h.Get("/exists", func(c *fiber.Ctx) error {
+	h.Get("/exists", func(c fiber.Ctx) error {
 		filePath := c.Query("path")
 		if filePath == "" {
 			return fail(c, fiber.StatusBadRequest, fmt.Errorf("Query parameter 'path' is required."))
@@ -311,7 +311,7 @@ func RegisterFsRoutes(app *fiber.App, fs *fssvc.FsService, watch *fssvc.FsWatchS
 	})
 
 	// GET /api/fs/file/raw — raw bytes for image/SVG preview with ETag/304.
-	h.Get("/file/raw", func(c *fiber.Ctx) error {
+	h.Get("/file/raw", func(c fiber.Ctx) error {
 		filePath := c.Query("path")
 		if filePath == "" {
 			return fail(c, fiber.StatusBadRequest, fmt.Errorf("Query parameter 'path' is required."))
@@ -339,7 +339,7 @@ func RegisterFsRoutes(app *fiber.App, fs *fssvc.FsService, watch *fssvc.FsWatchS
 	// GET /api/fs/file/download — raw bytes of any single file, streamed with an
 	// attachment disposition so a browser or webview saves it to disk instead of
 	// trying to render it. Unlike /file/raw this has no type or size gate.
-	h.Get("/file/download", func(c *fiber.Ctx) error {
+	h.Get("/file/download", func(c fiber.Ctx) error {
 		filePath := c.Query("path")
 		if filePath == "" {
 			return fail(c, fiber.StatusBadRequest, fmt.Errorf("Query parameter 'path' is required."))
@@ -365,7 +365,7 @@ func RegisterFsRoutes(app *fiber.App, fs *fssvc.FsService, watch *fssvc.FsWatchS
 
 	// GET /api/fs/file/media — video/audio/PDF bytes with Range support so
 	// players can scrub. Images stay on /file/raw.
-	h.Get("/file/media", func(c *fiber.Ctx) error {
+	h.Get("/file/media", func(c fiber.Ctx) error {
 		filePath := c.Query("path")
 		if filePath == "" {
 			return fail(c, fiber.StatusBadRequest, fmt.Errorf("Query parameter 'path' is required."))
@@ -394,7 +394,7 @@ func RegisterFsRoutes(app *fiber.App, fs *fssvc.FsService, watch *fssvc.FsWatchS
 	// GET /api/fs/file/html — sandboxed HTML page with serve-time theme/bridge
 	// bootstrap. CSP sandbox gives the page an opaque origin (no cookies,
 	// storage, or API access) while allowing scripts and forms.
-	h.Get("/file/html", func(c *fiber.Ctx) error {
+	h.Get("/file/html", func(c fiber.Ctx) error {
 		filePath := c.Query("path")
 		if filePath == "" {
 			return fail(c, fiber.StatusBadRequest, fmt.Errorf("Query parameter 'path' is required."))
@@ -435,13 +435,13 @@ func RegisterFsRoutes(app *fiber.App, fs *fssvc.FsService, watch *fssvc.FsWatchS
 		return c.SendString(body)
 	})
 
-	h.Get("/file", func(c *fiber.Ctx) error {
+	h.Get("/file", func(c fiber.Ctx) error {
 		filePath := c.Query("path")
 		if filePath == "" {
 			return fail(c, fiber.StatusBadRequest, fmt.Errorf("Query parameter 'path' is required."))
 		}
 		filePath = fssvc.ResolvePath(filePath)
-		result, err := fs.ReadFileContentWithMeta(filePath, c.QueryInt("startLine", 0), c.QueryInt("endLine", 0))
+		result, err := fs.ReadFileContentWithMeta(filePath, fiber.Query[int](c, "startLine", 0), fiber.Query[int](c, "endLine", 0))
 		if err != nil {
 			return fail(c, previewStatus(err), err)
 		}
@@ -457,7 +457,7 @@ func RegisterFsRoutes(app *fiber.App, fs *fssvc.FsService, watch *fssvc.FsWatchS
 	// Separate from POST /api/fs/file above, which stays a plain truncating
 	// write for the mobile clients. This one is atomic, keeps the target's
 	// permissions, and refuses a stale buffer via the ETag conflict check.
-	h.Post("/save", func(c *fiber.Ctx) error {
+	h.Post("/save", func(c fiber.Ctx) error {
 		var body consolev1.SaveFileRequest
 		if err := protoUnmarshal.Unmarshal(c.Body(), &body); err != nil || body.Path == "" {
 			return fail(c, fiber.StatusBadRequest, fmt.Errorf("Field 'path' is required."))
@@ -484,7 +484,7 @@ func RegisterFsRoutes(app *fiber.App, fs *fssvc.FsService, watch *fssvc.FsWatchS
 		})
 	})
 
-	h.Delete("/file", func(c *fiber.Ctx) error {
+	h.Delete("/file", func(c fiber.Ctx) error {
 		filePath := c.Query("path")
 		if filePath == "" {
 			return fail(c, fiber.StatusBadRequest, fmt.Errorf("Query parameter 'path' is required."))
@@ -495,7 +495,7 @@ func RegisterFsRoutes(app *fiber.App, fs *fssvc.FsService, watch *fssvc.FsWatchS
 		return okProto(c, &consolev1.FileDeleteResponse{Path: filePath, Deleted: true})
 	})
 
-	h.Post("/dir", func(c *fiber.Ctx) error {
+	h.Post("/dir", func(c fiber.Ctx) error {
 		var body consolev1.CreateDirRequest
 		if err := protoUnmarshal.Unmarshal(c.Body(), &body); err != nil || body.Path == "" {
 			return fail(c, fiber.StatusBadRequest, fmt.Errorf("Field 'path' is required."))
@@ -506,7 +506,7 @@ func RegisterFsRoutes(app *fiber.App, fs *fssvc.FsService, watch *fssvc.FsWatchS
 		return okProto(c, &consolev1.DirCreateResponse{Path: body.Path, Created: true})
 	})
 
-	h.Delete("/dir", func(c *fiber.Ctx) error {
+	h.Delete("/dir", func(c fiber.Ctx) error {
 		dirPath := c.Query("path")
 		if dirPath == "" {
 			return fail(c, fiber.StatusBadRequest, fmt.Errorf("Query parameter 'path' is required."))
@@ -518,7 +518,7 @@ func RegisterFsRoutes(app *fiber.App, fs *fssvc.FsService, watch *fssvc.FsWatchS
 	})
 
 	// GET /api/fs/watch — SSE stream of debounced fsChange events.
-	h.Get("/watch", func(c *fiber.Ctx) error {
+	h.Get("/watch", func(c fiber.Ctx) error {
 		projectPath := c.Query("path")
 		if projectPath == "" {
 			return fail(c, fiber.StatusBadRequest, fmt.Errorf("Query parameter 'path' is required."))

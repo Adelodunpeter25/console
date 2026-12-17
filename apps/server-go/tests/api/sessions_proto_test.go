@@ -14,9 +14,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+	"time"
 
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/routes"
@@ -129,7 +130,7 @@ func TestSessionHeaderRoutes(t *testing.T) {
 			req.Header.Set("Content-Type", "application/json")
 		}
 		req.Header.Set("Accept", "application/json")
-		resp, err := app.Test(req, 10000)
+		resp, err := app.Test(req, fiber.TestConfig{Timeout: 10000 * time.Millisecond})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -176,7 +177,7 @@ func TestSessionHeaderRoutes(t *testing.T) {
 	// Detail mixes the proto header with raw messages.
 	req := httptest.NewRequest("GET", "/api/sessions/"+id, nil)
 	req.Header.Set("Accept", "application/json")
-	resp, err := app.Test(req, 10000)
+	resp, err := app.Test(req, fiber.TestConfig{Timeout: 10000 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +198,7 @@ func TestSessionHeaderRoutes(t *testing.T) {
 
 	// Delete returns the exact shape; unknown ids 404.
 	delReq := httptest.NewRequest("DELETE", "/api/sessions/"+id, nil)
-	delResp, err := app.Test(delReq, 10000)
+	delResp, err := app.Test(delReq, fiber.TestConfig{Timeout: 10000 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +215,7 @@ func TestSessionHeaderRoutes(t *testing.T) {
 		t.Fatalf("delete data: %s", delEnv.Data)
 	}
 	missing := httptest.NewRequest("GET", "/api/sessions/nope", nil)
-	if resp, err := app.Test(missing, 10000); err != nil || resp.StatusCode != 404 {
+	if resp, err := app.Test(missing, fiber.TestConfig{Timeout: 10000 * time.Millisecond}); err != nil || resp.StatusCode != 404 {
 		t.Fatalf("missing session must 404: %v", resp)
 	}
 }
@@ -226,7 +227,7 @@ func TestSessionListQueryFilter(t *testing.T) {
 		body := strings.NewReader(fmt.Sprintf(`{"title":%q,"cwd":%q}`, title, t.TempDir()))
 		req := httptest.NewRequest("POST", "/api/sessions/", body)
 		req.Header.Set("Content-Type", "application/json")
-		resp, err := app.Test(req, 10000)
+		resp, err := app.Test(req, fiber.TestConfig{Timeout: 10000 * time.Millisecond})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -245,7 +246,7 @@ func TestSessionListQueryFilter(t *testing.T) {
 
 	settle := func(id string) {
 		req := httptest.NewRequest("POST", "/api/sessions/"+id+"/settle", nil)
-		resp, err := app.Test(req, 10000)
+		resp, err := app.Test(req, fiber.TestConfig{Timeout: 10000 * time.Millisecond})
 		if err != nil || resp.StatusCode != 200 {
 			t.Fatalf("settle %s: %v", id, err)
 		}
@@ -257,7 +258,7 @@ func TestSessionListQueryFilter(t *testing.T) {
 			target += "?query=" + query
 		}
 		req := httptest.NewRequest("GET", target, nil)
-		resp, err := app.Test(req, 10000)
+		resp, err := app.Test(req, fiber.TestConfig{Timeout: 10000 * time.Millisecond})
 		if err != nil {
 			t.Fatal(err)
 		}

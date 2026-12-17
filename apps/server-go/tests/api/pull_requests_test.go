@@ -19,7 +19,7 @@ import (
 	pullrequest "github.com/Adelodunpeter25/console/apps/server-go/internal/services/pull_request"
 
 	"github.com/MoeForge/moego/json"
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 

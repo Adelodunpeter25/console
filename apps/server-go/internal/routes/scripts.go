@@ -12,7 +12,7 @@ package routes
 import (
 	"github.com/MoeForge/moego/json"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"google.golang.org/protobuf/proto"
 
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
@@ -59,17 +59,17 @@ func scriptRunsToProto(runs []types.ScriptRun) []*consolev1.ScriptRun {
 // scriptRunEventToProto converts a stream event to the canonical wire type
 // plus the SSE event name previously carried in the "type" field.
 func RegisterScriptRoutes(app *fiber.App, scripts *projectssvc.ProjectScriptsService) {
-	ok := func(c *fiber.Ctx, data any, status ...int) error {
+	ok := func(c fiber.Ctx, data any, status ...int) error {
 		code := fiber.StatusOK
 		if len(status) > 0 {
 			code = status[0]
 		}
 		return c.Status(code).JSON(fiber.Map{"success": true, "data": data})
 	}
-	fail := func(c *fiber.Ctx, status int, err error) error {
+	fail := func(c fiber.Ctx, status int, err error) error {
 		return c.Status(status).JSON(fiber.Map{"success": false, "error": err.Error()})
 	}
-	sendProto := func(c *fiber.Ctx, msg proto.Message, status ...int) error {
+	sendProto := func(c fiber.Ctx, msg proto.Message, status ...int) error {
 		raw, err := protoMarshal.Marshal(msg)
 		if err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": "encode failed"})
@@ -77,7 +77,7 @@ func RegisterScriptRoutes(app *fiber.App, scripts *projectssvc.ProjectScriptsSer
 		return ok(c, json.RawMessage(raw), status...)
 	}
 
-	app.Get("/api/projects/:projectId/scripts", func(c *fiber.Ctx) error {
+	app.Get("/api/projects/:projectId/scripts", func(c fiber.Ctx) error {
 		result, err := scripts.ListIn(c.Params("projectId"), c.Query("cwd"))
 		if err != nil {
 			return fail(c, fiber.StatusBadRequest, err)
@@ -91,7 +91,7 @@ func RegisterScriptRoutes(app *fiber.App, scripts *projectssvc.ProjectScriptsSer
 		})
 	})
 
-	app.Post("/api/projects/:projectId/scripts/:scriptId/runs", func(c *fiber.Ctx) error {
+	app.Post("/api/projects/:projectId/scripts/:scriptId/runs", func(c fiber.Ctx) error {
 		run, err := scripts.RunIn(c.Params("projectId"), c.Params("scriptId"), c.Query("cwd"))
 		if err != nil {
 			return fail(c, fiber.StatusBadRequest, err)
@@ -99,7 +99,7 @@ func RegisterScriptRoutes(app *fiber.App, scripts *projectssvc.ProjectScriptsSer
 		return sendProto(c, scriptRunToProto(run), fiber.StatusCreated)
 	})
 
-	app.Get("/api/projects/:projectId/scripts/runs", func(c *fiber.Ctx) error {
+	app.Get("/api/projects/:projectId/scripts/runs", func(c fiber.Ctx) error {
 		data, err := marshalProtoList(scriptRunsToProto(scripts.ListRunsIn(c.Params("projectId"), c.Query("cwd"))))
 		if err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": "encode failed"})
@@ -107,7 +107,7 @@ func RegisterScriptRoutes(app *fiber.App, scripts *projectssvc.ProjectScriptsSer
 		return ok(c, data)
 	})
 
-	app.Get("/api/projects/:projectId/scripts/runs/:runId", func(c *fiber.Ctx) error {
+	app.Get("/api/projects/:projectId/scripts/runs/:runId", func(c fiber.Ctx) error {
 		run := scripts.GetRun(c.Params("projectId"), c.Params("runId"))
 		if run == nil {
 			return fail(c, fiber.StatusNotFound, errNotFound("Run not found."))
@@ -115,14 +115,14 @@ func RegisterScriptRoutes(app *fiber.App, scripts *projectssvc.ProjectScriptsSer
 		return sendProto(c, scriptRunToProto(*run))
 	})
 
-	app.Post("/api/projects/:projectId/scripts/runs/:runId/stop", func(c *fiber.Ctx) error {
+	app.Post("/api/projects/:projectId/scripts/runs/:runId/stop", func(c fiber.Ctx) error {
 		if !scripts.Stop(c.Params("projectId"), c.Params("runId")) {
 			return fail(c, fiber.StatusNotFound, errNotFound("Run not found or already stopped."))
 		}
 		return sendProto(c, &consolev1.StopScriptRunResponse{Stopped: true})
 	})
 
-	app.Get("/api/projects/:projectId/scripts/runs/:runId/stream", func(c *fiber.Ctx) error {
+	app.Get("/api/projects/:projectId/scripts/runs/:runId/stream", func(c fiber.Ctx) error {
 		projectID, runID := c.Params("projectId"), c.Params("runId")
 		if scripts.GetRun(projectID, runID) == nil {
 			return fail(c, fiber.StatusNotFound, errNotFound("Run not found."))

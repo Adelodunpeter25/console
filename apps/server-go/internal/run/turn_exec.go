@@ -112,15 +112,15 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		return err
 	}
 	user := loop.UserMessage{
-		Role:         loop.RoleUser,
-		Content:      dto.Text,
-		ContextFiles: dto.ContextFiles,
-		Annotations:  dto.Annotations,
-		Synthetic:    dto.Synthetic,
-		Source:       dto.Source,
+		Role:           loop.RoleUser,
+		Content:        dto.Text,
+		ContextFiles:   dto.ContextFiles,
+		Annotations:    dto.Annotations,
+		Synthetic:      dto.Synthetic,
+		Source:         dto.Source,
 		SourceProvider: dto.SourceProvider,
-		ApprovalMode: string(mode),
-		WakeLabel:    wakeLabel,
+		ApprovalMode:   string(mode),
+		WakeLabel:      wakeLabel,
 	}
 	for _, a := range attachments {
 		user.Attachments = append(user.Attachments, loop.ImageAttachment{Data: a.Data, MimeType: a.MimeType})

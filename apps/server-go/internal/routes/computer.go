@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/fasthttp/websocket"
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"github.com/valyala/fasthttp"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/computer"
@@ -47,17 +47,17 @@ func RegisterComputerRoutes(app *fiber.App, svc *computer.Service) {
 		svc = computer.Default()
 	}
 
-	app.Get("/api/computer/player", func(c *fiber.Ctx) error {
+	app.Get("/api/computer/player", func(c fiber.Ctx) error {
 		c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
 		return c.SendString(computerPlayerHTML)
 	})
 
-	app.Get("/api/computer/ws", func(c *fiber.Ctx) error {
-		if !websocket.FastHTTPIsWebSocketUpgrade(c.Context()) {
+	app.Get("/api/computer/ws", func(c fiber.Ctx) error {
+		if !websocket.FastHTTPIsWebSocketUpgrade(c.RequestCtx()) {
 			return fiber.ErrUpgradeRequired
 		}
 
-		return computerUpgrader.Upgrade(c.Context(), func(conn *websocket.Conn) {
+		return computerUpgrader.Upgrade(c.RequestCtx(), func(conn *websocket.Conn) {
 			defer conn.Close()
 
 			var writeMu sync.Mutex

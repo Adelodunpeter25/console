@@ -12,7 +12,7 @@ import (
 
 	"github.com/Adelodunpeter25/sim-go/sdk"
 	"github.com/fasthttp/websocket"
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 )
@@ -34,11 +34,11 @@ func deviceStatus(err error) int {
 	return fiber.StatusBadGateway
 }
 
-func deviceFail(c *fiber.Ctx, err error) error {
+func deviceFail(c fiber.Ctx, err error) error {
 	return c.Status(deviceStatus(err)).JSON(fiber.Map{"success": false, "error": err.Error()})
 }
 
-func deviceOK(c *fiber.Ctx, data any) error {
+func deviceOK(c fiber.Ctx, data any) error {
 	return c.JSON(fiber.Map{"success": true, "data": data})
 }
 
@@ -49,14 +49,14 @@ func registerDeviceRoutes(app *fiber.App, svc *device.Service) {
 	// instead of embedding HTML locally: a same-origin page can always open
 	// the `ws://` device stream, which a locally embedded data: URL page
 	// cannot.
-	h.Get("/player", func(c *fiber.Ctx) error {
+	h.Get("/player", func(c fiber.Ctx) error {
 		c.Set(fiber.HeaderContentType, "text/html; charset=utf-8")
 		c.Set(fiber.HeaderCacheControl, "no-store")
 		return c.SendString(devicePlayerHTML)
 	})
 
-	h.Get("/", func(c *fiber.Ctx) error {
-		devs, err := svc.List(c.Context())
+	h.Get("/", func(c fiber.Ctx) error {
+		devs, err := svc.List(c.RequestCtx())
 		if err != nil {
 			return deviceFail(c, err)
 		}
@@ -67,41 +67,41 @@ func registerDeviceRoutes(app *fiber.App, svc *device.Service) {
 		return c.JSON(fiber.Map{"success": true, "data": data})
 	})
 
-	h.Get("/diagnostics", func(c *fiber.Ctx) error {
-		raw, err := protoMarshal.Marshal(svc.Diagnostics(c.Context()))
+	h.Get("/diagnostics", func(c fiber.Ctx) error {
+		raw, err := protoMarshal.Marshal(svc.Diagnostics(c.RequestCtx()))
 		if err != nil {
 			return deviceFail(c, errors.New("encode failed"))
 		}
 		return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw)})
 	})
 
-	h.Post("/shutdown-all", func(c *fiber.Ctx) error {
-		if err := svc.ShutdownAll(c.Context()); err != nil {
+	h.Post("/shutdown-all", func(c fiber.Ctx) error {
+		if err := svc.ShutdownAll(c.RequestCtx()); err != nil {
 			return deviceFail(c, err)
 		}
 		return deviceOK(c, fiber.Map{})
 	})
 
-	h.Post("/:id/boot", func(c *fiber.Ctx) error {
+	h.Post("/:id/boot", func(c fiber.Ctx) error {
 		if err := svc.Boot(c.Query("platform"), c.Params("id")); err != nil {
 			return deviceFail(c, err)
 		}
 		return deviceOK(c, fiber.Map{})
 	})
 
-	h.Post("/:id/shutdown", func(c *fiber.Ctx) error {
-		if err := svc.Shutdown(c.Context(), c.Query("platform"), c.Params("id")); err != nil {
+	h.Post("/:id/shutdown", func(c fiber.Ctx) error {
+		if err := svc.Shutdown(c.RequestCtx(), c.Query("platform"), c.Params("id")); err != nil {
 			return deviceFail(c, err)
 		}
 		return deviceOK(c, fiber.Map{})
 	})
 
-	h.Post("/:id/open-app", func(c *fiber.Ctx) error {
+	h.Post("/:id/open-app", func(c fiber.Ctx) error {
 		var body consolev1.DeviceOpenAppRequest
 		if err := protoUnmarshal.Unmarshal(c.Body(), &body); err != nil {
 			return deviceFail(c, errors.Join(device.ErrBadRequest, err))
 		}
-		out, err := svc.OpenApp(c.Context(), c.Query("platform"), c.Params("id"), body.GetApp())
+		out, err := svc.OpenApp(c.RequestCtx(), c.Query("platform"), c.Params("id"), body.GetApp())
 		if err != nil {
 			return deviceFail(c, err)
 		}
@@ -112,19 +112,19 @@ func registerDeviceRoutes(app *fiber.App, svc *device.Service) {
 		return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw)})
 	})
 
-	h.Post("/:id/interact", func(c *fiber.Ctx) error {
+	h.Post("/:id/interact", func(c fiber.Ctx) error {
 		var action consolev1.DeviceActionRequest
 		if err := protoUnmarshal.Unmarshal(c.Body(), &action); err != nil {
 			return deviceFail(c, errors.Join(device.ErrBadRequest, err))
 		}
-		if err := svc.Interact(c.Context(), c.Query("platform"), c.Params("id"), &action); err != nil {
+		if err := svc.Interact(c.RequestCtx(), c.Query("platform"), c.Params("id"), &action); err != nil {
 			return deviceFail(c, err)
 		}
 		return deviceOK(c, fiber.Map{})
 	})
 
-	h.Get("/:id/screenshot", func(c *fiber.Ctx) error {
-		png, err := svc.Screenshot(c.Context(), c.Query("platform"), c.Params("id"))
+	h.Get("/:id/screenshot", func(c fiber.Ctx) error {
+		png, err := svc.Screenshot(c.RequestCtx(), c.Query("platform"), c.Params("id"))
 		if err != nil {
 			return deviceFail(c, err)
 		}
@@ -132,13 +132,13 @@ func registerDeviceRoutes(app *fiber.App, svc *device.Service) {
 		return c.Send(png)
 	})
 
-	h.Get("/:id/stream", func(c *fiber.Ctx) error {
+	h.Get("/:id/stream", func(c fiber.Ctx) error {
 		// Attach before upgrading so not-booted / bad platform stay HTTP errors.
-		st, err := svc.OpenStream(c.Context(), c.Query("platform"), c.Params("id"), sdk.ParseQuality(func(k string) string { return c.Query(k) }))
+		st, err := svc.OpenStream(c.RequestCtx(), c.Query("platform"), c.Params("id"), sdk.ParseQuality(func(k string) string { return c.Query(k) }))
 		if err != nil {
 			return deviceFail(c, err)
 		}
-		wsErr := upgrader.Upgrade(c.Context(), func(conn *websocket.Conn) {
+		wsErr := upgrader.Upgrade(c.RequestCtx(), func(conn *websocket.Conn) {
 			defer conn.Close()
 			defer func() {
 				if r := recover(); r != nil {

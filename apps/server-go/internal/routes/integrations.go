@@ -9,7 +9,7 @@ import (
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/integrations"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 )
@@ -18,7 +18,7 @@ import (
 // Exported so route tests can build a Fiber app with only these routes,
 // mirroring RegisterAuthRoutes.
 func RegisterIntegrationRoutes(app *fiber.App) {
-	app.Get("/api/integrations", func(c *fiber.Ctx) error {
+	app.Get("/api/integrations", func(c fiber.Ctx) error {
 		raw, err := marshalIntegrations()
 		if err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": "encode failed"})
@@ -32,26 +32,26 @@ func RegisterIntegrationRoutes(app *fiber.App) {
 	// state. Failures are 502 with the reason verbatim (unreachable
 	// github.com, checksum mismatch) or 400 for an unsupported platform —
 	// never silent, since a quiet button is worse than none.
-	app.Post("/api/integrations/gh/install", func(c *fiber.Ctx) error {
+	app.Post("/api/integrations/gh/install", func(c fiber.Ctx) error {
 		return installIntegration(c, "gh")
 	})
 
 	// Install the Linux desktop stack (Xvfb + XFCE) the Computer tab
 	// streams. Same response shape and error mapping as the gh route.
-	app.Post("/api/integrations/desktop/install", func(c *fiber.Ctx) error {
+	app.Post("/api/integrations/desktop/install", func(c fiber.Ctx) error {
 		return installIntegration(c, "desktop")
 	})
 
 	// Install Firefox so the desktop's Web Browser menu opens a graphical
 	// browser instead of the terminal fallback.
-	app.Post("/api/integrations/browser/install", func(c *fiber.Ctx) error {
+	app.Post("/api/integrations/browser/install", func(c fiber.Ctx) error {
 		return installIntegration(c, "browser")
 	})
 }
 
 // installIntegration dispatches one install request and answers the full row
 // list, so clients replace state instead of patching a single row.
-func installIntegration(c *fiber.Ctx, id string) error {
+func installIntegration(c fiber.Ctx, id string) error {
 	var err error
 	switch id {
 	case "gh":

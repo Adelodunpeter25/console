@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/MoeForge/moego/json"
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/auth"
@@ -22,7 +22,7 @@ import (
 const busPingInterval = 15 * time.Second
 
 func RegisterEventRoutes(app *fiber.App, authenticator authManager) {
-	app.Get("/api/events", func(c *fiber.Ctx) error {
+	app.Get("/api/events", func(c fiber.Ctx) error {
 		// The stream outlives the request that opened it, so the credential
 		// is captured here and re-checked on every ping: a device revoked
 		// while connected loses the stream within one interval.

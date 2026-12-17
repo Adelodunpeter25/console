@@ -8,7 +8,7 @@ import (
 	"io"
 	"time"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"google.golang.org/protobuf/proto"
 
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
@@ -18,7 +18,7 @@ import (
 // RegisterSttRoutes wires the /api/stt routes onto an app. Exported so tests
 // can build a Fiber app with only these routes, mirroring the other domains.
 func RegisterSttRoutes(app *fiber.App, client *stt.Client) {
-	app.Get("/api/stt/status", func(c *fiber.Ctx) error {
+	app.Get("/api/stt/status", func(c fiber.Ctx) error {
 		status, err := stt.CurrentStatus()
 		if err != nil {
 			return sttInternalError(c, err)
@@ -28,14 +28,14 @@ func RegisterSttRoutes(app *fiber.App, client *stt.Client) {
 
 	// The key is never returned to a client, so every write carries it again.
 	// An omitted provider means Cloudflare, which keeps older clients working.
-	app.Put("/api/stt/config", func(c *fiber.Ctx) error {
+	app.Put("/api/stt/config", func(c fiber.Ctx) error {
 		var req struct {
 			Provider  string `json:"provider"`
 			AccountID string `json:"accountId"`
 			APIKey    string `json:"apiKey"`
 			APIToken  string `json:"apiToken"`
 		}
-		if err := c.BodyParser(&req); err != nil {
+		if err := c.Bind().Body(&req); err != nil {
 			return fail400(c, errors.New("Invalid request body."))
 		}
 		apiKey := req.APIKey
@@ -57,11 +57,11 @@ func RegisterSttRoutes(app *fiber.App, client *stt.Client) {
 
 	// Switching provider does not resend a key: the stored credential stays
 	// where it is and only the active choice changes.
-	app.Post("/api/stt/active", func(c *fiber.Ctx) error {
+	app.Post("/api/stt/active", func(c fiber.Ctx) error {
 		var req struct {
 			Provider string `json:"provider"`
 		}
-		if err := c.BodyParser(&req); err != nil {
+		if err := c.Bind().Body(&req); err != nil {
 			return fail400(c, errors.New("Invalid request body."))
 		}
 		if err := stt.SetActive(req.Provider); err != nil {
@@ -77,7 +77,7 @@ func RegisterSttRoutes(app *fiber.App, client *stt.Client) {
 		return respondSttConfig(c, status, false)
 	})
 
-	app.Delete("/api/stt/config", func(c *fiber.Ctx) error {
+	app.Delete("/api/stt/config", func(c fiber.Ctx) error {
 		if err := stt.Clear(); err != nil {
 			return sttInternalError(c, err)
 		}
@@ -88,7 +88,7 @@ func RegisterSttRoutes(app *fiber.App, client *stt.Client) {
 		return respondSttConfig(c, status, true)
 	})
 
-	app.Post("/api/stt/transcribe", func(c *fiber.Ctx) error {
+	app.Post("/api/stt/transcribe", func(c fiber.Ctx) error {
 		file, err := c.FormFile("audio")
 		if err != nil {
 			return fail400(c, errors.New("An audio file is required in the 'audio' field."))
@@ -166,7 +166,7 @@ func sttStatusToProto(status stt.Status) *consolev1.SttStatus {
 	return out
 }
 
-func respondSttStatus(c *fiber.Ctx, status stt.Status) error {
+func respondSttStatus(c fiber.Ctx, status stt.Status) error {
 	raw, err := protoMarshal.Marshal(sttStatusToProto(status))
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": "encode failed"})
@@ -174,7 +174,7 @@ func respondSttStatus(c *fiber.Ctx, status stt.Status) error {
 	return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw)})
 }
 
-func respondSttConfig(c *fiber.Ctx, status stt.Status, removed bool) error {
+func respondSttConfig(c fiber.Ctx, status stt.Status, removed bool) error {
 	raw, err := protoMarshal.Marshal(&consolev1.SetSttConfigResponse{
 		Status:  sttStatusToProto(status),
 		Removed: removed,
@@ -185,10 +185,10 @@ func respondSttConfig(c *fiber.Ctx, status stt.Status, removed bool) error {
 	return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw)})
 }
 
-func sttAudioTooLarge(c *fiber.Ctx) error {
+func sttAudioTooLarge(c fiber.Ctx) error {
 	return c.Status(fiber.StatusRequestEntityTooLarge).JSON(fiber.Map{"success": false, "error": stt.ErrAudioTooLarge.Error()})
 }
 
-func sttInternalError(c *fiber.Ctx, err error) error {
+func sttInternalError(c fiber.Ctx, err error) error {
 	return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": err.Error()})
 }

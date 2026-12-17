@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"github.com/fasthttp/websocket"
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
@@ -38,7 +38,7 @@ func hostFromHeader(header string) string {
 	return header
 }
 
-func sendPortList(c *fiber.Ctx, list []types.ClientPort) error {
+func sendPortList(c fiber.Ctx, list []types.ClientPort) error {
 	data, err := marshalProtoList(services.PortsToProto(list))
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": "encode failed"})
@@ -85,17 +85,17 @@ func RegisterPortRoutes(app *fiber.App, registry *terminalsvc.PortRegistry) {
 	tunnels := newTunnelLimiter()
 	h := app.Group("/api/ports")
 
-	h.Get("/", func(c *fiber.Ctx) error {
+	h.Get("/", func(c fiber.Ctx) error {
 		host := hostFromHeader(c.Get("Host"))
 		return sendPortList(c, registry.List(host, c.Query("projectId")))
 	})
 
-	h.Post("/forward", func(c *fiber.Ctx) error {
+	h.Post("/forward", func(c fiber.Ctx) error {
 		var body struct {
 			Port      any     `json:"port"`
 			ProjectID *string `json:"projectId"`
 		}
-		if err := c.BodyParser(&body); err != nil {
+		if err := c.Bind().Body(&body); err != nil {
 			return fail400(c, fmt.Errorf("Request body must be valid JSON."))
 		}
 		var port int
@@ -120,7 +120,7 @@ func RegisterPortRoutes(app *fiber.App, registry *terminalsvc.PortRegistry) {
 		return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw)})
 	})
 
-	h.Delete("/:port", func(c *fiber.Ctx) error {
+	h.Delete("/:port", func(c fiber.Ctx) error {
 		port, err := strconv.Atoi(c.Params("port"))
 		if err != nil {
 			return fail400(c, fmt.Errorf("Port must be an integer."))
@@ -136,7 +136,7 @@ func RegisterPortRoutes(app *fiber.App, registry *terminalsvc.PortRegistry) {
 	})
 
 	// GET /api/ports/:port/tunnel — raw TCP over WebSocket binary frames.
-	h.Get("/:port/tunnel", func(c *fiber.Ctx) error {
+	h.Get("/:port/tunnel", func(c fiber.Ctx) error {
 		port, perr := strconv.Atoi(c.Params("port"))
 		if perr != nil || port < 1024 || port > 65535 {
 			return fiber.NewError(fiber.StatusBadRequest, "Invalid port")
@@ -148,7 +148,7 @@ func RegisterPortRoutes(app *fiber.App, registry *terminalsvc.PortRegistry) {
 		if !tunnels.acquire(port) {
 			return fiber.NewError(fiber.StatusServiceUnavailable, "Tunnel loop suspected: too many connections to this port")
 		}
-		wsErr := upgrader.Upgrade(c.Context(), func(conn *websocket.Conn) {
+		wsErr := upgrader.Upgrade(c.RequestCtx(), func(conn *websocket.Conn) {
 			// fasthttp hijacks the connection, so this handler outlives
 			// Upgrade; the slot must be held exactly as long as the socket.
 			defer tunnels.release(port)
