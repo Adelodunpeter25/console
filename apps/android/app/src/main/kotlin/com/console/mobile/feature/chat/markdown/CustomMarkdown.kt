@@ -305,7 +305,6 @@ private fun MarkdownTextBlock(
         text = shown,
         color = color,
         fontFamily = Geist,
-        fontWeight = FontWeight.SemiBold,
         fontSize = size,
         lineHeight = lineHeight,
         inlineContent = inlineContent,
