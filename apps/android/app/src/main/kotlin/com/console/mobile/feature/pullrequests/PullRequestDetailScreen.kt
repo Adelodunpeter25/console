@@ -448,7 +448,7 @@ private fun TimelineTab(d: PullRequestDetail) {
                 .PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        items(entries.size) { i ->
+        items(entries.size, key = { i -> "${entries[i].first}-${entries[i].third.second}-$i" }) { i ->
             val (author, verb, rest) = entries[i]
             Column(
                 Modifier

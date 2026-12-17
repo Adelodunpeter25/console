@@ -283,7 +283,7 @@ fun ChatScreen(
     val hasMessages = turns.isNotEmpty()
 
     val subagents = chat.subagents
-    val liveShells = runningBackgroundShells(chat.backgroundWork)
+    val liveShells = remember(chat.backgroundWork) { runningBackgroundShells(chat.backgroundWork) }
     val hasLiveShells = liveShells.isNotEmpty()
 
     // A detached shell outlives its run, so no SSE stream is attached while it

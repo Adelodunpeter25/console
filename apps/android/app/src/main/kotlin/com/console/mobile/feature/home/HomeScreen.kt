@@ -221,20 +221,20 @@ fun HomeScreen(
         }
     val isLoading = projectState.loadingServers.isNotEmpty() && allSections.isEmpty()
 
+    val projectIndex = remember(mergedProjects) { ProjectIndex(mergedProjects) }
+    val projectIndexByServer = remember(projectState.projectsByServer) { mutableMapOf<String, ProjectIndex>() }
+
     fun projectNameFor(s: SessionListItem): String {
-        val proj =
-            mergedProjects.firstOrNull { p ->
-                (p.path.isNotEmpty() && s.cwd.isNotEmpty() && (p.path == s.cwd || s.cwd.startsWith(p.path + "/"))) || p.id == s.project_id
-            }
+        val proj = projectIndex.find(s.cwd, s.project_id)
         return proj?.name ?: folderName(s.cwd).ifBlank { "General" }.let { formatProjectTitle(it) }
     }
 
     fun branchFor(s: SessionListItem): String? {
         val serverId = sessionEnvMap[s.id]?.id ?: return s.worktree?.branch?.takeIf { it.isNotBlank() }
         val own =
-            projectState.projectsOf(serverId).firstOrNull { p ->
-                (p.path.isNotEmpty() && s.cwd.isNotEmpty() && (p.path == s.cwd || s.cwd.startsWith(p.path + "/"))) || p.id == s.project_id
-            }
+            projectIndexByServer
+                .getOrPut(serverId) { ProjectIndex(projectState.projectsOf(serverId)) }
+                .find(s.cwd, s.project_id)
         val key = own?.let { AppContainer.gitRepository.projectBranchKey(serverId, it.id) }
         return sessionBranch(s.worktree?.branch, key, branches)
     }
@@ -770,5 +770,34 @@ private fun HomeFilterRow(
                 )
             }
         }
+    }
+}
+
+/** Matches a session to its project by id or by the project path containing its cwd. */
+private class ProjectIndex(
+    projects: List<console.v1.ProjectInfo>,
+) {
+    private val byId = HashMap<String, console.v1.ProjectInfo>()
+    private val byPath = HashMap<String, console.v1.ProjectInfo>()
+
+    init {
+        for (p in projects) {
+            if (p.id.isNotEmpty()) byId.putIfAbsent(p.id, p)
+            if (p.path.isNotEmpty()) byPath.putIfAbsent(p.path, p)
+        }
+    }
+
+    fun find(
+        cwd: String,
+        projectId: String?,
+    ): console.v1.ProjectInfo? {
+        var dir = cwd
+        while (dir.isNotEmpty()) {
+            byPath[dir]?.let { return it }
+            val slash = dir.lastIndexOf('/')
+            if (slash <= 0) break
+            dir = dir.substring(0, slash)
+        }
+        return projectId?.let { byId[it] }
     }
 }
