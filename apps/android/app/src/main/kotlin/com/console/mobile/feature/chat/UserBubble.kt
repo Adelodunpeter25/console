@@ -102,9 +102,10 @@ fun UserBubble(
         horizontalAlignment = Alignment.End,
     ) {
         if (messageFromTitle != null) {
+          BoxWithConstraints(modifier = Modifier.align(Alignment.End)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(bottom = 6.dp, end = 2.dp),
+                modifier = Modifier.widthIn(max = maxWidth * 0.85f).padding(bottom = 6.dp, end = 2.dp),
             ) {
                 Text(
                     "Message from",
@@ -135,9 +136,10 @@ fun UserBubble(
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 5.dp),
+                    modifier = Modifier.weight(1f, fill = false).padding(start = 5.dp),
                 )
             }
+          }
         }
         BoxWithConstraints(modifier = Modifier.align(Alignment.End)) {
             Column(

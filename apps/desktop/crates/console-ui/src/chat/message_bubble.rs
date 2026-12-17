@@ -365,11 +365,12 @@ impl RenderOnce for UserMessageBubble {
                         .gap(px(6.0))
                         .child(
                             div()
+                                .flex_none()
                                 .text_size(px(12.0))
                                 .text_color(theme.text_ghost)
                                 .child("Message from"),
                         )
-                        .child(match self.source_provider.as_deref() {
+                        .child(div().flex_none().child(match self.source_provider.as_deref() {
                             Some(provider) if !provider.is_empty() => {
                                 match crate::primitives::provider_color_icon(provider, 14.0) {
                                     Some(logo) => logo.into_any_element(),
@@ -383,7 +384,7 @@ impl RenderOnce for UserMessageBubble {
                             }
                             _ => app_icon(IconName::Sparkle, 14.0, theme.text_secondary)
                                 .into_any_element(),
-                        })
+                        }))
                         .child(
                             div()
                                 .min_w_0()
