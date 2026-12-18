@@ -1295,6 +1295,12 @@ class ChatRepository(
         return true
     }
 
+    /** Drop a run stream that may have died silently while backgrounded and resume from its cursor. */
+    fun reattachRun(sessionId: String) {
+        val controller = controllers[sessionId]?.takeIf { it.isActive } ?: return
+        controller.attach(controller.lastSeqValue ?: 0, streamClient)
+    }
+
     fun attachServerRun(sessionId: String) {
         val current = chats.get(sessionId)
         if (current.running || controllers[sessionId]?.isActive == true) return

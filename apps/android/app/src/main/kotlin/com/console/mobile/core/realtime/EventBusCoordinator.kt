@@ -273,10 +273,12 @@ class EventBusCoordinator(
                 it.id to it.url.trim().trimEnd('/')
             }
         for (id in desired.keys) {
-            // The streams stayed open, so let the list fetch confirm the
-            // server instead of marking every server "reconnecting".
             sessionRepository.loadServer(id)
+            // The phone may have frozen the socket without closing it; reopen
+            // from the kept cursor so missed events replay.
+            streams.remove(id)?.second?.cancel()
         }
+        sessionRepository.resyncOpenChat()
         reconcile(desired)
     }
 

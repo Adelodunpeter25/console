@@ -1110,6 +1110,24 @@ class SessionRepository(
         }
     }
 
+    /** The app returned to the foreground: the open chat's stream and transcript may be stale. */
+    fun resyncOpenChat() {
+        val sessionId = appState.state.value.selectedSessionId ?: return
+        if (com.console.mobile.core.chat
+                .isNewChatId(sessionId)
+        ) {
+            return
+        }
+        scope.launch {
+            val header = loadDetail(sessionId) ?: return@launch
+            if (header.status == "working") {
+                if (chatRepo.isRunning(sessionId)) chatRepo.reattachRun(sessionId) else chatRepo.attachServerRun(sessionId)
+            } else if (chatRepo.isRunning(sessionId)) {
+                if (chatRepo.settleStaleRun(sessionId)) loadDetail(sessionId)
+            }
+        }
+    }
+
     private fun settleIfStale(sessionId: String) {
         scope.launch {
             val confirmed = loadDetail(sessionId) ?: return@launch
