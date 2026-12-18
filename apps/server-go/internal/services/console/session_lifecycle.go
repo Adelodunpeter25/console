@@ -196,6 +196,11 @@ func (r *Runtime) sessionsCreate(ctx context.Context, args map[string]any) (*jsk
 	started := prompt != "" && r.start != nil
 	if started {
 		header.Status = "working"
+		// Watch the new run for its creator: the creator's own turn may end
+		// long before this run does, and it should still get the result.
+		if r.sessionID != "" {
+			_, _ = r.startBackgroundWait(sessionWait{r: r, ids: []string{header.ID}, mode: "all"}, waitBackgroundMax)
+		}
 	}
 	out := map[string]any{"session": header, "prompt": prompt, "approval_mode": approval, "started": started}
 	if clampNote != "" {

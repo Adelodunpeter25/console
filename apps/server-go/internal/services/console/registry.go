@@ -98,7 +98,7 @@ func consoleCatalog() []methodDef {
 			"message_id": str(true, "message id from sessions.read; history is copied through it"),
 		}, handler: (*Runtime).sessionsFork},
 
-		{name: "session.create", description: "Create a persistent session; with prompt it also starts a run.", args: map[string]ArgSpec{
+		{name: "session.create", description: "Create a persistent session; with prompt it starts a run and notifies this session when it finishes.", args: map[string]ArgSpec{
 			"prompt":         str(false, "first prompt; starts the session working when given"),
 			"project_id":     str(false, "project to run in; its path becomes cwd"),
 			"cwd":            str(false, "working directory"),
@@ -117,7 +117,7 @@ func consoleCatalog() []methodDef {
 			"thinking_level": str(false, "per-turn thinking level"),
 			"approval_mode":  str(false, "per-turn mode, capped at this run's ceiling"),
 		}, handler: (*Runtime).sessionsPrompt},
-		{name: "session.wait", description: "Return immediately and notify this session when the target sessions finish their current run.", args: map[string]ArgSpec{
+		{name: "session.wait", description: "Return immediately and notify this session when target sessions finish their current run; automatic for sessions started with prompt, use this for others.", args: map[string]ArgSpec{
 			"session_id":  str(false, "one session to wait on"),
 			"session_ids": array(false, "up to 20 session ids to wait on"),
 			"mode":        str(false, "all (default) or any"),
