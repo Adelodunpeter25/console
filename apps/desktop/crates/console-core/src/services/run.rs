@@ -127,6 +127,36 @@ impl RunService {
         }
     }
 
+    /// Drop one uploaded file (a removed composer chip) so it does not wait
+    /// for the server's sweeper.
+    pub async fn delete_upload(&self, session_id: &str, path: &str) -> Result<()> {
+        let url = self
+            .transport
+            .url(&format!("/api/sessions/{}/uploads", session_id))
+            .await;
+        let resp = self
+            .transport
+            .client()
+            .delete(&url)
+            .headers(self.transport.build_headers().await)
+            .json(&serde_json::json!({ "path": path }))
+            .send()
+            .await
+            .context("Failed to delete upload")?;
+        let body: ApiResponse<serde_json::Value> = self
+            .transport
+            .decode_json(resp)
+            .await
+            .context("Failed to parse delete upload response")?;
+        if body.success {
+            Ok(())
+        } else {
+            Err(anyhow!(body
+                .error
+                .unwrap_or_else(|| "Failed to delete upload".into())))
+        }
+    }
+
     /// Send one raw chunk of a chunked upload. `upload_id` is `None` on the
     /// first chunk; the response carries the id every chunk after. The final
     /// chunk (received == total) returns the stored path in `path`.

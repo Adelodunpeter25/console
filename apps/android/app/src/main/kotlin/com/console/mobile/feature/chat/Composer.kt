@@ -114,7 +114,8 @@ fun Composer(
     // Files still uploading (or failed) hold placeholder mentions: sending now
     // would name files the server has not stored, so the send button waits.
     val uploadsSettled =
-        (chatSessions[sessionId]?.uploadingMentions ?: emptySet()).isEmpty() &&
+        attachments.none { it.uploading } &&
+            (chatSessions[sessionId]?.uploadingMentions ?: emptySet()).isEmpty() &&
             (chatSessions[sessionId]?.failedMentions ?: emptySet()).isEmpty()
     val canSend =
         uploadsSettled &&

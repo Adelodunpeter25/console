@@ -211,6 +211,12 @@ interface ConsoleApi {
         onProgress: ((Int) -> Unit)? = null,
     ): UploadResult
 
+    /** DELETE /api/sessions/:id/uploads — drop one uploaded file by the path its upload returned. */
+    suspend fun deleteUpload(
+        id: String,
+        path: String,
+    )
+
     /** Steer a staged prompt by id; the server pops it itself. */
     suspend fun steerQueued(
         id: String,

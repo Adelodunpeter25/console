@@ -611,6 +611,14 @@ class OkHttpConsoleApi(
         return (element as? JsonObject)?.get("deleted")?.jsonPrimitive?.booleanOrNull ?: false
     }
 
+    override suspend fun deleteUpload(
+        id: String,
+        path: String,
+    ) {
+        val body = buildJsonObject { put("path", path) }.toString()
+        http.unwrap(http.delete("/api/sessions/${enc(id)}/uploads", bodyJson = body), JsonElement.serializer(), "delete upload")
+    }
+
     override suspend fun uploadFile(
         id: String,
         fileName: String,

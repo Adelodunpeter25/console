@@ -28,12 +28,16 @@ type runPromptBody struct {
 	Thinking     string   `json:"thinkingLevel"`
 	Attachments  []struct {
 		Data     string `json:"data"`
+		Path     string `json:"path"`
 		MimeType string `json:"mimeType"`
 	} `json:"attachments"`
 	Annotations []types.BrowserAnnotation `json:"annotations"`
 }
 
-func bodyToPrompt(body runPromptBody) run.Prompt {
+// bodyToPrompt builds the run prompt. An attachment is either inline base64
+// `data` or a `path` the composer already uploaded to this session, which is
+// read back here so the run request itself stays small.
+func bodyToPrompt(sessionID string, body runPromptBody) (run.Prompt, error) {
 	dto := run.Prompt{
 		Text: strings.TrimSpace(body.Prompt), ContextFiles: body.ContextFiles,
 		ModelID: body.ModelID, Provider: body.Provider,
@@ -41,9 +45,17 @@ func bodyToPrompt(body runPromptBody) run.Prompt {
 		Annotations: body.Annotations,
 	}
 	for _, a := range body.Attachments {
-		dto.Attachments = append(dto.Attachments, run.Attachment{Data: a.Data, MimeType: a.MimeType})
+		data := a.Data
+		if a.Path != "" {
+			loaded, err := readUploadedImage(sessionID, a.Path)
+			if err != nil {
+				return run.Prompt{}, err
+			}
+			data = loaded
+		}
+		dto.Attachments = append(dto.Attachments, run.Attachment{Data: data, MimeType: a.MimeType})
 	}
-	return dto
+	return dto, nil
 }
 
 func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
@@ -57,7 +69,11 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 		if strings.TrimSpace(body.Prompt) == "" {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": "Field 'prompt' is required."})
 		}
-		hub, err := runs.StartRun(sessionID, bodyToPrompt(body))
+		prompt, promptErr := bodyToPrompt(sessionID, body)
+		if promptErr != nil {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": promptErr.Error()})
+		}
+		hub, err := runs.StartRun(sessionID, prompt)
 		if err != nil {
 			switch {
 			case errors.Is(err, run.ErrActive):
@@ -268,7 +284,11 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 		if strings.TrimSpace(body.Prompt) == "" {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": "Field 'prompt' is required."})
 		}
-		queued, err := runs.QueuePrompt(sessionID, bodyToPrompt(body))
+		prompt, promptErr := bodyToPrompt(sessionID, body)
+		if promptErr != nil {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": promptErr.Error()})
+		}
+		queued, err := runs.QueuePrompt(sessionID, prompt)
 		if err != nil {
 			return queueError(c, sessionID, err)
 		}
@@ -289,7 +309,11 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 		if strings.TrimSpace(body.Prompt) == "" {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": "Field 'prompt' is required."})
 		}
-		updated, err := runs.EditQueuedPrompt(sessionID, bodyToPrompt(body))
+		prompt, promptErr := bodyToPrompt(sessionID, body)
+		if promptErr != nil {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": promptErr.Error()})
+		}
+		updated, err := runs.EditQueuedPrompt(sessionID, prompt)
 		if err != nil {
 			return queueError(c, sessionID, err)
 		}
@@ -363,7 +387,11 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 		if strings.TrimSpace(body.Prompt) == "" && len(body.Attachments) == 0 && len(body.Annotations) == 0 {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": "Field 'prompt' is required."})
 		}
-		steered, err := runs.Steer(sessionID, bodyToPrompt(body))
+		prompt, promptErr := bodyToPrompt(sessionID, body)
+		if promptErr != nil {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": promptErr.Error()})
+		}
+		steered, err := runs.Steer(sessionID, prompt)
 		if err != nil {
 			return queueError(c, sessionID, err)
 		}

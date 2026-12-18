@@ -5,6 +5,7 @@ import com.console.mobile.core.chat.RunActivityState
 import com.console.mobile.core.chat.RunStatus
 import com.console.mobile.core.chat.TranscriptTurn
 import com.console.mobile.core.chat.abortSessionRun
+import com.console.mobile.core.chat.isNewChatId
 import com.console.mobile.core.chat.applyChatEvent
 import com.console.mobile.core.chat.finalizeSessionRun
 import com.console.mobile.core.chat.isAbortError
@@ -430,6 +431,60 @@ class ChatRepository(
         }
     }
 
+    /**
+     * Upload freshly added images now so send only has to name them. A new
+     * chat has no session to upload into yet, and a failed upload leaves the
+     * image inline — both fall back to sending the bytes with the prompt.
+     */
+    fun uploadImages(
+        sessionId: String,
+        images: List<ImageAttachment>,
+    ) {
+        if (images.isEmpty() || isNewChatId(sessionId)) return
+        chats.update(sessionId) { current ->
+            current.copy(attachments = current.attachments.map { if (images.any { i -> i.id == it.id }) it.withUpload(uploading = true) else it })
+        }
+        scope.launch {
+            val api = apiFor(sessionId)
+            for (image in images) {
+                val path =
+                    try {
+                        withContext(Dispatchers.IO) {
+                            api.uploadFile(sessionId, "image.${image.mimeType.substringAfter('/').replace("jpeg", "jpg")}", image.bytes, image.mimeType).path
+                        }
+                    } catch (_: Exception) {
+                        null
+                    }
+                var kept = false
+                chats.update(sessionId) { current ->
+                    kept = current.attachments.any { it.id == image.id }
+                    current.copy(
+                        attachments = current.attachments.map { if (it.id == image.id) it.withUpload(path = path, uploading = false) else it },
+                    )
+                }
+                // Removed or sent while the upload was in flight: nothing references it.
+                if (!kept && path != null) deleteUploads(sessionId, listOf(path))
+            }
+        }
+    }
+
+    private fun deleteUploads(
+        sessionId: String,
+        paths: List<String>,
+    ) {
+        if (paths.isEmpty()) return
+        scope.launch {
+            val api = apiFor(sessionId)
+            for (path in paths) {
+                try {
+                    withContext(Dispatchers.IO) { api.deleteUpload(sessionId, path) }
+                } catch (_: Exception) {
+                    // The server's sweeper reclaims what a failed delete leaves behind.
+                }
+            }
+        }
+    }
+
     fun addPendingFiles(
         sessionId: String,
         files: List<StagedFile>,
@@ -571,6 +626,8 @@ class ChatRepository(
         sessionId: String,
         index: Int,
     ) {
+        val removedPath = chats.get(sessionId).attachments.getOrNull(index)?.uploadedPath
+        if (removedPath != null) deleteUploads(sessionId, listOf(removedPath))
         chats.update(sessionId) { current ->
             val next = current.attachments.filterIndexed { i, _ -> i != index }
             current.copy(

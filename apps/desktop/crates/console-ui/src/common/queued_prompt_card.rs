@@ -59,6 +59,7 @@ pub fn queued_prompt_row(
         attachment_image(&ImageAttachment {
             data: attachment.data.clone(),
             mime_type: attachment.mime_type.clone(),
+            path: None,
         })
     });
     let extra_attachments = prompt.attachments.len().saturating_sub(1);

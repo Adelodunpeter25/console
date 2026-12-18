@@ -12,6 +12,7 @@ package routes
 
 import (
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -93,6 +94,33 @@ func RegisterUploadRoutes(app *fiber.App, runs *run.Service) {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": "Failed to store uploaded file."})
 		}
 		return c.JSON(fiber.Map{"success": true, "data": result})
+	})
+
+	// DELETE /api/sessions/:id/uploads — drop one upload (a removed composer
+	// chip) so its bytes do not wait for the sweeper. The body names the path
+	// the upload returned; its per-upload directory goes with it.
+	app.Delete("/api/sessions/:id/uploads", func(c fiber.Ctx) error {
+		sessionID := c.Params("id")
+		var body struct {
+			Path string `json:"path"`
+		}
+		if err := c.Bind().Body(&body); err != nil || body.Path == "" {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": "Field 'path' is required."})
+		}
+		clean, err := uploadedFile(sessionID, body.Path)
+		if err != nil {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": err.Error()})
+		}
+		dir := filepath.Dir(clean)
+		if filepath.Dir(dir) != filepath.Clean(utils.UploadsSessionDir(sessionID)) {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": "attachment path is not an upload of this session"})
+		}
+		_, statErr := os.Stat(dir)
+		if rmErr := os.RemoveAll(dir); rmErr != nil {
+			slog.Warn("upload delete failed", "session", sessionID, "error", rmErr)
+			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": "Failed to delete upload."})
+		}
+		return c.JSON(fiber.Map{"success": true, "data": fiber.Map{"deleted": statErr == nil}})
 	})
 
 	// Chunked upload: the client POSTs raw byte chunks so it can show a
@@ -205,6 +233,38 @@ func RegisterUploadRoutes(app *fiber.App, runs *run.Service) {
 		defer crashreport.Recover()
 		sweepUploads(utils.UploadsDir(), runs.SessionRecordExists)
 	}()
+}
+
+// uploadedFile resolves path to a file this session uploaded. Anything outside
+// the session's uploads dir is refused so a request cannot name arbitrary files.
+func uploadedFile(sessionID, path string) (string, error) {
+	root := filepath.Clean(utils.UploadsSessionDir(sessionID))
+	clean := filepath.Clean(path)
+	rel, err := filepath.Rel(root, clean)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return "", fmt.Errorf("attachment path is not an upload of this session")
+	}
+	return clean, nil
+}
+
+// readUploadedImage returns the base64 bytes of an uploaded image attachment.
+func readUploadedImage(sessionID, path string) (string, error) {
+	clean, err := uploadedFile(sessionID, path)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(clean)
+	if err != nil || !info.Mode().IsRegular() {
+		return "", fmt.Errorf("uploaded attachment %q is no longer available", filepath.Base(clean))
+	}
+	if info.Size() > uploadMaxBytes {
+		return "", errUploadTooLarge
+	}
+	raw, err := os.ReadFile(clean)
+	if err != nil {
+		return "", fmt.Errorf("read uploaded attachment: %w", err)
+	}
+	return base64.StdEncoding.EncodeToString(raw), nil
 }
 
 func appendChunk(path string, chunk []byte) error {

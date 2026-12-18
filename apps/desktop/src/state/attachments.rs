@@ -42,6 +42,7 @@ fn read_image_attachment(path: &Path) -> Option<ImageAttachment> {
     Some(ImageAttachment {
         data: base64::Engine::encode(&base64::engine::general_purpose::STANDARD, bytes),
         mime_type: mime_type.to_string(),
+        path: None,
     })
 }
 
@@ -102,6 +103,7 @@ fn image_attachment_from_clipboard(image: &gpui::Image) -> ImageAttachment {
     ImageAttachment {
         data: base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &image.bytes),
         mime_type: image.format.mime_type().to_string(),
+        path: None,
     }
 }
 
@@ -114,6 +116,15 @@ const MAX_UPLOAD_BYTES: u64 = 50 << 20;
 /// Uniqueness suffix for placeholder chip paths, so two uploads of the same
 /// filename keep independent statuses.
 const UPLOAD_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn image_extension(mime: &str) -> &'static str {
+    match mime {
+        "image/jpeg" => "jpg",
+        "image/gif" => "gif",
+        "image/webp" => "webp",
+        _ => "png",
+    }
+}
 
 fn normalize_client_image_mime(mime: &str) -> Option<&'static str> {
     match mime.to_ascii_lowercase().as_str() {
@@ -448,6 +459,7 @@ impl ConsoleDesktopApp {
         let attachment = console_core::ImageAttachment {
             data: base64::Engine::encode(&base64::engine::general_purpose::STANDARD, bytes),
             mime_type: "image/png".to_string(),
+            path: None,
         };
         self.stage_images(&pane_id, vec![attachment], cx);
     }
@@ -470,6 +482,7 @@ impl ConsoleDesktopApp {
                 Some(mime) => supported.push(ImageAttachment {
                     data: item.data,
                     mime_type: mime.to_string(),
+                    path: None,
                 }),
                 None => rejected += 1,
             }
@@ -482,6 +495,18 @@ impl ConsoleDesktopApp {
         }
         let first = self.attachments_for_pane(key).len() + 1;
         let count = supported.len();
+        // The floating card and a docked pane without a chat have no session
+        // to upload into yet; those images travel inline with the prompt.
+        let upload_session = if key == super::floating_composer::FLOATING_KEY {
+            None
+        } else {
+            self.active_session_for_pane(key)
+        };
+        let to_upload = if upload_session.is_some() {
+            supported.clone()
+        } else {
+            Vec::new()
+        };
         self.append_attachments_for_pane(key, supported);
         self.composer_for_attachment_key(key)
             .update(cx, |input, cx| {
@@ -490,7 +515,103 @@ impl ConsoleDesktopApp {
                 }
             });
         self.save_pane_draft(key, cx);
+        if let Some(session_id) = upload_session {
+            for item in to_upload {
+                self.upload_staged_image(key, &session_id, item, cx);
+            }
+        }
         cx.notify();
+    }
+
+    /// Upload a freshly staged image so the run request can carry its server
+    /// path instead of megabytes of base64. The bytes stay on the chip for
+    /// rendering; a failed or unfinished upload just leaves the chip inline.
+    fn upload_staged_image(
+        &mut self,
+        key: &str,
+        session_id: &str,
+        item: ImageAttachment,
+        cx: &mut Context<Self>,
+    ) {
+        let client = self.client_for_pane(key);
+        let key = key.to_string();
+        let session_id = session_id.to_string();
+        let entity = cx.entity().downgrade();
+        cx.spawn(async move |_, cx| {
+            let data = item.data.clone();
+            let bytes = cx
+                .background_executor()
+                .spawn(async move {
+                    base64::Engine::decode(&base64::engine::general_purpose::STANDARD, data).ok()
+                })
+                .await;
+            let Some(bytes) = bytes else { return };
+            let file_name = format!("image.{}", image_extension(&item.mime_type));
+            let result = client
+                .runs
+                .create_upload(&session_id, &file_name, bytes)
+                .await;
+            cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        this.finish_image_upload(&key, &session_id, &item.data, result, cx)
+                    });
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Record the uploaded path on the chip it belongs to. When the chip is
+    /// gone (removed or already sent inline) or its pane moved to another
+    /// chat, the upload is orphaned and deleted straight away.
+    fn finish_image_upload(
+        &mut self,
+        key: &str,
+        session_id: &str,
+        data: &str,
+        result: anyhow::Result<console_core::UploadResult>,
+        cx: &mut Context<Self>,
+    ) {
+        let Ok(uploaded) = result else { return };
+        let mut attached = false;
+        if self.active_session_for_pane(key).as_deref() == Some(session_id)
+            && let Some(staged) = self.attachments.get_mut(key)
+        {
+            super::types::rc_slice_edit(staged, |items| {
+                if let Some(item) = items
+                    .iter_mut()
+                    .find(|item| item.path.is_none() && item.data == data)
+                {
+                    item.path = Some(uploaded.path.clone());
+                    attached = true;
+                }
+            });
+        }
+        if attached {
+            cx.notify();
+        } else {
+            self.delete_uploaded_images(session_id, vec![uploaded.path], cx);
+        }
+    }
+
+    fn delete_uploaded_images(
+        &mut self,
+        session_id: &str,
+        paths: Vec<String>,
+        cx: &mut Context<Self>,
+    ) {
+        if paths.is_empty() {
+            return;
+        }
+        let client = self.client_for_session(session_id);
+        let session_id = session_id.to_string();
+        cx.spawn(async move |_, _| {
+            for path in paths {
+                let _ = client.runs.delete_upload(&session_id, &path).await;
+            }
+        })
+        .detach();
     }
 
     fn composer_for_attachment_key(&self, key: &str) -> gpui::Entity<console_ui::ComposerInput> {
@@ -509,17 +630,21 @@ impl ConsoleDesktopApp {
         removed: &[usize],
         cx: &mut Context<Self>,
     ) {
+        let mut dropped_paths = Vec::new();
         if let Some(staged) = self.attachments.get_mut(key) {
             super::types::rc_slice_edit(staged, |v| {
                 for &number in removed.iter().rev() {
                     if number >= 1 && number <= v.len() {
-                        v.remove(number - 1);
+                        dropped_paths.extend(v.remove(number - 1).path);
                     }
                 }
             });
             if staged.is_empty() {
                 self.attachments.remove(key);
             }
+        }
+        if let Some(session_id) = self.active_session_for_pane(key) {
+            self.delete_uploaded_images(&session_id, dropped_paths, cx);
         }
         let removed = removed.to_vec();
         self.composer_for_attachment_key(key)
@@ -535,11 +660,17 @@ impl ConsoleDesktopApp {
         if let Some(staged) = self.attachments.get_mut(pane_id)
             && index < staged.len()
         {
+            let mut dropped_path = None;
             super::types::rc_slice_edit(staged, |v| {
-                v.remove(index);
+                dropped_path = v.remove(index).path;
             });
             if staged.is_empty() {
                 self.attachments.remove(pane_id);
+            }
+            if let (Some(path), Some(session_id)) =
+                (dropped_path, self.active_session_for_pane(pane_id))
+            {
+                self.delete_uploaded_images(&session_id, vec![path], cx);
             }
             self.save_pane_draft(pane_id, cx);
             cx.notify();

@@ -22,11 +22,28 @@ pub use console_proto::{
     ToolResult as ProtoToolResult,
 };
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImageAttachment {
     pub data: String,
     pub mime_type: String,
+    /// Server path once the composer has uploaded the image. `data` stays for
+    /// local rendering; requests carry only the path.
+    #[serde(default)]
+    pub path: Option<String>,
+}
+
+impl Serialize for ImageAttachment {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let mut out = serializer.serialize_struct("ImageAttachment", 2)?;
+        match &self.path {
+            Some(path) => out.serialize_field("path", path)?,
+            None => out.serialize_field("data", &self.data)?,
+        }
+        out.serialize_field("mimeType", &self.mime_type)?;
+        out.end()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -128,6 +145,7 @@ impl AgentMessage {
                         .map(|a| ImageAttachment {
                             data: a.data.clone(),
                             mime_type: a.mime_type.clone(),
+                            path: None,
                         })
                         .collect(),
                 )
@@ -194,6 +212,7 @@ impl AgentMessage {
                             .map(|a| ImageAttachment {
                                 data: a.data.clone(),
                                 mime_type: a.mime_type.clone(),
+                                path: None,
                             })
                             .collect(),
                     )
@@ -713,6 +732,7 @@ pub fn queued_attachments_from_proto(
                 .map(|a| ImageAttachment {
                     data: a.data.clone(),
                     mime_type: a.mime_type.clone(),
+                    path: None,
                 })
                 .collect(),
         )

@@ -131,12 +131,22 @@ class ImageAttachment(
     val bytes: ByteArray,
     val mimeType: String,
     val thumbnailBytes: ByteArray? = null,
-)
+    /** Server path once the image is uploaded; the run request then carries it instead of the bytes. */
+    val uploadedPath: String? = null,
+    /** True while the add-time upload is in flight; sending waits for it. */
+    val uploading: Boolean = false,
+) {
+    fun withUpload(
+        path: String? = uploadedPath,
+        uploading: Boolean = this.uploading,
+    ) = ImageAttachment(id, bytes, mimeType, thumbnailBytes, path, uploading)
+}
 
 /** The on-the-wire / on-disk shape of an [ImageAttachment]. */
 @Serializable
 private data class ImageAttachmentWire(
-    val data: String,
+    val data: String? = null,
+    val path: String? = null,
     val mimeType: String,
 )
 
@@ -148,11 +158,18 @@ object ImageAttachmentSerializer : kotlinx.serialization.KSerializer<ImageAttach
     override fun serialize(
         encoder: kotlinx.serialization.encoding.Encoder,
         value: ImageAttachment,
-    ) = wire.serialize(encoder, ImageAttachmentWire(encodeBase64(value.bytes), value.mimeType))
+    ) = wire.serialize(
+        encoder,
+        if (value.uploadedPath != null) {
+            ImageAttachmentWire(path = value.uploadedPath, mimeType = value.mimeType)
+        } else {
+            ImageAttachmentWire(data = encodeBase64(value.bytes), mimeType = value.mimeType)
+        },
+    )
 
     override fun deserialize(decoder: kotlinx.serialization.encoding.Decoder): ImageAttachment {
         val w = wire.deserialize(decoder)
-        return ImageAttachment(newAttachmentId(), decodeBase64(w.data), w.mimeType)
+        return ImageAttachment(newAttachmentId(), decodeBase64(w.data.orEmpty()), w.mimeType)
     }
 }
 

@@ -97,7 +97,10 @@ fun rememberAttachmentPicker(
                         }
                         images to files
                     }
-                if (split.first.isNotEmpty()) AppContainer.chatRepository.addAttachments(sessionId, split.first)
+                if (split.first.isNotEmpty()) {
+                    AppContainer.chatRepository.addAttachments(sessionId, split.first)
+                    AppContainer.chatRepository.uploadImages(sessionId, split.first)
+                }
                 // Staged so the strip shows the rows right away, then uploaded
                 // immediately — desktop parity — with a spinner per row until
                 // its mention chip lands in the composer.
@@ -368,6 +371,14 @@ private fun AttachmentCard(
         } else {
             Box(modifier = Modifier.size(56.dp), contentAlignment = Alignment.Center) {
                 Icon(TablerIcons.Outline.Photo, contentDescription = null, tint = NewTheme.TextMuted, modifier = Modifier.size(20.dp))
+            }
+        }
+        if (attachment.uploading) {
+            Box(
+                modifier = Modifier.size(56.dp).background(Color.Black.copy(alpha = 0.35f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                LoadingIndicator(modifier = Modifier.size(18.dp))
             }
         }
         Box(
