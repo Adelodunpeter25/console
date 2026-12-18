@@ -231,7 +231,13 @@ where
 /// screen's environment editor before saving/activating a URL. A backend
 /// answers `GET /api/projects`; any HTTP response within the timeout counts
 /// as reachable (auth failures still prove the server is there).
-pub async fn probe_backend(url: &str, timeout: std::time::Duration) -> Result<()> {
+/// Check that a server answers with this device's credential. A 401 comes
+/// back as `HttpStatusError` so callers can tell "not paired" from "down".
+pub async fn probe_backend(
+    url: &str,
+    token: Option<&str>,
+    timeout: std::time::Duration,
+) -> Result<()> {
     let trimmed = url.trim_end_matches('/');
     anyhow::ensure!(!trimmed.is_empty(), "Backend URL is empty.");
     let _tunnel;
@@ -253,14 +259,19 @@ pub async fn probe_backend(url: &str, timeout: std::time::Duration) -> Result<()
     };
 
     let client = reqwest::Client::builder().build()?;
-    let response = client
-        .get(format!("{base}/api/projects"))
-        .timeout(timeout)
+    let mut request = client.get(format!("{base}/api/projects")).timeout(timeout);
+    if let Some(token) = token.filter(|t| !t.is_empty()) {
+        request = request.bearer_auth(token);
+    }
+    let response = request
         .send()
         .await
         .context("Could not reach the server. Is it running?")?;
+    if response.status() == reqwest::StatusCode::UNAUTHORIZED {
+        return Err(HttpStatusError(response.status()).into());
+    }
     anyhow::ensure!(
-        response.status().is_success() || response.status() == reqwest::StatusCode::UNAUTHORIZED,
+        response.status().is_success(),
         "Server responded with status {}",
         response.status()
     );

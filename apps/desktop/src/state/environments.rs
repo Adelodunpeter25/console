@@ -24,15 +24,13 @@ pub(crate) async fn client_for_env(env_id: &str, url: &str) -> console_core::Con
         .await
 }
 
-/// What the settings pages show for a server's status. A server that answers
-/// 401 is reachable: it just has not paired this device.
+/// What the settings pages show for a server's status.
 fn probe_state_for(status: console_core::ServerStatus) -> ProbeState {
     match status {
         console_core::ServerStatus::Unknown => ProbeState::Unknown,
         console_core::ServerStatus::Probing => ProbeState::Probing,
-        console_core::ServerStatus::Online | console_core::ServerStatus::Unauthorized => {
-            ProbeState::Ok
-        }
+        console_core::ServerStatus::Online => ProbeState::Ok,
+        console_core::ServerStatus::Unauthorized => ProbeState::NotPaired,
         console_core::ServerStatus::Reconnecting => ProbeState::Reconnecting,
         console_core::ServerStatus::Offline => ProbeState::Failed,
     }

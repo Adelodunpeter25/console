@@ -27,6 +27,7 @@ import com.console.mobile.core.util.normalizeBackendUrl
 import com.console.mobile.core.util.urlHostPort
 import com.console.mobile.data.model.deviceName
 import com.console.mobile.data.model.splitHostAndCode
+import com.console.mobile.data.repo.ProbeResult
 import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.ActionButtonKind
 import com.console.mobile.ui.components.common.new.ServerCard
@@ -85,11 +86,11 @@ fun OnboardingScreen(onConnected: () -> Unit) {
                 val (address, pasted) = splitHostAndCode(text)
                 host = address
                 if (pasted.isNotBlank()) code = pasted
-                if (testState == "success" || testState == "error") testState = "idle"
+                if (testState != "idle" && testState != "testing") testState = "idle"
             },
             onCodeChange = {
                 code = it
-                if (testState == "success" || testState == "error") testState = "idle"
+                if (testState != "idle" && testState != "testing") testState = "idle"
             },
         )
         ActionButton(
@@ -137,6 +138,7 @@ fun OnboardingScreen(onConnected: () -> Unit) {
                 when (testState) {
                     "success" -> "✓ Connection successful"
                     "error" -> "✕ Connection failed — try again"
+                    "unpaired" -> "Server found"
                     "testing" -> "Testing…"
                     else -> "Test connection"
                 },
@@ -144,8 +146,12 @@ fun OnboardingScreen(onConnected: () -> Unit) {
                 if (host.isBlank()) return@ActionButton
                 testState = "testing"
                 scope.launch {
-                    val ok = AppContainer.authRepository.probeServer(host)
-                    testState = if (ok) "success" else "error"
+                    testState =
+                        when (AppContainer.authRepository.probeServer(host)) {
+                            ProbeResult.Reachable -> "success"
+                            ProbeResult.NotPaired -> "unpaired"
+                            ProbeResult.Unreachable -> "error"
+                        }
                 }
             },
             enabled = host.isNotBlank() && testState != "testing",
@@ -155,6 +161,13 @@ fun OnboardingScreen(onConnected: () -> Unit) {
         // The result is also coloured, so a quick glance tells success from failure.
         when (testState) {
             "success" -> Text("Reachable", color = NewTheme.Success, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
+            "unpaired" ->
+                Text(
+                    "This phone isn't paired yet. Enter the pairing code to connect.",
+                    color = NewTheme.Warning,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(top = 10.dp),
+                )
             "error" ->
                 Text(
                     "Could not reach the server",

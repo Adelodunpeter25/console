@@ -37,6 +37,7 @@ import com.console.mobile.data.model.deviceName
 import com.console.mobile.data.model.pairingCode
 import com.console.mobile.data.model.pairingHost
 import com.console.mobile.data.model.splitHostAndCode
+import com.console.mobile.data.repo.ProbeResult
 import com.console.mobile.data.store.Environment
 import com.console.mobile.ui.components.ConfirmButton
 import com.console.mobile.ui.components.common.new.ActionButton
@@ -74,7 +75,7 @@ fun ServersSettings(onBack: () -> Unit) {
     val envState by AppContainer.environmentsStateHolder.state.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<String?>(null) } // null=list, "__create__"=create, else env id
     BackHandler(enabled = editing != null) { editing = null }
-    var probes by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
+    var probes by remember { mutableStateOf<Map<String, ProbeResult>>(emptyMap()) }
     val scope = rememberCoroutineScope()
 
     // The add and edit sheets' server fields. They live here rather than in
@@ -246,8 +247,9 @@ fun ServersSettings(onBack: () -> Unit) {
                                                 Modifier.size(10.dp).clip(CircleShape).background(
                                                     when (probe) {
                                                         null -> NewTheme.TextGhost
-                                                        true -> NewTheme.Success
-                                                        else -> NewTheme.Danger
+                                                        ProbeResult.Reachable -> NewTheme.Success
+                                                        ProbeResult.NotPaired -> NewTheme.Warning
+                                                        ProbeResult.Unreachable -> NewTheme.Danger
                                                     },
                                                 ),
                                         )
@@ -461,8 +463,12 @@ private fun EnvironmentEditorForm(
                 if (host.isBlank()) return@ActionButton
                 status = "testing"
                 scope.launch {
-                    val ok = AppContainer.authRepository.probeServer(host)
-                    status = if (ok) "test-ok" else "test-fail"
+                    status =
+                        when (AppContainer.authRepository.probeServer(host)) {
+                            ProbeResult.Reachable -> "test-ok"
+                            ProbeResult.NotPaired -> "test-unpaired"
+                            ProbeResult.Unreachable -> "test-fail"
+                        }
                 }
             },
             enabled = host.isNotBlank() && status != "testing",
@@ -475,6 +481,13 @@ private fun EnvironmentEditorForm(
             Text(
                 "Connection OK",
                 color = NewTheme.Success,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+        } else if (status == "test-unpaired") {
+            Text(
+                "Server found, but this phone isn't paired. Add a pairing code.",
+                color = NewTheme.Warning,
                 fontSize = 13.sp,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             )

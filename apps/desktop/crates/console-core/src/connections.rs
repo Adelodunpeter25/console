@@ -265,11 +265,16 @@ impl ServerConnections {
     /// server is not already known to be online: a failed probe must not
     /// demote a healthy stream. A successful probe always promotes.
     pub async fn probe(&self, id: &str, timeout: Duration) -> ServerStatus {
-        let Some(url) = self.url(id) else {
+        let Some((url, token)) = self
+            .lock()
+            .entries
+            .get(id)
+            .map(|entry| (entry.url.clone(), entry.token.clone()))
+        else {
             return ServerStatus::Unknown;
         };
         let before = self.status(id);
-        match crate::utils::probe_backend(&url, timeout).await {
+        match crate::utils::probe_backend(&url, token.as_deref(), timeout).await {
             Ok(()) => self.mark_online(id),
             Err(error) => {
                 if before == ServerStatus::Online {

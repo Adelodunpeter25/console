@@ -155,9 +155,9 @@ class AuthRepository(
      * request without its credential, so probing without the header would
      * report every paired server as unreachable.
      */
-    suspend fun probeServer(url: String): Boolean =
+    suspend fun probeServer(url: String): ProbeResult =
         withContext(Dispatchers.IO) {
-            val normalized = normalizeBackendUrl(url) ?: return@withContext false
+            val normalized = normalizeBackendUrl(url) ?: return@withContext ProbeResult.Unreachable
             try {
                 val request =
                     Request
@@ -174,9 +174,15 @@ class AuthRepository(
                         .readTimeout(6, TimeUnit.SECONDS)
                         .callTimeout(6, TimeUnit.SECONDS)
                         .build()
-                client.newCall(request).execute().use { it.isSuccessful }
+                client.newCall(request).execute().use {
+                    when {
+                        it.isSuccessful -> ProbeResult.Reachable
+                        it.code == 401 -> ProbeResult.NotPaired
+                        else -> ProbeResult.Unreachable
+                    }
+                }
             } catch (_: Exception) {
-                false
+                ProbeResult.Unreachable
             }
         }
 
@@ -566,3 +572,6 @@ class AuthRepository(
         authState.patch(serverId) { it.copy(loggingIn = null, error = null) }
     }
 }
+
+/** A server that answers 401 is up but has not paired this device. */
+enum class ProbeResult { Reachable, NotPaired, Unreachable }

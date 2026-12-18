@@ -43,6 +43,10 @@ impl RenderOnce for ServerModal {
         let (probe_text, probe_color) = match self.probe_state {
             ProbeState::Ok => ("Connected successfully", theme.accent),
             ProbeState::Reconnecting => ("Reconnecting...", theme.warning),
+            ProbeState::NotPaired => (
+                "Server found, but this device isn't paired. Add a pairing code.",
+                theme.warning,
+            ),
             ProbeState::Failed => ("Could not reach server", theme.danger),
             ProbeState::Probing => ("Testing connection...", theme.accent),
             ProbeState::Unknown => ("Click Test to verify connection", theme.text_ghost),

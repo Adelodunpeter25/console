@@ -769,13 +769,24 @@ impl Render for SettingsWindow {
                 });
                 let ent = entity.clone();
                 cx.spawn(async move |cx| {
-                    let ok = console_core::utils::probe_backend(&url, Duration::from_secs(6)).await;
+                    let token = crate::persistence::server_auth_token(&url);
+                    let result = console_core::utils::probe_backend(
+                        &url,
+                        token.as_deref(),
+                        Duration::from_secs(6),
+                    )
+                    .await;
                     let _ = cx.update(|cx| {
                         ent.update(cx, |this, cx| {
-                            this.new_env_probe = if ok.is_ok() {
-                                ProbeState::Ok
-                            } else {
-                                ProbeState::Failed
+                            this.new_env_probe = match result {
+                                Ok(()) => ProbeState::Ok,
+                                Err(error)
+                                    if console_core::connections::classify_failure(&error)
+                                        == console_core::connections::FailureKind::Unauthorized =>
+                                {
+                                    ProbeState::NotPaired
+                                }
+                                Err(_) => ProbeState::Failed,
                             };
                             cx.notify();
                         });

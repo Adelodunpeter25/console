@@ -128,6 +128,8 @@ pub enum ProbeState {
     Ok,
     /// The connection dropped and is retrying; not a confirmed outage.
     Reconnecting,
+    /// The server answered but has not paired this device.
+    NotPaired,
     Failed,
 }
 
