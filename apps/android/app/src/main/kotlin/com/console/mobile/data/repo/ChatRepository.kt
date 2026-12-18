@@ -17,6 +17,7 @@ import com.console.mobile.data.api.ConsoleJson
 import com.console.mobile.data.model.AgentSessionEvent
 import com.console.mobile.data.model.AskQuestionRequest
 import com.console.mobile.data.model.AssistantMessage
+import com.console.mobile.data.model.BackgroundWork
 import com.console.mobile.data.model.BackgroundWorkOutputFrame
 import com.console.mobile.data.model.ImageAttachment
 import com.console.mobile.data.model.RunPromptDto
@@ -714,10 +715,37 @@ class ChatRepository(
         scope.launch {
             try {
                 val subagents = withContext(Dispatchers.IO) { apiFor(sessionId).getSubagents(sessionId) }
-                if (subagents.isNotEmpty()) {
-                    setSubagents(sessionId, subagents)
-                }
+                setSubagents(sessionId, subagents)
             } catch (_: Exception) {
+            }
+        }
+    }
+
+    /**
+     * A subagent that outlives its parent run emits its end event into a
+     * stream that has already closed, so the work list is the reliable
+     * signal that it finished.
+     */
+    private fun settleFinishedSubagents(
+        subagents: List<SubagentInfo>,
+        work: List<BackgroundWork>,
+    ): List<SubagentInfo> {
+        val finished =
+            work
+                .filter { it.kind == "subagent" && it.status != "running" }
+                .mapNotNull { w -> w.metadata["subagent_id"]?.let { it to w } }
+                .toMap()
+        if (subagents.none { it.status == "running" && it.subagent_id in finished }) return subagents
+        return subagents.mapNotNull { s ->
+            val w = finished[s.subagent_id] ?: return@mapNotNull s
+            when (w.status) {
+                "completed" -> null
+                else ->
+                    s.copy(
+                        status = if (w.status == "cancelled") "aborted" else "error",
+                        summary = w.summary ?: s.summary,
+                        error = w.error ?: s.error,
+                    )
             }
         }
     }
@@ -727,7 +755,14 @@ class ChatRepository(
         scope.launch {
             try {
                 val work = withContext(Dispatchers.IO) { apiFor(sessionId).getBackgroundWork(sessionId) }
-                chats.update(sessionId) { if (it.backgroundWork == work) it else it.copy(backgroundWork = work) }
+                chats.update(sessionId) {
+                    val settled = settleFinishedSubagents(it.subagents, work)
+                    if (it.backgroundWork == work && settled === it.subagents) {
+                        it
+                    } else {
+                        it.copy(backgroundWork = work, subagents = settled)
+                    }
+                }
             } catch (_: Exception) {
             }
         }
