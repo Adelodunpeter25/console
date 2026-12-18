@@ -51,7 +51,12 @@ internal fun SessionSectionHeader(
     ) {
         Text(
             section.projectName,
-            color = if (isSearch) NewTheme.TextPrimary else NewTheme.Accent,
+            color =
+                when {
+                    isSearch -> NewTheme.TextPrimary
+                    section.projectName == "Settled" -> NewTheme.TextMuted
+                    else -> NewTheme.Accent
+                },
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,

@@ -28,6 +28,7 @@ import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -59,6 +60,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private const val SWIPE_COMMIT_FRACTION = 0.7f
+
+/** Matches the desktop sidebar's dimming of settled chats. */
+private const val SETTLED_ROW_ALPHA = 0.7f
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun SessionRow(
@@ -72,6 +78,8 @@ internal fun SessionRow(
     hostLabel: String? = null,
     onClick: () -> Unit,
     onLongPress: () -> Unit,
+    /** Called after a swipe settles or reactivates the chat, so the screen can offer Undo. */
+    onSettled: (session: SessionListItem, nowSettled: Boolean) -> Unit = { _, _ -> },
 ) {
     val titlePending = isSessionTitlePending(session)
     val currentSession by rememberUpdatedState(session)
@@ -79,11 +87,18 @@ internal fun SessionRow(
     val boxName = session.box?.name?.takeIf { it.isNotBlank() }
     val swipeState =
         rememberSwipeToDismissBoxState(
+            // A slow vertical scroll with a slightly diagonal thumb easily passes the
+            // default half-width threshold, so a deliberate, long swipe is required.
+            positionalThreshold = { totalDistance -> totalDistance * SWIPE_COMMIT_FRACTION },
             confirmValueChange = { value ->
                 val target = currentSession
                 when (value) {
                     SwipeToDismissBoxValue.StartToEnd -> if (readAction(target) != null) toggleRead(target, scope)
-                    SwipeToDismissBoxValue.EndToStart -> settle(target, scope)
+                    SwipeToDismissBoxValue.EndToStart -> {
+                        val nowSettled = (target.settled_at ?: 0L) <= 0
+                        settle(target, scope)
+                        onSettled(target, nowSettled)
+                    }
                     SwipeToDismissBoxValue.Settled -> Unit
                 }
                 false
@@ -107,6 +122,8 @@ internal fun SessionRow(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
                 .background(NewTheme.Background)
+                // Settled chats read as archived, like the desktop sidebar.
+                .alpha(if ((session.settled_at ?: 0L) > 0) SETTLED_ROW_ALPHA else 1f)
                 .combinedClickable(onClick = onClick, onLongClick = onLongPress)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,

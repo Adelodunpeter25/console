@@ -1,6 +1,12 @@
 package com.console.mobile.feature.home
 
 import androidx.compose.foundation.background
+import com.console.mobile.ui.components.confirmAlert
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.Snackbar
 import com.console.mobile.ui.components.common.new.roundedClickable
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.clickable
@@ -98,6 +104,7 @@ fun HomeScreen(
     onOpenChat: (String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val snackbarHost = remember { SnackbarHostState() }
     val projectState by AppContainer.projectStateHolder.state.collectAsStateWithLifecycle()
     val environmentsState by AppContainer.environmentsStateHolder.state.collectAsStateWithLifecycle()
     // Only the drafts matter to this list. Collecting the whole chat map made
@@ -505,6 +512,24 @@ fun HomeScreen(
                                                         onOpenChat(session.id)
                                                     },
                                                     onLongPress = { activeSession = session },
+                                                    onSettled = { target, nowSettled ->
+                                                        scope.launch {
+                                                            snackbarHost.currentSnackbarData?.dismiss()
+                                                            val result =
+                                                                snackbarHost.showSnackbar(
+                                                                    message = if (nowSettled) "Chat settled" else "Chat moved to Active",
+                                                                    actionLabel = "Undo",
+                                                                    duration = SnackbarDuration.Short,
+                                                                )
+                                                            if (result == SnackbarResult.ActionPerformed) {
+                                                                try {
+                                                                    AppContainer.sessionRepository.settleSession(target.id, !nowSettled)
+                                                                } catch (e: Exception) {
+                                                                    confirmAlert("Failed", e.message ?: "Unable to undo.")
+                                                                }
+                                                            }
+                                                        }
+                                                    },
                                                 )
                                             }
                                         }
@@ -513,6 +538,18 @@ fun HomeScreen(
                             }
                         }
                     }
+                }
+                SnackbarHost(
+                    hostState = snackbarHost,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = PageBottomPadding),
+                ) { data ->
+                    Snackbar(
+                        snackbarData = data,
+                        shape = RoundedCornerShape(NewTheme.FieldRadius),
+                        containerColor = NewTheme.Raised,
+                        contentColor = NewTheme.TextPrimary,
+                        actionColor = NewTheme.Accent,
+                    )
                 }
                 ExpandingSearchHeader(
                     open = searchOpen,
