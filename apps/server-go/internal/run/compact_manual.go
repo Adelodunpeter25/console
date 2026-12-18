@@ -3,6 +3,7 @@ package run
 import (
 	"context"
 	"errors"
+	"sync"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/compaction"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
@@ -10,13 +11,26 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 )
 
-var ErrNothingToCompact = errors.New("nothing to compact")
+var (
+	ErrNothingToCompact = errors.New("nothing to compact")
+	ErrCompacting       = errors.New("session is already compacting")
+)
+
+// minTokensSinceCompaction is how much must have been added since the last
+// compaction before another one is worth a marker in the chat.
+var minTokensSinceCompaction = 2000
+
+var compacting sync.Map
 
 // Compact compacts a session's history on request. It refuses while a run is
 // active, since the run owns the history and its cached prefix.
 func (s *Service) Compact(ctx context.Context, sessionID string) error {
 	// The summary is a model call that a dropped client must not abort halfway.
 	ctx = context.WithoutCancel(ctx)
+	if _, busy := compacting.LoadOrStore(sessionID, struct{}{}); busy {
+		return ErrCompacting
+	}
+	defer compacting.Delete(sessionID)
 	if s.IsActive(sessionID) {
 		return ErrActive
 	}
@@ -43,6 +57,9 @@ func (s *Service) Compact(ctx context.Context, sessionID string) error {
 		working = history
 	}
 	defs := tools.NewRegistry(tools.DefaultTools()...).Definitions()
+	if reused && compaction.EstimatePayloadTokens(working[trustFrom:], "", nil).Tokens < minTokensSinceCompaction {
+		return ErrNothingToCompact
+	}
 	_, ok := s.compactHistory(ctx, sessionID, model, prompt.SystemPrompt, defs, &accountPins{}, s.Hub(sessionID), history, working, checkpoint, reused, trustFrom, compaction.Options{})
 	if !ok {
 		return ErrNothingToCompact

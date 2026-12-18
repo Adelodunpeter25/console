@@ -227,7 +227,7 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 	})
 
 	// POST /api/sessions/:id/compact — compact the history now. 409 while a
-	// run is active, 422 when there is nothing to shrink.
+	// run is active or a compact is already running, 422 when there is nothing to shrink.
 	app.Post("/api/sessions/:id/compact", func(c fiber.Ctx) error {
 		err := runs.Compact(c.Context(), c.Params("id"))
 		switch {
@@ -237,6 +237,8 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": "Session not found."})
 		case errors.Is(err, run.ErrActive):
 			return c.Status(fiber.StatusConflict).JSON(fiber.Map{"success": false, "error": "A run is active."})
+		case errors.Is(err, run.ErrCompacting):
+			return c.Status(fiber.StatusConflict).JSON(fiber.Map{"success": false, "error": "Already compacting."})
 		case errors.Is(err, run.ErrNothingToCompact):
 			return c.Status(fiber.StatusUnprocessableEntity).JSON(fiber.Map{"success": false, "error": "Nothing to compact."})
 		}
