@@ -37,7 +37,7 @@ var errorPatterns = []struct {
 	{ErrClassTimeout, []string{"timed out", "timeout", "deadline exceeded"}},
 	{ErrClassInvalidArgs, []string{
 		"invalid arguments", "invalid ", "is required", "requires ", "must contain", "must be unique",
-		"oldcontent", "unknown action", "unknown operation", "unknown scope", "duplicate path",
+		"oldcontent", "unknown argument", "is not a function", "unknown action", "unknown operation", "unknown scope", "duplicate path",
 	}},
 	{ErrClassProvider, []string{"http ", "status ", "api key", "rate limit", "429", "firecrawl", "search failed", "fetch failed"}},
 	{ErrClassEnv, []string{

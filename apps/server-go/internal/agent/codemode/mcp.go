@@ -38,16 +38,42 @@ const (
 
 func (b *mcpBridge) methods() []jskernel.Method {
 	return []jskernel.Method{
-		{Name: "mcp.servers", Call: b.servers},
-		{Name: "mcp.list", Call: b.servers},
-		{Name: "mcp.tools", Call: b.tools},
-		{Name: "mcp.call", Call: b.call},
-		{Name: "mcp.connect", Call: b.connect},
-		{Name: "mcp.add", Call: b.add},
-		{Name: "mcp.update", Call: b.update},
-		{Name: "mcp.remove", Call: b.remove},
-		{Name: "mcp.disconnect", Call: b.disconnect},
-		{Name: "mcp.reset_auth", Call: b.resetAuth},
+		{Name: "mcp.servers", Call: aliasArgs(b.servers)},
+		{Name: "mcp.list", Call: aliasArgs(b.servers)},
+		{Name: "mcp.tools", Call: aliasArgs(b.tools)},
+		{Name: "mcp.call", Call: aliasArgs(b.call)},
+		{Name: "mcp.connect", Call: aliasArgs(b.connect)},
+		{Name: "mcp.add", Call: aliasArgs(b.add)},
+		{Name: "mcp.update", Call: aliasArgs(b.update)},
+		{Name: "mcp.remove", Call: aliasArgs(b.remove)},
+		{Name: "mcp.disconnect", Call: aliasArgs(b.disconnect)},
+		{Name: "mcp.reset_auth", Call: aliasArgs(b.resetAuth)},
+	}
+}
+
+// aliasArgs maps the argument names models reach for ("server", "name") onto
+// the ones the mcp.* methods take, unless the real name is already present.
+func aliasArgs(call func(context.Context, map[string]any) (*jskernel.Result, error)) func(context.Context, map[string]any) (*jskernel.Result, error) {
+	return func(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
+		_, hasTool := args["tool"]
+		_, hasID := args["id"]
+		out := make(map[string]any, len(args))
+		for k, v := range args {
+			out[k] = v
+		}
+		for _, alias := range []string{"server", "serverId", "server_id"} {
+			if v, ok := out[alias]; ok && !hasID {
+				out["id"] = v
+				delete(out, alias)
+			}
+		}
+		if v, ok := out["name"]; ok {
+			if _, isCall := out["args"]; (isCall || hasID || out["id"] != nil) && !hasTool {
+				out["tool"] = v
+				delete(out, "name")
+			}
+		}
+		return call(ctx, out)
 	}
 }
 

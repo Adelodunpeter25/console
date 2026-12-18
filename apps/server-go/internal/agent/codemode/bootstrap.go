@@ -476,6 +476,7 @@ const bootstrapScript = `
                         stderr: stderr,
                         ok: exitCode === 0,
                         durationMs: durationMs,
+                        nothrow() { return this; },
                         text() { return stdout; },
                         json() { return JSON.parse(stdout); }
                     };
