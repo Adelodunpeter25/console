@@ -659,19 +659,17 @@ impl RenderOnce for ChatImage {
         let is_remote = is_remote_url(path);
         let is_data = is_data_uri(path);
 
-        let ref_state = self.session_ref.as_ref().and_then(|(session, ref_id, mime)| {
-            session_image_state(session, ref_id, mime, cx)
-        });
+        let ref_state = self
+            .session_ref
+            .as_ref()
+            .and_then(|(session, ref_id, mime)| session_image_state(session, ref_id, mime, cx));
         let use_ref = matches!(
             ref_state,
             Some(WorkspaceImageState::Ready { .. } | WorkspaceImageState::Loading)
         );
         let (display_key, state) = if use_ref {
             let (session, ref_id, _) = self.session_ref.as_ref().expect("ref state");
-            (
-                Arc::from(session_image_key(session, ref_id)),
-                ref_state,
-            )
+            (Arc::from(session_image_key(session, ref_id)), ref_state)
         } else if is_remote {
             (Arc::<str>::from(path), None)
         } else if is_data {

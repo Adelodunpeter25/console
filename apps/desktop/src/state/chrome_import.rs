@@ -191,7 +191,9 @@ impl ConsoleDesktopApp {
                             Ok(n) => {
                                 log::info!("browser cookies: synced {n} cookies to {env_id}")
                             }
-                            Err(err) => log::warn!("browser cookies: sync to {env_id} failed: {err}"),
+                            Err(err) => {
+                                log::warn!("browser cookies: sync to {env_id} failed: {err}")
+                            }
                         }
                     }
                 });

@@ -55,7 +55,9 @@ mod page_title;
 pub mod server_auth_store;
 pub mod sse_reader;
 
-pub use desktop_paths::{downloads_dir, home_dir, log_directory, storage_directory, unix_folder_name};
+pub use desktop_paths::{
+    downloads_dir, home_dir, log_directory, storage_directory, unix_folder_name,
+};
 pub use diff::{DiffLine, DiffLineKind, DiffResult, FileDiff};
 
 /// Convert a server-parsed diff (console.v1.ParsedDiff) into the shared

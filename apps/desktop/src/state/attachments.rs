@@ -77,7 +77,9 @@ fn display_name(path: &Path) -> String {
 
 /// Split picked/dropped/pasted paths into image attachments, generic files
 /// ready for upload, and the names of oversized files to report.
-fn split_attachment_paths(paths: &[std::path::PathBuf]) -> (Vec<ImageAttachment>, Vec<(String, Vec<u8>)>, Vec<String>) {
+fn split_attachment_paths(
+    paths: &[std::path::PathBuf],
+) -> (Vec<ImageAttachment>, Vec<(String, Vec<u8>)>, Vec<String>) {
     let mut images = Vec::new();
     let mut files = Vec::new();
     let mut rejected = Vec::new();
@@ -334,7 +336,11 @@ impl ConsoleDesktopApp {
             let pane_for_upload = pane_id.clone();
             // Chip in place: the pill lands at the caret immediately with a
             // spinner, keyed by a placeholder path until the server names it.
-            let placeholder = format!("upload:{}:{}", UPLOAD_SEQ.fetch_add(1, Ordering::Relaxed), file_name);
+            let placeholder = format!(
+                "upload:{}:{}",
+                UPLOAD_SEQ.fetch_add(1, Ordering::Relaxed),
+                file_name
+            );
             let input = self.composer_for_pane(key);
             input.update(cx, |input, cx| {
                 input.insert_paste_mention(0..0, &placeholder, file_name.clone(), cx);
@@ -365,7 +371,11 @@ impl ConsoleDesktopApp {
                             if let Some(path) = chunk.path {
                                 outcome = Some(Ok(path));
                             }
-                            let percent = if total > 0 { uploaded * 100 / total } else { 100 };
+                            let percent = if total > 0 {
+                                uploaded * 100 / total
+                            } else {
+                                100
+                            };
                             let _ = _entity.update(cx, |this, cx| {
                                 let input = this.composer_for_pane(&pane_for_upload);
                                 input.update(cx, |input, cx| {

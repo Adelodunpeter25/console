@@ -1064,14 +1064,22 @@ impl gpui::RenderOnce for FileLinkMenu {
                 let mut items = Vec::new();
                 if is_web_url(&url) {
                     let copy_url = url.clone();
-                    items.push(MenuItem::new("Copy URL", move |_, cx| {
-                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy_url.clone()));
-                    }).icon(crate::primitives::IconName::Copy.path()));
+                    items.push(
+                        MenuItem::new("Copy URL", move |_, cx| {
+                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+                                copy_url.clone(),
+                            ));
+                        })
+                        .icon(crate::primitives::IconName::Copy.path()),
+                    );
                     if let Some(open) = open_browser.clone() {
                         let open_url = url.clone();
-                        items.push(MenuItem::new("Open in browser", move |window, cx| {
-                            open(&open_url, window, cx)
-                        }).icon(crate::primitives::IconName::Globe.path()));
+                        items.push(
+                            MenuItem::new("Open in browser", move |window, cx| {
+                                open(&open_url, window, cx)
+                            })
+                            .icon(crate::primitives::IconName::Globe.path()),
+                        );
                     }
                     return items;
                 }
@@ -1097,19 +1105,19 @@ impl gpui::RenderOnce for FileLinkMenu {
                 } else if let Some(open) = open_browser.clone() {
                     let open_url = url.clone();
                     items.push(
-                        MenuItem::new("Open", move |window, cx| {
-                            open(&open_url, window, cx)
-                        })
-                        .icon(crate::primitives::IconName::OpenFile.path()),
+                        MenuItem::new("Open", move |window, cx| open(&open_url, window, cx))
+                            .icon(crate::primitives::IconName::OpenFile.path()),
                     );
                 }
                 if let Some(reveal) = FILE_LINK_REVEAL.with(|slot| slot.borrow().clone()) {
                     items.push(MenuItem::Separator);
                     let reveal_url = url.clone();
-                    items.push(MenuItem::new("Reveal in file tree", move |window, cx| {
-                        reveal(reveal_url.clone(), window, cx)
-                    })
-                    .icon(crate::primitives::IconName::RevealInFileTree.path()));
+                    items.push(
+                        MenuItem::new("Reveal in file tree", move |window, cx| {
+                            reveal(reveal_url.clone(), window, cx)
+                        })
+                        .icon(crate::primitives::IconName::RevealInFileTree.path()),
+                    );
                 }
                 if let Some(download) = FILE_LINK_DOWNLOAD.with(|slot| slot.borrow().clone()) {
                     let download_url = url.clone();

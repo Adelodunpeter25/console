@@ -898,9 +898,7 @@ impl ConsoleDesktopApp {
         let on_delete: Rc<dyn Fn(String, bool, &mut Window, &mut App)> =
             Rc::new(move |path, is_dir, _w, cx| {
                 if let Some(app) = entity_delete.upgrade() {
-                    app.update(cx, |this, cx| {
-                        this.delete_file_tree_entry(path, is_dir, cx)
-                    });
+                    app.update(cx, |this, cx| this.delete_file_tree_entry(path, is_dir, cx));
                 }
             });
         let scroll_handle = self

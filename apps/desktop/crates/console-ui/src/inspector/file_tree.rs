@@ -162,7 +162,8 @@ impl FileTreeView {
                     }
                     *index += 1;
                 }
-                if node.is_dir && (expanded.contains(&node.path) || !query.is_empty())
+                if node.is_dir
+                    && (expanded.contains(&node.path) || !query.is_empty())
                     && walk(&node.children, path, expanded, query, index)
                 {
                     return true;
@@ -337,9 +338,9 @@ impl FileTreeView {
                                 as Box<dyn Fn(&mut Window, &mut App) + 'static>
                         }),
                         on_download: match on_download {
-                            Some(handler) => Box::new(move |w, cx| {
-                                handler(download_path.clone(), w, cx)
-                            }),
+                            Some(handler) => {
+                                Box::new(move |w, cx| handler(download_path.clone(), w, cx))
+                            }
                             None => Box::new(|_, _| {}),
                         },
                         on_delete: Box::new(move |w, cx| {

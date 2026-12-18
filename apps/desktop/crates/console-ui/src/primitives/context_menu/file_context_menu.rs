@@ -59,10 +59,12 @@ where
         // Only HTML rows carry a browser handler; the two open entries belong
         // to those rows, while every other file offers just Download and Delete.
         if !is_dir && on_open_browser.is_some() {
-            items.push(MenuItem::new("Open in editor", move |window, cx| {
-                on_open_editor(window, cx)
-            })
-            .icon(IconName::File.path()));
+            items.push(
+                MenuItem::new("Open in editor", move |window, cx| {
+                    on_open_editor(window, cx)
+                })
+                .icon(IconName::File.path()),
+            );
             if let Some(on_open_browser) = on_open_browser {
                 items.push(
                     MenuItem::new("Open in browser", move |window, cx| {

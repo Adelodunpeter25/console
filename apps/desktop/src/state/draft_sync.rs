@@ -26,12 +26,17 @@ const SHUTDOWN_DRAFT_FLUSH_TIMEOUT: Duration = Duration::from_millis(1500);
 
 impl ConsoleDesktopApp {
     fn draft_push_generation(&self, session_id: &str) -> u64 {
-        self.draft_push_generations.get(session_id).copied().unwrap_or(0)
+        self.draft_push_generations
+            .get(session_id)
+            .copied()
+            .unwrap_or(0)
     }
 
     pub(crate) fn schedule_draft_push(&mut self, session_id: String, cx: &mut Context<Self>) {
         let generation = {
-            let next = self.draft_push_generation(session_id.as_str()).wrapping_add(1);
+            let next = self
+                .draft_push_generation(session_id.as_str())
+                .wrapping_add(1);
             self.draft_push_generations.insert(session_id.clone(), next);
             next
         };
@@ -41,9 +46,9 @@ impl ConsoleDesktopApp {
             // Trailing debounce: a newer edit restarted the window (generation
             // moved on), so this task stands down and the newest one pushes.
             let superseded = cx.update(|cx| {
-                entity
-                    .upgrade()
-                    .is_some_and(|app| app.read(cx).draft_push_generation(session_id.as_str()) != generation)
+                entity.upgrade().is_some_and(|app| {
+                    app.read(cx).draft_push_generation(session_id.as_str()) != generation
+                })
             });
             if superseded {
                 return;

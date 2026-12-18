@@ -104,7 +104,10 @@ impl ConsoleDesktopApp {
     /// already running for the session collapses the triggers into one
     /// request.
     pub fn load_session_pull_requests(&mut self, session_id: String, cx: &mut Context<Self>) {
-        if session_id.is_empty() || !self.session_pull_requests_loading.insert(session_id.clone())
+        if session_id.is_empty()
+            || !self
+                .session_pull_requests_loading
+                .insert(session_id.clone())
         {
             return;
         }

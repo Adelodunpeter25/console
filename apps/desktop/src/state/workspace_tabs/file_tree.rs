@@ -322,18 +322,16 @@ impl ConsoleDesktopApp {
             let result = client.fs.download_file(&path, &name).await;
             let _ = cx.update(|cx| {
                 if let Some(app) = entity.upgrade() {
-                    app.update(cx, |this, cx| {
-                        match result {
-                            Ok(dest) => {
-                                let where_ = dest.to_string_lossy().into_owned();
-                                this.show_info_prompt(
-                                    format!("Downloaded {name}"),
-                                    format!("Saved to {where_}"),
-                                    cx,
-                                );
-                            }
-                            Err(err) => this.set_error(format!("Couldn't download {name}: {err}"), cx),
+                    app.update(cx, |this, cx| match result {
+                        Ok(dest) => {
+                            let where_ = dest.to_string_lossy().into_owned();
+                            this.show_info_prompt(
+                                format!("Downloaded {name}"),
+                                format!("Saved to {where_}"),
+                                cx,
+                            );
                         }
+                        Err(err) => this.set_error(format!("Couldn't download {name}: {err}"), cx),
                     });
                 }
             });
@@ -343,12 +341,7 @@ impl ConsoleDesktopApp {
 
     /// Delete a file or folder. `is_dir` picks the directory endpoint and makes
     /// the confirmation spell out that everything inside will be removed.
-    pub fn delete_file_tree_entry(
-        &mut self,
-        path: String,
-        is_dir: bool,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn delete_file_tree_entry(&mut self, path: String, is_dir: bool, cx: &mut Context<Self>) {
         let name = std::path::Path::new(&path)
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
@@ -397,7 +390,11 @@ impl ConsoleDesktopApp {
     fn perform_file_tree_delete(&mut self, path: String, is_dir: bool, cx: &mut Context<Self>) {
         let client = self.client_for_desk();
         let entity = cx.entity().downgrade();
-        let close_id = if is_dir { None } else { Some(format!("file:{path}")) };
+        let close_id = if is_dir {
+            None
+        } else {
+            Some(format!("file:{path}"))
+        };
         cx.spawn(async move |_, cx| {
             let result = if is_dir {
                 client.fs.delete_dir(&path).await
@@ -455,11 +452,16 @@ impl ConsoleDesktopApp {
     pub fn reveal_in_file_tree(&mut self, path: String, cx: &mut Context<Self>) {
         self.open_file_tree_tab(cx);
         // The Files tab id is the constant "files" (WorkspaceTabConfig).
-        let expanded = self.file_tree_expanded.entry("files".to_string()).or_default();
+        let expanded = self
+            .file_tree_expanded
+            .entry("files".to_string())
+            .or_default();
         let mut current = std::path::PathBuf::from(&path);
         while let Some(parent) = current.parent() {
             let owned = parent.to_path_buf();
-            if owned.as_os_str().is_empty() { break; }
+            if owned.as_os_str().is_empty() {
+                break;
+            }
             expanded.insert(owned.to_string_lossy().to_string());
             current = owned;
         }

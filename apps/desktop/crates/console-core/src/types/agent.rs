@@ -15,9 +15,8 @@ pub use console_proto::agent_message::Message as ProtoMessageEvent;
 pub use console_proto::assistant_content_part::Part as ProtoPartEvent;
 pub use console_proto::{
     AgentAssistantMessage as ProtoAssistantMessage, AgentMessage as ProtoAgentMessage,
-    AgentUserMessage as ProtoAgentUserMessage,
-    AskQuestionRequest as ProtoAskQuestionRequest, AssistantContentPart as ProtoContentPart,
-    BrowserAnnotation as ProtoBrowserAnnotation,
+    AgentUserMessage as ProtoAgentUserMessage, AskQuestionRequest as ProtoAskQuestionRequest,
+    AssistantContentPart as ProtoContentPart, BrowserAnnotation as ProtoBrowserAnnotation,
     BrowserAnnotationRect as ProtoBrowserAnnotationRect, ErrorPayload as ProtoErrorPayload,
     ImageAttachment as ProtoImageAttachment, ToolCall as ProtoToolCall,
     ToolResult as ProtoToolResult,

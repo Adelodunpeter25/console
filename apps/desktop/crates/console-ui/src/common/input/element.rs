@@ -389,14 +389,12 @@ impl Element for InputElement {
                     .into_any_element()
                 } else {
                     match status {
-                        Some(MentionChipStatus::Uploading) => {
-                            crate::primitives::motion::spin(
-                                crate::primitives::IconName::LoaderCircle,
-                                COMPOSER_MENTION_ICON_SIZE,
-                                theme.text_secondary,
-                            )
-                            .into_any_element()
-                        }
+                        Some(MentionChipStatus::Uploading) => crate::primitives::motion::spin(
+                            crate::primitives::IconName::LoaderCircle,
+                            COMPOSER_MENTION_ICON_SIZE,
+                            theme.text_secondary,
+                        )
+                        .into_any_element(),
                         Some(MentionChipStatus::Failed) => crate::primitives::app_icon(
                             crate::primitives::IconName::TriangleAlert,
                             COMPOSER_MENTION_ICON_SIZE,

@@ -74,10 +74,9 @@ impl RenderOnce for VisualCard {
                             ref_id,
                             mime_type,
                         } => {
-                            let mut image =
-                                crate::chat::image::ChatImage::new(path, None)
-                                    .alt(alt.as_deref().map(str::to_owned))
-                                    .centered();
+                            let mut image = crate::chat::image::ChatImage::new(path, None)
+                                .alt(alt.as_deref().map(str::to_owned))
+                                .centered();
                             if let (Some(session), Some(ref_id)) =
                                 (self.session_id.as_deref(), ref_id.as_deref())
                             {

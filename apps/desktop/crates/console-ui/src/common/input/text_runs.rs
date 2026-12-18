@@ -107,9 +107,7 @@ pub fn input_text_runs(
             let token_index = highlight.partition_point(|(range, _)| range.end <= start);
             let covering = covering_mention(start, end);
             let is_in_mention = covering.is_some();
-            let mention_style = covering
-                .and_then(|m| mention_styles.get(&m.path))
-                .copied();
+            let mention_style = covering.and_then(|m| mention_styles.get(&m.path)).copied();
             let is_selected =
                 selected_range.is_some_and(|range| range.start < end && range.end > start);
             let hidden_prefix = is_in_mention

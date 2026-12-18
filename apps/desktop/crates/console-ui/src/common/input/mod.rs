@@ -756,12 +756,7 @@ impl ComposerInput {
 
     /// Point an in-flight chip at the server path its upload landed on. The
     /// chip's label text stays as-is; the path is what the prompt sends.
-    pub fn rename_mention_path(
-        &mut self,
-        from: &str,
-        to: String,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn rename_mention_path(&mut self, from: &str, to: String, cx: &mut Context<Self>) {
         for mention in &mut self.mentions {
             if mention.path == from {
                 mention.path = to.clone();
@@ -790,12 +785,7 @@ impl ComposerInput {
     /// Show an upload's progress inside its chip: the label becomes
     /// `file · 42%`. Call again with a new percent; clear with
     /// [`Self::clear_mention_progress`].
-    pub fn set_mention_progress(
-        &mut self,
-        path: &str,
-        percent: u64,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn set_mention_progress(&mut self, path: &str, percent: u64, cx: &mut Context<Self>) {
         self.with_mention_label(path, |base| Some(format!("{base} · {percent}%")), cx);
     }
 
@@ -857,7 +847,10 @@ impl ComposerInput {
 
     /// Chip color overrides by placeholder path: an uploading chip reads as
     /// in-progress (muted), a failed chip as an error (danger).
-    pub(crate) fn mention_styles(&self, theme: &Theme) -> HashMap<String, (gpui::Hsla, gpui::Hsla)> {
+    pub(crate) fn mention_styles(
+        &self,
+        theme: &Theme,
+    ) -> HashMap<String, (gpui::Hsla, gpui::Hsla)> {
         self.mention_statuses
             .iter()
             .map(|(path, status)| {
