@@ -480,10 +480,41 @@ func wrapTopLevelAwait(code string) (*moejs.Script, error) {
 			}
 		}
 	}
+	if s := compileTrailingExpr(trimmed, epilogue); s != nil {
+		return s, nil
+	}
 	if sBlock, errBlock := moejs.CompileScript("eval.js", "(async () => {\ntry {\n"+trimmed+"\n} finally {"+epilogue+"}\n})()"); errBlock == nil {
 		return sBlock, nil
 	}
 	return nil, err
+}
+
+// compileTrailingExpr handles a last line that holds several statements
+// ("const r = await f(); r.text()"): the first branch of wrapTopLevelAwait
+// skips such a line because it starts with a declaration, so the value after
+// the final top-level ";" would never be returned.
+func compileTrailingExpr(code, epilogue string) *moejs.Script {
+	lines := strings.Split(code, "\n")
+	last := len(lines) - 1
+	for last >= 0 && strings.TrimSpace(lines[last]) == "" {
+		last--
+	}
+	if last < 0 {
+		return nil
+	}
+	line := strings.TrimRight(strings.TrimSpace(lines[last]), ";")
+	for i := strings.LastIndex(line, ";"); i >= 0; i = strings.LastIndex(line[:i], ";") {
+		tail := strings.TrimSpace(line[i+1:])
+		if tail == "" || strings.HasPrefix(tail, "return ") {
+			continue
+		}
+		body := strings.Join(lines[:last], "\n") + "\n" + line[:i+1] + "\nreturn (" + tail + ");"
+		wrapped := "(async () => {\ntry {\n" + body + "\n} finally {" + epilogue + "}\n})()"
+		if s, err := moejs.CompileScript("eval.js", wrapped); err == nil {
+			return s
+		}
+	}
+	return nil
 }
 
 // Eval runs code and converts the outcome to harness content parts. The
