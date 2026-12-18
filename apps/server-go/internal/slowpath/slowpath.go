@@ -12,7 +12,6 @@ import (
 
 const (
 	firstFrameThreshold = 2 * time.Second
-	gapThreshold        = 10 * time.Second
 	decodeThreshold     = time.Second
 	writeThreshold      = time.Second
 	cooldown            = 10 * time.Minute
@@ -78,8 +77,9 @@ func (w *Watch) Finish(source Source, operation string) {
 		return
 	}
 	elapsed := time.Since(w.started)
+	// Quiet gaps between frames are expected on live streams. They stay in
+	// the report as context but do not make a stream slow on their own.
 	if w.first <= firstFrameThreshold &&
-		w.longestGap <= gapThreshold &&
 		w.slowestDecode <= decodeThreshold &&
 		w.slowestWrite <= writeThreshold {
 		return
