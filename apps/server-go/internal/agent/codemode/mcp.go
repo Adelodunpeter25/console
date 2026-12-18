@@ -67,6 +67,12 @@ func aliasArgs(call func(context.Context, map[string]any) (*jskernel.Result, err
 				delete(out, alias)
 			}
 		}
+		if v, ok := out["input"]; ok && out["tool"] != nil || ok && out["name"] != nil {
+			if _, has := out["args"]; !has {
+				out["args"] = v
+				delete(out, "input")
+			}
+		}
 		if v, ok := out["name"]; ok {
 			if _, isCall := out["args"]; (isCall || hasID || out["id"] != nil) && !hasTool {
 				out["tool"] = v

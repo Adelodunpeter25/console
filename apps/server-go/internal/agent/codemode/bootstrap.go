@@ -89,8 +89,13 @@ const bootstrapScript = `
 
     globalThis.grep = async function(pattern, options) {
         const input = pattern && typeof pattern === "object"
-            ? pattern
+            ? Object.assign({}, pattern)
             : Object.assign({ pattern: String(pattern) }, options || {});
+        // Models reach for glob/path; the tool takes include/root.
+        if (input.glob !== undefined && input.include === undefined) input.include = input.glob;
+        if (input.path !== undefined && input.root === undefined) input.root = input.path;
+        delete input.glob;
+        delete input.path;
         return await bridge.call({ tool: "grep", input: input });
     };
 
@@ -205,6 +210,19 @@ const bootstrapScript = `
         return await bridge.call({ tool: "askMany", input: input });
     };
 
+    // Bridge calls return plain values, so models that write
+    // mcp.servers().catch(...) hit "catch is not a function". Give object
+    // results hidden catch/finally; primitives cannot carry them.
+    function soften(v) {
+        if (v && typeof v === "object" && typeof v.then !== "function" && typeof v.catch !== "function") {
+            try {
+                Object.defineProperty(v, "catch", { value: function() { return Promise.resolve(this); }, enumerable: false });
+                Object.defineProperty(v, "finally", { value: function(fn) { if (typeof fn === "function") fn(); return Promise.resolve(this); }, enumerable: false });
+            } catch (_) {}
+        }
+        return v;
+    }
+
     // Generic subkernel proxy factory for kernel-backed capabilities (browser, console, cua)
     function makeSubkernelProxy(rootName, directCaller) {
         function createTarget(path) {
@@ -214,7 +232,7 @@ const bootstrapScript = `
                 }
                 const argStr = args.length > 0 ? JSON.stringify(args[0]) : "{}";
                 const expr = "return await " + rootName + (path.length > 0 ? "." + path.join(".") : "") + "(" + argStr + ");";
-                return bridge.call({ tool: rootName, input: { code: expr }, method: path.join("."), args: args.length > 0 ? args[0] : null });
+                return soften(bridge.call({ tool: rootName, input: { code: expr }, method: path.join("."), args: args.length > 0 ? args[0] : null }));
             };
             return new Proxy(callable, {
                 get(target, prop) {
@@ -265,7 +283,13 @@ const bootstrapScript = `
     }
 
     // MCP namespace: method bridge installed under __harness.mcp.
-    globalThis.mcp = bridge.mcp;
+    globalThis.mcp = new Proxy(bridge.mcp, {
+        get(target, prop, receiver) {
+            const v = Reflect.get(target, prop, receiver);
+            if (typeof v !== "function") return v;
+            return function(...args) { return soften(v.apply(target, args)); };
+        }
+    });
 
     // Builtin docs: help({query, group}) searches, describe(name) shows one.
     globalThis.help = async function(args) {
