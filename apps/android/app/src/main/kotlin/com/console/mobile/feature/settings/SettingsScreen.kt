@@ -148,7 +148,6 @@ private fun SettingsLanding(
                             icon = TablerIcons.Outline.Adjustments,
                             contentDescription = "Switch server",
                             onClick = { serverPickerOpen = true },
-                            tint = NewTheme.Accent,
                         )
                     }
                 },

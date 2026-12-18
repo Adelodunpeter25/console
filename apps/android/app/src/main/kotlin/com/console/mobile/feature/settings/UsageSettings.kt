@@ -209,7 +209,6 @@ fun UsageSettings(onBack: (() -> Unit)? = null) {
                             icon = TablerIcons.Outline.Adjustments,
                             contentDescription = "Switch server",
                             onClick = { serverPickerOpen = true },
-                            tint = NewTheme.Accent,
                         )
                     }
                 },
