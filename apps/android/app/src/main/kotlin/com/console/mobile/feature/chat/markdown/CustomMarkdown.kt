@@ -292,14 +292,10 @@ private fun MarkdownTextBlock(
     val shown = if (cursor) text + AnnotatedString("▍") else text
     val state = rememberFileLinkMenuState()
     var link by remember { mutableStateOf<String?>(null) }
-    var menuOffset by remember { mutableStateOf(DpOffset.Zero) }
     val baseModifier = Modifier.fillMaxWidth().padding(bottom = gap)
     val modifier =
         if (links != null) {
-            baseModifier.fileLinkLongPress(state, shown) { path, offset ->
-                link = path
-                menuOffset = offset
-            }
+            baseModifier.fileLinkLongPress(state, shown) { path -> link = path }
         } else baseModifier
     Text(
         text = shown,
@@ -312,9 +308,8 @@ private fun MarkdownTextBlock(
         modifier = modifier,
     )
     if (links != null) {
-        FileLinkMenu(
-            link = link,
-            offset = menuOffset,
+        FileLinkSheet(
+            path = link,
             onDismiss = { link = null },
             onOpen = links.open,
             onDownload = links.download,
