@@ -232,7 +232,16 @@ const bootstrapScript = `
                 }
                 const argStr = args.length > 0 ? JSON.stringify(args[0]) : "{}";
                 const expr = "return await " + rootName + (path.length > 0 ? "." + path.join(".") : "") + "(" + argStr + ");";
-                return soften(bridge.call({ tool: rootName, input: { code: expr }, method: path.join("."), args: args.length > 0 ? args[0] : null }));
+                const dotted = rootName + "." + path.join(".");
+                try {
+                    return soften(bridge.call({ tool: rootName, input: { code: expr }, method: path.join("."), args: args.length > 0 ? args[0] : null }));
+                } catch (e) {
+                    const msg = String((e && e.message) || e);
+                    if (msg.indexOf(dotted + " is not a function") >= 0) {
+                        throw new Error(msg + "\n" + dotted + " is a namespace, not a method: call one of its methods (for example " + dotted + ".list()) or look them up with " + rootName + ".help({query: \"" + path[path.length - 1] + "\"}).");
+                    }
+                    throw e;
+                }
             };
             return new Proxy(callable, {
                 get(target, prop) {
