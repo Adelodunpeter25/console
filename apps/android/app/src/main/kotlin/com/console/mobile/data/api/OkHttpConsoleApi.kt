@@ -626,7 +626,12 @@ class OkHttpConsoleApi(
         contentType: String,
         onProgress: ((Int) -> Unit)?,
     ): UploadResult {
-        val raw = http.postMultipart("/api/sessions/${enc(id)}/uploads", "file", fileName, bytes, contentType, onProgress)
+        val raw =
+            if (bytes.isEmpty()) {
+                http.postMultipart("/api/sessions/${enc(id)}/uploads", "file", fileName, bytes, contentType, onProgress)
+            } else {
+                http.postChunked("/api/sessions/${enc(id)}/uploads/chunks", fileName, bytes, onProgress)
+            }
         return http.unwrap(raw, UploadResult.serializer(), "upload file")
     }
 

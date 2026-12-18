@@ -246,6 +246,44 @@ class HttpTransport(
         return execute(requestBuilder(url(path)).post(body).build())
     }
 
+    /**
+     * Upload a file as 1 MiB raw chunks so one stalled or dropped request
+     * cannot kill a large upload. The server returns the stored file's
+     * envelope on the chunk that completes it.
+     */
+    suspend fun postChunked(
+        path: String,
+        fileName: String,
+        bytes: ByteArray,
+        onProgress: ((Int) -> Unit)? = null,
+    ): String {
+        val total = bytes.size
+        val chunkSize = 1 shl 20
+        var uploadId: String? = null
+        var offset = 0
+        var last = ""
+        while (offset < total) {
+            val end = minOf(offset + chunkSize, total)
+            val builder =
+                requestBuilder(url(path))
+                    .header("X-Upload-Name", fileName.map { if (it.code in 0x20..0x7e) it else '_' }.joinToString(""))
+                    .header("X-Upload-Total", total.toString())
+                    .post(bytes.toRequestBody("application/octet-stream".toMediaType(), offset, end - offset))
+            uploadId?.let { builder.header("X-Upload-Id", it) }
+            last = execute(builder.build())
+            offset = end
+            onProgress?.invoke((offset.toLong() * 100 / total).toInt())
+            if (offset < total) {
+                uploadId =
+                    ((json.parseToJsonElement(last) as? JsonObject)?.get("data") as? JsonObject)
+                        ?.get("uploadId")
+                        ?.let { (it as? JsonPrimitive)?.contentOrNull }
+                        ?: throw ApiException("Upload failed")
+            }
+        }
+        return last
+    }
+
     /** Wraps a body to report how many bytes have hit the wire, for upload percent. */
     private class CountingRequestBody(
         private val delegate: okhttp3.RequestBody,
