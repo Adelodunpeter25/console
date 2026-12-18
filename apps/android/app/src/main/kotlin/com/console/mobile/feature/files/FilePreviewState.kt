@@ -57,10 +57,18 @@ fun rememberFilePreviewContext(): FilePreviewContext {
     // project tab is opened from a chat, so it goes stale once the chat moves projects.
     val serverId = AppContainer.chatServerRouter.serverOrDefault(sessionId.orEmpty())
     val serverProjects = projectState.projectsForChat(sessionId, serverId)
+    val matched = projectForSession(serverProjects, sessionView?.projectId, sessionView?.sessionCwd)
+    // A chat with a folder that belongs to no project (scratch) has no project; the
+    // fallbacks are only for chats that haven't picked a folder yet.
+    val isScratch = matched == null && (sessionView?.projectCleared == true || !sessionView?.sessionCwd.isNullOrBlank())
     val project =
-        projectForSession(serverProjects, sessionView?.projectId, sessionView?.sessionCwd)
-            ?: serverProjects.firstOrNull { it.id == appState.selectedProjectId }
-            ?: serverProjects.firstOrNull()
+        if (isScratch) {
+            null
+        } else {
+            matched
+                ?: serverProjects.firstOrNull { it.id == appState.selectedProjectId }
+                ?: serverProjects.firstOrNull()
+        }
     // A worktree chat runs in its own checkout: resolve from that, not the project folder.
     val cwd = sessionView?.sessionCwd?.takeIf { it.isNotBlank() }
     val api = remember(serverId) { serverId?.let { AppContainer.settingsServers.api(it) } }
