@@ -225,7 +225,7 @@ func (r *Runtime) startBackgroundWait(wait sessionWait, timeout time.Duration) (
 // status line per session, then the finished sessions' last replies sharing
 // what is left of the manager's summary limit.
 func (w sessionWait) summary() string {
-	const hint = "Replies are cut to fit. For the full last replies call console.sessions.wait on the same sessions (it returns at once), or console.sessions.read."
+	const hint = `Replies are cut to fit. Use console.session.read({session_id: "<session id above>"}) for the full transcript.`
 	entries := w.entries(replyMaxText)
 	var b strings.Builder
 	replies := 0
