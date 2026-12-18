@@ -1,0 +1,89 @@
+package cloudauth
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"time"
+)
+
+type client struct {
+	api  string
+	http *http.Client
+}
+
+func newClient(api string) *client {
+	return &client{api: api, http: &http.Client{Timeout: 20 * time.Second}}
+}
+
+// apiError carries the control plane's stable error shape.
+type apiError struct {
+	Status  int
+	Code    string
+	Message string
+}
+
+func (e *apiError) Error() string {
+	if e.Message != "" {
+		return e.Message
+	}
+	return fmt.Sprintf("control plane returned HTTP %d", e.Status)
+}
+
+func (c *client) do(ctx context.Context, method, path, bearer string, in, out any) error {
+	var body io.Reader
+	if in != nil {
+		raw, _ := json.Marshal(in)
+		body = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.api+path, body)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "console-server")
+	if bearer != "" {
+		req.Header.Set("Authorization", "Bearer "+bearer)
+	}
+	res, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	if res.StatusCode >= 300 {
+		var e struct {
+			Error struct{ Code, Message string } `json:"error"`
+		}
+		_ = json.Unmarshal(raw, &e)
+		return &apiError{Status: res.StatusCode, Code: e.Error.Code, Message: e.Error.Message}
+	}
+	if out == nil {
+		return nil
+	}
+	return json.Unmarshal(raw, out)
+}
+
+type heartbeatBody struct {
+	Name      string `json:"name"`
+	NodeID    string `json:"node_id"`
+	PublicURL string `json:"public_url"`
+	Version   string `json:"version"`
+}
+
+type heartbeatReply struct {
+	Revoked      bool   `json:"revoked"`
+	Name         string `json:"name"`
+	TokenVersion int    `json:"token_version"`
+}
+
+type jwk struct {
+	Kid string `json:"kid"`
+	Kty string `json:"kty"`
+	Crv string `json:"crv"`
+	X   string `json:"x"`
+	Y   string `json:"y"`
+}

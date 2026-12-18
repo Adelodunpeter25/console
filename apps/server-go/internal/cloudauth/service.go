@@ -1,0 +1,181 @@
+package cloudauth
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/version"
+)
+
+// DefaultAPI is the hosted control plane.
+var DefaultAPI = "https://control-plane.adelodunpeter.workers.dev"
+
+var heartbeatEvery = time.Minute
+
+// Info is what the heartbeat reports about this server.
+type Info struct {
+	Name      string
+	NodeID    string
+	PublicURL string
+}
+
+// Service keeps an enrolled server in touch with its account and verifies the
+// tokens apps get from it. It is safe to create on a server that is not
+// enrolled: it picks up the credential when one appears.
+type Service struct {
+	Dir  string
+	Info func() Info
+	Log  *slog.Logger
+
+	mu      sync.Mutex
+	cred    *Credential
+	ver     *verifier
+	revoked bool
+	cancel  context.CancelFunc
+	wake    chan struct{}
+}
+
+func (s *Service) log() *slog.Logger {
+	if s.Log != nil {
+		return s.Log
+	}
+	return slog.Default()
+}
+
+// Start runs the background loop until Close.
+func (s *Service) Start() {
+	ctx, cancel := context.WithCancel(context.Background())
+	s.mu.Lock()
+	s.cancel = cancel
+	s.wake = make(chan struct{}, 1)
+	s.mu.Unlock()
+	go s.loop(ctx)
+}
+
+func (s *Service) Close() {
+	s.mu.Lock()
+	cancel := s.cancel
+	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
+// Refresh makes the loop look for a new credential right now.
+func (s *Service) Refresh() {
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+}
+
+// Status reports the account link.
+func (s *Service) Status() (cred *Credential, revoked bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cred, s.revoked
+}
+
+func (s *Service) loop(ctx context.Context) {
+	for {
+		s.tick(ctx)
+		wait := heartbeatEvery
+		if c, _ := s.Status(); c == nil {
+			wait = 15 * time.Second
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-s.wake:
+		case <-time.After(wait):
+		}
+	}
+}
+
+func (s *Service) tick(ctx context.Context) {
+	s.mu.Lock()
+	cred := s.cred
+	s.mu.Unlock()
+	if cred == nil {
+		loaded, err := LoadCredential(s.Dir)
+		if err != nil {
+			return
+		}
+		s.mu.Lock()
+		s.cred, s.ver, s.revoked = loaded, newVerifier(s.Dir, loaded), false
+		cred = loaded
+		s.mu.Unlock()
+		s.log().Info("signed in to Console account", "server", cred.ServerID)
+		s.ver.refresh(ctx, true)
+	}
+	s.beat(ctx, cred)
+}
+
+func (s *Service) beat(ctx context.Context, cred *Credential) {
+	info := Info{Name: hostname()}
+	if s.Info != nil {
+		info = s.Info()
+	}
+	var reply heartbeatReply
+	hctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	err := newClient(cred.API).do(hctx, "POST", "/v1/servers/heartbeat", cred.ServerID+"."+cred.Secret, heartbeatBody{
+		Name: info.Name, NodeID: info.NodeID, PublicURL: info.PublicURL, Version: version.Version,
+	}, &reply)
+	var ae *apiError
+	if errors.As(err, &ae) && ae.Status == 401 {
+		s.log().Warn("Console account no longer recognises this server; run 'console login' again")
+		_ = ClearCredential(s.Dir)
+		s.mu.Lock()
+		s.cred, s.ver = nil, nil
+		s.mu.Unlock()
+		return
+	}
+	if err != nil {
+		s.log().Debug("account heartbeat failed", "error", err)
+		return
+	}
+	s.mu.Lock()
+	s.revoked = reply.Revoked
+	ver := s.ver
+	s.mu.Unlock()
+	if ver != nil {
+		ver.setMinVersion(reply.TokenVersion)
+		ver.refresh(ctx, false)
+	}
+	if reply.TokenVersion != cred.TokenVersion {
+		cred.TokenVersion = reply.TokenVersion
+		_ = SaveCredential(s.Dir, *cred)
+	}
+}
+
+// Authenticate verifies an account token. It reports false when this server is
+// not enrolled or revoked, so callers fall back to other credentials.
+func (s *Service) Authenticate(token string) (Claims, bool) {
+	s.mu.Lock()
+	ver, revoked := s.ver, s.revoked
+	s.mu.Unlock()
+	if ver == nil || revoked || strings.Count(token, ".") != 2 {
+		return Claims{}, false
+	}
+	c, err := ver.verify(token, time.Now())
+	return c, err == nil
+}
+
+func hostname() string {
+	h, _ := os.Hostname()
+	return h
+}
+
+// DefaultMachine describes this host for enrollment.
+func DefaultMachine(name string) Machine {
+	if strings.TrimSpace(name) == "" {
+		name = hostname()
+	}
+	return Machine{Name: name, Platform: platformName()}
+}

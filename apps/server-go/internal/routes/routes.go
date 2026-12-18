@@ -28,6 +28,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/accounts"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/auth"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/cloudauth"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/db"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/fff"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/usage"
@@ -54,6 +55,11 @@ type Config struct {
 	// Identity is the server's public identity, reported in the pairing
 	// responses so a client can confirm which machine it paired with.
 	Identity auth.ServerIdentity
+	// Account verifies Console account tokens and links this server to an
+	// account. Nil disables both.
+	Account *cloudauth.Service
+	// StorageDir is where the account credential lives.
+	StorageDir string
 }
 
 func New(cfg Config) (*fiber.App, *run.Service, func()) {
@@ -118,8 +124,15 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 	}
 	authManager := auth.NewManager(cfg.DB, tokenIssuer)
 	authManager.Identity = cfg.Identity
+	if cfg.Account != nil {
+		authManager.Account = func(token string) (string, int64, bool) {
+			claims, ok := cfg.Account.Authenticate(token)
+			return claims.Device, claims.Exp, ok
+		}
+	}
 	RegisterPairingRoutes(app, authManager)
 	app.Use(RequireDeviceToken(authManager))
+	RegisterAccountRoutes(app, cfg.Account, func() string { return cfg.Identity.Name }, cfg.StorageDir)
 
 	RegisterFavoriteRoutes(app, favorite.NewService(cfg.DB))
 	RegisterPromptRoutes(app, prompt.NewService(cfg.DB))

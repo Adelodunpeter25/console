@@ -205,6 +205,28 @@ func Execute() {
 	restartCmd.Flags().BoolVar(&restartDev, "dev", false, "Use dev storage (~/.console-dev) instead of production (~/.console)")
 	root.AddCommand(restartCmd)
 
+	loginEmail, loginCode, loginName, loginAPI := "", "", "", ""
+	loginCmd := &cobra.Command{
+		Use:   "login",
+		Short: "Link this server to your Console account",
+		Long: "Ask your Console account to add this server. Without flags you are asked for the\n" +
+			"account email and approve the request in the app (Account page). With --code, use a\n" +
+			"one-time code created in the app. This is separate from provider logins.",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return commands.AccountLogin(commands.LoginOptions{Email: loginEmail, Code: loginCode, Name: loginName, API: loginAPI})
+		},
+	}
+	loginCmd.Flags().StringVar(&loginEmail, "email", "", "Account email (asked for when omitted)")
+	loginCmd.Flags().StringVar(&loginCode, "code", "", "One-time code created in the app")
+	loginCmd.Flags().StringVar(&loginName, "name", "", "Name for this server (defaults to the hostname)")
+	loginCmd.Flags().StringVar(&loginAPI, "api", "", "Control plane address (CONSOLE_CONTROL_PLANE also works)")
+	root.AddCommand(loginCmd)
+	root.AddCommand(&cobra.Command{
+		Use:   "logout",
+		Short: "Unlink this server from your Console account",
+		RunE:  func(cmd *cobra.Command, args []string) error { return commands.AccountLogout() },
+	})
+
 	envCmd := &cobra.Command{
 		Use:   "env [KEY=VALUE...]",
 		Short: "Show or save the API keys the daemon reads from its environment",

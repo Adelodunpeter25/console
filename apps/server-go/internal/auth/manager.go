@@ -71,6 +71,9 @@ type Manager struct {
 	// Identity is this server's public identity, used in pairing URLs so a
 	// client can tell which server it is about to pair with.
 	Identity ServerIdentity
+	// Account verifies a token signed by the Console account service. Nil
+	// leaves only paired-device tokens accepted.
+	Account func(token string) (device string, expires int64, ok bool)
 	// touchThrottle is how long a device's last_seen_at is allowed to go
 	// un-updated. Without it every authenticated request would be a write.
 	touchThrottle time.Duration
@@ -247,6 +250,9 @@ func (m *Manager) Pair(grant, name, platform string) (PairedDevice, error) {
 // revocation lives in the database. The token's own signature proves it was
 // issued; the database proves it is still allowed.
 func (m *Manager) Authenticate(token string) (Claims, error) {
+	if claims, ok := m.accountClaims(token); ok {
+		return claims, nil
+	}
 	claims, err := m.Issuer.Claims(token)
 	if err != nil {
 		return Claims{}, err
@@ -269,6 +275,9 @@ func (m *Manager) Authenticate(token string) (Claims, error) {
 // Token expiry and signature are still verified on every call; only the
 // database lookup is cached.
 func (m *Manager) AuthenticateStream(token string) (Claims, error) {
+	if claims, ok := m.accountClaims(token); ok {
+		return claims, nil
+	}
 	claims, err := m.Issuer.Claims(token)
 	if err != nil {
 		return Claims{}, err
@@ -292,6 +301,17 @@ func (m *Manager) AuthenticateStream(token string) (Claims, error) {
 	m.streamAuth[key] = streamAuthEntry{claims: claims, at: time.Now()}
 	m.streamMu.Unlock()
 	return claims, nil
+}
+
+func (m *Manager) accountClaims(token string) (Claims, bool) {
+	if m.Account == nil {
+		return Claims{}, false
+	}
+	device, exp, ok := m.Account(token)
+	if !ok {
+		return Claims{}, false
+	}
+	return Claims{Kind: DeviceKind, Device: "acct:" + device, ExpiresAt: exp * 1000}, true
 }
 
 func (m *Manager) clearStreamAuth(deviceID string) {

@@ -20,6 +20,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/auth"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/cli/commands"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/cli/daemon"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/cloudauth"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/db"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/gitconfig"
@@ -258,9 +259,20 @@ func Run() error {
 	// Spent grants are purged here instead: the table would otherwise grow
 	// without bound, one row per pairing attempt.
 	manager.PurgePairingGrants(time.Now().UnixMilli())
+	tunnelDir := filepath.Join(utils.ConsoleStorageDir(), "tunnel")
+	account := &cloudauth.Service{Dir: utils.ConsoleStorageDir(), Info: func() cloudauth.Info {
+		info := cloudauth.Info{Name: identity.Name}
+		if remote, ok := tunnel.ReadInfo(tunnelDir); ok {
+			info.NodeID, info.PublicURL = remote.NodeID, remote.URL
+		}
+		return info
+	}}
+	account.Start()
+	defer account.Close()
 	app, runs, shutdownAll := routes.New(routes.Config{
 		DB: manager, Watch: watch, Ports: ports, Notifications: notifications,
 		TokenIssuer: tokenIssuer, Identity: identity,
+		Account: account, StorageDir: utils.ConsoleStorageDir(),
 	})
 	sessionSvc := services.NewSessionService(manager)
 
