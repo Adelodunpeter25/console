@@ -244,7 +244,12 @@ fun ChatScreen(
         loadingMessages = false
         loadFailed = header == null
         if (header?.status == "working") {
-            AppContainer.chatRepository.attachServerRun(sessionId)
+            // A stream kept from an earlier visit may have died silently.
+            if (AppContainer.chatRepository.isRunning(sessionId)) {
+                AppContainer.chatRepository.reattachRun(sessionId)
+            } else {
+                AppContainer.chatRepository.attachServerRun(sessionId)
+            }
         }
     }
 
