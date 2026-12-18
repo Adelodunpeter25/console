@@ -55,12 +55,29 @@ scripts/harness start --port 3200 --mobile --no-desktop --mobile-route usage --m
 
 Prerequisites: `adb` on PATH, an authorized device or emulator (`adb devices`), and `apps/android/key.properties` if the debug build requires the shared signing key. Verify with `logcat -s ConsoleHarness` for `Paired harness mobile with ...`, or call the server's `/api/auth/devices` with a server token. `stop` force-stops the mobile package when `adb` was used.
 
+## Desktop launch options
+
+The desktop gets the same kind of launch controls as mobile. All are optional and apply to `start` only:
+
+```sh
+scripts/harness start --port 3200 --desktop-route settings:usage --desktop-theme light
+scripts/harness start --port 3200 --desktop-route 'chat:<session-id>' --desktop-demo
+scripts/harness start --port 3200 --desktop-project /path/to/repo --desktop-env RUST_LOG=debug
+```
+
+- `--desktop-route R`: sets `CONSOLE_HARNESS_ROUTE`. After pairing and about 2.5 s for lists to load, the app jumps to `chat:<id>`, `settings[:<tab>]`, `usage`, `pullrequests`, `files`, `terminal` or `changes`. Unknown values are logged and ignored. `terminal`, `files` and `changes` need a project or chat selected first.
+- `--desktop-theme light|dark`: sets `CONSOLE_THEME`, overriding the OS appearance at startup.
+- `--desktop-demo`: seeds three extra chats on top of the two default ones.
+- `--desktop-project PATH`: registers PATH (instead of the repo root) as the project and seeds the chats there.
+- `--desktop-args "..."`: extra arguments for the desktop binary (split on spaces).
+- `--desktop-env K=V`: extra env var for the desktop; repeatable.
+
 ## Seed profile
 
 By default, `start` seeds the isolated server with a realistic profile:
 
 - only `opencode-creds.json` and `devin-creds.json` are copied from `$HOME/.console` (override with `HARNESS_SEED_FROM`); no account registry is copied
-- the current repo is registered as a project
+- the current repo (or `--desktop-project`) is registered as a project
 - two labeled sessions with transcript content are created
 
 The harness pairs a private `harness-seed` device so seeding uses the real API. To add or replace a provider credential after startup:
