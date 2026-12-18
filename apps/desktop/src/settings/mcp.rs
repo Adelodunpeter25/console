@@ -4,6 +4,8 @@
 //! this flow lives next to its state instead of inside the window file.
 use std::rc::Rc;
 
+const TIMEOUT_MSG: &str = "The local sign-in listener timed out before the browser returned. Return to Console and try again.";
+
 use console_core::types::mcp::{
     McpAuthType, McpConnectionStatus, McpServerConfig, McpTransportType,
 };
@@ -565,7 +567,7 @@ impl McpTabState {
                     // Serve our own loopback, then forward the
                     // captured code+state into the pending server
                     // flow.
-                    let forwarded = match listener {
+                    let forwarded: Result<(), String> = match listener {
                         Some(listener) => {
                             let captured = tokio::task::spawn_blocking(move || {
                                 serve_mcp_callback_once(listener)
@@ -584,19 +586,17 @@ impl McpTabState {
                                         iss.as_deref(),
                                     )
                                     .await
-                                    .is_ok(),
-                                None => false,
+                                    .map_err(|err| format!("Sign-in failed: {err}")),
+                                None => Err(TIMEOUT_MSG.to_string()),
                             }
                         }
-                        None => false,
+                        None => Err(TIMEOUT_MSG.to_string()),
                     };
-                    if !forwarded {
+                    if let Err(message) = forwarded {
                         let _ = cx.update(|cx| {
                             entity_clone.update(cx, |this, cx| {
                                 if let Some(s) = this.mcp.servers.iter_mut().find(|s| s.id == id) {
-                                    s.status = McpConnectionStatus::Error(
-                                        "The local sign-in listener timed out before the browser returned. Return to Console and try again.".to_string(),
-                                    );
+                                    s.status = McpConnectionStatus::Error(message);
                                     cx.notify();
                                 }
                             });

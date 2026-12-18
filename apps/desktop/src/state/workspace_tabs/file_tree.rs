@@ -412,11 +412,8 @@ impl ConsoleDesktopApp {
     fn perform_file_tree_delete(&mut self, path: String, is_dir: bool, cx: &mut Context<Self>) {
         let client = self.client_for_desk();
         let entity = cx.entity().downgrade();
-        let close_id = if is_dir {
-            None
-        } else {
-            Some(format!("file:{path}"))
-        };
+        let tab_id = format!("file:{path}");
+        let dir_prefix = format!("file:{}/", path.trim_end_matches('/'));
         cx.spawn(async move |_, cx| {
             let result = if is_dir {
                 client.fs.delete_dir(&path).await
@@ -432,17 +429,28 @@ impl ConsoleDesktopApp {
                         }
                         // Close any open tab on the deleted file: otherwise it
                         // shows a stale buffer for a path that no longer exists.
-                        if let Some(tab_id) = close_id {
-                            let panes = this
-                                .workspace_root
-                                .leaves()
-                                .iter()
-                                .filter(|leaf| leaf.tabs.iter().any(|t| t.id() == tab_id))
-                                .map(|leaf| (leaf.id.clone(), tab_id.clone()))
-                                .collect::<Vec<_>>();
-                            for (pane_id, tab_id) in panes {
-                                this.close_tab_and_sync_pane(&pane_id, &tab_id, cx);
+                        let doomed = |id: &str| {
+                            if is_dir {
+                                id.starts_with(&dir_prefix)
+                            } else {
+                                id == tab_id
                             }
+                        };
+                        let tabs = this
+                            .workspace_root
+                            .leaves()
+                            .iter()
+                            .flat_map(|leaf| {
+                                leaf.tabs
+                                    .iter()
+                                    .map(|t| t.id())
+                                    .filter(|id| doomed(id))
+                                    .map(|id| (leaf.id.clone(), id.to_string()))
+                                    .collect::<Vec<_>>()
+                            })
+                            .collect::<Vec<_>>();
+                        for (pane_id, tab_id) in tabs {
+                            this.close_tab_and_sync_pane(&pane_id, &tab_id, cx);
                         }
                         this.refresh_file_tree(cx);
                     });

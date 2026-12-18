@@ -678,10 +678,11 @@ fun ChatScreen(
                                                     if (!result.serverLaunched) {
                                                         AppContainer.chatRepository.sendMessage(result.sessionId)
                                                     }
-                                                } catch (_: Exception) {
+                                                } catch (e: Exception) {
                                                     com.console.mobile.ui.components.confirmAlert(
                                                         "Unable to start chat",
-                                                        "Check the backend connection and try again.",
+                                                        e.message?.takeIf { it.isNotBlank() }
+                                                            ?: "Check the backend connection and try again.",
                                                     )
                                                 } finally {
                                                     sending = false

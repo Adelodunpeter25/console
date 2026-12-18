@@ -1,5 +1,6 @@
 package com.console.mobile.ui.navigation
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -27,6 +28,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -113,16 +115,18 @@ fun AppNavGraph() {
         remember {
             if (setupState.activeEnvId != null) RouteSetup else RouteHome
         }
-    LaunchedEffect(setupState.activeEnvId) {
-        if (setupState.activeEnvId != null) {
-            navController.navigate(RouteSetup) { launchSingleTop = true }
-        }
-    }
-
     // Past the onboarding gate, so we only ask once a backend is connected.
     NotificationPermissionRequest()
 
     val backStackEntry by navController.currentBackStackEntryAsState()
+    // Only from Home: the setup check finishes after network calls, and
+    // pushing it then would cover whatever chat the user has opened.
+    val onHome = backStackEntry?.destination?.hasRoute<RouteHome>() == true
+    LaunchedEffect(setupState.activeEnvId, onHome) {
+        if (setupState.activeEnvId != null && onHome) {
+            navController.navigate(RouteSetup) { launchSingleTop = true }
+        }
+    }
     val pendingOpen by AppContainer.pendingOpenFromNotification.collectAsStateWithLifecycle()
 
     // Notification tap → open that session. Keyed on the observed value so it
@@ -475,6 +479,10 @@ fun AppNavGraph() {
                         }
                         composable<RouteOnboarding> { OnboardingScreen(onConnected = {}) }
                         composable<RouteSetup> {
+                            BackHandler {
+                                AppContainer.setupRepository.dismiss()
+                                navController.popBackStack()
+                            }
                             SetupScreen(
                                 state = setupState,
                                 onStep = { step ->
