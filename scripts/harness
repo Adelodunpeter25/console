@@ -17,6 +17,12 @@ DESKTOP_BIN="${CONSOLE_DESKTOP_BIN:-}"
 MOBILE_PACKAGE="${MOBILE_PACKAGE:-com.console.mobile.dev}"
 MOBILE_ROUTE="${MOBILE_ROUTE:-}"
 MOBILE_DEMO="${MOBILE_DEMO:-0}"
+DESKTOP_ROUTE="${DESKTOP_ROUTE:-}"
+DESKTOP_THEME="${DESKTOP_THEME:-}"
+DESKTOP_DEMO="${DESKTOP_DEMO:-0}"
+DESKTOP_PROJECT="${DESKTOP_PROJECT:-}"
+DESKTOP_ARGS=()
+DESKTOP_ENV=()
 ADB="${ADB:-}"
 REMOTE="${CONSOLE_REMOTE:-off}"
 RELAY="${CONSOLE_RELAY:-}"
@@ -39,6 +45,12 @@ Options (start):
   --remote MODE     CONSOLE_REMOTE value: off (default) or on
   --relay MODE      CONSOLE_RELAY value: iroh or 0 (off)
   --no-desktop      Only start the server
+  --desktop-route R     Desktop launch route (chat:<id>, settings[:<tab>], usage, pullrequests, files, terminal, changes)
+  --desktop-theme T     Force the desktop theme: light or dark
+  --desktop-demo        Seed extra demo chats for the desktop
+  --desktop-project P   Project directory to register and seed chats in (default: repo root)
+  --desktop-args "..."  Extra arguments passed to the desktop binary
+  --desktop-env K=V     Extra env var for the desktop (repeatable)
   --mobile          Install/launch the Android debug app pre-paired to the server
   --mobile-route R  Android launch route (home, chat:<id>, pullrequests, usage, settings, files, terminal, changes)
   --mobile-demo     Launch the Android app with demo extras
@@ -146,6 +158,9 @@ seed_profile() {
     local host_url="http://127.0.0.1:$PORT"
     local source_dir="${HARNESS_SEED_FROM:-$HOME/.console}"
     local seed_dir="$SERVER_DIR/seed-copy"
+    local project_dir="${DESKTOP_PROJECT:-$REPO_ROOT}"
+    [[ -d "$project_dir" ]] || die "--desktop-project is not a directory: $project_dir"
+    project_dir="$(cd "$project_dir" && pwd)"
 
     # Only OpenCode and Devin are copied. No account registry: this harness
     # deliberately seeds the single-credential setup most agents expect.
@@ -166,7 +181,7 @@ seed_profile() {
     local auth=(-H "Authorization: Bearer $token" -H "Content-Type: application/json")
     local project_json project_id
     project_json="$(curl -fsS --max-time 5 "${auth[@]}" -X POST "$host_url/api/projects" \
-        --data '{"path":"'"$REPO_ROOT"'"}' 2>/dev/null || echo null)"
+        --data "$(jq -n --arg p "$project_dir" '{path:$p}')" 2>/dev/null || echo null)"
     project_id="$(jq -r '.data.id // empty' <<<"$project_json" 2>/dev/null || true)"
     [[ -n "$project_id" ]] || return 0
 
@@ -189,8 +204,14 @@ seed_profile() {
             "${auth[@]}" --data "$(jq -n --arg sid "$session_id" --argjson messages "[$msg_json]" '{sessionId:$sid,messages:$messages}')" >/dev/null 2>&1 || true
         printf 'harness: created seeded session %s\n' "$title" >&2
     done <<EOF
-Harness welcome|${REPO_ROOT}|Hello from the harness seed. Ask me about this repository.
-Harness project tour|${REPO_ROOT}|Show me how the server, desktop and mobile apps connect.
+Harness welcome|$project_dir|Hello from the harness seed. Ask me about this repository.
+Harness project tour|$project_dir|Show me how the server, desktop and mobile apps connect.
+$(if [[ "$DESKTOP_DEMO" == 1 ]]; then cat <<DEMO
+Fix flaky login test|$project_dir|The login test fails about one run in five. Can you find out why?
+Add dark mode toggle|$project_dir|Add a dark mode toggle to the settings page.
+Summarize recent commits|$project_dir|Summarize what changed in the last ten commits.
+DEMO
+fi)
 EOF
 }
 
@@ -205,6 +226,17 @@ cmd_start() {
             --remote) REMOTE="${2:?--remote needs a value}"; shift 2 ;;
             --relay) RELAY="${2:?--relay needs a value}"; shift 2 ;;
             --no-desktop) no_desktop=true; shift ;;
+            --desktop-route) DESKTOP_ROUTE="${2:?--desktop-route needs a value}"; shift 2 ;;
+            --desktop-theme)
+                DESKTOP_THEME="${2:?--desktop-theme needs a value}"
+                [[ "$DESKTOP_THEME" == light || "$DESKTOP_THEME" == dark ]] || die "--desktop-theme must be light or dark"
+                shift 2 ;;
+            --desktop-demo) DESKTOP_DEMO=1; shift ;;
+            --desktop-project) DESKTOP_PROJECT="${2:?--desktop-project needs a value}"; shift 2 ;;
+            --desktop-args) read -r -a extra <<< "${2:?--desktop-args needs a value}"; DESKTOP_ARGS+=("${extra[@]}"); shift 2 ;;
+            --desktop-env)
+                [[ "${2:?--desktop-env needs K=V}" == *=* ]] || die "--desktop-env needs K=V"
+                DESKTOP_ENV+=("$2"); shift 2 ;;
             --mobile) mobile=true; shift ;;
             --mobile-route) MOBILE_ROUTE="${2:?--mobile-route needs a value}"; shift 2 ;;
             --mobile-demo) MOBILE_DEMO=1; shift ;;
@@ -281,7 +313,8 @@ cmd_start() {
         log "Launching desktop app with a pre-paired profile..."
         CONSOLE_ENV=dev CONSOLE_STATE_DIR="$STATE_DIR" CONSOLE_BACKEND_URL="$host" \
         CONSOLE_HARNESS_HOST="$host" CONSOLE_HARNESS_GRANT="$grant" \
-            "$DESKTOP_BIN" >"$LOG_DIR/desktop.log" 2>&1 &
+        CONSOLE_HARNESS_ROUTE="$DESKTOP_ROUTE" CONSOLE_THEME="$DESKTOP_THEME" \
+            env "${DESKTOP_ENV[@]}" "$DESKTOP_BIN" "${DESKTOP_ARGS[@]}" >"$LOG_DIR/desktop.log" 2>&1 &
         echo $! > "$RUN_DIR/desktop.pid"
         sleep 1
         if ! alive "$(desktop_pid)"; then

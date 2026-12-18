@@ -35,7 +35,8 @@ impl ConsoleDesktopApp {
     /// the same two values an operator would type through the environment.
     /// The token is persisted and installed on all client clones exactly as
     /// the interactive flow does, before any startup probe runs.
-    pub fn pair_from_environment(&mut self, cx: &mut Context<Self>) {
+    pub fn pair_from_environment(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
+        let window_handle = window.window_handle();
         let Ok(code) = std::env::var("CONSOLE_HARNESS_GRANT") else {
             return;
         };
@@ -76,6 +77,7 @@ impl ConsoleDesktopApp {
                             }
                             this.load_all_environment_sessions(cx);
                             this.sync_bus_streams(cx);
+                            this.schedule_launch_route(window_handle, cx);
                         }
                         Err(error) => {
                             log::error!("Harness pairing failed: {error:#}");
@@ -85,6 +87,71 @@ impl ConsoleDesktopApp {
             });
         })
         .detach();
+    }
+
+    /// Jump to the screen named by `CONSOLE_HARNESS_ROUTE` once pairing lands.
+    ///
+    /// Runs after a short delay so the session and project lists have loaded;
+    /// accepts chat:<id>, settings[:<tab>], files, terminal, changes,
+    /// pullrequests and usage. Unknown values are ignored.
+    fn schedule_launch_route(
+        &mut self,
+        window_handle: gpui::AnyWindowHandle,
+        cx: &mut Context<Self>,
+    ) {
+        let Ok(route) = std::env::var("CONSOLE_HARNESS_ROUTE") else {
+            return;
+        };
+        let route = route.trim().to_string();
+        if route.is_empty() {
+            return;
+        }
+        cx.spawn(async move |entity, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(2500))
+                .await;
+            let _ = cx.update(|cx| {
+                let _ = window_handle.update(cx, |_, window, cx| {
+                    if let Some(app) = entity.upgrade() {
+                        app.update(cx, |this, cx| this.open_launch_route(&route, window, cx));
+                    }
+                });
+            });
+        })
+        .detach();
+    }
+
+    fn open_launch_route(&mut self, route: &str, window: &mut gpui::Window, cx: &mut Context<Self>) {
+        use console_ui::settings::SettingsTab;
+        let (name, arg) = match route.split_once(':') {
+            Some((name, arg)) => (name, arg.trim()),
+            None => (route, ""),
+        };
+        match name.to_ascii_lowercase().as_str() {
+            "chat" if !arg.is_empty() => self.select_and_open_session(arg.to_string(), cx),
+            "settings" => {
+                let tab = match arg.to_ascii_lowercase().as_str() {
+                    "providers" => SettingsTab::Providers,
+                    "usage" => SettingsTab::Usage,
+                    "projects" => SettingsTab::Projects,
+                    "models" => SettingsTab::Models,
+                    "integrations" => SettingsTab::Integrations,
+                    "mcp" => SettingsTab::Mcp,
+                    "prompts" => SettingsTab::Prompts,
+                    "keybindings" => SettingsTab::Keybindings,
+                    "browser" => SettingsTab::Browser,
+                    "updates" => SettingsTab::Updates,
+                    _ => SettingsTab::Servers,
+                };
+                self.open_settings_tab(tab, window, cx);
+            }
+            "usage" => self.open_settings_tab(SettingsTab::Usage, window, cx),
+            "pullrequests" => self.open_pull_requests(window, cx),
+            "files" => self.open_file_tree_tab(cx),
+            "terminal" => self.open_terminal_tab(window, cx),
+            "changes" => self.open_changes_for_active_pane(cx),
+            _ => log::warn!("Unknown harness route: {route}"),
+        }
     }
 
     /// Pair this app with a server using a host and a pairing code.
