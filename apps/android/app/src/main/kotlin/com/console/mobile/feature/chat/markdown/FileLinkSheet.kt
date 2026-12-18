@@ -69,26 +69,22 @@ fun Modifier.fileLinkLongPress(
                 ?.let { it as? LinkAnnotation.Url }?.url
             val path = url?.let(::filePathFromLink)
             if (path == null) return@awaitEachGesture
-            // Claim the gesture so the parent SelectionContainer cannot start
-            // selecting text from this same down event.
-            // Null means the timeout elapsed (the press was held); non-null
-            // means the finger was released early, which is just a tap.
-            // Consume the down in the Initial pass, before the parent
-            // SelectionContainer's tap/selection detector sees it in Main.
-            awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
-            val releasedEarly = withTimeoutOrNull(ViewConfiguration.getLongPressTimeout().toLong()) {
+            // Never consume the down: the text's own URL click handler needs it
+            // to open the file preview on a quick tap. Selection may also start,
+            // but the sheet wins because this handler is registered on the Text
+            // itself and fires first.
+            val held = withTimeoutOrNull(ViewConfiguration.getLongPressTimeout().toLong()) {
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
-                    if (event.changes.any { it.changedToUp() }) break
+                    if (event.changes.any { it.changedToUp() }) return@withTimeoutOrNull false
                     val moved = event.changes.any { change ->
                         (change.position - change.previousPosition).getDistance() > touchSlopPx
                     }
-                    if (moved) break
-                    event.changes.forEach { it.consume() }
+                    if (moved) return@withTimeoutOrNull false
                 }
-                true
             }
-            if (releasedEarly == null) onLongPress(path)
+            // Timeout (null) means the finger stayed down: this is a long press.
+            if (held == null) onLongPress(path)
         }
     }
 }
