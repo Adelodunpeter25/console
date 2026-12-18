@@ -16,13 +16,12 @@ use std::rc::Rc;
 
 use gpui::{
     App, Context, FocusHandle, Focusable, HitboxBehavior, InteractiveElement, IntoElement,
-    ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Window, canvas, div,
+    ParentElement, Render, SharedString, Styled, Window, canvas, div,
     px,
 };
 
 use crate::browser::host::{HostCallbacks, HostContent, SystemWebviewHost as WebviewHost};
-use crate::primitives::tooltip::Tooltip;
-use crate::primitives::{FileTypeIcon, IconName, app_icon, file_type_icon};
+use crate::primitives::{FileTypeIcon, IconName, file_type_icon};
 use crate::theme::Theme;
 use crate::viewer::BlockedFilePanel;
 
@@ -282,8 +281,6 @@ impl FileMediaView {
             .host_error
             .clone()
             .unwrap_or_else(|| "The media preview could not start.".to_string());
-        // BlockedFilePanel has no secondary action; the "Open externally"
-        // affordance lives in the toolbar row, which renders regardless.
         BlockedFilePanel::new(
             format!("{} preview unavailable", self.kind.label()),
             message,
@@ -369,56 +366,11 @@ impl Render for FileMediaView {
                             .text_color(theme.text_secondary)
                             .child(self.kind.label()),
                     )
-                    .child(self.toolbar_button(
-                        "media-open-external",
-                        IconName::ExternalLink,
-                        true,
-                        "Open in default browser",
-                        theme,
-                        |this, _window, cx| {
-                            let url = this.media_url.clone();
-                            cx.open_url(&url);
-                        },
-                        cx,
-                    )),
             )
             .child(if has_host {
                 self.render_video_area(theme)
             } else {
                 self.render_fallback(theme)
             })
-    }
-}
-
-impl FileMediaView {
-    fn toolbar_button(
-        &self,
-        id: &'static str,
-        icon: IconName,
-        enabled: bool,
-        tooltip: impl Into<SharedString>,
-        theme: Theme,
-        on_click: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
-        cx: &mut Context<Self>,
-    ) -> gpui::Stateful<gpui::Div> {
-        let tooltip_str = tooltip.into();
-        let base = div()
-            .id(id)
-            .size(px(26.0))
-            .rounded(px(6.0))
-            .flex_none()
-            .flex()
-            .items_center()
-            .justify_center()
-            .cursor_pointer();
-        if !enabled {
-            return base.child(app_icon(icon, 13.0, theme.text_ghost));
-        }
-        base.hover(|element| element.bg(theme.overlay))
-            .child(app_icon(icon, 13.0, theme.text_secondary))
-            .tooltip(Tooltip::text(tooltip_str))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                on_click(this, window, cx);
-            }))
     }
 }

@@ -8,8 +8,8 @@ use console_ui::{
     notice_banner, queued_prompts_stack,
 };
 use gpui::{
-    App, AppContext, Context, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px,
+    App, AppContext, Context, IntoElement, ParentElement,
+    Styled, Window, div, prelude::FluentBuilder, px,
 };
 use std::rc::Rc;
 
@@ -449,9 +449,6 @@ impl ConsoleDesktopApp {
                         .size_bytes
                         .map(console_ui::format_bytes)
                         .unwrap_or_else(|| "Unknown".to_string());
-                    let open_path = path.clone();
-                    let reveal_path = path.clone();
-                    let entity = cx.entity().downgrade();
                     return div()
                         .size_full()
                         .flex()
@@ -487,56 +484,6 @@ impl ConsoleDesktopApp {
                                         .child(details.mime_label)
                                         .child(size_label),
                                 )
-                                .child(
-                                    div()
-                                        .flex()
-                                        .gap(px(8.0))
-                                        .mt(px(6.0))
-                                        .child(
-                                            div()
-                                                .id("details-open-external")
-                                                .px(px(14.0))
-                                                .py(px(6.0))
-                                                .rounded(px(6.0))
-                                                .bg(theme.inverse)
-                                                .text_color(theme.on_inverse)
-                                                .text_size(px(12.0))
-                                                .font_weight(gpui::FontWeight::MEDIUM)
-                                                .cursor_pointer()
-                                                .hover(|s| s.opacity(0.9))
-                                                .on_click({
-                                                    move |_, _window, cx| {
-                                                        if let Some(app) = entity.upgrade() {
-                                                            app.update(cx, |this, cx| {
-                                                                this.open_file_externally(
-                                                                    &open_path, cx,
-                                                                );
-                                                            });
-                                                        }
-                                                    }
-                                                })
-                                                .child("Open externally"),
-                                        )
-                                        .child(
-                                            div()
-                                                .id("details-reveal")
-                                                .px(px(14.0))
-                                                .py(px(6.0))
-                                                .rounded(px(6.0))
-                                                .border_1()
-                                                .border_color(theme.border)
-                                                .text_color(theme.text)
-                                                .text_size(px(12.0))
-                                                .cursor_pointer()
-                                                .hover(|s| s.bg(theme.overlay))
-                                                .on_click(move |_event, _window, cx| {
-                                                    cx.reveal_path(std::path::Path::new(
-                                                        &reveal_path,
-                                                    ));
-                                                })
-                                                .child("Reveal in Finder"),
-                                        ),
-                                ),
                         )
                         .into_any_element();
                 };
@@ -614,12 +561,6 @@ impl ConsoleDesktopApp {
             });
         })
         .detach();
-    }
-
-    /// Open a file with the OS default handler (details card's
-    /// "Open externally").
-    pub(crate) fn open_file_externally(&mut self, path: &str, cx: &mut Context<Self>) {
-        cx.open_with_system(std::path::Path::new(path));
     }
 
     /// Fetch-on-demand the decoded image for `path`, answering the current
