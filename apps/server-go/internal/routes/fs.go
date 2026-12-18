@@ -11,6 +11,7 @@ package routes
 import (
 	"errors"
 	"fmt"
+	"io"
 	fssvc "github.com/Adelodunpeter25/console/apps/server-go/internal/services/fs"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/htmlrender"
 	"github.com/MoeForge/moego/json"
@@ -380,15 +381,11 @@ func RegisterFsRoutes(app *fiber.App, fs *fssvc.FsService, watch *fssvc.FsWatchS
 			return c.Status(fiber.StatusNotModified).Send(nil)
 		}
 
-		// SendFile streams from disk and honors the Range header itself, so
-		// scrubbing a large video never loads it into memory. Our type,
-		// cache and ETag headers are already set, and fasthttp only fills
-		// in a content type when one is missing.
 		c.Set("Content-Type", meta.MimeType)
 		c.Set("Accept-Ranges", "bytes")
 		c.Set("Cache-Control", "private, max-age=30")
 		c.Set("ETag", etag)
-		return c.SendFile(filePath)
+		return serveMediaRange(c, filePath, meta.SizeBytes)
 	})
 
 	// GET /api/fs/file/html — sandboxed HTML page with serve-time theme/bridge
@@ -591,4 +588,65 @@ func previewStatus(err error) int {
 		return blocked.Status
 	}
 	return fiber.StatusBadRequest
+}
+
+// serveMediaRange streams the file and answers a single-range Range request
+// with 206. WKWebView's media stack refuses to play a video whose server
+// ignores Range, and fiber's SendFile does not honor it.
+func serveMediaRange(c fiber.Ctx, filePath string, size int64) error {
+	f, err := os.Open(filePath)
+	if err != nil {
+		return fiber.NewError(previewStatus(err), err.Error())
+	}
+	start, end, partial, ok := parseByteRange(c.Get("Range"), size)
+	if !ok {
+		f.Close()
+		c.Set("Content-Range", fmt.Sprintf("bytes */%d", size))
+		return c.SendStatus(fiber.StatusRequestedRangeNotSatisfiable)
+	}
+	length := end - start + 1
+	if partial {
+		c.Status(fiber.StatusPartialContent)
+		c.Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, size))
+	}
+	return c.SendStream(readCloser{io.NewSectionReader(f, start, length), f}, int(length))
+}
+
+type readCloser struct {
+	io.Reader
+	io.Closer
+}
+
+// parseByteRange handles "bytes=a-b", "bytes=a-" and "bytes=-n". Multi-range
+// and malformed headers fall back to the whole file, as the spec allows.
+func parseByteRange(header string, size int64) (start, end int64, partial, ok bool) {
+	whole := func() (int64, int64, bool, bool) { return 0, size - 1, false, true }
+	spec, found := strings.CutPrefix(header, "bytes=")
+	if !found || strings.Contains(spec, ",") {
+		return whole()
+	}
+	a, b, found := strings.Cut(spec, "-")
+	if !found {
+		return whole()
+	}
+	if a == "" {
+		n, err := strconv.ParseInt(b, 10, 64)
+		if err != nil || n <= 0 {
+			return whole()
+		}
+		return max(size-n, 0), size - 1, true, size > 0
+	}
+	start, err := strconv.ParseInt(a, 10, 64)
+	if err != nil || start < 0 {
+		return whole()
+	}
+	end = size - 1
+	if b != "" {
+		e, err := strconv.ParseInt(b, 10, 64)
+		if err != nil || e < start {
+			return whole()
+		}
+		end = min(e, size-1)
+	}
+	return start, end, true, start < size
 }
