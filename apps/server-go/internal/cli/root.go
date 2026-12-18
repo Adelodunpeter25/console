@@ -174,6 +174,20 @@ func Execute() {
 	upgradeCmd.Flags().BoolVar(&upgradeForce, "force", false, "Re-download even when this build already matches the published commit")
 	root.AddCommand(upgradeCmd)
 
+	var superviseBin, supervisePrev, superviseCommit string
+	superviseCmd := &cobra.Command{
+		Use:    "auto-restart",
+		Short:  "Internal: restart after an auto-update and roll back if the new build fails",
+		Hidden: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return commands.SuperviseRestart(superviseBin, supervisePrev, superviseCommit)
+		},
+	}
+	superviseCmd.Flags().StringVar(&superviseBin, "bin", "", "Installed binary")
+	superviseCmd.Flags().StringVar(&supervisePrev, "prev", "", "Previous binary to roll back to")
+	superviseCmd.Flags().StringVar(&superviseCommit, "commit", "", "Commit being installed")
+	root.AddCommand(superviseCmd)
+
 	restartPort := ""
 	restartHost := ""
 	restartDev := false

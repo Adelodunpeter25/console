@@ -490,6 +490,22 @@ func (s *ProjectScriptsService) Stop(projectID, runID string) bool {
 	return true
 }
 
+// AnyRunning reports whether a managed script is still running.
+func (s *ProjectScriptsService) AnyRunning() bool {
+	s.mu.Lock()
+	runs := make([]*managedRun, 0, len(s.runs))
+	for _, run := range s.runs {
+		runs = append(runs, run)
+	}
+	s.mu.Unlock()
+	for _, run := range runs {
+		if run.snapshot().Status == "running" {
+			return true
+		}
+	}
+	return false
+}
+
 // StopAll terminates every running managed script (server shutdown).
 func (s *ProjectScriptsService) StopAll() {
 	s.mu.Lock()

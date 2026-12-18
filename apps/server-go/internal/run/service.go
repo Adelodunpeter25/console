@@ -399,6 +399,22 @@ func (s *Service) IsActive(sessionID string) bool {
 	return ok
 }
 
+// Busy reports whether the server is doing work a restart would lose: an
+// in-flight run, a queued prompt, a background job or subagent, or a managed
+// script. Open terminals deliberately do not count.
+func (s *Service) Busy() bool {
+	s.mu.Lock()
+	busy := len(s.active) > 0 || len(s.pending) > 0
+	jobs, scripts, work := s.bashJobs, s.scripts, s.background
+	s.mu.Unlock()
+	if busy {
+		return true
+	}
+	return (jobs != nil && jobs.AnyRunning()) ||
+		(scripts != nil && scripts.AnyRunning()) ||
+		(work != nil && work.AnyRunning())
+}
+
 // Hub returns the live hub for a session, or nil when no run is active.
 func (s *Service) Hub(sessionID string) *Hub {
 	s.mu.Lock()

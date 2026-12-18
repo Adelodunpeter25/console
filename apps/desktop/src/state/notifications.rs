@@ -115,6 +115,12 @@ impl ConsoleDesktopApp {
                 self.refresh_dock_badge();
                 cx.notify();
             }
+            "server_updating" => {
+                // The server is restarting on a new build; the reconnect that
+                // follows is expected. In-app only: a system banner here would
+                // have no chat to open.
+                self.set_error(event.body.clone(), cx);
+            }
             "background_work" => {
                 // Background shell status changed: refresh the session's work
                 // list so the shell pill updates immediately.

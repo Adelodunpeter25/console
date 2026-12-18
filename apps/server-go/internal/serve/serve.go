@@ -18,6 +18,7 @@ import (
 	_ "net/http/pprof"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/auth"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/cli/commands"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/cli/daemon"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/db"
@@ -334,6 +335,13 @@ func Run() error {
 	// cannot be reached never stops the server; it keeps retrying.
 	stopTunnel := startRemoteAccess(addr, ports)
 	defer stopTunnel()
+
+	// Keeps the server on the latest release, restarting only while idle.
+	stopAutoUpdate := commands.StartAutoUpdate(commands.AutoUpdateOptions{
+		Busy:     runs.Busy,
+		Announce: func(commit string) { notifications.Push(run.ServerUpdatingNotification(commit)) },
+	})
+	defer stopAutoUpdate()
 
 	quit := make(chan os.Signal, 1)
 	sysproc.NotifySignals(quit)

@@ -121,6 +121,13 @@ func (m *BashJobManager) SetBackgroundWorkManager(work *background.Manager) {
 	m.mu.Unlock()
 }
 
+// AnyRunning reports whether a background job is still running.
+func (m *BashJobManager) AnyRunning() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.runningCount() > 0
+}
+
 func (m *BashJobManager) runningCount() int {
 	n := 0
 	for _, j := range m.jobs {

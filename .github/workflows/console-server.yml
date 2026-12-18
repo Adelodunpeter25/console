@@ -246,6 +246,14 @@ jobs:
       - name: Stamp the published commit
         run: echo "${{ github.sha }}" > dist/console-server.commit
 
+      # Lets `console upgrade` and the daemon's auto-update download only the
+      # files that changed (the native libraries rarely do) and verify them.
+      - name: Write checksum manifest
+        run: |
+          cd dist
+          sha256sum console-linux-* console-macos-* console-windows-* libfff_c-* \
+            libcua_driver_sdk-* cua_driver_sdk-* libvoxl-* > console-server.sha256
+
       # Retried: the upload itself usually succeeds but the action's final
       # release API call occasionally times out (Headers Timeout Error).
       # Re-runs are safe — assets are deleted then re-uploaded.
@@ -262,6 +270,7 @@ jobs:
             make_latest: true
             files: |
               dist/console-server.commit
+              dist/console-server.sha256
               dist/console-linux-x64
               dist/libfff_c-linux-x64.so
               dist/libcua_driver_sdk-linux-x64.so

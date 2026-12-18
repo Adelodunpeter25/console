@@ -1,6 +1,7 @@
 package com.console.mobile.core.notification
 
 import android.content.Context
+import android.widget.Toast
 import com.console.mobile.data.repo.ChatRepository
 import com.console.mobile.data.repo.ChatServerRouter
 import com.console.mobile.data.repo.SessionRepository
@@ -59,6 +60,12 @@ class NotificationCoordinator(
             // Silent: the chat was deleted elsewhere or by the
             // settled-chat sweep. Drop it locally, no banner.
             sessionRepository.onSessionDeletedRemotely(event.session_id)
+            return
+        }
+        if (event.kind == "server_updating") {
+            // In-app only: the server is restarting on a new build, so the
+            // reconnect that follows is expected. No system notification.
+            scope.launch { Toast.makeText(context, event.body, Toast.LENGTH_LONG).show() }
             return
         }
         if (event.kind == "background_work") {

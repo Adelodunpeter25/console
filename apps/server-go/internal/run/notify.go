@@ -94,6 +94,15 @@ func ResumedNotification(sessionID, message string) *consolev1.NotificationEvent
 	}
 }
 
+// ServerUpdatingNotification tells clients the server is about to restart on a
+// new build, so the reconnect that follows is expected rather than a failure.
+func ServerUpdatingNotification(commit string) *consolev1.NotificationEvent {
+	return &consolev1.NotificationEvent{
+		Type: "notification", Kind: "server_updating", Title: "Console server is updating",
+		Body: "Restarting on " + commit + ". Reconnecting in a moment.",
+	}
+}
+
 // ReadStateNotification tells connected clients a chat's unread state changed,
 // so a device reading a chat clears its dot on the others without waiting for
 // the next session-list poll. Silent signal, like resume: no banner.

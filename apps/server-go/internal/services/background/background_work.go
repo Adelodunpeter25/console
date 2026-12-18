@@ -305,6 +305,18 @@ func (m *Manager) HasUndelivered(sessionID string) bool {
 	return false
 }
 
+// AnyRunning reports whether any detached work is still running.
+func (m *Manager) AnyRunning() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, rec := range m.works {
+		if rec.work.Status == StatusRunning {
+			return true
+		}
+	}
+	return false
+}
+
 func (m *Manager) ownedLocked(workID, sessionID string) (*backgroundWorkRecord, error) {
 	rec, ok := m.works[workID]
 	if !ok || rec.work.SessionID != sessionID {
