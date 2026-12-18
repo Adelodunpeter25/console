@@ -493,6 +493,8 @@ func wrapTopLevelAwait(code string) (*moejs.Script, error) {
 // ("const r = await f(); r.text()"): the first branch of wrapTopLevelAwait
 // skips such a line because it starts with a declaration, so the value after
 // the final top-level ";" would never be returned.
+var lineCommentRegex = regexp.MustCompile(`(^|[^:])//`)
+
 func compileTrailingExpr(code, epilogue string) *moejs.Script {
 	lines := strings.Split(code, "\n")
 	last := len(lines) - 1
@@ -505,10 +507,10 @@ func compileTrailingExpr(code, epilogue string) *moejs.Script {
 	line := strings.TrimRight(strings.TrimSpace(lines[last]), ";")
 	for i := strings.LastIndex(line, ";"); i >= 0; i = strings.LastIndex(line[:i], ";") {
 		tail := strings.TrimSpace(line[i+1:])
-		if tail == "" || strings.HasPrefix(tail, "return ") {
+		if tail == "" || strings.HasPrefix(tail, "return ") || lineCommentRegex.MatchString(line[:i]) {
 			continue
 		}
-		body := strings.Join(lines[:last], "\n") + "\n" + line[:i+1] + "\nreturn (" + tail + ");"
+		body := strings.Join(lines[:last], "\n") + "\n" + line[:i+1] + "\nreturn (" + tail + "\n);"
 		wrapped := "(async () => {\ntry {\n" + body + "\n} finally {" + epilogue + "}\n})()"
 		if s, err := moejs.CompileScript("eval.js", wrapped); err == nil {
 			return s
