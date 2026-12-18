@@ -910,6 +910,11 @@ impl ConsoleDesktopApp {
                 );
                 self.clear_question_selected_for_session(run_session_id);
                 self.clear_question_inputs_for_session(run_session_id, cx);
+                if pane_shows_run {
+                    self.transcript_for_pane(run_pane_id).update(cx, |t, cx| {
+                        t.pause_run_for_question(cx);
+                    });
+                }
             }
             AgentSessionEvent::QuestionResolved { request_id } => {
                 if self

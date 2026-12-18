@@ -35,6 +35,29 @@ impl TranscriptView {
         }
     }
 
+    /// The run stops for a question but is not finished: keep its activity
+    /// open and freeze the header time at the moment it paused.
+    pub fn pause_run_for_question(&mut self, cx: &mut Context<Self>) {
+        let now = chrono::Utc::now().timestamp();
+        let streaming_started_at = self.streaming_started_at;
+        let Some(turn) = self.turns.last_mut() else {
+            return;
+        };
+        let created_at = turn.created_at;
+        let Some(run) = turn.run.as_mut() else {
+            return;
+        };
+        if let Some(started_at) = run.started_at.or(streaming_started_at).or(created_at) {
+            run.elapsed_ms = (now - started_at).max(0) * 1000;
+        }
+        let mut state = self.tool_calls_state.borrow_mut();
+        state.collapsed_runs.remove(&run.run_id);
+        state.expanded_runs.insert(run.run_id.clone());
+        drop(state);
+        self.remeasure_active_run_owner();
+        cx.notify();
+    }
+
     pub fn finish_streaming(&mut self, cx: &mut Context<Self>) {
         let fallback_started_at = self.streaming_started_at;
         self.is_streaming = false;

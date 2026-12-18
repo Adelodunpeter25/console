@@ -497,6 +497,7 @@ fun ChatScreen(
                                 turnChanges = turnChanges,
                                 sessionChanges = sessionChanges,
                                 running = chat.running,
+                                awaitingAnswer = chat.pendingQuestions.isNotEmpty(),
                                 isStreaming = isStreaming,
                                 streamingText = chat.streamingText,
                                 streamingThinking = chat.streamingThinking,

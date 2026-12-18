@@ -43,6 +43,7 @@ internal fun ChatTranscript(
     turnChanges: Map<Int, List<SessionFileChange>>,
     sessionChanges: List<SessionFileChange> = emptyList(),
     running: Boolean,
+    awaitingAnswer: Boolean = false,
     isStreaming: Boolean,
     streamingText: String,
     streamingThinking: String,
@@ -118,7 +119,7 @@ internal fun ChatTranscript(
                                 if (isWorking) {
                                     expandedRuns[run.runId] ?: true
                                 } else {
-                                    expandedRuns[run.runId] ?: false
+                                    expandedRuns[run.runId] ?: (isLastTurn && awaitingAnswer)
                                 }
                             if (!isWorking) {
                                 item(key = TranscriptKeys.runHeader(run.runId, sessionId), contentType = "runHeader") {
