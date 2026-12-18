@@ -115,6 +115,14 @@ internal fun ChatTranscript(
                         val hasToolCalls = run?.events?.any { it is ActivityEvent.ToolCallEvent } == true
                         if (run != null && hasToolCalls) {
                             val isWorking = isLastTurn && running && run.status == RunStatus.Working
+                            // The server measures a paused run from its last stored row, which is
+                            // the tool call itself, so it reports ~0s while a question is open.
+                            val shownRun =
+                                if (isLastTurn && awaitingAnswer && run.elapsedMs <= 0 && run.startedAt != null) {
+                                    run.copy(elapsedMs = System.currentTimeMillis() - run.startedAt)
+                                } else {
+                                    run
+                                }
                             val expanded =
                                 if (isWorking) {
                                     expandedRuns[run.runId] ?: true
@@ -124,7 +132,7 @@ internal fun ChatTranscript(
                             if (!isWorking) {
                                 item(key = TranscriptKeys.runHeader(run.runId, sessionId), contentType = "runHeader") {
                                     RunActivityHeader(
-                                        activity = run,
+                                        activity = shownRun,
                                         expanded = expanded,
                                         onToggle = { expandedRuns[run.runId] = !expanded },
                                     )

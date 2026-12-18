@@ -632,6 +632,14 @@ impl ConsoleDesktopApp {
             self.persist_workspaces();
         }
         self.refresh_dock_badge();
+        // A question answered from another device resolves on a run stream
+        // this client may not be attached to, so the header leaving
+        // needs_attention is the only signal that the card is stale.
+        if header.status != "needs_attention" && self.pending_questions.contains_key(&header.id) {
+            self.set_pending_question_for_session(&header.id, None);
+            self.clear_question_selected_for_session(&header.id);
+            self.clear_question_inputs_for_session(&header.id, cx);
+        }
         // A chat already on screen that just started working elsewhere should
         // (re)attach to the run stream, not wait for a reopen.
         if header.status == "working" {
