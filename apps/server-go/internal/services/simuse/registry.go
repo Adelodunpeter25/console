@@ -2,6 +2,7 @@ package simuse
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -47,27 +48,59 @@ func simCatalog() []methodDef {
 		}), handler: (*Runtime).Snapshot},
 		{name: "screenshot", description: "The screen as an image. End the script with the result so you see it. Use when the tree is sparse or you need to see layout.", args: withDevice(nil), handler: (*Runtime).Screenshot},
 		{name: "tap", description: "Tap an element by ref (best), selector, or normalized point. Returns the new screen unless settle is false.", args: withDevice(map[string]ArgSpec{
-			"ref":      str(false, "ref from the latest snapshot, e.g. @e3"),
-			"selector": str(false, "selector such as id=submit; must match exactly one element"),
-			"x":        num(false, "normalized 0..1 horizontal point (with y)"),
-			"y":        num(false, "normalized 0..1 vertical point (with x)"),
-			"settle":   boolean(false, "re-read the screen after the tap (default true)"),
+			"ref":        str(false, "ref from the latest snapshot, e.g. @e3"),
+			"selector":   str(false, "selector such as id=submit; must match exactly one element"),
+			"x":          num(false, "normalized 0..1 horizontal point (with y)"),
+			"y":          num(false, "normalized 0..1 vertical point (with x)"),
+			"settle":     boolean(false, "wait for the screen to stop changing and return it (default true)"),
+			"timeout_ms": num(false, "settle timeout, default 5000"),
 		}), handler: (*Runtime).Tap},
 		{name: "fill", description: "Tap a text field then type into it.", args: withDevice(map[string]ArgSpec{
-			"ref":      str(false, "ref of the field"),
-			"selector": str(false, "selector of the field"),
-			"text":     str(true, "text to type"),
-			"settle":   boolean(false, "re-read the screen afterwards (default true)"),
+			"ref":        str(false, "ref of the field"),
+			"selector":   str(false, "selector of the field"),
+			"text":       str(true, "text to type"),
+			"settle":     boolean(false, "wait for the screen to settle and return it (default true)"),
+			"timeout_ms": num(false, "settle timeout, default 5000"),
 		}), handler: (*Runtime).Fill},
 		{name: "press", description: "Press a button: home, back, lock, power, volume-up, volume-down, menu, app-switcher. iOS supports home, lock, power, side, siri.", args: withDevice(map[string]ArgSpec{
-			"button": str(true, "button name"),
-			"settle": boolean(false, "re-read the screen afterwards (default true)"),
+			"button":     str(true, "button name"),
+			"settle":     boolean(false, "wait for the screen to settle and return it (default true)"),
+			"timeout_ms": num(false, "settle timeout, default 5000"),
 		}), handler: (*Runtime).Press},
 		{name: "swipe", description: "Swipe between two points in device pixels (iOS: points). Use for scrolling when no element can be targeted.", args: withDevice(map[string]ArgSpec{
 			"x1": num(true, "start x"), "y1": num(true, "start y"),
 			"x2": num(true, "end x"), "y2": num(true, "end y"),
 			"duration_ms": num(false, "default 300"),
 		}), handler: (*Runtime).Swipe},
+		{name: "scroll", description: "Scroll a target (or the whole screen when none is given). direction is the content revealed: down shows what is below. Refs expire.", args: withDevice(map[string]ArgSpec{
+			"ref": str(false, "ref from the latest snapshot"), "selector": str(false, "selector matching exactly one element"), "x": num(false, "normalized 0..1 point (with y)"), "y": num(false, "normalized 0..1 point (with x)"),
+			"direction": str(true, "up, down, left or right (content revealed)"),
+			"amount":    num(false, "fraction of the region, 0..1, default 0.5"),
+			"settle":    boolean(false, "wait for the screen to settle and return it (default true)"), "timeout_ms": num(false, "settle timeout, default 5000"),
+		}), handler: (*Runtime).Scroll},
+		{name: "swipe_to", description: "Swipe a target (or the whole screen) in a finger direction. Refs expire.", args: withDevice(map[string]ArgSpec{
+			"ref": str(false, "ref from the latest snapshot"), "selector": str(false, "selector matching exactly one element"), "x": num(false, "normalized 0..1 point (with y)"), "y": num(false, "normalized 0..1 point (with x)"),
+			"direction": str(true, "up, down, left or right (finger direction)"),
+			"settle":    boolean(false, "wait for the screen to settle and return it (default true)"), "timeout_ms": num(false, "settle timeout, default 5000"),
+		}), handler: (*Runtime).SwipeTo},
+		{name: "long_press", description: "Press and hold a target.", args: withDevice(map[string]ArgSpec{
+			"ref": str(false, "ref from the latest snapshot"), "selector": str(false, "selector matching exactly one element"), "x": num(false, "normalized 0..1 point (with y)"), "y": num(false, "normalized 0..1 point (with x)"),
+			"hold_ms": num(false, "hold duration, default 800"),
+			"settle":  boolean(false, "wait for the screen to settle and return it (default true)"), "timeout_ms": num(false, "settle timeout, default 5000"),
+		}), handler: (*Runtime).LongPress},
+		{name: "back", description: "Navigate back (Android back; iOS back gesture).", args: withDevice(map[string]ArgSpec{
+			"settle": boolean(false, "wait for the screen to settle and return it (default true)"), "timeout_ms": num(false, "settle timeout, default 5000"),
+		}), handler: (*Runtime).Back},
+		{name: "scroll_to", description: "Scroll until a selector matches, then return the screen.", args: withDevice(map[string]ArgSpec{
+			"selector":    str(true, "selector such as text=Settings"),
+			"direction":   str(false, "scroll direction, default down"),
+			"max_scrolls": num(false, "default 10"),
+		}), handler: (*Runtime).ScrollTo},
+		{name: "alert", description: "Read the visible system or app dialog (title and buttons). Throws when there is none. iOS detection is unverified.", args: withDevice(nil), handler: (*Runtime).Alert},
+		{name: "handle_alert", description: "Answer the visible dialog.", args: withDevice(map[string]ArgSpec{
+			"choice": str(true, "accept, dismiss, or a button label"),
+			"settle": boolean(false, "wait for the screen to settle and return it (default true)"), "timeout_ms": num(false, "settle timeout, default 5000"),
+		}), handler: (*Runtime).HandleAlert},
 		{name: "type", description: "Type text into whatever is focused.", args: withDevice(map[string]ArgSpec{"text": str(true, "text to type")}), handler: (*Runtime).Type},
 		{name: "key", description: "Send a key code (Android KEYCODE_* name or number; iOS honors 3, 4, 66, 67).", args: withDevice(map[string]ArgSpec{"code": str(true, "key code")}), handler: (*Runtime).Key},
 		{name: "wait", description: "Poll the accessibility tree until a selector matches or the timeout passes. Prefer this to sleeping.", args: withDevice(map[string]ArgSpec{
@@ -292,15 +325,29 @@ func actionResult(res *sdk.ActionResult, err error) (*jskernel.Result, error) {
 		if res != nil && res.Applied {
 			return nil, fmt.Errorf("%w (the action was already sent; take a fresh snapshot)", err)
 		}
-		return nil, err
+		return nil, friendlyErr(err)
 	}
-	out := map[string]any{"applied": res.Applied}
+	out := map[string]any{"applied": res.Applied, "settled": res.Settled}
+	if !res.Settled && res.Observation != nil {
+		out["settle_note"] = "the screen was still changing at the timeout; this is the last capture"
+	}
 	if res.Observation != nil {
 		for k, v := range screenText(res.Observation) {
 			out[k] = v
 		}
 	}
 	if res.Diff != nil {
+		diff := map[string]any{}
+		if len(res.Diff.Added) > 0 {
+			diff["added"] = nodeLines(res.Diff.Added)
+		}
+		if len(res.Diff.Changed) > 0 {
+			diff["changed"] = nodeLines(res.Diff.Changed)
+		}
+		if len(res.Diff.Removed) > 0 {
+			diff["removed"] = res.Diff.Removed
+		}
+		out["diff"] = diff
 		out["changed"] = len(res.Diff.Added) + len(res.Diff.Changed) + len(res.Diff.Removed)
 	}
 	return marshalResult(out)
@@ -311,7 +358,49 @@ func opts(args map[string]any) sdk.ActionOptions {
 	if v, ok := args["settle"].(bool); ok {
 		settle = v
 	}
-	return sdk.ActionOptions{Settle: settle}
+	o := sdk.ActionOptions{Settle: settle}
+	if v, ok := numArg(args, "timeout_ms"); ok && v > 0 {
+		o.Timeout = time.Duration(v) * time.Millisecond
+	}
+	return o
+}
+
+func nodeLines(nodes []sdk.AXNode) []string {
+	out := make([]string, 0, len(nodes))
+	for _, n := range nodes {
+		line := fmt.Sprintf("%s [%s]", n.Ref, n.Role)
+		if n.Label != "" {
+			line += fmt.Sprintf(" %q", n.Label)
+		}
+		if n.Value != "" {
+			line += fmt.Sprintf(" value=%q", n.Value)
+		}
+		out = append(out, line)
+	}
+	return out
+}
+
+// friendlyErr adds the next step to the typed sdk errors.
+func friendlyErr(err error) error {
+	hint := ""
+	switch {
+	case errors.Is(err, sdk.ErrRefExpired), errors.Is(err, sdk.ErrRefGenerationMismatch), errors.Is(err, sdk.ErrRefNotIssued):
+		hint = "refs expire after every action; take a fresh sim.snapshot()"
+	case errors.Is(err, sdk.ErrTargetNotFound):
+		hint = "nothing matches; take a sim.snapshot() or try sim.scroll_to"
+	case errors.Is(err, sdk.ErrTargetAmbiguous):
+		hint = "several elements match; use a ref or a narrower selector"
+	case errors.Is(err, sdk.ErrTargetOffscreen):
+		hint = "the element has no usable bounds; scroll it into view or tap by normalized point"
+	case errors.Is(err, sdk.ErrAXUnavailable), errors.Is(err, sdk.ErrAXSparse):
+		hint = "the tree is unavailable; use sim.screenshot() and normalized-point taps"
+	case errors.Is(err, sdk.ErrAlertNotFound):
+		hint = "no dialog is on screen"
+	}
+	if hint == "" {
+		return err
+	}
+	return fmt.Errorf("%w (%s)", err, hint)
 }
 
 func (r *Runtime) Tap(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
@@ -444,7 +533,7 @@ func (r *Runtime) Wait(ctx context.Context, args map[string]any) (*jskernel.Resu
 	defer unlock()
 	obs, err := s.Wait(ctx, sel, timeout)
 	if err != nil {
-		return nil, err
+		return nil, friendlyErr(err)
 	}
 	return marshalResult(screenText(obs))
 }
@@ -559,4 +648,160 @@ func (r *Runtime) Appearance(ctx context.Context, args map[string]any) (*jskerne
 		return nil, err
 	}
 	return marshalResult(map[string]any{"mode": mode})
+}
+
+func parseDirection(args map[string]any, def sdk.Direction) (sdk.Direction, error) {
+	v := strings.ToLower(strArg(args, "direction"))
+	if v == "" {
+		if def == "" {
+			return "", fmt.Errorf("direction is required")
+		}
+		return def, nil
+	}
+	switch d := sdk.Direction(v); d {
+	case sdk.Up, sdk.Down, sdk.Left, sdk.Right:
+		return d, nil
+	}
+	return "", fmt.Errorf("direction must be up, down, left or right")
+}
+
+// optionalTarget is the whole screen unless the caller names one.
+func optionalTarget(args map[string]any) (sdk.Target, error) {
+	_, okx := numArg(args, "x")
+	_, oky := numArg(args, "y")
+	if strArg(args, "ref") == "" && strArg(args, "selector") == "" && !okx && !oky {
+		return sdk.Target{}, nil
+	}
+	return actionTarget(args)
+}
+
+// gestureSession resolves the device, opens its session and takes the device lock.
+func (r *Runtime) gestureSession(ctx context.Context, args map[string]any) (*sdk.Session, func(), error) {
+	t, err := r.resolve(ctx, args)
+	if err != nil {
+		return nil, nil, err
+	}
+	s, err := r.session(ctx, t.platform, t.id)
+	if err != nil {
+		return nil, nil, err
+	}
+	return s, r.manager.lock(t.key()), nil
+}
+
+func (r *Runtime) Scroll(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
+	dir, err := parseDirection(args, "")
+	if err != nil {
+		return nil, err
+	}
+	tg, err := optionalTarget(args)
+	if err != nil {
+		return nil, err
+	}
+	amount := 0.5
+	if v, ok := numArg(args, "amount"); ok {
+		if v <= 0 || v > 1 {
+			return nil, fmt.Errorf("amount must be in (0, 1]")
+		}
+		amount = v
+	}
+	s, unlock, err := r.gestureSession(ctx, args)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	return actionResult(s.Scroll(ctx, tg, dir, amount, opts(args)))
+}
+
+func (r *Runtime) SwipeTo(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
+	dir, err := parseDirection(args, "")
+	if err != nil {
+		return nil, err
+	}
+	tg, err := optionalTarget(args)
+	if err != nil {
+		return nil, err
+	}
+	s, unlock, err := r.gestureSession(ctx, args)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	return actionResult(s.Swipe(ctx, tg, dir, opts(args)))
+}
+
+func (r *Runtime) LongPress(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
+	tg, err := actionTarget(args)
+	if err != nil {
+		return nil, err
+	}
+	hold := 800 * time.Millisecond
+	if v, ok := numArg(args, "hold_ms"); ok && v > 0 {
+		hold = time.Duration(v) * time.Millisecond
+	}
+	s, unlock, err := r.gestureSession(ctx, args)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	return actionResult(s.LongPress(ctx, tg, hold, opts(args)))
+}
+
+func (r *Runtime) Back(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
+	s, unlock, err := r.gestureSession(ctx, args)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	return actionResult(s.Back(ctx, opts(args)))
+}
+
+func (r *Runtime) ScrollTo(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
+	sel, err := requireStr(args, "selector")
+	if err != nil {
+		return nil, err
+	}
+	dir, err := parseDirection(args, sdk.Down)
+	if err != nil {
+		return nil, err
+	}
+	max := 10
+	if v, ok := numArg(args, "max_scrolls"); ok && v > 0 {
+		max = int(v)
+	}
+	s, unlock, err := r.gestureSession(ctx, args)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	obs, err := s.ScrollTo(ctx, sel, dir, max)
+	if err != nil {
+		return nil, friendlyErr(err)
+	}
+	return marshalResult(screenText(obs))
+}
+
+func (r *Runtime) Alert(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
+	s, unlock, err := r.gestureSession(ctx, args)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	info, err := s.Alert(ctx)
+	if err != nil {
+		return nil, friendlyErr(err)
+	}
+	return marshalResult(info)
+}
+
+func (r *Runtime) HandleAlert(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
+	choice, err := requireStr(args, "choice")
+	if err != nil {
+		return nil, err
+	}
+	s, unlock, err := r.gestureSession(ctx, args)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	return actionResult(s.HandleAlert(ctx, choice, opts(args)))
 }

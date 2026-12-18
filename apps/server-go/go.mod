@@ -4,7 +4,7 @@ go 1.26.1
 
 require (
 	github.com/Adelodunpeter25/iroh-go v0.0.0-20261107173249-9605c02ec0fb
-	github.com/Adelodunpeter25/sim-go v0.0.0-20261214173318-c1a65d8f9f1b
+	github.com/Adelodunpeter25/sim-go v0.0.0-20261218090338-f51a99a98925
 	github.com/BurntSushi/toml v1.6.0
 	github.com/MoeForge/moego v0.1.0-alpha.6
 	github.com/MoeForge/moejs v0.2.0-alpha.3

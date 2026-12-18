@@ -32,7 +32,11 @@ retrying. `print()` narrates; the final value is returned to you.
    line: `@e3 [button] "Login"`. Interactive elements come first.
 3. Act on a ref: `sim.tap({ref: "@e3"})`, `sim.fill({ref: "@e5", text: "me@x.com"})`,
    `sim.press({button: "back"})`. Each action returns the new screen, so you
-   usually do not need another snapshot. Pass `settle: false` to skip it.
+   usually do not need another snapshot. `settle` (default true) waits until the screen stops changing, up to
+   `timeout_ms` (default 5000), and returns `settled`, the screen and a `diff`
+   (`added`/`changed` lines carry fresh refs; `removed` lines are informational,
+   their refs are dead). `settled: false` means it timed out and the screen is
+   the last capture. Pass `settle: false` to skip it.
 
 Rules that matter:
 
@@ -40,6 +44,13 @@ Rules that matter:
   stale ref throws. Raw `swipe`, `type` and `key` also expire them: snapshot again.
 - Prefer refs, then selectors (`id=submit`, `text=Login,role=button`; must
   match exactly one element), then normalized points `{x, y}` in 0..1.
+- Gestures: `sim.scroll({direction: "down"})` (direction is the content revealed;
+  add `ref`/`selector` to scroll one list), `sim.swipe_to({direction})` (finger
+  direction), `sim.long_press({ref})`, `sim.back()`, and
+  `sim.scroll_to({selector: "text=Settings"})` to scroll until found. All expire refs.
+- Dialogs: `sim.alert()` reads the title and buttons (throws if none);
+  `sim.handle_alert({choice: "accept"|"dismiss"|"<button label>"})` answers it.
+  iOS dialog detection is unverified.
 - Use `sim.wait({selector})` for loading screens instead of sleeping.
 - `quality` other than `full` means the tree is incomplete (games, webviews,
   custom canvases). Call `sim.screenshot()` and tap by normalized point.
