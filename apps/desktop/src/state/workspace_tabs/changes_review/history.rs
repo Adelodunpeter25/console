@@ -224,7 +224,7 @@ impl ConsoleDesktopApp {
         let client = self.changes_review_client(server_id);
         let transport = self.transport;
         let watch_path = repo_path.clone();
-        let headline = key.clone();
+        let headline = Self::changes_review_history_key(&key, "");
         let task = cx.spawn(async move |entity, cx| {
             use futures_util::StreamExt;
             let Ok(mut stream) = transport.watch_git_commits(&client, &watch_path).await else {
@@ -304,10 +304,12 @@ impl ConsoleDesktopApp {
             collect(root);
         }
 
+        // History keys are "checkout\0query"; liveness is per checkout.
+        let checkout_of = |key: &str| key.split('\0').next().unwrap_or(key).to_owned();
         self.changes_review_commits
-            .retain(|path, _| live.contains(path));
+            .retain(|key, _| live.contains(&checkout_of(key)));
         self.changes_review_more
-            .retain(|path, _| live.contains(path));
+            .retain(|key, _| live.contains(&checkout_of(key)));
         if let Some((watched, _)) = &self.changes_review_commit_watch
             && !live.contains(watched)
         {
