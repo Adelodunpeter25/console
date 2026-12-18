@@ -90,7 +90,7 @@ async function enrollStatus(request: Request): Promise<Response> {
 	if (accountId === "x") return ok({ status: "pending" });
 	const s = await account(accountId).enrollmentStatus(id, secret);
 	if (!s) return fail(404, "not_found", "Unknown request.");
-	return ok(s);
+	return ok({ ...s, account_id: accountId });
 }
 
 async function enrollRedeem(request: Request): Promise<Response> {
@@ -105,16 +105,18 @@ async function enrollRedeem(request: Request): Promise<Response> {
 	const acct = account(accountId);
 	const serverId = await acct.createServer(cleanName(str(b.machine_name), "Unnamed machine"), str(b.platform).slice(0, 40), secretHash);
 	await dir.indexServer(serverId, accountId);
-	return ok({ server_id: serverId, account: (await acct.getProfile())?.email }, 201);
+	return ok({ server_id: serverId, account_id: accountId, account: (await acct.getProfile())?.email }, 201);
 }
 
 async function heartbeat(request: Request): Promise<Response> {
-	const m = /^Bearer\s+([0-9a-f]+)\.(\S+)$/i.exec(request.headers.get("authorization") ?? "");
+	// "<accountId>.<serverId>.<secret>" goes straight to the account; the older
+	// "<serverId>.<secret>" needs one extra lookup.
+	const m = /^Bearer\s+(?:([0-9a-f-]{36})\.)?([0-9a-f]+)\.(\S+)$/i.exec(request.headers.get("authorization") ?? "");
 	if (!m) return fail(401, "unauthorized", "Server credentials required.");
-	const accountId = await directory().lookupServer(m[1]!);
+	const accountId = m[1] ?? (await directory().lookupServer(m[2]!));
 	const b = await readJson(request);
 	const r = accountId
-		? await account(accountId).heartbeat(m[1]!, m[2]!, {
+		? await account(accountId).heartbeat(m[2]!, m[3]!, {
 				name: str(b.name),
 				node_id: str(b.node_id).slice(0, 200),
 				public_url: str(b.public_url).slice(0, 500),
@@ -122,7 +124,7 @@ async function heartbeat(request: Request): Promise<Response> {
 			})
 		: null;
 	if (!r) return fail(401, "unauthorized", "Server credentials required.");
-	return ok(r);
+	return ok({ ...r, account_id: accountId });
 }
 
 async function appRoutes(request: Request, pathname: string): Promise<Response> {

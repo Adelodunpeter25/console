@@ -78,6 +78,7 @@ type heartbeatReply struct {
 	Revoked      bool   `json:"revoked"`
 	Name         string `json:"name"`
 	TokenVersion int    `json:"token_version"`
+	AccountID    string `json:"account_id"`
 }
 
 type jwk struct {

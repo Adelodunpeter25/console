@@ -13,8 +13,8 @@ type Machine struct {
 	Platform string
 }
 
-func finish(dir, api string, machineSecret, serverID, account string) (*Credential, error) {
-	cred := Credential{API: api, ServerID: serverID, Secret: machineSecret, Account: account}
+func finish(dir, api string, machineSecret, serverID, accountID, account string) (*Credential, error) {
+	cred := Credential{API: api, ServerID: serverID, AccountID: accountID, Secret: machineSecret, Account: account}
 	if err := SaveCredential(dir, cred); err != nil {
 		return nil, err
 	}
@@ -28,8 +28,9 @@ func EnrollWithCode(ctx context.Context, dir, api, code string, m Machine) (*Cre
 		return nil, err
 	}
 	var out struct {
-		ServerID string `json:"server_id"`
-		Account  string `json:"account"`
+		ServerID  string `json:"server_id"`
+		AccountID string `json:"account_id"`
+		Account   string `json:"account"`
 	}
 	err = newClient(api).do(ctx, "POST", "/v1/enroll/code", "", map[string]string{
 		"code": code, "secret_hash": hash, "machine_name": m.Name, "platform": m.Platform,
@@ -37,7 +38,7 @@ func EnrollWithCode(ctx context.Context, dir, api, code string, m Machine) (*Cre
 	if err != nil {
 		return nil, err
 	}
-	return finish(dir, api, secret, out.ServerID, out.Account)
+	return finish(dir, api, secret, out.ServerID, out.AccountID, out.Account)
 }
 
 // Request is a pending email enrollment. Show CheckCode to the user; it must
@@ -74,15 +75,16 @@ func (r *Request) Wait(ctx context.Context, dir, api string, interval time.Durat
 	c := newClient(api)
 	for {
 		var s struct {
-			Status   string `json:"status"`
-			ServerID string `json:"server_id"`
+			Status    string `json:"status"`
+			ServerID  string `json:"server_id"`
+			AccountID string `json:"account_id"`
 		}
 		if err := c.do(ctx, "GET", "/v1/enroll/status?request="+url.QueryEscape(r.token), "", nil, &s); err != nil {
 			return nil, err
 		}
 		switch s.Status {
 		case "approved":
-			return finish(dir, api, r.secret, s.ServerID, "")
+			return finish(dir, api, r.secret, s.ServerID, s.AccountID, "")
 		case "rejected":
 			return nil, fmt.Errorf("the request was declined")
 		case "expired":

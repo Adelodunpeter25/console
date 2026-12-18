@@ -28,6 +28,7 @@ export type PendingEnrollment = {
 
 var SERVER_COLS = "id, name, platform, version, node_id, public_url, created_at, last_heartbeat_at, revoked_at";
 var REQUEST_TTL_MS = 10 * 60 * 1000;
+var HEARTBEAT_WRITE_MS = 10 * 60 * 1000;
 
 export type Profile = {
 	id: string;
@@ -154,12 +155,17 @@ export class Account extends DurableObject {
 	}
 
 	async heartbeat(id: string, secret: string, info: { name: string; node_id: string; public_url: string; version: string }) {
-		const row = this.ctx.storage.sql.exec<{ secret_hash: string; revoked_at: number | null; name: string }>("SELECT secret_hash, revoked_at, name FROM servers WHERE id = ?", id).toArray()[0];
+		const row = this.ctx.storage.sql
+			.exec<{ secret_hash: string; revoked_at: number | null; name: string; last_heartbeat_at: number | null; node_id: string; public_url: string; version: string }>(
+				"SELECT secret_hash, revoked_at, name, last_heartbeat_at, node_id, public_url, version FROM servers WHERE id = ?", id)
+			.toArray()[0];
 		if (!row || row.secret_hash !== (await sha256Hex(secret))) return null;
-		if (!row.revoked_at) {
+		const now = Date.now();
+		const changed = row.node_id !== info.node_id || row.public_url !== info.public_url || row.version !== info.version;
+		if (!row.revoked_at && (changed || !row.last_heartbeat_at || now - row.last_heartbeat_at >= HEARTBEAT_WRITE_MS)) {
 			this.ctx.storage.sql.exec(
 				"UPDATE servers SET last_heartbeat_at = ?, node_id = ?, public_url = ?, version = ? WHERE id = ?",
-				Date.now(), info.node_id, info.public_url, info.version, id,
+				now, info.node_id, info.public_url, info.version, id,
 			);
 		}
 		return { revoked: !!row.revoked_at, name: row.name, token_version: this.tokenVersion() };

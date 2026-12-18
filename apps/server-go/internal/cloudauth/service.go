@@ -15,7 +15,9 @@ import (
 // DefaultAPI is the hosted control plane.
 var DefaultAPI = "https://control-plane.adelodunpeter.workers.dev"
 
-var heartbeatEvery = time.Minute
+var heartbeatEvery = 5 * time.Minute
+
+var retryAfterFail = 30 * time.Second
 
 // Info is what the heartbeat reports about this server.
 type Info struct {
@@ -33,6 +35,7 @@ type Service struct {
 	Log  *slog.Logger
 
 	mu      sync.Mutex
+	failed  bool
 	cred    *Credential
 	ver     *verifier
 	revoked bool
@@ -85,8 +88,14 @@ func (s *Service) loop(ctx context.Context) {
 	for {
 		s.tick(ctx)
 		wait := heartbeatEvery
-		if c, _ := s.Status(); c == nil {
+		c, _ := s.Status()
+		s.mu.Lock()
+		failed := s.failed
+		s.mu.Unlock()
+		if c == nil {
 			wait = 15 * time.Second
+		} else if failed {
+			wait = retryAfterFail
 		}
 		select {
 		case <-ctx.Done():
@@ -124,7 +133,11 @@ func (s *Service) beat(ctx context.Context, cred *Credential) {
 	var reply heartbeatReply
 	hctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	err := newClient(cred.API).do(hctx, "POST", "/v1/servers/heartbeat", cred.ServerID+"."+cred.Secret, heartbeatBody{
+	bearer := cred.ServerID + "." + cred.Secret
+	if cred.AccountID != "" {
+		bearer = cred.AccountID + "." + bearer
+	}
+	err := newClient(cred.API).do(hctx, "POST", "/v1/servers/heartbeat", bearer, heartbeatBody{
 		Name: info.Name, NodeID: info.NodeID, PublicURL: info.PublicURL, Version: version.Version,
 	}, &reply)
 	var ae *apiError
@@ -138,9 +151,13 @@ func (s *Service) beat(ctx context.Context, cred *Credential) {
 	}
 	if err != nil {
 		s.log().Debug("account heartbeat failed", "error", err)
+		s.mu.Lock()
+		s.failed = true
+		s.mu.Unlock()
 		return
 	}
 	s.mu.Lock()
+	s.failed = false
 	s.revoked = reply.Revoked
 	ver := s.ver
 	s.mu.Unlock()
@@ -148,8 +165,11 @@ func (s *Service) beat(ctx context.Context, cred *Credential) {
 		ver.setMinVersion(reply.TokenVersion)
 		ver.refresh(ctx, false)
 	}
-	if reply.TokenVersion != cred.TokenVersion {
+	if reply.TokenVersion != cred.TokenVersion || (cred.AccountID == "" && reply.AccountID != "") {
 		cred.TokenVersion = reply.TokenVersion
+		if cred.AccountID == "" {
+			cred.AccountID = reply.AccountID
+		}
 		_ = SaveCredential(s.Dir, *cred)
 	}
 }

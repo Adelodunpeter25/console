@@ -25,6 +25,7 @@ var (
 // the machine: the control plane only ever saw its hash.
 type Credential struct {
 	API          string `json:"api"`
+	AccountID    string `json:"accountId,omitempty"`
 	ServerID     string `json:"serverId"`
 	Secret       string `json:"secret"`
 	Account      string `json:"account"`
