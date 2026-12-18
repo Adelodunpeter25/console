@@ -72,7 +72,18 @@ impl ConsoleDesktopApp {
     /// known server falls back to the server in front.
     pub(crate) fn client_for_session(&self, session_id: &str) -> console_core::ConsoleClient {
         self.maybe_client_for_session(session_id)
-            .unwrap_or_else(|| self.client.clone())
+            .unwrap_or_else(|| self.fallback_client())
+    }
+
+    /// The client for anything no server claims. `self.client` is a placeholder
+    /// with no address or token, so a request through it never reaches a server.
+    fn fallback_client(&self) -> console_core::ConsoleClient {
+        match self.starting_server_id() {
+            Some(id) => console_core::connections::shared()
+                .get(&id)
+                .unwrap_or_else(|| self.client.clone()),
+            None => self.client.clone(),
+        }
     }
 
     /// Remember the server of the chat the user just opened or created, and save
@@ -162,7 +173,7 @@ impl ConsoleDesktopApp {
             .iter()
             .find(|(_, list)| list.iter().any(|p| p.id == project_id))
             .map(|(id, _)| self.client_for_server(id))
-            .unwrap_or_else(|| self.client.clone())
+            .unwrap_or_else(|| self.fallback_client())
     }
 
     /// The client for what a pane shows: its chat's server, else its project's.
@@ -172,7 +183,7 @@ impl ConsoleDesktopApp {
         }
         match self.pane_real_project_id(pane_id) {
             Some(project_id) => self.client_for_project(&project_id),
-            None => self.client.clone(),
+            None => self.fallback_client(),
         }
     }
 
@@ -180,7 +191,7 @@ impl ConsoleDesktopApp {
     pub(crate) fn client_for_desk(&self) -> console_core::ConsoleClient {
         match self.active_pane_id.as_deref() {
             Some(pane_id) => self.client_for_pane(pane_id),
-            None => self.client.clone(),
+            None => self.fallback_client(),
         }
     }
 

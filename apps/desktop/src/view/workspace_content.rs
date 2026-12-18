@@ -533,6 +533,8 @@ impl ConsoleDesktopApp {
         cx.spawn(async move |_, cx| {
             let token = client.transport().auth_token().await;
             let url = client.fs.media_url(&file_path, token.as_deref()).await;
+            // An unaddressed client builds a host-less URL the player cannot load.
+            let url = url.starts_with("http").then_some(url);
             let _ = cx.update(|cx| {
                 let _ = window_handle.update(cx, |_, window, cx| {
                     if let Some(app) = entity.upgrade() {
@@ -542,6 +544,13 @@ impl ConsoleDesktopApp {
                             if !this.file_media_views.contains_key(&file_path)
                                 && this.file_path_is_open(&file_path)
                             {
+                                let Some(url) = url else {
+                                    this.set_error(
+                                        "Couldn't reach the server that owns this file.".to_string(),
+                                        cx,
+                                    );
+                                    return;
+                                };
                                 let view = cx.new(|cx| {
                                     console_ui::FileMediaView::new(
                                         file_path.clone(),
