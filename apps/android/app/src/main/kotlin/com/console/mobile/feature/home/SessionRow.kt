@@ -109,11 +109,15 @@ internal fun SessionRow(
         enableDismissFromStartToEnd = readAction(session) != null,
         enableDismissFromEndToStart = true,
         backgroundContent = {
-            SwipeBackground(
-                direction = swipeState.dismissDirection,
-                readAction = readAction(session),
-                isSettled = (session.settled_at ?: 0L) > 0,
-            )
+            // Drawn only mid-swipe: at rest it sat behind the rounded row and
+            // showed through the corners as dark arcs.
+            if (swipeState.dismissDirection != SwipeToDismissBoxValue.Settled) {
+                SwipeBackground(
+                    direction = swipeState.dismissDirection,
+                    readAction = readAction(session),
+                    isSettled = (session.settled_at ?: 0L) > 0,
+                )
+            }
         },
     ) {
     Row(
