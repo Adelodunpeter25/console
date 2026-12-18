@@ -1,4 +1,4 @@
-use super::usage_stats_view::{segmented, usage_stats_view};
+use super::usage_stats_view::{underline_tabs, usage_stats_view};
 use crate::primitives::icons::{IconName, app_icon};
 use crate::theme::Theme;
 use console_core::types::{
@@ -48,7 +48,7 @@ impl RenderOnce for UsagePage {
             let (on_a, on_b) = (self.on_view.clone(), self.on_view.clone());
             let a: Rc<dyn Fn(&mut Window, &mut App)> = Rc::new(move |w, cx| (on_a)(false, w, cx));
             let b: Rc<dyn Fn(&mut Window, &mut App)> = Rc::new(move |w, cx| (on_b)(true, w, cx));
-            segmented(
+            underline_tabs(
                 &theme,
                 "usage-view",
                 vec![
@@ -101,7 +101,6 @@ impl RenderOnce for UsagePage {
                                     }),
                             ),
                     )
-                    .child(view_toggle)
                     .child(
                         div()
                             .id("btn-refresh-usage")
@@ -135,6 +134,7 @@ impl RenderOnce for UsagePage {
                             ),
                     ),
             )
+            .child(view_toggle)
             .when(!show_stats, |root| root.child(
                 div()
                     .flex()

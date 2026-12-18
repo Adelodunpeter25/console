@@ -54,6 +54,10 @@ fn stat_cell(theme: &Theme, label: &str, value: String, sub: String) -> impl Int
 }
 
 fn card(theme: &Theme, title: &str) -> gpui::Div {
+    card_with_action(theme, title, None)
+}
+
+fn card_with_action(theme: &Theme, title: &str, action: Option<gpui::AnyElement>) -> gpui::Div {
     div()
         .p(px(14.0))
         .rounded(px(8.0))
@@ -65,10 +69,61 @@ fn card(theme: &Theme, title: &str) -> gpui::Div {
         .gap(px(10.0))
         .child(
             div()
-                .text_size(px(12.5))
-                .font_weight(gpui::FontWeight::MEDIUM)
-                .text_color(theme.text)
-                .child(title.to_string()),
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(
+                    div()
+                        .text_size(px(12.5))
+                        .font_weight(gpui::FontWeight::MEDIUM)
+                        .text_color(theme.text)
+                        .child(title.to_string()),
+                )
+                .children(action),
+        )
+}
+
+pub fn underline_tabs(
+    theme: &Theme,
+    id: &str,
+    options: Vec<(String, bool, Rc<dyn Fn(&mut Window, &mut App)>)>,
+) -> impl IntoElement {
+    div()
+        .flex()
+        .gap(px(20.0))
+        .border_b_1()
+        .border_color(theme.border)
+        .children(
+            options
+                .into_iter()
+                .enumerate()
+                .map(|(i, (label, active, on_select))| {
+                    div()
+                        .id(ElementId::from(format!("{id}-{i}")))
+                        .pb(px(8.0))
+                        .cursor_pointer()
+                        .border_b_2()
+                        .border_color(if active {
+                            theme.accent
+                        } else {
+                            gpui::transparent_black()
+                        })
+                        .on_mouse_down(MouseButton::Left, move |_e, window, cx| {
+                            cx.stop_propagation();
+                            (on_select)(window, cx);
+                        })
+                        .child(
+                            div()
+                                .text_size(px(13.0))
+                                .font_weight(gpui::FontWeight::MEDIUM)
+                                .text_color(if active {
+                                    theme.text
+                                } else {
+                                    theme.text_secondary
+                                })
+                                .child(label),
+                        )
+                }),
         )
 }
 
@@ -275,33 +330,49 @@ pub fn usage_stats_view(
     days: i32,
     on_days: Rc<dyn Fn(i32, &mut Window, &mut App)>,
 ) -> impl IntoElement {
-    let range = segmented(
-        theme,
-        "usage-days",
-        [7, 30, 90]
-            .into_iter()
-            .map(|d| {
-                let cb = on_days.clone();
-                let handler: Rc<dyn Fn(&mut Window, &mut App)> =
-                    Rc::new(move |w, cx| (cb)(d, w, cx));
-                (format!("{d} days"), d == days, handler)
-            })
-            .collect(),
-    );
+    let make_range = || {
+        segmented(
+            theme,
+            "usage-days",
+            [7, 30, 90]
+                .into_iter()
+                .map(|d| {
+                    let cb = on_days.clone();
+                    let handler: Rc<dyn Fn(&mut Window, &mut App)> =
+                        Rc::new(move |w, cx| (cb)(d, w, cx));
+                    (format!("{d}d"), d == days, handler)
+                })
+                .collect(),
+        )
+    };
     let body = match stats {
         None => div()
-            .text_size(px(12.0))
-            .text_color(theme.text_tertiary)
-            .child(if loading {
-                "Loading usage..."
-            } else {
-                "No usage data yet."
-            })
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .child(div().flex().justify_end().child(make_range()))
+            .child(
+                div()
+                    .text_size(px(12.0))
+                    .text_color(theme.text_tertiary)
+                    .child(if loading {
+                        "Loading usage..."
+                    } else {
+                        "No usage data yet."
+                    }),
+            )
             .into_any_element(),
         Some(s) if s.totals.as_ref().map_or(0, |t| t.runs) == 0 => div()
-            .text_size(px(12.0))
-            .text_color(theme.text_tertiary)
-            .child("No runs recorded in this range yet. Usage is counted from new runs.")
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .child(div().flex().justify_end().child(make_range()))
+            .child(
+                div()
+                    .text_size(px(12.0))
+                    .text_color(theme.text_tertiary)
+                    .child("No runs recorded in this range yet. Usage is counted from new runs."),
+            )
             .into_any_element(),
         Some(s) => {
             let t = s.totals.clone().unwrap_or_default();
@@ -348,7 +419,7 @@ pub fn usage_stats_view(
                         )),
                 )
                 .child(
-                    card(theme, "Daily tokens")
+                    card_with_action(theme, "Daily tokens", Some(make_range().into_any_element()))
                         .child(legend(theme))
                         .child(daily_chart(theme, &s.daily)),
                 )
@@ -364,10 +435,5 @@ pub fn usage_stats_view(
                 .into_any_element()
         }
     };
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(12.0))
-        .child(div().flex().justify_end().child(range))
-        .child(body)
+    div().flex().flex_col().gap(px(12.0)).child(body)
 }
