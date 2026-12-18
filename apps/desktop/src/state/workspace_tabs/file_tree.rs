@@ -219,10 +219,16 @@ impl ConsoleDesktopApp {
         let (_, cwd) = self.active_pane_target();
         let Some(cwd) = cwd else {
             self.file_tree_nodes = Rc::from([]);
+            self.file_tree_loading = false;
+            self.file_tree_fetch_generation = self.file_tree_fetch_generation.wrapping_add(1);
             cx.notify();
             return;
         };
 
+        self.file_tree_loading = true;
+        self.file_tree_fetch_generation = self.file_tree_fetch_generation.wrapping_add(1);
+        let generation = self.file_tree_fetch_generation;
+        cx.notify();
         let client = self.client_for_desk();
         cx.spawn(async move |entity, cx| {
             // Keep the reqwest future on GPUI's context so it can use the
@@ -261,6 +267,9 @@ impl ConsoleDesktopApp {
                                     *data = tree.clone();
                                 }
                                 this.file_tree_nodes = tree;
+                                if this.file_tree_fetch_generation == generation {
+                                    this.file_tree_loading = false;
+                                }
                                 cx.notify();
                             });
                         }
@@ -268,6 +277,16 @@ impl ConsoleDesktopApp {
                 }
                 Err(err) => {
                     log::warn!("Failed to fetch inspector fs tree: {}", err);
+                    let _ = cx.update(|cx| {
+                        if let Some(app) = entity.upgrade() {
+                            app.update(cx, |this, cx| {
+                                if this.file_tree_fetch_generation == generation {
+                                    this.file_tree_loading = false;
+                                }
+                                cx.notify();
+                            });
+                        }
+                    });
                 }
             }
         })

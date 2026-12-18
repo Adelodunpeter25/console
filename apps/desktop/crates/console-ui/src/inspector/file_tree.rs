@@ -15,6 +15,7 @@ use crate::primitives::file_icon;
 use crate::primitives::file_icons::file_icon_for_name;
 use crate::primitives::file_type_icon_for_key;
 use crate::primitives::icons::{IconName, app_icon};
+use crate::primitives::motion;
 use crate::theme::Theme;
 
 // The badge rules live in console-shared, which the Android client reaches
@@ -77,6 +78,8 @@ pub struct FileTreeView {
     scroll_handle: Option<ScrollHandle>,
     /** Path to scroll into view when the tree renders (set by Reveal in file tree). */
     reveal_path: Option<String>,
+    /// The directory listing is in flight; show a spinner, not "No files found".
+    loading: bool,
 }
 
 impl FileTreeView {
@@ -102,6 +105,7 @@ impl FileTreeView {
             on_delete: None,
             scroll_handle: None,
             reveal_path: None,
+            loading: false,
         }
     }
 
@@ -136,6 +140,11 @@ impl FileTreeView {
 
     pub fn reveal_path(mut self, path: Option<String>) -> Self {
         self.reveal_path = path;
+        self
+    }
+
+    pub fn loading(mut self, loading: bool) -> Self {
+        self.loading = loading;
         self
     }
 
@@ -506,7 +515,25 @@ impl RenderOnce for FileTreeView {
             container = container.track_scroll(&scroll_handle);
         }
 
-        if children.is_empty() {
+        if self.loading {
+            container = container.child(
+                div()
+                    .flex_1()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap_x(px(8.0))
+                    .py(px(24.0))
+                    .text_size(px(12.0))
+                    .text_color(theme.text_tertiary)
+                    .child(motion::spin(
+                        IconName::LoadingDot,
+                        16.0,
+                        theme.text_tertiary,
+                    ))
+                    .child("Loading files…"),
+            );
+        } else if children.is_empty() {
             container = container.child(
                 div()
                     .flex_1()

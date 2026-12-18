@@ -925,6 +925,7 @@ impl ConsoleDesktopApp {
                     .on_open_browser(Some(on_open_browser))
                     .on_download(Some(on_download))
                     .on_delete(Some(on_delete))
+                    .loading(self.file_tree_loading)
                     .reveal_path(reveal_path)
                     .track_scroll(scroll_handle),
                 ),

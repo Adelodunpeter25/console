@@ -728,6 +728,8 @@ impl ConsoleDesktopApp {
             zoomed_panes: std::collections::HashSet::new(),
             new_tab_menus: std::collections::HashMap::new(),
             file_tree_nodes: Rc::from([]),
+            file_tree_loading: false,
+            file_tree_fetch_generation: 0,
             file_preview_kinds: std::collections::HashMap::new(),
             working_changes: Rc::from([]),
             git_badges: Rc::new(std::collections::HashMap::new()),

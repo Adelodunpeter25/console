@@ -359,6 +359,12 @@ pub struct ConsoleDesktopApp {
     /// The `+` dropdown's open state, one per workspace pane.
     pub(crate) new_tab_menus: std::collections::HashMap<String, console_ui::ContextMenuHandle>,
     pub file_tree_nodes: Rc<[console_ui::FileTreeNode]>,
+    /// The directory listing request is in flight; the Files tab shows a
+    /// spinner until it lands, rather than claiming there are no files.
+    pub file_tree_loading: bool,
+    /// Generation of the in-flight directory listing. An older fetch landing
+    /// late must not clear the spinner for a newer one.
+    pub(crate) file_tree_fetch_generation: u64,
     /// Server preview kinds from the filesystem listing, by path. File tabs
     /// opened from links or restored tabs fall back to the local extension map.
     pub file_preview_kinds: std::collections::HashMap<String, String>,
