@@ -161,7 +161,7 @@ class ChatRepository(
         val key = draftKey(sessionId)
         serverDrafts[key] = remote
         val local = chats.get(sessionId)
-        if (local.running || remote.updated_at <= (local.draftUpdatedAt ?: 0L)) return
+        if (remote.updated_at <= (local.draftUpdatedAt ?: 0L)) return
         chats.update(sessionId) {
             it.copy(
                 input = remote.text,
