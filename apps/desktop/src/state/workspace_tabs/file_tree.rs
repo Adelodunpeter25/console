@@ -225,7 +225,10 @@ impl ConsoleDesktopApp {
             return;
         };
 
-        self.file_tree_loading = true;
+        // Only the first load, with no rows to show, gets a spinner. Later
+        // refreshes (reveal a file, fs events, tab switches) keep the existing
+        // tree on screen and fetch in the background.
+        self.file_tree_loading = self.file_tree_nodes.is_empty();
         self.file_tree_fetch_generation = self.file_tree_fetch_generation.wrapping_add(1);
         let generation = self.file_tree_fetch_generation;
         cx.notify();
