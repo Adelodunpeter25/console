@@ -18,12 +18,16 @@ fn shared_tunnels() -> &'static tokio::sync::RwLock<HashMap<String, Arc<console_
 /// requests) so that dialing happens once and the live connection is reused.
 pub async fn get_or_create_tunnel(node_id: &str) -> Result<Arc<console_iroh::Tunnel>> {
     let registry = shared_tunnels();
-    if let Some(tunnel) = registry.read().await.get(node_id) {
+    if let Some(tunnel) = registry.read().await.get(node_id)
+        && tunnel.is_alive()
+    {
         tunnel.warm_up();
         return Ok(tunnel.clone());
     }
     let mut write_guard = registry.write().await;
-    if let Some(tunnel) = write_guard.get(node_id) {
+    if let Some(tunnel) = write_guard.get(node_id)
+        && tunnel.is_alive()
+    {
         tunnel.warm_up();
         return Ok(tunnel.clone());
     }

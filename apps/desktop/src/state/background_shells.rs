@@ -72,6 +72,7 @@ impl ConsoleDesktopApp {
                 None => list.push(work.clone()),
             }
         });
+        self.settle_finished_subagents(session_id, std::slice::from_ref(&work));
         let has_running = self
             .session_background_work
             .get(session_id)
@@ -82,6 +83,48 @@ impl ConsoleDesktopApp {
             cancel_shell_poll(session_id);
         }
         cx.notify();
+    }
+
+    /// A subagent that outlives its parent run emits its end event into a
+    /// stream that has already closed, so the work list is the reliable
+    /// signal that it finished.
+    fn settle_finished_subagents(&mut self, session_id: &str, work: &[BackgroundWork]) {
+        let Some(subagents) = self.session_subagents.get_mut(session_id) else {
+            return;
+        };
+        let finished: Vec<(&str, &BackgroundWork)> = work
+            .iter()
+            .filter(|w| w.kind == "subagent" && w.status != "running")
+            .filter_map(|w| w.metadata.get("subagent_id").map(|id| (id.as_str(), w)))
+            .collect();
+        let stale = |id: &str| {
+            subagents
+                .iter()
+                .any(|s| s.subagent_id == id && s.status == "running")
+        };
+        if !finished.iter().any(|(id, _)| stale(id)) {
+            return;
+        }
+        super::types::rc_slice_edit(subagents, |list| {
+            for (id, w) in &finished {
+                if w.status == "completed" {
+                    list.retain(|s| s.subagent_id != *id);
+                } else if let Some(s) = list.iter_mut().find(|s| s.subagent_id == *id) {
+                    s.status = if w.status == "cancelled" {
+                        "aborted"
+                    } else {
+                        "error"
+                    }
+                    .to_string();
+                    if w.summary.is_some() {
+                        s.summary = w.summary.clone();
+                    }
+                    if w.error.is_some() {
+                        s.error = w.error.clone();
+                    }
+                }
+            }
+        });
     }
 
     /// The session's detached shells that are still running.
@@ -106,6 +149,7 @@ impl ConsoleDesktopApp {
         cx: &mut Context<Self>,
     ) {
         let has_running = list.iter().any(|w| w.is_running_shell());
+        self.settle_finished_subagents(&session_id, &list);
         self.session_background_work
             .insert(session_id.clone(), Rc::from(list));
         if has_running {

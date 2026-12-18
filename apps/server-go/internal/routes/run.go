@@ -247,10 +247,10 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 	// survive: each starts as its own run once this one settles.
 	app.Post("/api/sessions/:id/abort", func(c fiber.Ctx) error {
 		sessionID := c.Params("id")
-		if !runs.Abort(sessionID) {
-			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": "No active run found for session '" + sessionID + "'."})
-		}
-		return c.JSON(fiber.Map{"success": true, "data": fiber.Map{"sessionId": sessionID, "aborted": true}})
+		// Stop also ends the session's background shells and subagents, which
+		// can outlive the run, so it succeeds even with no active run.
+		aborted := runs.Abort(sessionID)
+		return c.JSON(fiber.Map{"success": true, "data": fiber.Map{"sessionId": sessionID, "aborted": aborted}})
 	})
 
 	// POST /api/sessions/:id/answer — answer a pending agent question.
