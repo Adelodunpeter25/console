@@ -66,6 +66,12 @@ func RequireDeviceToken(manager authManager) fiber.Handler {
 		if c.Method() == fiber.MethodGet && (c.Path() == "/api/devices/player" || c.Path() == "/api/computer/player") {
 			return c.Next()
 		}
+		if c.Method() == fiber.MethodGet && c.Path() == htmlPreviewPath && c.Query("ticket") != "" {
+			if !redeemHTMLTicket(c.Query("ticket"), c.Query("path")) {
+				return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"success": false, "error": "Preview link expired. Reopen the preview."})
+			}
+			return c.Next()
+		}
 		credential := bearer(c)
 		// A player page opening the stream websocket cannot send the header
 		// either, so the device stream accepts its credential in the query
@@ -85,6 +91,11 @@ func RequireDeviceToken(manager authManager) fiber.Handler {
 			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"success": false, "error": "Authentication required."})
 		}
 		c.Locals("authenticatedDeviceID", claims.Device)
+		// Scripts in a previewed page can read their own URL, so swap the
+		// long-lived token for a single-use ticket before the page loads.
+		if c.Path() == htmlPreviewPath && c.Query("token") != "" {
+			return c.Redirect().Status(fiber.StatusFound).To(htmlTicketURL(c))
+		}
 		return c.Next()
 	}
 }

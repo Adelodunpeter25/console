@@ -88,6 +88,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleHarnessPairingIntent(intent: Intent?) {
+        // MainActivity is exported, so any app could otherwise plant a server.
+        if (!BuildConfig.DEBUG) return
         val host = intent?.getStringExtra(EXTRA_HARNESS_HOST)?.trim().orEmpty()
         val grant = intent?.getStringExtra(EXTRA_HARNESS_GRANT)?.trim().orEmpty()
         intent?.removeExtra(EXTRA_HARNESS_HOST)

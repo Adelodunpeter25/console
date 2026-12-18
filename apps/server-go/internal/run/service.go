@@ -536,11 +536,12 @@ func (s *Service) AbortAll() {
 		s.Abort(id)
 	}
 	timeout := time.After(2 * time.Second)
+wait:
 	for _, done := range dones {
 		select {
 		case <-done:
 		case <-timeout:
-			break
+			break wait
 		}
 	}
 	if s.browserManager != nil {

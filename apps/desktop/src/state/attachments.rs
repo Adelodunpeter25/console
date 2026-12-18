@@ -115,7 +115,7 @@ const MAX_UPLOAD_BYTES: u64 = 50 << 20;
 
 /// Uniqueness suffix for placeholder chip paths, so two uploads of the same
 /// filename keep independent statuses.
-const UPLOAD_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static UPLOAD_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 fn normalize_client_image_mime(mime: &str) -> Option<&'static str> {
     match mime.to_ascii_lowercase().as_str() {
