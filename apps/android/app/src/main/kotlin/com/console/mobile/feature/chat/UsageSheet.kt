@@ -11,11 +11,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
-import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,9 +64,8 @@ fun UsageSheet(
 
     val snapshot = chatSessions[sessionId]?.context
     val running = chatSessions[sessionId]?.running == true
-    val scope = rememberCoroutineScope()
-    var compacting by remember { mutableStateOf(false) }
-    var compactError by remember { mutableStateOf<String?>(null) }
+    val compacting = chatSessions[sessionId]?.compacting == true
+    val compactError = chatSessions[sessionId]?.compactError
     val report = provider?.let { usage.reports[it] }
     val loading = provider != null && usage.loadingByProvider[provider] == true
 
@@ -140,14 +134,7 @@ fun UsageSheet(
 
         ActionButton(
             text = "Compact now",
-            onClick = {
-                compactError = null
-                compacting = true
-                scope.launch {
-                    compactError = AppContainer.chatRepository.compact(sessionId)
-                    compacting = false
-                }
-            },
+            onClick = { AppContainer.chatRepository.compact(sessionId) },
             enabled = snapshot != null && !running,
             loading = compacting,
             modifier = Modifier.fillMaxWidth().padding(top = 22.dp),

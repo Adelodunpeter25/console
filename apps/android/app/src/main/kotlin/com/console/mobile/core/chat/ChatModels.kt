@@ -72,6 +72,8 @@ data class ChatSessionState(
     val turns: List<TranscriptTurn> = emptyList(),
     val input: String = "",
     val running: Boolean = false,
+    val compacting: Boolean = false,
+    val compactError: String? = null,
     val streamingText: String = "",
     val streamingThinking: String = "",
     val pendingQuestions: List<PendingQuestion> = emptyList(),

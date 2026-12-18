@@ -818,16 +818,22 @@ class ChatRepository(
         }
     }
 
-    /** Compact the history now; returns the server's error text, or null on success. */
-    suspend fun compact(sessionId: String): String? =
-        try {
-            withContext(Dispatchers.IO) { apiFor(sessionId).compactSession(sessionId) }
-            val snap = withContext(Dispatchers.IO) { apiFor(sessionId).getSessionContext(sessionId) }
-            if (snap != null) chats.update(sessionId) { it.copy(context = snap) }
-            null
-        } catch (e: Exception) {
-            e.message ?: "Could not compact."
+    /** Compact the history now. Runs in the repository scope so closing the sheet does not cancel it. */
+    fun compact(sessionId: String) {
+        if (chats.get(sessionId).compacting) return
+        chats.update(sessionId) { it.copy(compacting = true, compactError = null) }
+        scope.launch {
+            val error =
+                try {
+                    withContext(Dispatchers.IO) { apiFor(sessionId).compactSession(sessionId) }
+                    null
+                } catch (e: Exception) {
+                    e.message ?: "Could not compact."
+                }
+            val snap = if (error == null) try { withContext(Dispatchers.IO) { apiFor(sessionId).getSessionContext(sessionId) } } catch (_: Exception) { null } else null
+            chats.update(sessionId) { it.copy(compacting = false, compactError = error, context = snap ?: it.context) }
         }
+    }
 
     fun loadTurns(
         sessionId: String,

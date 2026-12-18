@@ -15,6 +15,8 @@ var ErrNothingToCompact = errors.New("nothing to compact")
 // Compact compacts a session's history on request. It refuses while a run is
 // active, since the run owns the history and its cached prefix.
 func (s *Service) Compact(ctx context.Context, sessionID string) error {
+	// The summary is a model call that a dropped client must not abort halfway.
+	ctx = context.WithoutCancel(ctx)
 	if s.IsActive(sessionID) {
 		return ErrActive
 	}
