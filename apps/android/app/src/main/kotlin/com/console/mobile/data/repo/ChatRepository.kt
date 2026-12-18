@@ -450,7 +450,7 @@ class ChatRepository(
                 val path =
                     try {
                         withContext(Dispatchers.IO) {
-                            api.uploadFile(sessionId, "image.${image.mimeType.substringAfter('/').replace("jpeg", "jpg")}", image.bytes, image.mimeType).path
+                            api.uploadFile(sessionId, "image", image.bytes, image.mimeType).path
                         }
                     } catch (_: Exception) {
                         null

@@ -117,15 +117,6 @@ const MAX_UPLOAD_BYTES: u64 = 50 << 20;
 /// filename keep independent statuses.
 const UPLOAD_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-fn image_extension(mime: &str) -> &'static str {
-    match mime {
-        "image/jpeg" => "jpg",
-        "image/gif" => "gif",
-        "image/webp" => "webp",
-        _ => "png",
-    }
-}
-
 fn normalize_client_image_mime(mime: &str) -> Option<&'static str> {
     match mime.to_ascii_lowercase().as_str() {
         "image/png" => Some("image/png"),
@@ -546,7 +537,7 @@ impl ConsoleDesktopApp {
                 })
                 .await;
             let Some(bytes) = bytes else { return };
-            let file_name = format!("image.{}", image_extension(&item.mime_type));
+            let file_name = "image".to_string();
             let result = client
                 .runs
                 .create_upload(&session_id, &file_name, bytes)
