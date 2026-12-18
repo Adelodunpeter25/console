@@ -34,6 +34,9 @@ pub struct PersistedEnvironmentsState {
     /// The server the pull requests page was last shown for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pull_requests_server_id: Option<String>,
+    /// The filters the pull requests page was last left on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pull_requests_filters: Option<console_ui::PullRequestFilters>,
     /// The project the last new chat was launched in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_chat_project_id: Option<String>,

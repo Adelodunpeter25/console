@@ -61,6 +61,7 @@ impl ConsoleDesktopApp {
                 app.update(cx, |this, _| this.note_pull_requests_server(&server_id));
             }
         });
+        let first_open = self.pull_requests_view.is_none();
         let view = match &self.pull_requests_view {
             Some(view) => view.clone(),
             None => {
@@ -70,7 +71,20 @@ impl ConsoleDesktopApp {
             }
         };
         let open_entity = cx.entity().downgrade();
+        let saved_filters = self.pull_requests_filters.clone();
+        let filters_entity = cx.entity().downgrade();
+        let on_filters: console_ui::FiltersChanged = Rc::new(move |filters, cx| {
+            if let Some(app) = filters_entity.upgrade() {
+                app.update(cx, |this, _| {
+                    this.pull_requests_filters = Some(filters);
+                    this.save_persisted_environments();
+                });
+            }
+        });
         view.update(cx, |view, cx| {
+            if first_open {
+                view.set_filters(saved_filters, on_filters);
+            }
             view.set_servers(servers, preferred, on_pick);
             view.set_on_open_session(std::rc::Rc::new(move |session_id, _window, cx| {
                 if let Some(app) = open_entity.upgrade() {

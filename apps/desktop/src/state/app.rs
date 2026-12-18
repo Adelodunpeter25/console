@@ -858,6 +858,7 @@ impl ConsoleDesktopApp {
             selected_server_id: None,
             last_chat_server_id: None,
             pull_requests_server_id: None,
+            pull_requests_filters: None,
             last_chat_project_id: None,
             bus_streams: std::collections::HashMap::new(),
             bus_cursors: std::collections::HashMap::new(),

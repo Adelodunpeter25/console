@@ -41,6 +41,9 @@ import com.console.mobile.data.repo.PullRequestRepository
 import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.EmptyView
 import com.console.mobile.ui.components.common.new.ExpandingSearchHeader
+import com.console.mobile.data.api.ConsoleJson
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
 import com.console.mobile.ui.components.common.new.FilterDropdown
 import com.console.mobile.ui.components.common.new.HeaderIconButton
 import com.console.mobile.ui.components.common.new.PageBottomPadding
@@ -62,6 +65,22 @@ private enum class Scope(
     Review("review", "Review requested"),
     Repo("repo", "Project"),
 }
+
+@kotlinx.serialization.Serializable
+private data class SavedFilters(
+    val scope: Scope = Scope.Mine,
+    val state: StateFilter = StateFilter.Open,
+    val draft: DraftFilter = DraftFilter.All,
+    val checks: ChecksFilter = ChecksFilter.Any,
+    val review: ReviewFilter = ReviewFilter.Any,
+    val projectId: String? = null,
+)
+
+private fun loadSavedFilters(): SavedFilters =
+    runCatching {
+        AppContainer.preferencesStore.pullRequestFiltersJson
+            ?.let { ConsoleJson.decodeFromString<SavedFilters>(it) }
+    }.getOrNull() ?: SavedFilters()
 
 private enum class StateFilter(
     val wire: String,
@@ -116,13 +135,20 @@ fun PullRequestsScreen(
     val serverId = pickedServer?.takeIf { id -> servers.any { it.id == id } } ?: servers.firstOrNull()?.id
     val projects by AppContainer.projectStateHolder.state.collectAsStateWithLifecycle()
 
-    var scopeFilter by remember { mutableStateOf(Scope.Mine) }
-    var stateFilter by remember { mutableStateOf(StateFilter.Open) }
-    var draftFilter by remember { mutableStateOf(DraftFilter.All) }
-    var checksFilter by remember { mutableStateOf(ChecksFilter.Any) }
-    var reviewFilter by remember { mutableStateOf(ReviewFilter.Any) }
+    val saved = remember { loadSavedFilters() }
+    var scopeFilter by remember { mutableStateOf(saved.scope) }
+    var stateFilter by remember { mutableStateOf(saved.state) }
+    var draftFilter by remember { mutableStateOf(saved.draft) }
+    var checksFilter by remember { mutableStateOf(saved.checks) }
+    var reviewFilter by remember { mutableStateOf(saved.review) }
     var query by remember { mutableStateOf("") }
-    var projectId by remember { mutableStateOf<String?>(null) }
+    var projectId by remember { mutableStateOf(saved.projectId) }
+    LaunchedEffect(scopeFilter, stateFilter, draftFilter, checksFilter, reviewFilter, projectId) {
+        AppContainer.preferencesStore.pullRequestFiltersJson =
+            ConsoleJson.encodeToString(
+                SavedFilters(scopeFilter, stateFilter, draftFilter, checksFilter, reviewFilter, projectId),
+            )
+    }
 
     // The last list for these filters paints at once; the fetch below refreshes it.
     val listKey =
@@ -151,7 +177,7 @@ fun PullRequestsScreen(
     // Only the chosen server's projects: a project on another server cannot be resolved by this one.
     val allProjects = remember(projects.projectsByServer, serverId) { projects.projectsOf(serverId) }
     LaunchedEffect(scopeFilter, allProjects, serverId) {
-        if (scopeFilter == Scope.Repo && allProjects.none { it.id == projectId }) projectId = allProjects.firstOrNull()?.id
+        if (scopeFilter == Scope.Repo && allProjects.isNotEmpty() && allProjects.none { it.id == projectId }) projectId = allProjects.firstOrNull()?.id
     }
 
     LaunchedEffect(serverId, scopeFilter, stateFilter, draftFilter, projectId, reload) {

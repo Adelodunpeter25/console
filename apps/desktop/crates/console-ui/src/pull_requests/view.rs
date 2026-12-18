@@ -8,7 +8,7 @@ use gpui::{
 };
 use gpui::{ListAlignment, ListState};
 
-use super::filters::{ChecksFilter, DraftFilter, ReviewFilter, Scope, StateFilter};
+use super::filters::{PullRequestFilters, ChecksFilter, DraftFilter, ReviewFilter, Scope, StateFilter};
 use crate::input::{ComposerEvent, ComposerInput};
 use crate::markdown::render::{MarkdownView, TranscriptSelection};
 use crate::primitives::ContextMenuHandle;
@@ -26,6 +26,9 @@ pub struct PullRequestServer {
 
 /// Called with the server's id when the reader picks one, so it can be remembered.
 pub type PickedServer = std::rc::Rc<dyn Fn(&str, &mut gpui::App)>;
+
+/// Called with the filters whenever one changes, so they can be remembered.
+pub type FiltersChanged = std::rc::Rc<dyn Fn(PullRequestFilters, &mut gpui::App)>;
 
 pub(super) enum Load<T> {
     Loading,
@@ -149,6 +152,7 @@ pub struct PullRequestsView {
     pub(super) servers: Vec<PullRequestServer>,
     pub(super) server_id: Option<String>,
     pub(super) on_pick_server: Option<PickedServer>,
+    on_filters_changed: Option<FiltersChanged>,
     pub(super) search: Entity<ComposerInput>,
     pub(super) scope: Scope,
     pub(super) state: StateFilter,
@@ -206,6 +210,7 @@ impl PullRequestsView {
             servers: Vec::new(),
             server_id: None,
             on_pick_server: None,
+            on_filters_changed: None,
             search,
             scope: Scope::Mine,
             state: StateFilter::Open,
@@ -283,7 +288,8 @@ impl PullRequestsView {
         } else {
             servers.first().map(|s| s.id.clone())
         };
-        let changed = chosen != self.server_id;
+        // The first server chosen is not a switch: the restored project stays.
+        let changed = self.server_id.is_some() && chosen != self.server_id;
         self.servers = servers;
         self.server_id = chosen;
         self.on_pick_server = Some(on_pick);
@@ -298,6 +304,39 @@ impl PullRequestsView {
             .is_some_and(|id| !self.projects().iter().any(|p| &p.id == id))
         {
             self.project_id = None;
+        }
+    }
+
+    /// Restore saved filters (once, when the page is created) and report later changes.
+    pub fn set_filters(
+        &mut self,
+        filters: Option<PullRequestFilters>,
+        on_change: FiltersChanged,
+    ) {
+        if let Some(f) = filters {
+            self.scope = f.scope;
+            self.state = f.state;
+            self.draft = f.draft;
+            self.checks = f.checks;
+            self.review = f.review;
+            self.project_id = f.project_id;
+        }
+        self.on_filters_changed = Some(on_change);
+    }
+
+    fn filters_changed(&self, cx: &mut Context<Self>) {
+        if let Some(on_change) = self.on_filters_changed.clone() {
+            on_change(
+                PullRequestFilters {
+                    scope: self.scope,
+                    state: self.state,
+                    draft: self.draft,
+                    checks: self.checks,
+                    review: self.review,
+                    project_id: self.project_id.clone(),
+                },
+                cx,
+            );
         }
     }
 
@@ -377,6 +416,7 @@ impl PullRequestsView {
         self.server_id = Some(id.clone());
         self.project_id = None;
         self.detail = None;
+        self.filters_changed(cx);
         if let Some(on_pick) = self.on_pick_server.clone() {
             on_pick(&id, cx);
         }
@@ -573,31 +613,37 @@ impl PullRequestsView {
 
     pub(super) fn set_scope(&mut self, scope: Scope, cx: &mut Context<Self>) {
         self.scope = scope;
+        self.filters_changed(cx);
         self.reload(cx);
     }
 
     pub(super) fn set_project(&mut self, id: String, cx: &mut Context<Self>) {
         self.project_id = Some(id);
+        self.filters_changed(cx);
         self.reload(cx);
     }
 
     pub(super) fn set_state(&mut self, state: StateFilter, cx: &mut Context<Self>) {
         self.state = state;
+        self.filters_changed(cx);
         self.reload(cx);
     }
 
     pub(super) fn set_draft(&mut self, draft: DraftFilter, cx: &mut Context<Self>) {
         self.draft = draft;
+        self.filters_changed(cx);
         self.reload(cx);
     }
 
     pub(super) fn set_checks(&mut self, checks: ChecksFilter, cx: &mut Context<Self>) {
         self.checks = checks;
+        self.filters_changed(cx);
         self.refilter(cx);
     }
 
     pub(super) fn set_review(&mut self, review: ReviewFilter, cx: &mut Context<Self>) {
         self.review = review;
+        self.filters_changed(cx);
         self.refilter(cx);
     }
 

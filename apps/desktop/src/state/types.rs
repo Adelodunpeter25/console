@@ -697,6 +697,8 @@ pub struct ConsoleDesktopApp {
     pub last_chat_server_id: Option<String>,
     /// The server picked on the pull requests page, remembered between launches.
     pub pull_requests_server_id: Option<String>,
+    /// The filters of the pull requests page, remembered between launches.
+    pub pull_requests_filters: Option<console_ui::PullRequestFilters>,
     /// The project the last new chat was launched in, remembered between launches.
     pub last_chat_project_id: Option<String>,
     /// One server-wide event stream per server, keyed like the notification
