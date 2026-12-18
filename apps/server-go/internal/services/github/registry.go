@@ -150,6 +150,17 @@ func kernelMethods(r *Runtime) []jskernel.Method {
 		methods = append(methods, jskernel.Method{
 			Name: def.name,
 			Call: func(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
+				// Page size is fixed by the API wrapper; models still pass
+				// limit/per_page, so accept and drop them on list methods.
+				if strings.HasSuffix(def.name, ".runs") || strings.HasSuffix(def.name, ".list") {
+					trimmed := make(map[string]any, len(args))
+					for k, v := range args {
+						if k != "limit" && k != "per_page" {
+							trimmed[k] = v
+						}
+					}
+					args = trimmed
+				}
 				if err := jskernel.OnlyArgs(args, allowed...); err != nil {
 					return nil, err
 				}
