@@ -1,10 +1,6 @@
 package com.console.mobile.ui.components.picker
 
 import androidx.compose.foundation.background
-import io.github.lyxnx.compose.ui.tablericons.outline.Search
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.SearchBarDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -260,7 +256,6 @@ private data class FavoriteEntry(
 )
 
 /** Provider → model browser, with the desktop's favourites tab and per-row star. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ModelPickerSheet(
     serverId: String?,
@@ -353,43 +348,10 @@ fun ModelPickerSheet(
                 }
             }
         }
-        // M3's own input field at its designed height: forcing it shorter is what
-        // clipped the placeholder before. Colors are set explicitly because the
-        // scheme's defaults vanish on this dark surface.
-        SearchBarDefaults.InputField(
-            query = search,
-            onQueryChange = { search = it },
-            onSearch = {},
-            expanded = false,
-            onExpandedChange = {},
-            placeholder = { Text("Search models…", maxLines = 1) },
-            leadingIcon = { Icon(TablerIcons.Outline.Search, contentDescription = null, modifier = Modifier.size(20.dp)) },
-            trailingIcon =
-                if (search.isNotEmpty()) {
-                    {
-                        Icon(
-                            TablerIcons.Outline.X,
-                            contentDescription = "Clear",
-                            modifier = Modifier.size(20.dp).clip(CircleShape).clickable(onClickLabel = "Clear") { search = "" },
-                        )
-                    }
-                } else {
-                    null
-                },
-            colors =
-                SearchBarDefaults.inputFieldColors(
-                    focusedContainerColor = NewTheme.Card,
-                    unfocusedContainerColor = NewTheme.Card,
-                    focusedTextColor = NewTheme.TextPrimary,
-                    unfocusedTextColor = NewTheme.TextPrimary,
-                    cursorColor = NewTheme.Accent,
-                    focusedPlaceholderColor = NewTheme.TextMuted,
-                    unfocusedPlaceholderColor = NewTheme.TextMuted,
-                    focusedLeadingIconColor = NewTheme.TextMuted,
-                    unfocusedLeadingIconColor = NewTheme.TextMuted,
-                    focusedTrailingIconColor = NewTheme.TextSecondary,
-                    unfocusedTrailingIconColor = NewTheme.TextSecondary,
-                ),
+        SearchInput(
+            value = search,
+            onValueChange = { search = it },
+            placeholder = "Search models…",
             modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
         )
         if (onClear != null) {
