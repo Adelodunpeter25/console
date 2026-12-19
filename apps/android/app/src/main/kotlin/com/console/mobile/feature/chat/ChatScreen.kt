@@ -394,7 +394,7 @@ fun ChatScreen(
     LaunchedEffect(promptsSheet, sessionId, latestUserId) {
         if (promptsSheet) AppContainer.sessionRepository.ensurePrompts(sessionId, latestUserId)
     }
-    val latestTurns by rememberUpdatedState(turns)
+    val userRows = remember { mutableListOf<Int>() }
 
     fun jumpToProjectTab(tab: MobileTab) {
         if (cwd != null) {
@@ -446,12 +446,8 @@ fun ChatScreen(
             if (!AppContainer.sessionRepository.loadUntilUserMessages(sessionId, fromEnd + 1)) return@launch
             // The loaded messages reach the list a frame or two later.
             repeat(10) { _ ->
-                val userIndexes =
-                    latestTurns.indices.filter {
-                        latestTurns[it].userMessage != null
-                    }
-                val index = userIndexes.getOrNull(userIndexes.size - 1 - fromEnd) ?: -1
-                if (index >= 0 && userIndexes.size > fromEnd) {
+                val index = userRows.getOrNull(userRows.size - 1 - fromEnd)
+                if (index != null) {
                     try {
                         transcriptScroll.listState.scrollToItem(index)
                     } catch (_: Exception) {
@@ -526,6 +522,10 @@ fun ChatScreen(
                                 // The measured chrome already includes the keyboard inset it
                                 // lifts itself by, and the transcript is padded by that same
                                 // inset, so only the chrome's own height is added back.
+                                onUserRows = { rows ->
+                                    userRows.clear()
+                                    userRows.addAll(rows)
+                                },
                                 bottomClearance = (bottomChromeHeight - imeInset).coerceAtLeast(1.dp) + 16.dp,
                                 onExpandToolCall = { messageId, callId ->
                                     AppContainer.chatRepository.fetchToolResult(sessionId, messageId, callId)

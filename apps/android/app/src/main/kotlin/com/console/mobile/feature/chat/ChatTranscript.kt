@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -22,6 +23,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.console.mobile.core.chat.ActivityEvent
+import com.console.mobile.core.chat.RunActivityState
 import com.console.mobile.core.chat.RunStatus
 import com.console.mobile.core.chat.TranscriptTurn
 import com.console.mobile.feature.chat.markdown.SelectionActionToolbar
@@ -56,6 +58,8 @@ internal fun ChatTranscript(
     onExpandToolCall: (messageId: String, callId: String) -> Unit = { _, _ -> },
     // Space the composer and its pills occupy over the bottom of the list.
     bottomClearance: Dp = 120.dp,
+    // LazyColumn row index of each user prompt, in turn order; a turn spans several rows.
+    onUserRows: (List<Int>) -> Unit = {},
 ) {
     val expandedRuns = remember(sessionId) { mutableStateMapOf<String, Boolean>() }
     LaunchedEffect(running) {
@@ -75,6 +79,26 @@ internal fun ChatTranscript(
         remember(turns) {
             turns.mapNotNull { it.run }.associate { it.runId to groupEvents(it.events) }
         }
+    SideEffect {
+        var row = 0
+        val userRows = mutableListOf<Int>()
+        turns.forEachIndexed { index, turn ->
+            if (turn.userMessage != null) userRows += row
+            if (turn.userMessage != null || turn.wakeLabel != null) row++
+            val run = turn.run
+            if (run != null && run.events.any { it is ActivityEvent.ToolCallEvent }) {
+                val isLastTurn = index == turns.lastIndex
+                val isWorking = isLastTurn && running && run.status == RunStatus.Working
+                if (!isWorking) row++
+                if (isRunExpanded(run, isLastTurn, running, awaitingAnswer, expandedRuns)) {
+                    row += (groupsByRun[run.runId] ?: groupEvents(run.events)).size
+                }
+                row++
+            }
+            row += turn.responses.size
+        }
+        onUserRows(userRows)
+    }
     ProvideStillScroll {
         CompositionLocalProvider(LocalTextToolbar provides toolbar) {
             // One transcript-wide selection container: text selection crosses message
@@ -123,12 +147,7 @@ internal fun ChatTranscript(
                                 } else {
                                     run
                                 }
-                            val expanded =
-                                if (isWorking) {
-                                    expandedRuns[run.runId] ?: true
-                                } else {
-                                    expandedRuns[run.runId] ?: (isLastTurn && awaitingAnswer)
-                                }
+                            val expanded = isRunExpanded(run, isLastTurn, running, awaitingAnswer, expandedRuns)
                             if (!isWorking) {
                                 item(key = TranscriptKeys.runHeader(run.runId, sessionId), contentType = "runHeader") {
                                     RunActivityHeader(
@@ -200,5 +219,20 @@ internal fun ChatTranscript(
                 }
             }
         }
+    }
+}
+
+private fun isRunExpanded(
+    run: RunActivityState,
+    isLastTurn: Boolean,
+    running: Boolean,
+    awaitingAnswer: Boolean,
+    expandedRuns: Map<String, Boolean>,
+): Boolean {
+    val isWorking = isLastTurn && running && run.status == RunStatus.Working
+    return if (isWorking) {
+        expandedRuns[run.runId] ?: true
+    } else {
+        expandedRuns[run.runId] ?: (isLastTurn && awaitingAnswer)
     }
 }
