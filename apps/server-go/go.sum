@@ -1,7 +1,7 @@
 github.com/Adelodunpeter25/iroh-go v0.0.0-20261107173249-9605c02ec0fb h1:irLhikTVKKOcQv485C2TDmju2WiZE5jyynCFI2pnw2w=
 github.com/Adelodunpeter25/iroh-go v0.0.0-20261107173249-9605c02ec0fb/go.mod h1:+ul6B3sMRtSAgZrjqHXg6ZLdNWwhYstLT2MUF7Kh8Bc=
-github.com/Adelodunpeter25/sim-go v0.0.0-20261219163202-2a257106f860 h1:QrlibLl4TSg/VRnPfOpG/t20vDhFKrlpxqxbMKL4uPA=
-github.com/Adelodunpeter25/sim-go v0.0.0-20261219163202-2a257106f860/go.mod h1:FDOXO4efJHkjCcl+arWTrk7DxTfXc3qNd6hSTPXeCf0=
+github.com/Adelodunpeter25/sim-go v0.0.0-20261219211634-5a3d0ea15611 h1:Gk2n8RxDPonHf8/zkIRMe5wBP3mr9sgvqfndBHWE5UA=
+github.com/Adelodunpeter25/sim-go v0.0.0-20261219211634-5a3d0ea15611/go.mod h1:FDOXO4efJHkjCcl+arWTrk7DxTfXc3qNd6hSTPXeCf0=
 github.com/BurntSushi/toml v1.6.0 h1:dRaEfpa2VI55EwlIW72hMRHdWouJeRF7TPYhI+AUQjk=
 github.com/BurntSushi/toml v1.6.0/go.mod h1:ukJfTF/6rtPPRCnwkur4qwRxa8vTRFBF0uk2lLoLwho=
 github.com/MoeForge/moego v0.1.0-alpha.6 h1:2LS6DA8BJCEyulGDmWO9JtoMJgogiLLI2jGL9ANBe0Y=

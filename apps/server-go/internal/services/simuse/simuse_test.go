@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -156,6 +157,17 @@ func TestFriendlyErrDisabledHint(t *testing.T) {
 	// Unrelated errors pass through.
 	if got := disabledHint(errors.New("device offline"), "com.android.chrome"); got != "" {
 		t.Fatalf("unexpected hint %q", got)
+	}
+	// Typed SDK error is preferred even without a package name in the text.
+	typed := fmt.Errorf("%w: %s (slim-disabled; call Restore)", sdk.ErrPackageDisabled, "com.android.chrome")
+	if hint := disabledHint(typed, "com.android.chrome"); !strings.Contains(hint, "sim.restore()") {
+		t.Fatalf("typed hint %q", hint)
+	}
+	if hint := disabledHint(typed, ""); hint == "" || !strings.Contains(hint, "sim.restore()") {
+		t.Fatalf("typed unnamed hint %q", hint)
+	}
+	if wrapped := r.disabledAware("android", "com.android.chrome", typed); !errors.Is(wrapped, sdk.ErrPackageDisabled) {
+		t.Fatalf("wrapped typed error should still match ErrPackageDisabled: %v", wrapped)
 	}
 }
 

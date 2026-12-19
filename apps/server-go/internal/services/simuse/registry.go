@@ -457,10 +457,20 @@ func trimRepeatedJSError(err error) error {
 	return errors.New(msg)
 }
 
-// disabledHint reports a slim-disabled package failure (no typed sdk error):
-// a best-effort match on the washed adb error naming the package as disabled.
+// disabledHint names the restore step for a slim-disabled package failure.
+// The typed sdk.ErrPackageDisabled is preferred; the string match is only a
+// fallback for errors the SDK did not wrap.
 func disabledHint(err error, pkg string) string {
-	if err == nil || pkg == "" {
+	if err == nil {
+		return ""
+	}
+	if errors.Is(err, sdk.ErrPackageDisabled) {
+		if pkg != "" {
+			return pkg + " is disabled (slim boot); call sim.restore() or reboot without slim"
+		}
+		return "a package is disabled (slim boot); call sim.restore() or reboot without slim"
+	}
+	if pkg == "" {
 		return ""
 	}
 	msg := err.Error()
