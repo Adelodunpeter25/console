@@ -30,6 +30,11 @@ type bootOp struct {
 	workID   string
 	owner    string
 	label    string
+	platform string
+	reqID    string
+	slim     bool
+	serial   string
+	name     string
 }
 
 func (r *Runtime) Boot(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
@@ -41,12 +46,17 @@ func (r *Runtime) Boot(ctx context.Context, args map[string]any) (*jskernel.Resu
 	if err != nil {
 		return nil, err
 	}
+	slim := true
+	if v, ok := args["slim"].(bool); ok {
+		slim = v
+	}
 	c, err := r.sdkClient()
 	if err != nil {
 		return nil, err
 	}
 	if booted, err := c.IsBooted(ctx, platform, id); err == nil && booted {
-		return marshalResult(map[string]any{"booted": true, "note": "already booted"})
+		serial, name := liveDevice(c, platform, id)
+		return marshalResult(bootPayload(platform, serial, name, slim, true))
 	}
 	m := r.manager
 	key := platform + ":" + id
@@ -54,12 +64,15 @@ func (r *Runtime) Boot(ctx context.Context, args map[string]any) (*jskernel.Resu
 	op, joined := m.booting[key]
 	if !joined {
 		bctx, cancel := context.WithTimeout(context.Background(), bootTimeout)
-		op = &bootOp{done: make(chan struct{}), cancel: cancel, label: key}
+		op = &bootOp{done: make(chan struct{}), cancel: cancel, label: key, platform: platform, reqID: id, slim: slim}
 		m.booting[key] = op
 		go func() {
 			defer crashreport.Recover()
 			defer cancel()
-			err := c.BootWith(bctx, platform, id, sdk.BootOptions{Slim: true})
+			err := c.BootWith(bctx, platform, id, sdk.BootOptions{Slim: slim})
+			if err == nil {
+				op.serial, op.name = liveDevice(c, platform, id)
+			}
 			m.finishBoot(key, op, err)
 		}()
 	}
@@ -77,11 +90,45 @@ func (r *Runtime) Boot(ctx context.Context, args map[string]any) (*jskernel.Resu
 	return r.promoteBoot(op, key)
 }
 
+// liveDevice finds the booted device for a boot request (by ID or name) and
+// returns its live serial and name. Best-effort: empty strings on any failure.
+func liveDevice(c *sdk.Client, platform, id string) (string, string) {
+	devs, err := c.ListAll(context.Background())
+	if err != nil {
+		return "", ""
+	}
+	for _, d := range devs {
+		if d.Platform == platform && (d.ID == id || d.Name == id) && isBootedDevice(d) {
+			return d.ID, d.Name
+		}
+	}
+	return "", ""
+}
+
+// bootPayload is the success shape every boot path returns, so the agent
+// learns the live serial without a devices() call.
+func bootPayload(platform, serial, name string, slim bool, already bool) map[string]any {
+	out := map[string]any{"booted": true, "id": serial, "platform": platform, "slim": slim}
+	if serial == "" && name != "" {
+		out["id"] = name
+	}
+	if name != "" {
+		out["name"] = name
+	}
+	if already {
+		out["note"] = "already booted"
+	}
+	return out
+}
+
 func bootResult(op *bootOp) (*jskernel.Result, error) {
 	if op.err != nil {
 		return nil, fmt.Errorf("boot failed: %w", op.err)
 	}
-	return marshalResult(map[string]any{"booted": true})
+	if op.serial == "" && op.reqID != "" {
+		op.serial, op.name = op.reqID, op.reqID
+	}
+	return marshalResult(bootPayload(op.platform, op.serial, op.name, op.slim, false))
 }
 
 func (m *Manager) finishBoot(key string, op *bootOp, err error) {
@@ -100,7 +147,20 @@ func (m *Manager) finishBoot(key string, op *bootOp, err error) {
 	}
 	switch {
 	case err == nil:
-		_, _ = work.Complete(workID, owner, background.StatusCompleted, key+" is booted and ready; take a sim.snapshot() to continue.", "", nil)
+		serial, name := op.serial, op.name
+		if serial == "" {
+			serial = op.reqID
+		}
+		msg := key + " is booted and ready"
+		if serial != "" {
+			msg += " (id: " + serial
+			if name != "" {
+				msg += ", name: " + name
+			}
+			msg += fmt.Sprintf(", platform: %s, slim: %t)", op.platform, op.slim)
+		}
+		msg += "; take a sim.snapshot() to continue."
+		_, _ = work.Complete(workID, owner, background.StatusCompleted, msg, "", nil)
 	case errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled):
 		_, _ = work.Complete(workID, owner, background.StatusTimedOut, "", "boot of "+key+" did not finish: "+err.Error(), nil)
 	default:

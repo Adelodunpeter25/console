@@ -27,7 +27,11 @@ retrying. `print()` narrates; the final value is returned to you.
    waits up to 10 seconds. If the device is not ready by then it keeps booting
    in the background (Android can take minutes) and you get `background: true`:
    end your turn or do other work, and the session is woken when it is ready.
-   Do not poll `sim.devices()` in a loop.
+   Do not poll `sim.devices()` in a loop. On success boot returns the live
+   `id` (serial, e.g. emulator-5554), `name`, `platform` and `slim`.
+   Boot is slim by default (disables ~45 bloat packages incl. Chrome/Play
+   Store); pass `slim: false` to boot with everything enabled. After any
+   verb, `id` also accepts the device name; an exact ID wins.
 2. `sim.snapshot()` returns the accessibility tree as text, one element per
    line: `@e3 [button] "Login"`. Interactive elements come first.
 3. Act on a ref: `sim.tap({ref: "@e3"})`, `sim.fill({ref: "@e5", text: "me@x.com"})`,
@@ -65,7 +69,11 @@ Rules that matter:
 - iOS `press` supports home, lock, power, side and siri. back, menu, volume and
   app-switcher are Android only.
 - `sim.apps()` is iOS only. On Android, launch by package name.
-- Devices boot slimmed: Siri, iCloud, Maps, Photos analysis and similar
-  background services are disabled, so apps depending on them may not work.
+- Devices boot slimmed (`slim: true` by default): Siri, iCloud, Maps, Photos
+  analysis and similar background services are disabled, so apps depending on
+  them may not work. On Android slim also disables ~45 packages incl. Chrome
+  and the Play Store. If `sim.launch()` or `sim.open_url()` fails because a
+  package is disabled, call `sim.restore()` to re-enable them, or reboot
+  with `slim: false`.
 - `sim.open_url({url})` opens deep links on both platforms.
 - `swipe` takes device pixels (iOS: points); use it to scroll, then snapshot.

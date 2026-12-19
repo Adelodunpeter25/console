@@ -18,7 +18,7 @@ var (
 
 var deviceArgs = map[string]ArgSpec{
 	"platform": str(false, "ios or android; inferred from id, or from the only booted device"),
-	"id":       str(false, "device id from sim.devices(); defaults to the only booted device"),
+	"id":       str(false, "device id or name from sim.devices(); defaults to the only booted device"),
 }
 
 func withDevice(extra map[string]ArgSpec) map[string]ArgSpec {
@@ -38,10 +38,12 @@ func simCatalog() []methodDef {
 		{name: "describe", description: "Full argument docs for one method.", args: map[string]ArgSpec{"name": str(true, "method name, e.g. tap or sim.tap")}, handler: describeHandler},
 		{name: "doctor", description: "Which toolchains this machine has (Xcode/simctl, adb, emulator) and free disk space.", args: map[string]ArgSpec{}, handler: (*Runtime).Doctor},
 		{name: "devices", description: "Every simulator and emulator with platform, id, name and state (booted, booting, shutdown).", args: map[string]ArgSpec{}, handler: (*Runtime).Devices},
-		{name: "boot", description: "Boot a device and wait until it is ready (Android can take minutes). Returns immediately when already booted.", args: map[string]ArgSpec{
+		{name: "boot", description: "Boot a device and wait until it is ready (Android can take minutes). Returns immediately when already booted, with the live id and name. Slim by default; pass slim:false for everything enabled.", args: map[string]ArgSpec{
 			"platform": str(true, "ios or android"),
-			"id":       str(true, "device id from sim.devices()"),
+			"id":       str(true, "device id or name from sim.devices()"),
+			"slim":     boolean(false, "default true; disables ~45 bloat packages incl. Chrome/Play Store (Android) — sim.restore() re-enables them"),
 		}, handler: (*Runtime).Boot},
+		{name: "restore", description: "Re-enable the packages a slim boot disabled. Call this when launch or open_url fails on a disabled package.", args: withDevice(nil), handler: (*Runtime).Restore},
 		{name: "shutdown", description: "Power a device off.", args: withDevice(nil), handler: (*Runtime).Shutdown},
 		{name: "snapshot", description: "The accessibility tree as compact text: one line per element with a ref (@e3), role, label and value, interactive elements first. Take one before acting; refs expire after every action.", args: withDevice(map[string]ArgSpec{
 			"selector": str(false, "only elements matching e.g. text=Login,role=button (fields: id, text, label, role, ref)"),
@@ -108,9 +110,9 @@ func simCatalog() []methodDef {
 			"timeout_ms": num(false, "default 5000"),
 		}), handler: (*Runtime).Wait},
 		{name: "assert", description: "Throw unless a selector matches the current screen.", args: withDevice(map[string]ArgSpec{"selector": str(true, "selector such as text=Welcome")}), handler: (*Runtime).Assert},
-		{name: "open_url", description: "Open a URL or deep link on the device.", args: withDevice(map[string]ArgSpec{"url": str(true, "URL")}), handler: (*Runtime).OpenURL},
+		{name: "open_url", description: "Open a URL or deep link on the device. If it fails on a slim-disabled package, call sim.restore() or reboot without slim.", args: withDevice(map[string]ArgSpec{"url": str(true, "URL")}), handler: (*Runtime).OpenURL},
 		{name: "apps", description: "Installed apps with running state (iOS only).", args: withDevice(nil), handler: (*Runtime).Apps},
-		{name: "launch", description: "Launch an installed app by bundle id (iOS) or package name (Android).", args: withDevice(map[string]ArgSpec{"app": str(true, "bundle id or package")}), handler: (*Runtime).Launch},
+		{name: "launch", description: "Launch an installed app by bundle id (iOS) or package name (Android). If it fails disabled, call sim.restore() or reboot without slim.", args: withDevice(map[string]ArgSpec{"app": str(true, "bundle id or package")}), handler: (*Runtime).Launch},
 		{name: "terminate", description: "Stop a running app.", args: withDevice(map[string]ArgSpec{"app": str(true, "bundle id or package")}), handler: (*Runtime).Terminate},
 		{name: "install", description: "Install a .apk (Android) or .app directory (iOS).", args: withDevice(map[string]ArgSpec{"path": str(true, "absolute path to the package")}), handler: (*Runtime).Install},
 		{name: "uninstall", description: "Remove an installed app.", args: withDevice(map[string]ArgSpec{"app": str(true, "bundle id or package")}), handler: (*Runtime).Uninstall},
@@ -167,26 +169,17 @@ func (r *Runtime) sdkClient() (*sdk.Client, error) {
 
 // resolve picks the device an action targets: explicit, or the only booted one.
 func (r *Runtime) resolve(ctx context.Context, args map[string]any) (target, error) {
-	c, err := r.sdkClient()
+	devs, err := r.listDevices(ctx)
 	if err != nil {
 		return target{}, err
 	}
 	platform, id := strArg(args, "platform"), strArg(args, "id")
-	devs, err := c.ListAll(ctx)
-	if err != nil {
-		return target{}, err
-	}
 	if id != "" {
-		for _, d := range devs {
-			if d.ID == id && (platform == "" || d.Platform == platform) {
-				return target{d.Platform, d.ID}, nil
-			}
-		}
-		return target{}, fmt.Errorf("no device %q; call sim.devices() to list them", id)
+		return resolveByIDOrName(devs, platform, id)
 	}
 	var booted []sdk.Device
 	for _, d := range devs {
-		if (platform == "" || d.Platform == platform) && (d.State == "Booted" || d.State == "device") {
+		if (platform == "" || d.Platform == platform) && isBootedDevice(d) {
 			booted = append(booted, d)
 		}
 	}
@@ -201,6 +194,47 @@ func (r *Runtime) resolve(ctx context.Context, args map[string]any) (target, err
 		names[i] = fmt.Sprintf("%s (%s %s)", d.Name, d.Platform, d.ID)
 	}
 	return target{}, fmt.Errorf("%d devices are booted; pass id: %s", len(booted), strings.Join(names, ", "))
+}
+
+func (r *Runtime) listDevices(ctx context.Context) ([]sdk.Device, error) {
+	if r.listFn != nil {
+		return r.listFn(ctx)
+	}
+	c, err := r.sdkClient()
+	if err != nil {
+		return nil, err
+	}
+	return c.ListAll(ctx)
+}
+
+func isBootedDevice(d sdk.Device) bool { return d.State == "Booted" || d.State == "device" }
+
+// resolveByIDOrName matches an exact ID first (any state), then an exact Name
+// among booted devices, so the AVD name an agent booted by resolves to the
+// live serial (emulator-5554). A name shared by several booted devices errors.
+func resolveByIDOrName(devs []sdk.Device, platform, id string) (target, error) {
+	for _, d := range devs {
+		if d.ID == id && (platform == "" || d.Platform == platform) {
+			return target{d.Platform, d.ID}, nil
+		}
+	}
+	var named []sdk.Device
+	for _, d := range devs {
+		if d.Name == id && (platform == "" || d.Platform == platform) && isBootedDevice(d) {
+			named = append(named, d)
+		}
+	}
+	switch len(named) {
+	case 1:
+		return target{named[0].Platform, named[0].ID}, nil
+	case 0:
+		return target{}, fmt.Errorf("no device %q; call sim.devices() to list them", id)
+	}
+	ids := make([]string, len(named))
+	for i, d := range named {
+		ids[i] = d.ID
+	}
+	return target{}, fmt.Errorf("%d booted devices are named %q (%s); pass one of their ids", len(named), id, strings.Join(ids, ", "))
 }
 
 func (r *Runtime) Doctor(ctx context.Context, _ map[string]any) (*jskernel.Result, error) {
@@ -382,6 +416,7 @@ func nodeLines(nodes []sdk.AXNode) []string {
 
 // friendlyErr adds the next step to the typed sdk errors.
 func friendlyErr(err error) error {
+	err = trimRepeatedJSError(err)
 	hint := ""
 	switch {
 	case errors.Is(err, sdk.ErrRefExpired), errors.Is(err, sdk.ErrRefGenerationMismatch), errors.Is(err, sdk.ErrRefNotIssued):
@@ -401,6 +436,47 @@ func friendlyErr(err error) error {
 		return err
 	}
 	return fmt.Errorf("%w (%s)", err, hint)
+}
+
+// trimRepeatedJSError collapses a doubled "JavaScript error:" prefix.
+func trimRepeatedJSError(err error) error {
+	if err == nil {
+		return nil
+	}
+	msg := err.Error()
+	for strings.HasPrefix(msg, "JavaScript error: ") {
+		rest := strings.TrimPrefix(msg, "JavaScript error: ")
+		if !strings.HasPrefix(rest, "JavaScript error: ") {
+			break
+		}
+		msg = rest
+	}
+	if msg == err.Error() {
+		return err
+	}
+	return errors.New(msg)
+}
+
+// disabledHint reports a slim-disabled package failure (no typed sdk error):
+// a best-effort match on the washed adb error naming the package as disabled.
+func disabledHint(err error, pkg string) string {
+	if err == nil || pkg == "" {
+		return ""
+	}
+	msg := err.Error()
+	low := strings.ToLower(msg)
+	if strings.Contains(low, "disabled") && strings.Contains(msg, pkg) {
+		return fmt.Sprintf("%s is disabled (slim boot); call sim.restore() or reboot without slim", pkg)
+	}
+	if strings.Contains(low, "monkey") && strings.Contains(low, "no activities found") {
+		if strings.Contains(msg, pkg) {
+			return fmt.Sprintf("%s has no launchable activity — it may be disabled by a slim boot; call sim.restore() or reboot without slim", pkg)
+		}
+	}
+	if strings.Contains(low, "is disabled") {
+		return fmt.Sprintf("%s is disabled (slim boot); call sim.restore() or reboot without slim", pkg)
+	}
+	return ""
 }
 
 func (r *Runtime) Tap(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
@@ -574,7 +650,7 @@ func (r *Runtime) appAction(ctx context.Context, args map[string]any, field stri
 	defer unlock()
 	out, err := fn(c, t, v)
 	if err != nil {
-		return nil, err
+		return nil, friendlyErr(err)
 	}
 	if out == nil {
 		out = map[string]any{}
@@ -583,17 +659,90 @@ func (r *Runtime) appAction(ctx context.Context, args map[string]any, field stri
 	return marshalResult(out)
 }
 
+// disabledAware wraps an Android failure that names a disabled package with
+// the restore hint; iOS has no slim-disabled apps and passes through.
+func (r *Runtime) disabledAware(platform string, pkg string, err error) error {
+	if err == nil {
+		return nil
+	}
+	if platform == "android" {
+		if hint := disabledHint(err, pkg); hint != "" {
+			return fmt.Errorf("%s: %w", hint, err)
+		}
+	}
+	return friendlyErr(err)
+}
+
 func (r *Runtime) OpenURL(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
-	return r.appAction(ctx, args, "url", func(c *sdk.Client, t target, v string) (map[string]any, error) {
-		return nil, c.OpenURL(ctx, t.platform, t.id, v)
-	})
+	url, err := requireStr(args, "url")
+	if err != nil {
+		return nil, err
+	}
+	t, err := r.resolve(ctx, args)
+	if err != nil {
+		return nil, err
+	}
+	c, _ := r.sdkClient()
+	unlock := r.manager.lock(t.key())
+	defer unlock()
+	if err := c.OpenURL(ctx, t.platform, t.id, url); err != nil {
+		return nil, r.disabledAware(t.platform, urlPkgHint(url), err)
+	}
+	return marshalResult(map[string]any{"ok": true})
+}
+
+// urlPkgHint best-effort extracts a package from a URL's scheme for the
+// disabled-package hint; empty means no package is named.
+func urlPkgHint(url string) string {
+	if i := strings.Index(url, "://"); i > 0 {
+		return url[:i]
+	}
+	if i := strings.Index(url, ":"); i > 0 {
+		return url[:i]
+	}
+	return ""
 }
 
 func (r *Runtime) Launch(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
-	return r.appAction(ctx, args, "app", func(c *sdk.Client, t target, v string) (map[string]any, error) {
-		out, err := c.Launch(ctx, t.platform, t.id, v)
-		return map[string]any{"output": out}, err
-	})
+	app, err := requireStr(args, "app")
+	if err != nil {
+		return nil, err
+	}
+	t, err := r.resolve(ctx, args)
+	if err != nil {
+		return nil, err
+	}
+	c, _ := r.sdkClient()
+	unlock := r.manager.lock(t.key())
+	defer unlock()
+	out, err := c.Launch(ctx, t.platform, t.id, app)
+	if err != nil {
+		return nil, r.disabledAware(t.platform, app, err)
+	}
+	return marshalResult(map[string]any{"output": out, "ok": true})
+}
+
+func (r *Runtime) Restore(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
+	t, err := r.resolve(ctx, args)
+	if err != nil {
+		return nil, err
+	}
+	unlock := r.manager.lock(t.key())
+	defer unlock()
+	if r.restoreFn != nil {
+		if err := r.restoreFn(ctx, t.platform, t.id); err != nil {
+			return nil, err
+		}
+	} else {
+		c, err := r.sdkClient()
+		if err != nil {
+			return nil, err
+		}
+		if err := c.Restore(ctx, t.platform, t.id); err != nil {
+			return nil, err
+		}
+	}
+	return marshalResult(map[string]any{"restored": true, "id": t.id})
 }
 
 func (r *Runtime) Terminate(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
