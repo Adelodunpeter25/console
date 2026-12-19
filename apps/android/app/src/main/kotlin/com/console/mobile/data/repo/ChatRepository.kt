@@ -95,6 +95,10 @@ class ChatRepository(
         sessionId: String,
         value: String,
     ) {
+        if (value.isNotEmpty() && com.console.mobile.core.chat.isNewChatId(sessionId) && sessionId != floatingConsumedDraftId) {
+            floatingClearedAt = 0L
+            floatingConsumedDraftId = null
+        }
         chats.update(sessionId) {
             it.copy(
                 input = value,
@@ -134,6 +138,21 @@ class ChatRepository(
 
     /** Draft key to its session id and pending push job; the id is what a background flush re-pushes. */
     private val draftPushJobs = mutableMapOf<String, Pair<String, kotlinx.coroutines.Job>>()
+
+    /**
+     * When the floating draft was last consumed by a send. Pushes stamped from
+     * edits older than this are stood down: the debounced push armed by the
+     * last keystrokes rebuilds its timestamp when it fires, so without this it
+     * landed after the clear tombstone and the sent prompt came back in the
+     * next new chat. Typing again (or opening a fresh new chat) re-arms.
+     */
+    private var floatingClearedAt: Long = 0L
+
+    /** A fresh new chat may push its (possibly picks-only) draft again. */
+    fun rearmFloatingDraft() {
+        floatingClearedAt = 0L
+        floatingConsumedDraftId = null
+    }
 
     private fun draftKey(sessionId: String): String =
         if (com.console.mobile.core.chat
@@ -349,30 +368,65 @@ class ChatRepository(
         }
     }
 
-    fun clearFloatingDraft() {
+    fun clearFloatingDraft(consumedDraftId: String? = null, consumedText: String? = null) {
         draftPushJobs.remove(FLOATING_DRAFT_KEY)?.second?.cancel()
+        // The sent prompt's picks stay: only the text is dropped, so the next
+        // new chat still opens on the same server/project/model. The choices
+        // are captured from the consumed draft's view before commit discards
+        // it; without them the tombstone would also wipe the picks from the
+        // other device's next new chat.
+        val choices =
+            consumedDraftId
+                ?.takeIf { com.console.mobile.core.chat.isNewChatId(it) }
+                ?.let { buildFloatingChoices(it) }
+        // Stand down pushes armed by edits made up to this send; the matching
+        // text is remembered so the dispose flush of the consumed draft (same
+        // text, empty state) cannot re-push it either.
+        val now = System.currentTimeMillis()
+        floatingClearedAt = maxOf(floatingClearedAt, now)
+        floatingConsumedDraftId = consumedDraftId
         val apis = router.allApis()
         scope.launch {
             val draft =
                 console.v1.ChatDraft(
                     session_id = FLOATING_DRAFT_KEY,
                     text = "",
-                    updated_at = System.currentTimeMillis(),
+                    updated_at = now,
+                    floating = choices,
                 )
             // The draft follows the server the composer was opened on, which
             // can change before a send. A tombstone on one server would leave
-            // the old text on the other, so every saved server gets one.
+            // the old text on the other, so every saved server gets one. One
+            // failed put used to leave the sent prompt there forever, where
+            // the next new chat pulled it straight back.
             for (api in apis) {
-                try {
-                    val result = withContext(Dispatchers.IO) { api.putDraft(draft) }
-                    result.draft?.let { serverDrafts[FLOATING_DRAFT_KEY] = it }
-                } catch (_: Exception) {
+                var attempt = 0
+                while (true) {
+                    try {
+                        val result = withContext(Dispatchers.IO) { api.putDraft(draft) }
+                        result.draft?.let { serverDrafts[FLOATING_DRAFT_KEY] = it }
+                        break
+                    } catch (e: Exception) {
+                        attempt++
+                        if (attempt >= 3) {
+                            android.util.Log.w("ChatRepository", "Clearing the sent floating draft failed", e)
+                            break
+                        }
+                        kotlinx.coroutines.delay(300L * attempt)
+                    }
                 }
             }
         }
     }
 
+    /** The new-chat draft a send consumed; its late flushes must not re-push. */
+    private var floatingConsumedDraftId: String? = null
+
     private suspend fun pushDraft(sessionId: String) {
+        // The dispose flush for a draft a send already consumed must not push
+        // again: its state is gone (or the sent text itself), and either way
+        // the write lands beside the clear tombstone.
+        if (sessionId == floatingConsumedDraftId) return
         val key = draftKey(sessionId)
         val isFloating =
             com.console.mobile.core.chat

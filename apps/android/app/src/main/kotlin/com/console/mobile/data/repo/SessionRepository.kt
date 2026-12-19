@@ -261,6 +261,7 @@ class SessionRepository(
             }
         newChatPicks.set(picks)
         sessions.setView(id, picks.toSessionView())
+        chatRepo.rearmFloatingDraft()
         chatRepo.loadDraft(id)
         return id
     }
@@ -320,6 +321,8 @@ class SessionRepository(
     data class CommitResult(
         val sessionId: String,
         val serverLaunched: Boolean,
+        /** The prompt the draft carried, for the plain path's explicit send. */
+        val prompt: String = "",
     )
 
     /**
@@ -460,10 +463,10 @@ class SessionRepository(
                 // The prompt runs server-side, so no local startRun will clear
                 // the cached draft. Drop it here or the image comes back in
                 // the next new chat's composer.
-                chatRepo.clearFloatingDraft()
+                chatRepo.clearFloatingDraft(consumedDraftId = draftId)
             }
             watchLaunch(created.id)
-            return CommitResult(created.id, serverLaunched = true)
+            return CommitResult(created.id, serverLaunched = true, prompt = prompt)
         }
         val created =
             withContext(Dispatchers.IO) {
@@ -498,20 +501,25 @@ class SessionRepository(
                 sessions.setView(created.id, sessions.getView(created.id).copy(thinkingLevel = view.thinkingLevel))
             }
             val draft = chats.get(draftId)
+            // The prompt travels to the send call explicitly (CommitResult.prompt)
+            // instead of sitting in the created chat's composer for it to clear:
+            // the composer is clean from the first frame, uploads still fold
+            // their @path mentions into the send, and a failed run POST hands
+            // the prompt back through the usual restore path.
             chats.update(created.id) {
                 it.copy(
-                    input = draft.input,
+                    input = "",
                     attachments = draftNow.attachments,
                     pendingFiles = draft.pendingFiles,
-                    draftUpdatedAt = draft.draftUpdatedAt,
+                    draftUpdatedAt = null,
                 )
             }
             discardNewChat(draftId)
             chats.remove(draftId)
-            chatRepo.clearFloatingDraft()
+            chatRepo.clearFloatingDraft(consumedDraftId = draftId)
         }
         if (view.boxPending) watchLaunch(created.id)
-        return CommitResult(created.id, serverLaunched = false)
+        return CommitResult(created.id, serverLaunched = false, prompt = draftNow.input.trim())
     }
 
     /**

@@ -650,6 +650,41 @@ impl ConsoleDesktopApp {
         else {
             return;
         };
+        // Settling the chat on screen hands the pane to its next neighbour in
+        // the same project group (previous when it was last) instead of
+        // leaving an empty desk. Captured before the optimistic mark, which
+        // is what the visible list excludes.
+        let settle_replacement: Option<String> = if settled
+            && (self.selected_session_id.as_deref() == Some(session_id.as_str())
+                || self.focused_session_id().as_deref() == Some(session_id.as_str()))
+        {
+            let (merged_sessions, merged_projects, _) = self.merged_sidebar_data();
+            let project_of = |id: &str| -> Option<String> {
+                merged_sessions
+                    .iter()
+                    .find(|s| s.id == id)
+                    .and_then(|session| {
+                        merged_projects
+                            .iter()
+                            .find(|project| project.matches_session(session))
+                            .map(|project| project.id.clone())
+                    })
+            };
+            let own_project = project_of(&session_id);
+            let ids = self.visible_session_ids();
+            let pos = ids.iter().position(|id| id == &session_id);
+            let same_project = |id: &str| project_of(id) == own_project;
+            pos.and_then(|pos| {
+                ids[pos + 1..]
+                    .iter()
+                    .find(|id| same_project(id))
+                    .or_else(|| ids[..pos].iter().rev().find(|id| same_project(id)))
+            })
+            .cloned()
+            .filter(|id| id != &session_id)
+        } else {
+            None
+        };
         self.update_sessions(|sessions| {
             if let Some(session) = sessions.iter_mut().find(|session| session.id == session_id) {
                 session.settled_at = if settled {
@@ -680,6 +715,7 @@ impl ConsoleDesktopApp {
                 Ok(()) => {
                     if settled {
                         let sid = session_id.clone();
+                        let replacement = settle_replacement.clone();
                         let _ = cx.update(|cx| {
                             if let Some(app) = entity.upgrade() {
                                 app.update(cx, |this, cx| {
@@ -688,6 +724,19 @@ impl ConsoleDesktopApp {
                                     // just the chat tab: splits, terminals and
                                     // browsers go with it.
                                     this.sweep_dead_workspaces(cx);
+                                    // Only when closing left the pane without a
+                                    // chat (a sibling tab may already have taken
+                                    // it) does the captured neighbour open, so
+                                    // settling some other chat never steals focus.
+                                    if let Some(next_id) = replacement
+                                        && this.selected_session_id.as_deref() != Some(next_id.as_str())
+                                        && this
+                                            .selected_session_id
+                                            .as_deref()
+                                            .is_none_or(|selected| selected == sid)
+                                    {
+                                        this.select_and_open_session(next_id, cx);
+                                    }
                                     cx.notify();
                                 });
                             }

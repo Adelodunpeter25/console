@@ -154,8 +154,28 @@ impl ConsoleDesktopApp {
     /// it, so every configured server gets one and the next open cannot pull
     /// the sent prompt back.
     pub(crate) fn clear_floating_draft(&mut self, cx: &mut Context<Self>) {
+        // The sent prompt's picks stay: only the text is dropped, so the next
+        // card still opens on the same project/model. Keeping the choices in
+        // the tombstone also stops this device re-adopting its own sent text
+        // from a stale server copy as fresh choices.
+        let choices = self
+            .drafts
+            .get(FLOATING_KEY)
+            .and_then(|draft| draft.floating.clone());
         self.drafts.remove(FLOATING_KEY);
         self.sidebar_draft_ids.remove(FLOATING_KEY);
+        // Stand down any debounced push armed by the last keystrokes: it
+        // rebuilds its draft (and timestamp) when it fires, so without this
+        // it would land after the tombstone and resurrect the sent prompt.
+        let generation = self
+            .draft_push_generations
+            .get(FLOATING_KEY)
+            .copied()
+            .unwrap_or(0)
+            .wrapping_add(1);
+        self.draft_push_generations
+            .insert(FLOATING_KEY.to_string(), generation);
+        self.drafts_push_pending.remove(FLOATING_KEY);
         let mut clients: Vec<_> = self
             .environments
             .iter()
@@ -175,11 +195,26 @@ impl ConsoleDesktopApp {
             mentions: Vec::new(),
             comments: Vec::new(),
             updated_at: chrono::Utc::now().timestamp_millis(),
-            floating: None,
+            floating: choices,
         };
         cx.spawn(async move |_, _| {
             for client in clients {
-                let _ = client.drafts.put(&draft).await;
+                // One failed put used to leave the sent prompt on that server
+                // forever, where the next open pulled it straight back.
+                for attempt in 0..3 {
+                    match client.drafts.put(&draft).await {
+                        Ok(_) => break,
+                        Err(error) => {
+                            log::warn!(
+                                "Clearing the sent floating draft failed (attempt {}): {error:#}",
+                                attempt + 1
+                            );
+                            if attempt < 2 {
+                                tokio::time::sleep(Duration::from_millis(300)).await;
+                            }
+                        }
+                    }
+                }
             }
         })
         .detach();

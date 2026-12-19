@@ -675,8 +675,8 @@ fun ChatScreen(
                                                     // A box/worktree launch runs the prompt
                                                     // server-side once its folder exists; only
                                                     // a plain chat sends its message from here.
-                                                    if (!result.serverLaunched) {
-                                                        AppContainer.chatRepository.sendMessage(result.sessionId)
+                                                    if (!result.serverLaunched && result.prompt.isNotBlank()) {
+                                                        AppContainer.chatRepository.sendMessage(result.sessionId, promptOverride = result.prompt)
                                                     }
                                                 } catch (e: Exception) {
                                                     com.console.mobile.ui.components.confirmAlert(
