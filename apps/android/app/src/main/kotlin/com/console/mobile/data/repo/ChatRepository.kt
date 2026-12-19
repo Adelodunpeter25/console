@@ -305,13 +305,11 @@ class ChatRepository(
                 .filter { it.request_id !in answeredQuestionIds }
                 .map { PendingQuestion(it.toUi()) }
         chats.update(sessionId) {
-            val mergedQuestions =
-                (it.pendingQuestions + bootstrapQuestions)
-                    .distinctBy { q -> q.request.requestId }
             it.copy(
                 backgroundWork = if (it.backgroundWork == b.backgroundWork) it.backgroundWork else b.backgroundWork,
                 queuedPrompt = b.queuedPrompts.firstOrNull(),
-                pendingQuestions = if (bootstrapQuestions.isNotEmpty()) mergedQuestions else it.pendingQuestions,
+                // The server's list is authoritative: a missed questionResolved must not leave a stale prompt.
+                pendingQuestions = bootstrapQuestions,
             )
         }
         if (bootstrapQuestions.isNotEmpty()) {
@@ -1394,6 +1392,8 @@ class ChatRepository(
     }
 
     /** Drop a run stream that may have died silently while backgrounded and resume from its cursor. */
+    fun hasPendingQuestions(sessionId: String): Boolean = chats.get(sessionId).pendingQuestions.isNotEmpty()
+
     fun reattachRun(sessionId: String) {
         val controller = controllers[sessionId]?.takeIf { it.isActive } ?: return
         controller.attach(controller.lastSeqValue ?: 0, streamClient)

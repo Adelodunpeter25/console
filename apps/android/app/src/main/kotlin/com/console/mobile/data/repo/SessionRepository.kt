@@ -1103,11 +1103,20 @@ class SessionRepository(
      */
     fun applyRemoteSessionHeader(header: SessionHeader) {
         applyHeader(header.id, header)
+        if (header.status == "needs_attention" || chatRepo.hasPendingQuestions(header.id)) {
+            refreshQuestions(header.id)
+        }
         if (header.status == "working") {
             refreshOpenChat(header.id)
         } else if (chatRepo.isRunning(header.id)) {
             settleIfStale(header.id)
         }
+    }
+
+    /** A missed question or resolution is only recoverable from the server's pending list. */
+    private fun refreshQuestions(sessionId: String) {
+        if (appState.state.value.selectedSessionId != sessionId) return
+        scope.launch { loadBootstrap(sessionId) }
     }
 
     /** The app returned to the foreground: the open chat's stream and transcript may be stale. */
@@ -1119,7 +1128,7 @@ class SessionRepository(
             return
         }
         scope.launch {
-            val header = loadDetail(sessionId) ?: return@launch
+            val header = loadBootstrap(sessionId) ?: loadDetail(sessionId) ?: return@launch
             if (header.status == "working") {
                 if (chatRepo.isRunning(sessionId)) chatRepo.reattachRun(sessionId) else chatRepo.attachServerRun(sessionId)
             } else if (chatRepo.isRunning(sessionId)) {
