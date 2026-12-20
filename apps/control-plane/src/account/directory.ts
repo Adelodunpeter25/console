@@ -15,6 +15,7 @@ export class Directory extends DurableObject {
 			CREATE TABLE IF NOT EXISTS emails (email TEXT PRIMARY KEY, account_id TEXT NOT NULL);
 			CREATE TABLE IF NOT EXISTS codes (code_hash TEXT PRIMARY KEY, account_id TEXT NOT NULL, expires_at INTEGER NOT NULL);
 			CREATE TABLE IF NOT EXISTS servers (server_id TEXT PRIMARY KEY, account_id TEXT NOT NULL);
+			CREATE TABLE IF NOT EXISTS relay_names (name TEXT PRIMARY KEY, server_id TEXT NOT NULL);
 			CREATE TABLE IF NOT EXISTS rate (key TEXT PRIMARY KEY, window_start INTEGER NOT NULL, count INTEGER NOT NULL);`);
 	}
 
@@ -62,6 +63,21 @@ export class Directory extends DurableObject {
 
 	lookupServer(serverId: string): string | null {
 		return this.ctx.storage.sql.exec<{ account_id: string }>("SELECT account_id FROM servers WHERE server_id = ?", serverId).toArray()[0]?.account_id ?? null;
+	}
+
+	/** Claims a relay name for a server. False when another server owns it. */
+	claimRelayName(name: string, serverId: string): boolean {
+		return this.ctx.storage.sql.exec(
+			"INSERT OR IGNORE INTO relay_names (name, server_id) VALUES (?, ?)",
+			name, serverId).rowsWritten > 0;
+	}
+
+	releaseRelayName(name: string, serverId: string): void {
+		this.ctx.storage.sql.exec("DELETE FROM relay_names WHERE name = ? AND server_id = ?", name, serverId);
+	}
+
+	relayNameOwner(name: string): string | null {
+		return this.ctx.storage.sql.exec<{ server_id: string }>("SELECT server_id FROM relay_names WHERE name = ?", name).toArray()[0]?.server_id ?? null;
 	}
 
 	private async keys(): Promise<{ pub: PublicKey; priv: JsonWebKey }> {

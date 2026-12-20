@@ -22,7 +22,9 @@ var (
 )
 
 // Credential is what enrollment leaves on disk (0600). The secret never leaves
-// the machine: the control plane only ever saw its hash.
+// the machine: the control plane only ever saw its hash. The relay binding is
+// kept here too, so a restarted server resumes its tunnel without registering
+// again, and so the relay can tell a returning server from a new claim.
 type Credential struct {
 	API          string `json:"api"`
 	AccountID    string `json:"accountId,omitempty"`
@@ -30,6 +32,8 @@ type Credential struct {
 	Secret       string `json:"secret"`
 	Account      string `json:"account"`
 	TokenVersion int    `json:"tokenVersion"`
+	RelayName    string `json:"relayName,omitempty"`
+	RelayToken   string `json:"relayToken,omitempty"`
 }
 
 // ErrNotEnrolled is returned when no credential exists.

@@ -1,5 +1,11 @@
 import { env } from "cloudflare:workers";
 import { generateName, validName } from "./names.ts";
+import {
+	authenticateServer,
+	claimServerRelay,
+	releaseServerRelay,
+	serverRelayBinding,
+} from "../account/routes.ts";
 
 async function sha256Hex(s: string): Promise<string> {
 	const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
@@ -33,6 +39,11 @@ async function claim(name: string, token: string, hint?: DurableObjectLocationHi
 }
 
 async function register(request: Request, origin: string): Promise<Response> {
+	// Only an enrolled server may claim a name, authenticated by its server
+	// secret. The name then belongs to that server until it releases it.
+	const auth = await authenticateServer(request);
+	if (!auth) return Response.json({ error: "server credentials required" }, { status: 401 });
+
 	let want: string | undefined;
 	try {
 		const body = (await request.json()) as { name?: unknown };
@@ -42,17 +53,43 @@ async function register(request: Request, origin: string): Promise<Response> {
 	const hint = hintFor((request as Request & { cf?: IncomingRequestCfProperties }).cf);
 	const bytes = crypto.getRandomValues(new Uint8Array(32));
 	const token = btoa(String.fromCharCode(...bytes)).replace(/[+/=]/g, (c) => ({ "+": "-", "/": "_", "=": "" })[c]!);
+	const tokenHash = await sha256Hex(token);
+
+	// A server that already holds a name keeps it: re-issue its token rather
+	// than allocating a second name. Existing tunnels keep working because
+	// the Tunnel DO still keys on the old token until the server reconnects
+	// with the new one — so only re-claim when the tunnel is actually gone.
+	const held = await serverRelayBinding(auth.accountId, auth.serverId);
+	if (held && (want === undefined || want === held.name)) {
+		if (validName(held.name)) {
+			const c = await claim(held.name, token, hint);
+			if (c.ok) {
+				await claimServerRelay(auth.accountId, auth.serverId, held.name, tokenHash);
+				return Response.json({ name: held.name, token, url: `${origin}/${held.name}`, hint, colo: c.colo });
+			}
+			// Tunnel still owned by the old token: tell the server to keep
+			// using the identity it already has instead of rotating silently.
+			return Response.json({ error: "already registered", name: held.name }, { status: 409 });
+		}
+		await releaseServerRelay(auth.accountId, auth.serverId, held.name);
+	}
 
 	if (want !== undefined) {
 		if (!validName(want)) return Response.json({ error: "invalid name: use 3-32 lowercase letters, digits or dashes" }, { status: 400 });
 		const c = await claim(want, token, hint);
 		if (!c.ok) return Response.json({ error: "name taken" }, { status: 409 });
+		if (!(await claimServerRelay(auth.accountId, auth.serverId, want, tokenHash))) {
+			return Response.json({ error: "name taken" }, { status: 409 });
+		}
 		return Response.json({ name: want, token, url: `${origin}/${want}`, hint, colo: c.colo });
 	}
 	for (let i = 0; i < 8; i++) {
 		const name = generateName();
 		const c = await claim(name, token, hint);
-		if (c.ok) return Response.json({ name, token, url: `${origin}/${name}`, hint, colo: c.colo });
+		if (c.ok) {
+			if (!(await claimServerRelay(auth.accountId, auth.serverId, name, tokenHash))) continue;
+			return Response.json({ name, token, url: `${origin}/${name}`, hint, colo: c.colo });
+		}
 	}
 	return Response.json({ error: "could not allocate a name, retry" }, { status: 503 });
 }

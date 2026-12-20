@@ -82,7 +82,26 @@ wss.on("connection", (s) => s.on("message", (m, bin) => s.send(m, { binary: bin 
 await new Promise((r) => local.listen(0, r));
 const port = local.address().port;
 
-const reg = await (await fetch(`${base}/register`, { method: "POST", body: "{}" })).json();
+// Enrolled registration setup: /register now requires a server credential.
+var callRelay = async (path, method, body, token) => {
+	const r = await fetch(base + path, { method, headers: { "content-type": "application/json", ...(token ? { authorization: "Bearer " + token } : {}) }, body: body && JSON.stringify(body) });
+	return { status: r.status, json: await r.json().catch(() => ({})) };
+};
+var shaRelay = async (v) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(v))), (b) => b.toString(16).padStart(2, "0")).join("");
+var emailR = `smoke-relay-${Date.now()}@example.com`;
+await callRelay("/v1/auth/signup", "POST", { email: emailR, password: "hunter2hunter2", display_name: "Relay" });
+var loginR = await callRelay("/v1/auth/login", "POST", { email: emailR, password: "hunter2hunter2" });
+var codeR = (await callRelay("/v1/app/enroll-codes", "POST", {}, loginR.json.token)).json.code;
+var secretR = "r".repeat(40);
+var redR = await callRelay("/v1/enroll/code", "POST", { code: codeR, secret_hash: await shaRelay(secretR), machine_name: "relaybox", platform: "linux" });
+var relayAuthHeaders = { authorization: `Bearer ${redR.json.account_id}.${redR.json.server_id}.${secretR}` };
+var anonReg = await fetch(`${base}/register`, { method: "POST", body: "{}" });
+var anonJson = await anonReg.json().catch(() => ({}));
+if (anonReg.status !== 401) { console.error("FAIL anonymous /register refused", anonReg.status, anonJson); process.exit(1); }
+console.log("ok   anonymous /register refused");
+var regResp = await fetch(`${base}/register`, { method: "POST", body: "{}", headers: relayAuthHeaders });
+if (regResp.status !== 200) { console.error("FAIL enrolled register", regResp.status, await regResp.text()); process.exit(1); }
+var reg = await regResp.json();
 reg.id = reg.name;
 console.log("registered", reg.url);
 
@@ -154,14 +173,14 @@ const code = await new Promise((res) => { bad.on("unexpected-response", (_q, s) 
 check("bad token rejected", code === 403, String(code));
 
 const mine = `smoke-${Math.random().toString(36).slice(2, 8)}`;
-r = await fetch(`${base}/register`, { method: "POST", body: JSON.stringify({ name: mine }) });
+r = await fetch(`${base}/register`, { method: "POST", body: JSON.stringify({ name: mine }), headers: relayAuthHeaders });
 j = await r.json();
 check("custom name", r.status === 200 && j.url === `${base}/${mine}`, JSON.stringify(j));
-r = await fetch(`${base}/register`, { method: "POST", body: JSON.stringify({ name: mine }) });
-check("duplicate name -> 409", r.status === 409);
-r = await fetch(`${base}/register`, { method: "POST", body: JSON.stringify({ name: "Bad Name!" }) });
+r = await fetch(`${base}/register`, { method: "POST", body: JSON.stringify({ name: mine }), headers: relayAuthHeaders });
+check("duplicate name -> conflict", r.status === 409, String(r.status));
+r = await fetch(`${base}/register`, { method: "POST", body: JSON.stringify({ name: "Bad Name!" }), headers: relayAuthHeaders });
 check("invalid name -> 400", r.status === 400);
-r = await fetch(`${base}/register`, { method: "POST", body: JSON.stringify({ name: "connect" }) });
+r = await fetch(`${base}/register`, { method: "POST", body: JSON.stringify({ name: "connect" }), headers: relayAuthHeaders });
 check("reserved name -> 400", r.status === 400);
 r = await fetch(port_url, { redirect: "manual" });
 check("no trailing slash redirects", r.status === 308);

@@ -30,6 +30,7 @@ function withAddress<T extends { node_id: string; public_url: string }>(s: T) {
 	return { ...s, base_url: iroh || s.public_url, iroh_url: iroh, relay_url: s.public_url };
 }
 
+
 /** Startup view of a server: only what token minting needs to match an address. */
 function withStartupAddress(s: { id: string; node_id: string; public_url: string }) {
 	const iroh = NODE_ID_RE.test(s.node_id) ? `console-iroh://${s.node_id}` : "";
@@ -206,6 +207,34 @@ async function appRoutes(request: Request, pathname: string): Promise<Response> 
 		return ok({ token, expires_at: (now + TOKEN_TTL_S) * 1000 });
 	}
 	return fail(404, "not_found", "No such route.");
+}
+
+/** Verifies a server credential without side effects. */
+export async function authenticateServer(request: Request): Promise<{ accountId: string; serverId: string } | undefined> {
+	const m = /^Bearer\s+(?:([0-9a-f-]{36})\.)?([0-9a-f]+)\.(\S+)$/i.exec(request.headers.get('authorization') ?? '');
+	if (!m) return undefined;
+	const accountId = m[1] ?? (await directory().lookupServer(m[2]!));
+	if (!accountId) return undefined;
+	const ok = await account(accountId).verifyServer(m[2]!, m[3]!);
+	return ok ? { accountId, serverId: m[2]! } : undefined;
+}
+
+/** The relay binding a server holds, for /register and the migration checks. */
+export async function serverRelayBinding(accountId: string, serverId: string): Promise<{ name: string; tokenHash: string } | undefined> {
+	const row = await account(accountId).relayIdentity(serverId);
+	if (!row || !row.relay_name) return undefined;
+	return { name: row.relay_name, tokenHash: row.relay_token_hash };
+}
+
+export async function claimServerRelay(accountId: string, serverId: string, name: string, tokenHash: string): Promise<boolean> {
+	if (!(await directory().claimRelayName(name, serverId))) return false;
+	await account(accountId).bindRelay(serverId, name, tokenHash);
+	return true;
+}
+
+export async function releaseServerRelay(accountId: string, serverId: string, name: string): Promise<void> {
+	await directory().releaseRelayName(name, serverId);
+	await account(accountId).unbindRelay(serverId);
 }
 
 export async function handleAccount(request: Request): Promise<Response | undefined> {

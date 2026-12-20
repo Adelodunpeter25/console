@@ -62,6 +62,10 @@ export class Account extends DurableObject {
 				platform TEXT NOT NULL, ip TEXT NOT NULL, check_code TEXT NOT NULL, created_at INTEGER NOT NULL,
 				expires_at INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending', server_id TEXT
 			);`);
+		// Pre-column installs: add the relay binding columns once tables exist.
+		const cols = this.ctx.storage.sql.exec<{ name: string }>("PRAGMA table_info(servers)").toArray().map((r) => r.name);
+		if (!cols.includes("relay_name")) this.ctx.storage.sql.exec("ALTER TABLE servers ADD COLUMN relay_name TEXT NOT NULL DEFAULT ''");
+		if (!cols.includes("relay_token_hash")) this.ctx.storage.sql.exec("ALTER TABLE servers ADD COLUMN relay_token_hash TEXT NOT NULL DEFAULT ''");
 	}
 
 	private profile(): Profile | undefined {
@@ -126,6 +130,28 @@ export class Account extends DurableObject {
 	}
 
 	/** Creates the server record. `secretHash` is the sha256 of a secret the server generated itself. */
+	/** The relay identity a server registered, once it claims one. */
+	relayIdentity(serverId: string): { relay_name: string; relay_token_hash: string } | undefined {
+		return this.ctx.storage.sql
+			.exec<{ relay_name: string; relay_token_hash: string }>(
+				"SELECT relay_name, relay_token_hash FROM servers WHERE id = ?", serverId)
+			.toArray()[0];
+	}
+
+	/** Records a server's relay claim. The token arrives already hashed. */
+	bindRelay(serverId: string, name: string, tokenHash: string): void {
+		this.ctx.storage.sql.exec(
+			"UPDATE servers SET relay_name = ?, relay_token_hash = ? WHERE id = ?",
+			name, tokenHash, serverId);
+	}
+
+	/** Clears a dead relay claim, e.g. after the tunnel lost its name. */
+	unbindRelay(serverId: string): void {
+		this.ctx.storage.sql.exec(
+			"UPDATE servers SET relay_name = '', relay_token_hash = '' WHERE id = ?",
+			serverId);
+	}
+
 	createServer(name: string, platform: string, secretHash: string): string {
 		const id = crypto.randomUUID().replaceAll("-", "").slice(0, 12);
 		this.ctx.storage.sql.exec(
@@ -158,6 +184,15 @@ export class Account extends DurableObject {
 		if (r.rowsWritten === 0) return false;
 		this.ctx.storage.sql.exec("UPDATE accounts SET token_version = token_version + 1");
 		return true;
+	}
+
+	/** Verifies a server secret without touching any heartbeat state. */
+	async verifyServer(id: string, secret: string): Promise<boolean> {
+		const row = this.ctx.storage.sql
+			.exec<{ secret_hash: string; revoked_at: number | null }>(
+				"SELECT secret_hash, revoked_at FROM servers WHERE id = ?", id)
+			.toArray()[0];
+		return !!row && !row.revoked_at && row.secret_hash === (await sha256Hex(secret));
 	}
 
 	async heartbeat(id: string, secret: string, info: { name: string; node_id: string; public_url: string; version: string }) {

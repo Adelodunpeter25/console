@@ -17,6 +17,8 @@ import (
 	"net/url"
 	"sync"
 	"time"
+
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/cloudauth"
 )
 
 // DefaultAPI is the hosted relay.
@@ -43,6 +45,11 @@ type Manager struct {
 	HTTPClient *http.Client
 	// Logger receives events. Optional.
 	Logger *slog.Logger
+	// Credentials returns this server's enrollment (for /register auth) and
+	// remembers its relay binding. Nil means no account: registration is
+	// refused until the server is enrolled.
+	Credentials   func() *cloudauth.Credential
+	RememberRelay func(name, token string) error
 
 	// OnReady is called once the tunnel has its public URL.
 	OnReady func(url string)
@@ -106,6 +113,18 @@ func (m *Manager) Start(ctx context.Context) error {
 	if err != nil {
 		m.log().Warn("the saved relay identity is unreadable, registering again", "error", err)
 		_ = store.Clear()
+		identity = nil
+	}
+	// The account credential is the source of truth for the relay binding:
+	// a restarted server resumes the name its account holds, and a tunnel
+	// file from before enrollment does not count.
+	var cred *cloudauth.Credential
+	if m.Credentials != nil {
+		cred = m.Credentials()
+	}
+	if cred != nil && cred.RelayName != "" && cred.RelayToken != "" {
+		identity = &Identity{Name: cred.RelayName, URL: api.String() + "/" + cred.RelayName, API: api.String(), Token: cred.RelayToken}
+	} else {
 		identity = nil
 	}
 	// A stored identity for another relay is no use here.
@@ -179,6 +198,9 @@ func (m *Manager) supervise(ctx context.Context, store Store) {
 			// The relay no longer accepts our token, so the name is lost.
 			m.log().Warn("the relay no longer accepts this tunnel, registering a new one", "error", end.err)
 			_ = store.Clear()
+			if m.RememberRelay != nil {
+				_ = m.RememberRelay("", "")
+			}
 			next, err := m.registerLoop(ctx, store, &attempt)
 			if err != nil {
 				return
