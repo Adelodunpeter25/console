@@ -65,7 +65,7 @@ scripts/harness start --port 3200 --desktop-route 'chat:<session-id>' --desktop-
 scripts/harness start --port 3200 --desktop-project /path/to/repo --desktop-env RUST_LOG=debug
 ```
 
-- `--desktop-route R`: sets `CONSOLE_HARNESS_ROUTE`. After pairing and about 2.5 s for lists to load, the app jumps to `chat:<id>`, `settings[:<tab>]`, `usage`, `pullrequests`, `files`, `terminal` or `changes`. Unknown values are logged and ignored. `terminal`, `files` and `changes` need a project or chat selected first.
+- `--desktop-route R`: sets `CONSOLE_HARNESS_ROUTE`. After pairing and about 2.5 s for lists to load, the app jumps to `chat:<id>`, `settings[:<tab>]`, `usage`, `pullrequests`, `files`, `terminal`, `changes` or `snooze[:<session-id>]` (opens the custom snooze calendar modal on that chat, or the first seeded chat). Unknown values are logged and ignored. `terminal`, `files` and `changes` need a project or chat selected first.
 - `--desktop-theme light|dark`: sets `CONSOLE_THEME`, overriding the OS appearance at startup.
 - `--desktop-demo`: seeds three extra chats on top of the two default ones.
 - `--desktop-project PATH`: registers PATH (instead of the repo root) as the project and seeds the chats there.
@@ -79,6 +79,7 @@ By default, `start` seeds the isolated server with a realistic profile:
 - only `opencode-creds.json` and `devin-creds.json` are copied from `$HOME/.console` (override with `HARNESS_SEED_FROM`); no account registry is copied
 - the current repo (or `--desktop-project`) is registered as a project
 - two labeled sessions with transcript content are created
+- a dummy account session (`account.json`, 0600) + `/.account-migrated` marker in the desktop state dir, plus `CONSOLE_HARNESS_ACCOUNT=1` on the desktop launch, so the account-gated desktop lands in the app instead of stopping at the sign-in screen (the token is never sent anywhere; the harness profile uses device pairing, and the seeded dummy session is exempt from the control-plane 401 sign-out). It also seeds `state.json` with `onboarding.seen=true` so first-run panels do not cover screenshots.
 
 The harness pairs a private `harness-seed` device so seeding uses the real API. To add or replace a provider credential after startup:
 

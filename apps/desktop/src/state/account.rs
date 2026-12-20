@@ -126,7 +126,18 @@ pub async fn token_for_env(env_id: &str, url: &str, fallback: Option<String>) ->
 
 impl ConsoleDesktopApp {
     pub fn is_signed_in(&self, cx: &gpui::App) -> bool {
+        // The harness seeds a dummy account session; its token was never
+        // issued, so a control-plane 401 would sign it out again. Treat it
+        // as signed in locally — the screen is for screenshots, not auth.
+        if std::env::var_os("CONSOLE_HARNESS_ACCOUNT").is_some() {
+            return true;
+        }
         self.account.read(cx).session.is_some()
+    }
+
+    /// Harness only: a seeded dummy token must not be forgotten on a 401.
+    fn harness_account() -> bool {
+        std::env::var_os("CONSOLE_HARNESS_ACCOUNT").is_some()
     }
 
     /// One-time: servers paired before accounts existed are dropped, so only the
@@ -327,7 +338,7 @@ impl ConsoleDesktopApp {
     }
 
     fn account_failed(&mut self, error: anyhow::Error, cx: &mut Context<Self>) {
-        if account::is_unauthorized(&error) {
+        if account::is_unauthorized(&error) && !Self::harness_account() {
             self.forget_account(cx);
             return;
         }

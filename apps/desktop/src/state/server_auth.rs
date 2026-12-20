@@ -93,7 +93,8 @@ impl ConsoleDesktopApp {
     ///
     /// Runs after a short delay so the session and project lists have loaded;
     /// accepts chat:<id>, settings[:<tab>], files, terminal, changes,
-    /// pullrequests and usage. Unknown values are ignored.
+    /// pullrequests, usage and snooze[:<session-id>] (the custom snooze
+    /// calendar modal, for screenshots). Unknown values are ignored.
     fn schedule_launch_route(
         &mut self,
         window_handle: gpui::AnyWindowHandle,
@@ -129,6 +130,16 @@ impl ConsoleDesktopApp {
         };
         match name.to_ascii_lowercase().as_str() {
             "chat" if !arg.is_empty() => self.select_and_open_session(arg.to_string(), cx),
+            "snooze" => {
+                let session_id = if arg.is_empty() {
+                    self.sessions_iter().next().map(|s| s.id.clone())
+                } else {
+                    Some(arg.to_string())
+                };
+                if let Some(session_id) = session_id {
+                    self.open_snooze_custom(session_id, window, cx);
+                }
+            }
             "settings" => {
                 let tab = match arg.to_ascii_lowercase().as_str() {
                     "providers" => SettingsTab::Providers,
