@@ -1,0 +1,141 @@
+package com.console.mobile.data.repo
+
+import com.console.mobile.core.util.resolveReachableUrl
+import com.console.mobile.data.account.AccountApi
+import com.console.mobile.data.account.AccountException
+import com.console.mobile.data.account.AccountProfile
+import com.console.mobile.data.account.AccountServer
+import com.console.mobile.data.account.AccountSession
+import com.console.mobile.data.account.EnrollCode
+import com.console.mobile.data.account.PendingEnrollment
+import com.console.mobile.data.local.AccountStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.util.concurrent.ConcurrentHashMap
+
+private class CachedToken(val token: String, val expiresAt: Long)
+
+/**
+ * The Console account on this device: sign-in, the server list, and the
+ * short-lived tokens servers accept. Everything here talks to the control plane
+ * directly, so none of it needs a server to be reachable first.
+ */
+class AccountRepository(
+    private val api: AccountApi,
+    private val store: AccountStore,
+    private val probeClient: OkHttpClient,
+) {
+    private val _session = MutableStateFlow(store.session())
+    val session: StateFlow<AccountSession?> = _session
+
+    private val _servers = MutableStateFlow<List<AccountServer>>(emptyList())
+    val servers: StateFlow<List<AccountServer>> = _servers
+
+    private val tokens = ConcurrentHashMap<String, CachedToken>()
+
+    val profile: AccountProfile? get() = _session.value?.profile
+
+    suspend fun signUp(email: String, password: String, displayName: String): AccountProfile =
+        withContext(Dispatchers.IO) {
+            api.signUp(email, password, displayName)
+            signInBlocking(email, password).profile
+        }
+
+    suspend fun signIn(email: String, password: String): AccountProfile =
+        withContext(Dispatchers.IO) { signInBlocking(email, password).profile }
+
+    private fun signInBlocking(email: String, password: String): AccountSession {
+        val s = api.signIn(email, password)
+        store.save(s)
+        _session.value = s
+        return s
+    }
+
+    suspend fun signOut() =
+        withContext(Dispatchers.IO) {
+            val token = _session.value?.token
+            if (token != null) runCatching { api.signOut(token) }
+            clearLocal()
+        }
+
+    private fun clearLocal() {
+        store.clear()
+        tokens.clear()
+        _session.value = null
+        _servers.value = emptyList()
+    }
+
+    /** Runs [block] with the session token; a rejected session signs the device out. */
+    private fun <T> withToken(block: (String) -> T): T {
+        val token = _session.value?.token ?: throw AccountException("Sign in to continue.", "unauthorized", 401)
+        try {
+            return block(token)
+        } catch (e: AccountException) {
+            if (e.isUnauthorized) clearLocal()
+            throw e
+        }
+    }
+
+    suspend fun refreshServers(): List<AccountServer> =
+        withContext(Dispatchers.IO) { withToken { api.servers(it) }.also { _servers.value = it } }
+
+    suspend fun pendingEnrollments(): List<PendingEnrollment> = withContext(Dispatchers.IO) { withToken { api.pendingEnrollments(it) } }
+
+    suspend fun resolveEnrollment(
+        id: String,
+        approve: Boolean,
+        name: String = "",
+    ) = withContext(Dispatchers.IO) { withToken { api.resolveEnrollment(it, id, approve, name) } }
+
+    suspend fun createEnrollCode(): EnrollCode = withContext(Dispatchers.IO) { withToken { api.createEnrollCode(it) } }
+
+    suspend fun renameServer(
+        id: String,
+        name: String,
+    ) = withContext(Dispatchers.IO) { withToken { api.renameServer(it, id, name) } }
+
+    suspend fun revokeServer(id: String) =
+        withContext(Dispatchers.IO) {
+            withToken { api.revokeServer(it, id) }
+            tokens.remove(id)
+            Unit
+        }
+
+    /** The account server whose address is [url], if any. */
+    fun serverForUrl(url: String): AccountServer? {
+        val key = url.trim().trimEnd('/').lowercase()
+        return _servers.value.firstOrNull { s -> s.addresses.any { it.trimEnd('/').lowercase() == key } }
+    }
+
+    /**
+     * A token for the account server at [url], or null when [url] is not one of
+     * them. Blocking: it is called from a request thread. A token is reused
+     * until a minute before it expires.
+     */
+    fun tokenForUrl(url: String): String? {
+        val server = serverForUrl(url) ?: return null
+        val now = System.currentTimeMillis()
+        tokens[server.id]?.takeIf { it.expiresAt - now > 60_000 }?.let { return it.token }
+        return runCatching {
+            withToken { api.serverToken(it, server.id) }.also { (t, exp) -> tokens[server.id] = CachedToken(t, exp) }.first
+        }.getOrNull()
+    }
+
+    /**
+     * The address to use for [server]: iroh when it answers, otherwise the relay.
+     * Null when neither answers, so the caller can say the server is offline.
+     */
+    suspend fun reachableAddress(server: AccountServer): String? =
+        withContext(Dispatchers.IO) { server.addresses.firstOrNull { healthy(it) } }
+
+    private fun healthy(address: String): Boolean =
+        runCatching {
+            val base = resolveReachableUrl(address, onFailure = null).trimEnd('/')
+            val call = probeClient.newBuilder().callTimeout(4, java.util.concurrent.TimeUnit.SECONDS).build()
+            call.newCall(Request.Builder().url("$base/health").build()).execute().use { it.isSuccessful }
+        }.getOrDefault(false)
+}

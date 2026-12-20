@@ -97,6 +97,9 @@ object AppContainer {
     lateinit var preferencesStore: PreferencesStore
         private set
 
+    lateinit var accountRepository: com.console.mobile.data.repo.AccountRepository
+        private set
+
     lateinit var tokenStore: TokenStore
         private set
 
@@ -363,6 +366,12 @@ object AppContainer {
 
         preferencesStore = PreferencesStore(app)
         tokenStore = TokenStore(app)
+        accountRepository =
+            com.console.mobile.data.repo.AccountRepository(
+                api = com.console.mobile.data.account.AccountApi(httpCallClient),
+                store = com.console.mobile.data.local.AccountStore(app),
+                probeClient = httpCallClient,
+            )
         settingsSelection =
             com.console.mobile.data.store.SettingsSelectionHolder(
                 initial = preferencesStore.settingsServerId,
@@ -419,7 +428,7 @@ object AppContainer {
         serverConnections =
             ServerConnections(
                 callClient = httpCallClient,
-                tokenFor = { url -> tokenStore.tokenFor(url) },
+                tokenFor = { url -> tokenStore.tokenFor(url) ?: accountRepository.tokenForUrl(url) },
             )
         chatServerRouter =
             ChatServerRouter(

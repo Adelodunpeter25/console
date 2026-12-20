@@ -1,0 +1,85 @@
+package com.console.mobile.data.account
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class AccountProfile(
+    val id: String,
+    val email: String,
+    @SerialName("display_name") val displayName: String,
+)
+
+/** A server on the account, with the addresses a client can reach it at. */
+@Serializable
+data class AccountServer(
+    val id: String,
+    val name: String,
+    val platform: String = "",
+    val version: String = "",
+    @SerialName("base_url") val baseUrl: String = "",
+    @SerialName("iroh_url") val irohUrl: String = "",
+    @SerialName("relay_url") val relayUrl: String = "",
+    @SerialName("last_heartbeat_at") val lastHeartbeatAt: Long? = null,
+) {
+    /** Addresses to try in order: iroh first, the relay as the fallback. */
+    val addresses: List<String> get() = listOf(irohUrl, relayUrl).filter { it.isNotBlank() }
+}
+
+/** A machine waiting for this account to approve it. */
+@Serializable
+data class PendingEnrollment(
+    val id: String,
+    @SerialName("machine_name") val machineName: String,
+    val platform: String = "",
+    val ip: String = "",
+    @SerialName("check_code") val checkCode: String,
+    @SerialName("expires_at") val expiresAt: Long,
+)
+
+@Serializable
+data class EnrollCode(
+    val code: String,
+    @SerialName("expires_at") val expiresAt: Long,
+)
+
+/** The stored sign-in: the session token and who it belongs to. */
+@Serializable
+data class AccountSession(
+    val token: String,
+    val expiresAt: Long,
+    val profile: AccountProfile,
+)
+
+/** A control plane error with its stable code, e.g. "invalid_credentials". */
+class AccountException(
+    message: String,
+    val code: String,
+    val status: Int,
+) : Exception(message) {
+    val isUnauthorized: Boolean get() = status == 401 && code == "unauthorized"
+}
+
+@Serializable internal data class AccountEnvelope(val account: AccountProfile)
+
+@Serializable
+internal data class LoginReply(
+    val token: String,
+    @SerialName("expires_at") val expiresAt: Long,
+    val account: AccountProfile,
+)
+
+@Serializable internal data class ServersReply(val servers: List<AccountServer> = emptyList())
+
+@Serializable internal data class EnrollmentsReply(val enrollments: List<PendingEnrollment> = emptyList())
+
+@Serializable
+internal data class TokenReply(
+    val token: String,
+    @SerialName("expires_at") val expiresAt: Long,
+)
+
+@Serializable
+internal data class ErrorReply(val error: ErrorBody? = null) {
+    @Serializable data class ErrorBody(val code: String = "", val message: String = "")
+}
