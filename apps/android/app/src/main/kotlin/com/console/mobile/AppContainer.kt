@@ -55,6 +55,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
@@ -528,6 +529,13 @@ object AppContainer {
                 connections = serverConnections,
                 eventBusCursors = eventBusCursors,
                 onSessionGone = { chatRepository.discard(it) },
+                beforeFirstLoad = {
+                    // The bare server list only makes tokens mintable, which
+                    // also covers the event-bus stream's first connect.
+                    // Bound the wait so an unreachable control plane cannot
+                    // hold the session list hostage.
+                    withTimeoutOrNull(15_000) { accountRepository.awaitServersReady() }
+                },
             )
         authRepository =
             AuthRepository(
@@ -608,11 +616,9 @@ object AppContainer {
 
         for (id in settingsServers.ids()) loadServerSettings(id)
 
-        // A warm start must learn the account's servers before the session
-        // list loads, or every request goes out with no token (the list is
-        // otherwise only filled by the login and Account screens). This runs
-        // in the background: nothing waits on it, and a slow or failed call
-        // just leaves the old "Not paired" behaviour until the next retry.
+        // A warm start learns the account's servers in the background. The
+        // first session load (above) waits for this, so its requests carry
+        // tokens; later loads never wait.
         backgroundScope.launch {
             accountRepository.primeServers()
             accountSync.sync()
@@ -644,6 +650,11 @@ object AppContainer {
                     router = chatServerRouter,
                     deviceIdFor = { url -> tokenStore.authFor(url)?.deviceId },
                     httpClient = httpClient,
-                ).apply { start() }
+                ).apply {
+                    // First connect waits for the account server list too, for
+                    // the same reason the first session load does.
+                    holdUntilReady(accountRepository.serversReadyDeferred())
+                    start()
+                }
     }
 }

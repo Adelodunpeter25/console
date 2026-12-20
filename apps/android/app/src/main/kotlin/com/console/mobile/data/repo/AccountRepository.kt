@@ -9,15 +9,20 @@ import com.console.mobile.data.account.AccountSession
 import com.console.mobile.data.account.EnrollCode
 import com.console.mobile.data.account.PendingEnrollment
 import com.console.mobile.data.local.AccountStore
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.ConcurrentHashMap
 
 private class CachedToken(val token: String, val expiresAt: Long)
+
+/** How long the first session load waits for the account server list. */
+val STARTUP_WAIT_MS = 15_000L
 
 /**
  * The Console account on this device: sign-in, the server list, and the
@@ -36,6 +41,12 @@ class AccountRepository(
     val servers: StateFlow<List<AccountServer>> = _servers
 
     private val tokens = ConcurrentHashMap<String, CachedToken>()
+
+    // Completed once the account's servers are known, so the first session
+    // load can wait for them instead of racing ahead with no token. A fetch
+    // that fails also completes it (with the still-empty list), so nothing
+    // waits forever; the Account page can retry later.
+    private val serversReady = CompletableDeferred<Unit>()
 
     val profile: AccountProfile? get() = _session.value?.profile
 
@@ -67,6 +78,7 @@ class AccountRepository(
         tokens.clear()
         _session.value = null
         _servers.value = emptyList()
+        if (!serversReady.isCompleted) serversReady.complete(Unit)
     }
 
     /** Runs [block] with the session token; a rejected session signs the device out. */
@@ -81,7 +93,23 @@ class AccountRepository(
     }
 
     suspend fun refreshServers(): List<AccountServer> =
-        withContext(Dispatchers.IO) { withToken { api.servers(it) }.also { _servers.value = it } }
+        withContext(Dispatchers.IO) {
+            try {
+                withToken { api.servers(it) }.also { _servers.value = it }
+            } finally {
+                if (!serversReady.isCompleted) serversReady.complete(Unit)
+            }
+        }
+
+// The account server list has been fetched at least once (or the fetch
+    // failed and left it empty). The first-load session fetch waits on this.
+    suspend fun awaitServersReady(timeoutMs: Long = 15_000L) {
+        withTimeoutOrNull(timeoutMs) { serversReady.await() }
+    }
+
+    /** The same gate as a [kotlinx.coroutines.Deferred], for callers that
+     *  collect rather than suspend (the event bus at startup). */
+    fun serversReadyDeferred(): CompletableDeferred<Unit> = serversReady
 
     suspend fun pendingEnrollments(): List<PendingEnrollment> = withContext(Dispatchers.IO) { withToken { api.pendingEnrollments(it) } }
 
@@ -118,7 +146,14 @@ class AccountRepository(
      * and the next Account page visit retries.
      */
     suspend fun primeServers() {
-        if (_session.value == null || _servers.value.isNotEmpty()) return
+        if (_session.value == null) {
+            if (!serversReady.isCompleted) serversReady.complete(Unit)
+            return
+        }
+        if (_servers.value.isNotEmpty()) {
+            if (!serversReady.isCompleted) serversReady.complete(Unit)
+            return
+        }
         runCatching { refreshServers() }
     }
 
