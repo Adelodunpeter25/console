@@ -1,6 +1,15 @@
 package com.console.mobile.feature.settings
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalContext
+import com.console.mobile.ui.components.common.new.BaseSheet
+import com.console.mobile.ui.components.common.new.TextInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -72,7 +81,9 @@ fun AccountSettings(onBack: () -> Unit) {
     var code by remember { mutableStateOf<EnrollCode?>(null) }
     var refreshing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var renaming by remember { mutableStateOf<AccountServer?>(null) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     fun refresh() {
         if (refreshing) return
@@ -100,6 +111,29 @@ fun AccountSettings(onBack: () -> Unit) {
     }
 
     LaunchedEffect(Unit) { refresh() }
+
+    renaming?.let { target ->
+        var value by remember(target.id) { mutableStateOf(target.name) }
+        val focusRequester = remember { FocusRequester() }
+        LaunchedEffect(Unit) { focusRequester.requestFocus() }
+        BaseSheet(onDismiss = { renaming = null }, title = "Rename server") {
+            TextInput("Name", value, { value = it }, "Server name", focusRequester = focusRequester)
+            ActionButton(
+                text = "Save",
+                onClick = {
+                    val name = value.trim()
+                    renaming = null
+                    scope.launch {
+                        runCatching { AppContainer.renameAccountServer(target.id, name) }.onFailure { error = it.message }
+                        refresh()
+                    }
+                },
+                kind = ActionButtonKind.Primary,
+                enabled = value.isNotBlank(),
+                modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
+            )
+        }
+    }
 
     ProvideHazeState { hazeState ->
         Box(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
@@ -153,6 +187,7 @@ fun AccountSettings(onBack: () -> Unit) {
                                 ServerRow(
                                     server = s,
                                     online = online[s.id],
+                                    onRename = { renaming = s },
                                     onRemove = {
                                         confirmAlert(
                                             "Remove ${s.name}?",
@@ -190,7 +225,17 @@ fun AccountSettings(onBack: () -> Unit) {
                             )
                         } else {
                             SectionCard {
-                                Column(Modifier.fillMaxWidth().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                // Tapping anywhere on the card copies the code to run on the machine.
+                                Column(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                            cm.setPrimaryClip(ClipData.newPlainText("console", c.code))
+                                            Toast.makeText(context, "Code copied", Toast.LENGTH_SHORT).show()
+                                        }.padding(18.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
                                     Text(c.code, color = NewTheme.TextPrimary, fontSize = 30.sp, fontWeight = FontWeight.Bold, fontFamily = ConsoleMonoFamily)
                                     Text(
                                         "On the machine run  console login --code ${c.code}",
@@ -198,6 +243,7 @@ fun AccountSettings(onBack: () -> Unit) {
                                         fontSize = 13.sp,
                                         modifier = Modifier.padding(top = 8.dp),
                                     )
+                                    Text("Tap to copy", color = NewTheme.TextMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
                                     Text(
                                         "Works once and expires at ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(c.expiresAt))}.",
                                         color = NewTheme.TextMuted,
@@ -266,6 +312,7 @@ private fun PendingRow(
 private fun ServerRow(
     server: AccountServer,
     online: Boolean?,
+    onRename: () -> Unit,
     onRemove: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp)) {
@@ -293,6 +340,9 @@ private fun ServerRow(
                 modifier = Modifier.padding(top = 6.dp),
             )
         }
-        ActionButton("Remove", onRemove, kind = ActionButtonKind.Danger, compact = true, surface = NewTheme.Raised, modifier = Modifier.padding(top = 10.dp))
+        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionButton("Rename", onRename, compact = true, surface = NewTheme.Raised)
+            ActionButton("Remove", onRemove, kind = ActionButtonKind.Danger, compact = true, surface = NewTheme.Raised)
+        }
     }
 }

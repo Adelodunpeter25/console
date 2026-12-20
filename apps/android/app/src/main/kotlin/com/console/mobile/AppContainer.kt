@@ -191,13 +191,29 @@ object AppContainer {
             for (s in servers) {
                 val url = s.baseUrl.ifBlank { continue }
                 val saved = savedEnvironmentFor(s)
-                if (saved == null) environmentsRepository.connectUrl(s.name, url) else environmentsRepository.connectUrl(saved.name, saved.url)
+                if (saved == null) {
+                    environmentsRepository.connectUrl(s.name, url)
+                } else {
+                    // The account owns the name, so a rename on another device shows up here.
+                    if (saved.name != s.name) environmentsRepository.updateEnvironment(saved.id, name = s.name)
+                    environmentsRepository.connectUrl(s.name, saved.url)
+                }
             }
         }
         // Iroh may be blocked while the relay works. Checked after the list is
         // saved so a slow or offline server never holds up sign-in.
         for (s in servers) backgroundScope.launch { useReachableAddress(s) }
         return servers.size
+    }
+
+    /** Renames an account server for every device on the account. */
+    suspend fun renameAccountServer(
+        id: String,
+        name: String,
+    ) {
+        accountRepository.renameServer(id, name)
+        val saved = accountRepository.servers.value.firstOrNull { it.id == id }?.let { savedEnvironmentFor(it) }
+        if (saved != null) environmentsRepository.updateEnvironment(saved.id, name = name)
     }
 
     /** The saved connection for [s], whichever of its addresses it was saved under. */
