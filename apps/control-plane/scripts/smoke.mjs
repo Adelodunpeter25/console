@@ -43,6 +43,7 @@ if (process.argv[3] === "account") {
 	eq("unknown email looks the same", unknown.status, 200);
 	const servers = (await call("/v1/app/servers", "GET", undefined, tok)).json.servers;
 	eq("two servers", servers.length, 2);
+	eq("server list has an address field", "base_url" in servers[0] && "iroh_url" in servers[0], true);
 	// heartbeat and token
 	const hb = await fetch(base + "/v1/servers/heartbeat", { method: "POST", headers: { authorization: `Bearer ${red.json.server_id}.${secretA}` }, body: JSON.stringify({ node_id: "n1", public_url: "https://x", version: "1" }) });
 	eq("heartbeat", hb.status, 200);

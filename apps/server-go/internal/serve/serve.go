@@ -265,6 +265,9 @@ func Run() error {
 		if remote, ok := tunnel.ReadInfo(tunnelDir); ok {
 			info.NodeID, info.PublicURL = remote.NodeID, remote.URL
 		}
+		if relay, ok := cfrelay.ReadInfo(filepath.Join(tunnelDir, "relay")); ok {
+			info.PublicURL = relay.URL
+		}
 		return info
 	}}
 	account.Start()

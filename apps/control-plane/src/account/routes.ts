@@ -22,6 +22,14 @@ var normCode = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, "");
 var cleanName = (s: string, fallback: string) => s.trim().slice(0, 80) || fallback;
 var SECRET_HASH_RE = /^[0-9a-f]{64}$/;
 
+const NODE_ID_RE = /^[0-9a-f]{64}$/;
+
+/** What a client connects to: iroh when the server has a node id, its relay address otherwise. */
+function withAddress<T extends { node_id: string; public_url: string }>(s: T) {
+	const iroh = NODE_ID_RE.test(s.node_id) ? `console-iroh://${s.node_id}` : "";
+	return { ...s, base_url: iroh || s.public_url, iroh_url: iroh, relay_url: s.public_url };
+}
+
 var limited = (what: string) => fail(429, "rate_limited", `Too many ${what}. Try again later.`);
 
 function newCode(): string {
@@ -133,14 +141,14 @@ async function appRoutes(request: Request, pathname: string): Promise<Response> 
 	const acct = account(a.accountId);
 	const method = request.method;
 
-	if (pathname === "/v1/app/servers" && method === "GET") return ok({ servers: await acct.listServers() });
+	if (pathname === "/v1/app/servers" && method === "GET") return ok({ servers: (await acct.listServers()).map(withAddress) });
 
 	const server = /^\/v1\/app\/servers\/([0-9a-f]+)(\/(rename|revoke))?$/.exec(pathname);
 	if (server) {
 		const id = server[1]!;
 		if (!server[2] && method === "GET") {
 			const s = await acct.getServer(id);
-			return s ? ok({ server: s }) : fail(404, "not_found", "No such server.");
+			return s ? ok({ server: withAddress(s) }) : fail(404, "not_found", "No such server.");
 		}
 		if (server[3] === "rename" && method === "POST") {
 			const name = str((await readJson(request)).name).trim();

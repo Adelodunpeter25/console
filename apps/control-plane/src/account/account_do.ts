@@ -2,7 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { randomToken, sha256Hex } from "../http.ts";
 import { hashPassword, verifyPassword } from "./password.ts";
 
-var SESSION_TTL_MS = 7 * 24 * 3600 * 1000;
+var SESSION_TTL_MS = 30 * 24 * 3600 * 1000;
 
 export type ServerRow = {
 	id: string;
