@@ -132,6 +132,9 @@ class AccountRepository(
     suspend fun reachableAddress(server: AccountServer): String? =
         withContext(Dispatchers.IO) { server.addresses.firstOrNull { healthy(it) } }
 
+    /** True when any of [server]'s addresses answers right now. */
+    suspend fun isOnline(server: AccountServer): Boolean = reachableAddress(server) != null
+
     private fun healthy(address: String): Boolean =
         runCatching {
             val base = resolveReachableUrl(address, onFailure = null).trimEnd('/')

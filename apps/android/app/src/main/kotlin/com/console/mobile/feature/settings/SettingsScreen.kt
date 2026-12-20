@@ -40,10 +40,11 @@ import io.github.lyxnx.compose.ui.tablericons.outline.MessageChatbot
 import io.github.lyxnx.compose.ui.tablericons.outline.Package
 import io.github.lyxnx.compose.ui.tablericons.outline.PlugConnected
 import io.github.lyxnx.compose.ui.tablericons.outline.Trash
+import io.github.lyxnx.compose.ui.tablericons.outline.User
 import io.github.lyxnx.compose.ui.tablericons.outline.UserCircle
 import io.github.lyxnx.compose.ui.tablericons.outline.Wifi
 
-enum class SettingsSection { Servers, Providers, Models, Integrations, Projects, DeletedChats, Mcp, Prompts }
+enum class SettingsSection { Account, Servers, Providers, Models, Integrations, Projects, DeletedChats, Mcp, Prompts }
 
 /**
  * Port of screens/settings/settings-screen.tsx.
@@ -80,6 +81,7 @@ fun SettingsScreen(
     Column(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
         when (val s = section) {
             null -> SettingsLanding(onBack = onBackToHome, onOpen = { section = it })
+            SettingsSection.Account -> AccountSettings(onBack = { section = null })
             SettingsSection.Servers -> ServersSettings(onBack = { section = null })
             SettingsSection.Providers ->
                 ProvidersSettings(onBack = {
@@ -121,6 +123,9 @@ private fun SettingsLanding(
                         .padding(horizontal = 16.dp)
                         .padding(top = PageHeaderHeight, bottom = PageBottomPadding),
             ) {
+                Section("Account") {
+                    NavRow(icon = TablerIcons.Outline.User, title = "Account") { onOpen(SettingsSection.Account) }
+                }
                 Section("Connections") {
                     NavRow(icon = TablerIcons.Outline.Wifi, title = "Servers") { onOpen(SettingsSection.Servers) }
                     NavRow(icon = TablerIcons.Outline.UserCircle, title = "Providers") { onOpen(SettingsSection.Providers) }

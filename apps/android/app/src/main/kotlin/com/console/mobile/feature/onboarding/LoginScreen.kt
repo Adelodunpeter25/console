@@ -16,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -152,6 +153,12 @@ fun NoServersScreen() {
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     val profile = AppContainer.accountRepository.profile
+
+    // Signing in swaps the login screen out, which cancels anything it started, so
+    // the first load of the account's servers happens here.
+    LaunchedEffect(Unit) {
+        runCatching { AppContainer.syncAccountServers() }
+    }
 
     Column(
         modifier = Modifier.fillMaxSize().background(NewTheme.Background).statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp),

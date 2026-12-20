@@ -196,6 +196,14 @@ object AppContainer {
         return servers.size
     }
 
+    /** Signs out and forgets the servers that came with the account. */
+    suspend fun signOutOfAccount() {
+        accountRepository.signOut()
+        withContext(Dispatchers.IO) {
+            for (env in environmentsStateHolder.state.value.environments.toList()) environmentsRepository.removeEnvironment(env.id)
+        }
+    }
+
     fun loadServerSettings(serverId: String) {
         providerRepository.loadProviders(serverId)
         providerRepository.loadApprovalModes(serverId)
