@@ -62,7 +62,6 @@ pub fn session_context_menu<E>(
     pinned: bool,
     settled: bool,
     snoozed: bool,
-    running: bool,
 ) -> AnyElement
 where
     E: InteractiveElement + ParentElement + Styled + IntoElement + 'static,
@@ -149,8 +148,8 @@ where
             let on_snooze = on_snooze.clone();
             let on_snooze_custom = on_snooze_custom.clone();
             items.push(
-                MenuItem::submenu("Snooze for", move |handle, window, cx| {
-                    snooze_panel(handle, &on_snooze, &on_snooze_custom, running, window, cx)
+                MenuItem::submenu("Snooze for", move |handle, _window, cx| {
+                    snooze_panel(handle, &on_snooze, &on_snooze_custom, cx)
                 })
                 .icon(IconName::Clock.path()),
             );
@@ -183,60 +182,36 @@ fn snooze_panel(
     handle: &ContextMenuHandle,
     on_snooze: &Rc<dyn Fn(i64, &mut Window, &mut App) + 'static>,
     on_snooze_custom: &Rc<dyn Fn(&mut Window, &mut App) + 'static>,
-    running: bool,
-    _window: &mut Window,
-    _cx: &mut App,
+    cx: &mut App,
 ) -> AnyElement {
-    use gpui::{InteractiveElement as _, MouseButton, ParentElement as _, Styled as _};
+    use crate::layout::sidebar::filter::{choice_row, panel};
     use crate::theme::Theme;
-    let theme = Theme::current(_cx);
-    let mut card = gpui::div()
-        .w(gpui::px(200.0))
-        .py(gpui::px(4.0))
-        .rounded(gpui::px(10.0))
-        .bg(theme.menu)
-        .border_1()
-        .border_color(theme.border_strong)
-        .shadow_lg()
-        .flex()
-        .flex_col();
-    let mut row = |id: &'static str, label: &'static str, disabled: bool, pick: Rc<dyn Fn(&mut Window, &mut App) + 'static>| {
-        let handle = handle.clone();
-        let el = gpui::div()
-            .id(id)
-            .mx(gpui::px(4.0))
-            .px(gpui::px(8.0))
-            .min_h(gpui::px(30.0))
-            .rounded(gpui::px(7.0))
-            .flex()
-            .items_center()
-            .text_size(gpui::px(13.0))
-            .text_color(if disabled { theme.text_ghost } else { theme.text })
-            .child(label);
-        if disabled {
-            el.into_any_element()
-        } else {
-            el.on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                handle.close(window, cx);
-                pick(window, cx);
-                window.refresh();
-                cx.stop_propagation();
-            })
-            .into_any_element()
-        }
-    };
+    let theme = Theme::current(cx);
+    let mut card = panel(theme);
     for (i, label) in ["30 minutes", "1 hour", "3 hours", "Tomorrow"].iter().enumerate() {
         let label = *label;
         let on_snooze = on_snooze.clone();
-        let pick: Rc<dyn Fn(&mut Window, &mut App) + 'static> = Rc::new(move |window, cx| {
-            if let Some(until) = snooze_preset(label) { on_snooze(until, window, cx); }
-        });
-        card = card.child(row(Box::leak(format!("snooze-preset-{i}").into_boxed_str()) as &'static str, label, running, pick));
+        card = card.child(choice_row(
+            gpui::ElementId::Name(format!("snooze-{i}").into()),
+            theme,
+            None,
+            label,
+            false,
+            handle,
+            move |window, cx| {
+                if let Some(until) = snooze_preset(label) { on_snooze(until, window, cx); }
+            },
+        ));
     }
-    let custom: Rc<dyn Fn(&mut Window, &mut App) + 'static> = Rc::new({
-        let on_snooze_custom = on_snooze_custom.clone();
-        move |window, cx| on_snooze_custom(window, cx)
-    });
-    card = card.child(row("snooze-custom", "Custom…", running, custom));
+    let on_snooze_custom = on_snooze_custom.clone();
+    card = card.child(choice_row(
+        "snooze-custom",
+        theme,
+        None,
+        "Custom…",
+        false,
+        handle,
+        move |window, cx| on_snooze_custom(window, cx),
+    ));
     card.into_any_element()
 }

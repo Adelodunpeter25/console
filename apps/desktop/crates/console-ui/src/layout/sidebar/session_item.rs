@@ -547,7 +547,6 @@ impl RenderOnce for SidebarSessionItem {
                 pinned,
                 settled,
                 console_core::is_snoozed(session),
-                loading_state.is_some(),
             )
         }
     }

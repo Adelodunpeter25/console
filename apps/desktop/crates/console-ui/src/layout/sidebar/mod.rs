@@ -1,4 +1,4 @@
-mod filter;
+pub mod filter;
 pub mod group_header;
 mod item_row;
 pub mod session_card;
