@@ -87,7 +87,7 @@ func cleanCommandOutput(output string) string {
 }
 
 func mergedEnv(overrides map[string]string) []string {
-	env := os.Environ()
+	env := utils.WithoutDaemonEnv(os.Environ())
 	if len(overrides) == 0 {
 		// GH_TOKEN lets the model drive `gh` with the stored PAT instead of
 		// an interactive browser login, which a headless box cannot do. The

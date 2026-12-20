@@ -113,7 +113,7 @@ func BuildScriptEnv() []string {
 		if idx := strings.IndexByte(kv, '='); idx >= 0 {
 			key = kv[:idx]
 		}
-		if key == "PORT" || key == "HOST" || key == "CONSOLE_DAEMON" {
+		if key == "PORT" || key == "HOST" || key == "CONSOLE_DAEMON" || key == "CONSOLE_SERVE" {
 			continue
 		}
 		out = append(out, kv)

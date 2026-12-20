@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/cli/daemon"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
 
 // upgradeURL is where assets are fetched from: the override when set, so a
@@ -359,11 +360,7 @@ func smokeTest(path string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, "--version")
-	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "CONSOLE_SERVE=") && !strings.HasPrefix(kv, "CONSOLE_DAEMON=") {
-			cmd.Env = append(cmd.Env, kv)
-		}
-	}
+	cmd.Env = utils.WithoutDaemonEnv(os.Environ())
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("new binary failed its self-check: %w: %s", err, strings.TrimSpace(string(out)))
 	}

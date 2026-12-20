@@ -21,6 +21,7 @@ import (
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/cli/daemon"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/utils"
 )
 
 var (
@@ -217,13 +218,7 @@ func (u *updater) apply() {
 // cliEnv is the daemon's environment minus the switches that would make the
 // binary start another server instead of acting as the CLI.
 func cliEnv() []string {
-	var env []string
-	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "CONSOLE_SERVE=") && !strings.HasPrefix(kv, "CONSOLE_DAEMON=") {
-			env = append(env, kv)
-		}
-	}
-	return env
+	return utils.WithoutDaemonEnv(os.Environ())
 }
 
 func (u *updater) badPath() string {

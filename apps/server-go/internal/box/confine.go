@@ -102,7 +102,7 @@ func Command(argv []string, boxRoot string) (*exec.Cmd, error) {
 		return nil, err
 	}
 	cmd := exec.Command(wrapped[0], wrapped[1:]...)
-	cmd.Env = WithBoxEnv(os.Environ(), root)
+	cmd.Env = WithBoxEnv(utils.WithoutDaemonEnv(os.Environ()), root)
 	return cmd, nil
 }
 

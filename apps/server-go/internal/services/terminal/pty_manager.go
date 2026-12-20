@@ -93,7 +93,7 @@ var (
 
 func baseEnv() []string {
 	cachedBaseEnvOnce.Do(func() {
-		cachedBaseEnv = os.Environ()
+		cachedBaseEnv = utils.WithoutDaemonEnv(os.Environ())
 	})
 	return cachedBaseEnv
 }
