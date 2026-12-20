@@ -29,6 +29,7 @@ import console.v1.SessionListItem
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.filled.Pin
 import io.github.lyxnx.compose.ui.tablericons.outline.Check
+import io.github.lyxnx.compose.ui.tablericons.outline.Clock
 import io.github.lyxnx.compose.ui.tablericons.outline.Edit
 import io.github.lyxnx.compose.ui.tablericons.outline.Mail
 import io.github.lyxnx.compose.ui.tablericons.outline.MailOpened
@@ -58,6 +59,9 @@ internal fun SessionActionsSheet(
     onDismiss: () -> Unit,
 ) {
     var renameOpen by remember(session.id) { mutableStateOf(false) }
+    var snoozeOpen by remember(session.id) { mutableStateOf(false) }
+    val isSnoozed = (session.snoozed_until ?: 0L) > System.currentTimeMillis()
+    val isRunning = session.status == "working" || session.status == "needs_attention"
     val isPinned = (session.pinned_at ?: 0L) > 0
     val isSettled = (session.settled_at ?: 0L) > 0
     BaseSheet(onDismiss = onDismiss) {
@@ -128,6 +132,17 @@ internal fun SessionActionsSheet(
                     }
                 }
             }
+            if (!isSettled) {
+                SectionDivider()
+                if (isSnoozed) {
+                    ActionRow(icon = TablerIcons.Outline.Clock, title = "Unsnooze") {
+                        val target = session; onDismiss()
+                        AppContainer.actionScope.launch { try { AppContainer.sessionRepository.unsnoozeSession(target.id) } catch (e: Exception) { confirmAlert("Failed", e.message ?: "Unable to unsnooze chat.") } }
+                    }
+                } else {
+                    ActionRow(icon = TablerIcons.Outline.Clock, title = "Snooze for") { snoozeOpen = true }
+                }
+            }
             SectionDivider()
             ActionRow(icon = TablerIcons.Outline.Trash, title = "Delete", tint = NewTheme.Danger) {
                 onDismiss()
@@ -181,5 +196,72 @@ internal fun SessionActionsSheet(
                 modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
             )
         }
+    }
+
+    if (snoozeOpen) {
+        SnoozeSheet(session = session, onDismiss = { snoozeOpen = false }, onDone = { snoozeOpen = false; onDismiss() })
+    }
+    if (isRunning) { /* running chats can't snooze; server also refuses */ }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SnoozeSheet(session: SessionListItem, onDismiss: () -> Unit, onDone: () -> Unit) {
+    var showDate by remember { mutableStateOf(false) }
+    var pickedDateMs by remember { mutableStateOf<Long?>(null) }
+    fun apply(untilMs: Long) {
+        onDone()
+        AppContainer.actionScope.launch {
+            try { AppContainer.sessionRepository.snoozeSession(session.id, untilMs) }
+            catch (e: Exception) { confirmAlert("Failed", e.message ?: "Unable to snooze chat.") }
+        }
+    }
+    BaseSheet(onDismiss = onDismiss, title = "Snooze for") {
+        SectionCard {
+            val cal = java.util.Calendar.getInstance()
+            fun at(daysAhead: Int, hour: Int): Long { val c = java.util.Calendar.getInstance(); c.timeInMillis = System.currentTimeMillis() + daysAhead * 86_400_000L; c.set(java.util.Calendar.HOUR_OF_DAY, hour); c.set(java.util.Calendar.MINUTE, 0); c.set(java.util.Calendar.SECOND, 0); return c.timeInMillis }
+            ActionRow(icon = TablerIcons.Outline.Clock, title = "30 minutes") { apply(System.currentTimeMillis() + 30 * 60_000L) }
+            SectionDivider()
+            ActionRow(icon = TablerIcons.Outline.Clock, title = "1 hour") { apply(System.currentTimeMillis() + 3_600_000L) }
+            SectionDivider()
+            ActionRow(icon = TablerIcons.Outline.Clock, title = "3 hours") { apply(System.currentTimeMillis() + 3 * 3_600_000L) }
+            SectionDivider()
+            ActionRow(icon = TablerIcons.Outline.Clock, title = "Tomorrow, 9:00 AM") { apply(at(1, 9)) }
+            SectionDivider()
+            ActionRow(icon = TablerIcons.Outline.Clock, title = "Custom…") { showDate = true }
+        }
+    }
+    if (showDate) {
+        val dateState = androidx.compose.material3.rememberDatePickerState(initialSelectedDateMillis = System.currentTimeMillis())
+        androidx.compose.material3.DatePickerDialog(
+            onDismissRequest = { showDate = false },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    val d = dateState.selectedDateMillis ?: System.currentTimeMillis()
+                    pickedDateMs = d; showDate = false
+                }) { androidx.compose.material3.Text("Next") }
+            },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { showDate = false }) { androidx.compose.material3.Text("Cancel") } },
+        ) { androidx.compose.material3.DatePicker(state = dateState) }
+    }
+    val picked = pickedDateMs
+    if (picked != null) {
+        val timeState = androidx.compose.material3.rememberTimePickerState(initialHour = 9, initialMinute = 0, is24Hour = false)
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pickedDateMs = null },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = {
+                val c = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+                c.timeInMillis = picked
+                val utc = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+                utc.timeInMillis = picked
+                val y = utc.get(java.util.Calendar.YEAR); val mo = utc.get(java.util.Calendar.MONTH); val da = utc.get(java.util.Calendar.DAY_OF_MONTH)
+                val local = java.util.Calendar.getInstance(); local.set(y, mo, da, timeState.hour, timeState.minute, 0); local.set(java.util.Calendar.MILLISECOND, 0)
+                pickedDateMs = null
+                apply(local.timeInMillis)
+            }) { androidx.compose.material3.Text("Snooze") } },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { pickedDateMs = null }) { androidx.compose.material3.Text("Cancel") } },
+            title = { androidx.compose.material3.Text("Pick a time") },
+            text = { androidx.compose.material3.TimePicker(state = timeState) },
+        )
     }
 }

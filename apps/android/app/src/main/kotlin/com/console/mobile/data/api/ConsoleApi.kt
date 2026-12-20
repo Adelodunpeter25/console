@@ -41,6 +41,7 @@ import console.v1.ScriptRun
 import console.v1.SessionFileChange
 import console.v1.SessionHeader
 import console.v1.SessionSettleResponse
+import console.v1.SessionSnoozeResponse
 import console.v1.SubagentInfo
 import console.v1.UsageReport
 import console.v1.UsageStats
@@ -134,6 +135,12 @@ interface ConsoleApi {
 
     /** POST /api/sessions/:id/unsettle — bring a settled chat back to active. */
     suspend fun unsettleSession(id: String): SessionSettleResponse
+
+    /** POST /api/sessions/:id/snooze — park until an epoch-millis deadline; refused while running/queued/settled. */
+    suspend fun snoozeSession(id: String, untilMs: Long): SessionSnoozeResponse
+
+    /** POST /api/sessions/:id/unsnooze — bring a snoozed chat back now. */
+    suspend fun unsnoozeSession(id: String): SessionSnoozeResponse
 
     suspend fun permanentlyDeleteSession(id: String)
 

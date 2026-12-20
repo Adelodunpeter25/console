@@ -65,6 +65,7 @@ import console.v1.ScriptRun
 import console.v1.SessionFileChange
 import console.v1.SessionHeader
 import console.v1.SessionSettleResponse
+import console.v1.SessionSnoozeResponse
 import console.v1.SetFavoriteRequest
 import console.v1.SetProviderCredentialResponse
 import console.v1.SlashCommandInfo
@@ -108,6 +109,7 @@ class OkHttpConsoleApi(
     private val sessionAdapter by lazy { wireMoshi.adapter(SessionHeader::class.java) }
     private val sessionListItemAdapter by lazy { wireMoshi.adapter(console.v1.SessionListItem::class.java) }
     private val settleResponseAdapter by lazy { wireMoshi.adapter(SessionSettleResponse::class.java) }
+    private val snoozeResponseAdapter by lazy { wireMoshi.adapter(SessionSnoozeResponse::class.java) }
     private val providerCatalogAdapter by lazy { wireMoshi.adapter(ProviderCatalogEntry::class.java) }
     private val providerModelsAdapter by lazy { wireMoshi.adapter(ProviderModelsResponse::class.java) }
     private val sessionChangeAdapter by lazy { wireMoshi.adapter(SessionFileChange::class.java) }
@@ -457,6 +459,20 @@ class OkHttpConsoleApi(
         val element = http.unwrap(raw, JsonElement.serializer(), "unsettle session")
         return settleResponseAdapter.fromJson(element.toString())
             ?: throw ApiException("Failed to unsettle session")
+    }
+
+    override suspend fun snoozeSession(id: String, untilMs: Long): SessionSnoozeResponse {
+        val raw = http.post("/api/sessions/${enc(id)}/snooze", "{\"until\":$untilMs}")
+        val element = http.unwrap(raw, JsonElement.serializer(), "snooze session")
+        return snoozeResponseAdapter.fromJson(element.toString())
+            ?: throw ApiException("Failed to snooze session")
+    }
+
+    override suspend fun unsnoozeSession(id: String): SessionSnoozeResponse {
+        val raw = http.post("/api/sessions/${enc(id)}/unsnooze")
+        val element = http.unwrap(raw, JsonElement.serializer(), "unsnooze session")
+        return snoozeResponseAdapter.fromJson(element.toString())
+            ?: throw ApiException("Failed to unsnooze session")
     }
 
     override suspend fun markSessionRead(id: String) {

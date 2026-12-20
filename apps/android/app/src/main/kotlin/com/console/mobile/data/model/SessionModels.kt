@@ -37,6 +37,7 @@ enum class SessionRowStatus(
     NeedsAttention("needs_attention"),
     Unread("unread"),
     Done("done"),
+    Snoozed("snoozed"),
     Quiet("quiet"),
     ;
 
