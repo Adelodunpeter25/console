@@ -20,7 +20,12 @@ pub struct Environment {
 /// never land on another. Registers the server on first use.
 pub(crate) async fn client_for_env(env_id: &str, url: &str) -> console_core::ConsoleClient {
     console_core::connections::shared()
-        .upsert(env_id, url, crate::persistence::server_auth_token(url))
+        .upsert(
+            env_id,
+            url,
+            crate::persistence::server_auth_token(url)
+                .or_else(|| super::account::cached_token_for_env(env_id)),
+        )
         .await
 }
 

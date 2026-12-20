@@ -95,6 +95,15 @@ pub async fn fresh_server_token(session: &AccountSession, server_id: &str) -> Op
     Some(token)
 }
 
+/// The cached token for an account server's connection, by its connection id.
+/// A connection rebuilt for any reason must keep this token rather than fall
+/// back to none.
+pub fn cached_token_for_env(env_id: &str) -> Option<String> {
+    let server_id = env_id.strip_prefix("acct-")?;
+    let (token, ends) = token_cache().lock().ok()?.get(server_id).cloned()?;
+    (ends > now_ms()).then_some(token)
+}
+
 impl ConsoleDesktopApp {
     pub fn is_signed_in(&self, cx: &gpui::App) -> bool {
         self.account.read(cx).session.is_some()
@@ -289,11 +298,28 @@ impl ConsoleDesktopApp {
     /// not the control plane's last check-in.
     fn check_account_servers_live(&mut self, servers: Vec<AccountServer>, cx: &mut Context<Self>) {
         for server in servers {
+            let env_id = format!("acct-{}", server.id);
+            let current = self
+                .environments
+                .iter()
+                .find(|e| e.id == env_id)
+                .map(|e| e.url.clone())
+                .unwrap_or_default();
             cx.spawn(async move |entity, cx| {
-                let up = account::server_online(&server).await;
+                let reachable = account::reachable_address(&server, &current).await;
+                let up = reachable.is_some();
                 let _ = cx.update(|cx| {
                     if let Some(app) = entity.upgrade() {
                         app.update(cx, |this, cx| {
+                            // Iroh may be blocked while the relay works: connect
+                            // through whichever answers.
+                            if let Some(address) = reachable
+                                && address.trim_end_matches('/') != current.trim_end_matches('/')
+                                && let Some(env) =
+                                    this.environments.iter().find(|e| e.id == env_id).cloned()
+                            {
+                                this.update_environment(env_id.clone(), env.name, address, cx);
+                            }
                             this.account.update(cx, |state, cx| {
                                 state.live.insert(
                                     server.id.clone(),
@@ -338,13 +364,19 @@ impl ConsoleDesktopApp {
         for (server, env_id) in wanted {
             match self.environments.iter().find(|e| e.id == env_id).cloned() {
                 Some(existing) => {
-                    if existing.name != server.name || existing.url != server.base_url {
-                        self.update_environment(
-                            env_id.clone(),
-                            server.name.clone(),
-                            server.base_url.clone(),
-                            cx,
-                        );
+                    // The saved address stays while it is one of the server's own:
+                    // the live check may have moved it to the relay.
+                    let known = server
+                        .addresses()
+                        .iter()
+                        .any(|a| a.trim_end_matches('/') == existing.url.trim_end_matches('/'));
+                    if existing.name != server.name || !known {
+                        let url = if known {
+                            existing.url.clone()
+                        } else {
+                            server.base_url.clone()
+                        };
+                        self.update_environment(env_id.clone(), server.name.clone(), url, cx);
                     }
                 }
                 None => {

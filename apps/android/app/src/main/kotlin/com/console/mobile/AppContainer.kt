@@ -190,10 +190,29 @@ object AppContainer {
         withContext(Dispatchers.IO) {
             for (s in servers) {
                 val url = s.baseUrl.ifBlank { continue }
-                environmentsRepository.connectUrl(s.name, url)
+                val saved = savedEnvironmentFor(s)
+                if (saved == null) environmentsRepository.connectUrl(s.name, url) else environmentsRepository.connectUrl(saved.name, saved.url)
             }
         }
+        // Iroh may be blocked while the relay works. Checked after the list is
+        // saved so a slow or offline server never holds up sign-in.
+        for (s in servers) backgroundScope.launch { useReachableAddress(s) }
         return servers.size
+    }
+
+    /** The saved connection for [s], whichever of its addresses it was saved under. */
+    private fun savedEnvironmentFor(s: com.console.mobile.data.account.AccountServer) =
+        environmentsStateHolder.state.value.environments.firstOrNull { e ->
+            s.addresses.any { it.trimEnd('/').equals(e.url.trimEnd('/'), ignoreCase = true) }
+        }
+
+    /** Points the saved connection at the address that answers, keeping the current one while it does. */
+    private suspend fun useReachableAddress(s: com.console.mobile.data.account.AccountServer) {
+        val saved = savedEnvironmentFor(s) ?: return
+        val current = saved.url.trimEnd('/')
+        val ordered = listOf(current) + s.addresses.filter { it.trimEnd('/') != current }
+        val address = accountRepository.reachableAddress(ordered) ?: return
+        if (address.trimEnd('/') != current) environmentsRepository.updateEnvironment(saved.id, url = address)
     }
 
     /** Signs out and forgets the servers that came with the account. */

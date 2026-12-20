@@ -348,14 +348,22 @@ pub async fn is_online(address: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// Whether any of the server's addresses answers.
-pub async fn server_online(server: &AccountServer) -> bool {
-    for address in server.addresses() {
+/// The address to use: `current` while it still answers, so a working choice
+/// never flips back and forth, else the first of the server's addresses that
+/// does. None when nothing answers.
+pub async fn reachable_address(server: &AccountServer, current: &str) -> Option<String> {
+    let mut candidates = vec![current.to_string()];
+    candidates.extend(server.addresses());
+    let mut seen = std::collections::HashSet::new();
+    for address in candidates {
+        if address.is_empty() || !seen.insert(address.trim_end_matches('/').to_string()) {
+            continue;
+        }
         if is_online(&address).await {
-            return true;
+            return Some(address);
         }
     }
-    false
+    None
 }
 
 fn session_file(directory: &Path) -> PathBuf {

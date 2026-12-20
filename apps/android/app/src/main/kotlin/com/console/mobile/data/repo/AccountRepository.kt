@@ -129,8 +129,11 @@ class AccountRepository(
      * The address to use for [server]: iroh when it answers, otherwise the relay.
      * Null when neither answers, so the caller can say the server is offline.
      */
-    suspend fun reachableAddress(server: AccountServer): String? =
-        withContext(Dispatchers.IO) { server.addresses.firstOrNull { healthy(it) } }
+    suspend fun reachableAddress(server: AccountServer): String? = reachableAddress(server.addresses)
+
+    /** The first of [addresses], in order, that answers. */
+    suspend fun reachableAddress(addresses: List<String>): String? =
+        withContext(Dispatchers.IO) { addresses.firstOrNull { healthy(it) } }
 
     /** True when any of [server]'s addresses answers right now. */
     suspend fun isOnline(server: AccountServer): Boolean = reachableAddress(server) != null
