@@ -185,6 +185,7 @@ fun AccountSettings(onBack: () -> Unit) {
                                             .onFailure { error = it.message }
                                     }
                                 },
+                                kind = ActionButtonKind.Primary,
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         } else {
@@ -221,6 +222,7 @@ fun AccountSettings(onBack: () -> Unit) {
                             )
                         },
                         kind = ActionButtonKind.Danger,
+                        surface = NewTheme.Raised,
                         modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
                     )
                 }
@@ -255,7 +257,7 @@ private fun PendingRow(
         Text("Approve only if this matches the code on the machine.", color = NewTheme.TextMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
         Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             ActionButton("Approve", { onDone(true) }, kind = ActionButtonKind.Primary, compact = true)
-            ActionButton("Decline", { onDone(false) }, compact = true)
+            ActionButton("Decline", { onDone(false) }, compact = true, surface = NewTheme.Raised)
         }
     }
 }
@@ -291,6 +293,6 @@ private fun ServerRow(
                 modifier = Modifier.padding(top = 6.dp),
             )
         }
-        ActionButton("Remove", onRemove, kind = ActionButtonKind.Danger, compact = true, modifier = Modifier.padding(top = 10.dp))
+        ActionButton("Remove", onRemove, kind = ActionButtonKind.Danger, compact = true, surface = NewTheme.Raised, modifier = Modifier.padding(top = 10.dp))
     }
 }
