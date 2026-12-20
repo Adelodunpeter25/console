@@ -635,6 +635,15 @@ class OkHttpConsoleApi(
         return http.unwrap(raw, UploadResult.serializer(), "upload file")
     }
 
+    override suspend fun createPaste(
+        id: String,
+        text: String,
+    ): UploadResult {
+        val body = buildJsonObject { put("text", text) }.toString()
+        val raw = http.post("/api/sessions/${enc(id)}/pastes", body)
+        return http.unwrap(raw, UploadResult.serializer(), "create paste")
+    }
+
     override suspend fun steerRun(
         id: String,
         payload: RunPromptDto,

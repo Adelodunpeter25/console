@@ -62,6 +62,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.console.mobile.AppContainer
+import com.console.mobile.SharedNative
+import com.console.mobile.core.chat.isNewChatId
 import com.console.mobile.core.util.ComposerTrigger
 import com.console.mobile.core.util.SEARCH_DEBOUNCE_MS
 import com.console.mobile.core.util.detectComposerTrigger
@@ -72,6 +74,7 @@ import com.console.mobile.data.store.collectFor
 import com.console.mobile.ui.components.FileIcon
 import com.console.mobile.ui.components.common.new.BlurredBottomBar
 import com.console.mobile.ui.theme.NewTheme
+import java.util.UUID
 import console.v1.FileSearchResult
 import console.v1.SessionListItem
 import console.v1.SlashCommandInfo
@@ -602,7 +605,20 @@ fun Composer(
                     value = value,
                     fieldValue = fieldValue,
                     mentionVisual = mentionVisual,
-                    onFieldValueChange = { new ->
+                    onFieldValueChange = paste@{ new ->
+                        val pasted = insertedText(fieldValue, new)
+                        if (pasted != null && !isNewChatId(sessionId) && SharedNative.isLargePaste(pasted.second)) {
+                            val (at, text) = pasted
+                            val placeholder = "pasted_" + UUID.randomUUID().toString().take(8)
+                            val token = "@$placeholder "
+                            val collapsed = fieldValue.text.substring(0, at) + token + fieldValue.text.substring(at)
+                            fieldValue = TextFieldValue(text = collapsed, selection = TextRange(at + token.length))
+                            onChange(collapsed)
+                            AppContainer.chatRepository.uploadLargePaste(sessionId, placeholder, text) { path ->
+                                confirmedPaths = confirmedPaths + path
+                            }
+                            return@paste
+                        }
                         // Chip-atomic backspace: a single delete ending inside a
                         // confirmed mention removes the whole `@path` instead of
                         // one character (which would drop back to plain text).
@@ -862,6 +878,19 @@ fun Composer(
 }
 
 private val INPUT_LINE_HEIGHT = 19.sp
+
+/** The text one paste added, with its insertion index, or null for any other edit. */
+private fun insertedText(
+    old: TextFieldValue,
+    new: TextFieldValue,
+): Pair<Int, String>? {
+    val added = new.text.length - old.text.length
+    if (added <= 0) return null
+    val at = new.selection.start - added
+    if (at < 0) return null
+    val inserted = new.text.substring(at, at + added)
+    return if (old.text.substring(0, at) + inserted + old.text.substring(at) == new.text) at to inserted else null
+}
 
 /** The input bubble: one-line pill when idle, full composer when focused. */
 @Composable

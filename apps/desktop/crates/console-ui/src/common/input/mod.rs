@@ -4,6 +4,7 @@ pub mod element;
 pub mod history;
 pub mod ime;
 pub use console_shared::composer::mentions;
+use console_shared::composer::paste::is_large_paste;
 pub mod native_menu;
 pub mod text_runs;
 
@@ -169,29 +170,6 @@ pub struct ComposerAttachmentPaste(pub Vec<ClipboardEntry>);
 pub struct ComposerLargePaste {
     pub text: String,
     pub range: Range<usize>,
-}
-
-/// Paste sizes that collapse into a chip instead of filling the composer.
-/// A 5,000-line log is far over both; ordinary code snippets fit under both.
-pub(crate) const LARGE_PASTE_MAX_LINES: usize = 25;
-pub(crate) const LARGE_PASTE_MAX_BYTES: usize = 4 * 1024;
-
-/// True when `text` would fill the composer as an inline paste.
-///
-/// Line count matches a text editor: a trailing newline closes the last
-/// line rather than opening an empty one.
-pub fn is_large_paste(text: &str) -> bool {
-    if text.len() > LARGE_PASTE_MAX_BYTES {
-        return true;
-    }
-    let trailing_newline = std::str::from_utf8(text.as_bytes())
-        .map(|t| t.ends_with('\n'))
-        .unwrap_or(false);
-    let mut lines: usize = text.bytes().filter(|b| *b == b'\n').count() + 1;
-    if trailing_newline {
-        lines -= 1;
-    }
-    lines > LARGE_PASTE_MAX_LINES
 }
 
 /// Thousands-grouped number for chip labels: `5214` → `5,214`, `273` → `273`.

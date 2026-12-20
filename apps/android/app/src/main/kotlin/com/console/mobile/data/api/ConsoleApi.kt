@@ -211,6 +211,12 @@ interface ConsoleApi {
         onProgress: ((Int) -> Unit)? = null,
     ): UploadResult
 
+    /** POST /api/sessions/:id/pastes — store a large pasted block as a session file; returns its path. */
+    suspend fun createPaste(
+        id: String,
+        text: String,
+    ): UploadResult
+
     /** DELETE /api/sessions/:id/uploads — drop one uploaded file by the path its upload returned. */
     suspend fun deleteUpload(
         id: String,

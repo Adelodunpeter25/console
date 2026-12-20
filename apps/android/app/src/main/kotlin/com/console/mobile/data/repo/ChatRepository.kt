@@ -538,6 +538,49 @@ class ChatRepository(
         }
     }
 
+    /**
+     * Upload a large pasted block and swap its [placeholder] mention in the
+     * draft for the server path. Fails soft like desktop: the raw text goes
+     * back into the draft and the error is surfaced.
+     */
+    fun uploadLargePaste(
+        sessionId: String,
+        placeholder: String,
+        text: String,
+        onMentioned: (String) -> Unit = {},
+    ) {
+        val token = "@$placeholder "
+        chats.update(sessionId) { current ->
+            current.copy(
+                uploadingMentions = current.uploadingMentions + placeholder,
+                draftUpdatedAt = System.currentTimeMillis(),
+            )
+        }
+        scope.launch {
+            val api = apiFor(sessionId)
+            try {
+                val path = withContext(Dispatchers.IO) { api.createPaste(sessionId, text).path }
+                chats.update(sessionId) { current ->
+                    current.copy(
+                        input = current.input.replaceFirst(token, "@$path "),
+                        uploadingMentions = current.uploadingMentions - placeholder,
+                        draftUpdatedAt = System.currentTimeMillis(),
+                    )
+                }
+                onMentioned(path)
+            } catch (e: Exception) {
+                chats.update(sessionId) { current ->
+                    current.copy(
+                        input = current.input.replaceFirst(token, text),
+                        uploadingMentions = current.uploadingMentions - placeholder,
+                        draftUpdatedAt = System.currentTimeMillis(),
+                    )
+                }
+                markError(sessionId, "Paste upload failed: ${e.message ?: "upload failed"}")
+            }
+        }
+    }
+
     fun addPendingFiles(
         sessionId: String,
         files: List<StagedFile>,

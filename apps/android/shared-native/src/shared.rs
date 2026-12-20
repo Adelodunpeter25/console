@@ -24,6 +24,7 @@
 use console_shared::change_summary::{self, ChangeSummary};
 use console_shared::composer::bubble;
 use console_shared::composer::mentions::{self, ComposerMention};
+use console_shared::composer::paste;
 use console_shared::composer::trigger::{self, ComposerTriggerKind};
 use console_shared::git_badges::{self, ChangedFile, GitBadge, GitBadgeRole};
 use console_shared::throughput;
@@ -42,7 +43,7 @@ const VERSION: u16 = 1;
 
 /// Bumped whenever a symbol is added, removed, or changes shape. Kotlin's
 /// `SharedNative.EXPECTED_ABI` must match.
-const ABI_VERSION: jint = 13;
+const ABI_VERSION: jint = 14;
 
 
 struct Frame(Vec<u8>);
@@ -1198,5 +1199,18 @@ pub extern "system" fn Java_com_console_mobile_SharedNative_nativeGroupByProject
             }
         }
         frame(&mut env, out)
+    })
+}
+
+/// `SharedNative.nativeIsLargePaste(text)`.
+#[no_mangle]
+pub extern "system" fn Java_com_console_mobile_SharedNative_nativeIsLargePaste(
+    mut env: JNIEnv,
+    _class: JClass,
+    text: JString,
+) -> jboolean {
+    crate::init_logging();
+    crate::guard(0, || {
+        read(&mut env, &text).is_some_and(|text| paste::is_large_paste(&text)) as jboolean
     })
 }

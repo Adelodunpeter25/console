@@ -30,7 +30,7 @@ import java.nio.ByteOrder
  */
 object SharedNative {
     /** Must match `ABI_VERSION` in `shared-native/src/shared.rs`. */
-    const val EXPECTED_ABI = 13
+    const val EXPECTED_ABI = 14
 
     /** Framed payloads start with `"CSHR"` and this version. */
     private const val MAGIC = 0x4353_4852
@@ -117,6 +117,8 @@ object SharedNative {
     ): ByteArray?
 
     private external fun nativeSlugifyTitle(title: String): String?
+
+    private external fun nativeIsLargePaste(text: String): Boolean
 
     private external fun nativeToolArgumentPath(argumentsJson: String): String?
 
@@ -514,6 +516,9 @@ object SharedNative {
             ComposerTrigger(kind, start, end, str())
         }
     }
+
+    /** Whether pasted text is too large to inline; it is uploaded and sent as a file mention instead. */
+    fun isLargePaste(text: String): Boolean = available && nativeIsLargePaste(text)
 
     /** Chat-title slug for a `$ref` typed from a session's title. */
     fun composerTriggerSlug(title: String): String = if (available) nativeSlugifyTitle(title) ?: title else title
