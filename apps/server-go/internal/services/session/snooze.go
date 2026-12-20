@@ -1,7 +1,9 @@
 // Snooze state: a chat sits in the Snoozed section, quiet, until its deadline
 // passes or a prompt is sent to it. Snoozed and settled are mutually
-// exclusive, and snooze is refused while a run is in flight or a prompt is
-// queued — the same finished-work rule as settling.
+// exclusive. A running chat may be snoozed too: the run keeps going, the
+// chat just stays quiet (no unread, no banners) until the deadline passes
+// or a prompt is sent. Snoozed outranks running in presentation, so a
+// snoozed running chat reads as snoozed, never as working.
 package session
 
 import (
@@ -18,16 +20,10 @@ var ErrSessionSnoozed = errors.New("session is snoozed")
 var ErrSnoozeInPast = errors.New("snooze time must be in the future")
 
 // Snooze parks the session until the given epoch-millis deadline. It refuses
-// a busy session, a settled one (settle and snooze are exclusive), and a
-// deadline in the past. updated_at does not move: snoozing is not activity,
-// so the chat keeps its place when it wakes.
+// a settled one (settle and snooze are exclusive) and a deadline in the past.
+// updated_at does not move: snoozing is not activity, so the chat keeps its
+// place when it wakes.
 func (s *Service) Snooze(sessionID string, until int64) (bool, error) {
-	if s.isBusy != nil && s.isBusy(sessionID) {
-		return false, ErrSessionBusy
-	}
-	if qp, err := s.GetQueuedPrompt(sessionID); err == nil && qp != nil {
-		return false, ErrSessionBusy
-	}
 	if until <= utils.NowMillis() {
 		return false, ErrSnoozeInPast
 	}

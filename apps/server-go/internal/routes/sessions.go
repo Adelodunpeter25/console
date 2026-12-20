@@ -746,9 +746,9 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 		return c.JSON(fiber.Map{"success": true, "data": json.RawMessage(raw)})
 	})
 
-	// POST /api/sessions/:id/snooze — park a finished chat until the given
-	// epoch-millis deadline. Refused with 409 while a run is in flight or a
-	// prompt is queued, and for a settled chat.
+	// POST /api/sessions/:id/snooze — park a chat until the given
+	// epoch-millis deadline. Works on a running chat too (the run continues,
+	// quietly); refused with 409 for a settled chat.
 	h.Post("/:id/snooze", func(c fiber.Ctx) error {
 		id := c.Params("id")
 		var body struct {
@@ -758,9 +758,6 @@ func RegisterSessionRoutes(app *fiber.App, sessions *services.SessionService, ru
 			return sessionError(c, fiber.StatusBadRequest, "Snooze needs a future time.")
 		}
 		snoozed, err := sessionWriter(c).Snooze(id, body.Until)
-		if errors.Is(err, session.ErrSessionBusy) {
-			return sessionError(c, fiber.StatusConflict, "Finish or stop the run before snoozing this chat.")
-		}
 		if errors.Is(err, session.ErrSessionSettled) {
 			return sessionError(c, fiber.StatusConflict, "Move this chat back to active before snoozing it.")
 		}
