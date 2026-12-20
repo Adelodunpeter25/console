@@ -103,6 +103,7 @@ pub struct FloatingComposerView {
     on_choose_thinking: Rc<dyn Fn(ThinkingLevel, &mut Window, &mut App) + 'static>,
     on_submit: Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
     on_toggle_mic: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
+    on_cancel_mic: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
     on_pick_image: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
     on_drop_files: Rc<dyn Fn(&ExternalPaths, &mut Window, &mut App) + 'static>,
     on_remove_attachment: Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>,
@@ -182,6 +183,7 @@ impl FloatingComposerView {
             on_choose_thinking: Rc::new(|_, _, _| {}),
             on_submit: Rc::new(|_, _, _| {}),
             on_toggle_mic: Rc::new(|_, _| {}),
+            on_cancel_mic: Rc::new(|_, _| {}),
             on_pick_image: Rc::new(|_, _| {}),
             on_drop_files: Rc::new(|_, _, _| {}),
             on_remove_attachment: Rc::new(|_, _, _| {}),
@@ -296,6 +298,11 @@ impl FloatingComposerView {
     /// Inert while transcribing — the callback checks that on the app side.
     pub fn on_toggle_mic(mut self, f: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.on_toggle_mic = Rc::new(f);
+        self
+    }
+
+    pub fn on_cancel_mic(mut self, f: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_cancel_mic = Rc::new(f);
         self
     }
 
@@ -718,6 +725,7 @@ impl FloatingComposerView {
                 levels: data.mic_levels.clone(),
             },
             Some(self.on_toggle_mic.clone()),
+            Some(self.on_cancel_mic.clone()),
             &theme,
         );
 

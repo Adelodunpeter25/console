@@ -248,6 +248,14 @@ fun Composer(
             }
         }
     }
+    fun cancelDictation() {
+        recorder.cancel()
+        dictationRecording = false
+        dictationElapsedSecs = 0
+        dictationLevels = emptyList()
+        dictationLevel = 0.02f
+    }
+
     val micPermission =
         androidx.activity.compose.rememberLauncherForActivityResult(
             androidx.activity.result.contract.ActivityResultContracts
@@ -787,6 +795,7 @@ fun Composer(
                     dictationTranscribing = dictationTranscribing,
                     dictationElapsedSecs = dictationElapsedSecs,
                     dictationLevels = dictationLevels,
+                    onCancelDictation = ::cancelDictation,
                     onMicClick = {
                         if (dictationRecording) {
                             finishDictation()
@@ -919,6 +928,7 @@ private fun ComposerInput(
     dictationElapsedSecs: Int,
     dictationLevels: List<Float>,
     onMicClick: () -> Unit,
+    onCancelDictation: () -> Unit,
 ) {
     val density = androidx.compose.ui.platform.LocalDensity.current
     // Derived from the text's own line height so everything tracks the system font size.
@@ -1170,6 +1180,7 @@ private fun ComposerInput(
             elapsedSecs = dictationElapsedSecs,
             levels = dictationLevels,
             onMicClick = onMicClick,
+            onCancelDictation = onCancelDictation,
             modifier =
                 Modifier
                     .align(Alignment.BottomEnd)
@@ -1244,6 +1255,7 @@ private fun DictationButton(
     elapsedSecs: Int,
     levels: List<Float>,
     onMicClick: () -> Unit,
+    onCancelDictation: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -1273,7 +1285,12 @@ private fun DictationButton(
                             .size(SEND_SIZE)
                             .clip(CircleShape)
                             .background(NewTheme.Danger)
-                            .clickable(onClickLabel = "Stop recording", onClick = onMicClick),
+                            .combinedClickable(
+                                onClickLabel = "Stop recording",
+                                onLongClickLabel = "Discard recording",
+                                onClick = onMicClick,
+                                onLongClick = onCancelDictation,
+                            ),
                     contentAlignment = Alignment.Center,
                 ) {
                     androidx.compose.material3.Icon(

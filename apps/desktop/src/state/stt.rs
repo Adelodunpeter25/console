@@ -371,6 +371,21 @@ impl ConsoleDesktopApp {
         .detach();
     }
 
+    /// Discard the live take without transcribing. Dropping the recorder
+    /// releases the stream and its samples.
+    pub fn cancel_speech_recording(&mut self, cx: &mut Context<Self>) {
+        if self.stt_recorder.take().is_none() {
+            return;
+        }
+        self.stt_recording_pane = None;
+        self.stt_recording_started_at = None;
+        self.stt_recording_secs = 0;
+        self.stt_waveform = std::rc::Rc::from([]);
+        self.stt_waveform_level = 0.02;
+        self.stt_mic_error = None;
+        cx.notify();
+    }
+
     /// Stop the take and transcribe it. The audio never touches disk: it is
     /// encoded to WAV in memory, sent once, and dropped.
     fn stop_speech_recording(&mut self, cx: &mut Context<Self>) {

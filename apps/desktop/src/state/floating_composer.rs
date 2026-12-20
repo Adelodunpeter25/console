@@ -929,6 +929,16 @@ impl ConsoleDesktopApp {
                 }
             }
         })
+        .on_cancel_mic({
+            let entity = entity.clone();
+            move |_window: &mut Window, cx: &mut App| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        this.cancel_speech_recording(cx);
+                    });
+                }
+            }
+        })
         .on_pick_image({
             let entity = entity.clone();
             move |_window: &mut Window, cx: &mut App| {

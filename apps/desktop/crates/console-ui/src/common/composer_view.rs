@@ -150,6 +150,7 @@ pub struct ComposerView {
     on_pick_image: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
     on_choose_thinking: Option<Rc<dyn Fn(ThinkingLevel, &mut Window, &mut App) + 'static>>,
     on_mic_click: Option<Rc<dyn Fn(&mut Window, &mut App) + 'static>>,
+    on_mic_cancel: Option<Rc<dyn Fn(&mut Window, &mut App) + 'static>>,
     on_remove_attachment: Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>,
     on_preview_attachment: Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>,
     on_remove_annotation: Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>,
@@ -195,6 +196,7 @@ impl ComposerView {
             on_pick_image: Rc::new(on_pick_image),
             on_choose_thinking: None,
             on_mic_click: None,
+            on_mic_cancel: None,
             on_remove_attachment: Rc::new(|_: usize, _: &mut Window, _: &mut App| {}),
             on_preview_attachment: Rc::new(|_: usize, _: &mut Window, _: &mut App| {}),
             on_remove_annotation: Rc::new(|_: usize, _: &mut Window, _: &mut App| {}),
@@ -295,6 +297,11 @@ impl ComposerView {
 
     pub fn on_mic_click(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.on_mic_click = Some(Rc::new(handler));
+        self
+    }
+
+    pub fn on_mic_cancel(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_mic_cancel = Some(Rc::new(handler));
         self
     }
 
@@ -843,6 +850,7 @@ impl RenderOnce for ComposerView {
                                                 levels: self.mic_levels.clone(),
                                             },
                                             self.on_mic_click.clone(),
+                                            self.on_mic_cancel.clone(),
                                             &theme,
                                         )
                                     })
