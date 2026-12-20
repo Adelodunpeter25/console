@@ -41,6 +41,16 @@ class PreferencesStore(
         prefs.edit().putString(KEY_ENVIRONMENTS, json).apply()
     }
 
+    /**
+     * Servers paired before accounts existed are dropped once. Returns true on
+     * the launch that dropped them, so the caller can clear their credentials too.
+     */
+    fun clearPairedServersOnce(): Boolean {
+        if (prefs.getBoolean(KEY_ACCOUNT_MIGRATED, false)) return false
+        prefs.edit().remove(KEY_ENVIRONMENTS).remove(KEY_BACKEND_URL).putBoolean(KEY_ACCOUNT_MIGRATED, true).apply()
+        return true
+    }
+
     fun clearAll() {
         prefs.edit().clear().apply()
         scrollPrefs.edit().clear().apply()
@@ -174,6 +184,7 @@ class PreferencesStore(
         const val KEY_ENVIRONMENTS = "environments_data"
         const val KEY_ONBOARDING_DISMISSED = "onboarding_dismissed"
         const val KEY_ONBOARDING_SEEN = "onboarding_seen"
+        const val KEY_ACCOUNT_MIGRATED = "account_migrated"
         const val KEY_COLLAPSED_SECTIONS = "home_collapsed_sections"
         const val KEY_SETTINGS_SERVER = "settings_server_id"
         const val KEY_PULL_REQUESTS_SERVER = "pull_requests_server_id"

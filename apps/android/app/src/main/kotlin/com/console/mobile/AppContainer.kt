@@ -55,6 +55,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
@@ -180,6 +181,21 @@ object AppContainer {
     }
 
     /** What a server's chats and pages read at once: providers, usage, auth and speech-to-text status. */
+    /**
+     * Saves every server on the signed-in account as a connection, so signing in
+     * on a new device is enough to see them. Returns how many the account has.
+     */
+    suspend fun syncAccountServers(): Int {
+        val servers = accountRepository.refreshServers()
+        withContext(Dispatchers.IO) {
+            for (s in servers) {
+                val url = s.baseUrl.ifBlank { continue }
+                environmentsRepository.connectUrl(s.name, url)
+            }
+        }
+        return servers.size
+    }
+
     fun loadServerSettings(serverId: String) {
         providerRepository.loadProviders(serverId)
         providerRepository.loadApprovalModes(serverId)
@@ -366,6 +382,7 @@ object AppContainer {
 
         preferencesStore = PreferencesStore(app)
         tokenStore = TokenStore(app)
+        if (preferencesStore.clearPairedServersOnce()) tokenStore.clearAllServers()
         accountRepository =
             com.console.mobile.data.repo.AccountRepository(
                 api = com.console.mobile.data.account.AccountApi(httpCallClient),

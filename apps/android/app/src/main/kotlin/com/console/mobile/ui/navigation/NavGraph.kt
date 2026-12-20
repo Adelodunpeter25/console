@@ -47,6 +47,8 @@ import com.console.mobile.feature.computer.ComputerScreen
 import com.console.mobile.feature.devices.DevicesScreen
 import com.console.mobile.feature.files.FilesScreen
 import com.console.mobile.feature.home.HomeScreen
+import com.console.mobile.feature.onboarding.LoginScreen
+import com.console.mobile.feature.onboarding.NoServersScreen
 import com.console.mobile.feature.onboarding.OnboardingScreen
 import com.console.mobile.feature.onboarding.SetupScreen
 import com.console.mobile.feature.onboarding.SetupStep
@@ -85,8 +87,14 @@ fun AppNavGraph() {
     val appState by AppContainer.appStateHolder.state.collectAsStateWithLifecycle()
 
     val savedServers by AppContainer.environmentsStateHolder.state.collectAsStateWithLifecycle()
+    val account by AppContainer.accountRepository.session.collectAsStateWithLifecycle()
+    if (account == null) {
+        LoginScreen()
+        ConfirmPromptHost()
+        return
+    }
     if (savedServers.environments.isEmpty()) {
-        OnboardingScreen(onConnected = {})
+        NoServersScreen()
         ConfirmPromptHost()
         return
     }
