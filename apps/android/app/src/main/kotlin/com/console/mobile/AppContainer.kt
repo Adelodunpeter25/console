@@ -100,6 +100,9 @@ object AppContainer {
 
     lateinit var accountRepository: com.console.mobile.data.repo.AccountRepository
         private set
+    val accountSync by lazy {
+        com.console.mobile.data.repo.AccountSync(accountRepository, environmentsRepository, environmentsStateHolder)
+    }
 
     lateinit var tokenStore: TokenStore
         private set
@@ -181,64 +184,6 @@ object AppContainer {
     }
 
     /** What a server's chats and pages read at once: providers, usage, auth and speech-to-text status. */
-    /**
-     * Saves every server on the signed-in account as a connection, so signing in
-     * on a new device is enough to see them. Returns how many the account has.
-     */
-    suspend fun syncAccountServers(): Int {
-        val servers = accountRepository.refreshServers()
-        withContext(Dispatchers.IO) {
-            for (s in servers) {
-                val url = s.baseUrl.ifBlank { continue }
-                val saved = savedEnvironmentFor(s)
-                if (saved == null) {
-                    environmentsRepository.connectUrl(s.name, url)
-                } else {
-                    // The account owns the name, so a rename on another device shows up here.
-                    if (saved.name != s.name) environmentsRepository.updateEnvironment(saved.id, name = s.name)
-                    environmentsRepository.connectUrl(s.name, saved.url)
-                }
-            }
-        }
-        // Iroh may be blocked while the relay works. Checked after the list is
-        // saved so a slow or offline server never holds up sign-in.
-        for (s in servers) backgroundScope.launch { useReachableAddress(s) }
-        return servers.size
-    }
-
-    /** Renames an account server for every device on the account. */
-    suspend fun renameAccountServer(
-        id: String,
-        name: String,
-    ) {
-        accountRepository.renameServer(id, name)
-        val saved = accountRepository.servers.value.firstOrNull { it.id == id }?.let { savedEnvironmentFor(it) }
-        if (saved != null) environmentsRepository.updateEnvironment(saved.id, name = name)
-    }
-
-    /** The saved connection for [s], whichever of its addresses it was saved under. */
-    private fun savedEnvironmentFor(s: com.console.mobile.data.account.AccountServer) =
-        environmentsStateHolder.state.value.environments.firstOrNull { e ->
-            s.addresses.any { it.trimEnd('/').equals(e.url.trimEnd('/'), ignoreCase = true) }
-        }
-
-    /** Points the saved connection at the address that answers, keeping the current one while it does. */
-    private suspend fun useReachableAddress(s: com.console.mobile.data.account.AccountServer) {
-        val saved = savedEnvironmentFor(s) ?: return
-        val current = saved.url.trimEnd('/')
-        val ordered = listOf(current) + s.addresses.filter { it.trimEnd('/') != current }
-        val address = accountRepository.reachableAddress(ordered) ?: return
-        if (address.trimEnd('/') != current) environmentsRepository.updateEnvironment(saved.id, url = address)
-    }
-
-    /** Signs out and forgets the servers that came with the account. */
-    suspend fun signOutOfAccount() {
-        accountRepository.signOut()
-        withContext(Dispatchers.IO) {
-            for (env in environmentsStateHolder.state.value.environments.toList()) environmentsRepository.removeEnvironment(env.id)
-        }
-    }
-
     fun loadServerSettings(serverId: String) {
         providerRepository.loadProviders(serverId)
         providerRepository.loadApprovalModes(serverId)

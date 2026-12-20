@@ -138,7 +138,7 @@ func (s *Service) beat(ctx context.Context, cred *Credential) {
 		bearer = cred.AccountID + "." + bearer
 	}
 	err := newClient(cred.API).do(hctx, "POST", "/v1/servers/heartbeat", bearer, heartbeatBody{
-		Name: info.Name, NodeID: info.NodeID, PublicURL: info.PublicURL, Version: version.Version,
+		Name: info.Name, NodeID: info.NodeID, PublicURL: info.PublicURL, Version: version.Commit(),
 	}, &reply)
 	var ae *apiError
 	if errors.As(err, &ae) && ae.Status == 401 {

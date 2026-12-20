@@ -65,7 +65,7 @@ fun LoginScreen() {
                 } else {
                     AppContainer.accountRepository.signIn(email.trim(), password)
                 }
-                runCatching { AppContainer.syncAccountServers() }
+                runCatching { AppContainer.accountSync.sync() }
             } catch (e: AccountException) {
                 error = e.message
             } catch (e: java.io.IOException) {
@@ -157,7 +157,7 @@ fun NoServersScreen() {
     // Signing in swaps the login screen out, which cancels anything it started, so
     // the first load of the account's servers happens here.
     LaunchedEffect(Unit) {
-        runCatching { AppContainer.syncAccountServers() }
+        runCatching { AppContainer.accountSync.sync() }
     }
 
     Column(
@@ -183,7 +183,7 @@ fun NoServersScreen() {
                 scope.launch {
                     message =
                         try {
-                            if (AppContainer.syncAccountServers() == 0) "Nothing yet." else null
+                            if (AppContainer.accountSync.sync() == 0) "Nothing yet." else null
                         } catch (e: Exception) {
                             e.message ?: "Could not refresh."
                         }

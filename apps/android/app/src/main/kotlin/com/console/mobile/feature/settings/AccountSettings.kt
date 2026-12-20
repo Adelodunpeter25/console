@@ -1,15 +1,18 @@
 package com.console.mobile.feature.settings
 
 import android.content.ClipData
+import androidx.activity.compose.BackHandler
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import io.github.lyxnx.compose.ui.tablericons.TablerIcons
+import io.github.lyxnx.compose.ui.tablericons.outline.ChevronRight
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalContext
-import com.console.mobile.ui.components.common.new.BaseSheet
-import com.console.mobile.ui.components.common.new.TextInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -81,7 +84,7 @@ fun AccountSettings(onBack: () -> Unit) {
     var code by remember { mutableStateOf<EnrollCode?>(null) }
     var refreshing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var renaming by remember { mutableStateOf<AccountServer?>(null) }
+    var detail by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
@@ -92,7 +95,7 @@ fun AccountSettings(onBack: () -> Unit) {
         scope.launch {
             try {
                 val list = repo.refreshServers()
-                runCatching { AppContainer.syncAccountServers() }
+                runCatching { AppContainer.accountSync.sync() }
                 pending = runCatching { repo.pendingEnrollments() }.getOrDefault(pending)
                 online = list.associate { it.id to null }
                 // The control plane only knows the last check-in, so ask each server itself.
@@ -112,28 +115,18 @@ fun AccountSettings(onBack: () -> Unit) {
 
     LaunchedEffect(Unit) { refresh() }
 
-    renaming?.let { target ->
-        var value by remember(target.id) { mutableStateOf(target.name) }
-        val focusRequester = remember { FocusRequester() }
-        LaunchedEffect(Unit) { focusRequester.requestFocus() }
-        BaseSheet(onDismiss = { renaming = null }, title = "Rename server") {
-            TextInput("Name", value, { value = it }, "Server name", focusRequester = focusRequester)
-            ActionButton(
-                text = "Save",
-                onClick = {
-                    val name = value.trim()
-                    renaming = null
-                    scope.launch {
-                        runCatching { AppContainer.renameAccountServer(target.id, name) }.onFailure { error = it.message }
-                        refresh()
-                    }
-                },
-                kind = ActionButtonKind.Primary,
-                enabled = value.isNotBlank(),
-                modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
-            )
-        }
+    val open = servers.firstOrNull { it.id == detail }
+    if (open != null) {
+        BackHandler { detail = null }
+        ServerDetails(
+            server = open,
+            online = online[open.id],
+            onBack = { detail = null },
+            onChanged = { refresh() },
+        )
+        return
     }
+
 
     ProvideHazeState { hazeState ->
         Box(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
@@ -184,26 +177,7 @@ fun AccountSettings(onBack: () -> Unit) {
                             }
                             servers.forEachIndexed { i, s ->
                                 if (i > 0) SectionDivider()
-                                ServerRow(
-                                    server = s,
-                                    online = online[s.id],
-                                    onRename = { renaming = s },
-                                    onRemove = {
-                                        confirmAlert(
-                                            "Remove ${s.name}?",
-                                            "It stops accepting this account. Run console login on it to add it again.",
-                                            listOf(
-                                                ConfirmButton("Cancel", cancel = true),
-                                                ConfirmButton("Remove", destructive = true) {
-                                                    scope.launch {
-                                                        runCatching { repo.revokeServer(s.id) }.onFailure { error = it.message }
-                                                        refresh()
-                                                    }
-                                                },
-                                            ),
-                                        )
-                                    },
-                                )
+                                ServerRow(server = s, online = online[s.id], onClick = { detail = s.id })
                             }
                         }
                     }
@@ -263,7 +237,7 @@ fun AccountSettings(onBack: () -> Unit) {
                                 "This device forgets your account and its servers.",
                                 listOf(
                                     ConfirmButton("Cancel", cancel = true),
-                                    ConfirmButton("Sign out", destructive = true) { scope.launch { AppContainer.signOutOfAccount() } },
+                                    ConfirmButton("Sign out", destructive = true) { scope.launch { AppContainer.accountSync.signOut() } },
                                 ),
                             )
                         },
@@ -312,37 +286,25 @@ private fun PendingRow(
 private fun ServerRow(
     server: AccountServer,
     online: Boolean?,
-    onRename: () -> Unit,
-    onRemove: () -> Unit,
+    onClick: () -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(server.name, color = NewTheme.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                Text(
-                    listOf(server.platform, server.version.takeIf { it.isNotBlank() }?.let { "v$it" }).filterNotNull().filter { it.isNotBlank() }.joinToString(" · "),
-                    color = NewTheme.TextSecondary,
-                    fontSize = 13.sp,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
-            }
-            when (online) {
-                true -> TintPill("Online", NewTheme.Success)
-                false -> TintPill("Offline", NewTheme.TextSecondary)
-                null -> TintPill("Checking", NewTheme.TextMuted)
-            }
-        }
-        if (online == false && server.lastHeartbeatAt != null) {
-            Text(
-                "Last seen ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(server.lastHeartbeatAt))}",
-                color = NewTheme.TextMuted,
-                fontSize = 12.sp,
-                modifier = Modifier.padding(top = 6.dp),
-            )
-        }
-        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ActionButton("Rename", onRename, compact = true, surface = NewTheme.Raised)
-            ActionButton("Remove", onRemove, kind = ActionButtonKind.Danger, compact = true, surface = NewTheme.Raised)
-        }
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(8.dp)
+                .background(
+                    when (online) {
+                        true -> NewTheme.Success
+                        false -> NewTheme.TextMuted
+                        null -> NewTheme.TextMuted.copy(alpha = 0.4f)
+                    },
+                    CircleShape,
+                ),
+        )
+        Text(server.name, color = NewTheme.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(start = 12.dp))
+        Icon(TablerIcons.Outline.ChevronRight, contentDescription = null, tint = NewTheme.TextMuted, modifier = Modifier.size(20.dp))
     }
 }
