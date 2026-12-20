@@ -1,9 +1,7 @@
 //! Custom snooze deadline picker: a modal calendar with a visual month
-//! grid (GPUI has no native date picker), an hour/minute time field, quick
-//! chips for the common cases, and a typed fallback line. The grid is the
-//! primary path; typing `tomorrow 9am` / `in 2h` still works and selecting
-//! a day updates the field, so the two stay in sync. A live preview names
-//! the exact deadline (or why it is invalid) before anything is sent.
+//! grid (GPUI has no native date picker), an hour/minute time field and
+//! quick chips for the common cases. A live preview names the exact
+//! deadline (or why it is invalid) before anything is sent.
 
 use gpui::{
     App, AppContext as _, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render, Styled,
@@ -19,7 +17,6 @@ gpui::actions!(console_snooze_custom, [SnoozeCustomConfirm, SnoozeCustomCancel])
 pub const SNOOZE_CUSTOM_CONTEXT: &str = "ConsoleSnoozeCustom";
 
 pub struct SnoozeCustomPanel {
-    when_input: Entity<ComposerInput>,
     time_input: Entity<ComposerInput>,
     session_id: Option<String>,
     open: bool,
@@ -31,18 +28,13 @@ pub struct SnoozeCustomPanel {
 
 impl SnoozeCustomPanel {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let when_input = cx.new(|cx| {
-            ComposerInput::new(window, cx)
-                .search_field()
-                .placeholder("e.g. tomorrow 9am, 2026-08-03 15:00, in 2h")
-        });
         let time_input = cx.new(|cx| {
             ComposerInput::new(window, cx)
                 .search_field()
                 .placeholder("09:00")
         });
         Self {
-            when_input, time_input, session_id: None, open: false, app_entity: None,
+            time_input, session_id: None, open: false, app_entity: None,
             view_year: Local::now().year(), view_month: Local::now().month(), selected: None,
         }
     }
@@ -55,9 +47,8 @@ impl SnoozeCustomPanel {
         self.view_year = now.year();
         self.view_month = now.month();
         self.selected = Some(now.date_naive() + chrono::Duration::days(1));
-        self.when_input.update(cx, |input, cx| input.set_content("", cx));
         self.time_input.update(cx, |input, cx| input.set_content("09:00", cx));
-        let focus = self.when_input.read(cx).focus();
+        let focus = self.time_input.read(cx).focus();
         window.on_next_frame(move |window, _| { window.on_next_frame(move |window, cx| window.focus(&focus, cx)); });
         cx.notify();
     }
@@ -66,10 +57,6 @@ impl SnoozeCustomPanel {
 
     fn deadline(&self, cx: &App) -> Result<i64, String> {
         let now = Local::now();
-        let text = self.when_input.read(cx).content().trim().to_string();
-        if !text.is_empty() {
-            return parse_snooze_when(&text, now);
-        }
         let date = self.selected.ok_or("Pick a day.")?;
         let t = self.time_input.read(cx).content().trim().to_string();
         let (h, m) = parse_time(Some(&t)).ok_or("Time looks like HH:MM.")?;
@@ -228,8 +215,6 @@ impl Render for SnoozeCustomPanel {
                 .child(div().text_size(px(12.5)).text_color(theme.text_secondary).child("at"))
                 .child(div().id("snooze-time-field").w(px(84.0)).h(px(32.0)).px(px(10.0)).rounded(px(8.0)).border_1().border_color(theme.border_strong).bg(theme.inset).flex().items_center().child(self.time_input.clone())))
             .child(chips)
-            .child(div().text_size(px(11.0)).text_color(theme.text_ghost).child("…or type it:"))
-            .child(div().id("snooze-when-field").h(px(32.0)).px(px(10.0)).rounded(px(8.0)).border_1().border_color(theme.border_strong).bg(theme.inset).flex().items_center().child(self.when_input.clone()))
             .child(div().text_size(px(12.5)).text_color(if valid { theme.text_secondary } else { theme.warning }).child(preview))
             .child(div().flex().justify_end().gap(px(8.0))
                 .child(div().id("snooze-cancel").px(px(12.0)).py(px(6.0)).rounded(px(7.0)).cursor_pointer().text_size(px(13.0)).text_color(theme.text_secondary).hover(|s| s.bg(theme.overlay))
@@ -243,45 +228,6 @@ impl Render for SnoozeCustomPanel {
             .child(card).into_any_element()
     }
 }
-pub fn parse_snooze_when(text: &str, now: chrono::DateTime<Local>) -> Result<i64, String> {
-    let t = text.trim().to_lowercase();
-    if t.is_empty() { return Err("Type when to snooze until.".into()); }
-    let to_ms = |d: chrono::DateTime<Local>| d.timestamp_millis();
-    if let Some(rest) = t.strip_prefix("in ") {
-        let rest = rest.trim();
-        let (n, unit) = rest.split_at(rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len()));
-        let n: i64 = n.parse().map_err(|_| "Could not read that time.".to_string())?;
-        let dur = match unit.trim() { "m" | "min" | "mins" | "minute" | "minutes" => chrono::Duration::minutes(n), "h" | "hr" | "hrs" | "hour" | "hours" => chrono::Duration::hours(n), "d" | "day" | "days" => chrono::Duration::days(n), _ => return Err("Could not read that time.".into()) };
-        let when = now + dur;
-        if when <= now { return Err("That time is in the past.".into()); }
-        return Ok(to_ms(when));
-    }
-    let (date, time_part) = split_date_time(&t);
-    let (h, m) = parse_time(time_part.as_deref()).ok_or("Could not read that time.")?;
-    let naive_date = resolve_date(date.as_deref(), now).ok_or("Could not read that date.")?;
-    let naive = naive_date.and_hms_opt(h, m, 0).ok_or("Could not read that time.")?;
-    let local = Local.from_local_datetime(&naive).single().ok_or("That date/time does not exist.")?;
-    if local <= now { return Err("That time is in the past.".into()); }
-    Ok(to_ms(local))
-}
-
-fn split_date_time(t: &str) -> (Option<String>, Option<String>) {
-    let parts: Vec<&str> = t.split_whitespace().collect();
-    if parts.len() >= 2 {
-        let last = parts[parts.len() - 1];
-        if last.contains(':') || is_time_word(last) {
-            let (d, rest) = parts.split_at(parts.len() - 1);
-            return (Some(d.join(" ")), Some(rest[0].to_string()));
-        }
-    }
-    (if parts.is_empty() { None } else { Some(t.to_string()) }, None)
-}
-
-fn is_time_word(s: &str) -> bool {
-    let s = s.trim_end_matches(['.', ',']);
-    s.ends_with("am") || s.ends_with("pm")
-}
-
 fn parse_time(part: Option<&str>) -> Option<(u32, u32)> {
     let Some(p) = part else { return Some((9, 0)); };
     let p = p.trim();
@@ -293,21 +239,6 @@ fn parse_time(part: Option<&str>) -> Option<(u32, u32)> {
     let digits: String = p.chars().filter(|c| c.is_ascii_digit()).collect();
     if digits.len() == 4 { let h: u32 = digits[0..2].parse().ok()?; let m: u32 = digits[2..4].parse().ok()?; if h < 24 && m < 60 { return Some((h, m)); } }
     if digits.len() == 3 { let h: u32 = digits[0..1].parse().ok()?; let m: u32 = digits[1..3].parse().ok()?; if h < 24 && m < 60 { return Some((h, m)); } }
-    None
-}
-
-fn resolve_date(part: Option<&str>, now: chrono::DateTime<Local>) -> Option<NaiveDate> {
-    let today = now.date_naive();
-    let Some(p) = part.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) else { return Some(today); };
-    match p.as_str() {
-        "today" => return Some(today),
-        "tomorrow" => return today.succ_opt(),
-        "tonight" => return Some(today),
-        _ => {}
-    }
-    for fmt in ["%Y-%m-%d", "%d.%m.%Y", "%d/%m/%Y", "%m/%d/%Y", "%d-%m-%Y", "%Y/%m/%d"] {
-        if let Ok(d) = NaiveDate::parse_from_str(&p, fmt) { return Some(d); }
-    }
     None
 }
 
