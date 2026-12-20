@@ -112,6 +112,17 @@ class AccountRepository(
     }
 
     /**
+     * Loads the server list from the control plane. Called at startup (see
+     * AppContainer), so a warm start can mint tokens without waiting for the
+     * Account page. Nothing is shown by this; failures leave the empty list,
+     * and the next Account page visit retries.
+     */
+    suspend fun primeServers() {
+        if (_session.value == null || _servers.value.isNotEmpty()) return
+        runCatching { refreshServers() }
+    }
+
+    /**
      * A token for the account server at [url], or null when [url] is not one of
      * them. Blocking: it is called from a request thread. A token is reused
      * until a minute before it expires.

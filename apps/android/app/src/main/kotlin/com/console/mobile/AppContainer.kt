@@ -608,6 +608,16 @@ object AppContainer {
 
         for (id in settingsServers.ids()) loadServerSettings(id)
 
+        // A warm start must learn the account's servers before the session
+        // list loads, or every request goes out with no token (the list is
+        // otherwise only filled by the login and Account screens). This runs
+        // in the background: nothing waits on it, and a slow or failed call
+        // just leaves the old "Not paired" behaviour until the next retry.
+        backgroundScope.launch {
+            accountRepository.primeServers()
+            accountSync.sync()
+        }
+
         notificationCoordinator =
             NotificationCoordinator(
                 context = app,

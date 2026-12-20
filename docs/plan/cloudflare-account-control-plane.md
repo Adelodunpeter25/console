@@ -1,6 +1,54 @@
 # Cloudflare account control plane
 
-Status: proposed plan. No implementation yet.
+Status: implemented in large part. See the audit below; sections 9, 13 and 14 are not built.
+
+## Implementation audit (2026-12-20)
+
+What this plan proposed vs what shipped. The layout (sections 4, 6.2, 6.3, 13) was
+simplified during implementation; the behaviour is what matters.
+
+**Done**
+
+- Section 5: ES256 keys in the Directory DO, served at /.well-known/console-keys and
+  /v1/keys, cached by servers. No separate TokenKeys DO, no signing-key secret.
+- Section 6.1: accounts (PBKDF2, hashed sessions), servers, enrollment requests in
+  the Account DO. No app_sessions, devices, settings, skills tables.
+- Section 7 API (partial): signup/login/logout, /v1/me GET+PATCH, server list with
+  base_url/iroh_url/relay_url, rename/revoke, enroll codes, enrollment
+  request/status/redeem, heartbeat, 15-minute server tokens, keys. Rate limiting
+  is in the Directory DO.
+- Section 8 flows: code enrollment (console login --code) and email-request
+  approval (console login, check code shown both sides), token verification on
+  the Go server. Production and preview Workers deployed, byte-identical to the repo.
+- Section 11 Go: internal/cloudauth/ (config, client, enroll, verify, service).
+  Heartbeat every 5 min, one DO hop, throttled writes, cached keys, token
+  version/revocation. CLI is console login / console logout, not console enroll.
+- Section 12 Desktop and Android: sign-in gate, Account page in Settings (profile,
+  pending approvals, servers with live check, one-time codes, rename/remove,
+  sign out), server details page, relay fallback when iroh does not answer,
+  token renewal. Old paired servers dropped once. Desktop session is a plain
+  0600 file (Keychain deliberately not used); Android uses encrypted storage.
+- Warm start: both apps prime the account server list and mint server tokens at
+  startup, and the desktop fetches a token when a connection is rebuilt, so the
+  session list no longer reads unauthenticated until the Account page is opened.
+
+**Not built**
+
+- Section 9: account skills sync (tables, /v1/sync/skills, console skills, mirror).
+- Section 14: web dashboard (no web/, no browser pages; approval happens in the apps).
+- Sections 7.2/7.5: account settings CRUD, device registry/list/revoke, refresh-token
+  rotation (one 30-day session token instead), revoke-all-devices.
+- Section 8.5: local fallback token (console local-access); old pairing tokens fill in.
+- Section 4.1: relay /register closure (still open to anyone who claims a name).
+- Section 15: audit log; email verification and password reset (non-goals, section 2).
+
+**Deviations**
+
+- Section 13: account.proto never added; clients use plain JSON models.
+- Sections 6.2/6.3: enrollment and token-keys DOs folded into Account/Directory DOs.
+- 8-char codes (XXXX-XXXX) instead of 16-20; 30-day session instead of
+  15-min access + rotated refresh; server version carries the short commit hash.
+- Phase order inverted: Go and clients shipped before the web pages of Phase 1.
 
 ## 0. Decisions already made
 

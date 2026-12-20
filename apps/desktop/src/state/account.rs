@@ -107,6 +107,23 @@ pub fn cached_token_for_env(env_id: &str) -> Option<String> {
     (ends > now_ms()).then_some(token)
 }
 
+/// The account token for a connection, fetching one when the cached token is
+/// missing or spent. A warm start rebuilds connections before the account
+/// refresh has run, so without this the first requests go out with no token
+/// and the session list reads unauthenticated until the Account page is opened.
+pub async fn token_for_env(env_id: &str, url: &str, fallback: Option<String>) -> Option<String> {
+    if let Some(token) = fallback {
+        return Some(token);
+    }
+    if let Some(token) = cached_token_for_env(env_id) {
+        return Some(token);
+    }
+    let server_id = env_id.strip_prefix("acct-")?;
+    let directory = crate::persistence::store::storage_directory();
+    let session = account::load_session(&directory)?;
+    fresh_server_token(&session, server_id).await
+}
+
 impl ConsoleDesktopApp {
     pub fn is_signed_in(&self, cx: &gpui::App) -> bool {
         self.account.read(cx).session.is_some()

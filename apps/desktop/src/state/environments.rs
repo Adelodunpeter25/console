@@ -23,8 +23,12 @@ pub(crate) async fn client_for_env(env_id: &str, url: &str) -> console_core::Con
         .upsert(
             env_id,
             url,
-            crate::persistence::server_auth_token(url)
-                .or_else(|| super::account::cached_token_for_env(env_id)),
+            super::account::token_for_env(
+                env_id,
+                url,
+                crate::persistence::server_auth_token(url),
+            )
+            .await,
         )
         .await
 }
