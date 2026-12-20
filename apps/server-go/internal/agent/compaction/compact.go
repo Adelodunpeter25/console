@@ -58,7 +58,7 @@ func (o Options) maxCompacted() int {
 	if o.MaxCompactedTokens > 0 {
 		return o.MaxCompactedTokens
 	}
-	return 200_000
+	return 50_000
 }
 
 func (o Options) minRecentTurns() int {
