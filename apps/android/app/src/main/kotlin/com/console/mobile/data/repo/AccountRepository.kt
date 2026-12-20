@@ -6,6 +6,7 @@ import com.console.mobile.data.account.AccountException
 import com.console.mobile.data.account.AccountProfile
 import com.console.mobile.data.account.AccountServer
 import com.console.mobile.data.account.AccountSession
+import com.console.mobile.data.account.ServerAddress
 import com.console.mobile.data.account.EnrollCode
 import com.console.mobile.data.account.PendingEnrollment
 import com.console.mobile.data.local.AccountStore
@@ -39,6 +40,11 @@ class AccountRepository(
 
     private val _servers = MutableStateFlow<List<AccountServer>>(emptyList())
     val servers: StateFlow<List<AccountServer>> = _servers
+
+    // Startup-only view: just ids and addresses, fetched by the minimal
+    // endpoint so the first loads can mint tokens without the full list.
+    private val _startupServers = MutableStateFlow<List<ServerAddress>>(emptyList())
+    val startupServers: StateFlow<List<ServerAddress>> = _startupServers
 
     private val tokens = ConcurrentHashMap<String, CachedToken>()
 
@@ -78,6 +84,7 @@ class AccountRepository(
         tokens.clear()
         _session.value = null
         _servers.value = emptyList()
+        _startupServers.value = emptyList()
         if (!serversReady.isCompleted) serversReady.complete(Unit)
     }
 
@@ -93,13 +100,26 @@ class AccountRepository(
     }
 
     suspend fun refreshServers(): List<AccountServer> =
-        withContext(Dispatchers.IO) {
-            try {
-                withToken { api.servers(it) }.also { _servers.value = it }
-            } finally {
-                if (!serversReady.isCompleted) serversReady.complete(Unit)
-            }
+        withContext(Dispatchers.IO) { withToken { api.servers(it) }.also { _servers.value = it } }
+
+    /**
+     * The minimal startup fetch: id and addresses only. Completes the
+     * first-load gate on success, failure, or sign-out, so nothing waits
+     * forever; the Account page still loads the full list later.
+     */
+    suspend fun primeStartupServers() {
+        if (_session.value == null) {
+            if (!serversReady.isCompleted) serversReady.complete(Unit)
+            return
         }
+        try {
+            _startupServers.value = withContext(Dispatchers.IO) { withToken { api.serverAddresses(it) } }
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+        } finally {
+            if (!serversReady.isCompleted) serversReady.complete(Unit)
+        }
+    }
 
 // The account server list has been fetched at least once (or the fetch
     // failed and left it empty). The first-load session fetch waits on this.
@@ -139,6 +159,12 @@ class AccountRepository(
         return _servers.value.firstOrNull { s -> s.addresses.any { it.trimEnd('/').lowercase() == key } }
     }
 
+    /** The startup view of the server at [url], once its addresses are known. */
+    fun startupServerForUrl(url: String): ServerAddress? {
+        val key = url.trim().trimEnd('/').lowercase()
+        return _startupServers.value.firstOrNull { s -> s.addresses.any { it.trimEnd('/').lowercase() == key } }
+    }
+
     /**
      * Loads the server list from the control plane. Called at startup (see
      * AppContainer), so a warm start can mint tokens without waiting for the
@@ -150,11 +176,11 @@ class AccountRepository(
             if (!serversReady.isCompleted) serversReady.complete(Unit)
             return
         }
-        if (_servers.value.isNotEmpty()) {
+        if (_startupServers.value.isNotEmpty()) {
             if (!serversReady.isCompleted) serversReady.complete(Unit)
             return
         }
-        runCatching { refreshServers() }
+        primeStartupServers()
     }
 
     /**
@@ -163,11 +189,13 @@ class AccountRepository(
      * until a minute before it expires.
      */
     fun tokenForUrl(url: String): String? {
-        val server = serverForUrl(url) ?: return null
+        // The startup view is enough here: minting needs only the id. The
+        // full list stays for the Account page.
+        val id = serverForUrl(url)?.id ?: startupServerForUrl(url)?.id ?: return null
         val now = System.currentTimeMillis()
-        tokens[server.id]?.takeIf { it.expiresAt - now > 60_000 }?.let { return it.token }
+        tokens[id]?.takeIf { it.expiresAt - now > 60_000 }?.let { return it.token }
         return runCatching {
-            withToken { api.serverToken(it, server.id) }.also { (t, exp) -> tokens[server.id] = CachedToken(t, exp) }.first
+            withToken { api.serverToken(it, id) }.also { (t, exp) -> tokens[id] = CachedToken(t, exp) }.first
         }.getOrNull()
     }
 

@@ -26,6 +26,17 @@ data class AccountServer(
     val addresses: List<String> get() = listOf(irohUrl, relayUrl).filter { it.isNotBlank() }
 }
 
+/** Startup view of a server: the id token minting matches on, plus its addresses. */
+@Serializable
+data class ServerAddress(
+    val id: String,
+    @SerialName("base_url") val baseUrl: String = "",
+    @SerialName("iroh_url") val irohUrl: String = "",
+    @SerialName("relay_url") val relayUrl: String = "",
+) {
+    val addresses: List<String> get() = listOf(irohUrl, relayUrl).filter { it.isNotBlank() }
+}
+
 /** A machine waiting for this account to approve it. */
 @Serializable
 data class PendingEnrollment(
@@ -70,6 +81,8 @@ internal data class LoginReply(
 )
 
 @Serializable internal data class ServersReply(val servers: List<AccountServer> = emptyList())
+
+@Serializable internal data class ServerAddressesReply(val servers: List<ServerAddress> = emptyList())
 
 @Serializable internal data class EnrollmentsReply(val enrollments: List<PendingEnrollment> = emptyList())
 

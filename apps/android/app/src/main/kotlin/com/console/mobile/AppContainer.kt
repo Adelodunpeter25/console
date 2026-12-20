@@ -620,8 +620,11 @@ object AppContainer {
         // first session load (above) waits for this, so its requests carry
         // tokens; later loads never wait.
         backgroundScope.launch {
-            accountRepository.primeServers()
-            accountSync.sync()
+            // Minimal startup fetch first, so the first session load and the
+            // event stream can mint tokens. The full sync follows for the
+            // Account page, environments and address fallback.
+            accountRepository.primeStartupServers()
+            runCatching { accountSync.sync() }
         }
 
         notificationCoordinator =

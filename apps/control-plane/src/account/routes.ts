@@ -30,6 +30,12 @@ function withAddress<T extends { node_id: string; public_url: string }>(s: T) {
 	return { ...s, base_url: iroh || s.public_url, iroh_url: iroh, relay_url: s.public_url };
 }
 
+/** Startup view of a server: only what token minting needs to match an address. */
+function withStartupAddress(s: { id: string; node_id: string; public_url: string }) {
+	const iroh = NODE_ID_RE.test(s.node_id) ? `console-iroh://${s.node_id}` : "";
+	return { id: s.id, base_url: iroh || s.public_url, iroh_url: iroh, relay_url: s.public_url };
+}
+
 var limited = (what: string) => fail(429, "rate_limited", `Too many ${what}. Try again later.`);
 
 function newCode(): string {
@@ -142,6 +148,10 @@ async function appRoutes(request: Request, pathname: string): Promise<Response> 
 	const method = request.method;
 
 	if (pathname === "/v1/app/servers" && method === "GET") return ok({ servers: (await acct.listServers()).map(withAddress) });
+
+	// Startup only: id and addresses, no display fields. Lets a warm start
+	// mint server tokens without paying for the full list.
+	if (pathname === "/v1/app/server-addresses" && method === "GET") return ok({ servers: (await acct.listServerAddresses()).map(withStartupAddress) });
 
 	const server = /^\/v1\/app\/servers\/([0-9a-f]+)(\/(rename|revoke))?$/.exec(pathname);
 	if (server) {

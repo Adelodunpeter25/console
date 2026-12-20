@@ -64,6 +64,10 @@ class AccountApi(
 
     fun servers(token: String): List<AccountServer> = call("GET", "/v1/app/servers", ServersReply.serializer(), token)!!.servers
 
+    /** Startup only: id and addresses, so tokens can be minted at once. */
+    fun serverAddresses(token: String): List<ServerAddress> =
+        call("GET", "/v1/app/server-addresses", ServerAddressesReply.serializer(), token)!!.servers
+
     fun renameServer(token: String, serverId: String, name: String) {
         call<Unit>("POST", "/v1/app/servers/$serverId/rename", null, token, buildJsonObject { put("name", name) }.toString())
     }

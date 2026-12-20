@@ -44,6 +44,9 @@ if (process.argv[3] === "account") {
 	const servers = (await call("/v1/app/servers", "GET", undefined, tok)).json.servers;
 	eq("two servers", servers.length, 2);
 	eq("server list has an address field", "base_url" in servers[0] && "iroh_url" in servers[0], true);
+	const addrs = (await call("/v1/app/server-addresses", "GET", undefined, tok)).json.servers;
+	eq("startup addresses", addrs.length, 2);
+	eq("startup addresses are minimal", Object.keys(addrs[0]).sort().join(","), "base_url,id,iroh_url,relay_url");
 	// heartbeat and token
 	const hb = await fetch(base + "/v1/servers/heartbeat", { method: "POST", headers: { authorization: `Bearer ${red.json.server_id}.${secretA}` }, body: JSON.stringify({ node_id: "n1", public_url: "https://x", version: "1" }) });
 	eq("heartbeat", hb.status, 200);

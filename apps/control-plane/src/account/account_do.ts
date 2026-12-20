@@ -27,6 +27,7 @@ export type PendingEnrollment = {
 };
 
 var SERVER_COLS = "id, name, platform, version, node_id, public_url, created_at, last_heartbeat_at, revoked_at";
+var SERVER_ADDRESS_COLS = "id, node_id, public_url";
 var REQUEST_TTL_MS = 10 * 60 * 1000;
 var HEARTBEAT_WRITE_MS = 10 * 60 * 1000;
 
@@ -136,6 +137,11 @@ export class Account extends DurableObject {
 
 	listServers(): ServerRow[] {
 		return this.ctx.storage.sql.exec<ServerRow>(`SELECT ${SERVER_COLS} FROM servers WHERE revoked_at IS NULL ORDER BY created_at`).toArray();
+	}
+
+	/** Startup only: id plus addresses, so the app can mint tokens at once. */
+	listServerAddresses(): { id: string; node_id: string; public_url: string }[] {
+		return this.ctx.storage.sql.exec<{ id: string; node_id: string; public_url: string }>(`SELECT ${SERVER_ADDRESS_COLS} FROM servers WHERE revoked_at IS NULL ORDER BY created_at`).toArray();
 	}
 
 	getServer(id: string): ServerRow | undefined {
