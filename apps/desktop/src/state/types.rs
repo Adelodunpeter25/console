@@ -655,6 +655,10 @@ pub struct ConsoleDesktopApp {
     /// Device pairing state for the Servers settings page. See
     /// state/server_auth.rs.
     pub server_auth: Entity<super::server_auth::ServerAuthSettings>,
+    /// The Console account: sign-in, server list and approvals. See
+    /// state/account.rs.
+    pub account: Entity<super::account::AccountState>,
+    pub login_inputs: super::account::LoginInputs,
     /// Server ids whose first-run setup panel was dismissed. Read from the
     /// local store at boot; see state/onboarding.rs for why nothing about
     /// server setup is kept here.

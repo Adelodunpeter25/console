@@ -31,7 +31,7 @@ pub use devices::*;
 pub use inspector::*;
 pub use layout::*;
 pub use markdown::*;
-pub use onboarding::{OnboardingPanel, SetupStatus};
+pub use onboarding::{LoginScreen, OnboardingPanel, SetupStatus};
 pub use primitives::*;
 pub use pull_requests::{FiltersChanged, PickedServer, PullRequestFilters, PullRequestServer, PullRequestsView};
 pub use run::*;

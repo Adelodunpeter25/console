@@ -8,6 +8,8 @@
 //! Live setup status mirrors `crate::state::onboarding::SetupStatus`, which this
 //! library cannot name: `console-ui` must not depend on the app binary.
 
+mod login;
 mod panel;
 
+pub use login::LoginScreen;
 pub use panel::{OnboardingPanel, SetupStatus};

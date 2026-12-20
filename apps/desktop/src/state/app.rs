@@ -833,6 +833,8 @@ impl ConsoleDesktopApp {
             stt_transcribing: false,
             stt_mic_error: None,
             server_auth: cx.new(|_| super::server_auth::ServerAuthSettings::default()),
+            account: cx.new(|_| super::account::AccountState::default()),
+            login_inputs: super::account::LoginInputs::new(window, cx),
             onboarding_seen: false,
             onboarding_env_id: None,
             setup_status: Default::default(),
@@ -914,7 +916,13 @@ impl ConsoleDesktopApp {
         // was left rather than at the top.
         app.seed_transcript_scroll_positions(startup.transcript_scroll.as_ref());
         app.init_environments(startup.environments.clone(), cx);
+        app.drop_pre_account_servers();
+        app.load_account_session(cx);
         app.pair_from_environment(window, cx);
+        if app.is_signed_in(cx) {
+            app.refresh_account(cx);
+        }
+        app.start_account_token_loop(cx);
 
         // Windows is a thin client: with no server configured there is nothing
         // to show, so go straight to the add-server form instead of a dead

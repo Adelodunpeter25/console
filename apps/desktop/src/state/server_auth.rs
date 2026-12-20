@@ -132,6 +132,7 @@ impl ConsoleDesktopApp {
             "settings" => {
                 let tab = match arg.to_ascii_lowercase().as_str() {
                     "providers" => SettingsTab::Providers,
+                    "account" => SettingsTab::Account,
                     "usage" => SettingsTab::Usage,
                     "projects" => SettingsTab::Projects,
                     "models" => SettingsTab::Models,

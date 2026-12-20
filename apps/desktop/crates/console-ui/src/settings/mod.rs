@@ -1,5 +1,6 @@
 //! Shared settings view-models and UI components.
 
+pub mod account_page;
 pub mod api_key_section;
 pub mod browser_page;
 pub mod deleted_chats_page;
@@ -21,6 +22,7 @@ pub mod updates_page;
 pub mod usage_page;
 pub mod usage_stats_view;
 
+pub use account_page::*;
 pub use api_key_section::*;
 pub use browser_page::*;
 pub use deleted_chats_page::*;
@@ -48,6 +50,7 @@ use serde::{Deserialize, Serialize};
 pub enum SettingsTab {
     #[default]
     Providers,
+    Account,
     Servers,
     Usage,
     Projects,
@@ -69,6 +72,7 @@ impl SettingsTab {
     pub fn title(&self) -> &'static str {
         match self {
             Self::Providers => "Providers",
+            Self::Account => "Account",
             Self::Servers => "Servers",
             Self::Usage => "Usage",
             Self::Projects => "Projects",
@@ -86,6 +90,7 @@ impl SettingsTab {
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::Providers => "providers",
+            Self::Account => "account",
             Self::Servers => "servers",
             Self::Usage => "usage",
             Self::Projects => "projects",
@@ -103,6 +108,7 @@ impl SettingsTab {
     pub fn from_id(id: &str) -> Option<Self> {
         match id {
             "providers" => Some(Self::Providers),
+            "account" => Some(Self::Account),
             "servers" => Some(Self::Servers),
             "usage" => Some(Self::Usage),
             "projects" => Some(Self::Projects),

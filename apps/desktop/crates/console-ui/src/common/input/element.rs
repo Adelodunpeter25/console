@@ -265,7 +265,11 @@ impl Element for InputElement {
     ) -> (LayoutId, Self::RequestLayoutState) {
         let (display_text, runs, mentions_to_layout) = {
             let input = self.input.read(cx);
-            let content = input.content.clone();
+            let content = if input.masked {
+                gpui::SharedString::from("*".repeat(input.content.len()))
+            } else {
+                input.content.clone()
+            };
             let style = window.text_style();
             let theme = Theme::current(cx);
             let content_is_empty = content.is_empty();

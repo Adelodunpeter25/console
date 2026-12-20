@@ -1,3 +1,4 @@
+pub mod account;
 pub mod browser_history;
 pub mod client;
 pub mod connections;

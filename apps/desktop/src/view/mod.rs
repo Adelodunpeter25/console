@@ -1,3 +1,4 @@
+mod login;
 mod settings_takeover;
 mod workspace_content;
 
@@ -26,6 +27,12 @@ impl Render for ConsoleDesktopApp {
         // they are rebuilt here each frame rather than pushed by events. Skipped
         // while closed so a hidden card costs nothing.
         self.refresh_floating_composer(window, cx);
+
+        // No account, no app: the sign-in screen is the whole window. Returned
+        // first so nothing underneath, including the settings, shows through.
+        if !self.is_signed_in(cx) {
+            return self.render_login(cx);
+        }
 
         // The settings take over the window: they replace the sidebar, the
         // workspace and the inspector, so a settings page is not something you

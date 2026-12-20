@@ -20,6 +20,10 @@ struct SettingsGroup {
 /// two clients read as one product: the same names, in the same places.
 const SETTINGS_GROUPS: &[SettingsGroup] = &[
     SettingsGroup {
+        title: "Account",
+        tabs: &[(SettingsTab::Account, IconName::User, "Account")],
+    },
+    SettingsGroup {
         title: "Connections",
         tabs: &[
             (SettingsTab::Servers, IconName::Server, "Servers"),

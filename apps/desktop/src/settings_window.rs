@@ -72,6 +72,7 @@ pub(crate) struct SettingsStateHandles {
     pub update: Entity<crate::state::UpdateSettings>,
     pub server_auth: Entity<crate::state::ServerAuthSettings>,
     pub auth: Entity<crate::state::ProviderAuthSettings>,
+    pub account: Entity<crate::state::AccountState>,
 }
 
 impl SettingsWindow {
@@ -114,6 +115,7 @@ impl SettingsWindow {
         let update_subscription = Some(cx.observe(&handles.update, |_, _, cx| cx.notify()));
         let server_auth_subscription =
             Some(cx.observe(&handles.server_auth, |_, _, cx| cx.notify()));
+        let account_subscription = Some(cx.observe(&handles.account, |_, _, cx| cx.notify()));
         let auth_subscription = Some(cx.observe(&handles.auth, |this, auth, cx| {
             // Mirrored for `modal_open`, like the speech-to-text dialog.
             this.rename_form_open = auth.read(cx).rename_form.is_some();
@@ -212,6 +214,7 @@ impl SettingsWindow {
         subscriptions.extend(stt_subscription);
         subscriptions.extend(auth_subscription);
         subscriptions.extend(server_auth_subscription);
+        subscriptions.extend(account_subscription);
         subscriptions.extend(update_subscription);
         subscriptions.extend(chrome_subscription);
         subscriptions.extend(integrations_subscription);
@@ -692,6 +695,13 @@ impl Render for SettingsWindow {
                         app_state.fetch_usage(cx);
                     });
                 }
+                if tab == SettingsTab::Account
+                    && let Some(app) = app_handle.upgrade()
+                {
+                    app.update(cx, |app_state, cx| {
+                        app_state.refresh_account(cx);
+                    });
+                }
                 if tab == SettingsTab::Mcp {
                     entity.update(cx, |this, cx| {
                         this.fetch_mcp_servers(cx);
@@ -1051,6 +1061,141 @@ impl Render for SettingsWindow {
                         on_disconnect: on_stt_disconnect,
                         on_use: on_stt_use,
                     }),
+                }
+                .into_any_element()
+            }
+            SettingsTab::Account => {
+                let account = app.account.read(cx);
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis() as i64)
+                    .unwrap_or_default();
+                let servers = account
+                    .servers
+                    .iter()
+                    .map(|s| console_ui::settings::AccountServerRow {
+                        id: s.id.clone(),
+                        name: s.name.clone(),
+                        detail: [Some(s.platform.clone()), (!s.version.is_empty()).then(|| format!("v{}", s.version))]
+                            .into_iter()
+                            .flatten()
+                            .filter(|part| !part.is_empty())
+                            .collect::<Vec<_>>()
+                            .join(" · "),
+                        live: account.live.get(&s.id).copied().unwrap_or_default(),
+                        last_seen: s.last_heartbeat_at.map(|at| {
+                            format!(
+                                "Last seen {}",
+                                console_shared::time::format_time_ago(at, now, "a while ago")
+                            )
+                        }),
+                    })
+                    .collect();
+                let pending = account
+                    .pending
+                    .iter()
+                    .map(|p| console_ui::settings::PendingRow {
+                        id: p.id.clone(),
+                        machine_name: p.machine_name.clone(),
+                        detail: [p.platform.clone(), p.ip.clone()]
+                            .into_iter()
+                            .filter(|part| !part.is_empty())
+                            .collect::<Vec<_>>()
+                            .join(" · "),
+                        check_code: p.check_code.clone(),
+                    })
+                    .collect();
+                let code = account.code.as_ref().map(|c| console_ui::settings::CodeCard {
+                    code: c.code.clone(),
+                    expires: format!(
+                        "in {} min",
+                        ((c.expires_at - now).max(0) + 59_999) / 60_000
+                    ),
+                });
+                let app_handle = self.app.clone();
+                let on_refresh: Rc<dyn Fn(&mut Window, &mut App) + 'static> = {
+                    let app_handle = app_handle.clone();
+                    Rc::new(move |_w, cx| {
+                        if let Some(app) = app_handle.upgrade() {
+                            app.update(cx, |this, cx| this.refresh_account(cx));
+                        }
+                    })
+                };
+                let on_resolve: Rc<dyn Fn(String, bool, &mut Window, &mut App) + 'static> = {
+                    let app_handle = app_handle.clone();
+                    Rc::new(move |id, approve, _w, cx| {
+                        if let Some(app) = app_handle.upgrade() {
+                            app.update(cx, |this, cx| this.resolve_enrollment(id, approve, cx));
+                        }
+                    })
+                };
+                let on_remove: Rc<dyn Fn(String, &mut Window, &mut App) + 'static> = {
+                    let app_handle = app_handle.clone();
+                    Rc::new(move |id, window, cx| {
+                        let Some(app) = app_handle.upgrade() else { return };
+                        let reply = window.prompt(
+                            gpui::PromptLevel::Warning,
+                            "Remove this server?",
+                            Some("It stops accepting this account. Run console login on it to add it again."),
+                            &["Remove", "Cancel"],
+                            cx,
+                        );
+                        cx.spawn(async move |cx| {
+                            if reply.await.ok() == Some(0) {
+                                app.update(cx, |this, cx| this.revoke_account_server(id, cx));
+                            }
+                        })
+                        .detach();
+                    })
+                };
+                let on_create_code: Rc<dyn Fn(&mut Window, &mut App) + 'static> = {
+                    let app_handle = app_handle.clone();
+                    Rc::new(move |_w, cx| {
+                        if let Some(app) = app_handle.upgrade() {
+                            app.update(cx, |this, cx| this.create_enroll_code(cx));
+                        }
+                    })
+                };
+                let on_sign_out: Rc<dyn Fn(&mut Window, &mut App) + 'static> = {
+                    let app_handle = app_handle.clone();
+                    Rc::new(move |window, cx| {
+                        let Some(app) = app_handle.upgrade() else { return };
+                        let reply = window.prompt(
+                            gpui::PromptLevel::Warning,
+                            "Sign out?",
+                            Some("This device forgets your account and its servers."),
+                            &["Sign out", "Cancel"],
+                            cx,
+                        );
+                        cx.spawn(async move |cx| {
+                            if reply.await.ok() == Some(0) {
+                                app.update(cx, |this, cx| this.sign_out_account(cx));
+                            }
+                        })
+                        .detach();
+                    })
+                };
+                console_ui::settings::AccountPage {
+                    name: account
+                        .session
+                        .as_ref()
+                        .map(|s| s.profile.display_name.clone())
+                        .unwrap_or_default(),
+                    email: account
+                        .session
+                        .as_ref()
+                        .map(|s| s.profile.email.clone())
+                        .unwrap_or_default(),
+                    pending,
+                    servers,
+                    loading: account.loading,
+                    error: account.error.clone(),
+                    code,
+                    on_refresh,
+                    on_resolve,
+                    on_remove,
+                    on_create_code,
+                    on_sign_out,
                 }
                 .into_any_element()
             }

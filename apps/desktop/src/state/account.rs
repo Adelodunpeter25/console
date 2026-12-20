@@ -1,0 +1,537 @@
+//! The Console account on this desktop: sign-in, the server list, and the
+//! short-lived tokens servers accept.
+//!
+//! Everything here talks to the control plane directly, so none of it needs a
+//! server to be reachable first. A signed-in account brings its servers with
+//! it; there is no separate pairing step for them.
+
+use super::ConsoleDesktopApp;
+use console_core::account::{
+    self, AccountApi, AccountServer, AccountSession, EnrollCode, PendingEnrollment,
+};
+use console_ui::input::ComposerInput;
+use gpui::{AppContext, Context, Entity, Window};
+use std::collections::HashMap;
+
+/// Refresh a server's token this long before it ends.
+const TOKEN_MARGIN_MS: i64 = 60_000;
+
+/// What the Account page and the login screen show. Its own entity, so a
+/// control plane reply repaints those screens, not the whole app.
+#[derive(Default)]
+pub struct AccountState {
+    pub session: Option<AccountSession>,
+    pub servers: Vec<AccountServer>,
+    pub pending: Vec<PendingEnrollment>,
+    pub live: HashMap<String, console_ui::settings::ServerLive>,
+    pub code: Option<EnrollCode>,
+    pub busy: bool,
+    pub loading: bool,
+    pub error: Option<String>,
+    /// Login screen: creating an account rather than signing in.
+    pub creating: bool,
+    pub password_visible: bool,
+}
+
+/// The login form's fields.
+pub struct LoginInputs {
+    pub name: Entity<ComposerInput>,
+    pub email: Entity<ComposerInput>,
+    pub password: Entity<ComposerInput>,
+}
+
+impl LoginInputs {
+    pub fn new(window: &mut Window, cx: &mut Context<ConsoleDesktopApp>) -> Self {
+        let field = |placeholder: &'static str,
+                     masked: bool,
+                     cx: &mut Context<ConsoleDesktopApp>,
+                     window: &mut Window| {
+            cx.new(|cx| {
+                ComposerInput::new(window, cx)
+                    .search_field()
+                    .masked(masked)
+                    .placeholder(placeholder)
+            })
+        };
+        Self {
+            name: field("How should we call you?", false, cx, window),
+            email: field("you@example.com", false, cx, window),
+            password: field("Your password", true, cx, window),
+        }
+    }
+}
+
+/// Tokens already fetched, by server id, with when each ends.
+fn token_cache() -> &'static std::sync::Mutex<HashMap<String, (String, i64)>> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<HashMap<String, (String, i64)>>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(Default::default)
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or_default()
+}
+
+/// The token for an account server, fetched when missing or about to end.
+/// Account tokens end after 15 minutes, so this runs before every start of a
+/// request, and the connection is rebuilt only when the token changed.
+pub async fn fresh_server_token(session: &AccountSession, server_id: &str) -> Option<String> {
+    if let Some((token, ends)) = token_cache().lock().ok()?.get(server_id).cloned()
+        && ends - now_ms() > TOKEN_MARGIN_MS
+    {
+        return Some(token);
+    }
+    let (token, ends) = AccountApi::default()
+        .server_token(&session.token, server_id)
+        .await
+        .ok()?;
+    token_cache()
+        .lock()
+        .ok()?
+        .insert(server_id.to_string(), (token.clone(), ends));
+    Some(token)
+}
+
+impl ConsoleDesktopApp {
+    pub fn is_signed_in(&self, cx: &gpui::App) -> bool {
+        self.account.read(cx).session.is_some()
+    }
+
+    /// One-time: servers paired before accounts existed are dropped, so only the
+    /// account's servers are used from here on.
+    pub(crate) fn drop_pre_account_servers(&mut self) {
+        let directory = crate::persistence::store::storage_directory();
+        let marker = directory.join(".account-migrated");
+        if marker.exists() {
+            return;
+        }
+        if !self.environments.is_empty() {
+            for env in std::mem::take(&mut self.environments) {
+                console_core::connections::shared().remove(&env.id);
+            }
+            self.selected_server_id = None;
+            self.last_chat_server_id = None;
+            self.save_persisted_environments();
+        }
+        let _ = console_core::utils::server_auth_store::clear_all(&directory);
+        let _ = std::fs::create_dir_all(&directory);
+        let _ = std::fs::write(marker, b"1");
+    }
+
+    pub(crate) fn load_account_session(&mut self, cx: &mut Context<Self>) {
+        let directory = crate::persistence::store::storage_directory();
+        let session = account::load_session(&directory);
+        self.account.update(cx, |state, _| state.session = session);
+    }
+
+    fn set_account_error(&self, error: Option<String>, cx: &mut Context<Self>) {
+        self.account.update(cx, |state, cx| {
+            state.error = error;
+            cx.notify();
+        });
+    }
+
+    pub fn toggle_login_mode(&mut self, cx: &mut Context<Self>) {
+        self.account.update(cx, |state, cx| {
+            state.creating = !state.creating;
+            state.error = None;
+            cx.notify();
+        });
+    }
+
+    pub fn toggle_password_visible(&mut self, cx: &mut Context<Self>) {
+        let visible = self.account.update(cx, |state, cx| {
+            state.password_visible = !state.password_visible;
+            cx.notify();
+            state.password_visible
+        });
+        self.login_inputs
+            .password
+            .update(cx, |input, cx| input.set_masked(!visible, cx));
+    }
+
+    /// Sign in, or create the account and then sign in.
+    pub fn submit_login(&mut self, cx: &mut Context<Self>) {
+        let creating = self.account.read(cx).creating;
+        if self.account.read(cx).busy {
+            return;
+        }
+        let name = self.login_inputs.name.read(cx).content().trim().to_string();
+        let email = self
+            .login_inputs
+            .email
+            .read(cx)
+            .content()
+            .trim()
+            .to_string();
+        let password = self.login_inputs.password.read(cx).content().to_string();
+        let problem = if email.is_empty() {
+            Some("Enter your email.")
+        } else if password.is_empty() {
+            Some("Enter your password.")
+        } else if creating && name.is_empty() {
+            Some("Enter your name.")
+        } else if creating && password.len() < 8 {
+            Some("Password must be at least 8 characters.")
+        } else {
+            None
+        };
+        if let Some(problem) = problem {
+            self.set_account_error(Some(problem.to_string()), cx);
+            return;
+        }
+        self.account.update(cx, |state, cx| {
+            state.busy = true;
+            state.error = None;
+            cx.notify();
+        });
+        cx.spawn(async move |entity, cx| {
+            let api = AccountApi::default();
+            let result = async {
+                if creating {
+                    api.sign_up(&email, &password, &name).await?;
+                }
+                api.sign_in(&email, &password).await
+            }
+            .await;
+            let _ = cx.update(|cx| {
+                let Some(app) = entity.upgrade() else { return };
+                app.update(cx, |this, cx| match result {
+                    Ok(session) => {
+                        let directory = crate::persistence::store::storage_directory();
+                        let _ = account::save_session(&directory, &session);
+                        this.account.update(cx, |state, cx| {
+                            state.session = Some(session);
+                            state.busy = false;
+                            state.error = None;
+                            cx.notify();
+                        });
+                        this.login_inputs
+                            .password
+                            .update(cx, |input, cx| input.clear(cx));
+                        this.refresh_account(cx);
+                        cx.notify();
+                    }
+                    Err(error) => {
+                        this.account.update(cx, |state, cx| {
+                            state.busy = false;
+                            state.error = Some(account::user_message(&error));
+                            cx.notify();
+                        });
+                    }
+                });
+            });
+        })
+        .detach();
+    }
+
+    /// Reload the server list and pending approvals, save every account server
+    /// as a connection, then check each one directly for the live badge.
+    pub fn refresh_account(&mut self, cx: &mut Context<Self>) {
+        let Some(session) = self.account.read(cx).session.clone() else {
+            return;
+        };
+        if self.account.read(cx).loading {
+            return;
+        }
+        self.account.update(cx, |state, cx| {
+            state.loading = true;
+            state.error = None;
+            cx.notify();
+        });
+        cx.spawn(async move |entity, cx| {
+            let api = AccountApi::default();
+            let servers = api.servers(&session.token).await;
+            let pending = api.pending(&session.token).await;
+            let _ = cx.update(|cx| {
+                let Some(app) = entity.upgrade() else { return };
+                app.update(cx, |this, cx| match servers {
+                    Ok(list) => {
+                        this.apply_account_servers(&list, &session, cx);
+                        this.account.update(cx, |state, cx| {
+                            state.live = list
+                                .iter()
+                                .map(|s| (s.id.clone(), console_ui::settings::ServerLive::Checking))
+                                .collect();
+                            state.servers = list.clone();
+                            if let Ok(pending) = pending {
+                                state.pending = pending;
+                            }
+                            state.loading = false;
+                            cx.notify();
+                        });
+                        this.check_account_servers_live(list, cx);
+                    }
+                    Err(error) => this.account_failed(error, cx),
+                });
+            });
+        })
+        .detach();
+    }
+
+    fn account_failed(&mut self, error: anyhow::Error, cx: &mut Context<Self>) {
+        if account::is_unauthorized(&error) {
+            self.forget_account(cx);
+            return;
+        }
+        self.account.update(cx, |state, cx| {
+            state.loading = false;
+            state.busy = false;
+            state.error = Some(account::user_message(&error));
+            cx.notify();
+        });
+    }
+
+    /// Ask each server directly whether it answers, so the badge is live and
+    /// not the control plane's last check-in.
+    fn check_account_servers_live(&mut self, servers: Vec<AccountServer>, cx: &mut Context<Self>) {
+        for server in servers {
+            cx.spawn(async move |entity, cx| {
+                let up = account::server_online(&server).await;
+                let _ = cx.update(|cx| {
+                    if let Some(app) = entity.upgrade() {
+                        app.update(cx, |this, cx| {
+                            this.account.update(cx, |state, cx| {
+                                state.live.insert(
+                                    server.id.clone(),
+                                    if up {
+                                        console_ui::settings::ServerLive::Online
+                                    } else {
+                                        console_ui::settings::ServerLive::Offline
+                                    },
+                                );
+                                cx.notify();
+                            });
+                        });
+                    }
+                });
+            })
+            .detach();
+        }
+    }
+
+    /// Make the saved servers match the account's: add the new ones, rename and
+    /// re-address the changed ones, drop the ones that left.
+    fn apply_account_servers(
+        &mut self,
+        list: &[AccountServer],
+        session: &AccountSession,
+        cx: &mut Context<Self>,
+    ) {
+        let wanted: Vec<(&AccountServer, String)> = list
+            .iter()
+            .filter(|s| !s.base_url.is_empty())
+            .map(|s| (s, format!("acct-{}", s.id)))
+            .collect();
+        let gone: Vec<String> = self
+            .environments
+            .iter()
+            .filter(|e| e.id.starts_with("acct-") && !wanted.iter().any(|(_, id)| id == &e.id))
+            .map(|e| e.id.clone())
+            .collect();
+        for id in gone {
+            self.remove_environment(id, cx);
+        }
+        for (server, env_id) in wanted {
+            match self.environments.iter().find(|e| e.id == env_id).cloned() {
+                Some(existing) => {
+                    if existing.name != server.name || existing.url != server.base_url {
+                        self.update_environment(
+                            env_id.clone(),
+                            server.name.clone(),
+                            server.base_url.clone(),
+                            cx,
+                        );
+                    }
+                }
+                None => {
+                    self.environments
+                        .push(crate::state::environments::Environment {
+                            id: env_id.clone(),
+                            name: server.name.clone(),
+                            url: server.base_url.clone(),
+                        });
+                    self.save_persisted_environments();
+                    self.probe_environment(env_id.clone(), cx);
+                    self.load_all_environment_sessions(cx);
+                    self.sync_bus_streams(cx);
+                    crate::window::broadcast_settings_refresh(cx);
+                }
+            }
+            self.install_server_token(
+                env_id,
+                server.id.clone(),
+                server.base_url.clone(),
+                session.clone(),
+                cx,
+            );
+        }
+        cx.notify();
+    }
+
+    /// Fetch this server's token and put it on its client.
+    fn install_server_token(
+        &mut self,
+        env_id: String,
+        server_id: String,
+        url: String,
+        session: AccountSession,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn(async move |_entity, _cx| {
+            if let Some(token) = fresh_server_token(&session, &server_id).await {
+                let client = console_core::connections::shared()
+                    .upsert(&env_id, &url, Some(token.clone()))
+                    .await;
+                client.set_auth_token(Some(token)).await;
+            }
+        })
+        .detach();
+    }
+
+    /// Keep every account server's token current. Tokens end after 15 minutes,
+    /// and the client is rebuilt only when a token changes.
+    pub(crate) fn start_account_token_loop(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |entity, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(60))
+                    .await;
+                let work = cx.update(|cx| {
+                    let app = entity.upgrade()?;
+                    let this = app.read(cx);
+                    let session = this.account.read(cx).session.clone()?;
+                    let items: Vec<(String, String, String)> = this
+                        .account
+                        .read(cx)
+                        .servers
+                        .iter()
+                        .filter(|s| !s.base_url.is_empty())
+                        .map(|s| (format!("acct-{}", s.id), s.id.clone(), s.base_url.clone()))
+                        .collect();
+                    Some((session, items))
+                });
+                let Some((session, items)) = work else {
+                    continue;
+                };
+                for (env_id, server_id, url) in items {
+                    if let Some(token) = fresh_server_token(&session, &server_id).await {
+                        let client = console_core::connections::shared()
+                            .upsert(&env_id, &url, Some(token.clone()))
+                            .await;
+                        client.set_auth_token(Some(token)).await;
+                    }
+                }
+            }
+        })
+        .detach();
+    }
+
+    pub fn resolve_enrollment(&mut self, id: String, approve: bool, cx: &mut Context<Self>) {
+        let Some(session) = self.account.read(cx).session.clone() else {
+            return;
+        };
+        cx.spawn(async move |entity, cx| {
+            let result = AccountApi::default()
+                .resolve_enrollment(&session.token, &id, approve)
+                .await;
+            let _ = cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        if let Err(error) = result {
+                            this.account_failed(error, cx);
+                        }
+                        this.refresh_account(cx);
+                    });
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub fn create_enroll_code(&mut self, cx: &mut Context<Self>) {
+        let Some(session) = self.account.read(cx).session.clone() else {
+            return;
+        };
+        cx.spawn(async move |entity, cx| {
+            let result = AccountApi::default()
+                .create_enroll_code(&session.token)
+                .await;
+            let _ = cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| match result {
+                        Ok(code) => this.account.update(cx, |state, cx| {
+                            state.code = Some(code);
+                            cx.notify();
+                        }),
+                        Err(error) => this.account_failed(error, cx),
+                    });
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub fn revoke_account_server(&mut self, server_id: String, cx: &mut Context<Self>) {
+        let Some(session) = self.account.read(cx).session.clone() else {
+            return;
+        };
+        cx.spawn(async move |entity, cx| {
+            let result = AccountApi::default()
+                .revoke_server(&session.token, &server_id)
+                .await;
+            token_cache().lock().ok().map(|mut c| c.remove(&server_id));
+            let _ = cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        if let Err(error) = result {
+                            this.account_failed(error, cx);
+                        }
+                        this.refresh_account(cx);
+                    });
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Sign out: tell the control plane, then forget the account and the
+    /// servers that came with it.
+    pub fn sign_out_account(&mut self, cx: &mut Context<Self>) {
+        if let Some(session) = self.account.read(cx).session.clone() {
+            cx.background_executor()
+                .spawn(async move {
+                    let _ = AccountApi::default().sign_out(&session.token).await;
+                })
+                .detach();
+        }
+        self.forget_account(cx);
+    }
+
+    /// Drop the saved sign-in and the account's servers from this device.
+    fn forget_account(&mut self, cx: &mut Context<Self>) {
+        let directory = crate::persistence::store::storage_directory();
+        account::clear_session(&directory);
+        if let Ok(mut cache) = token_cache().lock() {
+            cache.clear();
+        }
+        let ids: Vec<String> = self
+            .environments
+            .iter()
+            .filter(|e| e.id.starts_with("acct-"))
+            .map(|e| e.id.clone())
+            .collect();
+        for id in ids {
+            self.remove_environment(id, cx);
+        }
+        self.settings_open = false;
+        self.account.update(cx, |state, cx| {
+            *state = AccountState::default();
+            cx.notify();
+        });
+        cx.notify();
+    }
+}

@@ -246,6 +246,9 @@ pub struct ComposerInput {
     /// the pasted text entirely. Only chat composers turn it on.
     pub(crate) large_paste_chip: bool,
     pub(crate) read_only: bool,
+    /// Paints one `*` per byte of content and refuses copy and cut. One star
+    /// per byte keeps every offset into the content valid in the painted text.
+    pub(crate) masked: bool,
     /// Tallest this composer-mode field grows before its text scrolls under an
     /// overlay scrollbar. Defaults to [`COMPOSER_MAX_HEIGHT`]; a surface may
     /// lower it (the floating composer caps its prompt at ten lines).
@@ -366,6 +369,7 @@ impl ComposerInput {
             mode: FieldMode::Composer,
             large_paste_chip: false,
             read_only: false,
+            masked: false,
             composer_max_height: COMPOSER_MAX_HEIGHT,
             select_all_on_focus_click: false,
             focus_click_select_all: false,
@@ -555,6 +559,19 @@ impl ComposerInput {
     }
 
     /// Reject edits while still allowing selection and copy.
+    /// Hide the text, for passwords. Copy and cut are refused.
+    pub fn masked(mut self, masked: bool) -> Self {
+        self.masked = masked;
+        self
+    }
+
+    pub fn set_masked(&mut self, masked: bool, cx: &mut Context<Self>) {
+        if self.masked != masked {
+            self.masked = masked;
+            cx.notify();
+        }
+    }
+
     pub fn read_only(mut self, read_only: bool) -> Self {
         self.read_only = read_only;
         self
@@ -1810,6 +1827,9 @@ impl ComposerInput {
     }
 
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
+        if self.masked {
+            return;
+        }
         if self.selected_range.is_empty() {
             // Nothing here to copy. The composer holds focus almost all the
             // time, so propagating lets an outer handler — the transcript's
@@ -1823,6 +1843,9 @@ impl ComposerInput {
     }
 
     fn cut(&mut self, _: &Cut, window: &mut Window, cx: &mut Context<Self>) {
+        if self.masked {
+            return;
+        }
         if !self.selected_range.is_empty() {
             cx.write_to_clipboard(ClipboardItem::new_string(
                 self.content[self.selected_range.clone()].to_string(),
@@ -2016,7 +2039,7 @@ impl ComposerInput {
         }
         window.focus(&self.focus_handle, cx);
 
-        let has_selection = !self.selected_range.is_empty();
+        let has_selection = !self.selected_range.is_empty() && !self.masked;
         let selected_text = if has_selection {
             Some(self.content[self.selected_range.clone()].to_string())
         } else {
@@ -2038,7 +2061,11 @@ impl ComposerInput {
             can_copy: has_selection,
             can_paste: can_paste && !self.read_only,
             can_select_all: has_content && !all_selected,
-            total_text: self.content.to_string(),
+            total_text: if self.masked {
+                String::new()
+            } else {
+                self.content.to_string()
+            },
         };
 
         // Only the cheap half runs here. Showing the menu blocks inside AppKit's
