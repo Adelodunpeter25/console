@@ -11,6 +11,7 @@ pub struct SidebarSections {
     pub pinned: bool,
     pub workspaces: bool,
     pub settled: bool,
+    pub snoozed: bool,
 }
 
 impl SidebarSections {
@@ -20,6 +21,7 @@ impl SidebarSections {
             pinned,
             workspaces,
             settled: true,
+            snoozed: true,
         }
     }
 
@@ -40,5 +42,9 @@ impl SidebarSections {
 
     pub fn toggle_settled(&mut self) {
         self.settled = !self.settled;
+    }
+
+    pub fn toggle_snoozed(&mut self) {
+        self.snoozed = !self.snoozed;
     }
 }

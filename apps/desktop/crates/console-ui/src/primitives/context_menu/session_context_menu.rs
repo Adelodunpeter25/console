@@ -10,6 +10,7 @@ use gpui::{
     AnyElement, App, ClipboardItem, ElementId, InteractiveElement, IntoElement, ParentElement,
     Styled, Window,
 };
+use chrono::TimeZone as _;
 
 use crate::layout::sidebar::session_item::{
     DELETE_SHORTCUT_LABEL, PIN_SHORTCUT_LABEL, SETTLE_SHORTCUT_LABEL,
@@ -52,11 +53,16 @@ pub fn session_context_menu<E>(
     on_toggle_pin: impl Fn(&mut Window, &mut App) + 'static,
     on_settle: impl Fn(&mut Window, &mut App) + 'static,
     on_unsettle: impl Fn(&mut Window, &mut App) + 'static,
+    on_snooze: impl Fn(i64, &mut Window, &mut App) + 'static,
+    on_unsnooze: impl Fn(&mut Window, &mut App) + 'static,
+    on_snooze_custom: impl Fn(&mut Window, &mut App) + 'static,
     on_delete: impl Fn(&mut Window, &mut App) + 'static,
     // None hides the entry; the action decides its label and icon.
     read_action: Option<(ReadAction, impl Fn(&mut Window, &mut App) + 'static)>,
     pinned: bool,
     settled: bool,
+    snoozed: bool,
+    running: bool,
 ) -> AnyElement
 where
     E: InteractiveElement + ParentElement + Styled + IntoElement + 'static,
@@ -69,6 +75,9 @@ where
     let on_toggle_pin = Rc::new(on_toggle_pin);
     let on_settle = Rc::new(on_settle);
     let on_unsettle = Rc::new(on_unsettle);
+    let on_snooze: Rc<dyn Fn(i64, &mut Window, &mut App) + 'static> = Rc::new(on_snooze);
+    let on_unsnooze = Rc::new(on_unsnooze);
+    let on_snooze_custom: Rc<dyn Fn(&mut Window, &mut App) + 'static> = Rc::new(on_snooze_custom);
     let on_delete = Rc::new(on_delete);
     let read_action = read_action.map(|(action, handler)| (action, Rc::new(handler)));
 
@@ -84,6 +93,9 @@ where
         let on_toggle_pin = on_toggle_pin.clone();
         let on_settle = on_settle.clone();
         let on_unsettle = on_unsettle.clone();
+        let on_snooze = on_snooze.clone();
+        let on_unsnooze = on_unsnooze.clone();
+        let on_snooze_custom = on_snooze_custom.clone();
         let on_delete = on_delete.clone();
         let read_item = read_action.clone().map(|(action, handler)| {
             let (label, icon) = match action {
@@ -122,12 +134,109 @@ where
             })
             .icon(settle_icon.path())
             .shortcut(SETTLE_SHORTCUT_LABEL),
-            MenuItem::Separator,
             MenuItem::new("Delete", move |window, cx| on_delete(window, cx))
                 .icon(IconName::TrashBinMinimalistic.path())
                 .shortcut(DELETE_SHORTCUT_LABEL)
                 .destructive(true),
         ]);
+        if snoozed {
+            let on_unsnooze = on_unsnooze.clone();
+            items.push(
+                MenuItem::new("Unsnooze", move |window, cx| on_unsnooze(window, cx))
+                    .icon(IconName::Clock.path()),
+            );
+        } else if !settled {
+            let on_snooze = on_snooze.clone();
+            let on_snooze_custom = on_snooze_custom.clone();
+            items.push(
+                MenuItem::submenu("Snooze for", move |handle, window, cx| {
+                    snooze_panel(handle, &on_snooze, &on_snooze_custom, running, window, cx)
+                })
+                .icon(IconName::Clock.path()),
+            );
+        }
+        items.push(MenuItem::Separator);
         items
     })
+}
+
+/// Snooze presets as absolute epoch-millis deadlines. "Tomorrow" is 9am
+/// local tomorrow (the usual snooze-app meaning), not now + 24h.
+pub fn snooze_preset(label: &str) -> Option<i64> {
+    use chrono::TimeZone as _;
+    let now = chrono::Utc::now();
+    match label {
+        "30 minutes" => Some((now + chrono::Duration::minutes(30)).timestamp_millis()),
+        "1 hour" => Some((now + chrono::Duration::hours(1)).timestamp_millis()),
+        "3 hours" => Some((now + chrono::Duration::hours(3)).timestamp_millis()),
+        "Tomorrow" => {
+            let local = now.with_timezone(&chrono::Local);
+            let tomorrow = local.date_naive().succ_opt()?;
+            let naive = tomorrow.and_hms_opt(9, 0, 0)?;
+            chrono::Local.from_local_datetime(&naive).single().map(|dt| dt.timestamp_millis())
+        }
+        _ => None,
+    }
+}
+
+fn snooze_panel(
+    handle: &ContextMenuHandle,
+    on_snooze: &Rc<dyn Fn(i64, &mut Window, &mut App) + 'static>,
+    on_snooze_custom: &Rc<dyn Fn(&mut Window, &mut App) + 'static>,
+    running: bool,
+    _window: &mut Window,
+    _cx: &mut App,
+) -> AnyElement {
+    use gpui::{InteractiveElement as _, MouseButton, ParentElement as _, Styled as _};
+    use crate::theme::Theme;
+    let theme = Theme::current(_cx);
+    let mut card = gpui::div()
+        .w(gpui::px(200.0))
+        .py(gpui::px(4.0))
+        .rounded(gpui::px(10.0))
+        .bg(theme.menu)
+        .border_1()
+        .border_color(theme.border_strong)
+        .shadow_lg()
+        .flex()
+        .flex_col();
+    let mut row = |id: &'static str, label: &'static str, disabled: bool, pick: Rc<dyn Fn(&mut Window, &mut App) + 'static>| {
+        let handle = handle.clone();
+        let el = gpui::div()
+            .id(id)
+            .mx(gpui::px(4.0))
+            .px(gpui::px(8.0))
+            .min_h(gpui::px(30.0))
+            .rounded(gpui::px(7.0))
+            .flex()
+            .items_center()
+            .text_size(gpui::px(13.0))
+            .text_color(if disabled { theme.text_ghost } else { theme.text })
+            .child(label);
+        if disabled {
+            el.into_any_element()
+        } else {
+            el.on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                handle.close(window, cx);
+                pick(window, cx);
+                window.refresh();
+                cx.stop_propagation();
+            })
+            .into_any_element()
+        }
+    };
+    for (i, label) in ["30 minutes", "1 hour", "3 hours", "Tomorrow"].iter().enumerate() {
+        let label = *label;
+        let on_snooze = on_snooze.clone();
+        let pick: Rc<dyn Fn(&mut Window, &mut App) + 'static> = Rc::new(move |window, cx| {
+            if let Some(until) = snooze_preset(label) { on_snooze(until, window, cx); }
+        });
+        card = card.child(row(Box::leak(format!("snooze-preset-{i}").into_boxed_str()) as &'static str, label, running, pick));
+    }
+    let custom: Rc<dyn Fn(&mut Window, &mut App) + 'static> = Rc::new({
+        let on_snooze_custom = on_snooze_custom.clone();
+        move |window, cx| on_snooze_custom(window, cx)
+    });
+    card = card.child(row("snooze-custom", "Custom…", running, custom));
+    card.into_any_element()
 }

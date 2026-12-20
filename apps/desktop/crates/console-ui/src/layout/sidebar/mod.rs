@@ -8,7 +8,7 @@ pub mod skeleton;
 pub use filter::SidebarFilter;
 pub use group_header::{
     pinned_group_header, project_header, search_results_group_header, settled_group_header,
-    workspaces_label,
+    snoozed_group_header, workspaces_label,
 };
 pub use item_row::SessionRowMeta;
 pub use session_card::{
@@ -59,7 +59,7 @@ use crate::primitives::tooltip::Tooltip;
 use crate::primitives::{IconName, app_icon};
 use crate::settings::{EnvironmentRow, ProbeState};
 use crate::theme::Theme;
-use crate::utils::{ProjectSectionKey, group_indices_by_project, partition_settled};
+use crate::utils::{ProjectSectionKey, group_indices_by_project, partition_snoozed};
 
 const ROW_FADE: Duration = Duration::from_millis(140);
 
@@ -129,6 +129,8 @@ enum SidebarRow {
     Session(usize),
     /// Settled section header — always the last section of the list.
     SettledHeader(usize),
+    /// Snoozed section header, above Settled.
+    SnoozedHeader(usize),
     EmptySearch,
     /// Pinned section header, shown above the pinned rows.
     PinnedHeader(usize),
@@ -150,6 +152,7 @@ pub enum SidebarRowKey {
     WorkspacesLabel,
     ProjectHeader(String),
     SettledHeader,
+    SnoozedHeader,
     EmptySearch,
     Session(String),
 }
@@ -160,6 +163,7 @@ impl SidebarRow {
             SidebarRow::Session(idx) => SidebarRowKey::Session(sessions[*idx].id.clone()),
             SidebarRow::ProjectHeader { key, .. } => SidebarRowKey::ProjectHeader(key.clone()),
             SidebarRow::SettledHeader(_) => SidebarRowKey::SettledHeader,
+            SidebarRow::SnoozedHeader(_) => SidebarRowKey::SnoozedHeader,
             SidebarRow::EmptySearch => SidebarRowKey::EmptySearch,
             SidebarRow::PinnedHeader(_) => SidebarRowKey::PinnedHeader,
             SidebarRow::WorkspacesLabel => SidebarRowKey::WorkspacesLabel,
@@ -281,6 +285,8 @@ pub struct SidebarView {
     /// Whether the Settled section at the bottom of the list is collapsed.
     /// Settled chats hide behind it; the section is omitted when empty.
     pub settled_collapsed: bool,
+    /// Whether the Snoozed section is collapsed; omitted when empty.
+    pub snoozed_collapsed: bool,
     /// Retained list state is owned by the desktop app so it survives root
     /// renders caused by scrolling, status ticks, and transcript updates.
     pub sidebar_list_state: ListState,
@@ -293,6 +299,10 @@ pub struct SidebarView {
     on_toggle_pinned: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
     on_toggle_workspaces: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
     on_toggle_settled: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
+    on_toggle_snoozed: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
+    on_snooze_session: Rc<dyn Fn(String, i64, &mut Window, &mut App) + 'static>,
+    on_unsnooze_session: Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
+    on_snooze_custom: Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
     on_rename_session: Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
     on_commit_rename: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
     on_cancel_rename: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
@@ -347,6 +357,10 @@ impl SidebarView {
         on_toggle_pinned: impl Fn(&mut Window, &mut App) + 'static,
         on_toggle_workspaces: impl Fn(&mut Window, &mut App) + 'static,
         on_toggle_settled: impl Fn(&mut Window, &mut App) + 'static,
+        on_toggle_snoozed: impl Fn(&mut Window, &mut App) + 'static,
+        on_snooze_session: impl Fn(String, i64, &mut Window, &mut App) + 'static,
+        on_unsnooze_session: impl Fn(String, &mut Window, &mut App) + 'static,
+        on_snooze_custom: impl Fn(String, &mut Window, &mut App) + 'static,
         on_rename_session: impl Fn(String, &mut Window, &mut App) + 'static,
         on_commit_rename: impl Fn(&mut Window, &mut App) + 'static,
         on_cancel_rename: impl Fn(&mut Window, &mut App) + 'static,
@@ -387,6 +401,11 @@ impl SidebarView {
             on_toggle_pinned: Rc::new(on_toggle_pinned),
             on_toggle_workspaces: Rc::new(on_toggle_workspaces),
             on_toggle_settled: Rc::new(on_toggle_settled),
+            on_toggle_snoozed: Rc::new(on_toggle_snoozed),
+            on_snooze_session: Rc::new(on_snooze_session),
+            on_unsnooze_session: Rc::new(on_unsnooze_session),
+            on_snooze_custom: Rc::new(on_snooze_custom),
+            snoozed_collapsed: true,
             on_rename_session: Rc::new(on_rename_session),
             on_commit_rename: Rc::new(on_commit_rename),
             on_cancel_rename: Rc::new(on_cancel_rename),
@@ -462,6 +481,11 @@ impl SidebarView {
         self
     }
 
+    pub fn snoozed_collapsed(mut self, collapsed: bool) -> Self {
+        self.snoozed_collapsed = collapsed;
+        self
+    }
+
     /// Show the first-load skeleton in the session list.
     pub fn loading(mut self, loading: bool) -> Self {
         self.loading = loading;
@@ -519,10 +543,18 @@ impl RenderOnce for SidebarView {
         // gather in their own Settled section at the bottom.
         let is_settled = |index: usize| sessions[index].settled_at.is_some();
         let settled_at = |index: usize| sessions[index].settled_at.unwrap_or(0);
-        let (active_positions, settled_positions) =
-            partition_settled(sessions.len(), is_settled, settled_at);
+        let is_snoozed = |index: usize| console_core::is_snoozed(&sessions[index]);
+        let snoozed_until = |index: usize| sessions[index].snoozed_until.unwrap_or(0);
+        let (active_positions, settled_positions, snoozed_positions) = partition_snoozed(
+            sessions.len(),
+            is_settled,
+            settled_at,
+            is_snoozed,
+            snoozed_until,
+        );
         let active: HashSet<usize> = active_positions.iter().copied().collect();
         let has_settled = !settled_positions.is_empty();
+        let has_snoozed = !snoozed_positions.is_empty();
         let session_timestamp = |index: usize| sessions[index].sort_timestamp();
         let is_pinned = |index: usize| sessions[index].pinned_at.is_some();
         let pinned_positions: Vec<usize> = (0..sessions.len())
@@ -597,6 +629,7 @@ impl RenderOnce for SidebarView {
             for (_, _, positions) in &project_sections {
                 ordered_positions.extend(positions.iter().copied());
             }
+            ordered_positions.extend(snoozed_positions.iter().copied());
             ordered_positions.extend(settled_positions.iter().copied());
             let in_ordered: HashSet<usize> = ordered_positions.iter().copied().collect();
             for idx in 0..sessions.len() {
@@ -624,7 +657,7 @@ impl RenderOnce for SidebarView {
                 list_rows.extend(matching_positions.into_iter().map(SidebarRow::Session));
             }
         } else {
-            if has_pinned || has_settled || !project_sections.is_empty() {
+            if has_pinned || has_settled || has_snoozed || !project_sections.is_empty() {
                 list_rows.push(SidebarRow::WorkspacesLabel);
             }
             if !workspaces_collapsed {
@@ -645,6 +678,13 @@ impl RenderOnce for SidebarView {
                     });
                     if !collapsed {
                         list_rows.extend(positions.into_iter().map(SidebarRow::Session));
+                    }
+                }
+                if has_snoozed {
+                    list_rows.push(SidebarRow::SnoozedHeader(snoozed_positions.len()));
+                    if !self.snoozed_collapsed {
+                        list_rows
+                            .extend(snoozed_positions.iter().copied().map(SidebarRow::Session));
                     }
                 }
                 // Settled chats always come last, in their own collapsed-by-default
@@ -729,6 +769,11 @@ impl RenderOnce for SidebarView {
         let list_on_settle = self.on_settle_session;
         let list_on_unsettle = self.on_unsettle_session;
         let list_on_toggle_read = self.on_toggle_read_session;
+        let list_snoozed_collapsed = self.snoozed_collapsed;
+        let list_on_toggle_snoozed = self.on_toggle_snoozed;
+        let list_on_snooze = self.on_snooze_session;
+        let list_on_unsnooze = self.on_unsnooze_session;
+        let list_on_snooze_custom = self.on_snooze_custom;
         let grouped_rows = list(sidebar_list_state, move |index, _window, _cx| {
             let Some(row) = list_rows.get(index).cloned() else {
                 return div().into_any_element();
@@ -773,6 +818,9 @@ impl RenderOnce for SidebarView {
                         &list_on_toggle_pin,
                         &list_on_settle,
                         &list_on_unsettle,
+                        &list_on_snooze,
+                        &list_on_unsnooze,
+                        &list_on_snooze_custom,
                         &list_on_toggle_read,
                         &list_on_del,
                         list_renaming_session_id.as_deref(),
@@ -784,6 +832,13 @@ impl RenderOnce for SidebarView {
                     count,
                     list_settled_collapsed,
                     list_on_toggle_settled.clone(),
+                )
+                .into_any_element(),
+                SidebarRow::SnoozedHeader(count) => snoozed_group_header(
+                    theme,
+                    count,
+                    list_snoozed_collapsed,
+                    list_on_toggle_snoozed.clone(),
                 )
                 .into_any_element(),
                 SidebarRow::WorkspacesLabel => workspaces_label(

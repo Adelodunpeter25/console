@@ -648,6 +648,22 @@ impl Render for ConsoleDesktopApp {
                             },
                             {
                                 let entity = entity.clone();
+                                move |_w, cx| { if let Some(app) = entity.upgrade() { app.update(cx, |this, cx| { this.sidebar_sections.toggle_snoozed(); cx.notify(); }); } }
+                            },
+                            {
+                                let entity = entity.clone();
+                                move |id: String, until_ms: i64, _w, cx| { if let Some(app) = entity.upgrade() { app.update(cx, |this, cx| { this.snooze_session(id, until_ms, cx); }); } }
+                            },
+                            {
+                                let entity = entity.clone();
+                                move |id: String, _w, cx| { if let Some(app) = entity.upgrade() { app.update(cx, |this, cx| { this.unsnooze_session(id, cx); }); } }
+                            },
+                            {
+                                let entity = entity.clone();
+                                move |id: String, window, cx| { if let Some(app) = entity.upgrade() { app.update(cx, |this, cx| { this.open_snooze_custom(id, window, cx); }); } }
+                            },
+                            {
+                                let entity = entity.clone();
                                 move |id: String, window, cx| {
                                     if let Some(app) = entity.upgrade() {
                                         app.update(cx, |this, cx| {
@@ -748,6 +764,7 @@ impl Render for ConsoleDesktopApp {
                                 }
                             },
                         )
+                        .snoozed_collapsed(self.sidebar_sections.snoozed)
                         .loading(self.sidebar_initial_loading())
                         .scheduled_sessions(automation_sessions, webhook_sessions)
                         .pull_requests(self.pull_requests_open, {
@@ -958,6 +975,7 @@ impl Render for ConsoleDesktopApp {
                     viewer.cached(console_ui::ImageViewer::cached_style()),
                 ))
             })
+            .child(gpui::deferred(self.snooze_custom_panel.clone()))
             .child(gpui::deferred(self.global_search_panel.clone()))
             // Boxed so both render paths share a single return type — the
             // first-run setup branch above returns an AnyElement.

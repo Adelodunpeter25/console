@@ -933,6 +933,69 @@ impl SessionService {
         }
     }
 
+    /// `POST /api/sessions/:id/snooze` with an absolute deadline in epoch
+    /// millis. The server refuses a running, queued, or settled chat.
+    pub async fn snooze(&self, id: &str, until_ms: i64) -> Result<()> {
+        let url = self
+            .transport
+            .url(&format!("/api/sessions/{}/snooze", id))
+            .await;
+        let body = serde_json::json!({ "until": until_ms });
+        let resp = self
+            .transport
+            .client()
+            .post(&url)
+            .headers(self.transport.build_headers().await)
+            .json(&body)
+            .send()
+            .await
+            .context("Failed to snooze session")?;
+        let parsed: ApiResponse<serde_json::Value> = self
+            .transport
+            .decode_json(resp)
+            .await
+            .context("Failed to parse snooze session response")?;
+        if parsed.success {
+            Ok(())
+        } else {
+            Err(anyhow!(
+                parsed
+                    .error
+                    .unwrap_or_else(|| "Failed to snooze session".into())
+            ))
+        }
+    }
+
+    /// `POST /api/sessions/:id/unsnooze` — bring a snoozed chat back now.
+    pub async fn unsnooze(&self, id: &str) -> Result<()> {
+        let url = self
+            .transport
+            .url(&format!("/api/sessions/{}/unsnooze", id))
+            .await;
+        let resp = self
+            .transport
+            .client()
+            .post(&url)
+            .headers(self.transport.build_headers().await)
+            .send()
+            .await
+            .context("Failed to unsnooze session")?;
+        let parsed: ApiResponse<serde_json::Value> = self
+            .transport
+            .decode_json(resp)
+            .await
+            .context("Failed to parse unsnooze session response")?;
+        if parsed.success {
+            Ok(())
+        } else {
+            Err(anyhow!(
+                parsed
+                    .error
+                    .unwrap_or_else(|| "Failed to unsnooze session".into())
+            ))
+        }
+    }
+
     /// `POST /api/sessions/:id/read` — a client showed this chat. Idempotent;
     /// also clears a lingering "needs attention" the user has now seen.
     pub async fn mark_read(&self, id: &str) -> Result<()> {

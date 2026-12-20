@@ -147,6 +147,9 @@ pub struct SidebarSessionItem {
     on_toggle_pin: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
     on_settle: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
     on_unsettle: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
+    on_snooze: Rc<dyn Fn(i64, &mut Window, &mut App) + 'static>,
+    on_unsnooze: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
+    on_snooze_custom: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
     on_toggle_read: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
     on_delete: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
 }
@@ -169,6 +172,9 @@ impl SidebarSessionItem {
         on_toggle_pin: impl Fn(&mut Window, &mut App) + 'static,
         on_settle: impl Fn(&mut Window, &mut App) + 'static,
         on_unsettle: impl Fn(&mut Window, &mut App) + 'static,
+        on_snooze: impl Fn(i64, &mut Window, &mut App) + 'static,
+        on_unsnooze: impl Fn(&mut Window, &mut App) + 'static,
+        on_snooze_custom: impl Fn(&mut Window, &mut App) + 'static,
         on_toggle_read: impl Fn(&mut Window, &mut App) + 'static,
         on_delete: impl Fn(&mut Window, &mut App) + 'static,
     ) -> Self {
@@ -191,6 +197,9 @@ impl SidebarSessionItem {
             on_toggle_pin: Rc::new(on_toggle_pin),
             on_settle: Rc::new(on_settle),
             on_unsettle: Rc::new(on_unsettle),
+            on_snooze: Rc::new(on_snooze),
+            on_unsnooze: Rc::new(on_unsnooze),
+            on_snooze_custom: Rc::new(on_snooze_custom),
             on_toggle_read: Rc::new(on_toggle_read),
             on_delete: Rc::new(on_delete),
         }
@@ -223,6 +232,7 @@ impl RenderOnce for SidebarSessionItem {
         let on_toggle_read = self.on_toggle_read;
         let pinned = session.pinned_at.is_some();
         let settled = session.settled_at.is_some();
+        let snoozed = console_core::is_snoozed(session);
 
         let loading_state = self.loading_state;
         let is_renaming = self.is_renaming;
@@ -252,7 +262,11 @@ impl RenderOnce for SidebarSessionItem {
         let status_id = || ElementId::Name(format!("status-{}", session.id).into());
         // Local run and prompt state outranks the cached server value, which
         // lags until the next list refresh.
-        let row_status = sidebar::RowStatus::resolve(loading_state, &session.row_status);
+        let row_status = sidebar::RowStatus::resolve(
+            loading_state,
+            &session.row_status,
+            console_core::is_snoozed(session),
+        );
         let status_indicator = match row_status {
             sidebar::RowStatus::Running => status_slot()
                 .id(status_id())
@@ -273,6 +287,11 @@ impl RenderOnce for SidebarSessionItem {
                 .id(status_id())
                 .tooltip(Tooltip::text("Done"))
                 .child(app_icon(IconName::Done, 19.0, theme.success))
+                .into_any_element(),
+            sidebar::RowStatus::Snoozed => status_slot()
+                .id(status_id())
+                .tooltip(Tooltip::text("Snoozed"))
+                .child(app_icon(IconName::Clock, 15.0, theme.text_tertiary))
                 .into_any_element(),
             sidebar::RowStatus::Quiet => status_slot().into_any_element(),
         };
@@ -364,8 +383,8 @@ impl RenderOnce for SidebarSessionItem {
                 cx.new(|_| WorkspaceDragPreview::new(drag.tab.title()))
             })
             .group(group_name)
-            // Settled chats read as archived: slightly dimmed everywhere.
-            .when(settled, |s| s.opacity(0.7))
+            // Settled and snoozed chats read as archived: slightly dimmed.
+            .when(settled || snoozed, |s| s.opacity(0.7))
             .when(!is_renaming, |element| {
                 let session_id = session.id.clone();
                 let hover_mgr = hover_mgr.clone();
@@ -442,6 +461,11 @@ impl RenderOnce for SidebarSessionItem {
                     theme.accent,
                     CardStatusMark::Icon(IconName::Unread),
                 ),
+                sidebar::RowStatus::Snoozed => (
+                    "Snoozed",
+                    theme.text_tertiary,
+                    CardStatusMark::Icon(IconName::Clock),
+                ),
                 sidebar::RowStatus::Done => {
                     ("Done", theme.success, CardStatusMark::Icon(IconName::Done))
                 }
@@ -515,10 +539,15 @@ impl RenderOnce for SidebarSessionItem {
                 move |window, cx| (on_toggle_pin)(window, cx),
                 move |window, cx| (self.on_settle)(window, cx),
                 move |window, cx| (self.on_unsettle)(window, cx),
+                move |until_ms, window, cx| (self.on_snooze)(until_ms, window, cx),
+                move |window, cx| (self.on_unsnooze)(window, cx),
+                move |window, cx| (self.on_snooze_custom)(window, cx),
                 move |window, cx| (on_delete)(window, cx),
                 toggle_read,
                 pinned,
                 settled,
+                console_core::is_snoozed(session),
+                loading_state.is_some(),
             )
         }
     }
@@ -543,6 +572,9 @@ pub fn render_sidebar_session_item(
     on_toggle_pin: &Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
     on_settle: &Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
     on_unsettle: &Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
+    on_snooze: &Rc<dyn Fn(String, i64, &mut Window, &mut App) + 'static>,
+    on_unsnooze: &Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
+    on_snooze_custom: &Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
     on_toggle_read: &Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
     on_delete: &Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
     renaming_session_id: Option<&str>,
@@ -617,6 +649,21 @@ pub fn render_sidebar_session_item(
             let session_id = session_id.clone();
             let on_unsettle = on_unsettle.clone();
             move |window, cx| (on_unsettle)(session_id.clone(), window, cx)
+        },
+        {
+            let session_id = session_id.clone();
+            let on_snooze = on_snooze.clone();
+            move |until_ms, window, cx| (on_snooze)(session_id.clone(), until_ms, window, cx)
+        },
+        {
+            let session_id = session_id.clone();
+            let on_unsnooze = on_unsnooze.clone();
+            move |window, cx| (on_unsnooze)(session_id.clone(), window, cx)
+        },
+        {
+            let session_id = session_id.clone();
+            let on_snooze_custom = on_snooze_custom.clone();
+            move |window, cx| (on_snooze_custom)(session_id.clone(), window, cx)
         },
         {
             let session_id = session_id.clone();

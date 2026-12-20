@@ -34,6 +34,7 @@ pub fn session_list_item_from_header(h: &SessionHeader) -> SessionListItem {
         r#box: h.r#box.clone(),
         pinned_at: h.pinned_at,
         settled_at: h.settled_at,
+        snoozed_until: h.snoozed_until,
         unread: h.unread,
         launch_state: h.launch_state.clone(),
         launch_kind: h.launch_kind.clone(),

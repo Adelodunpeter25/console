@@ -179,6 +179,7 @@ impl ConsoleDesktopApp {
                 .search_field()
                 .placeholder("Rename session")
         });
+        let snooze_custom_panel = cx.new(|cx| crate::state::snooze_custom::SnoozeCustomPanel::new(window, cx));
         let sidebar_search_input = cx.new(|cx| {
             ComposerInput::new(window, cx)
                 .search_field()
@@ -633,6 +634,7 @@ impl ConsoleDesktopApp {
             selected_session_id: None,
             session_rename_id: None,
             session_rename_input,
+            snooze_custom_panel,
             sidebar_search_active: false,
             sidebar_search_query: String::new(),
             sidebar_search_input,
