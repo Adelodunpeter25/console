@@ -27,6 +27,9 @@ pub struct AccountState {
     pub code: Option<EnrollCode>,
     pub busy: bool,
     pub loading: bool,
+    /// When the server list was last loaded, so opening the page again shows
+    /// what is already known instead of checking every server again.
+    pub refreshed_at: Option<std::time::Instant>,
     pub error: Option<String>,
     /// Login screen: creating an account rather than signing in.
     pub creating: bool,
@@ -221,7 +224,7 @@ impl ConsoleDesktopApp {
                         this.login_inputs
                             .password
                             .update(cx, |input, cx| input.clear(cx));
-                        this.refresh_account(cx);
+                        this.refresh_account_forced(cx);
                         cx.notify();
                     }
                     Err(error) => {
@@ -240,10 +243,29 @@ impl ConsoleDesktopApp {
     /// Reload the server list and pending approvals, save every account server
     /// as a connection, then check each one directly for the live badge.
     pub fn refresh_account(&mut self, cx: &mut Context<Self>) {
+        self.refresh_account_inner(false, cx);
+    }
+
+    /// Reload the server list and re-check each server. Pass `force` after a
+    /// change, or from the Refresh button, to ignore the freshness window;
+    /// opening the page within a minute reuses what is already known.
+    pub fn refresh_account_forced(&mut self, cx: &mut Context<Self>) {
+        self.refresh_account_inner(true, cx);
+    }
+
+    fn refresh_account_inner(&mut self, force: bool, cx: &mut Context<Self>) {
         let Some(session) = self.account.read(cx).session.clone() else {
             return;
         };
-        if self.account.read(cx).loading {
+        let state = self.account.read(cx);
+        if state.loading {
+            return;
+        }
+        if !force
+            && state
+                .refreshed_at
+                .is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(60))
+        {
             return;
         }
         self.account.update(cx, |state, cx| {
@@ -261,10 +283,16 @@ impl ConsoleDesktopApp {
                     Ok(list) => {
                         this.apply_account_servers(&list, &session, cx);
                         this.account.update(cx, |state, cx| {
-                            state.live = list
-                                .iter()
-                                .map(|s| (s.id.clone(), console_ui::settings::ServerLive::Checking))
-                                .collect();
+                            // Keep the last known badges: a server is only "checking"
+                            // on its first load, never on every visit.
+                            state.live.retain(|id, _| list.iter().any(|s| &s.id == id));
+                            for s in &list {
+                                state
+                                    .live
+                                    .entry(s.id.clone())
+                                    .or_insert(console_ui::settings::ServerLive::Checking);
+                            }
+                            state.refreshed_at = Some(std::time::Instant::now());
                             state.servers = list.clone();
                             if let Ok(pending) = pending {
                                 state.pending = pending;
@@ -476,7 +504,7 @@ impl ConsoleDesktopApp {
                         if let Err(error) = result {
                             this.account_failed(error, cx);
                         }
-                        this.refresh_account(cx);
+                        this.refresh_account_forced(cx);
                     });
                 }
             });
@@ -522,7 +550,7 @@ impl ConsoleDesktopApp {
                         if let Err(error) = result {
                             this.account_failed(error, cx);
                         }
-                        this.refresh_account(cx);
+                        this.refresh_account_forced(cx);
                     });
                 }
             });

@@ -1076,12 +1076,15 @@ impl Render for SettingsWindow {
                     .map(|s| console_ui::settings::AccountServerRow {
                         id: s.id.clone(),
                         name: s.name.clone(),
-                        detail: [Some(s.platform.clone()), (!s.version.is_empty()).then(|| format!("v{}", s.version))]
-                            .into_iter()
-                            .flatten()
-                            .filter(|part| !part.is_empty())
-                            .collect::<Vec<_>>()
-                            .join(" · "),
+                        detail: [
+                            Some(s.platform.clone()),
+                            (!s.version.is_empty()).then(|| format!("v{}", s.version)),
+                        ]
+                        .into_iter()
+                        .flatten()
+                        .filter(|part| !part.is_empty())
+                        .collect::<Vec<_>>()
+                        .join(" · "),
                         live: account.live.get(&s.id).copied().unwrap_or_default(),
                         last_seen: s.last_heartbeat_at.map(|at| {
                             format!(
@@ -1105,19 +1108,22 @@ impl Render for SettingsWindow {
                         check_code: p.check_code.clone(),
                     })
                     .collect();
-                let code = account.code.as_ref().map(|c| console_ui::settings::CodeCard {
-                    code: c.code.clone(),
-                    expires: format!(
-                        "in {} min",
-                        ((c.expires_at - now).max(0) + 59_999) / 60_000
-                    ),
-                });
+                let code = account
+                    .code
+                    .as_ref()
+                    .map(|c| console_ui::settings::CodeCard {
+                        code: c.code.clone(),
+                        expires: format!(
+                            "in {} min",
+                            ((c.expires_at - now).max(0) + 59_999) / 60_000
+                        ),
+                    });
                 let app_handle = self.app.clone();
                 let on_refresh: Rc<dyn Fn(&mut Window, &mut App) + 'static> = {
                     let app_handle = app_handle.clone();
                     Rc::new(move |_w, cx| {
                         if let Some(app) = app_handle.upgrade() {
-                            app.update(cx, |this, cx| this.refresh_account(cx));
+                            app.update(cx, |this, cx| this.refresh_account_forced(cx));
                         }
                     })
                 };
@@ -1132,7 +1138,9 @@ impl Render for SettingsWindow {
                 let on_remove: Rc<dyn Fn(String, &mut Window, &mut App) + 'static> = {
                     let app_handle = app_handle.clone();
                     Rc::new(move |id, window, cx| {
-                        let Some(app) = app_handle.upgrade() else { return };
+                        let Some(app) = app_handle.upgrade() else {
+                            return;
+                        };
                         let reply = window.prompt(
                             gpui::PromptLevel::Warning,
                             "Remove this server?",
@@ -1159,7 +1167,9 @@ impl Render for SettingsWindow {
                 let on_sign_out: Rc<dyn Fn(&mut Window, &mut App) + 'static> = {
                     let app_handle = app_handle.clone();
                     Rc::new(move |window, cx| {
-                        let Some(app) = app_handle.upgrade() else { return };
+                        let Some(app) = app_handle.upgrade() else {
+                            return;
+                        };
                         let reply = window.prompt(
                             gpui::PromptLevel::Warning,
                             "Sign out?",

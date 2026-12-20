@@ -85,11 +85,17 @@ fun AccountSettings(onBack: () -> Unit) {
     var refreshing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var detail by remember { mutableStateOf<String?>(null) }
+    // When the list was last loaded, so reopening this page shows what is
+    // already known instead of checking every server again.
+    var loadedAt by remember { mutableStateOf(0L) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
-    fun refresh() {
+    fun refresh(force: Boolean = false) {
         if (refreshing) return
+        // Within a minute the last known list and statuses are shown as they
+        // are; pull to refresh forces a fresh check.
+        if (!force && loadedAt != 0L && System.currentTimeMillis() - loadedAt < 60_000) return
         refreshing = true
         error = null
         scope.launch {
@@ -97,7 +103,11 @@ fun AccountSettings(onBack: () -> Unit) {
                 val list = repo.refreshServers()
                 runCatching { AppContainer.accountSync.sync() }
                 pending = runCatching { repo.pendingEnrollments() }.getOrDefault(pending)
-                online = list.associate { it.id to null }
+                loadedAt = System.currentTimeMillis()
+                // Keep the last known badges while the new answers come in, so
+                // nothing flips back to "Checking" on every visit.
+                online = online.filterKeys { id -> list.any { it.id == id } } +
+                    list.filter { it.id !in online }.associate { it.id to null }
                 // The control plane only knows the last check-in, so ask each server itself.
                 coroutineScope {
                     list
@@ -114,6 +124,7 @@ fun AccountSettings(onBack: () -> Unit) {
     }
 
     LaunchedEffect(Unit) { refresh() }
+    // A change on the details page needs a fresh list, past the window above.
 
     val open = servers.firstOrNull { it.id == detail }
     if (open != null) {
@@ -122,7 +133,7 @@ fun AccountSettings(onBack: () -> Unit) {
             server = open,
             online = online[open.id],
             onBack = { detail = null },
-            onChanged = { refresh() },
+            onChanged = { refresh(force = true) },
         )
         return
     }
@@ -130,7 +141,7 @@ fun AccountSettings(onBack: () -> Unit) {
 
     ProvideHazeState { hazeState ->
         Box(modifier = Modifier.fillMaxSize().background(NewTheme.Background)) {
-            PullToRefreshBox(isRefreshing = refreshing, onRefresh = ::refresh, modifier = Modifier.fillMaxSize()) {
+            PullToRefreshBox(isRefreshing = refreshing, onRefresh = { refresh(force = true) }, modifier = Modifier.fillMaxSize()) {
                 Column(
                     modifier =
                         Modifier
