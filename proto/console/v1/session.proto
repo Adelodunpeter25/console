@@ -60,8 +60,9 @@ message SessionHeader {
   // message. Clients show the title-generation label without re-deriving it.
   bool title_pending = 20;
   // Authoritative presentation state: "running" | "needs_attention" |
-  // "unread" | "done" | "quiet". read_action is absent when no read toggle
-  // applies (running or settled), otherwise "mark_read" | "mark_unread".
+  // "unread" | "done" | "quiet" | "snoozed". read_action is absent when no
+  // read toggle applies (running, settled or snoozed), otherwise
+  // "mark_read" | "mark_unread".
   string row_status = 21;
   optional string read_action = 22;
   // Lowercase slug of title (see SlugifyTitle server-side), for $chat-ref
@@ -69,6 +70,9 @@ message SessionHeader {
   string slug = 23;
   SessionBox box = 24;
   optional string launch_kind = 25;
+  // Snooze deadline (epoch millis). Set = the chat sits in the Snoozed
+  // section and stays quiet until this time or a prompt is sent to it.
+  optional int64 snoozed_until = 26;
 }
 
 // Lightweight row returned by GET /api/sessions. The detail/bootstrap
@@ -97,6 +101,8 @@ message SessionListItem {
   string provider = 18;
   SessionBox box = 19;
   optional string launch_kind = 20;
+  // Snooze deadline (epoch millis); see SessionHeader.snoozed_until.
+  optional int64 snoozed_until = 21;
 }
 
 message SessionDeleteResponse {
@@ -112,6 +118,12 @@ message SessionRestoreResponse {
 message SessionSettleResponse {
   string id = 1;
   bool settled = 2;
+}
+
+message SessionSnoozeResponse {
+  string id = 1;
+  bool snoozed = 2;
+  optional int64 snoozed_until = 3;
 }
 
 message SessionPermanentDeleteResponse {

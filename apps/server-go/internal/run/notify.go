@@ -6,12 +6,14 @@ package run
 
 import (
 	"context"
+	"log/slog"
 	"strings"
 	"time"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/loop"
 	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/session"
 )
 
 const (
@@ -103,6 +105,20 @@ func ServerUpdatingNotification(commit string) *consolev1.NotificationEvent {
 	}
 }
 
+// SnoozedNotification is the wake banner: the snooze deadline passed while
+// the chat sat quiet, and it finished something the user has not seen. Kind
+// "done" so clients treat it exactly like a completion banner.
+func SnoozedNotification(sessionID, sessionTitle string) *consolev1.NotificationEvent {
+	out := &consolev1.NotificationEvent{
+		Type: "notification", Kind: "done", SessionId: sessionID, Title: "Ready Again",
+		Body: "Snooze ended — this chat needs you.",
+	}
+	if subtitle := cleanSubtitle(sessionTitle); subtitle != "" {
+		out.Subtitle = subtitle
+	}
+	return out
+}
+
 // ReadStateNotification tells connected clients a chat's unread state changed,
 // so a device reading a chat clears its dot on the others without waiting for
 // the next session-list poll. Silent signal, like resume: no banner.
@@ -188,6 +204,9 @@ func (s *Service) notifyEvent(ctx context.Context, sessionID string, event loop.
 	}
 	title := ""
 	if header, err := s.sessions.Header(sessionID); err == nil && header != nil {
+		if session.IsSnoozed(*header) {
+			return
+		}
 		title = header.Title
 	}
 	bus.Push(AttentionNotification(sessionID, event, title))
@@ -201,9 +220,41 @@ func (s *Service) notifyDone(sessionID string) {
 	}
 	title := ""
 	if header, err := s.sessions.Header(sessionID); err == nil && header != nil {
+		if session.IsSnoozed(*header) {
+			return
+		}
 		title = header.Title
 	}
 	bus.Push(DoneNotification(sessionID, title, lastAssistantExcerpt(s.sessions, sessionID)))
+}
+
+// wakeExpiredSnoozes ends snoozes whose deadline has passed: clear the
+// column, move the chat back to its project section (the publish does it),
+// and announce the ones that finished unseen while snoozed.
+func (s *Service) wakeExpiredSnoozes() {
+	if s.sessions == nil {
+		return
+	}
+	ids, err := s.sessions.ExpiredSnoozes()
+	if err != nil {
+		slog.Warn("snooze sweep failed", "error", err)
+		return
+	}
+	for _, id := range ids {
+		if _, err := s.sessions.Unsnooze(id); err != nil {
+			slog.Warn("snooze wake failed", "session", id, "error", err)
+			continue
+		}
+		header, err := s.sessions.Header(id)
+		if err != nil || header == nil {
+			continue
+		}
+		if header.Unread || header.Status == "needs_attention" {
+			if bus := s.notifier(); bus != nil {
+				bus.Push(SnoozedNotification(id, header.Title))
+			}
+		}
+	}
 }
 
 // lastAssistantExcerpt returns the latest assistant text turn for

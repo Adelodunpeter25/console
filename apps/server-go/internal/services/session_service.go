@@ -519,6 +519,18 @@ func (s *SessionService) MarkUnread(sessionID string) (bool, error) {
 	return s.inner.MarkUnread(sessionID)
 }
 
+func (s *SessionService) Snooze(sessionID string, until int64) (bool, error) {
+	return s.inner.Snooze(sessionID, until)
+}
+
+func (s *SessionService) Unsnooze(sessionID string) (bool, error) {
+	return s.inner.Unsnooze(sessionID)
+}
+
+func (s *SessionService) ExpiredSnoozes() ([]string, error) {
+	return s.inner.ExpiredSnoozes()
+}
+
 func (s *SessionService) UpdateStatus(sessionID, status string) error {
 	return s.inner.UpdateStatus(sessionID, status)
 }

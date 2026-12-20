@@ -30,6 +30,7 @@ func InitGlobalDB(db *sql.DB) error {
 			thinking_level TEXT,
 			pinned_at INTEGER,
 			settled_at INTEGER,
+			snoozed_until INTEGER,
 			last_activity_at INTEGER,
 			last_read_at INTEGER,
 			created_at INTEGER NOT NULL,
@@ -57,6 +58,9 @@ func InitGlobalDB(db *sql.DB) error {
 		CREATE INDEX IF NOT EXISTS idx_sessions_settled_sweep
 			ON sessions(settled_at, updated_at)
 			WHERE deleted_at IS NULL AND pinned_at IS NULL;
+		CREATE INDEX IF NOT EXISTS idx_sessions_snoozed_sweep
+			ON sessions(snoozed_until)
+			WHERE deleted_at IS NULL AND snoozed_until IS NOT NULL;
 
 		CREATE TABLE IF NOT EXISTS session_pull_requests (
 			session_id TEXT NOT NULL,
@@ -295,6 +299,7 @@ func InitGlobalDB(db *sql.DB) error {
 		"capabilities TEXT",
 		"pinned_at INTEGER",
 		"settled_at INTEGER",
+		"snoozed_until INTEGER",
 		"last_activity_at INTEGER",
 		"last_read_at INTEGER",
 	} {

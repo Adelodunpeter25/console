@@ -263,7 +263,7 @@ func (s *Service) Header(sessionID string) (*types.SessionHeader, error) {
 func (s *Service) HeaderIncludingDeleted(sessionID string) (*types.SessionHeader, error) {
 	rows, err := s.manager.Global().Query(`
 		SELECT id, title, cwd, project_id, model_id, provider, approval_mode,
-			thinking_level, pinned_at, settled_at, created_at, updated_at, message_count, status, deleted_at,
+			thinking_level, pinned_at, settled_at, snoozed_until, created_at, updated_at, message_count, status, deleted_at,
 			worktree_path, worktree_branch, worktree_repo, box_path, box_source, box_name, last_activity_at, last_read_at
 		FROM sessions WHERE id = ?`, sessionID)
 	if err != nil {
@@ -583,7 +583,7 @@ func (s *Service) UpdateThinkingLevel(sessionID, thinkingLevel string) error {
 func (s *Service) SetPinned(sessionID string, pinned bool) error {
 	if pinned {
 		_, err := s.manager.Global().Exec(
-			`UPDATE sessions SET pinned_at = ?, settled_at = NULL WHERE id = ?`,
+			`UPDATE sessions SET pinned_at = ?, settled_at = NULL, snoozed_until = NULL WHERE id = ?`,
 			utils.NowMillis(), sessionID)
 		if err != nil {
 			return err

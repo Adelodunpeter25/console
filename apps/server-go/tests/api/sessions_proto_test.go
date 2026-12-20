@@ -74,6 +74,10 @@ func TestSessionHeaderProtoMatchesFixtures(t *testing.T) {
 	check("delete.json", &consolev1.SessionDeleteResponse{Id: "s1", Deleted: true})
 	check("restore.json", &consolev1.SessionRestoreResponse{Id: "s1", Restored: true})
 	check("settle.json", &consolev1.SessionSettleResponse{Id: "s1", Settled: true})
+	func() {
+		until := int64(1700003600000)
+		check("snooze.json", &consolev1.SessionSnoozeResponse{Id: "s1", Snoozed: true, SnoozedUntil: &until})
+	}()
 	check("permanent.json", &consolev1.SessionPermanentDeleteResponse{Id: "s1", PermanentlyDeleted: true})
 
 	// Fixture stays parseable with unknown-field tolerance.
@@ -107,6 +111,18 @@ func TestSessionHeaderProtoMatchesFixtures(t *testing.T) {
 	}
 	if decoded.GetUnread() {
 		t.Fatal("a header with no unread field must read as read")
+	}
+
+	// The snoozed header decodes with the deadline set.
+	var snoozedHeader consolev1.SessionHeader
+	if err := unmarshal.Unmarshal([]byte(sessionFixture(t, "header_snoozed.json")), &snoozedHeader); err != nil {
+		t.Fatal(err)
+	}
+	if snoozedHeader.SnoozedUntil == nil || *snoozedHeader.SnoozedUntil != 1700003600000 {
+		t.Fatalf("header_snoozed decoded wrong: %#v", snoozedHeader.SnoozedUntil)
+	}
+	if snoozedHeader.GetRowStatus() != "snoozed" {
+		t.Fatalf("header_snoozed row status wrong: %q", snoozedHeader.GetRowStatus())
 	}
 }
 
