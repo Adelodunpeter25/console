@@ -33,7 +33,6 @@ import com.console.mobile.data.account.PendingEnrollment
 import com.console.mobile.ui.components.ConfirmButton
 import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.ActionButtonKind
-import com.console.mobile.ui.components.common.new.HeaderIconButton
 import com.console.mobile.ui.components.common.new.InlineEmptyState
 import com.console.mobile.ui.components.common.new.PageBottomPadding
 import com.console.mobile.ui.components.common.new.PageHeader
@@ -47,8 +46,6 @@ import com.console.mobile.ui.components.confirmAlert
 import com.console.mobile.ui.theme.ConsoleMonoFamily
 import com.console.mobile.ui.theme.NewTheme
 import dev.chrisbanes.haze.hazeSource
-import io.github.lyxnx.compose.ui.tablericons.TablerIcons
-import io.github.lyxnx.compose.ui.tablericons.outline.Refresh
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -232,9 +229,6 @@ fun AccountSettings(onBack: () -> Unit) {
                 title = "Account",
                 blurred = true,
                 onBack = onBack,
-                actions = {
-                    HeaderIconButton(icon = TablerIcons.Outline.Refresh, contentDescription = "Refresh", onClick = ::refresh)
-                },
                 modifier = Modifier.align(Alignment.TopCenter),
             )
         }
