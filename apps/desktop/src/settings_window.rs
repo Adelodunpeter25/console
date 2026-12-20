@@ -1198,6 +1198,31 @@ impl Render for SettingsWindow {
                         .unwrap_or_default(),
                     pending,
                     servers,
+                    devices: account
+                        .devices
+                        .iter()
+                        .map(|d| console_ui::settings::DeviceRow {
+                            id: d.id.clone(),
+                            name: d.name.clone(),
+                            detail: [
+                                Some(d.platform.clone()),
+                                Some(format!(
+                                    "Last used {}",
+                                    console_shared::time::format_time_ago(
+                                        d.last_used_at,
+                                        now,
+                                        "a while ago"
+                                    )
+                                )),
+                            ]
+                            .into_iter()
+                            .flatten()
+                            .filter(|part| !part.is_empty())
+                            .collect::<Vec<_>>()
+                            .join(" · "),
+                            current: d.current,
+                        })
+                        .collect(),
                     loading: account.loading,
                     error: account.error.clone(),
                     code,
@@ -1205,6 +1230,48 @@ impl Render for SettingsWindow {
                     on_resolve,
                     on_remove,
                     on_create_code,
+                    on_revoke_device: {
+                        let app_handle = self.app.clone();
+                        Rc::new(move |id: String, window, cx| {
+                            let Some(app) = app_handle.upgrade() else {
+                                return;
+                            };
+                            let reply = window.prompt(
+                                gpui::PromptLevel::Warning,
+                                "Remove this device?",
+                                Some("It will be signed out of your account."),
+                                &["Remove", "Cancel"],
+                                cx,
+                            );
+                            cx.spawn(async move |cx| {
+                                if reply.await.ok() == Some(0) {
+                                    app.update(cx, |this, cx| this.revoke_device(id, cx));
+                                }
+                            })
+                            .detach();
+                        })
+                    },
+                    on_revoke_others: {
+                        let app_handle = self.app.clone();
+                        Rc::new(move |window, cx| {
+                            let Some(app) = app_handle.upgrade() else {
+                                return;
+                            };
+                            let reply = window.prompt(
+                                gpui::PromptLevel::Warning,
+                                "Sign out other devices?",
+                                Some("Every other signed-in device is signed out."),
+                                &["Sign out others", "Cancel"],
+                                cx,
+                            );
+                            cx.spawn(async move |cx| {
+                                if reply.await.ok() == Some(0) {
+                                    app.update(cx, |this, cx| this.revoke_other_devices(cx));
+                                }
+                            })
+                            .detach();
+                        })
+                    },
                     on_sign_out,
                 }
                 .into_any_element()

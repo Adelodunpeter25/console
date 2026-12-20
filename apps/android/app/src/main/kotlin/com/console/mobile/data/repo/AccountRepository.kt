@@ -3,6 +3,7 @@ package com.console.mobile.data.repo
 import com.console.mobile.core.util.resolveReachableUrl
 import com.console.mobile.data.account.AccountApi
 import com.console.mobile.data.account.AccountException
+import com.console.mobile.data.account.AccountDevice
 import com.console.mobile.data.account.AccountProfile
 import com.console.mobile.data.account.AccountServer
 import com.console.mobile.data.account.AccountSession
@@ -66,7 +67,7 @@ class AccountRepository(
         withContext(Dispatchers.IO) { signInBlocking(email, password).profile }
 
     private fun signInBlocking(email: String, password: String): AccountSession {
-        val s = api.signIn(email, password)
+        val s = api.signIn(email, password, deviceName(), "android")
         store.save(s)
         _session.value = s
         return s
@@ -130,6 +131,26 @@ class AccountRepository(
     /** The same gate as a [kotlinx.coroutines.Deferred], for callers that
      *  collect rather than suspend (the event bus at startup). */
     fun serversReadyDeferred(): CompletableDeferred<Unit> = serversReady
+
+    suspend fun devices(): List<AccountDevice> = withContext(Dispatchers.IO) { withToken { api.devices(it) } }
+
+    suspend fun revokeDevice(id: String) =
+        withContext(Dispatchers.IO) { withToken { api.revokeDevice(it, id) } }
+
+    suspend fun revokeOtherDevices() =
+        withContext(Dispatchers.IO) { withToken { api.revokeOtherDevices(it) } }
+
+    /** The name this install signs in as, e.g. "Pixel 8". */
+    private fun deviceName(): String {
+        val manufacturer = android.os.Build.MANUFACTURER.replaceFirstChar { it.uppercase() }
+        val model = android.os.Build.MODEL.trim()
+        return when {
+            model.isBlank() -> "Android phone"
+            manufacturer.isNotBlank() && model.startsWith(manufacturer, ignoreCase = true) -> model
+            manufacturer.isNotBlank() -> "$manufacturer $model"
+            else -> model
+        }
+    }
 
     suspend fun pendingEnrollments(): List<PendingEnrollment> = withContext(Dispatchers.IO) { withToken { api.pendingEnrollments(it) } }
 

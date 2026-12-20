@@ -7,7 +7,8 @@
 
 use super::ConsoleDesktopApp;
 use console_core::account::{
-    self, AccountApi, AccountServer, AccountSession, EnrollCode, PendingEnrollment, ServerAddress,
+    self, AccountApi, AccountDevice, AccountServer, AccountSession, EnrollCode, PendingEnrollment,
+    ServerAddress,
 };
 use console_ui::input::ComposerInput;
 use gpui::{AppContext, Context, Entity, Window};
@@ -24,6 +25,7 @@ pub struct AccountState {
     pub servers: Vec<AccountServer>,
     /// Startup-only view: ids and addresses, fetched by the minimal endpoint.
     pub startup_servers: Vec<ServerAddress>,
+    pub devices: Vec<AccountDevice>,
     pub pending: Vec<PendingEnrollment>,
     pub live: HashMap<String, console_ui::settings::ServerLive>,
     pub code: Option<EnrollCode>,
@@ -310,7 +312,8 @@ impl ConsoleDesktopApp {
                 if creating {
                     api.sign_up(&email, &password, &name).await?;
                 }
-                api.sign_in(&email, &password).await
+                api.sign_in(&email, &password, &device_display_name(), "desktop")
+                    .await
             }
             .await;
             let _ = cx.update(|cx| {
@@ -380,6 +383,7 @@ impl ConsoleDesktopApp {
         cx.spawn(async move |entity, cx| {
             let api = AccountApi::default();
             let servers = api.servers(&session.token).await;
+            let devices_now = api.devices(&session.token).await;
             let pending = api.pending(&session.token).await;
             let _ = cx.update(|cx| {
                 let Some(app) = entity.upgrade() else { return };
@@ -398,6 +402,9 @@ impl ConsoleDesktopApp {
                             }
                             state.refreshed_at = Some(std::time::Instant::now());
                             state.servers = list.clone();
+                            if let Ok(devices) = devices_now {
+                                state.devices = devices;
+                            }
                             if let Ok(pending) = pending {
                                 state.pending = pending;
                             }
@@ -605,6 +612,50 @@ impl ConsoleDesktopApp {
         .detach();
     }
 
+    pub fn revoke_device(&mut self, device_id: String, cx: &mut Context<Self>) {
+        let Some(session) = self.account.read(cx).session.clone() else {
+            return;
+        };
+        cx.spawn(async move |entity, cx| {
+            let result = AccountApi::default()
+                .revoke_device(&session.token, &device_id)
+                .await;
+            let _ = cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        if let Err(error) = result {
+                            this.account_failed(error, cx);
+                        }
+                        this.refresh_account_forced(cx);
+                    });
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub fn revoke_other_devices(&mut self, cx: &mut Context<Self>) {
+        let Some(session) = self.account.read(cx).session.clone() else {
+            return;
+        };
+        cx.spawn(async move |entity, cx| {
+            let result = AccountApi::default()
+                .revoke_other_devices(&session.token)
+                .await;
+            let _ = cx.update(|cx| {
+                if let Some(app) = entity.upgrade() {
+                    app.update(cx, |this, cx| {
+                        if let Err(error) = result {
+                            this.account_failed(error, cx);
+                        }
+                        this.refresh_account_forced(cx);
+                    });
+                }
+            });
+        })
+        .detach();
+    }
+
     pub fn resolve_enrollment(&mut self, id: String, approve: bool, cx: &mut Context<Self>) {
         let Some(session) = self.account.read(cx).session.clone() else {
             return;
@@ -711,4 +762,17 @@ impl ConsoleDesktopApp {
         });
         cx.notify();
     }
+}
+
+/** The name this install signs in as, e.g. the host name. */
+fn device_display_name() -> String {
+    std::env::var("COMPUTERNAME")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| {
+            std::env::var("HOSTNAME")
+                .ok()
+                .filter(|s| !s.trim().is_empty())
+        })
+        .unwrap_or_else(|| "Desktop".to_string())
 }

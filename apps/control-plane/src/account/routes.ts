@@ -69,7 +69,7 @@ async function login(request: Request): Promise<Response> {
 	const b = await readJson(request);
 	if (!(await directory().hit(`login:${clientIp(request)}`, 20, 10 * MINUTE))) return limited("sign-in attempts");
 	const id = await directory().lookupEmail(normEmail(str(b.email)));
-	const session = id ? await account(id).login(str(b.password), request.headers.get("user-agent") ?? "") : null;
+	const session = id ? await account(id).login(str(b.password), request.headers.get("user-agent") ?? "", str(b.device_name), str(b.platform)) : null;
 	if (!session) return fail(401, "invalid_credentials", "Email or password is incorrect.");
 	return ok(session);
 }
@@ -147,6 +147,18 @@ async function appRoutes(request: Request, pathname: string): Promise<Response> 
 	if (!a) return fail(401, "unauthorized", "Sign in required.");
 	const acct = account(a.accountId);
 	const method = request.method;
+
+	if (pathname === "/v1/app/devices" && method === "GET") return ok({ devices: await acct.listDevices(a.sessionId) });
+
+	const device = /^\/v1\/app\/devices\/([^/]+)\/(revoke)$/.exec(pathname);
+	if (device && method === "POST") {
+		const gone = await acct.revokeDevice(decodeURIComponent(device[1]!));
+		return gone ? ok({ ok: true }) : fail(404, "not_found", "No such device.");
+	}
+
+	if (pathname === "/v1/app/devices/revoke-others" && method === "POST") {
+		return ok({ ok: true, revoked: await acct.revokeOtherDevices(a.sessionId) });
+	}
 
 	if (pathname === "/v1/app/servers" && method === "GET") return ok({ servers: (await acct.listServers()).map(withAddress) });
 

@@ -63,8 +63,25 @@ if (process.argv[3] === "account") {
 	eq("revoke", (await call(`/v1/app/servers/${red.json.server_id}/revoke`, "POST", {}, tok)).status, 200);
 	eq("revoked server gets no token", (await call("/v1/app/token", "POST", { server_id: red.json.server_id }, tok)).status, 404);
 	eq("revoked heartbeat", (await (await fetch(base + "/v1/servers/heartbeat", { method: "POST", headers: { authorization: `Bearer ${red.json.server_id}.${secretA}` }, body: "{}" })).json()).revoked, true);
-	eq("logout", (await call("/v1/auth/logout", "POST", {}, l.json.token)).status, 200);
-	eq("me after logout", (await call("/v1/me", "GET", undefined, l.json.token)).status, 401);
+	// Devices: list, name on sign-in, revoke one, revoke the rest.
+	const d1 = await call("/v1/auth/login", "POST", { email, password: "hunter2hunter2", device_name: "Smoke Phone", platform: "android" });
+	eq("device login", d1.status, 200);
+	eq("device login returns device_id", typeof d1.json.device_id, "string");
+	const devs = (await call("/v1/app/devices", "GET", undefined, d1.json.token)).json.devices;
+	eq("devices listed", Array.isArray(devs) && devs.length >= 1, true);
+	const mine = devs.find((d) => d.id === d1.json.device_id);
+	eq("device named at sign-in", mine && mine.name === "Smoke Phone" && mine.platform === "android", true);
+	eq("current device flagged", mine && mine.current === true, true);
+	const d2 = await call("/v1/auth/login", "POST", { email, password: "hunter2hunter2", device_name: "Smoke Desktop", platform: "desktop" });
+	eq("second device login", d2.status, 200);
+	eq("revoke other devices", (await call("/v1/app/devices/revoke-others", "POST", {}, d1.json.token)).status, 200);
+	eq("revoked device is signed out", (await call("/v1/me", "GET", undefined, d2.json.token)).status, 401);
+	eq("current device still signed in", (await call("/v1/me", "GET", undefined, d1.json.token)).status, 200);
+	eq("revoke one device", (await call(`/v1/app/devices/${encodeURIComponent(d1.json.device_id)}/revoke`, "POST", {}, d1.json.token)).status, 200);
+	eq("revoked-by-id device is signed out", (await call("/v1/me", "GET", undefined, d1.json.token)).status, 401);
+	const l3 = await call("/v1/auth/login", "POST", { email, password: "hunter2hunter2" });
+	eq("logout", (await call("/v1/auth/logout", "POST", {}, l3.json.token)).status, 200);
+	eq("me after logout", (await call("/v1/me", "GET", undefined, l3.json.token)).status, 401);
 	process.exit(0);
 }
 if (!base) throw new Error("usage: smoke.mjs <relay-url>");

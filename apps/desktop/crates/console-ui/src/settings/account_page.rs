@@ -40,6 +40,14 @@ pub struct PendingRow {
 }
 
 #[derive(Clone, Debug)]
+pub struct DeviceRow {
+    pub id: String,
+    pub name: String,
+    pub detail: String,
+    pub current: bool,
+}
+
+#[derive(Clone, Debug)]
 pub struct CodeCard {
     pub code: String,
     pub expires: String,
@@ -51,6 +59,7 @@ pub struct AccountPage {
     pub email: String,
     pub pending: Vec<PendingRow>,
     pub servers: Vec<AccountServerRow>,
+    pub devices: Vec<DeviceRow>,
     pub loading: bool,
     pub error: Option<String>,
     pub code: Option<CodeCard>,
@@ -58,6 +67,8 @@ pub struct AccountPage {
     pub on_resolve: Rc<dyn Fn(String, bool, &mut Window, &mut App) + 'static>,
     pub on_remove: Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
     pub on_create_code: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
+    pub on_revoke_device: Rc<dyn Fn(String, &mut Window, &mut App) + 'static>,
+    pub on_revoke_others: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
     pub on_sign_out: Rc<dyn Fn(&mut Window, &mut App) + 'static>,
 }
 
@@ -367,6 +378,86 @@ impl RenderOnce for AccountPage {
         };
         let servers = section(&theme, "Servers", card(&theme).children(server_rows));
 
+        let on_revoke_device = self.on_revoke_device.clone();
+        let device_rows: Vec<gpui::AnyElement> = self
+            .devices
+            .iter()
+            .enumerate()
+            .map(|(i, d)| {
+                let revoke = on_revoke_device.clone();
+                let revoke_id = d.id.clone();
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.0))
+                    .p(px(16.0))
+                    .when(i > 0, |el| el.border_t_1().border_color(theme.border))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(2.0))
+                                    .child(
+                                        div()
+                                            .text_size(px(14.0))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(theme.text)
+                                            .child(d.name.clone()),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(12.5))
+                                            .text_color(theme.text_secondary)
+                                            .child(d.detail.clone()),
+                                    ),
+                            )
+                            .when(d.current, |el| {
+                                el.child(
+                                    div()
+                                        .text_size(px(12.5))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(theme.success)
+                                        .child("This device"),
+                                )
+                            }),
+                    )
+                    .child(div().flex().child(button(
+                        &theme,
+                        ElementId::from(format!("revoke-device-{}", d.id)),
+                        "Remove",
+                        false,
+                        true,
+                        move |w, cx| revoke(revoke_id.clone(), w, cx),
+                    )))
+                    .into_any_element()
+            })
+            .collect();
+        let on_revoke_others = self.on_revoke_others.clone();
+        let devices_section = (!self.devices.is_empty()).then(|| {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(8.0))
+                .child(section(
+                    &theme,
+                    "Devices",
+                    card(&theme).children(device_rows),
+                ))
+                .child(div().flex().child(button(
+                    &theme,
+                    "revoke-other-devices",
+                    "Sign out other devices",
+                    false,
+                    false,
+                    move |w, cx| on_revoke_others(w, cx),
+                )))
+        });
+
         let create = self.on_create_code.clone();
         let add = section(
             &theme,
@@ -467,6 +558,7 @@ impl RenderOnce for AccountPage {
                 )
             })
             .children(pending)
+            .children(devices_section)
             .child(servers)
             .child(add)
             .child(div().flex().child(button(
