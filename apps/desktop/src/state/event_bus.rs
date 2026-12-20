@@ -40,6 +40,23 @@ impl ConsoleDesktopApp {
     /// and fetches its lists from there. A stream is replaced when the
     /// address changes and dropped when the server is removed.
     pub(crate) fn sync_bus_streams(&mut self, cx: &mut Context<Self>) {
+        // The first reconcile waits for the minimal startup fetch, so the
+        // first stream connect carries a token instead of flashing
+        // Unauthorized. Mirrors the Android event-bus gate.
+        if !super::account::startup_is_ready() {
+            cx.spawn(async move |entity, cx| {
+                super::account::await_startup_ready().await;
+                let _ = cx.update(|cx| {
+                    if let Some(app) = entity.upgrade() {
+                        app.update(cx, |this, cx| {
+                            this.sync_bus_streams(cx);
+                        });
+                    }
+                });
+            })
+            .detach();
+            return;
+        }
         let wanted: std::collections::HashMap<String, String> = self
             .environments
             .iter()

@@ -81,6 +81,28 @@ impl AccountServer {
     }
 }
 
+/// Startup view of a server: only what token minting needs to match an address.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ServerAddress {
+    pub id: String,
+    #[serde(default)]
+    pub base_url: String,
+    #[serde(default)]
+    pub iroh_url: String,
+    #[serde(default)]
+    pub relay_url: String,
+}
+
+impl ServerAddress {
+    pub fn addresses(&self) -> Vec<String> {
+        [&self.iroh_url, &self.relay_url]
+            .into_iter()
+            .filter(|address| !address.is_empty())
+            .cloned()
+            .collect()
+    }
+}
+
 /// A machine waiting for this account to approve it.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PendingEnrollment {
@@ -248,6 +270,24 @@ impl AccountApi {
         }
         let reply: Reply = self
             .call(reqwest::Method::GET, "/v1/app/servers", Some(token), None)
+            .await?;
+        Ok(reply.servers)
+    }
+
+    /// Startup only: id and addresses, so tokens can be minted at once.
+    pub async fn server_addresses(&self, token: &str) -> Result<Vec<ServerAddress>> {
+        #[derive(Deserialize)]
+        struct Reply {
+            #[serde(default)]
+            servers: Vec<ServerAddress>,
+        }
+        let reply: Reply = self
+            .call(
+                reqwest::Method::GET,
+                "/v1/app/server-addresses",
+                Some(token),
+                None,
+            )
             .await?;
         Ok(reply.servers)
     }
