@@ -87,14 +87,21 @@ func FindCutPoint(history []any, keepRecentTokens, minimumRecentTurns int) CutPo
 			return CutPointResult{FirstKeptIndex: idx, IsUserBoundary: true}
 		}
 	}
-	// Preference 2: closest safe user turn before target.
+	// Preference 2: the target falls inside a long turn, so cut there rather
+	// than drop the rest of that turn.
+	if targetIndex > 0 {
+		if cut, ok := nextSafeCut(history, targetIndex-1); ok {
+			return cut
+		}
+	}
+	// Preference 3: the newest safe user turn.
 	for u := len(userIndices) - 1; u >= 1; u-- {
 		idx := userIndices[u]
 		if IsToolCallSafe(history, idx) {
 			return CutPointResult{FirstKeptIndex: idx, IsUserBoundary: true}
 		}
 	}
-	// Preference 3: single-user-turn sessions — first safe assistant cut.
+	// Preference 4: single-user-turn sessions — first safe assistant cut.
 	for i := targetIndex; i < len(history)-2; i++ {
 		if i > protectedStart {
 			continue
@@ -106,18 +113,14 @@ func FindCutPoint(history []any, keepRecentTokens, minimumRecentTurns int) CutPo
 	return CutPointResult{FirstKeptIndex: 0, IsUserBoundary: true}
 }
 
-// nextSafeCut returns the next boundary after current: the next user turn
-// when one is tool-call safe, otherwise the next safe assistant message
-// inside a long turn. False when no later safe boundary exists.
+// nextSafeCut returns the earliest tool-call-safe boundary after current, a
+// user turn or an assistant message inside one, so advancing the cut never
+// drops more recent work than needed. False when no later safe boundary exists.
 func nextSafeCut(history []any, current int) (CutPointResult, bool) {
 	for i := current + 1; i < len(history)-1; i++ {
-		if isUserMessage(history[i]) && IsToolCallSafe(history, i) {
-			return CutPointResult{FirstKeptIndex: i, IsUserBoundary: true}, true
-		}
-	}
-	for i := current + 1; i < len(history)-1; i++ {
-		if isAssistantMessage(history[i]) && IsToolCallSafe(history, i) {
-			return CutPointResult{FirstKeptIndex: i, IsUserBoundary: false}, true
+		isUser := isUserMessage(history[i])
+		if (isUser || isAssistantMessage(history[i])) && IsToolCallSafe(history, i) {
+			return CutPointResult{FirstKeptIndex: i, IsUserBoundary: isUser}, true
 		}
 	}
 	return CutPointResult{}, false

@@ -133,10 +133,16 @@ func partition(history []any, options Options) (shaken []any, cut CutPointResult
 	cut = FindCutPoint(shaken, keepRecent, minRecent)
 	// The soft keep-recent budget can still leave a huge tail (a marathon
 	// tool turn, or several large protected turns). Advance the cut to the
-	// next safe boundary until the plan fits the compacted-size target.
+	// next safe boundary until the plan fits the compacted-size target. The
+	// estimate builds a whole summary, so it is skipped while the tail alone
+	// is over the target: a long turn has thousands of boundaries.
+	limit := options.maxCompacted()
+	fits := tailStart(shaken, limit)
 	for cut.FirstKeptIndex > 0 {
-		if _, _, retained := retainedEstimate(shaken, cut); retained <= options.maxCompacted() {
-			break
+		if cut.FirstKeptIndex >= fits {
+			if _, _, retained := retainedEstimate(shaken, cut); retained <= limit {
+				break
+			}
 		}
 		next, ok := nextSafeCut(shaken, cut.FirstKeptIndex)
 		if !ok {
@@ -145,6 +151,18 @@ func partition(history []any, options Options) (shaken []any, cut CutPointResult
 		cut = next
 	}
 	return shaken, cut
+}
+
+// tailStart is the earliest index whose tail is within limit tokens.
+func tailStart(history []any, limit int) int {
+	total := 0
+	for i := len(history) - 1; i >= 0; i-- {
+		total += EstimateMessageTokens(history[i : i+1])
+		if total > limit {
+			return i + 1
+		}
+	}
+	return 0
 }
 
 // retainedEstimate builds the compacted history for a cut with its structural
