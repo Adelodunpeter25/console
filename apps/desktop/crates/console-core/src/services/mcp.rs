@@ -230,4 +230,66 @@ impl McpService {
         }
         Ok(())
     }
+
+    /// Host page that frames one MCP App view. It is fetched with the normal
+    /// auth headers and loaded as an HTML string, so the third-party view
+    /// never sees a token in its page address.
+    pub async fn app_view(&self, request: &serde_json::Value) -> Result<String> {
+        let url = self.transport.url("/api/mcp/apps/view").await;
+        let resp = self
+            .transport
+            .client()
+            .post(&url)
+            .headers(self.transport.build_headers().await)
+            .json(request)
+            .send()
+            .await
+            .context("failed to load MCP app view")?;
+        let status = resp.status();
+        let body = resp.text().await.context("failed to read MCP app view")?;
+        if !status.is_success() {
+            anyhow::bail!(api_error(&body).unwrap_or_else(|| format!("{status} {body}")));
+        }
+        Ok(body)
+    }
+
+    /// Forward a view's `tools/call` or `resources/read` to its own server.
+    pub async fn app_rpc(&self, request: &serde_json::Value) -> Result<serde_json::Value> {
+        let url = self.transport.url("/api/mcp/apps/rpc").await;
+        let resp = self
+            .transport
+            .client()
+            .post(&url)
+            .headers(self.transport.build_headers().await)
+            .json(request)
+            .send()
+            .await
+            .context("MCP app request failed")?;
+        let status = resp.status();
+        let body = resp
+            .text()
+            .await
+            .context("failed to read MCP app response")?;
+        if !status.is_success() {
+            anyhow::bail!(api_error(&body).unwrap_or_else(|| format!("{status} {body}")));
+        }
+        let parsed: ApiResponse<serde_json::Value> =
+            serde_json::from_str(&body).context("failed to decode MCP app response")?;
+        if !parsed.success {
+            anyhow::bail!(
+                parsed
+                    .error
+                    .unwrap_or_else(|| "MCP app request failed".into())
+            );
+        }
+        Ok(parsed.data.unwrap_or(serde_json::Value::Null))
+    }
+}
+
+fn api_error(body: &str) -> Option<String> {
+    serde_json::from_str::<serde_json::Value>(body)
+        .ok()?
+        .get("error")?
+        .as_str()
+        .map(str::to_owned)
 }

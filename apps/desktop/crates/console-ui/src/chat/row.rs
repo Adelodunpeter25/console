@@ -373,6 +373,19 @@ fn render_run_block(
             _ => None,
         })
         .collect();
+    #[expect(clippy::needless_collect)]
+    let mcp_apps: Vec<_> = block
+        .events
+        .iter()
+        .filter_map(|event| match event {
+            ActivityEvent::ToolCall(entry) => entry
+                .result
+                .as_ref()
+                .and_then(|result| result.mcp_app.clone())
+                .map(|app| (entry.call.id.clone(), app)),
+            _ => None,
+        })
+        .collect();
     let visual_selection = view_ref.selection.clone();
     let visual_session_id = view_ref.session_id.clone();
     let on_open_browser = view_ref.on_open_html_browser.clone();
@@ -427,6 +440,17 @@ fn render_run_block(
             .on_open_browser(on_open_browser.clone())
             .on_open_editor(on_open_editor.clone())
             .on_wheel(Some(on_wheel.clone()))
+            .live(live)
+        }))
+        .children(mcp_apps.into_iter().map(|(call_id, app)| {
+            crate::chat::mcp_app::McpAppCard::new(
+                format!(
+                    "{}:{call_id}",
+                    view_ref.session_id.as_deref().unwrap_or_default()
+                ),
+                view_ref.session_id.clone(),
+                app,
+            )
             .live(live)
         }))
         .into_any_element()

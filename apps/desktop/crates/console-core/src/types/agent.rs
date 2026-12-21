@@ -528,6 +528,9 @@ pub struct ToolResult {
     /// Client-rendered HTML page artifact. Never sent to a model provider.
     #[serde(default)]
     pub html: Option<HtmlArtifact>,
+    /// MCP App view the result renders in. Never sent to a model provider.
+    #[serde(default)]
+    pub mcp_app: Option<McpAppArtifact>,
     /// Length of a body the server left out of a history page; 0 when the
     /// content is inline.
     #[serde(default)]
@@ -611,6 +614,34 @@ pub struct HtmlArtifact {
     pub snapshot: Option<Vec<u8>>,
 }
 
+/// An MCP App attached to a tool result: the `ui://` view its MCP server
+/// declared for the tool, plus the call's input and result the view is handed.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpAppArtifact {
+    pub server_id: String,
+    pub tool: String,
+    pub resource_uri: String,
+    #[serde(default)]
+    pub tool_input: serde_json::Value,
+    #[serde(default)]
+    pub tool_result: serde_json::Value,
+}
+
+fn mcp_app_from_proto(msg: &ProtoToolResult) -> Option<McpAppArtifact> {
+    let a = msg.mcp_app.as_ref()?;
+    if a.server_id.is_empty() || a.resource_uri.is_empty() {
+        return None;
+    }
+    Some(McpAppArtifact {
+        server_id: a.server_id.clone(),
+        tool: a.tool_name.clone(),
+        resource_uri: a.resource_uri.clone(),
+        tool_input: serde_json::from_slice(&a.tool_input).unwrap_or(serde_json::Value::Null),
+        tool_result: serde_json::from_slice(&a.tool_result).unwrap_or(serde_json::Value::Null),
+    })
+}
+
 fn visual_from_proto(msg: &ProtoToolResult) -> Option<VisualArtifact> {
     let v = msg.visual.as_ref()?;
     let spec: serde_json::Value = serde_json::from_slice(&v.spec).ok()?;
@@ -641,6 +672,7 @@ impl ToolResult {
             is_error: msg.is_error,
             visual: visual_from_proto(msg),
             html: html_from_proto(msg),
+            mcp_app: mcp_app_from_proto(msg),
             omitted_size: 0,
             result_message_id: None,
             calls: msg.calls.clone(),

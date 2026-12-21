@@ -5,6 +5,7 @@ pub mod html;
 pub mod image;
 pub mod interaction_card;
 pub mod markdown_helpers;
+pub mod mcp_app;
 pub mod message_bubble;
 pub mod row;
 pub mod scroll_controls;
@@ -26,6 +27,7 @@ pub use image::{
     set_workspace_image_client, set_workspace_image_preview, workspace_chat_image, workspace_fs,
 };
 pub use interaction_card::QuestionInteractionCard;
+pub use mcp_app::{McpAppCard, reset_session_mcp_app_cards};
 pub use message_bubble::{AssistantMessageBubble, UserMessageBubble};
 pub use thinking_block::ThinkingBlock;
 pub use toolcalls::{ToolCalls, ToolCallsAction, ToolCallsState};
