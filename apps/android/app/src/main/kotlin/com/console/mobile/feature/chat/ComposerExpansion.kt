@@ -24,17 +24,33 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.console.mobile.AppContainer
+import android.view.View
+import android.view.ViewTreeObserver
+import android.view.inputmethod.InputMethodManager
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.android.awaitFrame
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Keeps the composer expanded while something it launched is open.
@@ -172,14 +188,33 @@ fun rememberComposerExpansion(
     val imeOpen = imeBottomPx > 0
     val imeOpenNow = androidx.compose.runtime.rememberUpdatedState(imeOpen)
 
-    fun focusField() {
-        try {
-            focusRequester.requestFocus()
-            keyboard?.show()
-        } catch (_: Exception) {
-            // Not attached yet; the next tap will do it.
-        }
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    // Whether the field itself has focus right now (not the user's intent, which
+    // [wantsOpen] tracks). The keyboard can only be shown once this is true.
+    var fieldFocused by remember { mutableStateOf(false) }
+    val keyboardJob = remember { arrayOfNulls<Job>(1) }
+
+    fun focusField(afterFrame: Boolean = false) {
+        keyboardJob[0]?.cancel()
+        keyboardJob[0] =
+            scope.launch {
+                if (afterFrame) awaitFrame()
+                try {
+                    focusRequester.requestFocus()
+                } catch (_: Exception) {
+                    // Not attached yet; the next tap will do it.
+                    return@launch
+                }
+                openKeyboard(
+                    view = view,
+                    keyboard = keyboard,
+                    fieldFocused = { fieldFocused },
+                    imeVisible = { imeOpenNow.value || isImeVisible(view) },
+                )
+            }
     }
+
     LaunchedEffect(focusRequest) {
         if (focusRequest > 0) {
             // Consume the one-shot request so reopening a draft never refocuses.
@@ -187,9 +222,11 @@ fun rememberComposerExpansion(
             mentions.fieldValue = mentions.fieldValue.copy(selection = TextRange(mentions.fieldValue.text.length))
             wantsOpen = true
             // The chip row is removed in the same state update that bumps this
-            // counter; request focus after that composition settles.
-            kotlinx.coroutines.android.awaitFrame()
-            focusField()
+            // counter; request focus after that composition settles. Consuming
+            // the request flips this effect's key back to 0, which cancels this
+            // coroutine on the next recomposition, so the focus work runs in the
+            // composer's own scope rather than here.
+            focusField(afterFrame = true)
         }
     }
     // Open for reasons other than the keyboard: a sheet/picker is showing, focus
@@ -230,6 +267,7 @@ fun rememberComposerExpansion(
         imeWasVisible = imeOpen
     }
     val onFieldFocusChange: (Boolean) -> Unit = { hasFocus ->
+        fieldFocused = hasFocus
         if (!hold.held) wantsOpen = hasFocus
     }
     // Whatever was holding the composer open has closed; if the user was typing,
@@ -257,5 +295,61 @@ fun rememberComposerExpansion(
         focusManager.clearFocus()
         onSteer()
     }
-    return ComposerExpansionState(hold, expansion, focusRequester, onFieldFocusChange, ::focusField, { pickImages() }, sendAndCollapse, steerAndCollapse)
+    return ComposerExpansionState(hold, expansion, focusRequester, onFieldFocusChange, { focusField() }, { pickImages() }, sendAndCollapse, steerAndCollapse)
+}
+
+/** How long to wait for the field, or the window, to take focus before giving up. */
+private const val FOCUS_WAIT_MS = 1_000L
+
+/** How long to give the keyboard to start showing before asking again. */
+private const val IME_RETRY_MS = 150L
+
+private fun isImeVisible(view: View): Boolean =
+    ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+
+/**
+ * Opens the soft keyboard for a field that has just been asked to take focus.
+ *
+ * Calling show() straight after requestFocus() is not enough: the keyboard
+ * controller only acts once the field's input session exists, which starts when
+ * the field reports focus, and Android ignores the request while the window
+ * itself is without focus (a popup such as the text selection menu is still
+ * closing, or a sheet is being dismissed). So wait for both, then ask, and if the
+ * keyboard still has not started to appear, ask the system directly.
+ */
+private suspend fun openKeyboard(
+    view: View,
+    keyboard: SoftwareKeyboardController?,
+    fieldFocused: () -> Boolean,
+    imeVisible: () -> Boolean,
+) {
+    withTimeoutOrNull(FOCUS_WAIT_MS) { snapshotFlow { fieldFocused() }.first { it } } ?: return
+    if (!view.hasWindowFocus()) withTimeoutOrNull(FOCUS_WAIT_MS) { awaitWindowFocus(view) }
+    // Let the input session the focus change started reach the view.
+    awaitFrame()
+    if (imeVisible()) return
+    keyboard?.show()
+    repeat(2) {
+        delay(IME_RETRY_MS)
+        if (imeVisible() || !fieldFocused()) return
+        view.context.getSystemService(InputMethodManager::class.java)?.showSoftInput(view, 0)
+    }
+}
+
+private suspend fun awaitWindowFocus(view: View) {
+    if (view.hasWindowFocus()) return
+    suspendCancellableCoroutine<Unit> { cont ->
+        val listener =
+            object : ViewTreeObserver.OnWindowFocusChangeListener {
+                override fun onWindowFocusChanged(hasFocus: Boolean) {
+                    if (!hasFocus) return
+                    view.viewTreeObserver.removeOnWindowFocusChangeListener(this)
+                    if (cont.isActive) cont.resumeWith(Result.success(Unit))
+                }
+            }
+        view.viewTreeObserver.addOnWindowFocusChangeListener(listener)
+        cont.invokeOnCancellation {
+            view.post { view.viewTreeObserver.removeOnWindowFocusChangeListener(listener) }
+        }
+    }
 }
