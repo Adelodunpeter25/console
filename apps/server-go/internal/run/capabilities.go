@@ -88,8 +88,8 @@ var Capabilities = []Capability{
 		},
 	},
 	{
-		Name:           "render",
-		Description:    "Render an interactive HTML page (chart, dashboard, mockup) inline in the chat",
+		Name:           "artifacts",
+		Description:    "Create and revise persistent HTML artifacts: named pages the user can open full-page and the agent updates in place",
 		Text:           htmlrender.SkillText,
 		AgentMayEnable: true,
 		AlwaysLoaded:   true,
@@ -99,12 +99,12 @@ var Capabilities = []Capability{
 			if s != nil && s.sessions != nil {
 				storageDir = s.sessions.StorageDir()
 			}
-			scratchDir := utils.SessionRendersDir(storageDir, c.projectID, c.sessionID)
+			artifactsDir := utils.SessionArtifactsDir(storageDir, c.projectID, c.sessionID)
 			previewBrowser := tools.BrowserHandler(nil)
 			if s != nil && s.previewBrowserManager != nil {
 				previewBrowser = s.previewBrowserManager.HandlerFor(c.sessionID)
 			}
-			_, err := htmlrender.NewLoader(htmlrender.Options{Cwd: c.cwd, ScratchDir: scratchDir}, previewBrowser).Load(registry)
+			_, err := htmlrender.NewLoader(htmlrender.Options{Cwd: c.cwd, ArtifactsDir: artifactsDir}, previewBrowser).Load(registry)
 			return err
 		},
 	},

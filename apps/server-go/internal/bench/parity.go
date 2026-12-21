@@ -3,6 +3,8 @@ package bench
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 
@@ -91,7 +93,7 @@ func loadParityTools(registry *tools.Registry, state *parityState, sessionID, pr
 	if _, err := browseruse.NewLoader(browseruse.NewManager(), sessionID, nil).Load(registry); err != nil {
 		return fmt.Errorf("browser-use: %w", err)
 	}
-	if _, err := htmlrender.NewLoader(htmlrender.Options{Cwd: cwd}, nil).Load(registry); err != nil {
+	if _, err := htmlrender.NewLoader(htmlrender.Options{Cwd: cwd, ArtifactsDir: filepath.Join(os.TempDir(), "console-bench-artifacts")}, nil).Load(registry); err != nil {
 		return fmt.Errorf("render: %w", err)
 	}
 	registry.Add(github.NewGitHubTool(github.NewManager(), sessionID, projectID, mode), github.NewGitHubResetTool(github.NewManager(), sessionID))

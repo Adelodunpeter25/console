@@ -58,8 +58,8 @@ func builtinLabel(name string) string {
 		return "Browser"
 	case "browserReset":
 		return "Reset Browser"
-	case "render":
-		return "Render"
+	case "createArtifact", "updateArtifact", "readArtifact":
+		return "Artifact"
 	case "renderImage":
 		return "Render Image"
 	case "preview":
@@ -285,7 +285,7 @@ func ToolIconKey(name string) string {
 		return "search"
 	case "webSearch", "webFetch", "browser", "browserReset":
 		return "globe"
-	case "render", "renderImage", "preview":
+	case "createArtifact", "updateArtifact", "readArtifact", "renderImage", "preview":
 		return "chart"
 	case "memory", "readChat":
 		// Cross-session recall: reading another chat is the same kind
@@ -396,7 +396,7 @@ func ToolKindFlags(name string) uint32 {
 // it was called from inside a code script.
 var innerCallNames = map[string]string{
 	"bash": "shell", "readFile": "read", "writeFile": "write", "editFile": "edit",
-	"listDir": "list", "webFetch": "fetch", "render": "visualise", "preview": "visualise preview",
+	"listDir": "list", "webFetch": "fetch", "createArtifact": "artifact", "updateArtifact": "artifact", "readArtifact": "artifact", "preview": "visualise preview",
 }
 
 // innerCallHiddenKeys never appear in a row: they hold whole documents.

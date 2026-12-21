@@ -131,8 +131,15 @@ const bootstrapScript = `
         return await bridge.call({ tool: "memory", input: input });
     };
 
-    globalThis.render = async function(input) {
-        return await bridge.call({ tool: "render", input: input });
+    globalThis.createArtifact = async function(input) {
+        return await bridge.call({ tool: "createArtifact", input: input });
+    };
+    globalThis.updateArtifact = async function(input) {
+        return await bridge.call({ tool: "updateArtifact", input: input });
+    };
+    globalThis.readArtifact = async function(slug) {
+        const input = typeof slug === "object" && slug !== null ? slug : { slug: String(slug || "") };
+        return await bridge.call({ tool: "readArtifact", input: input });
     };
     globalThis.renderImage = async function(pathOrOpts, opts) {
         const input = typeof pathOrOpts === "object" && pathOrOpts !== null

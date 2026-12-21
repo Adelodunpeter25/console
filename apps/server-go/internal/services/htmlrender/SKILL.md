@@ -1,23 +1,22 @@
-# Render & Preview
+# Artifacts
 
-You have `render` and `preview` for showing interactive HTML pages inline in the chat: charts, dashboards, diagrams, mockups, and interactive prototypes.
+You have `createArtifact`, `updateArtifact`, `readArtifact`, and `preview` for building persistent, revisable HTML pages: prototypes, dashboards, charts, diagrams, interactive documents.
 
 ## Workflow
 
-1. Build a self-contained HTML document (`<!doctype html>...`) with inline `<style>` and `<script>`.
-2. Call `preview({html})` (or `preview({path})`) to inspect a screenshot, measured `contentHeight`, and any console errors. You can also pass `click` or `type` to verify interactive controls work.
-3. Fix any layout or script issues, then call `render({html, title, height})` (or `render({path, title, height})`) using the measured `contentHeight`.
-4. Keep your written reply brief — the rendered page is the artifact.
-
-If `preview` reports that no desktop app is connected, publish directly with `render`.
+1. Design for a **full browser page** — not a chat card. Use the whole viewport, normal document flow, and whatever the page needs.
+2. Call `createArtifact({title, html})` with the complete document. It returns a slug and revision; the user gets a live card in the chat and can open the page full-size.
+3. Iterate with `updateArtifact({slug, edits|html, baseRevision, note})`: small changes are exact `old`→`new` text replacements (each `old` must appear exactly once); big redesigns pass a full `html` replacement. Pass the `baseRevision` you last saw so a stale edit is rejected instead of clobbering newer work.
+4. Call `readArtifact({slug})` when you need the current document or revision history.
+5. Call `preview({html})` (or `preview({path})`) before creating or after a complex update to inspect a screenshot, measured `contentHeight`, and any console errors. You can also pass `click` or `type` to verify interactive controls work.
 
 ## Rules
 
-- Pass **either** `html` (inline, ≤ 512 KiB) **or** `path` (existing `.html` file in the workspace, ≤ 4 MiB).
-- Document must start with `<!doctype html>` or `<html>`.
+- Document must start with `<!doctype html>` or `<html>`, ≤ 4 MiB.
 - **Self-contained**: inline CSS and JS. Do not rely on relative asset paths; use data URIs or absolute `/api/fs/file/raw?path=...` URLs for workspace images.
-- **No viewport height/width units** (`vh`, `vw`, `dvh`, `svh`, `lvh`): the card auto-fits its height to the page, so viewport units cause infinite growth. Use fixed pixel heights for charts/canvases and let content set the height.
+- **No viewport height/width units** (`vh`, `vw`, `dvh`, `svh`, `lvh`) yet: the current chat card auto-fits its height, so viewport units cause infinite growth. Use fixed pixel heights for charts/canvases and let content set the height. (Full-page rendering with viewport support is coming; write accordingly until then.)
 - **Use Console theme CSS variables** on `:root` instead of hardcoded colors so the page follows dark/light mode:
   `--background`, `--foreground`, `--muted`, `--muted-foreground`, `--card`, `--card-foreground`, `--secondary`, `--border`, `--ring`, `--primary`, `--accent`, `--destructive`, `--warning`, `--success`, `--info`, `--code-background`, `--code-foreground`, `--chart-1`..`--chart-8`, `--radius`, `--font-sans`, `--font-mono`.
 - Leave `html` and `body` with no outer card border or extra side padding — the base sheet already sets background, text color, font, and an 8px gutter.
+- Prefer updating an existing artifact over creating near-duplicates; every `createArtifact` makes a new page for the user.
 - Never put credentials, tokens, or secrets in a page.

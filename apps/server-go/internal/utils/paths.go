@@ -190,13 +190,22 @@ func SessionImagesDir(storageDir, projectID, sessionID string) string {
 }
 
 // SessionRendersDir is the folder holding one session's rendered HTML pages,
-// beside its database, keeping user workspaces clean while sharing the
-// session's lifecycle.
+// kept for sessions created before artifacts replaced renders. New pages go
+// to SessionArtifactsDir.
 func SessionRendersDir(storageDir, projectID, sessionID string) string {
 	if projectID != "" {
 		return filepath.Join(ProjectSessionsDir(storageDir, projectID), sessionID+".renders")
 	}
 	return filepath.Join(storageDir, "projects", "scratch", "sessions", sessionID+".renders")
+}
+
+// SessionArtifactsDir is the folder holding one session's artifacts: named,
+// revisable HTML pages and their JSON metadata sidecars.
+func SessionArtifactsDir(storageDir, projectID, sessionID string) string {
+	if projectID != "" {
+		return filepath.Join(ProjectSessionsDir(storageDir, projectID), sessionID+".artifacts")
+	}
+	return filepath.Join(storageDir, "projects", "scratch", "sessions", sessionID+".artifacts")
 }
 
 func ScratchSessionDBPath(storageDir, sessionID string) string {

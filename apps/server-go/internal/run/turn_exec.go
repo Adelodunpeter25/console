@@ -294,7 +294,13 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 		// parent already loaded carry over, and get their own loadTools.
 		// Visualize is excluded: a subagent transcript is folded into a
 		// summary, so a visual made there would have no card to render into.
-		ToolSource: func() []tools.Tool { return withoutTool(withoutTool(registry.Tools(), "render"), "preview") },
+		ToolSource: func() []tools.Tool {
+			ts := withoutTool(registry.Tools(), "preview")
+			for _, name := range []string{"createArtifact", "updateArtifact", "readArtifact"} {
+				ts = withoutTool(ts, name)
+			}
+			return ts
+		},
 		NestedTools: func(nested *tools.Registry) {
 			if mcpManager != nil {
 				if lt := mcp.NewLoadToolsTool(mcpManager, nested); lt != nil {
