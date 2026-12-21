@@ -407,7 +407,7 @@ cmd_set_provider() {
     [[ -n "$token" ]] || die "harness is not running"
     curl -fsS --max-time 5 -X PUT "http://127.0.0.1:$PORT/api/providers/$provider/credential" \\
         -H "Authorization: Bearer $token" -H "Content-Type: application/json" \\
-        --data "$(jq -n --arg value "$value" '{value:$value}')"
+        --data "$(jq -n --arg apiKey "$value" '{apiKey:$apiKey}')"
 }
 
 cmd_stop() {
