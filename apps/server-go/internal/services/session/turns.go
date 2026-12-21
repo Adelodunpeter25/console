@@ -384,6 +384,21 @@ func textEvent(t *consolev1.TranscriptTurn, thinking bool, text string) *console
 // trimmed too: a transcript page should scale with visible text, not with
 // screenshots or rendered previews captured during a run.
 func summarizeResult(res *consolev1.ToolResult) (*consolev1.ToolResult, uint32) {
+	out, size := summarizeResultBody(res)
+	// A view's input and result can run to hundreds of KB; clients opening
+	// the card send the result's ids and the server reads them from storage.
+	if app := out.GetMcpApp(); app != nil && len(app.GetToolInput())+len(app.GetToolResult()) > inlineResultLimit {
+		if out == res {
+			out = proto.Clone(res).(*consolev1.ToolResult)
+		}
+		out.McpApp = &consolev1.McpAppPart{
+			ServerId: app.GetServerId(), ToolName: app.GetToolName(), ResourceUri: app.GetResourceUri(),
+		}
+	}
+	return out, size
+}
+
+func summarizeResultBody(res *consolev1.ToolResult) (*consolev1.ToolResult, uint32) {
 	size := uint32(len(res.GetContent()))
 	if size > inlineResultLimit {
 		out := &consolev1.ToolResult{

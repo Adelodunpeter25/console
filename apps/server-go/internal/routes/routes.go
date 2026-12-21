@@ -31,6 +31,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/cloudauth"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/db"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/fff"
+	consolev1 "github.com/Adelodunpeter25/console/apps/server-go/internal/gen/console/v1"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/providers/usage"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/run"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services"
@@ -212,8 +213,14 @@ func New(cfg Config) (*fiber.App, *run.Service, func()) {
 		defer crashreport.Recover()
 		mcpManager.AutoConnect()
 	}()
-	registerMCPRoutes(app, mcpManager)
 	sessionService := services.NewSessionService(cfg.DB)
+	registerMCPRoutes(app, mcpManager, func(sessionID, messageID, callID string) *consolev1.McpAppPart {
+		res, err := sessionService.ToolResult(sessionID, messageID, callID)
+		if err != nil {
+			return nil
+		}
+		return res.GetMcpApp()
+	})
 	RegisterEventRoutes(app, authManager)
 	RegisterSessionRoutes(app, sessionService, runSvc)
 	RegisterBootstrapRoutes(app, sessionService, runSvc, draftService)
