@@ -97,10 +97,30 @@ fun ActionButton(
     }
 }
 
-/** Set by [PageHeader] around its actions so their buttons join into one connected pill. */
-val LocalHeaderGroup = androidx.compose.runtime.compositionLocalOf { false }
+/** How a [TonalIconButton] draws itself, set by [PageHeader] around its buttons. */
+enum class HeaderButtonMode {
+    /** Outside a header: a 40dp circle. */
+    None,
 
-/** Tonal icon button with custom content; joins the header pill when inside one. */
+    /** A header button that stands alone (back, or an ungrouped action): a circle the height of a group. */
+    Round,
+
+    /**
+     * One segment of a connected button group. The header clips the group to a
+     * pill, and draws a group of one as a circle by squaring it to the group height.
+     */
+    Grouped,
+}
+
+/** Height of every header button, grouped or not, so a header's controls line up. */
+val HeaderButtonSize = 42.dp
+
+/** Width of one segment in a grouped header. */
+val HeaderGroupSegmentWidth = 48.dp
+
+val LocalHeaderButtonMode = androidx.compose.runtime.compositionLocalOf { HeaderButtonMode.None }
+
+/** Tonal icon button with custom content; takes its shape and size from [LocalHeaderButtonMode]. */
 @Composable
 fun TonalIconButton(
     onClick: () -> Unit,
@@ -108,17 +128,24 @@ fun TonalIconButton(
     enabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    val grouped = LocalHeaderGroup.current
+    val mode = LocalHeaderButtonMode.current
     FilledTonalIconButton(
         onClick = onClick,
         enabled = enabled,
-        shape = if (grouped) RoundedCornerShape(4.dp) else CircleShape,
+        shape = if (mode == HeaderButtonMode.Grouped) RoundedCornerShape(4.dp) else CircleShape,
         colors =
             IconButtonDefaults.filledTonalIconButtonColors(
                 containerColor = NewTheme.SurfaceContainerHighest,
                 disabledContainerColor = NewTheme.SurfaceContainerHighest,
             ),
-        modifier = modifier.then(if (grouped) Modifier.size(width = 48.dp, height = 42.dp) else Modifier.size(40.dp)),
+        modifier =
+            modifier.then(
+                when (mode) {
+                    HeaderButtonMode.None -> Modifier.size(40.dp)
+                    HeaderButtonMode.Round -> Modifier.size(HeaderButtonSize)
+                    HeaderButtonMode.Grouped -> Modifier.size(width = HeaderGroupSegmentWidth, height = HeaderButtonSize)
+                },
+            ),
         content = content,
     )
 }

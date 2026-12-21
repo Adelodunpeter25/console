@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.console.mobile.AppContainer
 import com.console.mobile.ui.components.common.new.ActionButton
+import com.console.mobile.ui.components.common.new.HeaderButtonSize
 import com.console.mobile.ui.components.common.new.TonalIconButton
 import com.console.mobile.ui.components.common.new.ActionButtonKind
 import com.console.mobile.ui.components.common.new.Banner
@@ -126,7 +127,7 @@ fun PortsScreen(
             onBack = onBack,
             actions = {
                 if (isLoading) {
-                    Box(Modifier.size(width = 48.dp, height = 40.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(HeaderButtonSize), contentAlignment = Alignment.Center) {
                         LoadingIndicator(modifier = Modifier.size(16.dp), color = NewTheme.TextPrimary)
                     }
                 } else {

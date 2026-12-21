@@ -209,7 +209,7 @@ fun DeletedChatsSettings(onBack: () -> Unit) {
                                         }),
                                     ),
                                 )
-                            }, modifier = Modifier.size(36.dp)) {
+                            }) {
                                 Icon(
                                     TablerIcons.Outline.Restore,
                                     contentDescription = "Restore all",
@@ -246,7 +246,7 @@ fun DeletedChatsSettings(onBack: () -> Unit) {
                                         }),
                                     ),
                                 )
-                            }, enabled = busyId == null, modifier = Modifier.size(36.dp)) {
+                            }, enabled = busyId == null) {
                                 Icon(
                                     TablerIcons.Outline.Trash,
                                     contentDescription = "Delete all",

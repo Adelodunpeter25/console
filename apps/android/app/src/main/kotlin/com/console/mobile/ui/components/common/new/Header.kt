@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -24,6 +22,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,7 +39,7 @@ import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.ArrowLeft
 import io.github.lyxnx.compose.ui.tablericons.outline.Settings
 
-/** Header row height: a 40dp control plus 10dp above and below. */
+/** Header row height: a 42dp control ([HeaderButtonSize]) plus 5dp above and below. */
 val PageHeaderRowHeight = 52.dp
 
 /**
@@ -74,6 +74,9 @@ val PageBottomPadding: Dp
  * Screen header: optional back button, a left-aligned title with an optional
  * subtitle, then the screen's [actions] and an optional settings cog.
  *
+ * With [groupActions], two or more action buttons join into one pill and a
+ * single action draws as a circle. Every header button is [HeaderButtonSize] tall.
+ *
  * Supports [blurred] to render with a frosted/progressive blur background scrim.
  */
 @Composable
@@ -89,7 +92,7 @@ fun PageHeader(
     backgroundColor: Color = NewTheme.Background,
     blurRadius: Dp = HeaderBlurRadius,
     hazeState: HazeState? = LocalHazeState.current,
-    actions: (@Composable RowScope.() -> Unit)? = null,
+    actions: (@Composable () -> Unit)? = null,
 ) {
     Box(
         modifier = modifier.fillMaxWidth().height(PageHeaderHeight),
@@ -108,7 +111,9 @@ fun PageHeader(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (onBack != null) {
-                HeaderIconButton(TablerIcons.Outline.ArrowLeft, "Back", onBack, Modifier.padding(end = 12.dp))
+                CompositionLocalProvider(LocalHeaderButtonMode provides HeaderButtonMode.Round) {
+                    HeaderIconButton(TablerIcons.Outline.ArrowLeft, "Back", onBack, Modifier.padding(end = 12.dp))
+                }
             }
             Column(
                 modifier = Modifier.weight(1f),
@@ -134,21 +139,52 @@ fun PageHeader(
                 }
             }
             if (actions != null || showSettings) {
-                CompositionLocalProvider(
-                    LocalHeaderGroup provides groupActions,
-                    LocalMinimumInteractiveComponentSize provides Dp.Unspecified,
-                ) {
-                    Row(
-                        modifier =
-                            Modifier
-                                .padding(start = 12.dp)
-                                .then(if (groupActions) Modifier.clip(RoundedCornerShape(percent = 50)) else Modifier),
-                        horizontalArrangement = if (groupActions) Arrangement.Start else Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        actions?.invoke(this)
-                        if (showSettings) HeaderIconButton(TablerIcons.Outline.Settings, "Settings", { onSettingsPress?.invoke() })
-                    }
+                HeaderActions(grouped = groupActions, modifier = Modifier.padding(start = 12.dp)) {
+                    actions?.invoke()
+                    if (showSettings) HeaderIconButton(TablerIcons.Outline.Settings, "Settings", { onSettingsPress?.invoke() })
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The header's action buttons. With [grouped], two or more buttons join into
+ * one connected pill. A lone button is squared to [HeaderButtonSize] instead,
+ * so the pill clip draws it as a circle rather than a wide oval. Counting
+ * happens at layout, so a button shown conditionally regroups on its own.
+ * Without [grouped], each button is its own circle, spaced apart.
+ */
+@Composable
+private fun HeaderActions(
+    grouped: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    CompositionLocalProvider(
+        LocalHeaderButtonMode provides if (grouped) HeaderButtonMode.Grouped else HeaderButtonMode.Round,
+        LocalMinimumInteractiveComponentSize provides Dp.Unspecified,
+    ) {
+        Layout(
+            content = content,
+            modifier = modifier.then(if (grouped) Modifier.clip(RoundedCornerShape(percent = 50)) else Modifier),
+        ) { measurables, constraints ->
+            val loose = constraints.copy(minWidth = 0, minHeight = 0)
+            val placeables =
+                if (grouped && measurables.size == 1) {
+                    val side = HeaderButtonSize.roundToPx()
+                    listOf(measurables[0].measure(Constraints.fixed(side, side)))
+                } else {
+                    measurables.map { it.measure(loose) }
+                }
+            val gap = if (grouped) 0 else 8.dp.roundToPx()
+            val width = placeables.sumOf { it.width } + gap * (placeables.size - 1).coerceAtLeast(0)
+            val height = placeables.maxOfOrNull { it.height } ?: 0
+            layout(width, height) {
+                var x = 0
+                placeables.forEach {
+                    it.placeRelative(x, (height - it.height) / 2)
+                    x += it.width + gap
                 }
             }
         }
