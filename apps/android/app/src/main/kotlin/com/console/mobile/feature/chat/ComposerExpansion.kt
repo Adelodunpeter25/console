@@ -13,6 +13,28 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
 import kotlin.math.roundToInt
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.console.mobile.AppContainer
+import kotlinx.coroutines.flow.map
 
 /**
  * Keeps the composer expanded while something it launched is open.
@@ -93,4 +115,147 @@ fun imeExpansion(
 ): Float {
     if (imeBottomPx <= 0 || referencePx <= 0) return 0f
     return (imeBottomPx.toFloat() / referencePx).coerceIn(0f, 1f)
+}
+
+/** Expansion state returned to the composer body. */
+class ComposerExpansionState(
+    val hold: ComposerHold,
+    val expansion: Float,
+    val focusRequester: FocusRequester,
+    val onFieldFocusChange: (Boolean) -> Unit,
+    val focusField: () -> Unit,
+    val pickImages: () -> Unit,
+    val sendAndCollapse: () -> Unit,
+    val steerAndCollapse: () -> Unit,
+)
+
+/**
+ * Owns the composer open/collapse logic: keyboard height, focus intent,
+ * hold-open while sheets/pickers are showing, and focus restoration.
+ * Extracted verbatim from the composer body.
+ */
+@Composable
+fun rememberComposerExpansion(
+    sessionId: String,
+    mentions: MentionState,
+    onSend: () -> Unit,
+    onSteer: () -> Unit,
+): ComposerExpansionState {
+    // Collapsed to a one-line pill until the field is focused. Things the composer
+    // launches (sheets, the image picker) steal window focus; [hold] keeps it open
+    // for as long as they are showing so it doesn't fold up underneath them.
+    val hold = remember { ComposerHold() }
+    val pickImages =
+        rememberAttachmentPicker(sessionId, hold) { path ->
+            // Uploaded mentions count as confirmed chips: atomic backspace.
+            mentions.confirmPath(path)
+        }
+    val focusRequester = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusRequest by AppContainer.chatStateHolder.sessions
+        .map { it[sessionId]?.focusRequest ?: 0 }
+        .collectAsStateWithLifecycle(initialValue = 0)
+    // The user's intent, not raw focus. A sheet or the picker steals window focus,
+    // which would otherwise look like "the user left"; focus changes seen while
+    // something is held are ignored, so intent survives and is restored after.
+    var wantsOpen by remember(sessionId) { mutableStateOf(false) }
+    // The composer's openness follows the keyboard's own animated height, so the
+    // two move together instead of one after the other. The reference is the
+    // tallest keyboard seen (a plain holder, not state: it is only read here).
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val imeBottomPx =
+        androidx.compose.foundation.layout.WindowInsets.ime
+            .getBottom(density)
+    val imeRef = remember { intArrayOf(with(density) { DEFAULT_IME_HEIGHT_DP.dp.roundToPx() }) }
+    if (imeBottomPx > imeRef[0]) imeRef[0] = imeBottomPx
+    val imeOpen = imeBottomPx > 0
+    val imeOpenNow = androidx.compose.runtime.rememberUpdatedState(imeOpen)
+
+    fun focusField() {
+        try {
+            focusRequester.requestFocus()
+            keyboard?.show()
+        } catch (_: Exception) {
+            // Not attached yet; the next tap will do it.
+        }
+    }
+    LaunchedEffect(focusRequest) {
+        if (focusRequest > 0) {
+            // Consume the one-shot request so reopening a draft never refocuses.
+            AppContainer.chatRepository.consumeFocusRequest(sessionId)
+            mentions.fieldValue = mentions.fieldValue.copy(selection = TextRange(mentions.fieldValue.text.length))
+            wantsOpen = true
+            // The chip row is removed in the same state update that bumps this
+            // counter; request focus after that composition settles.
+            kotlinx.coroutines.android.awaitFrame()
+            focusField()
+        }
+    }
+    // Open for reasons other than the keyboard: a sheet/picker is showing, focus
+    // is coming back to the field after one closed (the keyboard has not started
+    // yet), or the field is focused with no on-screen keyboard (hardware keyboard).
+    var restoring by remember { mutableStateOf(false) }
+    var focusedWithoutIme by remember(sessionId) { mutableStateOf(false) }
+    LaunchedEffect(wantsOpen) {
+        if (wantsOpen) {
+            kotlinx.coroutines.delay(400)
+            focusedWithoutIme = !imeOpenNow.value
+        } else {
+            focusedWithoutIme = false
+        }
+    }
+    val pinnedOpen = hold.held || restoring || focusedWithoutIme
+    // Short and only for the cases the keyboard is not driving.
+    val pinned by animateFloatAsState(
+        targetValue = if (pinnedOpen) 1f else 0f,
+        animationSpec = tween(durationMillis = 50, easing = FastOutSlowInEasing),
+        label = "composerPinned",
+    )
+    // One value drives every part of the morph (corner, heights, strips), so they
+    // can never drift out of step with each other.
+    val expansion = maxOf(pinned, imeExpansion(imeBottomPx, imeRef[0]))
+
+    // Back (or any keyboard dismissal) hides the IME without taking focus from the
+    // field, so focus alone would leave the field "wanting" the composer open.
+    // Reset intent on the visible -> hidden transition only: right after a tap the
+    // keyboard is still on its way up and also reads as hidden, which must not
+    // count as a close. A held composer (sheet/picker) hides it on purpose.
+    var imeWasVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(imeOpen) {
+        if (imeWasVisible && !imeOpen && !hold.held) {
+            wantsOpen = false
+            focusManager.clearFocus()
+        }
+        imeWasVisible = imeOpen
+    }
+    val onFieldFocusChange: (Boolean) -> Unit = { hasFocus ->
+        if (!hold.held) wantsOpen = hasFocus
+    }
+    // Whatever was holding the composer open has closed; if the user was typing,
+    // hand focus back so they are typing again rather than facing a stale pill.
+    LaunchedEffect(hold.held) {
+        if (!hold.held && wantsOpen) {
+            restoring = true
+            try {
+                focusField()
+                // Bridges the gap until the keyboard's own animation takes over.
+                kotlinx.coroutines.delay(500)
+            } finally {
+                restoring = false
+            }
+        }
+    }
+    // Sending is the end of composing: fold back to the pill so the reply has room.
+    val sendAndCollapse = {
+        wantsOpen = false
+        focusManager.clearFocus()
+        onSend()
+    }
+    val steerAndCollapse = {
+        wantsOpen = false
+        focusManager.clearFocus()
+        onSteer()
+    }
+    return ComposerExpansionState(hold, expansion, focusRequester, onFieldFocusChange, ::focusField, { pickImages() }, sendAndCollapse, steerAndCollapse)
 }
