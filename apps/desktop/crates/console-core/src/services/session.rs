@@ -45,7 +45,7 @@ fn random_id() -> String {
 
 #[derive(Clone)]
 pub struct SessionService {
-    transport: HttpTransport,
+    pub(super) transport: HttpTransport,
 }
 
 impl SessionService {

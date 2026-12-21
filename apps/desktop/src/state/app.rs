@@ -728,6 +728,8 @@ impl ConsoleDesktopApp {
             computer_views: std::collections::HashMap::new(),
             agent_browser_views: std::collections::HashMap::new(),
             agent_browser_tabs: std::collections::HashMap::new(),
+            agent_browser_tabs_fetched_at: std::collections::HashMap::new(),
+            agent_browser_previews: std::collections::HashMap::new(),
             forwarded_ports_by_server: std::collections::HashMap::new(),
             ports_menu_handle: console_ui::ContextMenuHandle::new(cx),
             menubar_file_menu: console_ui::ContextMenuHandle::new(cx),

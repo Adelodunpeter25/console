@@ -357,6 +357,11 @@ pub struct ConsoleDesktopApp {
     /// Active agent browser tab per session, as last reported by the server.
     /// Its presence is what shows the Watch-live pill.
     pub agent_browser_tabs: std::collections::HashMap<String, Vec<console_core::AgentBrowserTab>>,
+    pub agent_browser_tabs_fetched_at: std::collections::HashMap<String, std::time::Instant>,
+    /// Each chat's floating browser card. A closed one is kept, so it stays
+    /// closed for that chat.
+    pub agent_browser_previews:
+        std::collections::HashMap<String, gpui::Entity<console_ui::AgentBrowserPreview>>,
     /// Ports forwarded from each server, by server id.
     pub forwarded_ports_by_server:
         std::collections::HashMap<String, Rc<[console_core::ForwardedPort]>>,

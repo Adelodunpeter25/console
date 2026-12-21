@@ -98,7 +98,7 @@ func (s *tabStream) broadcast(frame ScreencastFrame) {
 // (tab closed, screencast failure or manager shutdown); callers must call
 // the release func when done so the last viewer stops the stream.
 func (m *Manager) SubscribeTabStream(ctx context.Context, sessionID, tabID string) (<-chan ScreencastFrame, func(), error) {
-	entry, err := m.pickTab(sessionID, tabID)
+	entry, err := m.watchedTab(sessionID, tabID)
 	if err != nil {
 		return nil, nil, err
 	}

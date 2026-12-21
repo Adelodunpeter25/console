@@ -62,6 +62,13 @@
     img.style.height = (streamH * scale / dpr) + 'px';
   }
   window.addEventListener('resize', resizeImg);
+  // The frame's own size wins: the page area is shorter than the window the
+  // server announces, and trusting that would stretch the picture.
+  img.addEventListener('load', function () {
+    if (img.naturalWidth === streamW && img.naturalHeight === streamH) return;
+    streamW = img.naturalWidth; streamH = img.naturalHeight;
+    resizeImg();
+  });
 
   function showFrame(data) {
     const blob = new Blob([data], { type: 'image/jpeg' });

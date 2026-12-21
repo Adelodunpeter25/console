@@ -190,6 +190,24 @@ func (e *tabEntry) httpStatus() int {
 	return e.status
 }
 
+// watchedTab finds a tab for a viewer. Unlike pickTab it leaves the agent's
+// target alone: watching must not steer the agent.
+func (m *Manager) watchedTab(sessionID, tabID string) (*tabEntry, error) {
+	m.mu.Lock()
+	st := m.sessions[sessionID]
+	if st != nil {
+		if entry, ok := st.tabs[strings.TrimSpace(tabID)]; ok {
+			m.mu.Unlock()
+			return entry, nil
+		}
+	}
+	m.mu.Unlock()
+	if strings.TrimSpace(tabID) != "" {
+		return nil, fmt.Errorf("no browser tab with id %q in this session", tabID)
+	}
+	return m.pickTab(sessionID, "")
+}
+
 func (m *Manager) pickTab(sessionID, tabID string) (*tabEntry, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

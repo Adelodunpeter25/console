@@ -46,7 +46,11 @@ import com.console.mobile.data.store.collectFor
 import com.console.mobile.feature.files.FilePreviewSheet
 import com.console.mobile.feature.scripts.ScriptsSheet
 import com.console.mobile.feature.subagents.SubagentDetailsSheet
+import com.console.mobile.feature.browser.AgentBrowserCard
 import com.console.mobile.feature.browser.AgentBrowserSheet
+import com.console.mobile.feature.browser.BrowserCardMode
+import com.console.mobile.feature.browser.BrowserCards
+import com.console.mobile.feature.browser.shownBrowserTab
 import com.console.mobile.ui.components.common.new.ActionButton
 import com.console.mobile.ui.components.common.new.ChatLoadingSkeleton
 import com.console.mobile.ui.components.common.new.EmptyView
@@ -198,6 +202,13 @@ fun ChatScreen(
             AppContainer.chatServerRouter.awaitApiFor(sessionId)?.getAgentBrowserTabs(sessionId)
         }.getOrNull()
         if (tabs != null) agentBrowserTabs = tabs
+    }
+    // The card appears by itself once the agent browses during a run. Tabs left
+    // over from an earlier run only show the pill.
+    LaunchedEffect(sessionId, agentBrowserTabs.isNotEmpty(), chat.running) {
+        if (agentBrowserTabs.isNotEmpty() && chat.running && sessionId !in BrowserCards.modes) {
+            BrowserCards.modes[sessionId] = BrowserCardMode.Open
+        }
     }
     // Leaving the chat pushes the draft right away instead of waiting out the debounce.
     DisposableEffect(sessionId) {
@@ -586,6 +597,20 @@ fun ChatScreen(
                     modifier = Modifier.align(Alignment.TopCenter),
                 )
 
+                val cardTab = shownBrowserTab(agentBrowserTabs, agentBrowserPickedTabId)
+                val cardMode = BrowserCards.modes[sessionId]
+                // The sheet shows the same stream, so the card steps aside for it.
+                if (cardTab != null && cardMode != null && cardMode != BrowserCardMode.Closed && !agentBrowserSheet) {
+                    AgentBrowserCard(
+                        sessionId = sessionId,
+                        tab = cardTab,
+                        working = chat.running,
+                        topInset = PageHeaderHeight + 8.dp,
+                        bottomInset = bottomChromeHeight + 8.dp,
+                        onOpen = { agentBrowserSheet = true },
+                    )
+                }
+
                 Box(
                     modifier =
                         Modifier
@@ -625,7 +650,15 @@ fun ChatScreen(
                             changes = changeTotals,
                             pullRequests = linkedPullRequests,
                             hasAgentBrowser = agentBrowserTabs.isNotEmpty(),
-                            onWatchLive = { agentBrowserSheet = true },
+                            // The pill brings a hidden card back, and opens the full view
+                            // once the card is already there.
+                            onWatchLive = {
+                                if (BrowserCards.modes[sessionId] == BrowserCardMode.Open) {
+                                    agentBrowserSheet = true
+                                } else {
+                                    BrowserCards.modes[sessionId] = BrowserCardMode.Open
+                                }
+                            },
                             onOpenPullRequest = { pr ->
                                 onOpenPullRequest(AppContainer.chatServerRouter.serverOrDefault(sessionId).orEmpty(), pr.repo_owner, pr.repo_name, pr.number)
                             },

@@ -702,6 +702,9 @@ impl ConsoleDesktopApp {
         self.pending_chat_loads
             .retain(|(_, pending)| pending != session_id);
         self.chat_load_retried.remove(session_id);
+        self.agent_browser_tabs.remove(session_id);
+        self.agent_browser_tabs_fetched_at.remove(session_id);
+        self.agent_browser_previews.remove(session_id);
         console_ui::chat::clear_session_image_client(session_id);
         console_ui::chat::clear_session_html_client(session_id);
         if self.session_env_hint.remove(session_id).is_some() {

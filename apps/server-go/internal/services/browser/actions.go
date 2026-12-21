@@ -3,6 +3,7 @@ package browser
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -28,6 +29,14 @@ func (m *Manager) handle(ctx context.Context, sessionID string, req tools.Browse
 	}
 	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
+	before := m.TabsSnapshot(sessionID)
+	defer func() {
+		// Watchers show the page's address and follow the tab in use, which
+		// change without the tab set changing.
+		if !slices.Equal(before, m.TabsSnapshot(sessionID)) {
+			m.notifyTabsChanged(sessionID)
+		}
+	}()
 	acts := false
 	switch req.Action {
 	case "tabs", "tabs_json":
