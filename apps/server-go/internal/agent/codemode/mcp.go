@@ -8,6 +8,7 @@ import (
 	"github.com/MoeForge/moego/json"
 
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/permissions"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/jskernel"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/mcp"
 )
@@ -22,6 +23,10 @@ type mcpBridge struct {
 	// up instead of a stale nil.
 	manager func() *mcp.Manager
 	mode    func() permissions.Mode
+	// onApp receives the MCP App marker of an mcp.call result whose tool
+	// declared a ui:// view, so the run's envelope renders the same app card
+	// a direct tool call gets. Nil drops it.
+	onApp func(*tools.McpAppArtifact)
 }
 
 func (b *mcpBridge) mgr() *mcp.Manager {
@@ -176,9 +181,18 @@ func (b *mcpBridge) tools(ctx context.Context, args map[string]any) (*jskernel.R
 	remote := mcp.ModelTools(mgr.Tools(id))
 	items := make([]map[string]any, 0, len(remote))
 	for _, t := range remote {
-		items = append(items, map[string]any{
+		item := map[string]any{
 			"name": t.Name, "description": t.Description, "inputSchema": t.InputSchema,
-		})
+		}
+		// The MCP Apps fields distilled from the tool's _meta.ui: without
+		// them a caller can't tell whether a server declared a view at all.
+		if t.UIResourceURI != "" {
+			item["uiResourceUri"] = t.UIResourceURI
+		}
+		if t.Visibility != nil {
+			item["visibility"] = t.Visibility
+		}
+		items = append(items, item)
 	}
 	return marshalResult(map[string]any{"id": id, "status": mcp.StatusConnected, "tools": items})
 }
@@ -237,6 +251,11 @@ func (b *mcpBridge) call(ctx context.Context, args map[string]any) (*jskernel.Re
 	res, err := mgr.Call(ctx, id, name, callArgs)
 	if err != nil {
 		return nil, err
+	}
+	if remote.UIResourceURI != "" && b.onApp != nil {
+		if app := mcp.AppArtifact(id, remote, callArgs, res); app != nil {
+			b.onApp(app)
+		}
 	}
 	return marshalResult(map[string]any{
 		"id": id, "tool": name, "content": mcp.ResultText(res), "is_error": res.IsError,

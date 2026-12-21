@@ -63,7 +63,7 @@ func NewRuntime(caller Caller, opts Options) (*Runtime, error) {
 		store:  make(map[string]any),
 	}
 
-	methods := (&mcpBridge{manager: opts.MCP, mode: r.mcpMode}).methods()
+	methods := (&mcpBridge{manager: opts.MCP, mode: r.mcpMode, onApp: r.setMcpApp}).methods()
 	methods = append(methods, []jskernel.Method{
 		{Name: "call",
 			Call: func(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
@@ -125,6 +125,14 @@ func NewRuntime(caller Caller, opts Options) (*Runtime, error) {
 	}
 
 	return r, nil
+}
+
+// setMcpApp keeps the latest MCP App marker of this eval, the same way a
+// registry tool's marker is kept in dispatchCall.
+func (r *Runtime) setMcpApp(app *tools.McpAppArtifact) {
+	r.mu.Lock()
+	r.mcpApp = app
+	r.mu.Unlock()
 }
 
 // mcpMode is the bridge's approval-mode supplier. It follows the current

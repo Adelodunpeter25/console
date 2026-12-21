@@ -178,10 +178,10 @@ func injectCSP(html, policy string) string {
 	return "<!DOCTYPE html>" + meta + html
 }
 
-// appArtifact is the marker a tool result carries when its tool has a view.
+// AppArtifact is the marker a tool result carries when its tool has a view.
 // A result too large for the transcript keeps only its text and structured
 // content; past that the view is skipped and the text result stands alone.
-func appArtifact(serverID string, t RemoteTool, args map[string]any, res *sdk.CallToolResult) *tools.McpAppArtifact {
+func AppArtifact(serverID string, t RemoteTool, args map[string]any, res *sdk.CallToolResult) *tools.McpAppArtifact {
 	if args == nil {
 		args = map[string]any{}
 	}

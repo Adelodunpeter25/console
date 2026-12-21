@@ -61,7 +61,7 @@ var builtinCatalog = []builtinDoc{
 	{name: "console", group: "console", signature: "console.<method>(args)", doc: "Operate the app: sessions (create, prompt, wait, read, fork), ports (listening dev servers are forwarded automatically; port.forward fixes a missed one), scripts, projects, boxes (isolated project copies: box.status), automations, webhooks, models and approval modes. Discover methods with console.help() or console.help({query}), and arguments with console.describe({name}). console.log/print still work for narration."},
 
 	{name: "mcp.servers", group: "mcp", signature: "mcp.servers() | mcp.list()", doc: "List configured MCP servers with status."},
-	{name: "mcp.tools", group: "mcp", signature: "mcp.tools({id})", doc: "Discover an MCP server's tools."},
+	{name: "mcp.tools", group: "mcp", signature: "mcp.tools({id})", doc: "Discover an MCP server's tools. A tool with uiResourceUri renders its mcp.call results as an MCP App card."},
 	{name: "mcp.call", group: "mcp", signature: "mcp.call({id, tool, args})", doc: "Call an MCP tool directly. Do NOT use fetch/webSearch for configured MCP services."},
 	{name: "mcp.connect", group: "mcp", signature: "mcp.connect({id})", doc: "Connect an MCP server and report when it is ready or needs user sign-in."},
 	{name: "mcp.add", group: "mcp", signature: "mcp.add({id, transport, ...})", doc: "Register an MCP server. Needs full-access; tokens are managed in Settings, never passed here."},
