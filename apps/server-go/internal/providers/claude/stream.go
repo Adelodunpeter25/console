@@ -152,7 +152,7 @@ func BuildRequestBody(modelID, systemPrompt string, messages []any, toolDefs []t
 		"max_tokens": MaxOutputTokens,
 		"thinking":   thinkingConfig(modelID),
 	}
-	if effort := MapThinkingLevel(thinkingLevel); effort != "" {
+	if effort := MapThinkingLevel(thinkingLevel); effort != "" && supportsEffort(modelID) {
 		body["output_config"] = map[string]any{"effort": effort}
 	}
 	system := []any{map[string]any{"type": "text", "text": ClaudeCodeSystemInstruction}}
@@ -433,6 +433,7 @@ func (p *Provider) RunTurn(ctx context.Context, req loop.TurnRequest, events *st
 	calls := map[int]*toolCallState{}
 	var inputUsage, outputUsage map[string]any
 	var stopReason, refusalCategory string
+	adaptive := thinkingConfig(req.Model)["type"] == "adaptive"
 
 	emitFinal := func(state *toolCallState) {
 		if state.finalized || state.id == "" || state.name == "" {
@@ -493,6 +494,11 @@ func (p *Provider) RunTurn(ctx context.Context, req loop.TurnRequest, events *st
 				}
 			case "thinking_delta":
 				if text, _ := delta["thinking"].(string); text != "" {
+					// Each title is a whole line in its own delta; a blank line keeps
+					// markdown from joining them.
+					if adaptive {
+						text = strings.TrimSpace(text) + "\n\n"
+					}
 					events.Push(loop.Event{Kind: loop.EventThinking, Text: text})
 				}
 			case "input_json_delta":

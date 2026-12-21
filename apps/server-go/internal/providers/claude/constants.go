@@ -121,6 +121,7 @@ var OAuthBetas = []string{
 	"claude-code-20250219",
 	"oauth-2025-04-20",
 	"interleaved-thinking-2025-05-14",
+	"thinking-display-titles-2026-12-01",
 }
 
 // MaxOutputTokens is the per-request output ceiling, mirroring Claude
@@ -145,7 +146,15 @@ func thinkingConfig(modelID string) map[string]any {
 			return map[string]any{"type": "enabled", "budget_tokens": ThinkingBudgetTokens}
 		}
 	}
-	return map[string]any{"type": "adaptive"}
+	// Newer models hide thinking unless asked; titles stream while they
+	// think, which their summaries do not.
+	return map[string]any{"type": "adaptive", "display": "titles"}
+}
+
+// supportsEffort reports whether a model accepts output_config.effort. Of the
+// pre-4.6 models only Opus 4.5 does; the rest reject the request.
+func supportsEffort(modelID string) bool {
+	return thinkingConfig(modelID)["type"] == "adaptive" || strings.HasPrefix(modelID, "claude-opus-4-5")
 }
 
 // ClaudeThinkingLevels lists the supported thinking levels: Claude
