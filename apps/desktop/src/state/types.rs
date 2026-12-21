@@ -747,6 +747,10 @@ pub struct ConsoleDesktopApp {
     pub session_layouts_cache:
         std::collections::HashMap<(String, String), crate::persistence::PersistedWorkspace>,
     pub deleted_sessions: Vec<SessionListItem>,
+    /// A restore or delete of the whole trash is running on the server.
+    pub emptying_trash: bool,
+    /// Why the last restore or delete in the trash failed.
+    pub trash_error: Option<String>,
     /// The settings view. One per window, reused across openings, so a
     /// half-filled form keeps what was typed into it.
     pub settings_view: Option<gpui::Entity<crate::settings_window::SettingsWindow>>,

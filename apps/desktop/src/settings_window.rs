@@ -1309,10 +1309,47 @@ impl Render for SettingsWindow {
                     })
                 };
 
+                let on_restore_all: Rc<dyn Fn(&mut Window, &mut App) + 'static> = {
+                    let app_handle = self.app.clone();
+                    Rc::new(move |_w: &mut Window, cx: &mut App| {
+                        if let Some(app) = app_handle.upgrade() {
+                            app.update(cx, |app_state, cx| {
+                                app_state.restore_all_deleted_sessions(cx);
+                            });
+                        }
+                    })
+                };
+
+                let on_delete_all: Rc<dyn Fn(&mut Window, &mut App) + 'static> = {
+                    let app_handle = self.app.clone();
+                    Rc::new(move |window: &mut Window, cx: &mut App| {
+                        let Some(app) = app_handle.upgrade() else {
+                            return;
+                        };
+                        let reply = window.prompt(
+                            gpui::PromptLevel::Warning,
+                            "Delete every chat in the trash?",
+                            Some("They are deleted permanently and can't be restored."),
+                            &["Delete all", "Cancel"],
+                            cx,
+                        );
+                        cx.spawn(async move |cx| {
+                            if reply.await.ok() == Some(0) {
+                                app.update(cx, |this, cx| this.permanent_delete_all_sessions(cx));
+                            }
+                        })
+                        .detach();
+                    })
+                };
+
                 DeletedChatsPage {
                     deleted_sessions: app.deleted_sessions.clone(),
                     on_restore,
                     on_permanent_delete,
+                    busy: app.emptying_trash,
+                    error: app.trash_error.clone(),
+                    on_restore_all,
+                    on_delete_all,
                 }
                 .into_any_element()
             }

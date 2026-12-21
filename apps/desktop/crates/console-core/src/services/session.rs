@@ -913,6 +913,48 @@ impl SessionService {
         }
     }
 
+    /// `POST /api/sessions/trash/restore-all` — restore these deleted chats.
+    /// The server works through the list even if this window closes.
+    pub async fn restore_all(&self, ids: &[String]) -> Result<()> {
+        self.apply_to_trash("restore-all", ids, "Failed to restore chats")
+            .await
+    }
+
+    /// `POST /api/sessions/trash/delete-all` — irreversibly delete these
+    /// deleted chats, like [`Self::restore_all`].
+    pub async fn permanent_delete_all(&self, ids: &[String]) -> Result<()> {
+        self.apply_to_trash("delete-all", ids, "Failed to delete chats")
+            .await
+    }
+
+    async fn apply_to_trash(
+        &self,
+        action: &str,
+        ids: &[String],
+        failure: &'static str,
+    ) -> Result<()> {
+        let url = self
+            .transport
+            .url(&format!("/api/sessions/trash/{action}?async=1"))
+            .await;
+        let resp = self
+            .transport
+            .client()
+            .post(&url)
+            .headers(self.transport.build_headers().await)
+            .json(&serde_json::json!({ "ids": ids }))
+            .send()
+            .await
+            .context(failure)?;
+        let (_, body): (_, ApiResponse<serde_json::Value>) =
+            self.transport.job_reply(resp, |_| {}).await?;
+        if body.success {
+            Ok(())
+        } else {
+            Err(anyhow!(body.error.unwrap_or_else(|| failure.into())))
+        }
+    }
+
     /// `POST /api/sessions/:id/settle` — mark a finished chat settled. The
     /// server refuses with an error while a run is in flight or a prompt is
     /// queued; the caller surfaces that as a message, not a crash.

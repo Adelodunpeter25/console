@@ -54,6 +54,7 @@ impl ConsoleDesktopApp {
             stt.error = None;
         });
         self.deleted_sessions.clear();
+        self.trash_error = None;
         self.refresh_auth_status(cx);
         self.refresh_stt_status(cx);
         self.refresh_deleted_sessions(cx);

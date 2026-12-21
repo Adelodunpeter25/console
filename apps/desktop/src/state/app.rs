@@ -881,6 +881,8 @@ impl ConsoleDesktopApp {
             settings_server_menu: console_ui::primitives::ContextMenuHandle::new(cx),
             session_layouts_cache: std::collections::HashMap::new(),
             deleted_sessions: Vec::new(),
+            emptying_trash: false,
+            trash_error: None,
             settings_view: None,
             settings_open: false,
             pull_requests_view: None,
