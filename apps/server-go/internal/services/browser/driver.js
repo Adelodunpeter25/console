@@ -895,6 +895,7 @@
     if (!el.isContentEditable && !('value' in el)) {
       return { error: 'Element is not a text field.' };
     }
+    if (el.readOnly) return { error: 'Element is read-only.' };
     const win = (el.ownerDocument && el.ownerDocument.defaultView) || window;
     const doc = el.ownerDocument || document;
     el.focus();
@@ -1043,7 +1044,8 @@
         const deadline = Date.now() + waitMs;
         while (Date.now() < deadline) {
           const current = pageSig(spec);
-          if (current !== prevSig) break;
+          const ready = document.readyState !== 'loading' && !current.startsWith('0:');
+          if (ready && current !== prevSig) break;
           await new Promise((resolve) => setTimeout(resolve, 300));
         }
       }
@@ -1113,18 +1115,18 @@
     if (ref) {
       const resolved = resolve(ref);
       if (!resolved.el) {
-        return 'Ref ' + quote(ref) + ' is stale or unknown. Take a new snapshot and use a fresh ref.';
+        throw new Error('Ref ' + quote(ref) + ' is stale or unknown. Take a new snapshot and use a fresh ref.');
       }
       el = resolved.el;
       const entry = resolved.entry || {};
       const role = roleOf(el) || entry.role || 'element';
       label = describe(el, role, accessibleName(el, role));
       if (el.disabled || el.getAttribute('aria-disabled') === 'true') {
-        return 'Element ' + label + ' is disabled.';
+        throw new Error('Element ' + label + ' is disabled.');
       }
       if (isA11yHiddenDeep(el)) {
-        return 'Element ' + label
-          + ' is hidden from the accessibility tree. Take a new snapshot and use a visible control.';
+        throw new Error('Element ' + label
+          + ' is hidden from the accessibility tree. Take a new snapshot and use a visible control.');
       }
     } else {
       // Locator/selector fallback: no ref, act on the first visible match.
@@ -1132,9 +1134,9 @@
       // without snapshotting first. `text=`/`role=` locators resolve through
       // the finder; anything else is a CSS selector.
       const selector = (req.selector || '').trim();
-      if (!selector) return 'A ref is required. Take a snapshot first.';
+      if (!selector) throw new Error('A ref is required. Take a snapshot first.');
       const located = resolveLocator(selector);
-      if (located.error) return located.error;
+      if (located.error) throw new Error(located.error);
       if (located.el) {
         el = located.el;
         label = located.label;
@@ -1143,55 +1145,59 @@
         try {
           elements = Array.from(document.querySelectorAll(selector));
         } catch (error) {
-          return 'Invalid selector: ' + error.message;
+          throw new Error('Invalid selector: ' + error.message);
         }
         el = elements.find((candidate) => isVisible(candidate)) || null;
-        if (!el) return 'No visible match for selector: ' + selector;
+        if (!el) throw new Error('No visible match for selector: ' + selector);
         const role = roleOf(el) || 'element';
         label = describe(el, role, accessibleName(el, role)) + ' (selector ' + quote(selector) + ')';
       }
+      if (req.op === 'locate') {
+        const disabled = !!el.disabled || el.getAttribute('aria-disabled') === 'true';
+        return JSON.stringify({ label, disabled });
+      }
       if (el.disabled || el.getAttribute('aria-disabled') === 'true') {
-        return 'Element ' + label + ' is disabled.';
+        throw new Error('Element ' + label + ' is disabled.');
       }
     }
 
     const op = req.op;
     if (op === 'click') {
       const result = await click(el);
-      if (result.error) return 'Could not click ' + label + ': ' + result.error;
+      if (result.error) throw new Error('Could not click ' + label + ': ' + result.error);
       return 'Clicked ' + label + '.';
     }
     if (op === 'type') {
       const result = await type(el, req.text == null ? '' : String(req.text), !!req.submit);
-      if (result.error) return 'Could not type into ' + label + ': ' + result.error;
+      if (result.error) throw new Error('Could not type into ' + label + ': ' + result.error);
       const extra = req.submit ? ' and pressed Enter' : '';
       return 'Typed into ' + label + extra + '.';
     }
     if (op === 'select') {
       const result = selectOption(el, req.text == null ? '' : String(req.text));
-      if (result.error) return 'Could not select in ' + label + ': ' + result.error;
+      if (result.error) throw new Error('Could not select in ' + label + ': ' + result.error);
       return 'Selected ' + quote(norm(result.selected)) + ' in ' + label + '.';
     }
     if (op === 'check' || op === 'uncheck') {
       const want = op === 'check';
-      if (typeof el.checked !== 'boolean') return 'Element ' + label + ' is not a checkbox.';
+      if (typeof el.checked !== 'boolean') throw new Error('Element ' + label + ' is not a checkbox.');
       if (el.checked !== want) {
         const result = await click(el);
-        if (result.error) return 'Could not ' + op + ' ' + label + ': ' + result.error;
+        if (result.error) throw new Error('Could not ' + op + ' ' + label + ': ' + result.error);
       }
-      if (el.checked !== want) return 'Element ' + label + ' did not change state.';
+      if (el.checked !== want) throw new Error('Element ' + label + ' did not change state.');
       return (want ? 'Checked ' : 'Unchecked ') + label + '.';
     }
     if (op === 'hover') {
       const { hit, x, y } = scrollAndHit(el);
-      if (!covers(el, hit)) return 'Could not hover ' + label + ': ' + hitError(el, hit);
+      if (!covers(el, hit)) throw new Error('Could not hover ' + label + ': ' + hitError(el, hit));
       const win = (el.ownerDocument && el.ownerDocument.defaultView) || window;
       const base = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y };
       el.dispatchEvent(new win.MouseEvent('mouseover', base));
       el.dispatchEvent(new win.MouseEvent('mousemove', base));
       return 'Hovered ' + label + '.';
     }
-    return 'Unknown op: ' + op;
+    throw new Error('Unknown op: ' + op);
   };
 
   const run = async (requestId, req) => {

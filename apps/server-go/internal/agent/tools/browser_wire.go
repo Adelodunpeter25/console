@@ -32,6 +32,9 @@ type BrowserActionResult struct {
 	Error  string `json:"error,omitempty"`
 	// ImageBase64 is an optional PNG payload (screenshot action).
 	ImageBase64 string `json:"imageBase64,omitempty"`
+	// Notes report things the caller did not ask about but must know, such
+	// as a dialog that was answered for it.
+	Notes []string `json:"notes,omitempty"`
 }
 
 // BrowserHandler runs one low-level browser action.

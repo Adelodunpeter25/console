@@ -19,6 +19,9 @@ actions too, since every low-level operation is a method here.
 - `browser.evaluate({script})` runs JavaScript in the page and returns
   its stringified result (capped at 30k chars). Use it to read page state
   no method above can express; prefer the methods above when they can.
+- Page dialogs are answered for you and reported as a `Note`: alerts are
+  accepted, `confirm` and `prompt` are dismissed. If the task needs a
+  confirm accepted, tell the user instead of retrying the click.
 - Traces are off by default: successful calls are quiet. Add `trace: true` to
   any browser call to include the action trace; failed calls include it automatically.
 - **Never** complete a purchase, send a message or email, change

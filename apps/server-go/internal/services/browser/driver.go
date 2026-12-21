@@ -67,11 +67,8 @@ func runWithTimeout(ctx context.Context, fn func() error) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if _, hasDeadline := ctx.Deadline(); !hasDeadline {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, defaultActionTimeout)
-		defer cancel()
-	}
+	ctx, cancel := context.WithTimeout(ctx, defaultActionTimeout)
+	defer cancel()
 	done := make(chan error, 1)
 	go func() {
 		defer crashreport.Recover()

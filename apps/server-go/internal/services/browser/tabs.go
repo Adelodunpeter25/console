@@ -29,6 +29,13 @@ type tabEntry struct {
 	abMu       sync.Mutex
 	abBound    bool
 	abLastSig  string
+	// driverRefs is set while the latest snapshot came from driver.js. The
+	// two backends number refs independently, so a ref only means something
+	// to the one that issued it.
+	driverRefs bool
+
+	dialogMu    sync.Mutex
+	dialogNotes []string
 
 	streamMu sync.Mutex
 	stream   *tabStream
@@ -77,6 +84,18 @@ func (m *Manager) newTab(sessionID string) (*tabEntry, error) {
 		return nil, fmt.Errorf("failed to initialize browser tab: %w", err)
 	}
 
+	entry := &tabEntry{
+		ctx:        tabCtx,
+		cancel:     tabCancel,
+		url:        "about:blank",
+		title:      "New Tab",
+		abTargetID: targetID,
+	}
+	if err := entry.answerDialogs(); err != nil {
+		tabCancel()
+		return nil, fmt.Errorf("failed to initialize browser tab: %w", err)
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed {
@@ -85,15 +104,8 @@ func (m *Manager) newTab(sessionID string) (*tabEntry, error) {
 	}
 	m.nextTabSeq++
 	id := fmt.Sprintf("tab-%d", m.nextTabSeq)
-	entry := &tabEntry{
-		id:      id,
-		ctx:     tabCtx,
-		cancel:  tabCancel,
-		url:     "about:blank",
-		title:   "New Tab",
-		cdpPort:    m.cdpPortValue,
-		abTargetID: targetID,
-	}
+	entry.id = id
+	entry.cdpPort = m.cdpPortValue
 	st := m.sessionLocked(sessionID)
 	st.tabs[id] = entry
 	st.order = append(st.order, id)

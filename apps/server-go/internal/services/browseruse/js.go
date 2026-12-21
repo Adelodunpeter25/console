@@ -94,6 +94,8 @@ type JSRuntime struct {
 	// re-runs the find, so it survives re-renders but not navigation.
 	handles    map[string]handleRec
 	nextHandle int
+	// notes collects what the actions of this evaluation reported unasked.
+	notes []string
 	// traceOptIn records the caller's {trace:true} request for this evaluation.
 	traceOptIn bool
 }
@@ -558,15 +560,21 @@ func (r *JSRuntime) Eval(ctx context.Context, code string, timeout time.Duration
 	r.mu.Lock()
 	r.actions = 0
 	r.trace = nil
+	r.notes = nil
 	r.traceOptIn = false
 	r.mu.Unlock()
 	out, err := r.kernel.Eval(ctx, code, timeout)
 	if err != nil {
 		var kernelErr *jskernel.Error
 		if errors.As(err, &kernelErr) {
-			return nil, &jskernel.Error{Msg: kernelErr.Report() + "\n" + r.traceText()}
+			return nil, &jskernel.Error{Msg: strings.TrimRight(kernelErr.Report()+"\n"+r.traceText()+"\n"+r.notesText(), "\n")}
 		}
 		return nil, err
+	}
+	if notes := r.notesText(); notes != "" {
+		if parts, ok := out.([]map[string]any); ok {
+			out = append(parts, map[string]any{"type": "text", "text": notes})
+		}
 	}
 	// Traces are opt-in ({trace:true} on any browser call). A successful run
 	// stays quiet; failures still carry the trace so an uncaught browser error
@@ -603,6 +611,15 @@ func (r *JSRuntime) traceText() string {
 		return ""
 	}
 	return "Trace: " + string(raw)
+}
+
+func (r *JSRuntime) notesText() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.notes) == 0 {
+		return ""
+	}
+	return "Note: " + strings.Join(r.notes, "\nNote: ")
 }
 
 // setHandler rebinds the desktop bridge. Called when a later run fetches an
@@ -642,6 +659,7 @@ func (r *JSRuntime) callAction(ctx context.Context, req tools.BrowserActionReque
 	}
 	r.mu.Lock()
 	r.trace = append(r.trace, entry)
+	r.notes = append(r.notes, res.Notes...)
 	if len(r.trace) > maxTraceEntries {
 		r.trace = r.trace[len(r.trace)-maxTraceEntries:]
 	}
@@ -661,7 +679,7 @@ func traceTarget(req tools.BrowserActionRequest) string {
 	switch req.Action {
 	case "navigate":
 		return req.URL
-	case "click", "type", "snapshot", "get_content", "query", "wait_for":
+	case "click", "type", "snapshot", "get_content", "query", "wait_for", "locate":
 		if req.Ref != "" {
 			return req.Ref
 		}
@@ -1367,15 +1385,16 @@ func (r *JSRuntime) paginate(ctx context.Context, args map[string]any) (any, err
 	}
 
 	var (
-		all       []any
+		all       = []any{}
 		seen      = map[string]bool{}
 		warnings  []string
 		pages     int
 		truncated bool
+		partial   bool
 		totalSize int
 	)
 	for page := 1; page <= maxPages && !truncated; page++ {
-		specArgs := map[string]any{"fields": fields, "limit": int64(paginatePerPageLimit)}
+		specArgs := map[string]any{"items": itemSelector, "fields": fields, "limit": int64(paginatePerPageLimit)}
 		if scope != "" {
 			specArgs["scope"] = scope
 		}
@@ -1402,6 +1421,13 @@ func (r *JSRuntime) paginate(ctx context.Context, args map[string]any) (any, err
 			break
 		}
 		items, _ := result["items"].([]any)
+		if page == 1 && len(items) == 0 {
+			return nil, jskernel.Errorf("browser.paginate: no visible match for {itemSelector} %s", itemSelector)
+		}
+		if cut, _ := result["truncated"].(bool); cut || len(items) >= paginatePerPageLimit {
+			partial = true
+			warnings = append(warnings, fmt.Sprintf("page %d may have more rows than the %d returned", page, len(items)))
+		}
 		fresh := 0
 		for _, item := range items {
 			key := dedupeKey(item)
@@ -1427,6 +1453,10 @@ func (r *JSRuntime) paginate(ctx context.Context, args map[string]any) (any, err
 			break
 		}
 		if page == maxPages {
+			if r.hasNextPage(ctx, row.ID, next) {
+				truncated = true
+				warnings = append(warnings, fmt.Sprintf("stopped at maxPages (%d); more pages may follow", maxPages))
+			}
 			break
 		}
 		if fresh == 0 {
@@ -1446,11 +1476,26 @@ func (r *JSRuntime) paginate(ctx context.Context, args map[string]any) (any, err
 			break
 		}
 	}
-	out := map[string]any{"items": all, "pages": pages, "truncated": truncated}
+	out := map[string]any{"items": all, "pages": pages, "truncated": truncated || partial}
 	if len(warnings) > 0 {
 		out["warnings"] = warnings
 	}
 	return out, nil
+}
+
+// hasNextPage reports whether the next control is still usable. Only a clear
+// "not there" or "disabled" counts as the end; any other failure leaves the
+// question open, and claiming the list is complete would hide missing rows.
+func (r *JSRuntime) hasNextPage(ctx context.Context, tabID string, next map[string]any) bool {
+	selector, err := findLocator(next)
+	if err != nil {
+		return true
+	}
+	disabled, err := r.locate(ctx, tabID, selector)
+	if err != nil {
+		return !strings.Contains(err.Error(), "No visible match")
+	}
+	return !disabled
 }
 
 // dedupeKey prefers an href field (the same product on two pages is one
@@ -1481,6 +1526,9 @@ func (r *JSRuntime) find(ctx context.Context, args map[string]any) (any, error) 
 	if err != nil {
 		return nil, err
 	}
+	if _, err := r.locate(ctx, row.ID, selector); err != nil {
+		return nil, err
+	}
 	target := describeLocator(args, selector)
 
 	r.mu.Lock()
@@ -1496,6 +1544,22 @@ func (r *JSRuntime) find(ctx context.Context, args map[string]any) (any, error) 
 	r.handles[id] = handleRec{selector: selector, tabID: row.ID, url: row.URL, target: target}
 	r.mu.Unlock()
 	return map[string]any{"handle": id, "tabId": row.ID, "url": row.URL, "target": target}, nil
+}
+
+// locate checks that a locator matches a visible element, without acting on
+// it, and reports whether that element is disabled.
+func (r *JSRuntime) locate(ctx context.Context, tabID, selector string) (disabled bool, err error) {
+	res, err := r.callAction(ctx, tools.BrowserActionRequest{Action: "locate", TabID: tabID, Selector: selector})
+	if err != nil {
+		return false, err
+	}
+	var found struct {
+		Disabled bool `json:"disabled"`
+	}
+	if err := json.Unmarshal([]byte(res.Result), &found); err != nil {
+		return false, jskernel.Errorf("browser could not read the located element: %v", err)
+	}
+	return found.Disabled, nil
 }
 
 // findLocator encodes a browser.find target: one of {text}, {selector} or

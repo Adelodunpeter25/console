@@ -19,7 +19,21 @@ const (
 	waitPollInterval     = 150 * time.Millisecond
 )
 
+// handle runs one action under its own time budget, so a stuck page fails that
+// action instead of holding the caller's whole script budget.
 func (m *Manager) handle(ctx context.Context, sessionID string, req tools.BrowserActionRequest) (tools.BrowserActionResult, error) {
+	budget := defaultActionTimeout
+	if req.Action == "wait_for" {
+		budget += maxWaitTimeoutMs * time.Millisecond
+	}
+	ctx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
+	res, err := m.dispatch(ctx, sessionID, req)
+	res.Notes = append(res.Notes, m.takeDialogNotes(sessionID)...)
+	return res, err
+}
+
+func (m *Manager) dispatch(ctx context.Context, sessionID string, req tools.BrowserActionRequest) (tools.BrowserActionResult, error) {
 	switch req.Action {
 	case "tabs_json":
 		rows := m.listTabs(sessionID)
@@ -79,6 +93,23 @@ func (m *Manager) handle(ctx context.Context, sessionID string, req tools.Browse
 
 	case "snapshot", "click", "type":
 		return m.handleInteraction(ctx, sessionID, req)
+
+	case "locate":
+		entry, err := m.pickTab(sessionID, req.TabID)
+		if err != nil {
+			return tools.BrowserActionResult{Error: err.Error()}, nil
+		}
+		out, err := m.callDriver(ctx, entry, map[string]any{
+			"op":       "locate",
+			"selector": strings.TrimSpace(req.Selector),
+		})
+		if err != nil {
+			return tools.BrowserActionResult{Error: fmt.Sprintf("[tab %s] %v", entry.id, err)}, nil
+		}
+		if !out.OK {
+			return tools.BrowserActionResult{Error: fmt.Sprintf("[tab %s] %s", entry.id, out.Error)}, nil
+		}
+		return tools.BrowserActionResult{Result: out.Value}, nil
 
 	case "get_content":
 		entry, err := m.pickTab(sessionID, req.TabID)
@@ -333,10 +364,17 @@ func (m *Manager) handleInteraction(ctx context.Context, sessionID string, req t
 		"selector": strings.TrimSpace(req.Selector),
 	})
 	if err != nil {
-		return tools.BrowserActionResult{Error: fmt.Sprintf("[tab %s] %v", entry.id, err)}, nil
+		msg := fmt.Sprintf("[tab %s] %v", entry.id, err)
+		if req.Action != "snapshot" {
+			msg += mayHaveActed
+		}
+		return tools.BrowserActionResult{Error: msg}, nil
 	}
 	if !out.OK {
 		return tools.BrowserActionResult{Error: fmt.Sprintf("[tab %s] %s", entry.id, out.Error)}, nil
+	}
+	if req.Action == "snapshot" {
+		entry.setDriverRefs(true)
 	}
 	header := formatTabHeader(entry.id, out.Title, out.URL)
 	hint := ""
