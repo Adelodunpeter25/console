@@ -95,7 +95,8 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 
 	// GET /api/sessions/:id/run/stream — attach to an in-flight run.
 	// ?since=<seq> replays buffered events newer than seq after a
-	// streamReset frame. 409 when no run is active.
+	// streamReset frame, also for a run that finished moments ago. 409 when
+	// no run is active.
 	app.Get("/api/sessions/:id/run/stream", func(c fiber.Ctx) error {
 		sessionID := c.Params("id")
 		var since *int64
@@ -106,10 +107,10 @@ func RegisterRunRoutes(app *fiber.App, runs *run.Service) {
 			}
 			since = &parsed
 		}
-		if !runs.IsActive(sessionID) {
-			return c.Status(fiber.StatusConflict).JSON(fiber.Map{"success": false, "error": "No active run for session '" + sessionID + "'."})
-		}
 		hub := runs.Hub(sessionID)
+		if hub == nil && since != nil {
+			hub = runs.SettledHub(sessionID)
+		}
 		if hub == nil {
 			return c.Status(fiber.StatusConflict).JSON(fiber.Map{"success": false, "error": "No active run for session '" + sessionID + "'."})
 		}

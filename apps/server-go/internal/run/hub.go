@@ -201,16 +201,11 @@ func (h *Hub) LatestSeq() int64 {
 }
 
 // Subscribe registers a live subscriber. When since != nil the buffered
-// frames newer than since are returned for replay first.
+// frames newer than since are returned for replay first. On a closed hub a
+// cursor still gets its replay, with a channel that is already closed.
 func (h *Hub) Subscribe(since *int64) (id string, ch <-chan Frame, replay []Frame) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.closed {
-		return "", nil, nil
-	}
-	id = newSubID()
-	sub := newSubscriber()
-	h.subs[id] = sub
 	if since != nil {
 		for _, f := range h.buf {
 			if f.Seq > *since {
@@ -218,6 +213,17 @@ func (h *Hub) Subscribe(since *int64) (id string, ch <-chan Frame, replay []Fram
 			}
 		}
 	}
+	if h.closed {
+		if since == nil {
+			return "", nil, nil
+		}
+		over := make(chan Frame)
+		close(over)
+		return "", over, replay
+	}
+	id = newSubID()
+	sub := newSubscriber()
+	h.subs[id] = sub
 	return id, sub.out, replay
 }
 

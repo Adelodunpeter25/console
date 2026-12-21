@@ -90,6 +90,7 @@ type activeRun struct {
 type Service struct {
 	mu         sync.Mutex
 	active     map[string]*activeRun
+	settled    map[string]*Hub
 	pending    map[string]Prompt
 	sessions   *services.SessionService
 	decisions  *Decisions
@@ -154,7 +155,7 @@ type Service struct {
 }
 
 func NewService(sessions *services.SessionService) *Service {
-	s := &Service{active: map[string]*activeRun{}, pending: map[string]Prompt{}, sessions: sessions, decisions: newDecisions(), Lookup: providers.Lookup, snapshots: newWriteSnapshots(), cuaManager: cua.NewManager(), consoleManager: console.NewManager(), githubManager: github.NewManager(), simManager: simuse.NewManager(), browserManager: browser.NewManager(), previewBrowserManager: browser.NewManagerWithDir(""), browseruseManager: browseruse.NewManager(), background: background.NewManager()}
+	s := &Service{active: map[string]*activeRun{}, settled: map[string]*Hub{}, pending: map[string]Prompt{}, sessions: sessions, decisions: newDecisions(), Lookup: providers.Lookup, snapshots: newWriteSnapshots(), cuaManager: cua.NewManager(), consoleManager: console.NewManager(), githubManager: github.NewManager(), simManager: simuse.NewManager(), browserManager: browser.NewManager(), previewBrowserManager: browser.NewManagerWithDir(""), browseruseManager: browseruse.NewManager(), background: background.NewManager()}
 	// The MCP manager is attached later (SetMCP, from the routes wiring),
 	// so hand the codemode manager a supplier: REPL runtimes built before
 	// then must still resolve it per call.
