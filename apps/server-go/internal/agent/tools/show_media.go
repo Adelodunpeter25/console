@@ -1,0 +1,66 @@
+package tools
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/MoeForge/moego/json"
+)
+
+type showMediaInput struct {
+	Path  string `json:"path" jsonschema:"required,description=Workspace media path, file:// path, http(s):// URL, or data:image/... URI."`
+	Title string `json:"title,omitempty" jsonschema:"description=Optional card title shown above the media."`
+}
+
+// ShowMedia is the unbound default instance used by DefaultTools().
+var ShowMedia = NewShowMediaTool("", "", nil)
+
+// NewShowMediaTool returns showMedia bound to cwd. When store is set, local
+// media bytes are copied into the session's image store so the card keeps
+// working after the workspace file moves or disappears.
+func NewShowMediaTool(cwd, sessionID string, store func(sessionID string, body []byte) (string, error)) Tool {
+	return NewTool(
+		"showMedia",
+		"Show media inline in the chat for the user: images, PDFs, audio, or video. Use this when the user asks to see or show a file; reading a file only makes it visible to you. Accepts a workspace path, file:// path, http(s):// URL, or data:image/... URI.",
+		TierRead,
+		func(_ context.Context, in showMediaInput) (any, error) {
+			return executeShowMedia(cwd, sessionID, store, in)
+		},
+	)
+}
+
+func executeShowMedia(cwd, sessionID string, store func(sessionID string, body []byte) (string, error), in showMediaInput) (any, error) {
+	target, err := resolveMediaTarget(cwd, in.Path)
+	if err != nil {
+		return nil, err
+	}
+
+	title := strings.TrimSpace(in.Title)
+	if len([]rune(title)) > maxTitleRunes {
+		title = string([]rune(title)[:maxTitleRunes])
+	}
+	ref := ""
+	if store != nil && len(target.body) > 0 {
+		ref, _ = store(sessionID, target.body)
+	}
+
+	block := mediaVisualBlock(target, ref)
+	spec := map[string]any{"version": 1, "blocks": []map[string]any{block}}
+	if title != "" {
+		spec["title"] = title
+	}
+	raw, err := json.Marshal(spec)
+	if err != nil {
+		return nil, NewToolError("failed to encode media visual: %v", err)
+	}
+
+	summary := fmt.Sprintf("Showing %s %q.", target.kind, target.label)
+	if title != "" {
+		summary = fmt.Sprintf("Showing %s %q (%s).", target.kind, title, target.label)
+	}
+	return Envelope{
+		Content: []map[string]any{mediaText(summary)},
+		Visual:  &VisualArtifact{Version: 1, Spec: raw},
+	}, nil
+}

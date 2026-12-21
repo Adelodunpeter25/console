@@ -1,7 +1,7 @@
 //! Renderer for workspace image visuals (`read_file`). Legacy chart/metric/table
 //! specs show a compact fallback.
 
-use console_core::{VisualArtifact, VisualBlock, VisualParse, parse_visual};
+use console_core::{MediaKind, VisualArtifact, VisualBlock, VisualParse, parse_visual};
 use gpui::{AnyElement, App, IntoElement, ParentElement, RenderOnce, Styled, Window, div, px};
 
 use crate::markdown::render::TranscriptSelection;
@@ -87,6 +87,60 @@ impl RenderOnce for VisualCard {
                                 );
                             }
                             col = col.child(image);
+                        }
+                        VisualBlock::Media {
+                            kind,
+                            path,
+                            label,
+                            ..
+                        } => {
+                            let kind = match kind {
+                                MediaKind::Pdf => "PDF",
+                                MediaKind::Audio => "Audio",
+                                MediaKind::Video => "Video",
+                            };
+                            let name = label
+                                .as_deref()
+                                .filter(|label| !label.trim().is_empty())
+                                .unwrap_or_else(|| {
+                                    path.rsplit(['/', '\\']).next().unwrap_or(path.as_ref())
+                                });
+                            col = col.child(
+                                div()
+                                    .w_full()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.0))
+                                    .rounded(px(8.0))
+                                    .border_1()
+                                    .border_color(theme.border)
+                                    .bg(theme.inset)
+                                    .px(px(10.0))
+                                    .py(px(8.0))
+                                    .child(crate::primitives::file_type_icon(&path, 14.0))
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .flex_1()
+                                            .flex()
+                                            .flex_col()
+                                            .gap(px(2.0))
+                                            .child(
+                                                div()
+                                                    .text_size(px(10.0))
+                                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                                    .text_color(theme.text_secondary)
+                                                    .child(kind.to_string()),
+                                            )
+                                            .child(
+                                                div()
+                                                    .truncate()
+                                                    .text_size(px(12.5))
+                                                    .text_color(theme.text)
+                                                    .child(name.to_string()),
+                                            ),
+                                    ),
+                            );
                         }
                     }
                 }

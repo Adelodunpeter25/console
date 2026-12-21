@@ -25,6 +25,21 @@ pub enum VisualBlock {
         ref_id: Option<Arc<str>>,
         mime_type: Option<Arc<str>>,
     },
+    Media {
+        kind: MediaKind,
+        path: Arc<str>,
+        ref_id: Option<Arc<str>>,
+        mime_type: Option<Arc<str>>,
+        label: Option<Arc<str>>,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MediaKind {
+    Pdf,
+    Audio,
+    Video,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -59,6 +74,17 @@ enum WireVisualBlock {
         #[serde(default)]
         mime_type: Option<String>,
     },
+    Media {
+        kind: MediaKind,
+        #[serde(default)]
+        path: String,
+        #[serde(default, rename = "ref")]
+        ref_id: Option<String>,
+        #[serde(default)]
+        mime_type: Option<String>,
+        #[serde(default)]
+        label: Option<String>,
+    },
 }
 
 pub fn parse_visual(artifact: &VisualArtifact) -> VisualParse {
@@ -88,6 +114,19 @@ pub fn parse_visual(artifact: &VisualArtifact) -> VisualParse {
                                     alt: alt.map(|value| Arc::from(value.as_str())),
                                     ref_id: ref_id.map(|value| Arc::from(value.as_str())),
                                     mime_type: mime_type.map(|value| Arc::from(value.as_str())),
+                                },
+                                WireVisualBlock::Media {
+                                    kind,
+                                    path,
+                                    ref_id,
+                                    mime_type,
+                                    label,
+                                } => VisualBlock::Media {
+                                    kind,
+                                    path: Arc::from(path.as_str()),
+                                    ref_id: ref_id.map(|value| Arc::from(value.as_str())),
+                                    mime_type: mime_type.map(|value| Arc::from(value.as_str())),
+                                    label: label.map(|value| Arc::from(value.as_str())),
                                 },
                             })
                             .collect(),

@@ -17,6 +17,7 @@ import (
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/agent/tools"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/crashreport"
 	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/mcp"
+	"github.com/Adelodunpeter25/console/apps/server-go/internal/services/stt"
 )
 
 // runOneTurn builds the agent for one prompt and pumps its events to the
@@ -207,8 +208,17 @@ func (s *Service) runOneTurn(ctx context.Context, sessionID, runID string, dto P
 			toolList = append(toolList, tools.NewBashJobTool(s.bashJobManager(), sessionID))
 		case "readFile", "read_file":
 			toolList = append(toolList, tools.NewReadFileTool(s.ReadFileToolOptions(model, providerID, modelID, header.Cwd, pins)))
-		case "renderImage":
-			toolList = append(toolList, tools.NewRenderImageTool(header.Cwd, sessionID, s.sessions.StoreImage))
+		case "showMedia":
+			toolList = append(toolList, tools.NewShowMediaTool(header.Cwd, sessionID, s.sessions.StoreImage))
+		case "viewMedia":
+			toolList = append(toolList, tools.NewViewMediaTool(tools.ViewMediaOptions{
+				Cwd:          header.Cwd,
+				CanSeeImages: model.SupportsImages && DeliversToolResultImages(providerID),
+				Describer:    s.imageDescriber(model, providerID, pins),
+				RunModel:     modelID,
+				VisionModel:  s.visionLabel(model),
+				Transcriber:  stt.NewClient(""),
+			}))
 		case "listDir":
 			toolList = append(toolList, tools.NewListDirTool(header.Cwd))
 		case "writeFile":

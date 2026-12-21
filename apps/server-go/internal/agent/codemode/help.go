@@ -45,7 +45,8 @@ var builtinCatalog = []builtinDoc{
 	{name: "askMany", group: "user", signature: "askMany(questions)", doc: "Ask the user multiple questions in sequence."},
 
 	{name: "render", group: "artifacts", signature: "render({html|path, title?, height?})", doc: "Publish an interactive HTML page inline in the chat."},
-	{name: "renderImage", group: "artifacts", signature: "renderImage(path, [{title}]) | renderImage({path, title?})", doc: "Show an image to the user inline in the chat (workspace path, http(s):// URL, or data: URI). Use this when the user asks to see or show an image; reading a file only puts it in your own context. Aliases: showImage."},
+	{name: "showMedia", group: "artifacts", signature: "showMedia(path, [{title}]) | showMedia({path, title?})", doc: "Show an image, PDF, audio file, or video inline in the chat. Use this when the user asks to see or show a file; reading it only puts it in your own context. Aliases: renderImage, showImage."},
+	{name: "viewMedia", group: "artifacts", signature: "viewMedia({path, objective?, startSeconds?, endSeconds?, fps?, crop?, page?, pages?})", doc: "Inspect a media file so you can answer about it: images, PDF text and pages, audio transcripts, and video frames with its audio track."},
 	{name: "renderPreview", group: "artifacts", signature: "renderPreview({html|path, appearance?, click?, type?})", doc: "Verify an HTML page in the desktop browser and return a screenshot + console errors."},
 	{name: "readChat", group: "artifacts", signature: "readChat(ref, [limit]) | readChat(ref, {limit, before})", doc: "Read a previous chat transcript, most recent first; pass the returned cursor as before to read older messages."},
 	{name: "readSkill", group: "skills", signature: "readSkill([name], [{cwd}])", doc: "Read a skill's full instructions before first use; cwd sets where project-level skills are discovered (default: the session project directory)."},

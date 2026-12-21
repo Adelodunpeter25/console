@@ -60,8 +60,10 @@ func builtinLabel(name string) string {
 		return "Reset Browser"
 	case "render":
 		return "Render"
-	case "renderImage":
-		return "Render Image"
+	case "showMedia":
+		return "Show Media"
+	case "viewMedia":
+		return "View Media"
 	case "preview":
 		return "Preview"
 	case "subagent":
@@ -249,7 +251,7 @@ func IsWriteFile(name string) bool {
 // IsReadFile reports a call that reads file content into its result.
 func IsReadFile(name string) bool {
 	switch CanonicalName(name) {
-	case "readFile":
+	case "readFile", "viewMedia":
 		return true
 	}
 	return false
@@ -287,8 +289,10 @@ func ToolIconKey(name string) string {
 		return "search"
 	case "webSearch", "webFetch", "browser", "browserReset":
 		return "globe"
-	case "render", "renderImage", "preview":
+	case "render", "showMedia", "preview":
 		return "chart"
+	case "viewMedia":
+		return "file"
 	case "readChat":
 		return "memory"
 	case "loadTools":
