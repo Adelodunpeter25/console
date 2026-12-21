@@ -13,12 +13,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.console.mobile.ui.components.common.new.ActionRow
 import com.console.mobile.ui.components.common.new.BaseSheet
+import com.console.mobile.ui.components.common.new.GlobeIconVector
 import com.console.mobile.ui.components.common.new.SectionCard
 import com.console.mobile.ui.components.common.new.SectionDivider
 import com.console.mobile.ui.theme.NewTheme
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.Copy
-import io.github.lyxnx.compose.ui.tablericons.outline.Globe
 
 /** http, https, ws and wss links: the ones desktop gives Copy URL / Open in browser. */
 fun isWebLink(url: String): Boolean {
@@ -56,7 +56,7 @@ fun WebLinkSheet(
                 clipboard.setText(AnnotatedString(target))
             }
             SectionDivider()
-            ActionRow(icon = TablerIcons.Outline.Globe, title = "Open in browser") {
+            ActionRow(icon = GlobeIconVector, title = "Open in browser") {
                 onDismiss()
                 uriHandler.openUri(target)
             }
