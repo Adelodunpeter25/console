@@ -148,6 +148,20 @@ class ChatRepository(
      */
     private var floatingClearedAt: Long = 0L
 
+    /**
+     * When a send last emptied each draft key's composer. A synced draft
+     * stamped at or before it is the sent prompt (or older): a pull or a
+     * realtime draft event racing the send's empty push must not put it back.
+     * Not reset when a new chat opens, so the next new chat cannot pull the
+     * last prompt back before the clear reaches the server.
+     */
+    private val sentClearedAt = mutableMapOf<String, Long>()
+
+    private fun markSentClear(sessionId: String) {
+        val key = draftKey(sessionId)
+        sentClearedAt[key] = maxOf(sentClearedAt[key] ?: 0L, System.currentTimeMillis())
+    }
+
     /** A fresh new chat may push its (possibly picks-only) draft again. */
     fun rearmFloatingDraft() {
         floatingClearedAt = 0L
@@ -182,7 +196,7 @@ class ChatRepository(
         val key = draftKey(sessionId)
         serverDrafts[key] = remote
         val local = chats.get(sessionId)
-        if (remote.updated_at <= (local.draftUpdatedAt ?: 0L)) return
+        if (remote.updated_at <= maxOf(local.draftUpdatedAt ?: 0L, sentClearedAt[key] ?: 0L)) return
         chats.update(sessionId) {
             it.copy(
                 input = remote.text,
@@ -383,6 +397,7 @@ class ChatRepository(
         // text is remembered so the dispose flush of the consumed draft (same
         // text, empty state) cannot re-push it either.
         val now = System.currentTimeMillis()
+        sentClearedAt[FLOATING_DRAFT_KEY] = maxOf(sentClearedAt[FLOATING_DRAFT_KEY] ?: 0L, now)
         floatingClearedAt = maxOf(floatingClearedAt, now)
         floatingConsumedDraftId = consumedDraftId
         val apis = router.allApis()
@@ -453,7 +468,11 @@ class ChatRepository(
             if (result.applied) {
                 chats.update(sessionId) { it.copy(draftUpdatedAt = draft.updated_at) }
             }
-            if (!result.applied && stored != null && chats.get(sessionId).input == text) {
+            if (!result.applied &&
+                stored != null &&
+                stored.updated_at > (sentClearedAt[key] ?: 0L) &&
+                chats.get(sessionId).input == text
+            ) {
                 chats.update(sessionId) {
                     it.copy(
                         input = stored.text,
@@ -1212,6 +1231,7 @@ class ChatRepository(
             )
         }
         if (clearComposer) {
+            markSentClear(sessionId)
             flushDraft(sessionId)
         }
         sessions.setStatus(sessionId, SessionStatus.Working)
@@ -1307,6 +1327,7 @@ class ChatRepository(
                     attachments = emptyList(),
                 )
             }
+            markSentClear(sessionId)
             flushDraft(sessionId)
         }
         projectState?.unsettleSession(sessionId)
@@ -1427,13 +1448,16 @@ class ChatRepository(
             try {
                 withContext(Dispatchers.IO) { apiFor(sessionId).steerRun(sessionId, body) }
                 // Clear only the text that was steered; newer typing survives.
+                var cleared = false
                 chats.update(sessionId) { current ->
                     if (current.input == typedInput) {
+                        cleared = true
                         current.copy(input = "", draftUpdatedAt = null, attachments = emptyList())
                     } else {
                         current
                     }
                 }
+                if (cleared) markSentClear(sessionId)
                 flushDraft(sessionId)
                 // The steered turn opens on the run hub with a full
                 // turnStart payload; just keep this chat marked working

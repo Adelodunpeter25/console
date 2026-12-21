@@ -343,6 +343,9 @@ internal fun ComposerInput(
         SendStopButton(
             running = running,
             canSend = canSend,
+            // A take still recording or transcribing lands in the draft after
+            // the send, refilling the cleared composer; wait for it.
+            waiting = dictationRecording || dictationTranscribing,
             onSend = onSend,
             onSteer = onSteer,
             onStop = onStop,
@@ -364,6 +367,7 @@ internal fun SendStopButton(
     onSteer: () -> Unit,
     onStop: () -> Unit,
     modifier: Modifier = Modifier,
+    waiting: Boolean = false,
 ) {
     // While a run is active, typed text sends (it queues for the next turn);
     // Stop shows only when there is nothing to send.
@@ -389,14 +393,15 @@ internal fun SendStopButton(
         }
     } else {
         val haptics = LocalHapticFeedback.current
+        val sendEnabled = canSend && !waiting
         Box(
             modifier =
                 modifier
                     .size(SEND_SIZE)
                     .clip(CircleShape)
-                    .background(if (canSend) NewTheme.Primary else NewTheme.PrimaryDisabled)
+                    .background(if (sendEnabled) NewTheme.Primary else NewTheme.PrimaryDisabled)
                     .combinedClickable(
-                        enabled = canSend,
+                        enabled = sendEnabled,
                         onClickLabel = "Send",
                         onLongClickLabel = if (running) "Steer run" else null,
                         onClick = onSend,
@@ -413,7 +418,7 @@ internal fun SendStopButton(
                 TablerIcons.Outline.ArrowUp,
                 contentDescription =
                     if (running) "Send (queues for next turn); long-press to steer" else null,
-                tint = if (canSend) NewTheme.OnPrimary else NewTheme.TextMuted,
+                tint = if (sendEnabled) NewTheme.OnPrimary else NewTheme.TextMuted,
                 modifier = Modifier.size(15.dp),
             )
         }
