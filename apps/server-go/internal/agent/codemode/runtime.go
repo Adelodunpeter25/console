@@ -62,8 +62,19 @@ func NewRuntime(caller Caller, opts Options) (*Runtime, error) {
 		opts:   opts,
 		store:  make(map[string]any),
 	}
+	kernel, err := r.newKernel()
+	if err != nil {
+		return nil, err
+	}
+	r.kernel = kernel
+	return r, nil
+}
 
-	methods := (&mcpBridge{manager: opts.MCP, mode: r.mcpMode, onApp: r.setMcpApp}).methods()
+// newKernel builds an interpreter whose methods are bound to r. Reset must go
+// through it too: a kernel bound to any other Runtime would never see r's
+// later SetCaller calls and would keep running with a past turn's permissions.
+func (r *Runtime) newKernel() (*jskernel.Runtime, error) {
+	methods := (&mcpBridge{manager: r.opts.MCP, mode: r.mcpMode, onApp: r.setMcpApp}).methods()
 	methods = append(methods, []jskernel.Method{
 		{Name: "call",
 			Call: func(ctx context.Context, args map[string]any) (*jskernel.Result, error) {
@@ -118,13 +129,10 @@ func NewRuntime(caller Caller, opts Options) (*Runtime, error) {
 	if err != nil {
 		return nil, err
 	}
-	r.kernel = kernel
-
-	if err := r.kernel.RunInitScript(bootstrapScript); err != nil {
+	if err := kernel.RunInitScript(bootstrapScript); err != nil {
 		return nil, fmt.Errorf("codemode bootstrap failed: %w", err)
 	}
-
-	return r, nil
+	return kernel, nil
 }
 
 // setMcpApp keeps the latest MCP App marker of this eval, the same way a
@@ -161,16 +169,15 @@ func (r *Runtime) SetCaller(caller Caller) {
 
 // Reset clears session-scoped store variables and rebuilds the kernel.
 func (r *Runtime) Reset() error {
+	kernel, err := r.newKernel()
+	if err != nil {
+		return err
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.store = make(map[string]any)
 	r.traces = nil
-
-	fresh, err := NewRuntime(r.caller, r.opts)
-	if err != nil {
-		return err
-	}
-	r.kernel = fresh.kernel
+	r.kernel = kernel
 	return nil
 }
 
@@ -181,9 +188,10 @@ func (r *Runtime) Eval(ctx context.Context, code string, timeout time.Duration) 
 	r.visual = nil
 	r.html = nil
 	r.mcpApp = nil
+	kernel := r.kernel
 	r.mu.Unlock()
 
-	res, evalErr := r.kernel.Eval(ctx, code, timeout)
+	res, evalErr := kernel.Eval(ctx, code, timeout)
 
 	r.mu.Lock()
 	traces := make([]CallTrace, len(r.traces))
