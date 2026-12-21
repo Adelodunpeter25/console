@@ -210,7 +210,7 @@ fn inline_player(
             player = match kind {
                 MediaKind::Video => player.w(px(720.0)).h(px(405.0)),
                 MediaKind::Audio => player.w(px(720.0)).h(px(96.0)),
-                MediaKind::Pdf => player.w(px(900.0)).h(px(520.0)),
+                MediaKind::Pdf => player.w(px(480.0)).h(px(640.0)),
             };
             return div()
                 .w_full()

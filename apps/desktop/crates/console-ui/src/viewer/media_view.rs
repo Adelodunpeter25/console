@@ -95,12 +95,12 @@ load();
     };
     format!(
         r#"<!doctype html><html><head><meta charset="utf-8"><style>
-html,body{{margin:0;height:100%;background:#1e1e1e;display:flex;align-items:center;justify-content:center;overflow:hidden}}
+html,body{{margin:0;height:100%;background:#fff;display:flex;align-items:center;justify-content:center;overflow:hidden}}
 body{{flex-direction:column;gap:24px}}
-.pdf-wrap{{width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:#525659}}
-#pdf-page{{max-width:100%;max-height:calc(100% - 48px);background:#fff;box-shadow:0 4px 16px rgba(0,0,0,.35)}}
-.pdf-controls{{display:flex;align-items:center;gap:12px;color:#fff;font:13px sans-serif}}
-.pdf-controls button{{padding:4px 12px;border-radius:6px;border:1px solid #888;background:#2b2b2b;color:#fff;cursor:pointer}}
+.pdf-wrap{{width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:#fff}}
+#pdf-page{{max-width:100%;max-height:calc(100% - 48px);background:#fff}}
+.pdf-controls{{display:flex;align-items:center;gap:12px;color:#444;font:13px sans-serif}}
+.pdf-controls button{{padding:4px 12px;border-radius:6px;border:1px solid #ccc;background:#fff;color:#333;cursor:pointer}}
 .pdf-controls button:disabled{{opacity:.4;cursor:default}}
 </style></head><body>{body}</body></html>"#
     )
