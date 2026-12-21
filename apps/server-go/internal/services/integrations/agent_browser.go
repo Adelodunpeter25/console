@@ -36,7 +36,7 @@ func CheckAgentBrowser() IntegrationInfo {
 		Name:        "Agent Browser",
 		Description: "Browser driver the server uses for agent browsing when installed (falls back to the built-in driver otherwise).",
 		InstallURL:  "https://agent-browser.dev",
-		InstallHint: "npm install -g agent-browser && agent-browser install",
+		InstallHint: "npm install -g agent-browser",
 	}
 	path, err := exec.LookPath("agent-browser")
 	if err != nil {
