@@ -18,6 +18,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -98,12 +99,14 @@ private fun SearchHeader(
                     .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            HeaderIconButton(
-                icon = TablerIcons.Outline.ArrowLeft,
-                contentDescription = "Close search",
-                onClick = onClose,
-                modifier = Modifier.padding(end = 8.dp),
-            )
+            CompositionLocalProvider(LocalHeaderButtonMode provides HeaderButtonMode.Round) {
+                HeaderIconButton(
+                    icon = TablerIcons.Outline.ArrowLeft,
+                    contentDescription = "Close search",
+                    onClick = onClose,
+                    modifier = Modifier.padding(end = 8.dp),
+                )
+            }
             Row(
                 modifier =
                     Modifier

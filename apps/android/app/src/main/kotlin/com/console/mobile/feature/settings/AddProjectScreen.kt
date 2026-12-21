@@ -258,7 +258,6 @@ fun AddProjectScreen(
                             showHidden = next
                             browse(currentPath, next)
                         },
-                        modifier = Modifier.size(40.dp),
                     ) {
                         Icon(
                             imageVector = if (showHidden) TablerIcons.Outline.Eye else TablerIcons.Outline.EyeOff,
