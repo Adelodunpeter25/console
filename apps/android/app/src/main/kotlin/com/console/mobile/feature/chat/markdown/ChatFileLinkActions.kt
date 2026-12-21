@@ -5,7 +5,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import com.console.mobile.AppContainer
-import com.console.mobile.core.util.saveToDownloads
+import com.console.mobile.core.util.downloadToDevice
 import com.console.mobile.core.util.stripLineSuffix
 import com.console.mobile.ui.components.confirmAlert
 import kotlinx.coroutines.Dispatchers
@@ -41,11 +41,12 @@ fun rememberChatFileLinkActions(serverId: String?): FileLinkActions {
                     }
                     try {
                         val clean = stripLineSuffix(path)
-                        val bytes = withContext(Dispatchers.IO) {
-                            AppContainer.fsRepository.downloadFile(server, clean)
-                        }
                         val name = File(clean).name.ifBlank { "download" }
-                        val saved = withContext(Dispatchers.IO) { saveToDownloads(context, name, bytes) }
+                        val saved = withContext(Dispatchers.IO) {
+                            downloadToDevice(context, name) {
+                                AppContainer.fsRepository.downloadFile(server, clean, it)
+                            }
+                        }
                         confirmAlert("Downloaded ${saved.displayName}", "Saved to Downloads.")
                     } catch (e: Exception) {
                         confirmAlert("Couldn't download", e.message ?: "Try again.")
