@@ -69,6 +69,18 @@ pub async fn resolve_html_url(path: &str, is_dark: bool) -> Option<String> {
     resolve_html_url_for_session(path, None, is_dark).await
 }
 
+/// Authenticated `/api/fs/file/media` URL for an inline chat player, bound to
+/// the server that owns `session_id` when known. Webviews cannot attach the
+/// bearer header, so the token travels in the query string.
+pub async fn resolve_media_url_for_session(path: &str, session_id: Option<&str>) -> Option<String> {
+    let client = session_id
+        .and_then(|id| SESSION_CLIENTS.lock().ok()?.get(id).cloned())
+        .or_else(|| CLIENT.lock().ok()?.clone())?;
+    let token = client.transport().auth_token().await;
+    let url = client.fs.media_url(path, token.as_deref()).await;
+    url.starts_with("http").then_some(url)
+}
+
 #[derive(Default)]
 struct CardState {
     expanded: bool,

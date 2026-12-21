@@ -414,6 +414,7 @@ fn render_run_block(
         .children(visuals.into_iter().map(|(call_id, visual)| {
             crate::chat::visual::VisualCard::new(call_id, visual, visual_selection.clone())
                 .session_id(visual_session_id.clone())
+                .on_open_file(view_ref.link_handler.clone())
         }))
         .children(htmls.into_iter().map(|(call_id, html)| {
             crate::chat::html::HtmlCard::new(
